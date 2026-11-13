@@ -75,6 +75,8 @@ pub enum Failure<E> {
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
 /// `req.abi` in `ctx` and verify it. Prints nothing.
+// Cycle 166 (B57): `LoadInfo` grew by its two message lists; the error is returned once per compile.
+#[allow(clippy::result_large_err)]
 pub fn build<'ctx, E>(
     ctx: &'ctx Context,
     req: &Request,

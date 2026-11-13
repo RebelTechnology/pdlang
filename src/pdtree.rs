@@ -1574,6 +1574,10 @@ fn canvas_lets(c: &Canvas) -> (usize, usize) {
     (count(&["inlet", "inlet~"]), count(&["outlet", "outlet~"]))
 }
 
+/// Cycle 166 (B57): what [`bad_connects`] learns of a class from the loader: `Some(lets)` when it is a user
+/// abstraction (`Some(None)`: unreadable), `None` for any other class.
+pub type AbsLets = Option<Option<(usize, usize)>>;
+
 /// Cycle 166 (B57): every `#X connect` of `f` (all its canvases) that names a box, an outlet or an inlet that
 /// does not exist, as vanilla Pd 0.56-5 sees it (`canvas_connect`). `abstraction` gives the `(inlets, outlets)`
 /// of a class that is a user abstraction in this mode's lookup (`Some(None)`: an abstraction that cannot be
@@ -1581,10 +1585,7 @@ fn canvas_lets(c: &Canvas) -> (usize, usize) {
 /// `@hv_obj` box, an empty box) is never an outlet / inlet finding. A file holding a record the tree does not
 /// number but Pd might (an `unknown-record`, e.g. `#X listbox` or `#X scalar`) is not checked at all: its
 /// ordinals may not be Pd's.
-pub fn bad_connects(
-    f: &PdFile,
-    abstraction: &dyn Fn(&str) -> Option<Option<(usize, usize)>>,
-) -> Vec<BadConnect> {
+pub fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) -> Vec<BadConnect> {
     let mut out = Vec::new();
     if f.diags.iter().any(|d| d.code == "unknown-record") {
         return out;
@@ -1775,7 +1776,7 @@ impl Expander {
     /// Cycle 166 (B57): for [`bad_connects`], the `(inlets, outlets)` of `class` when it is a user abstraction in
     /// this mode's lookup (as [`Expander::expand`] decides it: `block~` and, in a pd mode, a vanilla class never
     /// are): its file's root-canvas `inlet` / `inlet~` and `outlet` / `outlet~` objects (`Some(None)`: unreadable).
-    fn abs_ports(&self, local: &std::path::Path, class: &str) -> Option<Option<(usize, usize)>> {
+    fn abs_ports(&self, local: &std::path::Path, class: &str) -> AbsLets {
         if class == "block~"
             || (self.builtin_first && crate::vanilla_classes::is_vanilla_class(class))
         {

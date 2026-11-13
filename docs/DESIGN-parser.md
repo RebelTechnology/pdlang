@@ -686,6 +686,43 @@ hvcc's order there. Measured on `pinc_dev` (`i1/pinc_k.pd` holds `[pinc_m]`, in 
 pdlang (every mode) loads `root3/pinc_m.pd`; by the same rule pdlang finds a root-dir sibling from such an abstraction without `-I`
 too, where Pd would not create the box (from the source; not measured). A follow-up in the loop's backlog (B132).
 
+### 2.21 A `#X connect` to a missing box, outlet or inlet (cycle 166, B57, as built and measured)
+
+**The rule.** `pdtree::bad_connects` checks every `#X connect` of a file, in its own canvas, as vanilla Pd 0.56-5's
+`canvas_connect` (`src/g_editor.c`) does: the source and destination ordinal must name a box of the canvas, the outlet must be below the
+source's outlet count and the inlet below the destination's inlet count. Pd posts `"<canvas> <src> <out> <dst> <in> (<a>-><b>)
+connection failed"`, drops the connection and loads the patch. The counts:
+* a vanilla class: the no-argument counts of `harness/forms/vanilla-0.56-5.tsv` (measured in libpd, cycle 144; read with
+  `include_str!`, two-word rows such as `list split` keyed by both words), with Pd's argument rules for `trigger` / `t`, `pack`,
+  `unpack`, `select` / `sel`, `route`, `dac~`, `adc~`, `send` / `s`, `receive` / `r`, `value` / `v` (`vanilla_ports`);
+* a sub-patch (`pd` or `graph`) and a user abstraction (in this mode's lookup, §2.3 / §2.20): its root canvas's `inlet(~)` /
+  `outlet(~)` objects; a message box 1 / 1, a comment 0 / 0;
+* not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box, an `@hv_obj` box, an
+  empty box, a class whose counts follow arguments in a way not modelled (`expr` family, iemguis, MIDI-in filters, `pipe`, `clone`,
+  data-structure fields, `readsf~` / `writesf~`, `snake~`, ...: `PORTS_UNMODELLED`), a `$` class, and a whole file holding a record the
+  tree does not number (`unknown-record`, e.g. `#X listbox`): its ordinals may not be Pd's.
+
+**libpd / pdlang mode = Pd.** The loader (`Expander::expand`, every file: root, sub-patches, each abstraction instance) leaves the
+record out of the inlined text and adds one `LoadInfo::warnings` line `pdlang: warning: <file>:<line>:<col>: \`#X connect a b c d\`:
+<what is missing>; the connection is dropped, as vanilla Pd drops it ("connection failed")`, which the driver prints. An abstraction's
+own `connect-range` diagnostic no longer refuses it in these modes. A patch without such a connect takes exactly the old path.
+
+**hvcc mode = hvcc refuses.** `PdGraph.add_parsed_connection` catches the error and calls `add_error("There was an error while
+connecting two objects ...")` (pd2hv), or hv2ir reports `connects to out-of-range let`; either fails the compile (measured on every
+probe: `harness/evidence/badconn-cycle166/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
+`compile::build` raises them only after the check and the lowering pass, so a patch some other diagnostic refused before keeps that
+diagnostic (`dac~ (object 1) has 2 inlet(s) but ...`, every `harness/corpus-errors.txt` text). An outlet / inlet of an hvcc library
+abstraction is checked against hvcc's own file (`libs/pd/<class>.pd`'s lets, the generated `HVCC_LIB_LETS`): hvcc's `list` has 3
+outlets and its `tabwrite` 1, so `harness/forms/probes/f85_la18.pd` and `f83_tw22.pd` keep compiling, as in hvcc.
+
+**Measured** (`harness/evidence/badconn-cycle166/RESULTS.md`): the census over `harness/corpus.txt`, the OWL library, FascinationMachine
+I-V and hvcc's `tests/pd` finds no such connect (Pd's own "connection failed" lines there are `@hv_obj` boxes and one duplicate pair);
+the probes render inf dB vs libpd in both pd modes; release irdiff vs master is identical in hvcc mode and differs in the pd modes only
+on five probes that hold such a connect.
+
+**Not done.** A duplicate `#X connect` (Pd: "io pair already connected", the second dropped) is kept in every mode; Pd's posts are not
+reproduced; `render-emit-*` (`src/main.rs`) drops the same connects but does not print the warnings.
+
 ## 3. The `expr` grammar
 
 ### 3.1 What the oracle actually accepts

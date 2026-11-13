@@ -8,7 +8,16 @@ For a walk-through from install to a host program, read [USER-GUIDE.md](USER-GUI
 pdlang [options] <file.pd>
 ```
 
-A successful compile prints nothing, with one exception: the lowering prints `pdlang: warning: ...` lines on standard error for a few
+A successful compile prints nothing, with two exceptions on standard error. In `libpd` and `pdlang` mode a `#X connect` that names a box,
+an outlet or an inlet that does not exist is dropped, as vanilla Pd drops it ("connection failed"; the patch still compiles), with one
+line naming the file, the record and what is missing:
+
+```
+pdlang: warning: p.pd:5:1: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has 1); the connection is dropped, as vanilla Pd drops it ("connection failed")
+```
+
+(inside a sub-patch or an abstraction too: the position is in that file; hvcc mode refuses such a patch, as hvcc does, with
+`error: ... hvcc refuses the patch` at the record, unless another diagnostic refuses it first). And the lowering prints `pdlang: warning: ...` lines for a few
 constructs it accepts but cannot honour (a receive that no object sends to, a receive that hvcc would deliver host messages to in a
 patch that exports no host input). Those lines are the lowering's own, they do not name the file or a line, and they can be longer
 than 200 characters; turning them into positioned `file:line:col: warning:` diagnostics is not done yet. A failed compile writes no
@@ -121,7 +130,7 @@ lowering error are BACKLOG B57.
 * More than one input file.
 * Linking, executables, and running a patch.
 * `-g` has no effect.
-* Warnings: there is no `-W` / `-Werror` and no warning diagnostics.
+* Warnings: there is no `-W` / `-Werror`; the only positioned warnings are the dropped `#X connect` lines above.
 * A target other than the host, `wasm32` and `thumbv7em-none-eabihf`.
 
 ## Internal commands
