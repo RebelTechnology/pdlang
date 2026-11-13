@@ -1403,22 +1403,7 @@ impl DelayPlan {
                             n.index, name, t.writer
                         ));
                     }
-                    for e in patch.edges.iter() {
-                        if e.src_node == n.index {
-                            return Err(format!(
-                                "delwrite~ (node {}) has an outgoing edge (outlet {} -> node {}): \
-                                 delwrite~ has no outlet",
-                                n.index, e.src_outlet, e.dst_node
-                            ));
-                        }
-                        if e.dst_node == n.index && e.dst_inlet != 0 {
-                            return Err(format!(
-                                "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
-                                 signal inlet",
-                                n.index, e.dst_inlet
-                            ));
-                        }
-                    }
+                    Self::build_writer_edges(patch, n)?;
                     // Cycle 95 (w2-delfan, B-OP7 (i)): SEVERAL signal connections into the inlet are summed as
                     // for every other inlet. hvcc's delwrite~ is a `__graph` whose single `inlet~ -~>` feeds
                     // `__tabwrite~f` (quotes95d DF01); `cascade_expansion` folds the inlet's signal connections
@@ -1483,6 +1468,27 @@ impl DelayPlan {
         Ok(())
     }
 
+    /// `build_writers`' edge refusals, called where they stood.
+    fn build_writer_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+        for e in patch.edges.iter() {
+            if e.src_node == n.index {
+                return Err(format!(
+                    "delwrite~ (node {}) has an outgoing edge (outlet {} -> node {}): \
+                                 delwrite~ has no outlet",
+                    n.index, e.src_outlet, e.dst_node
+                ));
+            }
+            if e.dst_node == n.index && e.dst_inlet != 0 {
+                return Err(format!(
+                    "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
+                                 signal inlet",
+                    n.index, e.dst_inlet
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// `build_in` phase 3: pd-mode tables and the delread~ readers.
     fn build_delreads(
         patch: &Patch,
@@ -1516,24 +1522,7 @@ impl DelayPlan {
             } else {
                 delay_args(n)?
             };
-            for e in patch.edges.iter() {
-                if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
-                    continue;
-                }
-                if e.dst_node == n.index {
-                    return Err(format!(
-                        "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
-                         runtime delay-time messages are not supported (no control scheduler)",
-                        n.index, e.src_node, e.dst_inlet
-                    ));
-                }
-                if e.src_node == n.index && e.src_outlet != 0 {
-                    return Err(format!(
-                        "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
-                        n.index, e.src_outlet
-                    ));
-                }
-            }
+            Self::build_delread_edges(patch, n)?;
             let table = plan
                 .tables
                 .iter()
@@ -1568,6 +1557,29 @@ impl DelayPlan {
                 read_first: false,
                 pd,
             });
+        }
+        Ok(())
+    }
+
+    /// `build_delreads`' edge refusals, called where they stood.
+    fn build_delread_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+        for e in patch.edges.iter() {
+            if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
+                continue;
+            }
+            if e.dst_node == n.index {
+                return Err(format!(
+                    "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
+                         runtime delay-time messages are not supported (no control scheduler)",
+                    n.index, e.src_node, e.dst_inlet
+                ));
+            }
+            if e.src_node == n.index && e.src_outlet != 0 {
+                return Err(format!(
+                    "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
+                    n.index, e.src_outlet
+                ));
+            }
         }
         Ok(())
     }
