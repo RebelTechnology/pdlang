@@ -27,7 +27,9 @@
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $KIROCREW_SCRATCH/pdlang_cargo_target, cycle 133),
 # SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (cycle 146; passed in when set: the audio list `ci/run.sh sigexpr-pd` /
 # `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
-# in the worktree or $KIROCREW_SCRATCH, the container's read-write mounts).
+# in the worktree or $KIROCREW_SCRATCH, the container's read-write mounts),
+# PDLANG_CARGO_JOBS (cycle 163; N in the $KIROCREW_SCRATCH/cargo_home/config.toml `[build] jobs = N` written when that
+# file is missing, default 4; an existing file is never changed).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,6 +42,16 @@ REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
 REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-/work/crew/workspace/pdlang-cache/hvcc-refs}"
 : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
+# Cycle 163: a default cap on cargo's parallel jobs (16-core host, up to 4 engineers at once). Written only when
+# missing: an existing config.toml (e.g. hand-edited) is never changed. PDLANG_CARGO_JOBS sets N (default 4).
+CARGO_CFG="$KIROCREW_SCRATCH/cargo_home/config.toml"
+if [ ! -e "$CARGO_CFG" ]; then
+  CARGO_JOBS="${PDLANG_CARGO_JOBS:-4}"
+  case "$CARGO_JOBS" in
+    ''|*[!0-9]*|0) echo "ci/container.sh: PDLANG_CARGO_JOBS must be a positive integer, not '$CARGO_JOBS'" >&2; exit 2 ;;
+  esac
+  printf '[build]\njobs = %s\n' "$CARGO_JOBS" > "$CARGO_CFG"
+fi
 DOCKER="${DOCKER:-docker}"
 
 build () {
