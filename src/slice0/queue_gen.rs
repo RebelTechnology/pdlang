@@ -936,6 +936,32 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         QE::CellRange(op, base, len, o, k) => {
                             self.cell_range(*op, *base, *len, o, k, loc)
                         }
+                        // Cycle 162 (w1-ctltr4): Pd's control `tabread4` over a read-only table / the cells.
+                        QE::PdTab4(t, x) => {
+                            let x = self.v(x, loc);
+                            let g = self.table_global(*t).as_pointer_value();
+                            let len = self.q.tables[*t as usize].len() as u32;
+                            let aty = f32t.array_type(len);
+                            self.tab4(len, x, &|j| {
+                                // SAFETY: tab4 passes j in 0 .. len.
+                                let p = unsafe {
+                                    b.build_in_bounds_gep(aty, g, &[i32t.const_zero(), j], "tr4c.p")
+                                }
+                                .unwrap();
+                                b.build_load(f32t, p, "tr4c.v").unwrap().into_float_value()
+                            })
+                        }
+                        QE::Cell4(base, len, x) => {
+                            let x = self.v(x, loc);
+                            let w0 = (self.lay.cells + *base as usize) as u64;
+                            self.tab4(*len, x, &|j| {
+                                let w = b
+                                    .build_int_add(j, i32t.const_int(w0, false), "tr4m.w")
+                                    .unwrap();
+                                let p = qw(b, self.base, w, "tr4m.p");
+                                b.build_load(f32t, p, "tr4m.v").unwrap().into_float_value()
+                            })
+                        }
                     };
                     loc.insert(*i, v);
                 }
@@ -2226,6 +2252,94 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             }
             _ => unreachable!("pd_bin: not a Pd binop"),
         }
+    }
+
+    /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` at `x` over a table of `len >= 4` points, `load(j)` the
+    /// point `j` (an i32 in `0 .. len`): [`crate::control::pd_tabread4`]'s operations in its order, branch-free, with
+    /// no fast-math flag (libpd.a's `tabread4_float`, harness/evidence/ctltr4-cycle162/tabread4_float.dis).
+    fn tab4(
+        &self,
+        len: u32,
+        x: FloatValue<'ctx>,
+        load: &dyn Fn(inkwell::values::IntValue<'ctx>) -> FloatValue<'ctx>,
+    ) -> FloatValue<'ctx> {
+        use inkwell::FloatPredicate as FP;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        let k = |v: u64| i32t.const_int(v, false);
+        let le1 = b
+            .build_float_compare(FP::OLE, x, f32t.const_float(1.0), "tr4.le1")
+            .unwrap();
+        let ge = b
+            .build_float_compare(FP::OGE, x, f32t.const_float((len - 2) as f64), "tr4.ge")
+            .unwrap();
+        // i = (int) x, clamped to 1 .. len - 3 (a no-op wherever the formula's value is used but for NaN).
+        let i = self.x86_cvtt(x);
+        let top = k(len as u64 - 3);
+        let hi = b
+            .build_int_compare(IntPredicate::SGT, i, top, "tr4.hi")
+            .unwrap();
+        let i = b
+            .build_select(hi, top, i, "tr4.ih")
+            .unwrap()
+            .into_int_value();
+        let lo = b
+            .build_int_compare(IntPredicate::SLT, i, k(1), "tr4.lo")
+            .unwrap();
+        let i = b
+            .build_select(lo, k(1), i, "tr4.i")
+            .unwrap()
+            .into_int_value();
+        let fi = b.build_signed_int_to_float(i, f32t, "tr4.if").unwrap();
+        let frac = b.build_float_sub(x, fi, "tr4.frac").unwrap();
+        let at = |d: i64, nm: &str| {
+            let j = b
+                .build_int_add(i, i32t.const_int(d as u64, true), nm)
+                .unwrap();
+            load(j)
+        };
+        let pa = at(-1, "tr4.ja");
+        let pb = at(0, "tr4.jb");
+        let pc = at(1, "tr4.jc");
+        let pd = at(2, "tr4.jd");
+        let three = f32t.const_float(3.0);
+        let cmb = b.build_float_sub(pc, pb, "tr4.cmb").unwrap();
+        let t = b.build_float_sub(pa, pd, "tr4.amd").unwrap();
+        let c3 = b.build_float_mul(cmb, three, "tr4.c3").unwrap();
+        let t = b.build_float_add(t, c3, "tr4.t1").unwrap();
+        let t = b.build_float_mul(t, frac, "tr4.t2").unwrap();
+        let a2 = b.build_float_add(pa, pa, "tr4.a2").unwrap();
+        let t = b.build_float_sub(t, a2, "tr4.t3").unwrap();
+        let b3 = b.build_float_mul(pb, three, "tr4.b3").unwrap();
+        let u = b.build_float_sub(b3, pd, "tr4.u").unwrap();
+        let t = b.build_float_add(t, u, "tr4.t").unwrap();
+        let fd = b.build_float_ext(frac, f64t, "tr4.fd").unwrap();
+        let w = b
+            .build_float_sub(f64t.const_float(1.0), fd, "tr4.omf")
+            .unwrap();
+        let w = b
+            .build_float_mul(w, f64t.const_float(0.1666667f32 as f64), "tr4.w")
+            .unwrap();
+        let td = b.build_float_ext(t, f64t, "tr4.td").unwrap();
+        let cd = b.build_float_ext(cmb, f64t, "tr4.cd").unwrap();
+        let bd = b.build_float_ext(pb, f64t, "tr4.bd").unwrap();
+        let r = b.build_float_mul(td, w, "tr4.r1").unwrap();
+        let r = b.build_float_add(r, cd, "tr4.r2").unwrap();
+        let r = b.build_float_mul(r, fd, "tr4.r3").unwrap();
+        let r = b.build_float_add(r, bd, "tr4.r4").unwrap();
+        let r = b.build_float_trunc(r, f32t, "tr4.r").unwrap();
+        let v1 = load(k(1));
+        let vn = load(k(len as u64 - 2));
+        let r = b
+            .build_select(ge, vn, r, "tr4.sge")
+            .unwrap()
+            .into_float_value();
+        b.build_select(le1, v1, r, "tr4.v")
+            .unwrap()
+            .into_float_value()
     }
 
     /// Cycle 158 (w1-mtab): the word of point `idx` (a [`crate::control::QE::PdIdx`] value) of the run-time-written

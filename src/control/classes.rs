@@ -703,9 +703,9 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         // Cycle 158 (w1-mtab, D5 / B88): and a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
-        // refuse a box naming no table of the patch, an `array define` table included).
+        // refuse a box naming no table of the patch, an `array define` table included). Cycle 162: `tabread4` too.
         if n.kind == NodeKind::Object
-            && (n.name == "tabwrite" || n.name == "tabread")
+            && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
             && patch.compat.follows_pd()
         {
             continue;

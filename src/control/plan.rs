@@ -170,10 +170,14 @@ impl ControlPlan {
         // a table written at run time lives in queue cells), or with a control `tabread` (Pd's index clamp,
         // `tabread_float`) in a patch that sends no list to a table's name: the static schedule has no table targets
         // ("tables are outside the static loadbang schedule"). A patch that does keeps its route (cycle 122's fold).
+        // Cycle 162 (w1-ctltr4, D5 / B88): a control `tabread4` always goes to the queue (`QSim::pd_tab_q`; no other
+        // route builds it).
         if patch.compat.follows_pd()
             && patch.nodes.iter().any(|n| {
                 n.kind == NodeKind::Object
-                    && (n.name == "tabwrite" || (n.name == "tabread" && !pd_sends_to_table(patch)))
+                    && (n.name == "tabwrite"
+                        || n.name == "tabread4"
+                        || (n.name == "tabread" && !pd_sends_to_table(patch)))
             })
         {
             return tabw_queue_plan(patch);

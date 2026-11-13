@@ -285,6 +285,8 @@ pub(super) fn range_walk(
                         Iv::range(-1.0, ((*n).max(1) - 1) as f64)
                     }
                     QE::CellRange(..) => Iv::TOP,
+                    // Cycle 162 (w1-ctltr4): the control `tabread4`'s value (any float).
+                    QE::PdTab4(..) | QE::Cell4(..) => Iv::TOP,
                 };
                 loc.insert(*l, v);
             }

@@ -144,6 +144,9 @@ impl T4Walk<'_> {
             QE::CellAt(..) => true,
             // Cycle 159 (w1-mtabrange): a loop over a run-time-written table's points (as `CellAt`).
             QE::CellRange(..) => true,
+            // Cycle 162 (w1-ctltr4): the control `tabread4` (over cells: as `CellAt`).
+            QE::PdTab4(_, a) => dep(a),
+            QE::Cell4(..) => true,
             _ => false,
         };
         (self.on_let_v(e, st), d)
