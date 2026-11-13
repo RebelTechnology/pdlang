@@ -246,7 +246,7 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | hvcc | 135 | 182 | 0 | 0 |
 | fed inlets | libpd | 138 | 179 | 0 | 0 |
 | fed inlets | pdlang | 138 | 179 | 0 | 0 |
-| args | hvcc | 160 | 157 | 0 | 0 |
+| args | hvcc | 162 | 155 | 0 | 0 |
 | args | libpd | 180 | 137 | 0 | 0 |
 | args | pdlang | 180 | 137 | 0 | 0 |
 
@@ -428,8 +428,8 @@ Class gaps (libpd mode lowers neither probe): 131 of 317 created rows.
 | `pow~` |  | signal | ss | s | yes |  |  | lowered | lowered | lowered | `pow~ 2` | lowered | lowered | lowered | no |
 | `tabwrite~` |  | signal | s | - | yes |  |  | refused | lowered | lowered | `tabwrite~ p145t` | refused | lowered | lowered | no |
 | `tabplay~` |  | signal | c | sc | yes |  |  | refused | refused | refused | `tabplay~ p145t` | refused | lowered | lowered | no |
-| `tabread~` |  | signal | s | s | yes |  |  | refused | refused | refused | `tabread~ p145t` | refused | lowered | lowered | no |
-| `tabread4~` |  | signal | ss | s | yes |  |  | refused | refused | refused | `tabread4~ p145t` | refused | lowered | lowered | no |
+| `tabread~` |  | signal | s | s | yes |  |  | refused | refused | refused | `tabread~ p145t` | lowered | lowered | lowered | no |
+| `tabread4~` |  | signal | ss | s | yes |  |  | refused | refused | refused | `tabread4~ p145t` | lowered | lowered | lowered | no |
 | `tabsend~` |  | signal | s | - | no |  |  | refused | refused | refused | `tabsend~ p145t` | refused | refused | refused | yes |
 | `tabreceive~` |  | signal | c | s | no |  |  | refused | refused | refused | `tabreceive~ p145t` | refused | refused | refused | yes |
 | `tabread` |  | control | c | c | yes | 14 | no | refused | refused | refused | `tabread p145t` | lowered | lowered | lowered | no |
