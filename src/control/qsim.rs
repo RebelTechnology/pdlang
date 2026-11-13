@@ -2853,7 +2853,8 @@ impl<'a> QSim<'a> {
     /// table's cells when it is written at run time, else of its read-only constant table (hvcc's contents,
     /// [`QueuePlan::tables`]); `npoints == 0` outputs 0. A `set` of the box's own table is a no-op; of another table
     /// it is refused ([`PD_TAB_SET_REFUSAL`]). Any other message into `tabread` makes Pd post "no method" and output
-    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it).
+    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it). Cycle 162 (w1-ctltr4): `tabread4` as
+    /// `tabread`, its value [`pd_tabread4`] (`QE::Cell4` over the cells, `QE::PdTab4` over a read-only table).
     pub(super) fn pd_tab_q(
         &mut self,
         node: usize,
