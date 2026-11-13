@@ -1079,7 +1079,14 @@ fn resolve_table(
         // Cycle 148 (w1-tabosc, D5 step 2b): libpd / pdlang mode's `tabosc4~` as vanilla Pd computes it
         // (eval/tabsig.rs), over a read-only table or one a message-driven tabwrite~ writes (readers first).
         "tabosc4~" => {
-            let (data, writer) = tabsig::pd_tabosc(patch, src)?;
+            // Cycle 161 (w1-mtabosc, B88): over a table a control object writes at run time, the queue's cells.
+            let mtabs: &[(String, u32, u32)] = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.mtabs.as_slice())
+                .unwrap_or(&[]);
+            let (data, writer) = tabsig::pd_tabosc(patch, src, mtabs)?;
             let slot_of =
                 |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
                     match lops_order
@@ -1126,7 +1133,14 @@ fn resolve_table(
         // Cycle 149 (w1-tabplay, D5 step 2b): libpd / pdlang mode's `tabplay~` as vanilla Pd computes it
         // (eval/tabsig.rs), over a read-only table or one a message-driven tabwrite~ writes (readers first).
         "tabplay~" => {
-            let (data, writer) = tabsig::pd_tabplay(patch, src)?;
+            // Cycle 161 (w1-mtabosc, B88): over a table a control object writes at run time, the queue's cells.
+            let mtabs: &[(String, u32, u32)] = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.mtabs.as_slice())
+                .unwrap_or(&[]);
+            let (data, writer) = tabsig::pd_tabplay(patch, src, mtabs)?;
             let slot_of =
                 |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
                     match lops_order
