@@ -283,7 +283,8 @@ fn adc_and_cfilt_keys() {
     for node in 0..200 {
         for outlet in 0..64 {
             let k = adc_out_key(node, outlet);
-            assert!(k <= usize::MAX / 128 && k < usize::MAX / 64);
+            // At or below usize::MAX / 128, so below the usize::MAX / 64 regions.
+            assert!(k <= usize::MAX / 128);
             assert!(seen.insert(k), "adc key ({}, {}) repeats", node, outlet);
         }
     }
