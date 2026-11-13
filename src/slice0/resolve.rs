@@ -283,6 +283,174 @@ pub(super) fn resolve_edge(
         }
         return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
     }
+    // Cycle 159 (w2-resolve, M8 O7): the class is matched once, here, in the walk's arm order with every guard; each
+    // family function below holds its arms' bodies unchanged (docs/ARCHITECTURE.md section 4 lists the families).
+    match src.name.as_str() {
+        "osc~" | "phasor~" | "line~" => resolve_source(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "adc~" if srp.adc_ok => resolve_source(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "sig~" => resolve_source(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "*~" | "+~" | "-~" | "/~" | "max~" | "min~" => {
+            resolve_binop(patch, src, oscs_order, lops_order, noises_order, srp)
+        }
+        // Cycle 137 (w2-sigexpr, D4 step 2): hvcc's expr~ (sigexpr.rs); refused in the pd modes.
+        "expr~" => sigexpr::resolve_sig_expr(
+            patch,
+            src,
+            edge.src_outlet,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        // Cycle 142 (w1-pdfexpr, D4 step 5): vanilla Pd's fexpr~ in libpd / pdlang mode (sigexpr.rs); hvcc mode keeps
+        // the class refused (hvcc has no fexpr~).
+        "fexpr~" if patch.compat.follows_pd() => sigexpr::resolve_pd_fexpr(
+            patch,
+            src,
+            edge.src_outlet,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        // libpd / pdlang mode only: hvcc mode keeps the walk's unknown-class refusal below.
+        "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" if patch.compat.follows_pd() => {
+            resolve_table(patch, src, oscs_order, lops_order, noises_order, srp)
+        }
+        "pow~" => resolve_binop(patch, src, oscs_order, lops_order, noises_order, srp),
+        "clip~" | "wrap~" => resolve_range(
+            patch,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "lop~" | "hip~" => resolve_simple_filter(
+            patch,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "noise~" => resolve_source(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "bp~" => resolve_simple_filter(
+            patch,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "abs~" | "exp~" | "q8_sqrt~" | "mtof~" | "dbtopow~" | "dbtorms~" | "ftom~" | "powtodb~" | "rmstodb~"
+        | "samphold~" | "cos~" | "sqrt~" => resolve_math(
+            patch,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        "rpole~" | "rzero~" | "rzero_rev~" | "biquad~" | "cpole~" | "czero~" | "czero_rev~" | "vcf~" => {
+            resolve_raw_filter(
+                patch,
+                edge,
+                src,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )
+        }
+        "r~" | "receive~" | "catch~" | "delread~" | "vd~" | "delread4~" => resolve_receive_delay(
+            patch,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        name if cyclone_binop(name).is_some() => resolve_cyclone(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        name if is_cyclone_bitnot(name) => resolve_cyclone(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        name if cyclone_unop(name).is_some() || is_cyclone_trig2(name) => resolve_cyclone(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
+        // Cycle 62 (B72 = B-OP3 S5): a kept sub-patch `inlet~` / `outlet~` (resolve_sig_let).
+        n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
+            resolve_sig_let(patch, src, oscs_order, lops_order, noises_order, srp)
+        }
+        other => Err(format!(
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
+            dst_node, dst_inlet, other
+        )),
+    }
+}
+
+/// The signal sources: `osc~`, `phasor~`, `line~`, `adc~`, `sig~` and `noise~` (`resolve_edge`'s arms).
+fn resolve_source(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
     match src.name.as_str() {
         "osc~" => {
             // Cycle 42 (B38): with a signal frequency the arg is unused
@@ -299,9 +467,7 @@ pub(super) fn resolve_edge(
             let freq = match src.args.first().and_then(|a| a.as_num()) {
                 Some(f) => f,
                 None if (sig_freq || q_osc) && src.args.is_empty() => 0.0,
-                None => {
-                    return Err(format!("osc~ (node {}) has no numeric freq arg", src.index))
-                }
+                None => return Err(format!("osc~ (node {}) has no numeric freq arg", src.index)),
             };
             // Cycle 37 (B27, docs/DESIGN-args.md row osc~): hvcc emits the freq as
             // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
@@ -369,8 +535,15 @@ pub(super) fn resolve_edge(
             if sig_freq {
                 // The frequency signal is resolved BEFORE the slot is interned,
                 // exactly like the signal-rate phasor~ (`PhasorMode::Signal`).
-                let input =
-                    resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+                let input = resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?;
                 let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
                     Some(i) => i,
                     None => {
@@ -476,7 +649,10 @@ pub(super) fn resolve_edge(
                         let freq = match src.args.first() {
                             None => 0.0,
                             Some(a) => a.as_num().ok_or_else(|| {
-                                format!("phasor~ (node {}) frequency arg is not a number", src.index)
+                                format!(
+                                    "phasor~ (node {}) frequency arg is not a number",
+                                    src.index
+                                )
                             })?,
                         };
                         intern(oscs_order, arg_f32(freq) as f64);
@@ -529,7 +705,10 @@ pub(super) fn resolve_edge(
                 return Err(format!("line~ (node {}) without a control plan", src.index));
             }
             if edge.src_outlet != 0 {
-                return Err(format!("line~ (node {}) has no outlet {}", src.index, edge.src_outlet));
+                return Err(format!(
+                    "line~ (node {}) has no outlet {}",
+                    src.index, edge.src_outlet
+                ));
             }
             Ok(Signal::Ctl(src.index))
         }
@@ -622,20 +801,86 @@ pub(super) fn resolve_edge(
             let k = arg_f32(src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
             Ok(Signal::Sig(src.index, k))
         }
+        "noise~" => {
+            // `noise~` is hvcc's fifth COMPOSITE abstraction (cycle 21, D45) and the
+            // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
+            // VERIFIED incl. hvcc's generated C (C1, evidence section 1):
+            //   control: loadbang -> random 8.38861e+06 -> msg `$1 1` -> var x (int)
+            //            inlet ("set state") -> the same msg
+            //   signal:  var x -> __mul~i (16807) -> __cast~if -> __mul~f
+            //            (4.65661e-10) -> outlet~ ; __mul~i -> vario x (write-back)
+            // Lowered as the hardcoded source `Noise(node, slot)` — NO general
+            // abstraction loader, NO user-facing `random`: the loadbang chain is
+            // folded into an init-time int32 constant from the build's seed.
+            //
+            // The only inlet is the control "set state" inlet — out of scope, so
+            // ANY edge into noise~ is an honest hard error (C6).
+            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+                return Err(format!(
+                    "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
+                     control inlet is out of the signal-graph scope",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+            }
+            // Creation args are IGNORED, matching hvcc (C1): noise~.pd declares no
+            // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
+            // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
+            // (cycle-21 evidence section 3). So `src.args` is not read.
+            let slot = match noises_order.iter().position(|ni| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    noises_order.push(src.index);
+                    noises_order.len() - 1
+                }
+            };
+            Ok(Signal::Noise(src.index, slot))
+        }
+        _ => unreachable!("resolve_edge sends only source classes to resolve_source"),
+    }
+}
+
+/// The vanilla signal binops: `*~`, `+~`, `-~`, `/~`, `max~`, `min~` and `pow~` (`resolve_edge`'s arms).
+fn resolve_binop(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         "*~" => {
             // Left (signal) inlet 0 — always a signal; recurse.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             // Right operand: scalar creation-arg if present, else a second
             // signal on inlet 1 (the two-signal form).
-            let right = resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order, srp)?;
+            let right =
+                resolve_binop_right(patch, src, "*~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Mul(src.index, Box::new(left), right))
         }
         "+~" => {
             // `+~` is the sibling of `*~`: identical two-signal / signal×scalar
             // shape (left inlet 0 is a signal; right is a scalar `+~ <k>` arg or
             // a second signal on inlet 1), lowered to a plain `fadd` in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let right = resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order, srp)?;
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let right =
+                resolve_binop_right(patch, src, "+~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Add(src.index, Box::new(left), right))
         }
         "-~" => {
@@ -644,8 +889,17 @@ pub(super) fn resolve_edge(
             // signal on inlet 1). Lowered to a plain `fsub` (`left - right`) in
             // eval_node — inlet 0 is the LEFT operand (minuend), the arg/inlet 1
             // the RIGHT (subtrahend); order preserved to match hvcc's bIn0-bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let right = resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order, srp)?;
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let right =
+                resolve_binop_right(patch, src, "-~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Sub(src.index, Box::new(left), right))
         }
         "/~" => {
@@ -654,8 +908,17 @@ pub(super) fn resolve_edge(
             // guard (`right == 0 ? 0 : left/right`) in eval_node — inlet 0 the
             // LEFT operand (dividend), the arg/inlet 1 the RIGHT (divisor); order
             // preserved to match hvcc's bIn0/bIn1.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let right = resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order, srp)?;
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let right =
+                resolve_binop_right(patch, src, "/~", oscs_order, lops_order, noises_order, srp)?;
             Ok(Signal::Div(src.index, Box::new(left), right))
         }
         "max~" => {
@@ -663,41 +926,93 @@ pub(super) fn resolve_edge(
             // `*~`/`+~` (left inlet 0 a signal; right a scalar `max~ <k>` arg or a
             // second signal on inlet 1), differing ONLY in how it lowers: a call
             // to `llvm.maxnum.f32` (= hvcc's `fmaxf`), emitted in eval_node.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let right = resolve_binop_right(patch, src, "max~", oscs_order, lops_order, noises_order, srp)?;
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let right = resolve_binop_right(
+                patch,
+                src,
+                "max~",
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             Ok(Signal::Max(src.index, Box::new(left), right))
         }
         "min~" => {
             // `min~` is the sibling comparison-min/max binop. Same operand shape;
             // lowered to a call to `llvm.minnum.f32` (= hvcc's `fminf`).
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let right = resolve_binop_right(patch, src, "min~", oscs_order, lops_order, noises_order, srp)?;
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let right = resolve_binop_right(
+                patch,
+                src,
+                "min~",
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
-        // Cycle 137 (w2-sigexpr, D4 step 2): hvcc's expr~ (sigexpr.rs); refused in the pd modes.
-        "expr~" => sigexpr::resolve_sig_expr(
-            patch,
-            src,
-            edge.src_outlet,
-            oscs_order,
-            lops_order,
-            noises_order,
-            srp,
-        ),
-        // Cycle 142 (w1-pdfexpr, D4 step 5): vanilla Pd's fexpr~ in libpd / pdlang mode (sigexpr.rs); hvcc mode keeps
-        // the class refused (hvcc has no fexpr~).
-        "fexpr~" if patch.compat.follows_pd() => sigexpr::resolve_pd_fexpr(
-            patch,
-            src,
-            edge.src_outlet,
-            oscs_order,
-            lops_order,
-            noises_order,
-            srp,
-        ),
+        "pow~" => {
+            // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
+            // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
+            // plus a signal there is refused, as hvcc's `signal outlet connected to nonsignal inlet`). Lowered to
+            // `llvm.pow.f32` (= hvcc's libm `powf`), emitted in eval_node. A bare `pow~` with nothing on inlet 1 reaches
+            // here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
+            let left = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let right = resolve_binop_right(
+                patch,
+                src,
+                "pow~",
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            Ok(Signal::Pow(src.index, Box::new(left), right))
+        }
+        _ => unreachable!("resolve_edge sends only vanilla binop classes to resolve_binop"),
+    }
+}
+
+/// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
+/// pdlang mode only).
+fn resolve_table(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode reads a read-only table as vanilla Pd does
         // (eval/tabsig.rs); hvcc mode keeps the walk's unknown-class refusal below.
-        "tabread~" | "tabread4~" if patch.compat.follows_pd() => {
+        "tabread~" | "tabread4~" => {
             let (data, writer) = tabsig::pd_table_w(patch, src)?;
             // Cycle 147 (w2-tabwrite): a table a message-driven tabwrite~ writes is read from its run-time slot.
             let slot = writer.map(|w| {
@@ -721,7 +1036,15 @@ pub(super) fn resolve_edge(
                 if srp.inlet_order.edges(src.index, k).is_empty() {
                     Ok(zero())
                 } else {
-                    resolve_signal(patch, src.index, k, oscs_order, lops_order, noises_order, srp)
+                    resolve_signal(
+                        patch,
+                        src.index,
+                        k,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )
                 }
             };
             let x = inlet(0, oscs_order, lops_order, noises_order)?;
@@ -747,22 +1070,34 @@ pub(super) fn resolve_edge(
         }
         // Cycle 148 (w1-tabosc, D5 step 2b): libpd / pdlang mode's `tabosc4~` as vanilla Pd computes it
         // (eval/tabsig.rs), over a read-only table or one a message-driven tabwrite~ writes (readers first).
-        "tabosc4~" if patch.compat.follows_pd() => {
+        "tabosc4~" => {
             let (data, writer) = tabsig::pd_tabosc(patch, src)?;
-            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
-                match lops_order.iter().position(|(n, _, kk)| *n == ni && *kk == k) {
-                    Some(i) => i,
-                    None => {
-                        lops_order.push((ni, 0.0, k));
-                        lops_order.len() - 1
+            let slot_of =
+                |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
+                    match lops_order
+                        .iter()
+                        .position(|(n, _, kk)| *n == ni && *kk == k)
+                    {
+                        Some(i) => i,
+                        None => {
+                            lops_order.push((ni, 0.0, k));
+                            lops_order.len() - 1
+                        }
                     }
-                }
-            };
+                };
             let tslot = writer.map(|w| slot_of(lops_order, w, FilterKind::PdTab));
             let freq = if srp.inlet_order.edges(src.index, 0).is_empty() {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             } else {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             };
             let slot = slot_of(lops_order, src.index, FilterKind::PdTabOsc);
             Ok(Signal::TabOsc(
@@ -782,17 +1117,21 @@ pub(super) fn resolve_edge(
         }
         // Cycle 149 (w1-tabplay, D5 step 2b): libpd / pdlang mode's `tabplay~` as vanilla Pd computes it
         // (eval/tabsig.rs), over a read-only table or one a message-driven tabwrite~ writes (readers first).
-        "tabplay~" if patch.compat.follows_pd() => {
+        "tabplay~" => {
             let (data, writer) = tabsig::pd_tabplay(patch, src)?;
-            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
-                match lops_order.iter().position(|(n, _, kk)| *n == ni && *kk == k) {
-                    Some(i) => i,
-                    None => {
-                        lops_order.push((ni, 0.0, k));
-                        lops_order.len() - 1
+            let slot_of =
+                |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
+                    match lops_order
+                        .iter()
+                        .position(|(n, _, kk)| *n == ni && *kk == k)
+                    {
+                        Some(i) => i,
+                        None => {
+                            lops_order.push((ni, 0.0, k));
+                            lops_order.len() - 1
+                        }
                     }
-                }
-            };
+                };
             let tslot = writer.map(|w| slot_of(lops_order, w, FilterKind::PdTab));
             let slot = slot_of(lops_order, src.index, FilterKind::PdTabPlay);
             Ok(Signal::TabPlay(
@@ -809,16 +1148,20 @@ pub(super) fn resolve_edge(
                 }),
             ))
         }
-        "pow~" => {
-            // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
-            // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
-            // plus a signal there is refused, as hvcc's `signal outlet connected to nonsignal inlet`). Lowered to
-            // `llvm.pow.f32` (= hvcc's libm `powf`), emitted in eval_node. A bare `pow~` with nothing on inlet 1 reaches
-            // here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
-            let left = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let right = resolve_binop_right(patch, src, "pow~", oscs_order, lops_order, noises_order, srp)?;
-            Ok(Signal::Pow(src.index, Box::new(left), right))
-        }
+        _ => unreachable!("resolve_edge sends only pd-mode table classes to resolve_table"),
+    }
+}
+
+/// The range maps `clip~` and `wrap~` (`resolve_edge`'s arms).
+fn resolve_range(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         "clip~" => {
             // `clip~` is hvcc's first COMPOSITE abstraction (cycle 16, D40). It is
             // NOT a new lowering kind: it EXPANDS to the two proven cycle-15
@@ -863,7 +1206,15 @@ pub(super) fn resolve_edge(
             };
             let lo = bound(0, 0.0, "lower ($1)")?;
             let hi = bound(1, 1.0, "upper ($2)")?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
             // keeps), so eval_node's per-node cache holds the two expanded
@@ -910,7 +1261,15 @@ pub(super) fn resolve_edge(
             // The input is resolved ONCE; the tree is cloned into both uses, but
             // evaluation is memoised by the input's node index, so it is LOWERED
             // once per sample — a phasor~ feeding wrap~ advances once.
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             let floor = Signal::Floor(wrap_inner_key(src.index), Box::new(input.clone()));
             Ok(Signal::Sub(
                 src.index,
@@ -918,6 +1277,20 @@ pub(super) fn resolve_edge(
                 BinRight::Signal(Box::new(floor)),
             ))
         }
+        _ => unreachable!("resolve_edge sends only clip~ / wrap~ to resolve_range"),
+    }
+}
+
+/// hvcc's composite filters `lop~`, `hip~` and `bp~` (`resolve_edge`'s arms).
+fn resolve_simple_filter(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         "lop~" => {
             // `lop~ <f>` is hvcc's third COMPOSITE abstraction (cycle 19, D43) and
             // the first STATEFUL one. hvcc's real body (pd2hv/libs/pd/lop~.pd),
@@ -942,11 +1315,9 @@ pub(super) fn resolve_edge(
             // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a lop~ the run-time queue
             // drives (its plan holds the gain / b cells; quotes fm4-cycle68 [L1]).
             let q_lop = q_lop_driven(srp, src.index);
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !(q_lop && e.dst_inlet == 1))
-            {
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index && e.dst_inlet != 0 && !(q_lop && e.dst_inlet == 1)
+            }) {
                 return Err(format!(
                     "lop~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
                      changes (control inlet 1) are out of the signal-graph scope",
@@ -966,8 +1337,20 @@ pub(super) fn resolve_edge(
                     format!("lop~ (node {}) cutoff arg is not a number", src.index)
                 })?),
             };
-            let kind = if pd { FilterKind::PdLop } else { FilterKind::Lop };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let kind = if pd {
+                FilterKind::PdLop
+            } else {
+                FilterKind::Lop
+            };
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             // One f32 state slot per lop~ node, interned in first-encounter order.
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
@@ -998,11 +1381,9 @@ pub(super) fn resolve_edge(
             // edge into an inlet other than 0 is an honest hard error (C6).
             // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a hip~ the run-time queue drives ([L2]).
             let q_hip = q_lop_driven(srp, src.index);
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !(q_hip && e.dst_inlet == 1))
-            {
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index && e.dst_inlet != 0 && !(q_hip && e.dst_inlet == 1)
+            }) {
                 return Err(format!(
                     "hip~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
                      changes (control inlet 1) are out of the signal-graph scope",
@@ -1018,7 +1399,15 @@ pub(super) fn resolve_edge(
                     format!("hip~ (node {}) cutoff arg is not a number", src.index)
                 })?),
             };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             if patch.compat.follows_pd() {
                 // Cycle 122 (w2-pdlop): under -fcompat=libpd / pdlang, Pd's own hip~ (`FilterKind::PdHip`), one
                 // kernel on the input (eval.rs `Signal::HipGain`); the cutoff default is 0 as in hvcc.
@@ -1044,40 +1433,6 @@ pub(super) fn resolve_edge(
             let rzero = Signal::RZero(hip_inner_key(src.index, 0), slot, Box::new(rpole));
             Ok(Signal::HipGain(src.index, slot, Box::new(rzero)))
         }
-        "noise~" => {
-            // `noise~` is hvcc's fifth COMPOSITE abstraction (cycle 21, D45) and the
-            // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
-            // VERIFIED incl. hvcc's generated C (C1, evidence section 1):
-            //   control: loadbang -> random 8.38861e+06 -> msg `$1 1` -> var x (int)
-            //            inlet ("set state") -> the same msg
-            //   signal:  var x -> __mul~i (16807) -> __cast~if -> __mul~f
-            //            (4.65661e-10) -> outlet~ ; __mul~i -> vario x (write-back)
-            // Lowered as the hardcoded source `Noise(node, slot)` — NO general
-            // abstraction loader, NO user-facing `random`: the loadbang chain is
-            // folded into an init-time int32 constant from the build's seed.
-            //
-            // The only inlet is the control "set state" inlet — out of scope, so
-            // ANY edge into noise~ is an honest hard error (C6).
-            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-                return Err(format!(
-                    "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
-                     control inlet is out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
-                ));
-            }
-            // Creation args are IGNORED, matching hvcc (C1): noise~.pd declares no
-            // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
-            // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
-            // (cycle-21 evidence section 3). So `src.args` is not read.
-            let slot = match noises_order.iter().position(|ni| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    noises_order.push(src.index);
-                    noises_order.len() - 1
-                }
-            };
-            Ok(Signal::Noise(src.index, slot))
-        }
         "bp~" => {
             // `bp~ <fc> <q>` is hvcc's sixth COMPOSITE abstraction (cycle 22, D46).
             // hvcc's real body (pd2hv/libs/pd/bp~.pd) + its generated C for
@@ -1101,11 +1456,9 @@ pub(super) fn resolve_edge(
                 .and_then(|c| c.queue.as_ref())
                 .map(|q| q.bp_cells.iter().any(|(n, _)| *n == src.index))
                 .unwrap_or(false);
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0 && !(q_bp && e.dst_inlet == 1))
-            {
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index && e.dst_inlet != 0 && !(q_bp && e.dst_inlet == 1)
+            }) {
                 return Err(format!(
                     "bp~ (node {}) inlet {} is connected (from node {}); runtime fc/q \
                      changes (control inlets 1, 2) are out of the signal-graph scope",
@@ -1120,7 +1473,15 @@ pub(super) fn resolve_edge(
                 .iter()
                 .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
             {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
@@ -1135,6 +1496,21 @@ pub(super) fn resolve_edge(
             };
             Ok(Signal::Biquad(src.index, slot, Box::new(input)))
         }
+        _ => unreachable!("resolve_edge sends only lop~ / hip~ / bp~ to resolve_simple_filter"),
+    }
+}
+
+/// The unary maths and `samphold~`: `abs~`, `exp~`, `q8_sqrt~`, `mtof~`, `dbtopow~`, `dbtorms~`, `ftom~`,
+/// `powtodb~`, `rmstodb~`, `samphold~`, `cos~` and `sqrt~` (`resolve_edge`'s arms).
+fn resolve_math(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         "abs~" | "exp~" | "q8_sqrt~" => {
             // hvcc SignalMath unary abstractions (cycle 27, see `Signal::Unary`):
             // `inlet~ -> pd @hv_obj __abs~f|__exp~f|__sqrt~f -> outlet~`. ONE
@@ -1148,7 +1524,15 @@ pub(super) fn resolve_edge(
                 "exp~" => UnOp::Exp,
                 _ => UnOp::Sqrt,
             };
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             Ok(Signal::Unary(src.index, op, Box::new(input)))
         }
         "mtof~" | "dbtopow~" | "dbtorms~" => {
@@ -1172,7 +1556,15 @@ pub(super) fn resolve_edge(
                     src.name, src.index, src.name
                 ));
             }
-            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let x = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             if patch.compat.follows_pd() {
                 // Cycle 129 (w3-pdsigmtof, D2): libpd / pdlang mode is vanilla Pd's d_math.c perform
                 // routine, one `UnOp` (`kernels::pd_acoustic_f32`).
@@ -1216,7 +1608,15 @@ pub(super) fn resolve_edge(
             // inside the body, and none across the `__graph` boundary — as mtof~).
             // `max~ 0` = `__hv_max_f(x, zero)` = fmaxf(x, 0.0f) (llvm.maxnum.f32).
             log2_family_checks(patch, src)?;
-            let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let x = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             if patch.compat.follows_pd() {
                 // Cycle 129 (w3-pdsigmtof, D2): libpd / pdlang mode is vanilla Pd's d_math.c perform
                 // routine, one `UnOp` (`kernels::pd_acoustic_f32`).
@@ -1275,12 +1675,28 @@ pub(super) fn resolve_edge(
                     .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
             };
             let x = if has(0) {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             let c = if has(1) {
-                resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    1,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
@@ -1295,7 +1711,15 @@ pub(super) fn resolve_edge(
         }
         "cos~" => {
             unop_inlet_check(patch, src)?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             Ok(cos_expansion(src.index, input))
         }
         "sqrt~" => {
@@ -1304,9 +1728,35 @@ pub(super) fn resolve_edge(
             // edge into inlet 1 as an "out-of-range let"), no `@hv_arg` / `$N`
             // => creation args ignored. Fan-in into inlet 0 is the generic cascade.
             unop_inlet_check(patch, src)?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             Ok(Signal::SqrtPos(src.index, Box::new(input)))
         }
+        _ => unreachable!(
+            "resolve_edge sends only unary maths classes and samphold~ to resolve_math"
+        ),
+    }
+}
+
+/// Pd's raw filters and `vcf~`: `rpole~`, `rzero~`, `rzero_rev~`, `biquad~`, `cpole~`, `czero~`, `czero_rev~` and
+/// `vcf~` (`resolve_edge`'s arms).
+fn resolve_raw_filter(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         "rpole~" | "rzero~" | "rzero_rev~" => {
             // hvcc's raw real filters as USER objects (cycle 28, see
             // `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
@@ -1339,7 +1789,15 @@ pub(super) fn resolve_edge(
                 return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
             }
             let x = if has_x {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
@@ -1367,7 +1825,10 @@ pub(super) fn resolve_edge(
                 let v = match src.args.first() {
                     None => 0.0,
                     Some(a) => a.as_num().ok_or_else(|| {
-                        format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
+                        format!(
+                            "{} (node {}) coefficient arg is not a number",
+                            src.name, src.index
+                        )
                     })?,
                 };
                 Some(Box::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
@@ -1436,7 +1897,15 @@ pub(super) fn resolve_edge(
                 ));
             }
             biquad_args(src)?;
-            let input = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             // Four biquad cells per biquad~, in the shared filter slot table (R13).
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
@@ -1504,7 +1973,10 @@ pub(super) fn resolve_edge(
             if patch.compat.follows_pd() {
                 for (j, a) in src.args.iter().take(2).enumerate() {
                     pd_scalars[2 + j] = a.as_num().ok_or_else(|| {
-                        format!("{} (node {}) coefficient arg is not a number", src.name, src.index)
+                        format!(
+                            "{} (node {}) coefficient arg is not a number",
+                            src.name, src.index
+                        )
                     })? as f32;
                 }
             }
@@ -1559,7 +2031,14 @@ pub(super) fn resolve_edge(
             } else {
                 cfilt_out1_key(src.index)
             };
-            Ok(Signal::CFilt(key, src.index, slot, kind, edge.src_outlet, ins))
+            Ok(Signal::CFilt(
+                key,
+                src.index,
+                slot,
+                kind,
+                edge.src_outlet,
+                ins,
+            ))
         }
         "vcf~" => {
             // Cycle 69 (w1-fm5, B-OP5 step 5): hvcc's `libs/pd/vcf~.pd` (quotes fm5-cycle69 [V1]), op for op as
@@ -1615,18 +2094,35 @@ pub(super) fn resolve_edge(
                 ));
             }
             // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
-            let q = match src.args.first() {
-                None => 0.0f32,
-                Some(a) => arg_f32(a.as_num().ok_or_else(|| {
-                    format!("vcf~ (node {}) q arg is not a number", src.index)
-                })?),
-            };
+            let q =
+                match src.args.first() {
+                    None => 0.0f32,
+                    Some(a) => arg_f32(a.as_num().ok_or_else(|| {
+                        format!("vcf~ (node {}) q arg is not a number", src.index)
+                    })?),
+                };
             let x = if has_x {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
-            let f = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            let f = resolve_signal(
+                patch,
+                src.index,
+                1,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             if patch.compat.follows_pd() {
                 // Cycle 120 (w1-pdvcf, D2): under -fcompat=libpd / pdlang, Pd 0.56-5's own vcf~ (d_osc.h:131-192,
                 // `FilterKind::PdVcf`): no centre clamp but `cf < 0 -> 0`, Pd's cosine table, Pd's q rule. Its q
@@ -1690,6 +2186,23 @@ pub(super) fn resolve_edge(
                 vec![Some(re), None, Some(coefr), Some(coefi)],
             ))
         }
+        _ => unreachable!(
+            "resolve_edge sends only raw filter classes and vcf~ to resolve_raw_filter"
+        ),
+    }
+}
+
+/// Signal receives and delay reads: `r~`, `receive~`, `catch~`, `delread~`, `vd~` and `delread4~`
+/// (`resolve_edge`'s arms).
+fn resolve_receive_delay(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         "r~" | "receive~" | "catch~" => {
             // Signal receive (cycle 23, D47): resolved per the hvcc-derived
             // `SendRecvPlan` (read-after-write alias, 2-send sum, or a delayed
@@ -1717,15 +2230,25 @@ pub(super) fn resolve_edge(
                             BinRight::Signal(Box::new(v)),
                         );
                     }
-                    Ok(Signal::Add(src.index, Box::new(r0), BinRight::Signal(Box::new(rest))))
+                    Ok(Signal::Add(
+                        src.index,
+                        Box::new(r0),
+                        BinRight::Signal(Box::new(rest)),
+                    ))
                 }
                 Some(ReadKind::Alias(s)) => {
                     resolve_signal(patch, *s, 0, oscs_order, lops_order, noises_order, srp)
                 }
                 Some(ReadKind::Sum2(s0, s1)) => {
-                    let a = resolve_signal(patch, *s0, 0, oscs_order, lops_order, noises_order, srp)?;
-                    let b = resolve_signal(patch, *s1, 0, oscs_order, lops_order, noises_order, srp)?;
-                    Ok(Signal::Add(src.index, Box::new(a), BinRight::Signal(Box::new(b))))
+                    let a =
+                        resolve_signal(patch, *s0, 0, oscs_order, lops_order, noises_order, srp)?;
+                    let b =
+                        resolve_signal(patch, *s1, 0, oscs_order, lops_order, noises_order, srp)?;
+                    Ok(Signal::Add(
+                        src.index,
+                        Box::new(a),
+                        BinRight::Signal(Box::new(b)),
+                    ))
                 }
                 Some(ReadKind::Delayed(s)) => Ok(Signal::VarRead(src.index, srp.var_slot(*s))),
                 // Cycle 125 (pd modes): the writer's previous block, pre-seeded at the sample start like `Delayed`.
@@ -1766,7 +2289,10 @@ pub(super) fn resolve_edge(
             // Fixed delay (cycle 32): validated by `DelayPlan::build` (no inlet
             // edge, outlet 0 only, a matching delwrite~).
             let k = srp.delay.use_reader(src.index).ok_or_else(|| {
-                format!("delread~ (node {}) was not planned (internal error)", src.index)
+                format!(
+                    "delread~ (node {}) was not planned (internal error)",
+                    src.index
+                )
             })?;
             Ok(Signal::DelRead(src.index, k))
         }
@@ -1775,18 +2301,47 @@ pub(super) fn resolve_edge(
             // signal into inlet 0, outlet 0 only, a matching delwrite~ or bare
             // zero table).
             let k = srp.delay.use_vd(src.index).ok_or_else(|| {
-                format!("{} (node {}) was not planned (internal error)", src.name, src.index)
+                format!(
+                    "{} (node {}) was not planned (internal error)",
+                    src.name, src.index
+                )
             })?;
             // Cycle 86 (B78 BF-25, quotes86 DL20 DL23): an unconnected delay-time inlet: hvcc removes the [*~] /
             // min~ / max~ chain (DL12) and [-~] passes the head through (DL13): d = 0, the same numbers as a
             // ZERO delay through the chain, which pdlang computes. (A control-only inlet arrives as a `sig~ 0`.)
             let input = if patch.edges.iter().any(|e| e.dst_node == src.index) {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             Ok(Signal::VdRead(src.index, k, Box::new(input)))
         }
+        _ => unreachable!(
+            "resolve_edge sends only receive and delay-read classes to resolve_receive_delay"
+        ),
+    }
+}
+
+/// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
+/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
+fn resolve_cyclone(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    match src.name.as_str() {
         // Cycle 56 (w1-cyclone): the cyclone comparison binops (HLangBinop `ff` / `f_`
         // forms, as `max~`) and the cyclone bitwise abstractions (`inlet~` x-order = the heavy
         // op's inlets; NO creation arg is read by their body, so an arg is refused rather than
@@ -1805,13 +2360,29 @@ pub(super) fn resolve_edge(
                     .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
             };
             let left = if !bitwise || has(0) {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
             let right = if bitwise {
                 BinRight::Signal(Box::new(if has(1) {
-                    resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?
+                    resolve_signal(
+                        patch,
+                        src.index,
+                        1,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?
                 } else {
                     Signal::Sig(zero_inlet_key(src.index), 0.0)
                 }))
@@ -1828,7 +2399,15 @@ pub(super) fn resolve_edge(
                 .iter()
                 .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
             {
-                resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
             } else {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             };
@@ -1888,15 +2467,39 @@ pub(super) fn resolve_edge(
                 }
             }
             if let Some((op, safe)) = cyclone_unop(name) {
-                let x = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
+                let x = resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?;
                 return Ok(if safe {
                     Signal::Unary(src.index, UnOp::Bitsafe, b(Signal::Unary(k(0), op, b(x))))
                 } else {
                     Signal::Unary(src.index, op, b(x))
                 });
             }
-            let in0 = resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)?;
-            let in1 = resolve_signal(patch, src.index, 1, oscs_order, lops_order, noises_order, srp)?;
+            let in0 = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            let in1 = resolve_signal(
+                patch,
+                src.index,
+                1,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
             // Outlet 1 of a two-outlet object is memoised under its own key (as CFilt).
             let key = if edge.src_outlet == 0 {
                 src.index
@@ -1908,7 +2511,11 @@ pub(super) fn resolve_edge(
                 ("atan2~", _) => Signal::Atan2(key, b(in0), b(in1)),
                 // poltocar~.pd (generated C): x = a * cosf(p), y = a * sinf(p); a = inlet 0.
                 ("poltocar~", o) => {
-                    let (op, j) = if o == 0 { (UnOp::Cos, 0) } else { (UnOp::Sin, 1) };
+                    let (op, j) = if o == 0 {
+                        (UnOp::Cos, 0)
+                    } else {
+                        (UnOp::Sin, 1)
+                    };
                     let t = Signal::Unary(k(j), op, b(in1));
                     Signal::Mul(key, b(in0), BinRight::Signal(b(t)))
                 }
@@ -1928,35 +2535,49 @@ pub(super) fn resolve_edge(
                 _ => Signal::Atan2(key, b(in1), b(in0)),
             })
         }
-        // Cycle 62 (B72 = B-OP3 S5): a kept sub-patch `inlet~` / `outlet~` is a buffer pass-through
-        // (hvcc's `__graph` let, quotes sigsub-cycle62 [V12]): its value is its OWN inlet list folded
-        // as hvcc's `cascade_expansion` does ([V10]; the parent's connections into a sub-patch inlet,
-        // the child's into an outlet), no arithmetic of its own. Every shape hvcc gives its zero
-        // buffer, and every message through a let, is refused before lowering
-        // (`control::check_sig_subpatch`).
-        n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
-            // Cycle 155 (w1-switch, D5): an `outlet~` of a `switch~` canvas is that canvas's gate (slice0::switch).
-            if n == pdparse::SIG_LET_OUT {
-                if let Some(flag) = patch.switched.get(&(src.index / pdparse::SUB_BASE)) {
-                    let spec = super::switch::gate_spec(
-                        patch,
-                        src.index / pdparse::SUB_BASE,
-                        *flag,
-                        oscs_order,
-                        lops_order,
-                        noises_order,
-                        srp,
-                    )?;
-                    return Ok(Signal::Gate(src.index, Box::new(spec)));
-                }
-            }
-            resolve_signal(patch, src.index, 0, oscs_order, lops_order, noises_order, srp)
-        }
-        other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
-            dst_node, dst_inlet, other
-        )),
+        _ => unreachable!("resolve_edge sends only cyclone classes to resolve_cyclone"),
     }
+}
+
+/// Cycle 62 (B72 = B-OP3 S5): a kept sub-patch `inlet~` / `outlet~` is a buffer pass-through
+/// (hvcc's `__graph` let, quotes sigsub-cycle62 [V12]): its value is its OWN inlet list folded
+/// as hvcc's `cascade_expansion` does ([V10]; the parent's connections into a sub-patch inlet,
+/// the child's into an outlet), no arithmetic of its own. Every shape hvcc gives its zero
+/// buffer, and every message through a let, is refused before lowering
+/// (`control::check_sig_subpatch`). `resolve_edge`'s arm for outlet 0 of a let.
+fn resolve_sig_let(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let n = src.name.as_str();
+    // Cycle 155 (w1-switch, D5): an `outlet~` of a `switch~` canvas is that canvas's gate (slice0::switch).
+    if n == pdparse::SIG_LET_OUT {
+        if let Some(flag) = patch.switched.get(&(src.index / pdparse::SUB_BASE)) {
+            let spec = super::switch::gate_spec(
+                patch,
+                src.index / pdparse::SUB_BASE,
+                *flag,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            return Ok(Signal::Gate(src.index, Box::new(spec)));
+        }
+    }
+    resolve_signal(
+        patch,
+        src.index,
+        0,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )
 }
 
 #[cfg(test)]
