@@ -2712,3 +2712,44 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes th
 
 Evidence: `harness/evidence/mtabosc-cycle161/RESULTS.md` (the p161 probes vs libpd in the `vanobj-pd` leg of `full`,
 its mutant, the unit tests, the tests that fail on bd1136a2, the gates and the release irdiff).
+
+## 54. The control `tabread4` in libpd / pdlang mode (cycle 162, D5 / B-OP10 step 3, B88)
+
+Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
+
+- `tabread4 NAME` (`src/d_array.c:845-912`) has one inlet and one float outlet; a float runs `tabread4_float`
+  (`:855-889`), a list its first float (`obj_list`), `set NAME` re-targets the box (`:891-894`). It has no onset inlet.
+- `tabread4_float`: a table of fewer than 4 points outputs 0; `f <= 1` outputs point 1; `f >= npoints - 2` (the int
+  converted to float) outputs point `npoints - 2`; else `n = (int)f`, `frac = f - n`, `a b c d` = points `n - 1 .. n +
+  2` and `b + frac * (cminusb - 0.1666667f * (1.-frac) * ((d - a - 3.0f * cminusb) * frac + (d + 2.0f*a -
+  3.0f*b)))`, rounded to float by `outlet_float`. The `1.` literal makes the outer part double.
+- The reference is the `-ffast-math` libpd.a (`harness/evidence/ctltr4-cycle162/tabread4_float.dis`; constants `.LC5`
+  1.0f, `.LC6` 3.0f, `.LC12` 1.0, `.LC13` (double)0.1666667f). Its order: in float, `t = (((a - d) + cminusb * 3) * frac -
+  (a + a)) + (b * 3 - d)` (the C's minus moved inside the bracket); in double, `w = (1 - frac) * 0.1666667f` and
+  `((t * w + cminusb) * frac + b)`. Both compares are `comiss` with `jae`: NaN fails both and reaches the formula with
+  `n = INT_MIN` (Pd then reads outside the array; not modelled: pdlang clamps `n` to `1 .. npoints - 3`, a no-op for
+  every other float, and outputs NaN).
+- It reads the table's CURRENT points (`garray_getfloatwords` on each float), so a control `tabwrite` / `array set`
+  earlier in the same tick is seen at once (section 50).
+
+How pdlang lowers it (hvcc mode is unchanged: hvcc has no control `tabread4`, and its refusal texts are kept):
+
+1. **Route.** A libpd / pdlang-mode patch with a control `tabread4` goes to the run-time queue (`plan.rs`, beside
+   cycle 158's `tabwrite` / `tabread` rule); `check_lowered_classes` lets the class through in the pd modes
+   (`classes.rs`); `QSim::pd_tab_q` (`qsim.rs`) takes it with `tabread`'s message rules (inlet 0, a float or a list's
+   first float, a `set` of its own table a no-op, another table refused, any other message nothing).
+2. **The read.** Over a table a control object writes at run time (`mtab_init`): `QE::Cell4(base, len, f)` on the
+   table's cells. Over a read-only table: a constant float folds at build time (`pd_tabread4`), a run-time one is
+   `QE::PdTab4(t, f)` on the plan's constant table (`QueuePlan::tables`, as `tabread`'s `QE::TabRead`). A table of
+   fewer than 4 points outputs the constant 0. `PD_MTAB_UNBUILT_READERS` (prims.rs) no longer lists it, and its
+   refusal text no longer names it.
+3. **IR.** `queue_gen.rs` `tab4`: branch-free, `pd_tabread4`'s operations in its order with no fast-math flag (C4): the
+   two ordered compares select point 1 / point `len - 2`; `x86_cvtt` then the clamp keeps every load inside the
+   table. The reference machine (`queue.rs`) calls `pd_tabread4`; `range.rs` gives the value `Iv::TOP`; `t4.rs`
+   treats `Cell4` as path-dependent (as `CellAt`).
+4. **Layout.** No new cell (a read-only table is a constant global, a written one is cycle 158's cells); a patch with
+   no control `tabread4` keeps its IR (hvcc-mode release irdiff identical on every default row).
+
+Evidence: `harness/evidence/ctltr4-cycle162/RESULTS.md` (the p162 probes vs libpd in the `vanobj-pd` leg of `full`,
+the unit tests `src/control/ctltr4_cycle162_tests.rs` and the ones that fail on b63cd4d7, the gates and the release
+irdiff).

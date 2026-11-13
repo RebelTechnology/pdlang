@@ -233,22 +233,15 @@ fn each_unbuilt_shape_is_refused_by_name() {
     // Cycle 159 (w1-mtabrange): `array sum` / `get` over a written table are built (mtabrange_cycle159_tests.rs).
     // Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` over a written table are built (slice0
     // eval/mtabsig_cycle160_tests.rs). Cycle 161 (w1-mtabosc): `tabosc4~` is built too (slice0
-    // eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal.
-    let cases: [(String, &str); 7] = [
+    // eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal. Cycle 162 (w1-ctltr4): the
+    // control `tabread4` is built (ctltr4_cycle162_tests.rs).
+    let cases: [(String, &str); 6] = [
         (
             written(
                 "#X obj 0 0 tabwrite~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",
                 "#X connect 10 0 8 0;\n",
             ),
             "`tabwrite~` (node 8) may write it (a second writer",
-        ),
-        (
-            written(
-                "#X obj 0 0 tabread4 tt;\n",
-                "#X connect 3 0 8 0;\n#X connect 8 0 7 0;\n",
-            ),
-            // hvcc rejects the class too: the class check comes first.
-            "`tabread4` (node 8): class `tabread4` is not lowered",
         ),
         (
             written(
