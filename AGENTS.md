@@ -106,6 +106,7 @@ Builds and container runs:
   `git worktree remove` afterwards), never by editing your worktree while a gate runs there.
 
 References and parity:
+- Pd 0.56-5's source is at the path `sh harness/pd_src.sh` prints (downloaded and sha256-checked once); cite its files as `src/<file>.c` at f009fd8d.
 - A Pd kernel's reference is the `-ffast-math` `/opt/libpd/lib/libpd.a` in the image:
   `ci/container.sh run sh -c 'ar x /opt/libpd/lib/libpd.a <obj>.o && objdump -d <obj>.o'`.
 - ACID_Groovebox in hvcc mode needs `--random-seed=1,2,3 --noise-seed=1,2`; a bench checksum is not a whole-patch output proof.
