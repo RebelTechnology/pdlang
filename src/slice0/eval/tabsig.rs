@@ -1,6 +1,7 @@
 //! Cycle 146 (w2-tabsig, GOALS D5 step 2b, B-OP7): vanilla Pd 0.56-5's `tabread~` and `tabread4~` reading a
-//! READ-ONLY table, in libpd and pdlang mode (no pdlang-mode deviation: both pd modes are exact). hvcc mode keeps its
-//! refusal (hvcc's `tabread4~` differs; a later hvcc-parity task).
+//! READ-ONLY table, in libpd and pdlang mode (no pdlang-mode deviation: both pd modes are exact). Cycle 164
+//! (w1-hvtabread): hvcc mode's readers are hvcc's own graphs (resolve.rs `resolve_hv_tabread` over [`hv_table`]),
+//! built from this file's `tabread~` kernel at an in-range integral index.
 //!
 //! Source: `src/d_array.c` at pure-data f009fd8d; the kernels as the image's `-ffast-math` `/opt/libpd/lib/libpd.a`
 //! compiles them (`harness/evidence/tabsig-cycle146/perform.dis`, constants in `rodata.txt`):
@@ -207,9 +208,7 @@ pub(in crate::slice0) fn pd_table(
 }
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal.
-pub(in crate::slice0) const HV_TABSIG_REFUSAL: &str =
-    "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table nothing writes, with no message \
-     into the reader";
+pub(in crate::slice0) use crate::control::HV_TABREAD_REFUSAL as HV_TABSIG_REFUSAL;
 
 fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
     format!(

@@ -335,7 +335,8 @@ fn writable_or_unsized_tables_are_refused() {
     assert_eq!(reader_table(&ctl_same).unwrap(), TAB.to_vec());
 }
 
-/// hvcc mode keeps today's refusal (the walk's unknown-class text), in the slice0 builder.
+/// hvcc mode refuses this patch (its `tabread4~`'s onset inlet is connected: hvcc's "fake" inlet, cycle 164
+/// `hv_table`), in the slice0 builder.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let ctx = Context::create();
