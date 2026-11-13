@@ -55,20 +55,7 @@ impl ControlPlan {
         if !patch.compat.follows_pd() || !uses_control_tables(patch) {
             return Ok(plan);
         }
-        let names: HashSet<String> = match table_defs(patch) {
-            Ok(d) => d.into_iter().map(|d| d.name).collect(),
-            Err(_) => return Ok(plan),
-        };
-        let sends_to_table = patch.nodes.iter().any(|n| match n.kind {
-            NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
-                matches!(n.args.first(), Some(Arg::Sym(s)) if names.contains(s))
-            }
-            NodeKind::Placeholder if n.name == "msg" => split_msg(n)
-                .map(|sp| sp.remote.iter().any(|(r, _)| names.contains(r)))
-                .unwrap_or(false),
-            _ => false,
-        });
-        if !sends_to_table {
+        if !pd_sends_to_table(patch) {
             return Ok(plan);
         }
         match build_queue(patch) {
@@ -177,6 +164,18 @@ impl ControlPlan {
             if let Some((n, why)) = pd_array_shape_refusal(patch) {
                 return Err(cerr(n, &why));
             }
+            return tabw_queue_plan(patch);
+        }
+        // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
+        // a table written at run time lives in queue cells), or with a control `tabread` (Pd's index clamp,
+        // `tabread_float`) in a patch that sends no list to a table's name: the static schedule has no table targets
+        // ("tables are outside the static loadbang schedule"). A patch that does keeps its route (cycle 122's fold).
+        if patch.compat.follows_pd()
+            && patch.nodes.iter().any(|n| {
+                n.kind == NodeKind::Object
+                    && (n.name == "tabwrite" || (n.name == "tabread" && !pd_sends_to_table(patch)))
+            })
+        {
             return tabw_queue_plan(patch);
         }
         // Cycle 54 (B60 step 1): a patch with a MIDI input object is lowered on the run-time queue
@@ -1755,6 +1754,24 @@ pub const PD_ARRAY_COUPLING_REFUSAL: &str =
 /// Cycle 147 (w2-tabwrite, D5 step 2b): the plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
 /// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
 /// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
+/// Cycle 158 (w1-mtab): does `patch` send to a table's name (a `send` or a message box's `; NAME ...`), cycle 122's
+/// `garray_list` form? (Moved here from `check_pd_table_lists`, unchanged.)
+fn pd_sends_to_table(patch: &Patch) -> bool {
+    let names: HashSet<String> = match table_defs(patch) {
+        Ok(d) => d.into_iter().map(|d| d.name).collect(),
+        Err(_) => return false,
+    };
+    patch.nodes.iter().any(|n| match n.kind {
+        NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
+            matches!(n.args.first(), Some(Arg::Sym(s)) if names.contains(s))
+        }
+        NodeKind::Placeholder if n.name == "msg" => split_msg(n)
+            .map(|sp| sp.remote.iter().any(|(r, _)| names.contains(r)))
+            .unwrap_or(false),
+        _ => false,
+    })
+}
+
 fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
     if has_host_param(patch) {
         host_params(patch)?;

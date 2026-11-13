@@ -392,6 +392,10 @@ mod value_cycle154_tests;
 #[cfg(test)]
 mod array_cycle157_tests;
 
+/// Cycle 158 (w1-mtab, D5 / B88): tables written at run time in libpd / pdlang mode (`QSim::pd_tab_q`).
+#[cfg(test)]
+mod mtab_cycle158_tests;
+
 /// Cycle 120 (w2-iemguiinit, D2): an iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
 #[cfg(test)]
 mod iemguiinit_cycle120_tests;

@@ -785,6 +785,8 @@ pub enum PdArrayOp {
     Get,
     Max,
     Min,
+    /// Cycle 158 (w1-mtab, B88): `array set` (x_array.c:663-683), which writes its table at run time.
+    Set,
 }
 
 impl PdArrayOp {
@@ -797,6 +799,7 @@ impl PdArrayOp {
             PdArrayOp::Get => "get",
             PdArrayOp::Max => "max",
             PdArrayOp::Min => "min",
+            PdArrayOp::Set => "set",
         }
     }
 
@@ -828,10 +831,11 @@ pub fn is_pd_array_box(n: &Node) -> bool {
 /// Cycle 157: the common tail of every `array` refusal.
 pub const PD_ARRAY_NOT_LOWERED: &str = "is not lowered in libpd / pdlang mode";
 
-/// Cycle 157: `array set` writes a table at run time.
+/// Cycle 157: `array set` writes a table at run time. Cycle 158 (w1-mtab, B88): `array set` is lowered; this is now the
+/// refusal of its one box shape that Pd itself does not build, a connection from its outlet.
 pub const PD_ARRAY_SET_REFUSAL: &str =
-    "`array set` (it writes its table at run time; a run-time table on the queue, B88, is a later step) is not lowered \
-     in libpd / pdlang mode";
+    "`array set` with a connection from its outlet (Pd's `array set` has no outlet: Pd fails the connection and posts \
+     an error) is not lowered in libpd / pdlang mode";
 /// Cycle 157: `array quantile`.
 pub const PD_ARRAY_QUANTILE_REFUSAL: &str =
     "`array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode";
@@ -979,7 +983,7 @@ fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
                 "get" => PdArrayOp::Get,
                 "max" => PdArrayOp::Max,
                 "min" => PdArrayOp::Min,
-                "set" => return Err(PD_ARRAY_SET_REFUSAL.to_string()),
+                "set" => PdArrayOp::Set,
                 "quantile" => return Err(PD_ARRAY_QUANTILE_REFUSAL.to_string()),
                 "random" => return Err(PD_ARRAY_RANDOM_REFUSAL.to_string()),
                 other => {
@@ -1090,9 +1094,29 @@ fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
 /// NAME [SIZE]` (`(int)SIZE` zeros, 100 when < 1 or absent) or `array define NAME [SIZE]` (the same rule) of the
 /// patch, that nothing writes or addresses (a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
 /// message box naming it, a `send` to it: a written table, B88, is a later step).
-fn pd_array_data(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, String> {
-    let tref = |why: String| pd_array_refusal(reader, &format!("over table `{}`: {}", name, why));
+/// Cycle 158 (w1-mtab, B88): a table a control `tabwrite` / `array set` writes ([`pd_ctl_writer_table`]) is accepted
+/// when `writable` (the reader is `array define`, `array size` or `array set`); its contents are then the load-time
+/// ones the run-time cells start from.
+fn pd_array_data(
+    patch: &Patch,
+    reader: &Node,
+    name: &str,
+    writable: bool,
+) -> Result<Vec<f32>, String> {
+    let tref = |why: String| pd_reader_refusal(reader, &format!("over table `{}`: {}", name, why));
     for m in &patch.nodes {
+        if pd_ctl_writer_table(m) == Some(name) {
+            if writable {
+                continue;
+            }
+            return Err(tref(format!(
+                "`{}` (node {}) may write it (a run-time `array {}` over a table written at run time is not built \
+                 yet, B88)",
+                pd_writer_label(m),
+                m.index,
+                pd_array_sub_name(reader)
+            )));
+        }
         let writes = match m.kind {
             NodeKind::Object => {
                 (matches!(
@@ -1202,31 +1226,28 @@ fn pd_array_data(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, S
             )))
         }
     };
-    // A control `tabread` of the table reads hvcc's contents (`table_defs`); both cannot be right where Pd's differ.
-    if patch
-        .nodes
-        .iter()
-        .any(|m| m.kind == NodeKind::Object && m.name == "tabread" && names_table(m, name))
-    {
-        let same = table_defs(patch)
-            .ok()
-            .and_then(|d| d.into_iter().find(|d| d.name == name))
-            .map(|d| {
-                d.init.len() == data.len()
-                    && d.init
-                        .iter()
-                        .zip(data.iter())
-                        .all(|(a, b)| a.to_bits() == b.to_bits())
-            })
-            .unwrap_or(false);
-        if !same {
-            return Err(tref(
-                "a control `tabread` also reads it with hvcc's table contents, and Pd's differ"
-                    .to_string(),
-            ));
-        }
-    }
+    // Cycle 158 (w1-mtab, B88): libpd / pdlang mode's control `tabread` reads Pd's contents too (`QSim::pd_tab_q`);
+    // the cycle-157 check against hvcc's contents (`table_defs`) is gone.
     Ok(data)
+}
+
+/// Cycle 158 (w1-mtab, B88): the load-time contents (Pd's) of table `name` that libpd / pdlang mode's control `tabread`
+/// box `reader` reads when nothing writes it at run time, or the refusal naming the reader (as [`pd_array_data`]).
+pub fn pd_table_contents(patch: &Patch, reader: &Node, name: &str) -> Result<Vec<f32>, String> {
+    pd_array_data(patch, reader, name, false)
+}
+
+/// Cycle 158: is table `name` written by no object (`tabwrite`, `array set`, `tabwrite~`, `tabsend~`, `soundfiler`),
+/// so that only a list sent to its name (a `send` or a message box, cycle 122's loadbang `garray_list` fold) fills it?
+pub fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
+    !patch.nodes.iter().any(|m| {
+        m.kind == NodeKind::Object
+            && (pd_ctl_writer_table(m) == Some(name)
+                || (matches!(
+                    m.name.as_str(),
+                    "tabwrite" | "tabwrite~" | "tabsend~" | "soundfiler"
+                ) && names_table(m, name)))
+    })
 }
 
 /// Cycle 157: may the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
@@ -1250,15 +1271,27 @@ fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
 }
 
 /// Cycle 157: may a float reach the onset (inlet 0) of range operation `n`? Then the queue keeps `x_onset` in a cell.
+/// Cycle 158: `array set`'s onset is its float inlet 1 (`array_set_new`: `onsetin` 1, x_array.c:665-666); any
+/// message into it.
 pub fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
+    if pd_array_sub(n).map(|(op, _)| op) == Ok(PdArrayOp::Set) {
+        return patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 1);
+    }
     patch
         .edges
         .iter()
         .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
 }
 
-/// Cycle 157: does a message reach the count (inlet 1) of range operation `n`?
+/// Cycle 157: does a message reach the count (inlet 1) of range operation `n`? Cycle 158: `array set` has no count
+/// inlet (`nin` 0).
 pub fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
+    if pd_array_sub(n).map(|(op, _)| op) == Ok(PdArrayOp::Set) {
+        return false;
+    }
     patch
         .edges
         .iter()
@@ -1280,10 +1313,14 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
         PdArrayOp::Define => (1, 1),
         PdArrayOp::Size => (2, 1),
         PdArrayOp::Max | PdArrayOp::Min => (3, 2),
+        PdArrayOp::Set => (3, 0),
         _ => (3, 1),
     };
     let name_inlet = n_in - 1;
     for e in &patch.edges {
+        if op == PdArrayOp::Set && e.src_node == n.index {
+            return Err(PD_ARRAY_SET_REFUSAL.to_string());
+        }
         if e.dst_node == n.index && op != PdArrayOp::Define && e.dst_inlet == name_inlet {
             return Err(pd_array_refusal(
                 n,
@@ -1324,7 +1361,11 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
             "inside a signal sub-patch (its queue lowering is not built there)",
         ));
     }
-    let data = pd_array_data(patch, n, &table)?;
+    let writable = matches!(op, PdArrayOp::Define | PdArrayOp::Size | PdArrayOp::Set);
+    let data = pd_array_data(patch, n, &table, writable)?;
+    if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
+        return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
+    }
     if op == PdArrayOp::Get && (pd_array_onset_dyn(patch, n) || pd_array_count_dyn(patch, n)) {
         return Err(pd_array_refusal(
             n,
@@ -1366,4 +1407,175 @@ pub fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
         .iter()
         .filter(|n| is_pd_array_box(n))
         .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w)))
+}
+
+// ---- cycle 158 (w1-mtab, D5 / B-OP10 step 3, B88): tables control objects write at run time ----
+//
+// In libpd / pdlang mode a table that a control `tabwrite NAME` (pure-data f009fd8d src/d_array.c:912-967) or `array
+// set NAME` (src/x_array.c:663-683) writes is built as run-time queue state: a run of queue cells holding Pd's
+// load-time contents, written by `tabwrite` / `array set` and read by a control `tabread` and `array size`
+// (docs/DESIGN-control-runtime.md section 50). hvcc mode is unchanged.
+
+/// Cycle 158: the most points of a table written at run time (each point is one f32 word of the queue's state block).
+pub const PD_MTAB_MAX_LEN: usize = 65536;
+
+/// Cycle 158: the cap's refusal reason.
+pub fn pd_mtab_cap_why(name: &str, len: usize) -> String {
+    format!(
+        "over table `{}`: {} points is more than the {} a table written at run time may hold (one state word each)",
+        name, len, PD_MTAB_MAX_LEN
+    )
+}
+
+/// Cycle 158: the table control box `n` writes at run time, if any: `tabwrite NAME` or `array set NAME ...` (a plain
+/// name; any other shape is refused by [`pd_mtab_init`] / [`pd_array_spec`]).
+pub fn pd_ctl_writer_table(n: &Node) -> Option<&str> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    if n.name == "tabwrite" {
+        return match n.args.first() {
+            Some(Arg::Sym(s)) => Some(s.as_str()),
+            _ => None,
+        };
+    }
+    if is_pd_array_box(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "set") {
+        return match n.args.get(1) {
+            Some(Arg::Sym(s)) if !s.starts_with('-') => Some(s.as_str()),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Cycle 158: a writer's label for diagnostics (`tabwrite`, `array set`).
+pub fn pd_writer_label(n: &Node) -> String {
+    if is_pd_array_box(n) {
+        format!("array {}", pd_array_sub_name(n))
+    } else {
+        n.name.clone()
+    }
+}
+
+/// Cycle 158: a refusal naming reader / writer box `n` (`array <sub>` for an `array` box, else its class).
+pub fn pd_reader_refusal(n: &Node, why: &str) -> String {
+    if is_pd_array_box(n) {
+        pd_array_refusal(n, why)
+    } else {
+        format!("`{}` {} {}", n.name, why, PD_ARRAY_NOT_LOWERED)
+    }
+}
+
+/// Cycle 158: the signal-rate and control classes that read a table by name and are not built over a table written
+/// at run time (the signal readers are part 2 of B88).
+const PD_MTAB_UNBUILT_READERS: &[&str] = &[
+    "tabread~",
+    "tabread4~",
+    "tabosc4~",
+    "tabplay~",
+    "tabreceive~",
+    "tabread4",
+    "tabwrite~",
+    "tabsend~",
+    "soundfiler",
+];
+
+/// Cycle 158: is node `n` inside a sub-patch of a patch with a signal sub-patch (`inlet~` / `outlet~`)? The queue's
+/// table objects are not built there (as `pd_array_spec`'s rule).
+fn pd_in_sig_subpatch(patch: &Patch, n: &Node) -> bool {
+    patch
+        .nodes
+        .iter()
+        .any(|m| crate::pdparse::is_sig_let(&m.name))
+        && patch
+            .nesting
+            .get(&n.index)
+            .map(|d| d.0 > 1)
+            .unwrap_or(false)
+}
+
+/// Cycle 158 (w1-mtab, B88): every table a control `tabwrite` / `array set` writes at run time in libpd / pdlang mode,
+/// with its contents as Pd holds them after the load (`pd_array_data`: one `#X array` with its `#A` values, the rest
+/// 0; `table NAME [SIZE]` / `array define NAME [SIZE]` zeros, 100 points when SIZE is absent or < 1), or the refusal
+/// of the first shape that is not built, naming it: a `tabwrite` with no table name, a `$` / quoted name, an extra
+/// argument, a connection out of its two inlets or from it; a writer inside a signal sub-patch; a table of more than
+/// [`PD_MTAB_MAX_LEN`] points; a written table that a signal object or a control `tabread4` also reads or writes, or a
+/// message / `send` addresses. (`array set`'s own shape is `pd_array_spec`'s, checked before the queue is built.)
+pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+    let mut out: HashMap<String, Vec<f32>> = HashMap::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Object {
+            continue;
+        }
+        let is_tw = n.name == "tabwrite";
+        if is_tw {
+            let refuse = |why: &str| Err(cerr(n, &pd_reader_refusal(n, why)));
+            match n.args.as_slice() {
+                [Arg::Sym(s)] if plain_symbol(s) => {}
+                [Arg::Sym(_)] => {
+                    return refuse("whose table name holds a `$`, a quote or a backslash");
+                }
+                [] => return refuse("with no table name (Pd's box then finds no table)"),
+                _ => return refuse("with an argument other than one table name"),
+            }
+            for e in &patch.edges {
+                if e.src_node == n.index {
+                    return refuse(&format!(
+                        "with a connection from its outlet {} (Pd's `tabwrite` has no outlet)",
+                        e.src_outlet
+                    ));
+                }
+                if e.dst_node == n.index && e.dst_inlet > 1 {
+                    return refuse(&format!(
+                        "with a connection into its inlet {} (it has two)",
+                        e.dst_inlet
+                    ));
+                }
+            }
+        }
+        let name = match pd_ctl_writer_table(n) {
+            Some(t) => t.to_string(),
+            None => continue,
+        };
+        if pd_in_sig_subpatch(patch, n) {
+            return Err(cerr(
+                n,
+                &pd_reader_refusal(
+                    n,
+                    "inside a signal sub-patch (a table written at run time is not built there)",
+                ),
+            ));
+        }
+        if out.contains_key(&name) {
+            continue;
+        }
+        let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr(n, &w))?;
+        if data.len() > PD_MTAB_MAX_LEN {
+            return Err(cerr(
+                n,
+                &pd_reader_refusal(n, &pd_mtab_cap_why(&name, data.len())),
+            ));
+        }
+        if let Some(r) = patch.nodes.iter().find(|r| {
+            r.kind == NodeKind::Object
+                && PD_MTAB_UNBUILT_READERS.contains(&r.name.as_str())
+                && names_table(r, &name)
+        }) {
+            return Err(cerr(
+                r,
+                &pd_reader_refusal(
+                    r,
+                    &format!(
+                        "over table `{}`, which `{}` (node {}) writes at run time (a signal object or a control \
+                         `tabread4` over a table written at run time is not built yet, B88)",
+                        name,
+                        pd_writer_label(n),
+                        n.index
+                    ),
+                ),
+            ));
+        }
+        out.insert(name, data);
+    }
+    Ok(out)
 }

@@ -582,19 +582,11 @@ pub fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
 /// patch, connected or not (quotes [V2] [V4]; measured: an unconnected `adc~ 4` gives 4,
 /// hvcc_gen_C.txt g4). 0 without an `adc~`.
 /// Cycle 64 (measurement only, `pdlang dev queue-diag`): the run-time queue's own verdict on `patch` after the
-/// front-end rewrites `build_graph_module` applies first, and the class check with env~ admitted; the route a real
+/// front-end rewrites `build_graph_module` applies first ([`front_end_passes`], cycle 158: `lower_switches`
+/// included, the graph walk's checks and warnings not), and the class check with env~ admitted; the route a real
 /// emit takes may report a different (earlier) text (B26).
 pub fn queue_diag(patch: &Patch) -> Result<String, String> {
-    let ek = crate::control::else_knob_as_knob(patch);
-    let hvi = crate::control::lower_hv_init(&ek)?;
-    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
-    let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
-    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
-    let cyc = crate::control::expand_clip_controls(&cyc);
-    let cyc = crate::control::expand_lop_controls(&cyc);
-    let cyc = crate::control::insert_binop_vars(&cyc);
-    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
-    let p = crate::control::desugar_gui(&cyc);
+    let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
     crate::control::check_lowered_classes_env(&p, true, true)?;
     let q = crate::control::build_queue(&p)?;
     // Cycle 74 (w1-fm10): + the dispatch program's flat / shared statement counts and its shared bodies.
@@ -612,22 +604,14 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
 }
 
 /// Cycle 67 (measurement only, `pdlang dev queue-diag --all`): [`crate::control::queue_census`] after the same
-/// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line.
-pub fn queue_census(patch: &Patch) -> Vec<String> {
-    let ek = crate::control::else_knob_as_knob(patch);
-    let hvi = match crate::control::lower_hv_init(&ek) {
-        Ok(p) => p,
-        Err(e) => return vec![e],
-    };
-    let cyc = crate::control::drop_cyclone_bitwise_messages(&hvi);
-    let cyc = crate::control::drop_plain_inlet_messages(&cyc).0;
-    let cyc = crate::control::insert_cyclone_cmp_vars(&cyc);
-    let cyc = crate::control::expand_clip_controls(&cyc);
-    let cyc = crate::control::expand_lop_controls(&cyc);
-    let cyc = crate::control::insert_binop_vars(&cyc);
-    let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
-    let p = crate::control::desugar_gui(&cyc);
-    crate::control::queue_census(&p)
+/// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line
+/// (a refusal of the rewrites themselves is the one line). Cycle 158 (O22): renamed from `queue_census`, so the
+/// two functions no longer share a name.
+pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
+    match super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {}) {
+        Ok(p) => crate::control::queue_census(&p),
+        Err(e) => vec![e],
+    }
 }
 
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {

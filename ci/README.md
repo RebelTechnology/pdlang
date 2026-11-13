@@ -109,6 +109,11 @@ ci/run.sh vanobj-pd
                     #   at least 8 rows per prefix p154 / p155 / p157): `array define` / `size` / `sum` / `get` / `max` /
                     #   `min` over an `#X array`, a `table` and an `array define`, from loadbang / metro / host `[r]`,
                     #   onset and count in and out of range, a control sub-patch
+                    # cycle 158 (w1-mtab, B88): also the p158 run-time table probes (harness/evidence/mtab-cycle158/
+                    #   probes, at least 8 rows per prefix p154 / p155 / p157 / p158): control `tabwrite` from a metro
+                    #   and a host `[r]`, `array set` with an onset and a cut list, read by `tabread` / `array size`;
+                    #   Pd's index clamps (negative, past the end, a fraction, +-1e10; NaN only in unit tests), `#A` contents, a `table`
+                    #   without a size, a writer in a control sub-patch, a read-only `tabread` out of range
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
