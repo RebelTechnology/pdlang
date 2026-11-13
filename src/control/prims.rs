@@ -856,9 +856,12 @@ pub const PD_ARRAY_SET_REFUSAL: &str =
 /// inlet 0, a float into an onset or count inlet.
 pub const PD_ARRAY_WALK_MSG_REFUSAL: &str = "a message other than a float into `array quantile`'s inlet 0, a bang, a \
      float or a constant `seed f` into `array random`'s inlet 0, or a float into an onset or count inlet";
-/// Cycle 157: a float into `array size` resizes its table.
+/// Cycle 157: a float into `array size` resizes its table. Cycle 166 (w1-arrsize): a constant one is lowered; this is
+/// now the refusal of a resize value that may not be a finite compile-time constant.
 pub const PD_ARRAY_RESIZE_REFUSAL: &str =
-    "a float into `array size` (it resizes its table, `garray_resize_long`) is not lowered in libpd / pdlang mode";
+    "a float into `array size` that may not be a finite compile-time constant (it resizes its table, \
+     `garray_resize_long`; only a message box of one number into inlet 0 is lowered) is not lowered in libpd / \
+     pdlang mode";
 /// Cycle 157: `array define -k` keeps contents Pd saved after the box, which pdlang does not read.
 pub const PD_ARRAY_KEEP_REFUSAL: &str =
     "`array define -k` (the contents Pd saves after the box are not read by pdlang) is not lowered in libpd / pdlang \
@@ -1446,11 +1449,19 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
     }
     // Cycle 159 (w1-mtabrange, B88): the range operations read a table written at run time from its cells too.
     let writable = true;
+    // Cycle 166 (w1-arrsize): a resizing `array size` names a signal object over its table first.
+    if op == PdArrayOp::Size && pd_resizer_table(patch, n).is_some() {
+        if let Some(w) = pd_resize_sig_refusal(patch, n, &table) {
+            return Err(w);
+        }
+    }
     let data = pd_array_data(patch, n, &table, writable)?;
+    // Cycle 166 (w1-arrsize): a table `array size` resizes at run time is held in cells too.
     let written = patch
         .nodes
         .iter()
-        .any(|m| pd_ctl_writer_table(m) == Some(table.as_str()));
+        .any(|m| pd_ctl_writer_table(m) == Some(table.as_str()))
+        || pd_resizer_tables(patch).contains(&table);
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
     }
@@ -1604,6 +1615,8 @@ fn pd_in_sig_subpatch(patch: &Patch, n: &Node) -> bool {
 /// own shape is `pd_array_spec`'s, checked before the queue is built.)
 pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
+    // Cycle 166 (w1-arrsize): the tables `array size` resizes at run time, their constant sizes checked first.
+    let rsz = pd_resize_lens(patch)?;
     for n in &patch.nodes {
         if n.kind != NodeKind::Object {
             continue;
@@ -1636,7 +1649,10 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         }
         let name = match pd_ctl_writer_table(n) {
             Some(t) => t.to_string(),
-            None => continue,
+            None => match pd_resizer_table(patch, n) {
+                Some(t) => t.to_string(),
+                None => continue,
+            },
         };
         if pd_in_sig_subpatch(patch, n) {
             return Err(cerr(
@@ -1656,6 +1672,12 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
                 n,
                 &pd_reader_refusal(n, &pd_mtab_cap_why(&name, data.len())),
             ));
+        }
+        // Cycle 166 (w1-arrsize): a resized table's cells hold its capacity (the largest size it can take); the
+        // points past its load length start at 0 (`pd_resize_lens` refused a signal object over it).
+        let mut data = data;
+        if let Some(r) = rsz.get(&name) {
+            data.resize(r.cap(), 0.0);
         }
         if let Some(r) = patch.nodes.iter().find(|r| {
             r.kind == NodeKind::Object
@@ -1681,3 +1703,165 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
     }
     Ok(out)
 }
+
+// ---- cycle 166 (w1-arrsize, D5 / B-OP10 step 3c): `array size` with a float resizes its table ----
+//
+// Pd 0.56-5 (pure-data f009fd8d src/x_array.c:425 `array_size_float`): a float into a named `array size` calls
+// `garray_resize_long(y, f)` (src/g_array.c:1327): `n < 1` -> 1, the same size returns, else `array_resize` (:65)
+// keeps the old points and zeroes the new ones from the old length up. In libpd / pdlang mode a table whose every
+// resize value is a compile-time constant is held in cells sized to its capacity (the largest of its load length and
+// those sizes) with its run-time length in one more cell (`QSim::pd_resize_q`); every control reader and writer runs
+// once per length the table can take (`QSim::pd_by_len`). docs/DESIGN-control-runtime.md section 56.
+
+/// Cycle 166: the signal objects that read or write a table by name; none is built over a table resized at run time.
+pub const PD_RESIZE_SIG_CLASSES: &[&str] = &[
+    "tabread~",
+    "tabread4~",
+    "tabosc4~",
+    "tabplay~",
+    "tabwrite~",
+    "tabreceive~",
+    "tabsend~",
+];
+
+/// Cycle 166: the reason a signal object over a resized table is refused.
+pub const PD_RESIZE_SIG_WHY: &str =
+    "(a signal object over a table resized at run time is not built: Pd re-sorts \
+     its DSP chain on such a resize, `canvas_update_dsp`)";
+
+/// Cycle 166: a table `array size` resizes at run time: the first resizing box, the load length and every length
+/// it can take (sorted, distinct, the load length among them).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdResize {
+    pub node: usize,
+    pub load: usize,
+    pub lens: Vec<u32>,
+}
+
+impl PdResize {
+    /// The table's capacity: its largest length.
+    pub fn cap(&self) -> usize {
+        self.lens.iter().copied().max().unwrap_or(1) as usize
+    }
+}
+
+/// Cycle 166: the size `garray_resize_long` gives a table for the float `f` (finite): `(long) f` truncates toward
+/// zero (x86-64 `cvttss2si`), then `n < 1` -> 1. A value beyond the i64 range is far above every cap: it saturates.
+pub fn pd_resize_len(f: f32) -> u64 {
+    let n = f as i64;
+    if n < 1 {
+        1
+    } else {
+        n as u64
+    }
+}
+
+/// Cycle 166: the table `array size` box `n` resizes at run time, if any: a plain-named `array size` with a
+/// connection into inlet 0 from a source that may send something other than a bang.
+pub fn pd_resizer_table(patch: &Patch, n: &Node) -> Option<String> {
+    if !is_pd_array_box(n) {
+        return None;
+    }
+    let (op, name, _, _) = pd_array_args(n).ok()?;
+    if op != PdArrayOp::Size {
+        return None;
+    }
+    patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+        .then_some(name)
+}
+
+/// Cycle 166: every table some `array size` resizes at run time.
+pub fn pd_resizer_tables(patch: &Patch) -> std::collections::HashSet<String> {
+    patch
+        .nodes
+        .iter()
+        .filter_map(|n| pd_resizer_table(patch, n))
+        .collect()
+}
+
+/// Cycle 166: the constant float a message box `s` sends (one number, nothing else), if it is one.
+fn pd_const_msg_float(s: &Node) -> Option<f32> {
+    if s.kind != NodeKind::Placeholder || s.name != "msg" {
+        return None;
+    }
+    match s.body.as_slice() {
+        [t] => pd_text_f32(t),
+        _ => None,
+    }
+}
+
+/// Cycle 166: the refusal of a signal object that reads or writes table `name`, which `array size` box `n` resizes
+/// at run time (Pd re-sorts DSP on a resize of a table used in DSP, `garray_resize_long`'s `canvas_update_dsp`).
+fn pd_resize_sig_refusal(patch: &Patch, n: &Node, name: &str) -> Option<String> {
+    let s = patch.nodes.iter().find(|s| {
+        s.kind == NodeKind::Object
+            && PD_RESIZE_SIG_CLASSES.contains(&s.name.as_str())
+            && names_table(s, name)
+    })?;
+    Some(pd_reader_refusal(
+        s,
+        &format!(
+            "(node {}) over table `{}`, which `array size` (node {}) resizes at run time {}",
+            s.index, name, n.index, PD_RESIZE_SIG_WHY
+        ),
+    ))
+}
+
+/// Cycle 166 (w1-arrsize): every table `array size` resizes at run time in libpd / pdlang mode, with the lengths it
+/// can take, or the refusal of the first shape not built, naming the resizing box: a source into its inlet 0 that is
+/// neither bang-only nor a message box of one finite number ([`PD_ARRAY_RESIZE_REFUSAL`]), a capacity above
+/// [`PD_MTAB_MAX_LEN`], or the table's own refusal ([`pd_array_spec`]'s).
+pub fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>, String> {
+    let mut out: HashMap<String, PdResize> = HashMap::new();
+    for n in &patch.nodes {
+        let Some(name) = pd_resizer_table(patch, n) else {
+            continue;
+        };
+        let mut sizes: Vec<u64> = Vec::new();
+        if let Some(w) = pd_resize_sig_refusal(patch, n, &name) {
+            return Err(cerr(n, &w));
+        }
+        for e in patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+        {
+            match patch.node(e.src_node).and_then(pd_const_msg_float) {
+                Some(f) => sizes.push(pd_resize_len(f)),
+                None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
+            }
+        }
+        let spec = pd_array_spec(patch, n).map_err(|w| cerr(n, &w))?;
+        let r = out.entry(name.clone()).or_insert_with(|| PdResize {
+            node: n.index,
+            load: spec.data.len(),
+            lens: vec![spec.data.len() as u32],
+        });
+        for k in sizes {
+            if k > PD_MTAB_MAX_LEN as u64 {
+                return Err(cerr(
+                    n,
+                    &pd_array_refusal(
+                        n,
+                        &format!(
+                            "resizing table `{}` to {} points (more than the {} a table resized at run time may \
+                             hold, one state word each)",
+                            name, k, PD_MTAB_MAX_LEN
+                        ),
+                    ),
+                ));
+            }
+            r.lens.push(k as u32);
+        }
+        r.lens.sort_unstable();
+        r.lens.dedup();
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+#[path = "arrsize_cycle166_tests.rs"]
+mod arrsize_cycle166_tests;

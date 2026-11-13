@@ -356,7 +356,8 @@ fn each_unbuilt_shape_keeps_its_refusal() {
                 "#X connect 1 0 9 0;\n#X connect 9 0 8 0;\n#X connect 8 0 7 0;\n#X connect 1 0 10 0;\n\
                  #X connect 10 0 11 0;\n",
             ),
-            "a float into `array size` (it resizes its table".to_string(),
+            // Cycle 166 (w1-arrsize): a constant resize is lowered, but no signal object over a resized table.
+            "which `array size` (node 8) resizes at run time (a signal object".to_string(),
         ),
         (
             written(
