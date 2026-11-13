@@ -1261,9 +1261,37 @@ impl DelayPlan {
         }
     }
 
+    /// Cycle 163 (w2-delayin, M8 O7): the phases below, in the order the one function ran them
+    /// (harness/evidence/delayin-cycle163/RESULTS.md).
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
+        let hv_mode = Self::build_hv_mode(patch, force_hv)?;
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        Self::build_writers(patch, &mut plan, &nodes, hv_mode)?;
+        Self::build_delreads(patch, &mut plan, &nodes)?;
+        let bare = Self::build_bare(&plan, &nodes)?;
+        Self::build_vds(patch, &mut plan, &nodes, &bare)?;
+        if plan.tables.is_empty() {
+            return Ok(plan);
+        }
+        Self::build_unread(&plan)?;
+        let ancestors = |start: usize| Self::build_ancestors(patch, start);
+        let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
+        if hv_mode {
+            Self::build_hv_order(patch, &mut plan, &anc)?;
+            return Ok(plan);
+        }
+        Self::build_reader_order(&mut plan, &anc)?;
+        Self::build_vd_order(patch, &mut plan, &anc)?;
+        plan.check_pd_order()?;
+        Ok(plan)
+    }
+
+    /// `build_in` phase 1: hv mode (the per-graph order) and its refusals.
+    fn build_hv_mode(patch: &Patch, force_hv: bool) -> Result<bool, String> {
+        use std::collections::HashSet;
         // Cycle 66 (B74 (b)): a delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
         let hv_mode = force_hv
@@ -1347,9 +1375,17 @@ impl DelayPlan {
                 ));
             }
         }
-        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
-        nodes.sort_by_key(|n| n.index);
-        for n in &nodes {
+        Ok(hv_mode)
+    }
+
+    /// `build_in` phase 2: the delwrite~ tables.
+    fn build_writers(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        nodes: &[&pdparse::Node],
+        hv_mode: bool,
+    ) -> Result<(), String> {
+        for n in nodes {
             #[allow(clippy::single_match)]
             match n.name.as_str() {
                 "delwrite~" => {
@@ -1438,6 +1474,15 @@ impl DelayPlan {
                 _ => {}
             }
         }
+        Ok(())
+    }
+
+    /// `build_in` phase 3: pd-mode tables and the delread~ readers.
+    fn build_delreads(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        nodes: &[&pdparse::Node],
+    ) -> Result<(), String> {
         // Cycle 105 (B105 step 4): under `-fcompat=libpd` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
         // delay rule (`pd_delay_samples`). Cycle 117 (w1-pdvd): a table a vd~ / delread4~ reads too (its vd~ is Pd's
         // `sigvd_perform`, `PdVd`). Pd's DSP sort: `pd_writer_first`.
@@ -1447,7 +1492,7 @@ impl DelayPlan {
                 t.pd = true;
             }
         }
-        for n in &nodes {
+        for n in nodes {
             if n.name != "delread~" {
                 continue;
             }
@@ -1518,11 +1563,19 @@ impl DelayPlan {
                 pd,
             });
         }
+        Ok(())
+    }
+
+    /// `build_in` phase 4: the bare `table`s a vd~ may read.
+    fn build_bare(
+        plan: &DelayPlan,
+        nodes: &[&pdparse::Node],
+    ) -> Result<Vec<(String, usize)>, String> {
         // Bare `table <name> <n>` objects (cycle 33): only as the zero table of a
         // vd~ with no delwrite~ (verbatim test-vd.pd). A bare table that shares
         // its name with a delwrite~'s `del-<name>` table is unverified.
         let mut bare: Vec<(String, usize)> = Vec::new();
-        for n in &nodes {
+        for n in nodes {
             if n.name != "table" {
                 continue;
             }
@@ -1541,7 +1594,17 @@ impl DelayPlan {
                 bare.push((tn.clone(), n.index));
             }
         }
-        for n in &nodes {
+        Ok(bare)
+    }
+
+    /// `build_in` phase 5: the vd~ / delread4~ readers (and the bare tables they read).
+    fn build_vds(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        nodes: &[&pdparse::Node],
+        bare: &[(String, usize)],
+    ) -> Result<(), String> {
+        for n in nodes {
             if n.name != "vd~" && n.name != "delread4~" {
                 continue;
             }
@@ -1645,9 +1708,11 @@ impl DelayPlan {
                 pd,
             });
         }
-        if plan.tables.is_empty() {
-            return Ok(plan);
-        }
+        Ok(())
+    }
+
+    /// `build_in` phase 6: every table has a reader.
+    fn build_unread(plan: &DelayPlan) -> Result<(), String> {
         for (ti, t) in plan.tables.iter().enumerate() {
             if !plan.readers.iter().any(|r| r.table == ti)
                 && !plan.vds.iter().any(|v| v.table == ti)
@@ -1659,66 +1724,85 @@ impl DelayPlan {
                 ));
             }
         }
+        Ok(())
+    }
+
+    /// `build_in`'s ancestors (the old closure's body).
+    fn build_ancestors(patch: &Patch, start: usize) -> std::collections::HashSet<usize> {
+        use std::collections::HashSet;
         // Backward reachability (all edges) from each writer.
-        let ancestors = |start: usize| -> HashSet<usize> {
-            let mut seen: HashSet<usize> = HashSet::new();
-            let mut stack = vec![start];
-            while let Some(x) = stack.pop() {
-                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-                    if seen.insert(e.src_node) {
-                        stack.push(e.src_node);
-                    }
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut stack = vec![start];
+        while let Some(x) = stack.pop() {
+            for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                if seen.insert(e.src_node) {
+                    stack.push(e.src_node);
                 }
             }
-            seen
-        };
-        let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
-        if hv_mode {
-            // Cycle 66: every read / write in hvcc's order (cascades and cross-coupled lines
-            // included); only a vd~ whose delay time depends on a delay read stays refused.
-            let readers_nodes: HashSet<usize> = plan
-                .readers
-                .iter()
-                .map(|r| r.node)
-                .chain(plan.vds.iter().map(|v| v.node))
-                .collect();
-            for v in plan.vds.iter() {
-                if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
-                    return Err(format!(
-                        "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
-                         schedule is not verified",
-                        v.node, r
-                    ));
-                }
-            }
-            // Cycle 117 (w1-pdvd): pd-mode readers are sequenced in Pd's order against their writers.
-            let pd_wf: std::collections::HashMap<usize, bool> = plan
-                .readers
-                .iter()
-                .filter_map(|r| r.pd.map(|p| (r.node, p.writer_first)))
-                .chain(
-                    plan.vds
-                        .iter()
-                        .filter_map(|v| v.pd.map(|p| (v.node, p.writer_first))),
-                )
-                .collect();
-            let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
-            for r in plan.readers.iter_mut() {
-                let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
-                let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
-                r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
-            }
-            for v in plan.vds.iter_mut() {
-                let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
-                let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
-                if let Some(p) = v.pd.as_mut() {
-                    p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
-                }
-            }
-            plan.hv_seq = Some(seq);
-            plan.check_pd_order()?;
-            return Ok(plan);
         }
+        seen
+    }
+
+    /// `build_in` phase 7 (hv mode): every read / write in hvcc's per-graph order.
+    #[allow(clippy::needless_borrow)]
+    fn build_hv_order(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        anc: &[std::collections::HashSet<usize>],
+    ) -> Result<(), String> {
+        use std::collections::HashSet;
+        let ancestors = |start: usize| Self::build_ancestors(patch, start);
+        // Cycle 66: every read / write in hvcc's order (cascades and cross-coupled lines
+        // included); only a vd~ whose delay time depends on a delay read stays refused.
+        let readers_nodes: HashSet<usize> = plan
+            .readers
+            .iter()
+            .map(|r| r.node)
+            .chain(plan.vds.iter().map(|v| v.node))
+            .collect();
+        for v in plan.vds.iter() {
+            if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
+                return Err(format!(
+                    "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
+                         schedule is not verified",
+                    v.node, r
+                ));
+            }
+        }
+        // Cycle 117 (w1-pdvd): pd-mode readers are sequenced in Pd's order against their writers.
+        let pd_wf: std::collections::HashMap<usize, bool> = plan
+            .readers
+            .iter()
+            .filter_map(|r| r.pd.map(|p| (r.node, p.writer_first)))
+            .chain(
+                plan.vds
+                    .iter()
+                    .filter_map(|v| v.pd.map(|p| (v.node, p.writer_first))),
+            )
+            .collect();
+        let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
+        for r in plan.readers.iter_mut() {
+            let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
+            r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
+        }
+        for v in plan.vds.iter_mut() {
+            let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
+            if let Some(p) = v.pd.as_mut() {
+                p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
+            }
+        }
+        plan.hv_seq = Some(seq);
+        plan.check_pd_order()?;
+        Ok(())
+    }
+
+    /// `build_in` phase 8: the delread~ order against the writers (historical rules).
+    fn build_reader_order(
+        plan: &mut DelayPlan,
+        anc: &[std::collections::HashSet<usize>],
+    ) -> Result<(), String> {
         for r in plan.readers.iter_mut() {
             for (ti, a) in anc.iter().enumerate() {
                 if !a.contains(&r.node) {
@@ -1739,6 +1823,17 @@ impl DelayPlan {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// `build_in` phase 9: the vd~ order against the writers (historical rules) and its pd-mode `written` flag.
+    fn build_vd_order(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        anc: &[std::collections::HashSet<usize>],
+    ) -> Result<(), String> {
+        use std::collections::HashSet;
+        let ancestors = |start: usize| Self::build_ancestors(patch, start);
         // vd~ (cycle 33): hvcc's order verified (generated process(), evidence
         // vd-cycle33.txt) for a vd~ outside every writer's input chain (read
         // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
@@ -1776,8 +1871,7 @@ impl DelayPlan {
                 p.written = !first;
             }
         }
-        plan.check_pd_order()?;
-        Ok(plan)
+        Ok(())
     }
 
     /// Cycle 105: a pd-mode reader whose writer Pd runs first may have a zero delay, which the per-sample body
