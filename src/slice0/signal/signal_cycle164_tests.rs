@@ -462,6 +462,50 @@ fn queue_diag_class_check() {
     assert_eq!(census, crate::control::queue_census(&fe));
 }
 
+/// A refusal of the queue build itself (after the class check passes) is `queue_diag`'s error: a `metro` period
+/// that is no `hv_uint32_t` at 192 kHz (`1e8` ms x 192). The rewrites' stderr warnings (pd2hv's for the non-number
+/// argument of `-~ foo`) are dropped: the verdict is the queue plan's, and nothing is printed.
+#[test]
+fn queue_diag_build_refusal_and_dropped_warnings() {
+    let met =
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 1e+08;\n#X msg 0 0 440;\n\
+#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+#X connect 3 0 4 0;\n";
+    let p = pp(met, CompatMode::Hvcc);
+    let fe =
+        super::super::build::front_end_passes(&p, &super::super::build::no_checks, &mut |_| {})
+            .expect("rewrites");
+    assert!(crate::control::check_lowered_classes_env(&fe, true, true).is_ok());
+    let e = crate::control::build_queue(&fe).expect_err("period refused");
+    assert_eq!(queue_diag(&p), Err(e.clone()));
+    assert_eq!(
+        queue_refusal_census(&p).first(),
+        Some(&format!("refusal: {}", e))
+    );
+
+    let warn = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 440;\n#X obj 0 0 osc~;\n\
+#X obj 0 0 -~ foo;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+#X connect 3 0 4 0;\n";
+    let p = pp(warn, CompatMode::Hvcc);
+    let mut warns = Vec::new();
+    let fe = super::super::build::front_end_passes(&p, &super::super::build::no_checks, &mut |w| {
+        warns.push(w.to_string())
+    })
+    .expect("rewrites");
+    assert!(!warns.is_empty(), "the patch makes a rewrite warning");
+    let q = crate::control::build_queue(&fe).expect("queue");
+    let r = queue_diag(&p).expect("accepted");
+    assert!(
+        r.starts_with(&format!("targets {} delays 0 envs 0 ", q.targets.len())),
+        "{}",
+        r
+    );
+    assert_eq!(
+        queue_refusal_census(&p),
+        vec!["queue: OK after the removals above".to_string()]
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Signal: kids / find / node_index
 // ---------------------------------------------------------------------------------------------------------------
