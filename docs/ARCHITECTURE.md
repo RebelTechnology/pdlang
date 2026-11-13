@@ -99,7 +99,7 @@ arm calling the family function that holds its old bodies. rca cog / cyc / lines
 39 / 150, `resolve_range` (`clip~` `wrap~`) 10 / 19 / 127, `resolve_simple_filter` (`lop~` `hip~` `bp~`) 35 / 54 /
 217, `resolve_math` (`abs~` `exp~` `q8_sqrt~` `mtof~` `dbtopow~` `dbtorms~` `ftom~` `powtodb~` `rmstodb~`
 `samphold~` `cos~` `sqrt~`) 39 / 53 / 242, `resolve_raw_filter` (`rpole~` `rzero~` `rzero_rev~` `biquad~` `cpole~`
-`czero~` `czero_rev~` `vcf~`) 98 / 104 / 444, `resolve_receive_delay` (`r~` `receive~` `catch~` `delread~` `vd~`
+`czero~` `czero_rev~` `vcf~`) 98 / 104 / 444 (1 / 6 / 23 after the cycle-166 split, below), `resolve_receive_delay` (`r~` `receive~` `catch~` `delread~` `vd~`
 `delread4~`) 33 / 32 / 135, `resolve_cyclone` (the cyclone binops, `bitnot~`, unary maths and trig) 53 / 47 / 206,
 `resolve_sig_let` (a sub-patch `inlet~` / `outlet~`) 3 / 4 / 34. A new object's arm goes in its family's `match` and
 gets one dispatcher line. Release irdiff identical in all three modes (`harness/evidence/resolve-cycle159/RESULTS.md`).
@@ -178,6 +178,13 @@ unchanged). rca cog / cyc / lines: `build_in` 2 / 16 / 25 (was 195 / 165 / 518),
 closure) 6 / 5 / 14, `build_hv_order` (hvcc's per-graph order) 7 / 22 / 52, `build_reader_order` 10 / 5 / 26,
 `build_vd_order` 12 / 12 / 46. Crate functions over cog 25: 130 -> 129, over cyc 25: 149 -> 148, over 100 sloc: 147
 -> 146. Release irdiff identical in all three modes (`harness/evidence/delayin-cycle163/RESULTS.md`).
+
+`resolve_raw_filter` (O7, cycle 166) is now a dispatcher: one `match` on the class, each arm calling the function
+that holds its old body unchanged (same file, after the dispatcher). rca cog / cyc / lines: `resolve_raw_filter` 1 / 6
+/ 23 (was 98 / 104 / 444), `resolve_real_filter` (`rpole~` `rzero~` `rzero_rev~`) 16 / 29 / 115, `resolve_biquad` 7
+/ 11 / 65, `resolve_complex_filter` (`cpole~` `czero~` `czero_rev~`) 22 / 30 / 126, `resolve_vcf` 19 / 32 / 156. Crate
+functions over cog 25: 131 -> 130, over cyc 25: 153 -> 155, over 100 sloc: 152 -> 154 (the families stay long,
+straight-line code). Release irdiff identical in all three modes (`harness/evidence/rawfilter-cycle166/RESULTS.md`).
 
 ### 1.4 Mode branching
 
@@ -450,8 +457,10 @@ Then O7, one function per step: `resolve_edge` **done in cycle 159** (1.3: a dis
 `QSim::send_inner` **done in cycle 160** (1.3: a dispatcher and twelve family functions), `build_queue_with` **done
 in cycle 161** (1.3: its phases as 30 functions), `build_graph_module_inner` **done in cycle 162** (1.3: its phases
 as 27 functions), `DelayPlan::build_in` **done in cycle 163** (1.3: its phases as 14 functions; taken ahead of
-`ControlPlan::build_mode_core` because a D5 worker owned `src/control/plan.rs` that cycle), `ControlPlan::build_mode_core`
-next; O6 at any time.
+`ControlPlan::build_mode_core` because a D5 worker owned `src/control/plan.rs` that cycle), `resolve_raw_filter`
+**done in cycle 166** (1.3: a dispatcher and four family functions, rca 98 / 104 / 444 -> 1 / 6 / 23; taken ahead of
+`ControlPlan::build_mode_core` for the same reason), `ControlPlan::build_mode_core` and `resolve_source` next; O6 at
+any time.
 
 ## 5. What part 2 did not measure
 

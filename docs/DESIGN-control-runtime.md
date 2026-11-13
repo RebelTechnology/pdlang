@@ -2561,7 +2561,7 @@ refusals):
    name (the table-namespace check); a `tabwrite` with no name, a `$` / quoted name, an extra argument, a connection
    from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a writer inside a
    sub-patch of a patch with a signal sub-patch (`pd_in_sig_subpatch`); a table above the cap.
-7. **Limits.** A written table's size is fixed (no resize). `pd_in_sig_subpatch` is coarse: a writer in ANY sub-patch of
+7. **Limits.** A written table's size is fixed (no resize; cycle 166: a constant resize is built, section 56). `pd_in_sig_subpatch` is coarse: a writer in ANY sub-patch of
    a patch that has a signal sub-patch somewhere is refused, also when its own sub-patch is control-only. A list into
    `tabwrite` with a symbol element stores it as 0 where Pd posts an error for the float inlet. A table only a
    loadbang list fills keeps cycle 122's folded contents for `tabread`.
@@ -2807,3 +2807,49 @@ How pdlang lowers them (hvcc mode keeps the class refused):
 Evidence: `harness/evidence/arrq-cycle163/RESULTS.md` (the p163 probes vs libpd in the `vanobj-pd` leg of `full`, the
 unit tests `src/control/arrq_cycle163_tests.rs` and the two that fail on 5c27b418, the gates and the release
 irdiff).
+
+## 56. `array size` with a float resizes its table in libpd / pdlang mode (cycle 166, D5 / B-OP10 step 3c, first half)
+
+Pd 0.56-5's rule (pure-data f009fd8d):
+
+- `array_size_float` (`src/x_array.c:425`): for a named table (`array size NAME`; the `-s` struct-pointer form is
+  refused, section 49) it finds the `garray` and calls `garray_resize_long(y, f)`. A `#X array`, a `table` and an
+  `array define` are all garrays.
+- `garray_resize_long` (`src/g_array.c:1327`): `n = (long) f` (x86-64 `cvttss2si`: truncation toward zero), `n < 1`
+  -> 1; the same size returns; else `array_resize_and_redraw` -> `array_resize` (`:65`): `resizebytes`, then
+  `word_initvec` zeroes only the points from the old length up. The old points are kept; points a shrink drops come
+  back as 0 when the table grows again. A table used in DSP (`x_usedindsp`) calls `canvas_update_dsp`.
+
+How pdlang lowers it (hvcc mode keeps the class refused):
+
+1. **The rule.** A table is resized at run time when an `array size NAME` box has a connection into inlet 0 from a
+   source that may send more than a bang (`pd_resizer_table`, prims.rs). Every such source must be a message box of one
+   finite number (`pd_const_msg_float`); the table then takes one of a finite set of lengths: its load length and each
+   constant's `pd_resize_len` (the truncation, at least 1). `pd_resize_lens` returns them per table (`PdResize`).
+2. **Capacity and cells.** The table is a run-time table (`pd_mtab_init` lists it, section 50) whose cells hold its
+   capacity, the largest of those lengths (the points past the load length start at 0); `QueuePlan::mtabs` records
+   the capacity. One more cell after them holds the current length (`QSim::mtab_lc`), its load length at start.
+3. **A resize** (`QSim::pd_resize_q`): the length cell takes the new length and the cells from it to the capacity are
+   stored 0 (constant-index `StoreAt`s, `capacity - n` of them). Every writer is cut at the current length, so the
+   cells past it stay 0, and a later grow finds the zeros `word_initvec` writes. Resizing to the same size changes
+   nothing, as Pd's early return.
+4. **Readers and writers** (`QSim::pd_by_len`): a control `tabread` / `tabread4` / `tabwrite` (`pd_tab_q`) and every
+   `array` box but `define` / `size` (`pd_array_q`: `sum`, `get`, `max`, `min`, `set`, `quantile`, `random`) over a
+   resized table are generated once per length it can take, each under a `QCond::BitsEq` branch on the length cell,
+   with `QSim::mtab` giving that length: the existing lowering (sections 50, 51, 54, 55) runs unchanged at a constant
+   length, so no queue IR, reference-machine or range-analysis change was needed. A reader's output is generated in
+   each branch (statement count times the number of lengths, under `MAX_QUEUE_FLAT_STMTS`). A shared proc (pass 2)
+   never inherits a caller's branch length. An `array size` bang outputs the length cell.
+5. **Refused**, each with its own text: a resize value that may not be a finite constant (`PD_ARRAY_RESIZE_REFUSAL`,
+   e.g. a `[r]` or a `$1` into the size inlet, or a message box of two atoms); a capacity above `PD_MTAB_MAX_LEN`
+   ("resizing table `T` to N points (more than the 65536 ..."); a signal object over a resized table
+   (`PD_RESIZE_SIG_CLASSES`: `tabread~`, `tabread4~`, `tabosc4~`, `tabplay~`, `tabwrite~`, `tabreceive~`, `tabsend~`;
+   Pd re-sorts DSP there, later work, `PD_RESIZE_SIG_WHY`); an `array get` whose range is empty, or over 255 points,
+   at one of the lengths the table can take.
+6. **Layout.** New cells only for a patch that resizes a table; hvcc-mode release irdiff identical, and in libpd /
+   pdlang mode only the new p166 probes differ (refused on master).
+
+Probes (`harness/evidence/arrsize-cycle166/probes`, the `vanobj-pd` leg of `full`): grow, shrink then grow, a size
+below 1, fractions, the same size twice, `array size` bangs, `tabread` / `tabread4` / `array sum` / `get` / `max` /
+`min` past the old end, `tabwrite` / `array set` cut at the length, an `#X array`, a `table`, an `array define`,
+resizes from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence: `harness/evidence/arrsize-cycle166/RESULTS.md`.

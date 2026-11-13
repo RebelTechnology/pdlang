@@ -147,6 +147,10 @@ ci/run.sh vanobj-pd
                     #   zero points; onset / count arguments and inlets; a `tabwrite`-written table) and `array random`
                     #   (`seed`, two boxes beside a `random`, a float and a count inlet over an `array set`-written
                     #   table, a host bang)
+                    # cycle 166 (w1-arrsize, D5): also the p166 probes (harness/evidence/arrsize-cycle166/probes,
+                    #   at least 8 rows per prefix p154 .. p166): a constant float into `array size` resizing its table
+                    #   (grow, shrink then grow, a size below 1, fractions; the control readers and writers past the
+                    #   old end; `#X array` / `table` / `array define`; loadbang, metro and host `[r pin]` resizes)
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

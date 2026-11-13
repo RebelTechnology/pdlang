@@ -99,6 +99,12 @@ pub(super) struct QSim<'a> {
     pub(super) mtab_of: HashMap<String, (u32, u32)>,
     pub(super) mtabs: Vec<(String, u32, u32)>,
     pub(super) mtab_ix: HashMap<usize, u32>,
+    /// Cycle 166 (w1-arrsize, D5): the tables `array size` resizes at run time (`pd_resize_lens`, computed when first
+    /// needed), each one's length cell (name -> cell, its load length at start), and the length the reader being
+    /// generated runs at (set by [`QSim::pd_by_len`] for each length the table can take; cleared by a resize).
+    pub(super) mtab_rsz: Option<HashMap<String, PdResize>>,
+    pub(super) mtab_lc: HashMap<String, u32>,
+    pub(super) mtab_ovr: HashMap<String, u32>,
     /// Cycle 163 (w1-arrq, D5): each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
     pub(super) arr_rand: HashMap<usize, u32>,
@@ -639,8 +645,12 @@ impl<'a> QSim<'a> {
                     .collect();
                 let saved = self.nloc;
                 self.nloc = args.len() as u32;
+                // Cycle 166 (w1-arrsize): a proc is called from every place that sends its key, so no table length a
+                // caller's branch fixed (`pd_by_len`) holds inside it.
+                let ovr = std::mem::take(&mut self.mtab_ovr);
                 let mut body = Vec::new();
                 let r = self.send_plain(node, inlet, &pmsg, &mut body, depth);
+                self.mtab_ovr = ovr;
                 let nl = self.nloc;
                 self.nloc = saved;
                 r?;
@@ -2729,6 +2739,33 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        // Cycle 166 (w1-arrsize): a reader or writer over a table resized at run time runs once per length it can
+        // take; `array size` itself reads (a bang) or sets (a float) the length cell.
+        let (op, table) = match self.arr_spec.get(&node) {
+            Some(s) => (s.0.op, s.0.table.clone()),
+            None => {
+                let s = pd_array_spec(self.p, n).map_err(|w| cerr(n, &w))?;
+                (s.op, s.table)
+            }
+        };
+        if matches!(op, PdArrayOp::Size | PdArrayOp::Define) {
+            return self.pd_array_q_at(node, n, inlet, msg, out, depth);
+        }
+        self.pd_by_len(n, &table, out, |s, o| {
+            s.pd_array_q_at(node, n, inlet, msg, o, depth)
+        })
+    }
+
+    /// Cycle 157: [`QSim::pd_array_q`] at the table's current length.
+    fn pd_array_q_at(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let (spec, odyn, cdyn) = match self.arr_spec.get(&node) {
             Some(s) => s.clone(),
             None => {
@@ -2765,11 +2802,16 @@ impl<'a> QSim<'a> {
             PdArrayOp::Size => {
                 return match (inlet, body) {
                     (0, Some(None)) => {
-                        self.emit(node, 0, &[QAtom::F(QV::K(len as f32))], out, depth)
+                        // Cycle 166 (w1-arrsize): the length cell of a table resized at run time.
+                        let v = self.pd_len_value(n, &spec.table, len, out)?;
+                        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+                    }
+                    (0, Some(Some(QV::K(f)))) if self.resize_of(&spec.table)?.is_some() => {
+                        self.pd_resize_q(n, &spec.table, f, out)
                     }
                     (0, Some(Some(_))) => Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
                     _ => refuse(PD_ARRAY_MSG_REFUSAL),
-                }
+                };
             }
             PdArrayOp::Set => return self.pd_array_set_q(node, n, inlet, msg, &spec, odyn, out),
             _ => {}
@@ -2932,8 +2974,37 @@ fn pd_list_floats(msg: &[QAtom]) -> Option<Vec<QV>> {
 
 impl<'a> QSim<'a> {
     /// Cycle 158 (w1-mtab, B88): the cells of run-time-written table `name` (first cell, points), given its Pd
-    /// load-time contents (`pd_mtab_init`) the first time it is reached.
+    /// load-time contents (`pd_mtab_init`) the first time it is reached. Cycle 166 (w1-arrsize): a table resized at
+    /// run time has the points of the length the reader being generated runs at ([`QSim::pd_by_len`]).
     fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
+        let (base, cap) = self.mtab_cells(n, name)?;
+        if self.resize_of(name)?.is_none() {
+            return Ok((base, cap));
+        }
+        match self.mtab_ovr.get(name) {
+            Some(l) => Ok((base, *l)),
+            None => Err(cerr(
+                n,
+                "a table resized at run time reached outside its length dispatch (internal)",
+            )),
+        }
+    }
+
+    /// Cycle 166 (w1-arrsize): the table `array size` resizes at run time named `name`, if it is one (libpd / pdlang
+    /// mode: a run-time-written table).
+    fn resize_of(&mut self, name: &str) -> Result<Option<PdResize>, String> {
+        if !self.mtab_init.contains_key(name) {
+            return Ok(None);
+        }
+        if self.mtab_rsz.is_none() {
+            self.mtab_rsz = Some(pd_resize_lens(self.p)?);
+        }
+        Ok(self.mtab_rsz.as_ref().and_then(|m| m.get(name)).cloned())
+    }
+
+    /// Cycle 158: the cells of run-time-written table `name` (first cell, all its points: a resized table's
+    /// capacity), made the first time it is reached; cycle 166: a resized table's length cell after them.
+    fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
         if let Some(t) = self.mtab_of.get(name) {
             return Ok(*t);
         }
@@ -2951,7 +3022,113 @@ impl<'a> QSim<'a> {
         self.cells.extend_from_slice(&data);
         self.mtab_of.insert(name.to_string(), (base, len));
         self.mtabs.push((name.to_string(), base, len));
+        if let Some(r) = self.resize_of(name)? {
+            self.mtab_lc
+                .insert(name.to_string(), self.cells.len() as u32);
+            self.cells.push(r.load as f32);
+        }
         Ok((base, len))
+    }
+
+    /// Cycle 166 (w1-arrsize, D5): the current length of table `name` read by an `array size` bang: its length cell
+    /// when `array size` resizes it at run time, else `len`.
+    fn pd_len_value(
+        &mut self,
+        n: &Node,
+        name: &str,
+        len: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        if self.resize_of(name)?.is_none() {
+            return Ok(QV::K(len as f32));
+        }
+        self.mtab_cells(n, name)?;
+        let lc = self.mtab_lc[name];
+        self.let_(out, QE::Load(lc))
+    }
+
+    /// Cycle 166 (w1-arrsize, D5): `garray_resize_long` (pure-data f009fd8d src/g_array.c:1327) of table `name` by
+    /// the constant float `f` (`pd_resize_lens` checked every resize value is one): the length cell becomes
+    /// `pd_resize_len(f)`, and the cells from it to the capacity are zeroed (so a later grow finds the zeros
+    /// `array_resize`'s `word_initvec` writes: every writer is cut at the length, so those cells stay 0).
+    fn pd_resize_q(
+        &mut self,
+        n: &Node,
+        name: &str,
+        f: f32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let r = match self.resize_of(name)? {
+            Some(r) => r,
+            None => return Err(cerr(n, PD_ARRAY_RESIZE_REFUSAL)),
+        };
+        let k = pd_resize_len(f);
+        if !r.lens.iter().any(|l| *l as u64 == k) {
+            return Err(cerr(
+                n,
+                "an `array size` resize value the static check did not see (internal)",
+            ));
+        }
+        let (base, cap) = self.mtab_cells(n, name)?;
+        let lc = self.mtab_lc[name];
+        self.push(out, QStmt::Store(lc, QV::K(k as f32)))?;
+        for i in k as u32..cap {
+            self.push(
+                out,
+                QStmt::StoreAt {
+                    base,
+                    len: cap,
+                    idx: QV::K(i as f32),
+                    v: QV::K(0.0),
+                },
+            )?;
+        }
+        self.mtab_ovr.remove(name);
+        Ok(())
+    }
+
+    /// Cycle 166 (w1-arrsize, D5): generate `body` (a control reader or writer of table `name`) once per length the
+    /// table can take when `array size` resizes it at run time, each under a branch on its length cell, with
+    /// [`QSim::mtab`] giving that length; else once. A reader inside `body`'s output branches again (a resize may
+    /// come between); every reader computes its values before it emits.
+    fn pd_by_len(
+        &mut self,
+        n: &Node,
+        name: &str,
+        out: &mut Vec<QStmt>,
+        mut body: impl FnMut(&mut Self, &mut Vec<QStmt>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let lens = match self.resize_of(name)? {
+            Some(r) => r.lens,
+            None => return body(self, out),
+        };
+        self.mtab_cells(n, name)?;
+        let lc = self.mtab_lc[name];
+        let lv = self.let_(out, QE::Load(lc))?;
+        let prior = self.mtab_ovr.get(name).copied();
+        let mut tail: Vec<QStmt> = Vec::new();
+        for (i, l) in lens.iter().enumerate().rev() {
+            let mut b = Vec::new();
+            self.mtab_ovr.insert(name.to_string(), *l);
+            let r = body(self, &mut b);
+            match prior {
+                Some(p) => self.mtab_ovr.insert(name.to_string(), p),
+                None => self.mtab_ovr.remove(name),
+            };
+            r?;
+            if i + 1 == lens.len() {
+                tail = b;
+            } else {
+                self.nstmt += 1;
+                tail = vec![QStmt::If(
+                    QCond::BitsEq(lv.clone(), (*l as f32).to_bits()),
+                    b,
+                    tail,
+                )];
+            }
+        }
+        out.extend(tail);
+        Ok(())
     }
 
     /// Cycle 158 (w1-mtab, D5 / B88): a message into a libpd / pdlang-mode control `tabwrite NAME` or `tabread NAME`
@@ -2965,6 +3142,25 @@ impl<'a> QSim<'a> {
     /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it). Cycle 162 (w1-ctltr4): `tabread4` as
     /// `tabread`, its value [`pd_tabread4`] (`QE::Cell4` over the cells, `QE::PdTab4` over a read-only table).
     pub(super) fn pd_tab_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // Cycle 166 (w1-arrsize): over a table resized at run time, once per length it can take.
+        match n.args.first() {
+            Some(Arg::Sym(t)) => self.pd_by_len(n, t, out, |s, o| {
+                s.pd_tab_q_at(node, n, inlet, msg, o, depth)
+            }),
+            _ => self.pd_tab_q_at(node, n, inlet, msg, out, depth),
+        }
+    }
+
+    /// Cycle 158: [`QSim::pd_tab_q`] at the table's current length.
+    fn pd_tab_q_at(
         &mut self,
         node: usize,
         n: &'a Node,
@@ -3219,6 +3415,33 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, "a run-time `array get` range (internal)"));
             }
             let (o, k) = pd_array_range(len, spec.onset, spec.count);
+            // Cycle 166 (w1-arrsize): over a resized table, at each length it can take (`pd_array_spec` checked the
+            // load length).
+            if k == 0 {
+                return Err(cerr(
+                    n,
+                    &pd_array_refusal(
+                        n,
+                        &format!(
+                            "over an empty range at the length {} table `{}` can take (Pd outputs an empty list)",
+                            len, spec.table
+                        ),
+                    ),
+                ));
+            }
+            if k > PD_ARRAY_RANGE_MAX_LEN {
+                return Err(cerr(
+                    n,
+                    &pd_array_refusal(
+                        n,
+                        &format!(
+                            "over table `{}`, written at run time, with a range of {} points (more than the {} pdlang \
+                             lowers in one list)",
+                            spec.table, k, PD_ARRAY_RANGE_MAX_LEN
+                        ),
+                    ),
+                ));
+            }
             let mut atoms = Vec::with_capacity(k);
             for i in o..o + k {
                 let v = self.let_(out, QE::CellAt(base, len32, QV::K(i as f32)))?;

@@ -1866,7 +1866,7 @@ fn resolve_math(
 }
 
 /// Pd's raw filters and `vcf~`: `rpole~`, `rzero~`, `rzero_rev~`, `biquad~`, `cpole~`, `czero~`, `czero_rev~` and
-/// `vcf~` (`resolve_edge`'s arms).
+/// `vcf~` (`resolve_edge`'s arms). Cycle 166 (M8 O7): one function per family, each arm's body moved verbatim.
 fn resolve_raw_filter(
     patch: &Patch,
     edge: &pdparse::Edge,
@@ -1878,438 +1878,487 @@ fn resolve_raw_filter(
 ) -> Result<Signal, String> {
     match src.name.as_str() {
         "rpole~" | "rzero~" | "rzero_rev~" => {
-            // hvcc's raw real filters as USER objects (cycle 28, see
-            // `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
-            // per-sample coefficient). No `@hv_arg` / `$N`, so in hvcc mode a creation arg is
-            // IGNORED (libpd / pdlang mode: see `pd_coef_key` below) (measured: `rpole~ 0.9` with nothing on inlet 1 renders
-            // exactly like `rpole~`, = coefficient 0). An edge into inlet >= 2 is
-            // a hard error (C6). Fan-in into either inlet is the generic cascade.
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= 2)
-            {
-                return Err(format!(
-                    "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has two \
-                     signal inlets (0 = x, 1 = coefficient)",
-                    src.name, src.index, e.dst_inlet, e.src_node, src.name
-                ));
-            }
-            // Cycle 82 (B78 BF-24): inlet 0 with NO connection (e.g. after a control message into it was dropped,
-            // control::drop_plain_inlet_messages): hvcc disconnects the [inlet~]'s inner connections (F19).
-            // rpole~: the IR `__rpole~f` reads the ZERO buffer (F21 F22), so x = 0 through the kernel. rzero~ /
-            // rzero_rev~: the `[-~]` / `[*~]` fed by x is a binop with an empty left inlet, removed by hv2ir (Q23),
-            // and what is left outputs exactly +0 (rzero~: nothing reaches outlet~; rzero_rev~: `[-~]` becomes
-            // `- 0` = a pass-through of `__del1~f` of ZERO).
-            let has_x = patch
-                .edges
-                .iter()
-                .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
-            if !has_x && src.name != "rpole~" {
-                return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
-            }
-            let x = if has_x {
-                resolve_signal(
-                    patch,
-                    src.index,
-                    0,
-                    oscs_order,
-                    lops_order,
-                    noises_order,
-                    srp,
-                )?
-            } else {
-                Signal::Sig(zero_inlet_key(src.index), 0.0)
-            };
-            let coef = if patch
-                .edges
-                .iter()
-                .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
-            {
-                Some(Box::new(resolve_signal(
-                    patch,
-                    src.index,
-                    1,
-                    oscs_order,
-                    lops_order,
-                    noises_order,
-                    srp,
-                )?))
-            } else if patch.compat.follows_pd() {
-                // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigrpole_new / sigrzero_new /
-                // sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT creation arg (default 0) into the
-                // coefficient signal inlet's scalar, used while inlet 1 has no signal connection (a connected
-                // signal replaces it). The scalar is a t_float from Pd's `atof`: the f64 rounded once to f32.
-                // Cycle 124 (w3-pdcpole): with no arg the scalar is Pd's default 0, which the kernel still
-                // multiplies (`last * 0` is -0 / NaN for a negative / non-finite `last`, as in Pd).
-                let v = match src.args.first() {
-                    None => 0.0,
-                    Some(a) => a.as_num().ok_or_else(|| {
-                        format!(
-                            "{} (node {}) coefficient arg is not a number",
-                            src.name, src.index
-                        )
-                    })?,
-                };
-                Some(Box::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
-            } else {
-                None
-            };
-            let kind = match src.name.as_str() {
-                // Cycle 124 (w3-pdcpole, D2): Pd's sigrpole_perform (its block-end flush) in libpd / pdlang mode;
-                // Pd's rzero~ / rzero_rev~ compute as hvcc's (no flush), so they keep their kinds.
-                "rpole~" if patch.compat.follows_pd() => FilterKind::PdRPole,
-                "rpole~" => FilterKind::RPoleSig,
-                "rzero~" => FilterKind::RZeroSig,
-                _ => FilterKind::RZeroRevSig,
-            };
-            // One f32 state cell per node, in the shared filter slot table
-            // (centralised state allocation, R13).
-            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    lops_order.push((src.index, 0.0, kind));
-                    lops_order.len() - 1
-                }
-            };
-            Ok(match kind {
-                FilterKind::RPoleSig | FilterKind::PdRPole => {
-                    Signal::RPoleSig(src.index, slot, Box::new(x), coef)
-                }
-                _ => Signal::RZeroSig(
-                    src.index,
-                    slot,
-                    Box::new(x),
-                    coef,
-                    kind == FilterKind::RZeroRevSig,
-                ),
-            })
+            resolve_real_filter(patch, src, oscs_order, lops_order, noises_order, srp)
         }
-        "biquad~" => {
-            // hvcc's user-facing `biquad~` (cycle 31). `libs/pd/biquad~.pd`:
-            //   signal: `inlet~ -~>` -> `pd @hv_obj biquad $3 $4 $5 0 0` inlet 0
-            //           -> outlet~   (HLangBiquad.reduce -> `__biquad_k~f`)
-            //   control: loadbang -> `__var $1` -> `* -1` -> biquad inlet 4 (a1)
-            //            loadbang -> `__var $2` -> `* -1` -> biquad inlet 5 (a2)
-            //   (a list on the left inlet -> to_control -> 5 `__slice`s -> the
-            //   same five coefficient inlets: a CONTROL message, out of scope.)
-            // Generated C: `sBiquad_k_init(.., $3, $4, $5, 0, 0)` and the __hv_init
-            // loadbang (timestamp 0, delivered before sample 0) sets a1/a2 =
-            // `$1 * -1.0f` / `$2 * -1.0f`; missing args take the @hv_arg defaults
-            // ($3 -> 1, the rest -> 0). Folded at compile time (`biquad_args`).
-            // The abstraction has ONE inlet: any edge into inlet >= 1 is a hard
-            // error; a control object on inlet 0 fails in its own resolve (C6).
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
-            {
-                return Err(format!(
-                    "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \
-                     one inlet (signal in / coefficient list)",
-                    src.index, e.dst_inlet, e.src_node
-                ));
-            }
-            if edge.src_outlet != 0 {
-                return Err(format!(
-                    "biquad~ (node {}) outlet {} is connected; biquad~ has one outlet",
-                    src.index, edge.src_outlet
-                ));
-            }
-            biquad_args(src)?;
-            let input = resolve_signal(
-                patch,
-                src.index,
-                0,
-                oscs_order,
-                lops_order,
-                noises_order,
-                srp,
-            )?;
-            // Four biquad cells per biquad~, in the shared filter slot table (R13).
-            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    // Cycle 134 (w1-pdfiltcoef): Pd's own kernel in libpd / pdlang mode.
-                    let kind = if patch.compat.follows_pd() {
-                        FilterKind::PdBiquad
-                    } else {
-                        FilterKind::BiquadArgs
-                    };
-                    lops_order.push((src.index, 0.0, kind));
-                    lops_order.len() - 1
-                }
-            };
-            Ok(Signal::Biquad(src.index, slot, Box::new(input)))
-        }
+        "biquad~" => resolve_biquad(patch, edge, src, oscs_order, lops_order, noises_order, srp),
         "cpole~" | "czero~" | "czero_rev~" => {
-            // hvcc's complex one-pole / one-zero filters (cycle 31). Four signal
-            // inlets, in hvcc's (x-position) order — read from libs/pd/*.pd:
-            //   cpole~:     0 = re(x), 1 = im(x), 2 = re(a), 3 = im(a)
-            //               (inlets 2/3 pass `*~ -1` = __hv_neg_f into __cpole~f)
-            //   czero~ / czero_rev~: 0 = a (re x), 1 = b (im x), 2 = c (re coef),
-            //               3 = d (im coef)
-            // Two outlets: 0 = real, 1 = imaginary. No @hv_arg / `$N` in any of
-            // the three: in hvcc mode creation args are IGNORED (libpd / pdlang mode: below) (cpole~ 0.5 0.3 generates the
-            // same C as cpole~). Unconnected inlets: cpole~ inlets 1..3 take
-            // hvcc's ZERO buffer (and the neg is dropped, generated C); a
-            // czero~ / czero_rev~ with an unconnected inlet, or a cpole~ without
-            // inlet 0, is an UNVERIFIED shape (hvcc rewrites the inner graph) and
-            // a hard error (C6). Fan-in into an inlet is the generic cascade.
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= 4)
-            {
-                return Err(format!(
-                    "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has four \
-                     signal inlets",
-                    src.name, src.index, e.dst_inlet, e.src_node, src.name
-                ));
-            }
-            if edge.src_outlet >= 2 {
-                return Err(format!(
-                    "{} (node {}) outlet {} is connected; {} has two outlets (0 = real, 1 = \
-                     imaginary)",
-                    src.name, src.index, edge.src_outlet, src.name
-                ));
-            }
-            let pd = patch.compat.follows_pd();
-            // Cycle 124 (w3-pdcpole, D2): Pd's own kernels in libpd / pdlang mode (sigcpole_perform with its
-            // block-end flush, sigczero_perform, sigczero_rev_perform).
-            let kind = match (src.name.as_str(), pd) {
-                ("cpole~", false) => FilterKind::CPole,
-                ("czero~", false) => FilterKind::CZero,
-                (_, false) => FilterKind::CZeroRev,
-                ("cpole~", true) => FilterKind::PdCPole,
-                ("czero~", true) => FilterKind::PdCZero,
-                (_, true) => FilterKind::PdCZeroRev,
-            };
-            // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigcpole_new / sigczero_new /
-            // sigczero_rev_new (d_filter.c): every inlet is a signal inlet with a scalar, used while it has no signal
-            // connection: inlet 0 x_f (0), inlet 1 0, inlets 2 / 3 the A_DEFFLOAT args re / im (default 0, a t_float
-            // from Pd's `atof`). Each unconnected inlet is that scalar as a `Signal::Sig`.
-            let mut pd_scalars = [0.0f32; 4];
-            if patch.compat.follows_pd() {
-                for (j, a) in src.args.iter().take(2).enumerate() {
-                    pd_scalars[2 + j] = a.as_num().ok_or_else(|| {
-                        format!(
-                            "{} (node {}) coefficient arg is not a number",
-                            src.name, src.index
-                        )
-                    })? as f32;
-                }
-            }
-            let mut ins: Vec<Option<Signal>> = Vec::with_capacity(4);
-            for (k, scalar) in pd_scalars.iter().enumerate() {
-                let connected = patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == src.index && e.dst_inlet == k);
-                if !connected && patch.compat.follows_pd() {
-                    ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
-                    continue;
-                }
-                if !connected && (k == 0 || kind != FilterKind::CPole) {
-                    return Err(format!(
-                        "{} (node {}) inlet {} is unconnected: hvcc rewrites the abstraction's \
-                         inner graph for that shape and it is not verified (connect {})",
-                        src.name,
-                        src.index,
-                        k,
-                        if kind == FilterKind::CPole {
-                            "inlet 0"
-                        } else {
-                            "all four signal inlets"
-                        }
-                    ));
-                }
-                ins.push(if connected {
-                    Some(resolve_signal(
-                        patch,
-                        src.index,
-                        k,
-                        oscs_order,
-                        lops_order,
-                        noises_order,
-                        srp,
-                    )?)
-                } else {
-                    None
-                });
-            }
-            // Two f32 state cells per node, in the shared filter slot table (R13).
-            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    lops_order.push((src.index, 0.0, kind));
-                    lops_order.len() - 1
-                }
-            };
-            let key = if edge.src_outlet == 0 {
-                src.index
-            } else {
-                cfilt_out1_key(src.index)
-            };
-            Ok(Signal::CFilt(
-                key,
-                src.index,
-                slot,
-                kind,
-                edge.src_outlet,
-                ins,
-            ))
+            resolve_complex_filter(patch, edge, src, oscs_order, lops_order, noises_order, srp)
         }
-        "vcf~" => {
-            // Cycle 69 (w1-fm5, B-OP5 step 5): hvcc's `libs/pd/vcf~.pd` (quotes fm5-cycle69 [V1]), op for op as
-            // its graph computes it (HV_SIMD_NONE; no fma applies inside it, [V12]):
-            //   inlets (x order): 0 = `inlet~ in`, 1 = `inlet~ f` (centre frequency, a SIGNAL), 2 = `inlet q`
-            //   w    = f * (6.28319 / sr)            *~ (13), right = the loadbang `/` (k-rate)
-            //   cf   = fmaxf(w, 1e-05f)              max~ 1e-05 (45)
-            //   m    = fminf(cf, qv)                 min~ (39), right = q (q >= 1e-05) or -1
-            //   omr  = m * invq                      *~ (14), right = 1 / q or -1
-            //   negr = omr - 1                       -~ (16), right = sig~ 1
-            //   re   = (in * omr) * amp              *~ (20), *~ (21), right = ampcorrect
-            //   c    = cosf(cf)                      @hv_obj __cos~f (34): libm, D-OP1
-            //   s    = sqrt~(1 - c * c)              *~ (24) square, -~ (25), libs/pd sqrt~ (masked)
-            //   __cpole~f(re, ZERO, negr * c, negr * s)   NO `*~ -1` (unlike the user cpole~, [V2])
-            // outlet 0 = the real output, outlet 1 = the imaginary one. qv / invq / amp come from the creation q
-            // (`control::vcf_q_values`, folded) or, when the run-time queue drives inlet 2, from its cells
-            // (`vcf_coef_key`, read each sample after the due messages, [Q1]).
-            let q_vcf = q_vcf_driven(srp, src.index);
-            if let Some(e) = patch.edges.iter().find(|e| {
-                e.dst_node == src.index && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf))
-            }) {
-                return Err(format!(
-                    "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
-                     lowered only on the run-time control queue, and vcf~ has three inlets",
-                    src.index, e.dst_inlet, e.src_node
-                ));
-            }
-            if edge.src_outlet >= 2 {
-                return Err(format!(
-                    "vcf~ (node {}) outlet {} is connected; vcf~ has two outlets (0 = real, 1 = imaginary)",
-                    src.index, edge.src_outlet
-                ));
-            }
-            // Cycle 86 (B78 BF-25, quotes86 DL27 DL28): an unconnected inlet 0 (`inlet~ in`) feeds only the two
-            // `[*~]` of the input path: hvcc removes them (DL12) and the cpole~ input reads ZERO; pdlang computes
-            // (0 * omr) * amp through the same chain: the same 0 for the finite coefficients vcf~ computes. A
-            // control-only inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages: hvcc's zero
-            // buffer). An unconnected inlet 1 (`inlet~ f`) stays refused: hvcc then removes the centre-frequency
-            // chain of binops (DL26), which pdlang does not model.
-            let has_x = patch
-                .edges
-                .iter()
-                .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
-            if !patch
-                .edges
-                .iter()
-                .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
-            {
-                return Err(format!(
-                    "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
-                     graph differently for that shape and it is not verified (connect inlet 1)",
-                    src.index
-                ));
-            }
-            // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
-            let q =
-                match src.args.first() {
-                    None => 0.0f32,
-                    Some(a) => arg_f32(a.as_num().ok_or_else(|| {
-                        format!("vcf~ (node {}) q arg is not a number", src.index)
-                    })?),
-                };
-            let x = if has_x {
-                resolve_signal(
-                    patch,
-                    src.index,
-                    0,
-                    oscs_order,
-                    lops_order,
-                    noises_order,
-                    srp,
-                )?
-            } else {
-                Signal::Sig(zero_inlet_key(src.index), 0.0)
-            };
-            let f = resolve_signal(
-                patch,
-                src.index,
-                1,
-                oscs_order,
-                lops_order,
-                noises_order,
-                srp,
-            )?;
-            if patch.compat.follows_pd() {
-                // Cycle 120 (w1-pdvcf, D2): under -fcompat=libpd / pdlang, Pd 0.56-5's own vcf~ (d_osc.h:131-192,
-                // `FilterKind::PdVcf`): no centre clamp but `cf < 0 -> 0`, Pd's cosine table, Pd's q rule. Its q
-                // is the creation q (`VcfCoef(slot, 0)`, unclamped) or, queue-driven, the q sigvcf_ft1 stored.
-                let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
-                    Some(i) => i,
-                    None => {
-                        lops_order.push((src.index, q, FilterKind::PdVcf));
-                        lops_order.len() - 1
-                    }
-                };
-                let key = if edge.src_outlet == 0 {
-                    src.index
-                } else {
-                    cfilt_out1_key(src.index)
-                };
-                let coef = |j: usize| Some(Signal::VcfCoef(slot, j));
-                return Ok(Signal::CFilt(
-                    key,
-                    src.index,
-                    slot,
-                    FilterKind::PdVcf,
-                    edge.src_outlet,
-                    vec![Some(x), Some(f), coef(0), coef(3)],
-                ));
-            }
-            let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    lops_order.push((src.index, q, FilterKind::Vcf));
-                    lops_order.len() - 1
-                }
-            };
-            let k = |j: usize| vcf_inner_key(src.index, j);
-            let coef = |j: usize| BinRight::Signal(Box::new(Signal::VcfCoef(slot, j)));
-            let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));
-            let w = Signal::Mul(k(0), Box::new(f), coef(3));
-            let cf = Signal::Max(k(1), Box::new(w), BinRight::Scalar(arg_f32(1e-05) as f64));
-            let m = Signal::Min(k(2), Box::new(cf.clone()), coef(0));
-            let omr = Signal::Mul(k(3), Box::new(m), coef(1));
-            let negr = Signal::Sub(k(4), Box::new(omr.clone()), BinRight::Scalar(1.0));
-            let re0 = Signal::Mul(k(5), Box::new(x), sig(&omr));
-            let re = Signal::Mul(k(6), Box::new(re0), coef(2));
-            let c = Signal::Unary(k(7), UnOp::Cos, Box::new(cf));
-            let c2 = Signal::Mul(k(8), Box::new(c.clone()), sig(&c));
-            let om = Signal::Sub(k(9), Box::new(Signal::Sig(k(10), 1.0)), sig(&c2));
-            let s = Signal::SqrtPos(k(11), Box::new(om));
-            let coefr = Signal::Mul(k(12), Box::new(negr.clone()), sig(&c));
-            let coefi = Signal::Mul(k(13), Box::new(negr), sig(&s));
-            let key = if edge.src_outlet == 0 {
-                src.index
-            } else {
-                cfilt_out1_key(src.index)
-            };
-            Ok(Signal::CFilt(
-                key,
-                src.index,
-                slot,
-                FilterKind::Vcf,
-                edge.src_outlet,
-                vec![Some(re), None, Some(coefr), Some(coefi)],
-            ))
-        }
+        "vcf~" => resolve_vcf(patch, edge, src, oscs_order, lops_order, noises_order, srp),
         _ => unreachable!(
             "resolve_edge sends only raw filter classes and vcf~ to resolve_raw_filter"
         ),
     }
+}
+
+/// `rpole~`, `rzero~` and `rzero_rev~` (`resolve_raw_filter`'s arm).
+fn resolve_real_filter(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // hvcc's raw real filters as USER objects (cycle 28, see
+    // `Signal::RPoleSig` / `RZeroSig`): two signal inlets (0 = x, 1 = the
+    // per-sample coefficient). No `@hv_arg` / `$N`, so in hvcc mode a creation arg is
+    // IGNORED (libpd / pdlang mode: see `pd_coef_key` below) (measured: `rpole~ 0.9` with nothing on inlet 1 renders
+    // exactly like `rpole~`, = coefficient 0). An edge into inlet >= 2 is
+    // a hard error (C6). Fan-in into either inlet is the generic cascade.
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= 2)
+    {
+        return Err(format!(
+            "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has two \
+                     signal inlets (0 = x, 1 = coefficient)",
+            src.name, src.index, e.dst_inlet, e.src_node, src.name
+        ));
+    }
+    // Cycle 82 (B78 BF-24): inlet 0 with NO connection (e.g. after a control message into it was dropped,
+    // control::drop_plain_inlet_messages): hvcc disconnects the [inlet~]'s inner connections (F19).
+    // rpole~: the IR `__rpole~f` reads the ZERO buffer (F21 F22), so x = 0 through the kernel. rzero~ /
+    // rzero_rev~: the `[-~]` / `[*~]` fed by x is a binop with an empty left inlet, removed by hv2ir (Q23),
+    // and what is left outputs exactly +0 (rzero~: nothing reaches outlet~; rzero_rev~: `[-~]` becomes
+    // `- 0` = a pass-through of `__del1~f` of ZERO).
+    let has_x = patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
+    if !has_x && src.name != "rpole~" {
+        return Ok(Signal::Sig(zero_inlet_key(src.index), 0.0));
+    }
+    let x = if has_x {
+        resolve_signal(
+            patch,
+            src.index,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?
+    } else {
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
+    };
+    let coef = if patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
+    {
+        Some(Box::new(resolve_signal(
+            patch,
+            src.index,
+            1,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?))
+    } else if patch.compat.follows_pd() {
+        // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigrpole_new / sigrzero_new /
+        // sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT creation arg (default 0) into the
+        // coefficient signal inlet's scalar, used while inlet 1 has no signal connection (a connected
+        // signal replaces it). The scalar is a t_float from Pd's `atof`: the f64 rounded once to f32.
+        // Cycle 124 (w3-pdcpole): with no arg the scalar is Pd's default 0, which the kernel still
+        // multiplies (`last * 0` is -0 / NaN for a negative / non-finite `last`, as in Pd).
+        let v = match src.args.first() {
+            None => 0.0,
+            Some(a) => a.as_num().ok_or_else(|| {
+                format!(
+                    "{} (node {}) coefficient arg is not a number",
+                    src.name, src.index
+                )
+            })?,
+        };
+        Some(Box::new(Signal::Sig(pd_coef_key(src.index, 1), v as f32)))
+    } else {
+        None
+    };
+    let kind = match src.name.as_str() {
+        // Cycle 124 (w3-pdcpole, D2): Pd's sigrpole_perform (its block-end flush) in libpd / pdlang mode;
+        // Pd's rzero~ / rzero_rev~ compute as hvcc's (no flush), so they keep their kinds.
+        "rpole~" if patch.compat.follows_pd() => FilterKind::PdRPole,
+        "rpole~" => FilterKind::RPoleSig,
+        "rzero~" => FilterKind::RZeroSig,
+        _ => FilterKind::RZeroRevSig,
+    };
+    // One f32 state cell per node, in the shared filter slot table
+    // (centralised state allocation, R13).
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            lops_order.push((src.index, 0.0, kind));
+            lops_order.len() - 1
+        }
+    };
+    Ok(match kind {
+        FilterKind::RPoleSig | FilterKind::PdRPole => {
+            Signal::RPoleSig(src.index, slot, Box::new(x), coef)
+        }
+        _ => Signal::RZeroSig(
+            src.index,
+            slot,
+            Box::new(x),
+            coef,
+            kind == FilterKind::RZeroRevSig,
+        ),
+    })
+}
+
+/// `biquad~` (`resolve_raw_filter`'s arm).
+fn resolve_biquad(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // hvcc's user-facing `biquad~` (cycle 31). `libs/pd/biquad~.pd`:
+    //   signal: `inlet~ -~>` -> `pd @hv_obj biquad $3 $4 $5 0 0` inlet 0
+    //           -> outlet~   (HLangBiquad.reduce -> `__biquad_k~f`)
+    //   control: loadbang -> `__var $1` -> `* -1` -> biquad inlet 4 (a1)
+    //            loadbang -> `__var $2` -> `* -1` -> biquad inlet 5 (a2)
+    //   (a list on the left inlet -> to_control -> 5 `__slice`s -> the
+    //   same five coefficient inlets: a CONTROL message, out of scope.)
+    // Generated C: `sBiquad_k_init(.., $3, $4, $5, 0, 0)` and the __hv_init
+    // loadbang (timestamp 0, delivered before sample 0) sets a1/a2 =
+    // `$1 * -1.0f` / `$2 * -1.0f`; missing args take the @hv_arg defaults
+    // ($3 -> 1, the rest -> 0). Folded at compile time (`biquad_args`).
+    // The abstraction has ONE inlet: any edge into inlet >= 1 is a hard
+    // error; a control object on inlet 0 fails in its own resolve (C6).
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+    {
+        return Err(format!(
+            "biquad~ (node {}) inlet {} is connected (from node {}); hvcc's biquad~ has \
+                     one inlet (signal in / coefficient list)",
+            src.index, e.dst_inlet, e.src_node
+        ));
+    }
+    if edge.src_outlet != 0 {
+        return Err(format!(
+            "biquad~ (node {}) outlet {} is connected; biquad~ has one outlet",
+            src.index, edge.src_outlet
+        ));
+    }
+    biquad_args(src)?;
+    let input = resolve_signal(
+        patch,
+        src.index,
+        0,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    // Four biquad cells per biquad~, in the shared filter slot table (R13).
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            // Cycle 134 (w1-pdfiltcoef): Pd's own kernel in libpd / pdlang mode.
+            let kind = if patch.compat.follows_pd() {
+                FilterKind::PdBiquad
+            } else {
+                FilterKind::BiquadArgs
+            };
+            lops_order.push((src.index, 0.0, kind));
+            lops_order.len() - 1
+        }
+    };
+    Ok(Signal::Biquad(src.index, slot, Box::new(input)))
+}
+
+/// `cpole~`, `czero~` and `czero_rev~` (`resolve_raw_filter`'s arm).
+fn resolve_complex_filter(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // hvcc's complex one-pole / one-zero filters (cycle 31). Four signal
+    // inlets, in hvcc's (x-position) order — read from libs/pd/*.pd:
+    //   cpole~:     0 = re(x), 1 = im(x), 2 = re(a), 3 = im(a)
+    //               (inlets 2/3 pass `*~ -1` = __hv_neg_f into __cpole~f)
+    //   czero~ / czero_rev~: 0 = a (re x), 1 = b (im x), 2 = c (re coef),
+    //               3 = d (im coef)
+    // Two outlets: 0 = real, 1 = imaginary. No @hv_arg / `$N` in any of
+    // the three: in hvcc mode creation args are IGNORED (libpd / pdlang mode: below) (cpole~ 0.5 0.3 generates the
+    // same C as cpole~). Unconnected inlets: cpole~ inlets 1..3 take
+    // hvcc's ZERO buffer (and the neg is dropped, generated C); a
+    // czero~ / czero_rev~ with an unconnected inlet, or a cpole~ without
+    // inlet 0, is an UNVERIFIED shape (hvcc rewrites the inner graph) and
+    // a hard error (C6). Fan-in into an inlet is the generic cascade.
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= 4)
+    {
+        return Err(format!(
+            "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has four \
+                     signal inlets",
+            src.name, src.index, e.dst_inlet, e.src_node, src.name
+        ));
+    }
+    if edge.src_outlet >= 2 {
+        return Err(format!(
+            "{} (node {}) outlet {} is connected; {} has two outlets (0 = real, 1 = \
+                     imaginary)",
+            src.name, src.index, edge.src_outlet, src.name
+        ));
+    }
+    let pd = patch.compat.follows_pd();
+    // Cycle 124 (w3-pdcpole, D2): Pd's own kernels in libpd / pdlang mode (sigcpole_perform with its
+    // block-end flush, sigczero_perform, sigczero_rev_perform).
+    let kind = match (src.name.as_str(), pd) {
+        ("cpole~", false) => FilterKind::CPole,
+        ("czero~", false) => FilterKind::CZero,
+        (_, false) => FilterKind::CZeroRev,
+        ("cpole~", true) => FilterKind::PdCPole,
+        ("czero~", true) => FilterKind::PdCZero,
+        (_, true) => FilterKind::PdCZeroRev,
+    };
+    // Cycle 123 (w2-pdrpole, D2): under -fcompat=libpd / pdlang, Pd's sigcpole_new / sigczero_new /
+    // sigczero_rev_new (d_filter.c): every inlet is a signal inlet with a scalar, used while it has no signal
+    // connection: inlet 0 x_f (0), inlet 1 0, inlets 2 / 3 the A_DEFFLOAT args re / im (default 0, a t_float
+    // from Pd's `atof`). Each unconnected inlet is that scalar as a `Signal::Sig`.
+    let mut pd_scalars = [0.0f32; 4];
+    if patch.compat.follows_pd() {
+        for (j, a) in src.args.iter().take(2).enumerate() {
+            pd_scalars[2 + j] = a.as_num().ok_or_else(|| {
+                format!(
+                    "{} (node {}) coefficient arg is not a number",
+                    src.name, src.index
+                )
+            })? as f32;
+        }
+    }
+    let mut ins: Vec<Option<Signal>> = Vec::with_capacity(4);
+    for (k, scalar) in pd_scalars.iter().enumerate() {
+        let connected = patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+        if !connected && patch.compat.follows_pd() {
+            ins.push(Some(Signal::Sig(pd_coef_key(src.index, k), *scalar)));
+            continue;
+        }
+        if !connected && (k == 0 || kind != FilterKind::CPole) {
+            return Err(format!(
+                "{} (node {}) inlet {} is unconnected: hvcc rewrites the abstraction's \
+                         inner graph for that shape and it is not verified (connect {})",
+                src.name,
+                src.index,
+                k,
+                if kind == FilterKind::CPole {
+                    "inlet 0"
+                } else {
+                    "all four signal inlets"
+                }
+            ));
+        }
+        ins.push(if connected {
+            Some(resolve_signal(
+                patch,
+                src.index,
+                k,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?)
+        } else {
+            None
+        });
+    }
+    // Two f32 state cells per node, in the shared filter slot table (R13).
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            lops_order.push((src.index, 0.0, kind));
+            lops_order.len() - 1
+        }
+    };
+    let key = if edge.src_outlet == 0 {
+        src.index
+    } else {
+        cfilt_out1_key(src.index)
+    };
+    Ok(Signal::CFilt(
+        key,
+        src.index,
+        slot,
+        kind,
+        edge.src_outlet,
+        ins,
+    ))
+}
+
+/// `vcf~` (`resolve_raw_filter`'s arm).
+fn resolve_vcf(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // Cycle 69 (w1-fm5, B-OP5 step 5): hvcc's `libs/pd/vcf~.pd` (quotes fm5-cycle69 [V1]), op for op as
+    // its graph computes it (HV_SIMD_NONE; no fma applies inside it, [V12]):
+    //   inlets (x order): 0 = `inlet~ in`, 1 = `inlet~ f` (centre frequency, a SIGNAL), 2 = `inlet q`
+    //   w    = f * (6.28319 / sr)            *~ (13), right = the loadbang `/` (k-rate)
+    //   cf   = fmaxf(w, 1e-05f)              max~ 1e-05 (45)
+    //   m    = fminf(cf, qv)                 min~ (39), right = q (q >= 1e-05) or -1
+    //   omr  = m * invq                      *~ (14), right = 1 / q or -1
+    //   negr = omr - 1                       -~ (16), right = sig~ 1
+    //   re   = (in * omr) * amp              *~ (20), *~ (21), right = ampcorrect
+    //   c    = cosf(cf)                      @hv_obj __cos~f (34): libm, D-OP1
+    //   s    = sqrt~(1 - c * c)              *~ (24) square, -~ (25), libs/pd sqrt~ (masked)
+    //   __cpole~f(re, ZERO, negr * c, negr * s)   NO `*~ -1` (unlike the user cpole~, [V2])
+    // outlet 0 = the real output, outlet 1 = the imaginary one. qv / invq / amp come from the creation q
+    // (`control::vcf_q_values`, folded) or, when the run-time queue drives inlet 2, from its cells
+    // (`vcf_coef_key`, read each sample after the due messages, [Q1]).
+    let q_vcf = q_vcf_driven(srp, src.index);
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf)))
+    {
+        return Err(format!(
+                    "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
+                     lowered only on the run-time control queue, and vcf~ has three inlets",
+                    src.index, e.dst_inlet, e.src_node
+                ));
+    }
+    if edge.src_outlet >= 2 {
+        return Err(format!(
+            "vcf~ (node {}) outlet {} is connected; vcf~ has two outlets (0 = real, 1 = imaginary)",
+            src.index, edge.src_outlet
+        ));
+    }
+    // Cycle 86 (B78 BF-25, quotes86 DL27 DL28): an unconnected inlet 0 (`inlet~ in`) feeds only the two
+    // `[*~]` of the input path: hvcc removes them (DL12) and the cpole~ input reads ZERO; pdlang computes
+    // (0 * omr) * amp through the same chain: the same 0 for the finite coefficients vcf~ computes. A
+    // control-only inlet arrives here as a `sig~ 0` (control::drop_plain_inlet_messages: hvcc's zero
+    // buffer). An unconnected inlet 1 (`inlet~ f`) stays refused: hvcc then removes the centre-frequency
+    // chain of binops (DL26), which pdlang does not model.
+    let has_x = patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 0);
+    if !patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 1)
+    {
+        return Err(format!(
+            "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
+                     graph differently for that shape and it is not verified (connect inlet 1)",
+            src.index
+        ));
+    }
+    // $1 = q, default 0 (`f $1`); hvcc's C float literal of it.
+    let q = match src.args.first() {
+        None => 0.0f32,
+        Some(a) => arg_f32(
+            a.as_num()
+                .ok_or_else(|| format!("vcf~ (node {}) q arg is not a number", src.index))?,
+        ),
+    };
+    let x = if has_x {
+        resolve_signal(
+            patch,
+            src.index,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?
+    } else {
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
+    };
+    let f = resolve_signal(
+        patch,
+        src.index,
+        1,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    if patch.compat.follows_pd() {
+        // Cycle 120 (w1-pdvcf, D2): under -fcompat=libpd / pdlang, Pd 0.56-5's own vcf~ (d_osc.h:131-192,
+        // `FilterKind::PdVcf`): no centre clamp but `cf < 0 -> 0`, Pd's cosine table, Pd's q rule. Its q
+        // is the creation q (`VcfCoef(slot, 0)`, unclamped) or, queue-driven, the q sigvcf_ft1 stored.
+        let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+            Some(i) => i,
+            None => {
+                lops_order.push((src.index, q, FilterKind::PdVcf));
+                lops_order.len() - 1
+            }
+        };
+        let key = if edge.src_outlet == 0 {
+            src.index
+        } else {
+            cfilt_out1_key(src.index)
+        };
+        let coef = |j: usize| Some(Signal::VcfCoef(slot, j));
+        return Ok(Signal::CFilt(
+            key,
+            src.index,
+            slot,
+            FilterKind::PdVcf,
+            edge.src_outlet,
+            vec![Some(x), Some(f), coef(0), coef(3)],
+        ));
+    }
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            lops_order.push((src.index, q, FilterKind::Vcf));
+            lops_order.len() - 1
+        }
+    };
+    let k = |j: usize| vcf_inner_key(src.index, j);
+    let coef = |j: usize| BinRight::Signal(Box::new(Signal::VcfCoef(slot, j)));
+    let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));
+    let w = Signal::Mul(k(0), Box::new(f), coef(3));
+    let cf = Signal::Max(k(1), Box::new(w), BinRight::Scalar(arg_f32(1e-05) as f64));
+    let m = Signal::Min(k(2), Box::new(cf.clone()), coef(0));
+    let omr = Signal::Mul(k(3), Box::new(m), coef(1));
+    let negr = Signal::Sub(k(4), Box::new(omr.clone()), BinRight::Scalar(1.0));
+    let re0 = Signal::Mul(k(5), Box::new(x), sig(&omr));
+    let re = Signal::Mul(k(6), Box::new(re0), coef(2));
+    let c = Signal::Unary(k(7), UnOp::Cos, Box::new(cf));
+    let c2 = Signal::Mul(k(8), Box::new(c.clone()), sig(&c));
+    let om = Signal::Sub(k(9), Box::new(Signal::Sig(k(10), 1.0)), sig(&c2));
+    let s = Signal::SqrtPos(k(11), Box::new(om));
+    let coefr = Signal::Mul(k(12), Box::new(negr.clone()), sig(&c));
+    let coefi = Signal::Mul(k(13), Box::new(negr), sig(&s));
+    let key = if edge.src_outlet == 0 {
+        src.index
+    } else {
+        cfilt_out1_key(src.index)
+    };
+    Ok(Signal::CFilt(
+        key,
+        src.index,
+        slot,
+        FilterKind::Vcf,
+        edge.src_outlet,
+        vec![Some(re), None, Some(coefr), Some(coefi)],
+    ))
 }
 
 /// Signal receives and delay reads: `r~`, `receive~`, `catch~`, `delread~`, `vd~` and `delread4~`

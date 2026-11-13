@@ -365,11 +365,12 @@ fn each_unbuilt_shape_is_refused_by_name() {
             "`tabwrite~` (node 8) may write it (a second writer",
         ),
         (
+            // Cycle 166 (w1-arrsize): a constant resize is lowered (arrsize_cycle166_tests.rs); a run-time one is not.
             written(
-                "#X obj 0 0 array size tt;\n#X msg 0 0 4;\n",
-                "#X connect 1 0 9 0;\n#X connect 9 0 8 0;\n#X connect 8 0 7 0;\n",
+                "#X obj 0 0 array size tt;\n",
+                "#X connect 6 0 8 0;\n#X connect 8 0 7 0;\n",
             ),
-            "a float into `array size` (it resizes its table",
+            "a float into `array size` that may not be a finite compile-time constant",
         ),
         (
             written(

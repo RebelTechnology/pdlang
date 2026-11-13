@@ -134,7 +134,8 @@ OPTIONS:
   -h, --help              Print this help and exit.
 
 EXIT STATUS: 0 on success, 1 on any error. A compile prints nothing on success, apart from
-'pdlang: warning:' lines for a few constructs (a receive nothing sends to), and a failed
+'pdlang: warning:' lines for a few constructs (a receive nothing sends to; in the pd modes a
+connection to a missing box, outlet or inlet, dropped as Pd does), and a failed
 compile leaves no output file.
 ";
 

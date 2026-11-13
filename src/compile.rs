@@ -75,6 +75,8 @@ pub enum Failure<E> {
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
 /// `req.abi` in `ctx` and verify it. Prints nothing.
+// Cycle 166 (B57): `LoadInfo` grew by its two message lists; the error is returned once per compile.
+#[allow(clippy::result_large_err)]
 pub fn build<'ctx, E>(
     ctx: &'ctx Context,
     req: &Request,
@@ -98,6 +100,11 @@ pub fn build<'ctx, E>(
     };
     if let Err(e) = module.verify() {
         return Err(Failure::Verify(e.to_string()));
+    }
+    // Cycle 166 (B57): hvcc mode refuses a `#X connect` to a missing box, outlet or inlet (hvcc fails on it), after
+    // every other check, so a patch refused before keeps its diagnostic.
+    if !info.hvcc_refusals.is_empty() {
+        return Err(Failure::Load(LoadError::Refused(info.hvcc_refusals)));
     }
     Ok((module, info))
 }
