@@ -1154,7 +1154,9 @@ one cell after it (its `x_ft1`, the index inlet, init 0) and each `array set` bo
 (`x_onset` = the creation onset, a scratch word 0). The cells are allocated where the queue simulation first reaches
 the table or box, among the other 4r state cells, so the ctx of such a patch grows by these words and the following
 cells move; a patch with no such table has no such cell: its layout and IR are unchanged. Only `StoreAt` (a write at
-an index clamped to `0 .. len - 1`) and `Store` write them; `CellAt` reads them.
+an index clamped to `0 .. len - 1`) and `Store` write them; `CellAt` reads them. Cycle 160 (w1-mtabsig): a pd-mode
+`tabread~` / `tabread4~` over such a table reads the same cells in the sample loop (`QueueRt::mtab_words`); it adds no
+cell, so the layout is unchanged.
 
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 

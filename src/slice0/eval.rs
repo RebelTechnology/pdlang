@@ -22,6 +22,7 @@ pub(super) fn eval_node<'ctx>(
     lops: &[FilterInstance<'ctx>],
     noises: &[PointerValue<'ctx>],
     vds: &[VdInst<'ctx>],
+    qrt: Option<&QueueRt<'ctx>>,
     cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     // One value per node per sample: if this node was already lowered this
@@ -52,7 +53,7 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::Mul(_, left, right) => {
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             match right {
                 BinRight::Scalar(s) => {
@@ -61,7 +62,8 @@ pub(super) fn eval_node<'ctx>(
                 }
                 BinRight::Signal(rs) => {
                     let r = eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
                     );
                     builder.build_float_mul(l, r, "mul").unwrap()
                 }
@@ -71,7 +73,7 @@ pub(super) fn eval_node<'ctx>(
             // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
             // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             match right {
                 BinRight::Scalar(s) => {
@@ -80,7 +82,8 @@ pub(super) fn eval_node<'ctx>(
                 }
                 BinRight::Signal(rs) => {
                     let r = eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
                     );
                     builder.build_float_add(l, r, "add").unwrap()
                 }
@@ -92,7 +95,7 @@ pub(super) fn eval_node<'ctx>(
             // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
             // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             match right {
                 BinRight::Scalar(s) => {
@@ -101,7 +104,8 @@ pub(super) fn eval_node<'ctx>(
                 }
                 BinRight::Signal(rs) => {
                     let r = eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
                     );
                     builder.build_float_sub(l, r, "sub").unwrap()
                 }
@@ -117,12 +121,12 @@ pub(super) fn eval_node<'ctx>(
             // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
             // (C1 parity — matching hvcc, not inventing a guard it lacks).
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
             let quotient = builder.build_float_div(l, r, "div").unwrap();
@@ -146,12 +150,12 @@ pub(super) fn eval_node<'ctx>(
             // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
             // provenance. 0 fast-math, no new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.maxnum.f32", l, r, "max")
@@ -162,12 +166,12 @@ pub(super) fn eval_node<'ctx>(
             // `(float) ((int) bIn0 OP (int) bIn1)` = fptosi (C's truncating cast; out of the
             // i32 range it is C UB in hvcc, poison here: not modelled), the i32 op, sitofp.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
             use inkwell::FloatPredicate as P;
@@ -206,7 +210,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::BitNot(_, input) => {
             // Cycle 56: `(float) hv_bit_not_i((int) bIn)` = `(float) ~((int) x)`.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let xi = builder
                 .build_float_to_signed_int(x, i32t, "cbnot_i")
@@ -222,12 +226,12 @@ pub(super) fn eval_node<'ctx>(
             // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
             // Commutative, 0 fast-math, no new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
@@ -238,12 +242,12 @@ pub(super) fn eval_node<'ctx>(
             // is NaN, 0 ^ negative is +-inf, x ^ 0 is 1 (also for NaN). `llvm.pow.f32` is the LLVM form of `powf` (D-OP1);
             // `l` = inlet 0 (the base), the argument / inlet 1 the exponent. 0 fast-math, no new kernel.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let r = match right {
                 BinRight::Scalar(s) => f32t.const_float(*s),
                 BinRight::Signal(rs) => eval_node(
-                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.pow.f32", l, r, "pow")
@@ -254,7 +258,7 @@ pub(super) fn eval_node<'ctx>(
             // input is memoised, so when wrap~'s `-~` already lowered it this
             // sample, this is a cache hit (no second phasor~ advance). 0 fast-math.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             floor_f32(module, builder, f32t, x)
         }
@@ -269,7 +273,7 @@ pub(super) fn eval_node<'ctx>(
             // sample; the whole node is memoised by the lop~ index, so a fanned
             // lop~ output updates its state once.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let l = &lops[*slot];
             if l.kind == FilterKind::PdLop {
@@ -358,7 +362,7 @@ pub(super) fn eval_node<'ctx>(
             // Exactly ONE load and ONE store of the delay slot per sample (the
             // node is memoised). `* 1.0f` omitted: exact identity (see Signal doc).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let x1 = lops[*slot]
                 .x1_ptr
@@ -373,7 +377,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::HipGain(_, slot, input) => {
             // hip~'s output `*~ g`: hvcc `__hv_varread_f(g)` + `__hv_mul_f(z, g)`.
             let z = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let l = &lops[*slot];
             if l.kind == FilterKind::PdHip {
@@ -462,7 +466,7 @@ pub(super) fn eval_node<'ctx>(
             // Exactly four loads + four stores of this bp~'s cells per sample;
             // the node is memoised by the bp~ index, so a fanned bp~ updates once.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let q = lops[*slot]
                 .bq
@@ -547,7 +551,7 @@ pub(super) fn eval_node<'ctx>(
             // A SEPARATE emitter from osc_sample / PhasorSig (value names `oss_`)
             // so no existing patch's IR moves. 2 llvm.fma.f32, 0 fast-math (C2).
             let fin = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-frequency osc~ slot has f2sc");
@@ -620,7 +624,7 @@ pub(super) fn eval_node<'ctx>(
             //   uphase.u = (phase >> 9) | 0x3F800000; out = uphase.f - 1.0f;
             //   phase += (int)(in * f2sc)        (f32 multiply, fptosi, u32 wrap)
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-rate phasor~ slot has f2sc");
@@ -675,10 +679,10 @@ pub(super) fn eval_node<'ctx>(
             //   if (lt != 0.0f) s = x; out = s     __hv_samphold_f(x, lt)
             // `lt != 0` is exactly `fcmp olt c, d` (false for NaN either way).
             let xv = eval_node(
-                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let cv = eval_node(
-                ctl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                ctl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let l = &lops[*slot];
             let s_ptr = l.x1_ptr.expect("samphold~ slot has its s cell");
@@ -704,7 +708,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::VdRead(_, k, input) if vds[*k].pd.is_some() => {
             // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ is Pd's `sigvd_perform` (delay.rs `pd_vd_ir`).
             let din = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             pd_vd_ir(builder, f32t, i32t, vds[*k], din, *k)
         }
@@ -729,7 +733,7 @@ pub(super) fn eval_node<'ctx>(
             // slot). Plain IEEE ops + llvm.{minnum,maxnum,floor,fma}.f32, 0
             // fast-math (C2).
             let din = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let v = vds[*k];
             let nm = |s: &str| format!("vd{}_{}", k, s);
@@ -820,7 +824,7 @@ pub(super) fn eval_node<'ctx>(
             // `cos_expansion`) is Pd's table lookup of its input, not hvcc's series.
             let input = cos_expansion_input(sig).expect("checked by the guard");
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             pd_cos_out(module, builder, f32t, i32t, x)
         }
@@ -828,7 +832,7 @@ pub(super) fn eval_node<'ctx>(
             // hvcc `__hv_fma_f` HV_SIMD_NONE = `fmaf(a, b, c)` (one rounding):
             // the `llvm.fma.f32` intrinsic, no fast-math flag (C2).
             let la = eval_node(
-                a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let operand = |r: &BinRight,
                            cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
@@ -836,7 +840,8 @@ pub(super) fn eval_node<'ctx>(
                 match r {
                     BinRight::Scalar(s) => f32t.const_float(*s),
                     BinRight::Signal(rs) => eval_node(
-                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
                     ),
                 }
             };
@@ -854,7 +859,7 @@ pub(super) fn eval_node<'ctx>(
             // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
             // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math (C2).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             if *op == UnOp::Log2 {
                 log2_f32(module, builder, f32t, x)
@@ -890,7 +895,7 @@ pub(super) fn eval_node<'ctx>(
                 .iter()
                 .map(|s| {
                     eval_node(
-                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                     )
                 })
                 .collect();
@@ -906,7 +911,7 @@ pub(super) fn eval_node<'ctx>(
                 .iter()
                 .map(|s| {
                     eval_node(
-                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                     )
                 })
                 .collect();
@@ -920,7 +925,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::TabRead(_, t, x, onset) => {
             // Cycle 146 (w2-tabsig, D5 step 2b): Pd's tabread~ / tabread4~ over a read-only table (eval/tabsig.rs).
             let xv = eval_node(
-                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             // Cycle 159 (w3-tr4float, B125): a constant +-0 onset (an unconnected inlet 1 is `Signal::Sig(_, 0.0)`)
             // is passed as no onset, which `tabsig_sample` splits in f32 (bit-exact); any other onset keeps the
@@ -929,24 +934,28 @@ pub(super) fn eval_node<'ctx>(
                 None => None,
                 Some(Signal::Sig(_, k)) if *k == 0.0 => None,
                 Some(o) => Some(eval_node(
-                    o, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    o, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 )),
             };
-            let buf = t.slot.map(|s| {
-                tabsig::tabw_word(
+            let buf = match t.slot {
+                Some(s) => Some(tabsig::tabw_word(
                     builder,
                     i32t,
                     lops[s].ym_ptr,
                     i32t.const_int(tabsig::TABW_BUF as u64, false),
                     "tr_buf",
-                )
-            });
+                )),
+                // Cycle 160 (w1-mtabsig, B88): a table a control `tabwrite` / `array set` writes at run time is read
+                // from its queue cells (one f32 word per point; resolve checked its length and that no `tabwrite~`
+                // writes it), so a write is seen from the sample after its delivery.
+                None => tabsig::mtab_buf(builder, qrt, t),
+            };
             tabsig::tabsig_sample(module, builder, f32t, i32t, t, xv, ov, buf)
         }
         Signal::TabOsc(_, slot, t, freq) => {
             // Cycle 148 (w1-tabosc, D5 step 2b): Pd's tabosc4~ (eval/tabsig.rs `tabosc_sample`).
             let fv = eval_node(
-                freq, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                freq, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let buf = t.slot.map(|s| {
                 tabsig::tabw_word(
@@ -979,11 +988,11 @@ pub(super) fn eval_node<'ctx>(
             // then every exit of the canvas in ONE branch (a node shared by two outlet~s advances once), each a phi with
             // 0.0. The canvas's own nodes leave the memo (their values do not dominate the merge); its exits stay.
             let fl = eval_node(
-                &g.flag, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                &g.flag, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             for s in &g.inputs {
                 eval_node(
-                    s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 );
             }
             let on = builder
@@ -1005,7 +1014,7 @@ pub(super) fn eval_node<'ctx>(
                 .iter()
                 .map(|(k, s)| {
                     let v = eval_node(
-                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                     );
                     (*k, v)
                 })
@@ -1026,10 +1035,10 @@ pub(super) fn eval_node<'ctx>(
         Signal::Atan2(_, left, right) => {
             // Cycle 57: hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
             let l = eval_node(
-                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let r = eval_node(
-                right, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                right, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             libm_call_f32(module, builder, f32t, "atan2f", &[l, r])
         }
@@ -1040,7 +1049,7 @@ pub(super) fn eval_node<'ctx>(
             // `fcmp ogt` is false for NaN / -0.0 / +0.0 (as C's `>`), so those
             // give +0.0; `sqrtf` of a negative is NaN but masked. 0 fast-math.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let zero = f32t.const_float(0.0);
             let gt = builder
@@ -1061,7 +1070,7 @@ pub(super) fn eval_node<'ctx>(
             // buffer when inlet 1 is unconnected), `y = x - b * ym; ym = y`.
             // ONE load + ONE store of this node's own cell per sample (memoised).
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             if lops[*slot].kind == FilterKind::PdRPole {
                 // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's sigrpole_perform as the -ffast-math libpd.a computes it
@@ -1070,7 +1079,7 @@ pub(super) fn eval_node<'ctx>(
                     .as_ref()
                     .expect("pd rpole~ coefficient is set (resolve)");
                 let a = eval_node(
-                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 );
                 let base = lops[*slot].ym_ptr;
                 let last = builder
@@ -1086,7 +1095,7 @@ pub(super) fn eval_node<'ctx>(
             let b = match coef {
                 Some(c) => {
                     let a = eval_node(
-                        c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                     );
                     builder
                         .build_float_mul(a, f32t.const_float(-1.0), "rpole_b")
@@ -1110,11 +1119,11 @@ pub(super) fn eval_node<'ctx>(
             //   rzero_rev~: z = d - x * a        (unconnected a: z = d)
             // ONE load + ONE store of this node's own delay cell per sample.
             let x = eval_node(
-                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let a = coef.as_ref().map(|c| {
                 eval_node(
-                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                    c, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 )
             });
             let x1 = lops[*slot].ym_ptr;
@@ -1141,7 +1150,7 @@ pub(super) fn eval_node<'ctx>(
             for s in ins.iter() {
                 v.push(s.as_ref().map(|s| {
                     eval_node(
-                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, cache,
+                        s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                     )
                 }));
             }
@@ -1710,6 +1719,8 @@ pub(super) mod tabsig;
 pub(super) use tabsig::TabSig;
 pub(super) use tabsig::TabW;
 
+#[cfg(test)]
+mod mtabsig_cycle160_tests;
 #[cfg(test)]
 mod tabosc_cycle148_tests;
 #[cfg(test)]
