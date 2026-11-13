@@ -1607,11 +1607,11 @@ tabsig_pd () {
 # tabsig-hv (cycle 164, w1-hvtabread, D7 step 3): GATED, a leg of `full` after tabsig-pd. hvcc-mode `tabread~` /
 # `tabread4~` (hvcc's libs/pd graphs over a table nothing writes) vs mainline hvcc's C: harness/sweep.py (which passes
 # -fcompat=hvcc itself) over harness/rows-tabsig-hv.txt (the p164 probes, harness/evidence/hvtabread-cycle164/probes;
-# TABSIG_HV_ROWS overrides the file), native and wasm, N=1 / emcc N=1. Fails when sweep fails, when fewer than 32 rows
+# TABSIG_HV_ROWS overrides the file), native and wasm, N=1 / emcc N=1. Fails when sweep fails, when fewer than 33 rows
 # ran, or when any row's natM / natC / wasmM / wasmC score is below 90 dB (every row is inf dB, cycle 164).
 # Cycle 165 (w1-hvtabwrite, D7 step 3): plus hvcc-mode `tabwrite~` and the readers over the table it writes (the p165
 # probes, harness/evidence/hvtabwrite-cycle165/probes, p165k at 44.1 kHz too) and cycle 101's six tabwrite~ shape
-# probes (expected errors until now, harness/forms/sweep-rows-tabw101.txt): 32 rows, the floor (was 10).
+# probes (expected errors until now, harness/forms/sweep-rows-tabw101.txt): 33 rows, the floor (was 10).
 TABSIG_HV_ROWS="${TABSIG_HV_ROWS:-$HARNESS/rows-tabsig-hv.txt}"
 tabsig_hv_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc w
@@ -1637,8 +1637,8 @@ for r in rows:
 print("tabsig-hv: %d rows, %d scores below 90 dB" % (len(rows), len(bad)))
 for b in bad:
     print("  below 90 dB: " + b)
-sys.exit(0 if len(rows) >= 32 and not bad else 1)
-' "$w/rows.json" || fail "tabsig-hv: fewer than 32 rows or a score below 90 dB ($w/rows.json)"
+sys.exit(0 if len(rows) >= 33 and not bad else 1)
+' "$w/rows.json" || fail "tabsig-hv: fewer than 33 rows or a score below 90 dB ($w/rows.json)"
   echo "tabsig-hv wall time: $(( $(date +%s) - t0 )) s"
 }
 
