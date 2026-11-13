@@ -139,6 +139,13 @@ impl ControlPlan {
         {
             return tabw_queue_plan(patch);
         }
+        // Cycle 165 (w1-hvtabwrite, D7 step 3): an hvcc-mode patch whose `tabwrite~` takes messages goes to the
+        // run-time queue on every control route too (hvcc's libs/pd/tabwrite~.pd is control objects, a `__delay` and
+        // `__tabwrite_stoppable~f`, all run from hvcc's one message queue): no earlier hvcc-mode plan had one (the
+        // class was refused).
+        if !patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_hv_tabw_target(patch, n)) {
+            return hv_tabw_queue_plan(patch);
+        }
         // Cycle 154 (w1-value, D5): a libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
         // goes to the run-time queue on every control route too (its shared per-name cell lives there); a box's shape
         // refusal (no name, its arguments, inlet 1) comes first, naming `value`.
@@ -608,6 +615,12 @@ impl ControlPlan {
             }
             // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in slice0 (or refuses them
             // with their cause, slice0/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
+            // Cycle 165 (w1-hvtabwrite): a `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
+            // stopped): slice0 checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
+            // queue above.
+            if n.kind == NodeKind::Object && n.name == "tabwrite~" {
+                continue;
+            }
             if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
                 // A table the control layer writes at run time is refused here, naming the reader (hvcc's reader
                 // takes the table's size once, at load; reading the written ctx table is a later step).
@@ -1829,6 +1842,56 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
             return Err(cerr(
                 d,
                 &format!("{} (from node {} into inlet {})", why, s.index, e.dst_inlet),
+            ));
+        }
+    }
+    check_lowered_classes_opts(patch, true)?;
+    build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
+}
+
+/// Cycle 165 (w1-hvtabwrite): why an hvcc-mode `tabwrite~` patch's coupling between control and signal is not lowered
+/// (the queue path it takes lowers the run-time queue's signal targets and `tabwrite~` messages only).
+pub const HV_TABW_COUPLING_REFUSAL: &str =
+    "a patch with a message-driven `tabwrite~` is lowered on the run-time queue in hvcc mode, which does not lower \
+     this coupling between control and signal";
+
+/// Cycle 165 (w1-hvtabwrite, D7 step 3): the plan of an hvcc-mode patch with a message-driven `tabwrite~`: the run-time
+/// queue (its host parameters checked first), when every control edge into a signal object reaches a `tabwrite~`'s
+/// inlet 0 or one of the queue's hvcc-mode signal targets, and every signal edge into a control object leaves a
+/// queue-lowered `snapshot~` (the couplings the host-parameter and coupled-queue routes lower).
+fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+    if has_host_param(patch) {
+        host_params(patch)?;
+    }
+    if let Some(n) = mixed_binop_inlet(patch) {
+        return Err(binop_mix_refusal(patch, n));
+    }
+    for e in &patch.edges {
+        let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
+            continue;
+        };
+        let ok = if is_signal_obj(s) == is_signal_obj(d) {
+            true
+        } else if is_signal_obj(s) {
+            q_snap_node(patch, s)
+        } else {
+            (q_hv_tabw_target(patch, d) && e.dst_inlet == 0)
+                || q_sig_target(patch, d)
+                || q_snap_node(patch, d)
+                || q_line_target(patch, d)
+                || q_bp_target(patch, d)
+                || q_vcf_target(patch, d)
+                || q_lop_target(patch, d)
+                || q_phasor_target(patch, d)
+                || q_osc_phase_target(patch, d)
+        };
+        if !ok {
+            return Err(cerr(
+                d,
+                &format!(
+                    "{} (from node {} outlet {} into inlet {})",
+                    HV_TABW_COUPLING_REFUSAL, s.index, e.src_outlet, e.dst_inlet
+                ),
             ));
         }
     }

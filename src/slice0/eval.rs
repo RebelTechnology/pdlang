@@ -1727,6 +1727,8 @@ pub(super) use tabsig::TabW;
 #[cfg(test)]
 mod hvtabread_cycle164_tests;
 #[cfg(test)]
+mod hvtabwrite_cycle165_tests;
+#[cfg(test)]
 mod mtabosc_cycle161_tests;
 #[cfg(test)]
 mod mtabsig_cycle160_tests;

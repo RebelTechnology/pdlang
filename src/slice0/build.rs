@@ -1306,6 +1306,94 @@ fn bgm_tabs(
                 slot,
                 data,
                 input,
+                hv: None,
+            });
+        }
+    }
+    // Cycle 165 (w1-hvtabwrite, D7 step 3): each hvcc-mode message-driven `tabwrite~` the same way (its table checked
+    // and ordered against its readers, eval/tabsig.rs `hv_tabw_table`), an unconnected signal inlet reading hvcc's
+    // zero buffer. One no message reaches is only checked: it never writes.
+    if !patch.compat.follows_pd() {
+        // The readers of the tables whose writers run before their readers (emitted before the outputs).
+        let mut written: Vec<usize> = Vec::new();
+        for w in patch.nodes.iter().filter(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && n.name == "tabwrite~"
+                && crate::control::q_hv_tabw_target(patch, n)
+        }) {
+            if !tabsig::hv_tabw_table(patch, w)?.1 {
+                continue;
+            }
+            written.extend(
+                patch
+                    .nodes
+                    .iter()
+                    .filter(|r| {
+                        r.kind == pdparse::NodeKind::Object
+                            && matches!(r.name.as_str(), "tabread~" | "tabread4~")
+                            && !r.args.is_empty()
+                            && r.args.first() == w.args.first()
+                    })
+                    .map(|r| r.index),
+            );
+        }
+        for n in &patch.nodes {
+            if n.kind != pdparse::NodeKind::Object || n.name != "tabwrite~" {
+                continue;
+            }
+            let (data, early) = tabsig::hv_tabw_table(patch, n)?;
+            if !crate::control::q_hv_tabw_target(patch, n) {
+                continue;
+            }
+            let slot = match lops_order
+                .iter()
+                .position(|(ni, _, k)| *ni == n.index && *k == FilterKind::PdTab)
+            {
+                Some(i) => i,
+                None => {
+                    lops_order.push((n.index, 0.0, FilterKind::PdTab));
+                    lops_order.len() - 1
+                }
+            };
+            let has_sig = patch.edges.iter().any(|e| {
+                e.dst_node == n.index
+                    && patch
+                        .node(e.src_node)
+                        .map(|s| !crate::control::tabw_ctl_src(s))
+                        .unwrap_or(false)
+            });
+            let input = if has_sig {
+                resolve_signal(
+                    patch,
+                    n.index,
+                    0,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?
+            } else {
+                Signal::Sig(zero_inlet_key(n.index), 0.0)
+            };
+            // A writer emitted before the outputs evaluates its input there: a reader in it of a table whose own
+            // writer is emitted there too may be read before that write (refused; not ordered this cycle).
+            if early {
+                if let Some(r) = written.iter().find(|r| input.find(**r).is_some()) {
+                    return Err(format!(
+                        "`tabwrite~` (node {}): {}: its input reads a table (reader node {}) whose writer also runs \
+                         before its readers (two such writers are not ordered this cycle)",
+                        n.index,
+                        tabsig::HV_TABW_REFUSAL,
+                        r
+                    ));
+                }
+            }
+            tab_ws.push(TabW {
+                node: n.index,
+                slot,
+                data,
+                input,
+                hv: Some(early),
             });
         }
     }

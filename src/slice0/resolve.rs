@@ -59,14 +59,15 @@ fn resolve_fanin(
     let mut order = pd_fanin_order(patch, srp, order);
     // Cycle 134 (w1-pdfiltcoef): a pd-mode biquad~'s left inlet also takes its coefficient lists (the run-time queue's
     // cells); only its signal connections are the input.
-    if patch.compat.follows_pd()
-        && patch
-            .node(dst_node)
-            .map(|n| {
-                n.kind == pdparse::NodeKind::Object
-                    && (n.name == "biquad~" || n.name == "tabwrite~")
-            })
-            .unwrap_or(false)
+    // Cycle 165 (w1-hvtabwrite): so does an hvcc-mode tabwrite~'s (its `inlet~ -~>` passes the messages to the
+    // abstraction's control part, the queue's).
+    if patch
+        .node(dst_node)
+        .map(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && ((patch.compat.follows_pd() && n.name == "biquad~") || n.name == "tabwrite~")
+        })
+        .unwrap_or(false)
     {
         order.retain(|&i| {
             patch
@@ -1031,7 +1032,20 @@ fn resolve_hv_tabread(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    let data = tabsig::hv_table(patch, src)?;
+    let (data, writer) = tabsig::hv_table(patch, src)?;
+    // Cycle 165 (w1-hvtabwrite): a table a message-driven hvcc-mode tabwrite~ writes is read from its run-time slot.
+    let slot = writer.map(|w| {
+        match lops_order
+            .iter()
+            .position(|(ni, _, k)| *ni == w && *k == FilterKind::PdTab)
+        {
+            Some(i) => i,
+            None => {
+                lops_order.push((w, 0.0, FilterKind::PdTab));
+                lops_order.len() - 1
+            }
+        }
+    });
     let n = data.len() as f64;
     let interp = src.name == "tabread4~";
     let x = if srp.inlet_order.edges(src.index, 0).is_empty() {
@@ -1058,7 +1072,7 @@ fn resolve_hv_tabread(
         interp: false,
         name: gname.clone(),
         data: data.clone(),
-        slot: None,
+        slot,
     };
     let hi = if interp { n - 2.0 } else { n - 1.0 };
     let lo = Signal::Min(k(0), Box::new(x), BinRight::Scalar(hi));

@@ -57,6 +57,8 @@ pub struct Request<'a> {
     /// The compile-time capacity of every `delwrite~` table.
     pub max_sr: u32,
     pub abi: Abi,
+    /// Cycle 165 (B132): the `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
+    pub include: &'a [String],
 }
 
 /// Where [`build`] stopped.
@@ -79,9 +81,10 @@ pub fn build<'ctx, E>(
     check: impl FnOnce(&Patch, &LoadInfo) -> Result<(), E>,
 ) -> Result<(Module<'ctx>, LoadInfo), Failure<E>> {
     // Cycle 145 (B105 'Load order'): the class lookup of the mode (pd modes: Pd's built-in first;
-    // hvcc mode: hvcc's abstraction first).
+    // hvcc mode: hvcc's abstraction first). Cycle 165 (B132): plus the `-I` dirs.
     let (mut patch, info) =
-        pdtree::load_patch_file_mode(req.path, req.text, req.compat).map_err(Failure::Load)?;
+        pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
+            .map_err(Failure::Load)?;
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
     check(&patch, &info).map_err(Failure::Check)?;
@@ -127,6 +130,7 @@ mod tests {
             noise_seeds: None,
             max_sr: 48000,
             abi,
+            include: &[],
         }
     }
 

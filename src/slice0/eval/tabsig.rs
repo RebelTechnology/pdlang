@@ -47,6 +47,10 @@ pub(in crate::slice0) struct TabW {
     pub(in crate::slice0) slot: usize,
     pub(in crate::slice0) data: Rc<[f32]>,
     pub(in crate::slice0) input: Signal,
+    /// Cycle 165 (w1-hvtabwrite): an hvcc-mode writer (`hv_tabw_sample`): `Some(true)` when its table's readers run
+    /// after it in hvcc's signal order (the writer is emitted before the sample's outputs), `Some(false)` when they run
+    /// before it (emitted after them); `None` for a libpd / pdlang-mode writer (`tabw_sample`).
+    pub(in crate::slice0) hv: Option<bool>,
 }
 
 /// Cycle 147: the words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
@@ -222,10 +226,12 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 /// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd (harness/evidence/hvtabread-cycle164/RESULTS.md): the
 /// table's size comes from a loadbang `table $1 size` query, so a table the patch writes or resizes at run time, a
 /// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
+/// Cycle 165 (w1-hvtabwrite): except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
+/// its node when messages drive it (the reader then reads its run-time slot), `None` for a read-only table.
 pub(in crate::slice0) fn hv_table(
     patch: &Patch,
     reader: &pdparse::Node,
-) -> Result<Rc<[f32]>, String> {
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name =
         match reader.args.as_slice() {
             [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -286,12 +292,44 @@ pub(in crate::slice0) fn hv_table(
             ),
         ));
     }
-    if let Some((n, why)) = writer_of(patch, &name, None, false) {
+    // Cycle 165 (w1-hvtabwrite): one hvcc-mode `tabwrite~` may write the table (checked by [`hv_tabw_table`]): a
+    // message-driven one's run-time slot is read; one no message reaches never writes (the table is read-only).
+    let tw = patch
+        .nodes
+        .iter()
+        .filter(|w| {
+            w.kind == NodeKind::Object
+                && w.name == "tabwrite~"
+                && w.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+        })
+        .map(|w| w.index)
+        .collect::<Vec<_>>();
+    let skip = match tw.as_slice() {
+        [w] => Some(*w),
+        // two writers: the first one's refusal names the second
+        [w, ..] => {
+            if let Some(n) = patch.node(*w) {
+                hv_tabw_table(patch, n)?;
+            }
+            None
+        }
+        _ => None,
+    };
+    if let Some((n, why)) = writer_of(patch, &name, skip, false) {
         return Err(refuse_hv(
             reader,
             &format!("table `{}`: {} (node {})", name, why, n),
         ));
     }
+    let writer = match skip.and_then(|w| patch.node(w)) {
+        Some(w) => {
+            hv_tabw_table(patch, w)?;
+            crate::control::q_hv_tabw_target(patch, w).then_some(w.index)
+        }
+        None => None,
+    };
     let defs = crate::control::table_defs(patch)?;
     let d = defs.into_iter().find(|d| d.name == name).ok_or_else(|| {
         refuse_hv(
@@ -337,7 +375,7 @@ pub(in crate::slice0) fn hv_table(
             ),
         ));
     }
-    Ok(d.init.into())
+    Ok((d.init.into(), writer))
 }
 
 /// Cycle 164 (w1-hvtabread): the scalar model of hvcc's readers under HV_SIMD_NONE (the unit tests' reference):
@@ -356,6 +394,368 @@ pub(in crate::slice0) fn hv_tabsig_ref(data: &[f32], interp: bool, x: f32) -> f3
     let i = f as i32;
     let a = at(i);
     (at(i + 1) - a).mul_add(c - f, a)
+}
+
+/// Cycle 165 (w1-hvtabwrite, D7 step 3): the diagnostic prefix of every hvcc-mode `tabwrite~` refusal.
+pub(in crate::slice0) const HV_TABW_REFUSAL: &str =
+    "pdlang lowers `tabwrite~` in hvcc mode only as the one writer of a patch table, at the top level, whose readers \
+     all run before it or all after it in hvcc's signal order";
+
+fn refuse_hvw(src: &pdparse::Node, why: &str) -> String {
+    format!(
+        "`{}` (node {}): {}: {}",
+        src.name, src.index, HV_TABW_REFUSAL, why
+    )
+}
+
+/// Cycle 165 (w1-hvtabwrite, D7 step 3): the table an hvcc-mode `tabwrite~` writes, as hvcc builds it
+/// (`crate::control::table_defs`, docs/STATE-ABI.md 4s), and whether its readers run AFTER it in hvcc's signal order
+/// (`HvGraphs::before`: then the writer is emitted before the sample's outputs, else after them), or the reason it is
+/// refused. hvcc's writer is libs/pd/tabwrite~.pd (harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1); a writer
+/// no message reaches stays stopped (its loadbang `stop`), so its table is read-only.
+pub(in crate::slice0) fn hv_tabw_table(
+    patch: &Patch,
+    w: &pdparse::Node,
+) -> Result<(Rc<[f32]>, bool), String> {
+    let name =
+        match w.args.as_slice() {
+            [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
+            [] => return Err(refuse_hvw(w, "it names no table")),
+            [_] => return Err(refuse_hvw(w, "its argument is not a table name")),
+            _ => return Err(refuse_hvw(
+                w,
+                "it has more than one argument (hvcc reads only `$1`; the others are not verified)",
+            )),
+        };
+    if w.index >= pdparse::SUB_BASE {
+        return Err(refuse_hvw(
+            w,
+            "it is inside a sub-patch or abstraction (not lowered this cycle)",
+        ));
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| (e.dst_node == w.index && e.dst_inlet > 0) || e.src_node == w.index)
+    {
+        return Err(refuse_hvw(
+            w,
+            &format!(
+                "a connection from node {} outlet {} to node {} inlet {} is out of its range (hvcc's tabwrite~ has \
+                 one inlet and no outlet)",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+            ),
+        ));
+    }
+    if let Some(o) = patch.nodes.iter().find(|n| {
+        n.index != w.index
+            && n.kind == NodeKind::Object
+            && n.name == "tabwrite~"
+            && n.args
+                .iter()
+                .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+    }) {
+        return Err(refuse_hvw(
+            w,
+            &format!(
+                "table `{}` has a second writer (node {}; two writers of one table are not lowered)",
+                name, o.index
+            ),
+        ));
+    }
+    if let Some((n, why)) = writer_of(patch, &name, Some(w.index), false) {
+        return Err(refuse_hvw(
+            w,
+            &format!("table `{}`: {} (node {})", name, why, n),
+        ));
+    }
+    if let Some(r) = patch.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "tabread" | "tabread4" | "array")
+            && n.args
+                .iter()
+                .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+    }) {
+        return Err(refuse_hvw(
+            w,
+            &format!(
+                "table `{}` is also read by a control `{}` (node {}), which pdlang reads at compile time",
+                name, r.name, r.index
+            ),
+        ));
+    }
+    let defs = crate::control::table_defs(patch)?;
+    let d = defs.into_iter().find(|d| d.name == name).ok_or_else(|| {
+        refuse_hvw(
+            w,
+            &format!(
+                "no `#X array` or `table` named `{}` in the patch (hvcc finds no table; an abstraction's table is \
+                 not lowered)",
+                name
+            ),
+        )
+    })?;
+    if d.is_extern {
+        return Err(refuse_hvw(
+            w,
+            &format!(
+                "table `{}` is an `@hv_table` the host may read and write (no host table API this cycle)",
+                name
+            ),
+        ));
+    }
+    if d.len == 0 {
+        return Err(refuse_hvw(
+            w,
+            &format!(
+                "table `{}` has no points (a zero-length table is not lowered)",
+                name
+            ),
+        ));
+    }
+    let data: Rc<[f32]> = d.init.into();
+    if !crate::control::q_hv_tabw_target(patch, w) {
+        return Ok((data, false));
+    }
+    let readers: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && n.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+        })
+        .map(|n| n.index)
+        .collect();
+    let g = super::super::hv_order::HvGraphs::table(patch);
+    let mut after: Option<(bool, usize)> = None;
+    for r in &readers {
+        let a = g.before(w.index, *r).map_err(|e| {
+            refuse_hvw(
+                w,
+                &format!("table `{}`: its reader (node {}): {}", name, r, e),
+            )
+        })?;
+        match after {
+            Some((b, r0)) if b != a => {
+                return Err(refuse_hvw(
+                    w,
+                    &format!(
+                        "table `{}`: hvcc runs its reader (node {}) {} the writer and its reader (node {}) {} it (one \
+                         order per table is lowered)",
+                        name,
+                        r0,
+                        if b { "after" } else { "before" },
+                        r,
+                        if a { "after" } else { "before" }
+                    ),
+                ))
+            }
+            _ => after = Some((a, *r)),
+        }
+    }
+    let early = after.map(|(a, _)| a).unwrap_or(false);
+    if early {
+        if let Some(n) = patch.nodes.iter().find(|n| {
+            n.kind == NodeKind::Object
+                && matches!(
+                    n.name.as_str(),
+                    "delwrite~" | "delread~" | "delread4~" | "vd~"
+                )
+        }) {
+            return Err(refuse_hvw(
+                w,
+                &format!(
+                    "table `{}`: its readers run after the writer and the patch has a delay line (`{}`, node {}), \
+                     whose hvcc-order reads and writes are not ordered with the writer",
+                    name, n.name, n.index
+                ),
+            ));
+        }
+    }
+    Ok((data, early))
+}
+
+/// Cycle 165 (w1-hvtabwrite, D7 step 3): one sample of an hvcc-mode `tabwrite~` (`__hv_tabwrite_stoppable_f`,
+/// HvSignalTabwrite.h:76-92 under HV_SIMD_NONE: while the head is not stopped, `b[head] = x; head += 1`; it never stops
+/// by itself, the abstraction's `__delay` does) over a table of `n` points in the slot at `base` (its head in word
+/// TABW_PH, f32, stopped: TABW_STOPPED; its points from TABW_BUF), recording `x`. `cmd` is the writer's queue cells
+/// (`control::HV_TABW_VAL` / `HV_TABW_CMD`): command 1 sets the head from the value (`sTabwrite_onMessage`,
+/// HvSignalTabwrite.c:30-34: `f >= 0 ? (hv_uint32_t) f : stopped`), 2 stops it; the last message of the sample wins.
+/// hvcc writes at any head that is not stopped; the delay stops a head started at `0 <= f <= n` before it reaches
+/// `n` (harness/evidence/hvtabwrite-cycle165/RESULTS.md section 2), so the guard `head < n` (a head past the table
+/// writes the slot's unused TABW_TICK word instead) changes no write hvcc makes inside its allocation.
+pub(in crate::slice0) fn hv_tabw_sample<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    n: u64,
+    x: FloatValue<'ctx>,
+    cmd: Option<PointerValue<'ctx>>,
+    nm: &str,
+) {
+    use inkwell::FloatPredicate as F;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let word = |w: usize, s: &str| {
+        tabw_word(
+            builder,
+            i32t,
+            base,
+            i32t.const_int(w as u64, false),
+            &format!("{}_{}", nm, s),
+        )
+    };
+    let hp = word(TABW_PH, "hp");
+    let h0 = builder
+        .build_load(f32t, hp, &format!("{}_h0", nm))
+        .unwrap()
+        .into_float_value();
+    let stopped = f32t.const_float(TABW_STOPPED as f64);
+    let h1 = match cmd {
+        None => h0,
+        Some(cp) => {
+            let cell = |k: u32, s: &str| {
+                unsafe {
+                    builder.build_in_bounds_gep(
+                        f32t,
+                        cp,
+                        &[i32t.const_int(k as u64, false)],
+                        &format!("{}_{}", nm, s),
+                    )
+                }
+                .unwrap()
+            };
+            let fp = cell(crate::control::HV_TABW_CMD, "cmdp");
+            let flag = builder
+                .build_load(f32t, fp, &format!("{}_cmd", nm))
+                .unwrap()
+                .into_float_value();
+            let on = builder
+                .build_load(
+                    f32t,
+                    cell(crate::control::HV_TABW_VAL, "valp"),
+                    &format!("{}_val", nm),
+                )
+                .unwrap()
+                .into_float_value();
+            let st = builder
+                .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_st", nm))
+                .unwrap();
+            let sp = builder
+                .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_sp", nm))
+                .unwrap();
+            let nonneg = builder
+                .build_float_compare(F::OGE, on, f32t.const_zero(), &format!("{}_nn", nm))
+                .unwrap();
+            let trunc = inkwell::intrinsics::Intrinsic::find("llvm.trunc")
+                .and_then(|i| i.get_declaration(module, &[f32t.into()]))
+                .expect("llvm.trunc.f32");
+            let tr = builder
+                .build_call(trunc, &[on.into()], &format!("{}_tr", nm))
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .expect("a value")
+                .into_float_value();
+            let sv = builder
+                .build_select(nonneg, tr, stopped, &format!("{}_sv", nm))
+                .unwrap()
+                .into_float_value();
+            let a = builder
+                .build_select(sp, stopped, h0, &format!("{}_spv", nm))
+                .unwrap()
+                .into_float_value();
+            let h1 = builder
+                .build_select(st, sv, a, &format!("{}_h1", nm))
+                .unwrap()
+                .into_float_value();
+            builder.build_store(fp, f32t.const_zero()).unwrap();
+            h1
+        }
+    };
+    let rec = builder
+        .build_float_compare(
+            F::OLT,
+            h1,
+            f32t.const_float(n as f64),
+            &format!("{}_rec", nm),
+        )
+        .unwrap();
+    let safe = builder
+        .build_select(rec, h1, f32t.const_zero(), &format!("{}_safe", nm))
+        .unwrap()
+        .into_float_value();
+    let hi = builder
+        .build_float_to_unsigned_int(safe, i32t, &format!("{}_hi", nm))
+        .unwrap();
+    let bi = builder
+        .build_int_add(
+            hi,
+            i32t.const_int(TABW_BUF as u64, false),
+            &format!("{}_bi", nm),
+        )
+        .unwrap();
+    let wi = builder
+        .build_select(
+            rec,
+            bi,
+            i32t.const_int(TABW_TICK as u64, false),
+            &format!("{}_wi", nm),
+        )
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_store(tabw_word(builder, i32t, base, wi, &format!("{}_wp", nm)), x)
+        .unwrap();
+    let h2f = builder
+        .build_float_add(h1, f32t.const_float(1.0), &format!("{}_h2f", nm))
+        .unwrap();
+    let h2 = builder
+        .build_select(rec, h2f, h1, &format!("{}_h2", nm))
+        .unwrap()
+        .into_float_value();
+    builder.build_store(hp, h2).unwrap();
+}
+
+/// Cycle 165 (w1-hvtabwrite): the scalar model of [`hv_tabw_sample`] for the unit tests: the table `t` (written in
+/// place), the head (`None` = stopped) after this sample's command (`Some(Some(f))` a float into inlet 1, `Some(None)`
+/// a stop), one input sample.
+#[cfg(test)]
+pub(in crate::slice0) fn hv_tabw_ref(
+    t: &mut [f32],
+    head: &mut Option<u64>,
+    cmd: Option<Option<f32>>,
+    x: f32,
+) {
+    match cmd {
+        Some(Some(f)) => *head = (f >= 0.0).then(|| f.trunc() as u64),
+        Some(None) => *head = None,
+        None => {}
+    }
+    if let Some(h) = *head {
+        if (h as usize) < t.len() {
+            t[h as usize] = x;
+            *head = Some(h + 1);
+        }
+    }
+}
+
+/// Cycle 165 (w1-hvtabwrite): the samples hvcc's tabwrite~ abstraction lets a start at `onset` write before its
+/// `__delay` stops it: `(size - onset) * -1 ...` in f32 as the abstraction computes it (`-`, `* -1`, `/` by
+/// `samplerate / 1000`), then `hv_millisecondsToSamples` (HeavyContext.hpp:39: `(hv_uint32_t) (hv_max_f(0.0f, ms) *
+/// sampleRate / 1000.0)` in double). The unit tests' reference.
+#[cfg(test)]
+pub(in crate::slice0) fn hv_tabw_len(size: f32, onset: f32, sr: f64) -> u64 {
+    let q = (sr as f32) / 1000.0f32;
+    let a = onset - size;
+    // `[* -1]`: -a is the same IEEE product
+    let b = -a;
+    let ms = if q != 0.0 { b / q } else { 0.0 };
+    ((ms.max(0.0) as f64) * sr / 1000.0) as u64
 }
 
 fn refuse_w(src: &pdparse::Node, why: &str) -> String {
