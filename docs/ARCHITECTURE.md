@@ -76,7 +76,7 @@ over `cognitive_complexity` 25, 96 over `too_many_lines` 100 (part 1 on e9e1e6d4
 | `QSim::send_inner` | `src/control/qsim.rs:681` | 395 / 430 / 1,046; 400 / 436 / 1,057 on fdecbc33; **36 / 54 / 98 after the cycle-160 split** (below) | 78 / 919 (not re-measured after the split) | D5 (5 of 10); cycle 154 grew it from 375 / 1,001 |
 | `emit_block_loop` | `src/slice0/abi.rs:106` | 394 / 191 / 1,384, 16 parameters | 126 / 1,212 | B111 |
 | `resolve_edge` | `src/slice0/resolve.rs:239` | 384 / 489 / 1,707; 389 / 492 / 1,722 on e7821f2c; **9 / 39 / 204 after the cycle-159 split** (below) | 95 / 1,259 (not re-measured after the split) | D5 (4 of 10) |
-| `build_graph_module_inner` | `src/slice0/build.rs:308` | 373 / 412 / 2,351 | 111 / 2,013 | D5 (6 of 10) |
+| `build_graph_module_inner` | `src/slice0/build.rs:341` | 373 / 412 / 2,351; 375 / 417 / 2,383 on b63cd4d7; **0 / 13 / 125 after the cycle-162 split** (below) | 111 / 2,013 (not re-measured after the split) | D5 (6 of 10) |
 | `ControlPlan::build_mode_core` | `src/control/plan.rs:478` | 256 / 285 / 827 | 69 / 686 | D5 (8 of 10) |
 | `DelayPlan::build_in` | `src/slice0/delay.rs:1264` | 195 / 165 / 518 | 44 / 473 | D5 (5 of 10) |
 | `QGen::stmts` | `src/slice0/queue_gen.rs:602` | 101 / 104 / 1,248 | 35 / 1,166 | none in 145-154 |
@@ -141,6 +141,32 @@ point, slots) 65 / 44 / 147, `bq_timing_bound` (the timing-rule ladder) 16 / 16 
 queue object's cells go in its family's cells function, its targets beside the other target functions, a new timing
 rule in `bq_timing_bound`. Crate functions over cog 25: 129 before and after. Release irdiff identical in all three
 modes (`harness/evidence/bqwith-cycle161/RESULTS.md`).
+
+`build_graph_module_inner` (O7, cycle 162) is now the sequence of its phases too, each a function in the same file
+in the order it runs (split in place as `build_queue_with`: every statement keeps its order within its phase, so
+refusals are tried and slots, globals and instructions emitted in the old order). Shared state goes through
+`BgmIr` (the module, builder, state allocator, `sr`, the scalar types), the resolved-signal structs `BgmFb`, `BgmSc`,
+`BgmTabs`, `BgmSigs` and `BgmDel`, `BgmOscSteps` and `BgmFilt` (what the filter families read). rca cog / cyc /
+lines of each (`build.rs`, same file): before the module `bgm_plan_prints` 1 / 13 / 20, `bgm_dac` (non-finite args,
+the dac~-less refusals) 5 / 16 / 32, `bgm_plans` (tabosc4~ pre-queue refusals, control plan and warnings, s~ / r~
+plan) 21 / 17 / 80, `bgm_roots` (the output channels, several dac~s, root `switch~`) 27 / 30 / 114, `bgm_feedback`
+(s~ vars, block rings, delay writers until none grows) 12 / 16 / 104, `bgm_sc_input` (the old `sc_input` closure)
+12 / 18 / 104, `bgm_sigctl` (`snapshot~`, `threshold~`, queue `env~` / `snapshot~`) 6 / 27 / 116,
+`bgm_pd_sigctl_order` 7 / 22 / 63, `bgm_tabs` (pd `threshold~`, `tabwrite~`, `tabplay~` done) 17 / 26 / 115, `bgm_fma`
+(the fma rewrite, delay capacities) 6 / 39 / 137, `bgm_noise_inits` 11 / 20 / 76; then `bgm_entry` (the init
+function) 1 / 3 / 51, `bgm_osc_steps` 19 / 29 / 112, `bgm_osc_slots` 21 / 25 / 111, `bgm_filters` (the shared prefix,
+one dispatcher line per family) 10 / 13 / 103 and its families `bgm_filt_hv` (`lop~` `hip~` `bp~`) 1 / 7 / 185,
+`bgm_filt_user` (`rpole~` `rzero~` `rzero_rev~` signal forms, `biquad~`, Pd's `rpole~` / `cpole~`, `cpole~` /
+`czero~` / `czero_rev~`, `vcf~`) 10 / 20 / 222, `bgm_filt_pd` (Pd's `lop~` / `hip~`, `vcf~`, `samphold~`) 15 / 9 /
+155, `bgm_filt_tab` (`fexpr~`, `tabosc4~`, `tabplay~`, the `tabwrite~` tables) 8 / 16 / 211, `bgm_state_slots`
+(noise~, s~ vars) 2 / 7 / 53, `bgm_blk_rings` 6 / 5 / 59, `bgm_delay_lines` 21 / 14 / 197, `bgm_vd_tables` 24 / 17 /
+98, `bgm_ctl_rt` 3 / 4 / 42, `bgm_queue_cells` (the queue's initial filter cells and words) 33 / 21 / 95,
+`bgm_ctl_tables` 12 / 14 / 56, `bgm_finish` (ctx process or the render block loop) 1 / 3 / 161. A new filter's init
+goes in its family's `match` and gets one dispatcher pattern. Crate functions over cog 25: 129 before and after
+(`build_graph_module_inner` and its old filter closure leave the list, `bgm_roots` and `bgm_queue_cells` join it);
+over cyc 25: 146 -> 149; over 100 sloc: 133 -> 146 (the filter families, `bgm_delay_lines` and `bgm_finish` are
+long straight-line IR emission). Release irdiff identical in all three modes
+(`harness/evidence/bgmi-cycle162/RESULTS.md`).
 
 ### 1.4 Mode branching
 
@@ -345,7 +371,7 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 | O4 | One "compile this patch with these settings" library function, called by `src/main.rs` and `src/driver/mod.rs` (D2; R1.1 `-cc1`) | medium: one sequence to change for B111's settings and for O8 / O11; ends the two halves drifting (only the driver runs `midend::run` itself) | low: the output of `render-emit-*` (its `== ... ==` lines, exit codes) and the driver's diagnostics must stay byte-identical; irdiff covers both kinds | 1 | part-3 check; `bash ci/test.sh driver`; `bash ci/gate.sh example` | `src/main.rs` (1/10), `src/driver/mod.rs` (1/10), `src/lib.rs` or a new `src/compile.rs` | **done** (step 2, cycle 156: `src/compile.rs`; load -> build -> verify and the object emit shared, 1.5 D2) |
 | O5 | Run the front-end pass list once: one function returning the rewritten `Patch` and its warnings, called by `build_graph_module`, `queue_diag`, `queue_census`; the `lower_hv_init` re-run in `ControlPlan::build` reviewed (D1, D1c; R1.1 seam 1) | high: each new D5 rewrite is added once instead of three times; B88 / R34's "identical chains" hold by construction | low if the order is kept; the three checks and two warning loops of `build_graph_module` stay where they are | 1 | part-3 check; plus `pdlang dev queue-diag` and `--all` on every corpus row identical before / after (not covered by irdiff) | `src/slice0/build.rs` (D5 6/10), `src/slice0/signal.rs` (4/10) | **done** (step 3, cycle 158): `front_end_passes` with a `checks` step and a `warn` callback; the `lower_hv_init` re-run measured load-bearing (1.5 D1c) and kept |
 | O6 | Tests for the low-coverage files before part 3 moves them: `src/control/range.rs` (42 missed mutants), `src/pdlex.rs` 57.8 %, `src/slice0/sigexpr.rs` 73.1 %, `src/slice0/signal.rs` 73.9 %, `src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `src/control/range.rs` (0/10), `src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **do** (beside step 1-3: disjoint files) |
-| O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first (grew in cycle 154), then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: D5 adds its arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a D5 file | 1 per function | part-3 check; rca cog / lines before and after (`../s3_rca.sh`); line coverage of the file first (O6) | `src/control/qsim.rs` (D5 5/10), `src/slice0/resolve.rs` (4/10), `src/control/build_queue.rs` (4/10), `src/slice0/build.rs` (6/10), `src/control/plan.rs` (8/10), `src/slice0/delay.rs` (5/10) | **do** (after O5; each when no D5 worker owns the file that cycle). `resolve_edge` **done in cycle 159** (ten family functions, 1.3; cog 389 -> 9); `QSim::send_inner` **done in cycle 160** (twelve family functions, 1.3; cog 400 -> 36); `build_queue_with` **done in cycle 161** (its phases as 30 functions, 1.3; cog 448 -> 0, largest `bq_delay_bounds` 65) |
+| O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first (grew in cycle 154), then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: D5 adds its arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a D5 file | 1 per function | part-3 check; rca cog / lines before and after (`../s3_rca.sh`); line coverage of the file first (O6) | `src/control/qsim.rs` (D5 5/10), `src/slice0/resolve.rs` (4/10), `src/control/build_queue.rs` (4/10), `src/slice0/build.rs` (6/10), `src/control/plan.rs` (8/10), `src/slice0/delay.rs` (5/10) | **do** (after O5; each when no D5 worker owns the file that cycle). `resolve_edge` **done in cycle 159** (ten family functions, 1.3; cog 389 -> 9); `QSim::send_inner` **done in cycle 160** (twelve family functions, 1.3; cog 400 -> 36); `build_queue_with` **done in cycle 161** (its phases as 30 functions, 1.3; cog 448 -> 0, largest `bq_delay_bounds` 65); `build_graph_module_inner` **done in cycle 162** (its phases as 27 functions, 1.3; cog 375 -> 0, largest `bgm_queue_cells` 33) |
 | O8 | Explicit imports in `control/` and `slice0/` in place of `use super::*;` (24 + 16 files) and the `pub use x::*;` facade (22 + 4) (R3.1) | high: the only way cargo-modules and a reader see the real dependencies inside a family; first step of O13 | none in output (compile-only), but it touches every file D5 owns | 1 per family | `cargo build`, quick gate, `cargo test` count; cargo-modules' SCC sizes drop (`../s3_modules.sh`); irdiff not needed if no non-`use` line changes (the diff says so) | every non-test file of `src/control/` or `src/slice0/`, and the roots | **do**, last of the "do" items: one family per cycle in which no D5 worker edits that family |
 | O9 | Build `ControlPlan` before lowering and pass it in (D1b; R1.1 seam 2) | medium: a control-plan test no longer goes through `src/slice0/build.rs`; prepares O11 | medium: the `dac~`-less error choice at `src/slice0/build.rs:362` must stay; every builder signature changes (tests call them) | 1-2 | part-3 check | `src/slice0/build.rs`, the builders' callers in `src/main.rs`, `src/driver/mod.rs`, tests | later (after O4, O5) |
 | O10 | `Display` of the passed `Patch` and of `ControlPlan`; stage tests that read them (R1.1, R1.2, R1.4) | medium-high for tests: 72 test files start from `.pd` text | none to output (new code); the text format is a new interface | 2 | the printers' own tests; `cargo test` count rises by the new tests only | `src/pdparse.rs`, `src/control.rs`, new test files | later (after O5, O9) |
@@ -411,8 +437,8 @@ one cycle. None touches B111's `src/slice0/abi.rs` / `src/slice0/queue_init.rs`.
 
 Then O7, one function per step: `resolve_edge` **done in cycle 159** (1.3: a dispatcher and ten family functions),
 `QSim::send_inner` **done in cycle 160** (1.3: a dispatcher and twelve family functions), `build_queue_with` **done
-in cycle 161** (1.3: its phases as 30 functions), `build_graph_module_inner` next, then `ControlPlan::build_mode_core`,
-`DelayPlan::build_in`; O6 at any time.
+in cycle 161** (1.3: its phases as 30 functions), `build_graph_module_inner` **done in cycle 162** (1.3: its phases
+as 27 functions), `ControlPlan::build_mode_core` next, then `DelayPlan::build_in`; O6 at any time.
 
 ## 5. What part 2 did not measure
 

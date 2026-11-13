@@ -1,6 +1,7 @@
 //! The public module builders and the graph walk (`build_graph_module_inner`).
 
 use super::*;
+use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
 /// THE PARSED GRAPH — the single lowering pass that replaces the two cycle-10
@@ -345,19 +346,226 @@ fn build_graph_module_inner<'ctx>(
     abi: StateAbi,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
+    // ---- cycle 162 (w2-bgmi, M8 O7): build_graph_module_inner's phases ----------------------------------------------
+    // `build_graph_module_inner` was one ~2380-line function; it is now the sequence of its phases, each a function
+    // below in the order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every
+    // refusal is tried in the same order and every slot, global and instruction is emitted in the same order
+    // (harness/evidence/bgmi-cycle162/).
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
-    // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
-    crate::pdparse::check_nonfinite_args(patch)?;
-    let dac = patch.nodes.iter().find(|n| n.name == "dac~");
-    // Cycle 39: a patch with a `print` op may have no dac~ (hvcc's control tests:
-    // test-print.pd); it renders silent stereo. Every other dac~-less patch keeps
-    // the historical error, decided BEFORE the control plan so no diagnostic moves.
-    let plan_prints = |p: &Option<ControlPlan>| {
-        p.as_ref()
-            .map(|c| {
-                c.all_ops().any(|o| matches!(o, CtlOp::Print { .. }))
+    let dac = bgm_dac(patch)?;
+    let mut oscs_order: Vec<(usize, f64)> = Vec::new();
+    let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
+    let mut noises_order: Vec<usize> = Vec::new();
+    let srp = bgm_plans(patch, abi)?;
+    let has_print = bgm_plan_prints(&srp.ctl);
+    let (sig_l, sig_r) = bgm_roots(
+        patch,
+        dac,
+        &srp,
+        has_print,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    let fb = bgm_feedback(
+        patch,
+        &srp,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    let (sc, qthr_nodes) = bgm_sigctl(
+        patch,
+        &srp,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    let pd_sigctl_order = bgm_pd_sigctl_order(patch, &srp, &qthr_nodes)?;
+    let tabs = bgm_tabs(
+        patch,
+        &srp,
+        qthr_nodes,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    let (sigs, del) = bgm_fma(
+        patch,
+        &srp,
+        &srp.delay,
+        max_sr,
+        &lops_order,
+        sig_l,
+        sig_r,
+        fb,
+        sc,
+        pd_sigctl_order,
+        tabs,
+    )?;
+    let (pd_noise, noise_inits) = bgm_noise_inits(patch, noise_seeds, &noises_order)?;
+
+    let module = ctx.create_module(name);
+    let builder = ctx.create_builder();
+
+    let f32t = ctx.f32_type();
+    let f64t = ctx.f64_type();
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let f32ptr = ctx.ptr_type(AddressSpace::default());
+    let i8ptr = ctx.ptr_type(AddressSpace::default());
+    let voidt = ctx.void_type();
+
+    // llvm.fma.f32 — the same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
+    let fma_ty = f32t.fn_type(&[f32t.into(), f32t.into(), f32t.into()], false);
+    let fma_fn = module.add_function("llvm.fma.f32", fma_ty, None);
+
+    let (func, sr, render_params, st) = bgm_entry(
+        ctx, &module, &builder, abi, f32ptr, f64t, i32t, i8ptr, voidt,
+    );
+    let two32 = f64t.const_float(4294967296.0);
+    let ir = BgmIr {
+        ctx,
+        module: &module,
+        builder: &builder,
+        st: &st,
+        sr,
+        two32,
+        f32t,
+        f64t,
+        i32t,
+        i64t,
+    };
+    let steps = bgm_osc_steps(ir, patch, max_sr, &oscs_order)?;
+    let oscs = bgm_osc_slots(ir, patch, &srp, &oscs_order, steps);
+    let lops = bgm_filters(ir, patch, &srp, &lops_order, &sigs.tab_ws);
+    let (noises, var_ptrs) = bgm_state_slots(ir, pd_noise, &noise_inits, &sigs.var_sends)?;
+    let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends);
+    bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
+    let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
+    bgm_ctl_tables(ir, patch, &srp)?;
+    bgm_finish(
+        ir,
+        func,
+        fma_fn,
+        render_params,
+        max_sr,
+        &srp,
+        &oscs,
+        &lops,
+        &noises,
+        &var_ptrs,
+        &del_rt,
+        &ctl_rt,
+        sigs,
+    );
+    Ok(module)
+}
+
+/// Cycle 162: the module being built and what every IR phase emits with (its builder, the state allocator, the
+/// init function's `sr`, hvcc's 2^32 constant and the scalar types).
+#[derive(Clone, Copy)]
+struct BgmIr<'a, 'ctx> {
+    ctx: &'ctx Context,
+    module: &'a Module<'ctx>,
+    builder: &'a Builder<'ctx>,
+    st: &'a StateAlloc<'ctx>,
+    sr: FloatValue<'ctx>,
+    two32: FloatValue<'ctx>,
+    f32t: FloatType<'ctx>,
+    f64t: FloatType<'ctx>,
+    i32t: IntType<'ctx>,
+    i64t: IntType<'ctx>,
+}
+
+/// Cycle 162: the s~ / r~ var and block-ring inputs and the delay tables ([`bgm_feedback`]).
+struct BgmFb {
+    var_inputs: Vec<Signal>,
+    blk_inputs: Vec<Signal>,
+    del_tables: Vec<usize>,
+    del_inputs: Vec<Option<Signal>>,
+    var_sends: Vec<usize>,
+    blk_sends: Vec<usize>,
+    del_used: Vec<usize>,
+    vd_used: Vec<usize>,
+}
+
+/// Cycle 162: the signals into the signal -> control objects ([`bgm_sigctl`]).
+struct BgmSc {
+    sig_snap: Vec<Option<Signal>>,
+    sig_thr: Option<Signal>,
+    sig_env: Vec<Option<Signal>>,
+    qsnap_order: Vec<usize>,
+    sig_qsnap: Vec<Option<Signal>>,
+}
+
+/// Cycle 162: the pd-mode threshold~ inputs and the table writers / players ([`bgm_tabs`]).
+struct BgmTabs {
+    sig_qthr: Vec<Option<Signal>>,
+    tab_ws: Vec<TabW>,
+    sig_tabpd: Vec<(Signal, usize, usize)>,
+}
+
+/// Cycle 162: every resolved, fma-rewritten signal the per-sample body reads ([`SampleGraph`] but `srp`).
+struct BgmSigs {
+    var_sends: Vec<usize>,
+    var_inputs: Vec<Signal>,
+    blk_sends: Vec<usize>,
+    blk_inputs: Vec<Signal>,
+    sig_l: Option<Signal>,
+    sig_r: Option<Signal>,
+    sig_snap: Vec<Option<Signal>>,
+    sig_thr: Option<Signal>,
+    sig_env: Vec<Option<Signal>>,
+    sig_qsnap: Vec<Option<Signal>>,
+    qsnap_order: Vec<usize>,
+    sig_qthr: Vec<Option<Signal>>,
+    pd_sigctl_order: Vec<super::abi::SigCtl>,
+    sig_tabpd: Vec<(Signal, usize, usize)>,
+    tab_ws: Vec<TabW>,
+    tab_ps: Vec<(usize, usize)>,
+}
+
+/// Cycle 162: the used delay tables, their writers' inputs and capacities, the used readers ([`bgm_delay_lines`]).
+struct BgmDel {
+    del_tables: Vec<usize>,
+    del_inputs: Vec<Option<Signal>>,
+    del_caps: Vec<u32>,
+    del_used: Vec<usize>,
+    vd_used: Vec<usize>,
+}
+
+/// Cycle 162: each oscillator slot's pd flags and step ([`bgm_osc_steps`]).
+struct BgmOscSteps<'ctx> {
+    pd_slot: Vec<bool>,
+    pd_osc: Vec<bool>,
+    incs: Vec<IntValue<'ctx>>,
+    steplos: Vec<Option<IntValue<'ctx>>>,
+}
+
+/// Cycle 162: what each filter family's init ([`bgm_filters`]) reads.
+#[derive(Clone, Copy)]
+#[allow(clippy::type_complexity)]
+struct BgmFilt<'a, 'ctx> {
+    ir: BgmIr<'a, 'ctx>,
+    patch: &'a Patch,
+    srp: &'a SendRecvPlan,
+    lops_order: &'a [(usize, f32, FilterKind)],
+    tab_ws: &'a [TabW],
+    prefix: Option<(FloatValue<'ctx>, IntValue<'ctx>, Option<FloatValue<'ctx>>)>,
+    zero: FloatValue<'ctx>,
+    one: FloatValue<'ctx>,
+}
+
+// Cycle 39: a patch with a `print` op may have no dac~ (hvcc's control tests:
+// test-print.pd); it renders silent stereo. Every other dac~-less patch keeps
+// the historical error, decided BEFORE the control plan so no diagnostic moves.
+fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
+    p.as_ref()
+        .map(|c| {
+            c.all_ops().any(|o| matches!(o, CtlOp::Print { .. }))
                     // Cycle 45: a timed plan's print events.
                     || c.timed.as_ref().map(|t| t.has_print()).unwrap_or(false)
                     // Cycle 46: a run-time queue plan's prints.
@@ -371,9 +579,16 @@ fn build_graph_module_inner<'ctx>(
                         .and_then(|s| s.thr.as_ref())
                         .map(|t| t.outs.iter().any(|o| !o.is_empty()))
                         .unwrap_or(false)
-            })
-            .unwrap_or(false)
-    };
+        })
+        .unwrap_or(false)
+}
+
+/// Phase 1: the non-finite argument refusal, then the dac~ and, for a dac~-less patch, the refusal unless it prints
+/// or is control only.
+fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
+    // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
+    crate::pdparse::check_nonfinite_args(patch)?;
+    let dac = patch.nodes.iter().find(|n| n.name == "dac~");
     if dac.is_none() {
         // A dac~-less patch that contains a `print` object reports its control
         // diagnostic (the reason it cannot print); any other keeps the old text.
@@ -392,7 +607,7 @@ fn build_graph_module_inner<'ctx>(
         // (hvcc's test-empty_patch / test-hanging_binop: no dac~, no print op)
         // renders silent stereo too (docs/STATE-ABI.md).
         match ControlPlan::build(patch) {
-            Ok(ref p) if plan_prints(p) || crate::control::is_control_only(patch) => {}
+            Ok(ref p) if bgm_plan_prints(p) || crate::control::is_control_only(patch) => {}
             Err(e) if has_print_obj => return Err(e),
             // Cycle 47: a shape hvcc rejects too (its expect-error vectors, e.g.
             // test_trigger_invalid_args: a lone `t f 1 2 b a e`) names its cause.
@@ -400,10 +615,11 @@ fn build_graph_module_inner<'ctx>(
             _ => return Err("patch has no dac~ node".to_string()),
         }
     }
+    Ok(dac)
+}
 
-    let mut oscs_order: Vec<(usize, f64)> = Vec::new();
-    let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
-    let mut noises_order: Vec<usize> = Vec::new();
+/// Phase 2: the tabosc4~ pre-queue refusals, the control plan (its warnings on stderr) and the signal s~ / r~ plan.
+fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
     // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
     // Control first (cycle 35): its section-5 hard errors name the control cause.
@@ -481,7 +697,21 @@ fn build_graph_module_inner<'ctx>(
         srp.num_inputs = adc_num_inputs(patch)?;
     }
     let srp = srp;
-    let has_print = plan_prints(&srp.ctl);
+    Ok(srp)
+}
+
+/// Phase 3: the output channels' signals (several dac~s summed, else one dac~'s mapped inlets), then the root
+/// switch~ gate.
+#[allow(clippy::needless_borrow)]
+fn bgm_roots(
+    patch: &Patch,
+    dac: Option<&pdparse::Node>,
+    srp: &SendRecvPlan,
+    has_print: bool,
+    mut oscs_order: &mut Vec<(usize, f64)>,
+    mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    mut noises_order: &mut Vec<usize>,
+) -> Result<(Option<Signal>, Option<Signal>), String> {
     // A dac~ inlet with NO connection renders silence, as hvcc's (its output
     // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
     // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
@@ -585,6 +815,19 @@ fn build_graph_module_inner<'ctx>(
         &mut noises_order,
         &srp,
     )?;
+    Ok((sig_l, sig_r))
+}
+
+/// Phase 4: each interned s~ var's and block ring's input and each used delay table's writer input, repeated until
+/// none grows; then the interned lists.
+#[allow(clippy::needless_borrow)]
+fn bgm_feedback(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    mut oscs_order: &mut Vec<(usize, f64)>,
+    mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    mut noises_order: &mut Vec<usize>,
+) -> Result<BgmFb, String> {
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).
@@ -671,55 +914,82 @@ fn build_graph_module_inner<'ctx>(
     let blk_sends: Vec<usize> = srp.blocks.borrow().clone();
     let del_used: Vec<usize> = dp.used.borrow().clone();
     let vd_used: Vec<usize> = dp.used_vd.borrow().clone();
-    // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
-    // earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
-    // (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
-    // Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `harness/evidence/hpsig-cycle97/
-    // hvcc_quotes97.txt` HP16 HP40: HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
-    // signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
-    // messages are the control plan's). Every other signal -> control object keeps the cycle-53 refusal.
-    let sc_input = |node: Option<usize>,
-                    fanin: bool,
-                    oscs_order: &mut Vec<(usize, f64)>,
-                    lops_order: &mut Vec<(usize, f32, FilterKind)>,
-                    noises_order: &mut Vec<usize>|
-     -> Result<Option<Signal>, String> {
-        let node = match node {
-            Some(n) => n,
-            None => return Ok(None),
-        };
-        if fanin {
-            let order: Vec<usize> = srp
-                .inlet_order
-                .edges(node, 0)
+    Ok(BgmFb {
+        var_inputs,
+        blk_inputs,
+        del_tables,
+        del_inputs,
+        var_sends,
+        blk_sends,
+        del_used,
+        vd_used,
+    })
+}
+
+// Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
+// earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
+// (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
+// Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `harness/evidence/hpsig-cycle97/
+// hvcc_quotes97.txt` HP16 HP40: HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
+// signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
+// messages are the control plan's). Every other signal -> control object keeps the cycle-53 refusal.
+#[allow(clippy::needless_borrow)]
+fn bgm_sc_input(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    node: Option<usize>,
+    fanin: bool,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+) -> Result<Option<Signal>, String> {
+    let node = match node {
+        Some(n) => n,
+        None => return Ok(None),
+    };
+    if fanin {
+        let order: Vec<usize> = srp
+            .inlet_order
+            .edges(node, 0)
+            .iter()
+            .copied()
+            .filter(|&i| {
+                patch
+                    .node(patch.edges[i].src_node)
+                    .map(crate::pdparse::sig_src_node)
+                    .unwrap_or(false)
+            })
+            .collect();
+        // Cycle 133 (w2-pdsnapfanin): in pd modes the sum is Pd's DSP chain order, as every other fan-in
+        // (`resolve_fanin`); hvcc mode keeps `InletOrder`.
+        let order = super::resolve::pd_fanin_order(patch, &srp, order);
+        if order.len() > 1 {
+            if let Some(&i) = order
                 .iter()
-                .copied()
-                .filter(|&i| {
-                    patch
-                        .node(patch.edges[i].src_node)
-                        .map(crate::pdparse::sig_src_node)
-                        .unwrap_or(false)
-                })
-                .collect();
-            // Cycle 133 (w2-pdsnapfanin): in pd modes the sum is Pd's DSP chain order, as every other fan-in
-            // (`resolve_fanin`); hvcc mode keeps `InletOrder`.
-            let order = super::resolve::pd_fanin_order(patch, &srp, order);
-            if order.len() > 1 {
-                if let Some(&i) = order
-                    .iter()
-                    .find(|&&i| srp.inlet_order.dropped.contains(&patch.edges[i].src_node))
-                {
-                    return Err(format!(
+                .find(|&&i| srp.inlet_order.dropped.contains(&patch.edges[i].src_node))
+            {
+                return Err(format!(
                         "control: node {} inlet 0 has {} signal connections and one comes from `*~ 0` (node {}), which hvcc \
                          deletes with its connections: that fan-in is not verified",
                         node,
                         order.len(),
                         patch.edges[i].src_node
                     ));
-                }
-                let mut acc = resolve_edge(
+            }
+            let mut acc = resolve_edge(
+                patch,
+                &patch.edges[order[0]],
+                node,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                &srp,
+            )?;
+            for (j, &i) in order.iter().enumerate().skip(1) {
+                let next = resolve_edge(
                     patch,
-                    &patch.edges[order[0]],
+                    &patch.edges[i],
                     node,
                     0,
                     oscs_order,
@@ -727,57 +997,72 @@ fn build_graph_module_inner<'ctx>(
                     noises_order,
                     &srp,
                 )?;
-                for (j, &i) in order.iter().enumerate().skip(1) {
-                    let next = resolve_edge(
-                        patch,
-                        &patch.edges[i],
-                        node,
-                        0,
-                        oscs_order,
-                        lops_order,
-                        noises_order,
-                        &srp,
-                    )?;
-                    acc = Signal::Add(
-                        fanin_add_key(node, 0, j),
-                        Box::new(acc),
-                        BinRight::Signal(Box::new(next)),
-                    );
-                }
-                return Ok(Some(acc));
+                acc = Signal::Add(
+                    fanin_add_key(node, 0, j),
+                    Box::new(acc),
+                    BinRight::Signal(Box::new(next)),
+                );
             }
+            return Ok(Some(acc));
         }
-        let sig: Vec<&pdparse::Edge> = patch
-            .edges
-            .iter()
-            .filter(|e| {
-                e.dst_node == node
-                    && e.dst_inlet == 0
-                    && patch
-                        .node(e.src_node)
-                        .map(crate::pdparse::sig_src_node)
-                        .unwrap_or(false)
-            })
-            .collect();
-        match sig.as_slice() {
-            [] => Ok(None),
-            [e] => Ok(Some(resolve_edge(
-                patch,
-                e,
-                node,
-                0,
-                oscs_order,
-                lops_order,
-                noises_order,
-                &srp,
-            )?)),
-            _ => Err(format!(
-                "control: node {} inlet 0 has {} signal connections: a signal fan-in into a \
+    }
+    let sig: Vec<&pdparse::Edge> = patch
+        .edges
+        .iter()
+        .filter(|e| {
+            e.dst_node == node
+                && e.dst_inlet == 0
+                && patch
+                    .node(e.src_node)
+                    .map(crate::pdparse::sig_src_node)
+                    .unwrap_or(false)
+        })
+        .collect();
+    match sig.as_slice() {
+        [] => Ok(None),
+        [e] => Ok(Some(resolve_edge(
+            patch,
+            e,
+            node,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            &srp,
+        )?)),
+        _ => Err(format!(
+            "control: node {} inlet 0 has {} signal connections: a signal fan-in into a \
                  signal -> control object is not verified (cycle 53)",
-                node,
-                sig.len()
-            )),
-        }
+            node,
+            sig.len()
+        )),
+    }
+}
+
+/// Phase 5: the signal into each snapshot~, the threshold~, each queue-lowered env~ and snapshot~ (with the
+/// snapshot~ call order); the pd-mode threshold~ nodes are returned for phases 5b and 6.
+#[allow(clippy::needless_borrow)]
+fn bgm_sigctl(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    mut oscs_order: &mut Vec<(usize, f64)>,
+    mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    mut noises_order: &mut Vec<usize>,
+) -> Result<(BgmSc, Vec<usize>), String> {
+    let sc_input = |node: Option<usize>,
+                    fanin: bool,
+                    oscs_order: &mut Vec<(usize, f64)>,
+                    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+                    noises_order: &mut Vec<usize>| {
+        bgm_sc_input(
+            patch,
+            srp,
+            node,
+            fanin,
+            oscs_order,
+            lops_order,
+            noises_order,
+        )
     };
     let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
     // Cycle 56: one input per `snapshot~` (SigCtl::snaps order); a single `snapshot~` resolves
@@ -862,64 +1147,108 @@ fn build_graph_module_inner<'ctx>(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.thrs.iter().map(|t| t.node).collect())
         .unwrap_or_default();
+    Ok((
+        BgmSc {
+            sig_snap,
+            sig_thr,
+            sig_env,
+            qsnap_order,
+            sig_qsnap,
+        },
+        qthr_nodes,
+    ))
+}
+
+/// Phase 5b: the pd-mode per-sample order of the env~ / threshold~ / tabplay~-done kernels.
+fn bgm_pd_sigctl_order(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    qthr_nodes: &[usize],
+) -> Result<Vec<super::abi::SigCtl>, String> {
     // Cycle 115: the pd-mode per-sample order of the env~ / threshold~ kernels (Pd's DSP order where modelled).
-    let pd_sigctl_order: Vec<super::abi::SigCtl> = {
-        use super::abi::SigCtl;
-        let envn: Vec<usize> = srp
-            .ctl
-            .as_ref()
-            .and_then(|c| c.queue.as_ref())
-            .filter(|q| q.pd)
-            .map(|q| q.envs.iter().map(|e| e.node).collect())
-            .unwrap_or_default();
-        // Cycle 150 (w1-tabplaydone): the done-connected tabplay~s' clocks too, in Pd's DSP order with the table
-        // readers known as sources (`pd_dsp_order_tab`); unmodelled with 2+ clocks: refused.
-        let tpdn: Vec<usize> = srp
-            .ctl
-            .as_ref()
-            .and_then(|c| c.queue.as_ref())
-            .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
-            .unwrap_or_default();
-        let mut v: Vec<(SigCtl, usize)> = envn
-            .iter()
-            .enumerate()
-            .map(|(k, n)| (SigCtl::Env(k), *n))
-            .chain(
-                qthr_nodes
-                    .iter()
-                    .enumerate()
-                    .map(|(k, n)| (SigCtl::Thr(k), *n)),
-            )
-            .chain(
-                tpdn.iter()
-                    .enumerate()
-                    .map(|(k, n)| (SigCtl::TabDone(k), *n)),
-            )
-            .collect();
-        if !v.is_empty() {
-            let ord = if tpdn.is_empty() {
-                super::delay::pd_dsp_order(patch)
-            } else {
-                super::delay::pd_dsp_order_tab(patch)
-            };
-            match ord {
-                Some(ord) => {
-                    let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
-                    v.sort_by_key(|x| pos(x.1));
-                }
-                None if !tpdn.is_empty() && v.len() > 1 => {
-                    return Err(format!(
+    use super::abi::SigCtl;
+    let envn: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .filter(|q| q.pd)
+        .map(|q| q.envs.iter().map(|e| e.node).collect())
+        .unwrap_or_default();
+    // Cycle 150 (w1-tabplaydone): the done-connected tabplay~s' clocks too, in Pd's DSP order with the table
+    // readers known as sources (`pd_dsp_order_tab`); unmodelled with 2+ clocks: refused.
+    let tpdn: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
+        .unwrap_or_default();
+    let mut v: Vec<(SigCtl, usize)> = envn
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (SigCtl::Env(k), *n))
+        .chain(
+            qthr_nodes
+                .iter()
+                .enumerate()
+                .map(|(k, n)| (SigCtl::Thr(k), *n)),
+        )
+        .chain(
+            tpdn.iter()
+                .enumerate()
+                .map(|(k, n)| (SigCtl::TabDone(k), *n)),
+        )
+        .collect();
+    if !v.is_empty() {
+        let ord = if tpdn.is_empty() {
+            super::delay::pd_dsp_order(patch)
+        } else {
+            super::delay::pd_dsp_order_tab(patch)
+        };
+        match ord {
+            Some(ord) => {
+                let pos = |n: usize| ord.iter().position(|x| *x == n).unwrap_or(usize::MAX);
+                v.sort_by_key(|x| pos(x.1));
+            }
+            None if !tpdn.is_empty() && v.len() > 1 => {
+                return Err(format!(
                         "tabplay~ (node {}): under -fcompat=libpd or pdlang its done outlet's clock is ordered by Pd's \
                          DSP sort order among the patch's {} signal -> control clocks (env~ / threshold~ / tabplay~), \
                          which pdlang does not model for this patch",
                         tpdn[0],
                         v.len()
                     ));
-                }
-                None => {}
             }
+            None => {}
         }
-        v.into_iter().map(|(t, _)| t).collect()
+    }
+    Ok(v.into_iter().map(|(t, _)| t).collect())
+}
+
+/// Phase 6: the signal into each pd-mode queue-lowered threshold~, each message-driven tabwrite~ (its table, slot
+/// and input) and each done-connected tabplay~'s signal.
+#[allow(clippy::needless_borrow)]
+fn bgm_tabs(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    qthr_nodes: Vec<usize>,
+    mut oscs_order: &mut Vec<(usize, f64)>,
+    mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    mut noises_order: &mut Vec<usize>,
+) -> Result<BgmTabs, String> {
+    let sc_input = |node: Option<usize>,
+                    fanin: bool,
+                    oscs_order: &mut Vec<(usize, f64)>,
+                    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+                    noises_order: &mut Vec<usize>| {
+        bgm_sc_input(
+            patch,
+            srp,
+            node,
+            fanin,
+            oscs_order,
+            lops_order,
+            noises_order,
+        )
     };
     let mut sig_qthr: Vec<Option<Signal>> = Vec::new();
     for tn in qthr_nodes {
@@ -1007,6 +1336,51 @@ fn build_graph_module_inner<'ctx>(
             &tpd_mtabs,
         )?);
     }
+    Ok(BgmTabs {
+        sig_qthr,
+        tab_ws,
+        sig_tabpd,
+    })
+}
+
+/// Phase 7: hvcc's fma rewrite of every resolved tree, the tabplay~ / tabosc4~ slots and each used delay table's
+/// capacity at `max_sr` (refused above [`DELAY_MAX_CAP`]).
+#[allow(clippy::too_many_arguments, clippy::needless_borrow)]
+fn bgm_fma(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    dp: &DelayPlan,
+    max_sr: u32,
+    lops_order: &[(usize, f32, FilterKind)],
+    sig_l: Option<Signal>,
+    sig_r: Option<Signal>,
+    fb: BgmFb,
+    sc: BgmSc,
+    pd_sigctl_order: Vec<super::abi::SigCtl>,
+    tabs: BgmTabs,
+) -> Result<(BgmSigs, BgmDel), String> {
+    let BgmFb {
+        var_inputs,
+        blk_inputs,
+        del_tables,
+        del_inputs,
+        var_sends,
+        blk_sends,
+        del_used,
+        vd_used,
+    } = fb;
+    let BgmSc {
+        sig_snap,
+        sig_thr,
+        sig_env,
+        qsnap_order,
+        sig_qsnap,
+    } = sc;
+    let BgmTabs {
+        sig_qthr,
+        tab_ws,
+        sig_tabpd,
+    } = tabs;
 
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
@@ -1081,7 +1455,42 @@ fn build_graph_module_inner<'ctx>(
             }
         })
         .collect::<Result<Vec<u32>, String>>()?;
+    Ok((
+        BgmSigs {
+            var_sends,
+            var_inputs,
+            blk_sends,
+            blk_inputs,
+            sig_l,
+            sig_r,
+            sig_snap,
+            sig_thr,
+            sig_env,
+            sig_qsnap,
+            qsnap_order,
+            sig_qthr,
+            pd_sigctl_order,
+            sig_tabpd,
+            tab_ws,
+            tab_ps,
+        },
+        BgmDel {
+            del_tables,
+            del_inputs,
+            del_caps,
+            del_used,
+            vd_used,
+        },
+    ))
+}
 
+/// Phase 8: each reached noise~'s initial state from its seed (Pd's creation-order state in the pd modes), the
+/// seed count checked.
+fn bgm_noise_inits(
+    patch: &Patch,
+    noise_seeds: Option<&[i64]>,
+    noises_order: &[usize],
+) -> Result<(bool, Vec<i32>), String> {
     // Per-noise~ init state from its seed (file-order rank among ALL noise~).
     let mut all_noise: Vec<usize> = patch
         .nodes
@@ -1151,22 +1560,27 @@ fn build_graph_module_inner<'ctx>(
             })
             .collect()
     };
+    Ok((pd_noise, noise_inits))
+}
 
-    let module = ctx.create_module(name);
-    let builder = ctx.create_builder();
-
-    let f32t = ctx.f32_type();
-    let f64t = ctx.f64_type();
-    let i32t = ctx.i32_type();
-    let i64t = ctx.i64_type();
-    let f32ptr = ctx.ptr_type(AddressSpace::default());
-    let i8ptr = ctx.ptr_type(AddressSpace::default());
-    let voidt = ctx.void_type();
-
-    // llvm.fma.f32 — the same true FMA the osc~ kernel uses (SLICE0-OSC-NOTES §2).
-    let fma_ty = f32t.fn_type(&[f32t.into(), f32t.into(), f32t.into()], false);
-    let fma_fn = module.add_function("llvm.fma.f32", fma_ty, None);
-
+/// Phase 9: the init-side function (`pdlang_render` or `pdlang_init`), its entry block and the state allocator.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn bgm_entry<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    abi: StateAbi,
+    f32ptr: PointerType<'ctx>,
+    f64t: FloatType<'ctx>,
+    i32t: IntType<'ctx>,
+    i8ptr: PointerType<'ctx>,
+    voidt: VoidType<'ctx>,
+) -> (
+    FunctionValue<'ctx>,
+    FloatValue<'ctx>,
+    Option<(PointerValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>)>,
+    StateAlloc<'ctx>,
+) {
     // The init-side function. Render ABI: `void pdlang_render(float* out,
     // double sr, i32 blockSize, i32 numBlocks)` — init AND the block loop in one
     // call (byte-identical to every prior cycle). Ctx ABI (cycle 24, D48):
@@ -1200,11 +1614,32 @@ fn build_graph_module_inner<'ctx>(
             (func, sr, None, StateAlloc::new(Some(ctxp)))
         }
     };
+    (func, sr, render_params, st)
+}
 
+/// Phase 10: each oscillator slot's pd flags, the Pd cosine table and osc-1word metadata where needed, and each
+/// slot's phase increment.
+#[allow(clippy::needless_borrow)]
+fn bgm_osc_steps<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
+    max_sr: u32,
+    oscs_order: &[(usize, f64)],
+) -> Result<BgmOscSteps<'ctx>, String> {
+    let BgmIr {
+        ctx,
+        module,
+        builder,
+        sr,
+        two32,
+        f32t,
+        f64t,
+        i32t,
+        ..
+    } = ir;
     // --- phase increments: one per oscillator, in first-encounter order ------
     // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
     // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
-    let two32 = f64t.const_float(4294967296.0);
     // Cycle 104 (B105 step 1): under `-fcompat=libpd` a phasor~ slot takes Pd's step
     // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
     // Cycle 105 (B105 step 2): an osc~ slot takes the same pd step (Pd's osc~ step in table
@@ -1290,6 +1725,38 @@ fn build_graph_module_inner<'ctx>(
             }
         })
         .collect();
+    Ok(BgmOscSteps {
+        pd_slot,
+        pd_osc,
+        incs,
+        steplos,
+    })
+}
+
+/// Phase 11: one phase slot per oscillator (initialised), the signal-rate phasor~ scales and the instances.
+#[allow(clippy::needless_borrow)]
+fn bgm_osc_slots<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    oscs_order: &[(usize, f64)],
+    steps: BgmOscSteps<'ctx>,
+) -> Vec<OscInstance<'ctx>> {
+    let BgmIr {
+        builder,
+        st,
+        sr,
+        two32,
+        f32t,
+        i32t,
+        ..
+    } = ir;
+    let BgmOscSteps {
+        pd_slot,
+        pd_osc,
+        incs,
+        steplos,
+    } = steps;
 
     // --- one phase accumulator (uint32) per oscillator -----------------------
     // The first two slots keep the historical names phase_l / phase_r so the
@@ -1377,6 +1844,21 @@ fn build_graph_module_inner<'ctx>(
         .collect();
     // node_index is retained for provenance/debuggability of the instance table.
     debug_assert!(oscs.iter().all(|o| patch.node(o.node_index).is_some()));
+    oscs
+}
+
+/// Phase 12: the lop~ / hip~ / bp~ shared sr prefix, then each filter slot's state and init constants, by family
+/// ([`bgm_filt_hv`], [`bgm_filt_user`], [`bgm_filt_pd`], [`bgm_filt_tab`]).
+fn bgm_filters<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    lops_order: &[(usize, f32, FilterKind)],
+    tab_ws: &[TabW],
+) -> Vec<FilterInstance<'ctx>> {
+    let BgmIr {
+        builder, sr, f32t, ..
+    } = ir;
 
     // --- lop~ / hip~ init (cycle 19 D43, cycle 20 D44): hvcc's loadbang control
     // chains, folded. Emitted ONLY when the patch has a lop~ or hip~ (so every
@@ -1389,7 +1871,7 @@ fn build_graph_module_inner<'ctx>(
     //   k    = fmaxf(k, 0.0f)                      cBinop MAX 0      (clip 0 1)
     //   b    = k - 1.0f                            cBinop SUBTRACT 1 -> sig~
     // computed once from the RUNTIME sample rate; one zeroed f32 `ym` per lop~.
-    let lops: Vec<FilterInstance> = if lops_order.is_empty() {
+    if lops_order.is_empty() {
         Vec::new()
     } else {
         // Shared prefix. With any lop~ present it is EXACTLY cycle 19's
@@ -1430,696 +1912,850 @@ fn build_graph_module_inner<'ctx>(
                 .unwrap();
             Some((sr_f, sr_nz, None))
         };
-        let pre = || prefix.expect("composite prefix emitted when a lop~/hip~/bp~ exists");
+        let f = BgmFilt {
+            ir,
+            patch,
+            srp,
+            lops_order,
+            tab_ws,
+            prefix,
+            zero,
+            one,
+        };
         lops_order
             .iter()
             .enumerate()
             .map(|(i, (_, fc, kind))| match kind {
-                FilterKind::Lop => {
-                    let w = pre().2.expect("lop~ prefix emitted when any lop~ exists");
-                    let kx = builder
-                        .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
-                        .unwrap();
-                    let kmin = build_fp_binop_intrinsic(
-                        &module,
-                        &builder,
-                        f32t,
-                        "llvm.minnum.f32",
-                        kx,
-                        one,
-                        &format!("lop{}_kmin", i),
-                    );
-                    let k = build_fp_binop_intrinsic(
-                        &module,
-                        &builder,
-                        f32t,
-                        "llvm.maxnum.f32",
-                        kmin,
-                        zero,
-                        &format!("lop{}_k", i),
-                    );
-                    let b = builder
-                        .build_float_sub(k, one, &format!("lop{}_b", i))
-                        .unwrap();
-                    let ym_ptr = st.alloc(&builder, f32t.into(), &format!("lop{}_ym", i));
-                    builder.build_store(ym_ptr, zero).unwrap();
-                    FilterInstance {
-                        kind: FilterKind::Lop,
-                        ym_ptr,
-                        k: Some(k),
-                        b,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::Hip => {
-                    let (sr_f, sr_nz, _) = pre();
-                    // hvcc's hip~ loadbang chain (generated C, evidence §1), all f32:
-                    //   fce = fmaxf(fc, 1.0f)                   cBinop_k MAX 1
-                    //   wx  = fce * 6.28319f                    cBinop_k MULTIPLY
-                    //   w   = (sr_f != 0) ? wx / sr_f : 0       cBinop DIVIDE (k = sr)
-                    //   c0  = 1.0f - w                          msg `1 $1` -> SUBTRACT
-                    //   c   = fmaxf(fminf(c0, 1.0f), 0.0f)      clip 0 1 (MIN, MAX)
-                    //   g   = (c + 1.0f) * 0.5f                 t a a right (first)
-                    //   b   = c * -1.0f                         t a a left -> sig~
-                    let fce = build_fp_binop_intrinsic(
-                        &module,
-                        &builder,
-                        f32t,
-                        "llvm.maxnum.f32",
-                        f32t.const_float(*fc as f64),
-                        one,
-                        &format!("hip{}_fce", i),
-                    );
-                    let wx = builder
-                        .build_float_mul(
-                            fce,
-                            f32t.const_float(HV_LOP_TWO_PI),
-                            &format!("hip{}_wx", i),
-                        )
-                        .unwrap();
-                    let wdiv = builder
-                        .build_float_div(wx, sr_f, &format!("hip{}_wdiv", i))
-                        .unwrap();
-                    let w = builder
-                        .build_select(sr_nz, wdiv, zero, &format!("hip{}_w", i))
-                        .unwrap()
-                        .into_float_value();
-                    let c0 = builder
-                        .build_float_sub(one, w, &format!("hip{}_c0", i))
-                        .unwrap();
-                    let cmin = build_fp_binop_intrinsic(
-                        &module,
-                        &builder,
-                        f32t,
-                        "llvm.minnum.f32",
-                        c0,
-                        one,
-                        &format!("hip{}_cmin", i),
-                    );
-                    let c = build_fp_binop_intrinsic(
-                        &module,
-                        &builder,
-                        f32t,
-                        "llvm.maxnum.f32",
-                        cmin,
-                        zero,
-                        &format!("hip{}_c", i),
-                    );
-                    let c1 = builder
-                        .build_float_add(c, one, &format!("hip{}_c1", i))
-                        .unwrap();
-                    let g = builder
-                        .build_float_mul(c1, f32t.const_float(0.5), &format!("hip{}_g", i))
-                        .unwrap();
-                    let b = builder
-                        .build_float_mul(c, f32t.const_float(-1.0), &format!("hip{}_b", i))
-                        .unwrap();
-                    let ym_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_ym", i));
-                    builder.build_store(ym_ptr, zero).unwrap();
-                    let x1_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_x1", i));
-                    builder.build_store(x1_ptr, zero).unwrap();
-                    FilterInstance {
-                        kind: FilterKind::Hip,
-                        ym_ptr,
-                        k: None,
-                        b,
-                        x1_ptr: Some(x1_ptr),
-                        g: Some(g),
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::Bp => {
-                    let (sr_f, sr_nz, _) = pre();
-                    // hvcc's bp~ loadbang chain (bp_coeffs_ir, evidence section 1),
-                    // then four zeroed f32 cells (sBiquad_k_init), allocated here
-                    // with every other filter state (centralised, PLAN R13).
-                    let node = patch
-                        .node(lops_order[i].0)
-                        .expect("bp~ slot node exists (interned by resolve_signal)");
-                    let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
-                    debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
-                    let (b0, a1, a2) =
-                        bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i);
-                    let cell = |s: &str| {
-                        let p = st.alloc(&builder, f32t.into(), &format!("bp{}_{}", i, s));
-                        builder.build_store(p, zero).unwrap();
-                        p
-                    };
-                    let xm1 = cell("xm1");
-                    let xm2 = cell("xm2");
-                    let ym1 = cell("ym1");
-                    let ym2 = cell("ym2");
-                    FilterInstance {
-                        kind: FilterKind::Bp,
-                        ym_ptr: ym1,
-                        k: None,
-                        b: a1,
-                        x1_ptr: None,
-                        g: None,
-                        bq: Some(BiquadState {
-                            xm1,
-                            xm2,
-                            ym1,
-                            ym2,
-                            b0,
-                            b1: zero,
-                            b2: zero,
-                            a1,
-                            a2,
-                        }),
-                        vc: None,
-                    }
-                }
-                FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
-                    // Cycle 28 user filters: ONE zeroed f32 cell (`sRPole_init`
-                    // `ym = 0.0f` / `sDel1_init` `x = 0.0f`), no init constants
-                    // (the coefficient is a per-sample signal). `b` is unused.
-                    let nm = match kind {
-                        FilterKind::RPoleSig => format!("rpole{}_ym", i),
-                        _ => format!("rzero{}_x1", i),
-                    };
-                    let ym_ptr = st.alloc(&builder, f32t.into(), &nm);
-                    builder.build_store(ym_ptr, zero).unwrap();
-                    FilterInstance {
-                        kind: *kind,
-                        ym_ptr,
-                        k: None,
-                        b: zero,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::BiquadArgs | FilterKind::PdBiquad => {
-                    // biquad~ (cycle 31): sBiquad_k_init with the creation-arg
-                    // coefficients + the folded loadbang a1/a2 (`biquad_args`):
-                    // compile-time f32 constants (no sr dependence, no init code),
-                    // then four zeroed cells, centralised here (R13).
-                    let node = patch
-                        .node(lops_order[i].0)
-                        .expect("biquad~ slot node exists (interned by resolve_signal)");
-                    // Cycle 132 (cause D): in pd modes a missing ff1 is 0, as Pd's
-                    // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
-                    let (b0, b1, b2, a1, a2) = biquad_args_mode(node, patch.compat.follows_pd())
-                        .expect("biquad~ args validated by resolve_signal");
-                    // Cycle 134 (w1-pdfiltcoef): a PdBiquad slot keeps Pd's own fb1 / fb2 (the negation is exact).
-                    let (a1, a2) = if *kind == FilterKind::PdBiquad {
-                        (-a1, -a2)
-                    } else {
-                        (a1, a2)
-                    };
-                    let k = |v: f32| f32t.const_float(v as f64);
-                    let cell = |s: &str| {
-                        let p = st.alloc(&builder, f32t.into(), &format!("biquad{}_{}", i, s));
-                        builder.build_store(p, zero).unwrap();
-                        p
-                    };
-                    let xm1 = cell("xm1");
-                    let xm2 = cell("xm2");
-                    let ym1 = cell("ym1");
-                    let ym2 = cell("ym2");
-                    FilterInstance {
-                        kind: *kind,
-                        ym_ptr: ym1,
-                        k: None,
-                        b: k(a1),
-                        x1_ptr: None,
-                        g: None,
-                        bq: Some(BiquadState {
-                            xm1,
-                            xm2,
-                            ym1,
-                            ym2,
-                            b0: k(b0),
-                            b1: k(b1),
-                            b2: k(b2),
-                            a1: k(a1),
-                            a2: k(a2),
-                        }),
-                        vc: None,
-                    }
-                }
-                FilterKind::PdRPole => {
-                    // Cycle 124 (w3-pdcpole, D2): Pd's rpole~ (sigrpole_new): `x_last = 0` and the block count 0.
-                    let base =
-                        st.alloc_array(&builder, i32t, &format!("pdrpole{}_st", i), PD_FILT_WORDS);
-                    builder.build_store(base, zero).unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 1, &format!("pdrpole{}_np", i)),
-                            i32t.const_zero(),
-                        )
-                        .unwrap();
-                    FilterInstance {
-                        kind: FilterKind::PdRPole,
-                        ym_ptr: base,
-                        k: None,
-                        b: zero,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::PdCPole => {
-                    // Cycle 124 (w3-pdcpole, D2): Pd's cpole~ (sigcpole_new): `x_lastre = x_lastim = 0` and the
-                    // block count 0, one [`PD_CFILT_WORDS`] slot.
-                    let base =
-                        st.alloc_array(&builder, i32t, &format!("pdcpole{}_st", i), PD_CFILT_WORDS);
-                    builder.build_store(base, zero).unwrap();
-                    // `x1_ptr` is the slot itself (the ctx ABI remaps only allocated slots); eval.rs takes word 1.
-                    let im = pd_osc_word(&builder, i32t, base, 1, &format!("pdcpole{}_imp", i));
-                    builder.build_store(im, zero).unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 2, &format!("pdcpole{}_np", i)),
-                            i32t.const_zero(),
-                        )
-                        .unwrap();
-                    FilterInstance {
-                        kind: FilterKind::PdCPole,
-                        ym_ptr: base,
-                        k: None,
-                        b: zero,
-                        x1_ptr: Some(base),
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::CPole
+                FilterKind::Lop | FilterKind::Hip | FilterKind::Bp => bgm_filt_hv(&f, i, fc, kind),
+                FilterKind::RPoleSig
+                | FilterKind::RZeroSig
+                | FilterKind::RZeroRevSig
+                | FilterKind::BiquadArgs
+                | FilterKind::PdBiquad
+                | FilterKind::PdRPole
+                | FilterKind::PdCPole
+                | FilterKind::CPole
                 | FilterKind::CZero
                 | FilterKind::CZeroRev
                 | FilterKind::PdCZero
-                | FilterKind::PdCZeroRev => {
-                    // cpole~: `sCPole_init` ymr = ymi = 0.0f; czero~ / czero_rev~:
-                    // two `sDel1_init` x = 0.0f (of a, then of b). No constants.
-                    // Cycle 124: Pd's czero~ / czero_rev~ (`x_lastre = x_lastim = 0`) use the same two cells.
-                    let (n0, n1) = match kind {
-                        FilterKind::CPole => ("ymr", "ymi"),
-                        _ => ("xa", "xb"),
-                    };
-                    let p = match kind {
-                        FilterKind::CPole => "cpole",
-                        FilterKind::CZero => "czero",
-                        FilterKind::PdCZero => "pdczero",
-                        FilterKind::PdCZeroRev => "pdczrev",
-                        _ => "czrev",
-                    };
-                    let c0 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n0));
-                    builder.build_store(c0, zero).unwrap();
-                    let c1 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n1));
-                    builder.build_store(c1, zero).unwrap();
-                    FilterInstance {
-                        kind: *kind,
-                        ym_ptr: c0,
-                        k: None,
-                        b: zero,
-                        x1_ptr: Some(c1),
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::Vcf => {
-                    // Cycle 69 (w1-fm5): vcf~ (quotes fm5-cycle69 [V1]). Its own sr prefix (no other filter's
-                    // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
-                    // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
-                    // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.
-                    let sr_f = builder
-                        .build_float_trunc(sr, f32t, &format!("vcf{}_srf", i))
-                        .unwrap();
-                    let wdiv = builder
-                        .build_float_div(
-                            f32t.const_float(arg_f32(HV_LOP_TWO_PI) as f64),
-                            sr_f,
-                            &format!("vcf{}_wdiv", i),
-                        )
-                        .unwrap();
-                    let nz = builder
-                        .build_float_compare(
-                            inkwell::FloatPredicate::UNE,
-                            sr_f,
-                            zero,
-                            &format!("vcf{}_srnz", i),
-                        )
-                        .unwrap();
-                    let kw = builder
-                        .build_select(nz, wdiv, zero, &format!("vcf{}_kw", i))
-                        .unwrap()
-                        .into_float_value();
-                    let qv = crate::control::vcf_q_values(*fc);
-                    let c0 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymr", i));
-                    builder.build_store(c0, zero).unwrap();
-                    let c1 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymi", i));
-                    builder.build_store(c1, zero).unwrap();
-                    FilterInstance {
-                        kind: FilterKind::Vcf,
-                        ym_ptr: c0,
-                        k: Some(kw),
-                        b: zero,
-                        x1_ptr: Some(c1),
-                        g: None,
-                        bq: None,
-                        vc: Some([
-                            f32t.const_float(qv[0] as f64),
-                            f32t.const_float(qv[1] as f64),
-                            f32t.const_float(qv[2] as f64),
-                        ]),
-                    }
-                }
-                FilterKind::PdLop | FilterKind::PdHip => {
-                    // Cycle 122 (w2-pdlop, D2): Pd's lop~ / hip~ (d_filter.c): `last = 0` and the block count 0. A
-                    // constant cutoff's coefficients are computed here once from the runtime sr (lop~: siglop_dsp's
-                    // x_conversion, then siglop_perf_scalar's coef; hip~: sighip_ft1 and sighip_perform's normal);
-                    // a queue-driven cutoff keeps only what the per-sample kernel needs (lop~: x_conversion;
-                    // hip~: x_sr).
-                    let lop = *kind == FilterKind::PdLop;
-                    let p = if lop { "pdlop" } else { "pdhip" };
-                    let base =
-                        st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
-                    builder.build_store(base, zero).unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
-                            i32t.const_zero(),
-                        )
-                        .unwrap();
-                    let queued = q_lop_driven(&srp, lops_order[i].0);
-                    let hz = f32t.const_float(*fc as f64);
-                    let (k, g) = if lop {
-                        let conv = pd_lop_conv(&builder, f32t, sr, &format!("pdlop{}_conv", i));
-                        if queued {
-                            (conv, None)
-                        } else {
-                            let c =
-                                pd_lop_coef(&builder, f32t, hz, conv, &format!("pdlop{}_coef", i));
-                            let fb = builder
-                                .build_float_sub(one, c, &format!("pdlop{}_fb", i))
-                                .unwrap();
-                            (c, Some(fb))
-                        }
-                    } else {
-                        let srf = builder
-                            .build_float_trunc(sr, f32t, &format!("pdhip{}_srf", i))
-                            .unwrap();
-                        if queued {
-                            (srf, None)
-                        } else {
-                            let c =
-                                pd_hip_coef(&builder, f32t, hz, srf, &format!("pdhip{}_coef", i));
-                            let nm =
-                                pd_hip_normal(&builder, f32t, c, &format!("pdhip{}_normal", i));
-                            (c, Some(nm))
-                        }
-                    };
-                    FilterInstance {
-                        kind: *kind,
-                        ym_ptr: base,
-                        k: Some(k),
-                        b: zero,
-                        x1_ptr: None,
-                        g,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::PdVcf => {
-                    // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ (d_osc.c:308-343): `c_isr = 6.28318f / s_sr` at dsp time,
-                    // `c_re = c_im = 0` at creation, `c_q` = the creation q unclamped; the block count starts at 0.
-                    let sr_f = builder
-                        .build_float_trunc(sr, f32t, &format!("pdvcf{}_srf", i))
-                        .unwrap();
-                    let isr = builder
-                        .build_float_div(
-                            f32t.const_float(PD_VCF_TWOPI as f64),
-                            sr_f,
-                            &format!("pdvcf{}_isr", i),
-                        )
-                        .unwrap();
-                    let base =
-                        st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), PD_VCF_WORDS);
-                    builder.build_store(base, zero).unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 1, &format!("pdvcf{}_imp", i)),
-                            zero,
-                        )
-                        .unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 2, &format!("pdvcf{}_np", i)),
-                            i32t.const_zero(),
-                        )
-                        .unwrap();
-                    // Cycle 138 (w3-vcfamp, B123): the q cache (kernels::pd_vcf_qcoefs) starts as q = +0's
-                    // (bits 0, qinv 0, ampcorrect (float)(2. - 2. / 2.) = 1): consistent, so any other q
-                    // recomputes on its first sample.
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 3, &format!("pdvcf{}_qbp", i)),
-                            i32t.const_zero(),
-                        )
-                        .unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 4, &format!("pdvcf{}_qip", i)),
-                            zero,
-                        )
-                        .unwrap();
-                    builder
-                        .build_store(
-                            pd_osc_word(&builder, i32t, base, 5, &format!("pdvcf{}_amp_p", i)),
-                            f32t.const_float(1.0),
-                        )
-                        .unwrap();
-                    FilterInstance {
-                        kind: FilterKind::PdVcf,
-                        ym_ptr: base,
-                        k: Some(isr),
-                        b: zero,
-                        x1_ptr: Some(base),
-                        g: None,
-                        bq: None,
-                        vc: Some([f32t.const_float(*fc as f64), zero, zero]),
-                    }
-                }
-                FilterKind::Samphold => {
-                    // samphold~ (cycle 38): `sDel1_init` x = 0.0f (the control's
-                    // delay) then `sSamphold_init` s = 0.0f. No constants.
-                    let c0 = st.alloc(&builder, f32t.into(), &format!("samphold{}_x1", i));
-                    builder.build_store(c0, zero).unwrap();
-                    let c1 = st.alloc(&builder, f32t.into(), &format!("samphold{}_s", i));
-                    builder.build_store(c1, zero).unwrap();
-                    FilterInstance {
-                        kind: FilterKind::Samphold,
-                        ym_ptr: c0,
-                        k: None,
-                        b: zero,
-                        x1_ptr: Some(c1),
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::PdFexpr => {
-                    // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (`expr_dsp` callocs the previous-block buffers): the ring
-                    // position and the rings, zeroed; cycle 144: then the block position when the box has one
-                    // (`FexprBox::x1_zero`).
-                    let node = patch
-                        .node(lops_order[i].0)
-                        .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
-                    let fb = sigexpr::pd_fexpr_box(node).expect("fexpr~ box checked by resolve");
-                    let w = fb.words();
-                    let base = st.alloc_array(&builder, i32t, &format!("pdfexpr{}_st", i), w);
-                    builder
-                        .build_memset(
-                            base,
-                            4,
-                            module.get_context().i8_type().const_zero(),
-                            i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
-                        )
-                        .unwrap();
-                    FilterInstance {
-                        kind: FilterKind::PdFexpr,
-                        ym_ptr: base,
-                        k: None,
-                        b: zero,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::PdTabOsc => {
-                    // Cycle 148 (w1-tabosc): Pd's tabosc4~ (eval/tabsig.rs TABOSC_*): `x_phase` 0 (pd_new zeroes the
-                    // object), tick index 0, then `x_conv = 1.0f / sr` (tabosc4_tilde_dsp's divss).
-                    let base = st.alloc_array(
-                        &builder,
-                        i32t,
-                        &format!("pdtabosc{}_st", i),
-                        tabsig::TABOSC_WORDS,
-                    );
-                    builder
-                        .build_memset(
-                            base,
-                            4,
-                            module.get_context().i8_type().const_zero(),
-                            i32t.const_int(tabsig::TABOSC_WORDS as u64 * CTX_SLOT_BYTES, false),
-                        )
-                        .unwrap();
-                    let sr_f = builder
-                        .build_float_trunc(sr, f32t, &format!("pdtabosc{}_srf", i))
-                        .unwrap();
-                    let conv = builder
-                        .build_float_div(
-                            f32t.const_float(1.0),
-                            sr_f,
-                            &format!("pdtabosc{}_conv", i),
-                        )
-                        .unwrap();
-                    let cp = tabsig::tabw_word(
-                        &builder,
-                        i32t,
-                        base,
-                        i32t.const_int(tabsig::TABOSC_CONV as u64, false),
-                        &format!("pdtabosc{}_convp", i),
-                    );
-                    builder.build_store(cp, conv).unwrap();
-                    FilterInstance {
-                        kind: FilterKind::PdTabOsc,
-                        ym_ptr: base,
-                        k: None,
-                        b: zero,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::PdTabPlay => {
-                    // Cycle 149 (w1-tabplay): Pd's tabplay~ (eval/tabsig.rs TABPLAY_*): `tabplay_tilde_new` sets the
-                    // phase 0x7fffffff (not playing) and the limit 0.
-                    let base = st.alloc_array(
-                        &builder,
-                        i32t,
-                        &format!("pdtabplay{}_st", i),
-                        tabsig::TABPLAY_WORDS,
-                    );
-                    let wp = |k: usize, nm: &str| {
-                        tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
-                    };
-                    builder
-                        .build_store(
-                            wp(tabsig::TABPLAY_PH, &format!("pdtabplay{}_ph0", i)),
-                            i32t.const_int(tabsig::TABPLAY_STOPPED as u64, false),
-                        )
-                        .unwrap();
-                    builder
-                        .build_store(
-                            wp(tabsig::TABPLAY_LIM, &format!("pdtabplay{}_lim0", i)),
-                            i32t.const_zero(),
-                        )
-                        .unwrap();
-                    FilterInstance {
-                        kind: FilterKind::PdTabPlay,
-                        ym_ptr: base,
-                        k: None,
-                        b: zero,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
-                FilterKind::PdTab => {
-                    // Cycle 147 (w2-tabwrite): the written table's slot (eval/tabsig.rs TABW_*): zeroed (no staged
-                    // write is pending at tick 0, index 0), then the phase Pd's tabwrite~ starts with (MAX_PHASE:
-                    // not recording), the staged indices -1 and the table's points as Pd loads them. Render ABI: an
-                    // internal global (up to MAX_TABLE_LEN points), re-initialised at every call; ctx ABI: a slot.
-                    let tw = tab_ws
-                        .iter()
-                        .find(|t| t.node == lops_order[i].0)
-                        .expect("a PdTab slot has its tabwrite~ (resolved above)");
-                    let w = tabsig::TABW_BUF + tw.data.len();
-                    let base = match st.ctxp {
-                        None => {
-                            let aty = i32t.array_type(w as u32);
-                            let g = module.add_global(aty, None, &format!("pdlang_tabw{}_st", i));
-                            g.set_linkage(Linkage::Internal);
-                            g.set_initializer(&aty.const_zero());
-                            g.set_alignment(16);
-                            g.as_pointer_value()
-                        }
-                        Some(c) => {
-                            st.alloc_words(&builder, c, i32t.into(), &format!("pdtabw{}_st", i), w)
-                        }
-                    };
-                    builder
-                        .build_memset(
-                            base,
-                            4,
-                            module.get_context().i8_type().const_zero(),
-                            i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
-                        )
-                        .unwrap();
-                    let wp = |k: usize, nm: &str| {
-                        tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
-                    };
-                    builder
-                        .build_store(
-                            wp(tabsig::TABW_PH, "pdtabw_ph0"),
-                            f32t.const_float(tabsig::TABW_STOPPED as f64),
-                        )
-                        .unwrap();
-                    builder
-                        .build_memset(
-                            wp(tabsig::TABW_IDX, "pdtabw_idx0"),
-                            4,
-                            module.get_context().i8_type().const_all_ones(),
-                            i32t.const_int(64 * CTX_SLOT_BYTES, false),
-                        )
-                        .unwrap();
-                    if tw.data.iter().any(|v| v.to_bits() != 0) {
-                        let ts = TabSig {
-                            interp: false,
-                            name: match patch.node(tw.node).and_then(|n| n.args.first()) {
-                                Some(pdparse::Arg::Sym(s)) => s.clone(),
-                                _ => String::new(),
-                            },
-                            data: tw.data.clone(),
-                            slot: None,
-                        };
-                        let g = tabsig::table_global(&module, f32t, &ts);
-                        builder
-                            .build_memcpy(
-                                wp(tabsig::TABW_BUF, "pdtabw_buf0"),
-                                4,
-                                g,
-                                4,
-                                i32t.const_int(tw.data.len() as u64 * CTX_SLOT_BYTES, false),
-                            )
-                            .unwrap();
-                    }
-                    FilterInstance {
-                        kind: FilterKind::PdTab,
-                        ym_ptr: base,
-                        k: None,
-                        b: zero,
-                        x1_ptr: None,
-                        g: None,
-                        bq: None,
-                        vc: None,
-                    }
-                }
+                | FilterKind::PdCZeroRev
+                | FilterKind::Vcf => bgm_filt_user(&f, i, fc, kind),
+                FilterKind::PdLop
+                | FilterKind::PdHip
+                | FilterKind::PdVcf
+                | FilterKind::Samphold => bgm_filt_pd(&f, i, fc, kind),
+                FilterKind::PdFexpr
+                | FilterKind::PdTabOsc
+                | FilterKind::PdTabPlay
+                | FilterKind::PdTab => bgm_filt_tab(&f, i, fc, kind),
             })
             .collect()
-    };
+    }
+}
+
+/// Phase 12a: hvcc's lop~, hip~ and bp~ (their loadbang chains on the shared prefix).
+#[allow(clippy::needless_borrow)]
+fn bgm_filt_hv<'ctx>(
+    f: &BgmFilt<'_, 'ctx>,
+    i: usize,
+    fc: &f32,
+    kind: &FilterKind,
+) -> FilterInstance<'ctx> {
+    let BgmFilt {
+        ir,
+        patch,
+        lops_order,
+        prefix,
+        zero,
+        one,
+        ..
+    } = *f;
+    let BgmIr {
+        module,
+        builder,
+        st,
+        f32t,
+        ..
+    } = ir;
+    let pre = || prefix.expect("composite prefix emitted when a lop~/hip~/bp~ exists");
+    match kind {
+        FilterKind::Lop => {
+            let w = pre().2.expect("lop~ prefix emitted when any lop~ exists");
+            let kx = builder
+                .build_float_mul(f32t.const_float(*fc as f64), w, &format!("lop{}_kx", i))
+                .unwrap();
+            let kmin = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.minnum.f32",
+                kx,
+                one,
+                &format!("lop{}_kmin", i),
+            );
+            let k = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.maxnum.f32",
+                kmin,
+                zero,
+                &format!("lop{}_k", i),
+            );
+            let b = builder
+                .build_float_sub(k, one, &format!("lop{}_b", i))
+                .unwrap();
+            let ym_ptr = st.alloc(&builder, f32t.into(), &format!("lop{}_ym", i));
+            builder.build_store(ym_ptr, zero).unwrap();
+            FilterInstance {
+                kind: FilterKind::Lop,
+                ym_ptr,
+                k: Some(k),
+                b,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::Hip => {
+            let (sr_f, sr_nz, _) = pre();
+            // hvcc's hip~ loadbang chain (generated C, evidence §1), all f32:
+            //   fce = fmaxf(fc, 1.0f)                   cBinop_k MAX 1
+            //   wx  = fce * 6.28319f                    cBinop_k MULTIPLY
+            //   w   = (sr_f != 0) ? wx / sr_f : 0       cBinop DIVIDE (k = sr)
+            //   c0  = 1.0f - w                          msg `1 $1` -> SUBTRACT
+            //   c   = fmaxf(fminf(c0, 1.0f), 0.0f)      clip 0 1 (MIN, MAX)
+            //   g   = (c + 1.0f) * 0.5f                 t a a right (first)
+            //   b   = c * -1.0f                         t a a left -> sig~
+            let fce = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.maxnum.f32",
+                f32t.const_float(*fc as f64),
+                one,
+                &format!("hip{}_fce", i),
+            );
+            let wx = builder
+                .build_float_mul(
+                    fce,
+                    f32t.const_float(HV_LOP_TWO_PI),
+                    &format!("hip{}_wx", i),
+                )
+                .unwrap();
+            let wdiv = builder
+                .build_float_div(wx, sr_f, &format!("hip{}_wdiv", i))
+                .unwrap();
+            let w = builder
+                .build_select(sr_nz, wdiv, zero, &format!("hip{}_w", i))
+                .unwrap()
+                .into_float_value();
+            let c0 = builder
+                .build_float_sub(one, w, &format!("hip{}_c0", i))
+                .unwrap();
+            let cmin = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.minnum.f32",
+                c0,
+                one,
+                &format!("hip{}_cmin", i),
+            );
+            let c = build_fp_binop_intrinsic(
+                &module,
+                &builder,
+                f32t,
+                "llvm.maxnum.f32",
+                cmin,
+                zero,
+                &format!("hip{}_c", i),
+            );
+            let c1 = builder
+                .build_float_add(c, one, &format!("hip{}_c1", i))
+                .unwrap();
+            let g = builder
+                .build_float_mul(c1, f32t.const_float(0.5), &format!("hip{}_g", i))
+                .unwrap();
+            let b = builder
+                .build_float_mul(c, f32t.const_float(-1.0), &format!("hip{}_b", i))
+                .unwrap();
+            let ym_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_ym", i));
+            builder.build_store(ym_ptr, zero).unwrap();
+            let x1_ptr = st.alloc(&builder, f32t.into(), &format!("hip{}_x1", i));
+            builder.build_store(x1_ptr, zero).unwrap();
+            FilterInstance {
+                kind: FilterKind::Hip,
+                ym_ptr,
+                k: None,
+                b,
+                x1_ptr: Some(x1_ptr),
+                g: Some(g),
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::Bp => {
+            let (sr_f, sr_nz, _) = pre();
+            // hvcc's bp~ loadbang chain (bp_coeffs_ir, evidence section 1),
+            // then four zeroed f32 cells (sBiquad_k_init), allocated here
+            // with every other filter state (centralised, PLAN R13).
+            let node = patch
+                .node(lops_order[i].0)
+                .expect("bp~ slot node exists (interned by resolve_signal)");
+            let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
+            debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
+            let (b0, a1, a2) = bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i);
+            let cell = |s: &str| {
+                let p = st.alloc(&builder, f32t.into(), &format!("bp{}_{}", i, s));
+                builder.build_store(p, zero).unwrap();
+                p
+            };
+            let xm1 = cell("xm1");
+            let xm2 = cell("xm2");
+            let ym1 = cell("ym1");
+            let ym2 = cell("ym2");
+            FilterInstance {
+                kind: FilterKind::Bp,
+                ym_ptr: ym1,
+                k: None,
+                b: a1,
+                x1_ptr: None,
+                g: None,
+                bq: Some(BiquadState {
+                    xm1,
+                    xm2,
+                    ym1,
+                    ym2,
+                    b0,
+                    b1: zero,
+                    b2: zero,
+                    a1,
+                    a2,
+                }),
+                vc: None,
+            }
+        }
+        _ => unreachable!("bgm_filt_hv: {:?}", kind),
+    }
+}
+
+/// Phase 12b: the per-sample-coefficient user filters, biquad~, Pd's rpole~ / cpole~, cpole~ / czero~ /
+/// czero_rev~ (both modes) and hvcc's vcf~.
+#[allow(clippy::needless_borrow)]
+fn bgm_filt_user<'ctx>(
+    f: &BgmFilt<'_, 'ctx>,
+    i: usize,
+    fc: &f32,
+    kind: &FilterKind,
+) -> FilterInstance<'ctx> {
+    let BgmFilt {
+        ir,
+        patch,
+        lops_order,
+        zero,
+        ..
+    } = *f;
+    let BgmIr {
+        builder,
+        st,
+        sr,
+        f32t,
+        i32t,
+        ..
+    } = ir;
+    match kind {
+        FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
+            // Cycle 28 user filters: ONE zeroed f32 cell (`sRPole_init`
+            // `ym = 0.0f` / `sDel1_init` `x = 0.0f`), no init constants
+            // (the coefficient is a per-sample signal). `b` is unused.
+            let nm = match kind {
+                FilterKind::RPoleSig => format!("rpole{}_ym", i),
+                _ => format!("rzero{}_x1", i),
+            };
+            let ym_ptr = st.alloc(&builder, f32t.into(), &nm);
+            builder.build_store(ym_ptr, zero).unwrap();
+            FilterInstance {
+                kind: *kind,
+                ym_ptr,
+                k: None,
+                b: zero,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::BiquadArgs | FilterKind::PdBiquad => {
+            // biquad~ (cycle 31): sBiquad_k_init with the creation-arg
+            // coefficients + the folded loadbang a1/a2 (`biquad_args`):
+            // compile-time f32 constants (no sr dependence, no init code),
+            // then four zeroed cells, centralised here (R13).
+            let node = patch
+                .node(lops_order[i].0)
+                .expect("biquad~ slot node exists (interned by resolve_signal)");
+            // Cycle 132 (cause D): in pd modes a missing ff1 is 0, as Pd's
+            // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
+            let (b0, b1, b2, a1, a2) = biquad_args_mode(node, patch.compat.follows_pd())
+                .expect("biquad~ args validated by resolve_signal");
+            // Cycle 134 (w1-pdfiltcoef): a PdBiquad slot keeps Pd's own fb1 / fb2 (the negation is exact).
+            let (a1, a2) = if *kind == FilterKind::PdBiquad {
+                (-a1, -a2)
+            } else {
+                (a1, a2)
+            };
+            let k = |v: f32| f32t.const_float(v as f64);
+            let cell = |s: &str| {
+                let p = st.alloc(&builder, f32t.into(), &format!("biquad{}_{}", i, s));
+                builder.build_store(p, zero).unwrap();
+                p
+            };
+            let xm1 = cell("xm1");
+            let xm2 = cell("xm2");
+            let ym1 = cell("ym1");
+            let ym2 = cell("ym2");
+            FilterInstance {
+                kind: *kind,
+                ym_ptr: ym1,
+                k: None,
+                b: k(a1),
+                x1_ptr: None,
+                g: None,
+                bq: Some(BiquadState {
+                    xm1,
+                    xm2,
+                    ym1,
+                    ym2,
+                    b0: k(b0),
+                    b1: k(b1),
+                    b2: k(b2),
+                    a1: k(a1),
+                    a2: k(a2),
+                }),
+                vc: None,
+            }
+        }
+        FilterKind::PdRPole => {
+            // Cycle 124 (w3-pdcpole, D2): Pd's rpole~ (sigrpole_new): `x_last = 0` and the block count 0.
+            let base = st.alloc_array(&builder, i32t, &format!("pdrpole{}_st", i), PD_FILT_WORDS);
+            builder.build_store(base, zero).unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 1, &format!("pdrpole{}_np", i)),
+                    i32t.const_zero(),
+                )
+                .unwrap();
+            FilterInstance {
+                kind: FilterKind::PdRPole,
+                ym_ptr: base,
+                k: None,
+                b: zero,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::PdCPole => {
+            // Cycle 124 (w3-pdcpole, D2): Pd's cpole~ (sigcpole_new): `x_lastre = x_lastim = 0` and the
+            // block count 0, one [`PD_CFILT_WORDS`] slot.
+            let base = st.alloc_array(&builder, i32t, &format!("pdcpole{}_st", i), PD_CFILT_WORDS);
+            builder.build_store(base, zero).unwrap();
+            // `x1_ptr` is the slot itself (the ctx ABI remaps only allocated slots); eval.rs takes word 1.
+            let im = pd_osc_word(&builder, i32t, base, 1, &format!("pdcpole{}_imp", i));
+            builder.build_store(im, zero).unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 2, &format!("pdcpole{}_np", i)),
+                    i32t.const_zero(),
+                )
+                .unwrap();
+            FilterInstance {
+                kind: FilterKind::PdCPole,
+                ym_ptr: base,
+                k: None,
+                b: zero,
+                x1_ptr: Some(base),
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::CPole
+        | FilterKind::CZero
+        | FilterKind::CZeroRev
+        | FilterKind::PdCZero
+        | FilterKind::PdCZeroRev => {
+            // cpole~: `sCPole_init` ymr = ymi = 0.0f; czero~ / czero_rev~:
+            // two `sDel1_init` x = 0.0f (of a, then of b). No constants.
+            // Cycle 124: Pd's czero~ / czero_rev~ (`x_lastre = x_lastim = 0`) use the same two cells.
+            let (n0, n1) = match kind {
+                FilterKind::CPole => ("ymr", "ymi"),
+                _ => ("xa", "xb"),
+            };
+            let p = match kind {
+                FilterKind::CPole => "cpole",
+                FilterKind::CZero => "czero",
+                FilterKind::PdCZero => "pdczero",
+                FilterKind::PdCZeroRev => "pdczrev",
+                _ => "czrev",
+            };
+            let c0 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n0));
+            builder.build_store(c0, zero).unwrap();
+            let c1 = st.alloc(&builder, f32t.into(), &format!("{}{}_{}", p, i, n1));
+            builder.build_store(c1, zero).unwrap();
+            FilterInstance {
+                kind: *kind,
+                ym_ptr: c0,
+                k: None,
+                b: zero,
+                x1_ptr: Some(c1),
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::Vcf => {
+            // Cycle 69 (w1-fm5): vcf~ (quotes fm5-cycle69 [V1]). Its own sr prefix (no other filter's
+            // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
+            // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
+            // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.
+            let sr_f = builder
+                .build_float_trunc(sr, f32t, &format!("vcf{}_srf", i))
+                .unwrap();
+            let wdiv = builder
+                .build_float_div(
+                    f32t.const_float(arg_f32(HV_LOP_TWO_PI) as f64),
+                    sr_f,
+                    &format!("vcf{}_wdiv", i),
+                )
+                .unwrap();
+            let nz = builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::UNE,
+                    sr_f,
+                    zero,
+                    &format!("vcf{}_srnz", i),
+                )
+                .unwrap();
+            let kw = builder
+                .build_select(nz, wdiv, zero, &format!("vcf{}_kw", i))
+                .unwrap()
+                .into_float_value();
+            let qv = crate::control::vcf_q_values(*fc);
+            let c0 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymr", i));
+            builder.build_store(c0, zero).unwrap();
+            let c1 = st.alloc(&builder, f32t.into(), &format!("vcf{}_ymi", i));
+            builder.build_store(c1, zero).unwrap();
+            FilterInstance {
+                kind: FilterKind::Vcf,
+                ym_ptr: c0,
+                k: Some(kw),
+                b: zero,
+                x1_ptr: Some(c1),
+                g: None,
+                bq: None,
+                vc: Some([
+                    f32t.const_float(qv[0] as f64),
+                    f32t.const_float(qv[1] as f64),
+                    f32t.const_float(qv[2] as f64),
+                ]),
+            }
+        }
+        _ => unreachable!("bgm_filt_user: {:?}", kind),
+    }
+}
+
+/// Phase 12c: Pd's lop~ / hip~ and vcf~, and samphold~.
+#[allow(clippy::needless_borrow)]
+fn bgm_filt_pd<'ctx>(
+    f: &BgmFilt<'_, 'ctx>,
+    i: usize,
+    fc: &f32,
+    kind: &FilterKind,
+) -> FilterInstance<'ctx> {
+    let BgmFilt {
+        ir,
+        srp,
+        lops_order,
+        zero,
+        one,
+        ..
+    } = *f;
+    let BgmIr {
+        builder,
+        st,
+        sr,
+        f32t,
+        i32t,
+        ..
+    } = ir;
+    match kind {
+        FilterKind::PdLop | FilterKind::PdHip => {
+            // Cycle 122 (w2-pdlop, D2): Pd's lop~ / hip~ (d_filter.c): `last = 0` and the block count 0. A
+            // constant cutoff's coefficients are computed here once from the runtime sr (lop~: siglop_dsp's
+            // x_conversion, then siglop_perf_scalar's coef; hip~: sighip_ft1 and sighip_perform's normal);
+            // a queue-driven cutoff keeps only what the per-sample kernel needs (lop~: x_conversion;
+            // hip~: x_sr).
+            let lop = *kind == FilterKind::PdLop;
+            let p = if lop { "pdlop" } else { "pdhip" };
+            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
+            builder.build_store(base, zero).unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
+                    i32t.const_zero(),
+                )
+                .unwrap();
+            let queued = q_lop_driven(&srp, lops_order[i].0);
+            let hz = f32t.const_float(*fc as f64);
+            let (k, g) = if lop {
+                let conv = pd_lop_conv(&builder, f32t, sr, &format!("pdlop{}_conv", i));
+                if queued {
+                    (conv, None)
+                } else {
+                    let c = pd_lop_coef(&builder, f32t, hz, conv, &format!("pdlop{}_coef", i));
+                    let fb = builder
+                        .build_float_sub(one, c, &format!("pdlop{}_fb", i))
+                        .unwrap();
+                    (c, Some(fb))
+                }
+            } else {
+                let srf = builder
+                    .build_float_trunc(sr, f32t, &format!("pdhip{}_srf", i))
+                    .unwrap();
+                if queued {
+                    (srf, None)
+                } else {
+                    let c = pd_hip_coef(&builder, f32t, hz, srf, &format!("pdhip{}_coef", i));
+                    let nm = pd_hip_normal(&builder, f32t, c, &format!("pdhip{}_normal", i));
+                    (c, Some(nm))
+                }
+            };
+            FilterInstance {
+                kind: *kind,
+                ym_ptr: base,
+                k: Some(k),
+                b: zero,
+                x1_ptr: None,
+                g,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::PdVcf => {
+            // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ (d_osc.c:308-343): `c_isr = 6.28318f / s_sr` at dsp time,
+            // `c_re = c_im = 0` at creation, `c_q` = the creation q unclamped; the block count starts at 0.
+            let sr_f = builder
+                .build_float_trunc(sr, f32t, &format!("pdvcf{}_srf", i))
+                .unwrap();
+            let isr = builder
+                .build_float_div(
+                    f32t.const_float(PD_VCF_TWOPI as f64),
+                    sr_f,
+                    &format!("pdvcf{}_isr", i),
+                )
+                .unwrap();
+            let base = st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), PD_VCF_WORDS);
+            builder.build_store(base, zero).unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 1, &format!("pdvcf{}_imp", i)),
+                    zero,
+                )
+                .unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 2, &format!("pdvcf{}_np", i)),
+                    i32t.const_zero(),
+                )
+                .unwrap();
+            // Cycle 138 (w3-vcfamp, B123): the q cache (kernels::pd_vcf_qcoefs) starts as q = +0's
+            // (bits 0, qinv 0, ampcorrect (float)(2. - 2. / 2.) = 1): consistent, so any other q
+            // recomputes on its first sample.
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 3, &format!("pdvcf{}_qbp", i)),
+                    i32t.const_zero(),
+                )
+                .unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 4, &format!("pdvcf{}_qip", i)),
+                    zero,
+                )
+                .unwrap();
+            builder
+                .build_store(
+                    pd_osc_word(&builder, i32t, base, 5, &format!("pdvcf{}_amp_p", i)),
+                    f32t.const_float(1.0),
+                )
+                .unwrap();
+            FilterInstance {
+                kind: FilterKind::PdVcf,
+                ym_ptr: base,
+                k: Some(isr),
+                b: zero,
+                x1_ptr: Some(base),
+                g: None,
+                bq: None,
+                vc: Some([f32t.const_float(*fc as f64), zero, zero]),
+            }
+        }
+        FilterKind::Samphold => {
+            // samphold~ (cycle 38): `sDel1_init` x = 0.0f (the control's
+            // delay) then `sSamphold_init` s = 0.0f. No constants.
+            let c0 = st.alloc(&builder, f32t.into(), &format!("samphold{}_x1", i));
+            builder.build_store(c0, zero).unwrap();
+            let c1 = st.alloc(&builder, f32t.into(), &format!("samphold{}_s", i));
+            builder.build_store(c1, zero).unwrap();
+            FilterInstance {
+                kind: FilterKind::Samphold,
+                ym_ptr: c0,
+                k: None,
+                b: zero,
+                x1_ptr: Some(c1),
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        _ => unreachable!("bgm_filt_pd: {:?}", kind),
+    }
+}
+
+/// Phase 12d: Pd's fexpr~, tabosc4~, tabplay~ and the tabwrite~ table slots.
+#[allow(clippy::needless_borrow)]
+fn bgm_filt_tab<'ctx>(
+    f: &BgmFilt<'_, 'ctx>,
+    i: usize,
+    _fc: &f32,
+    kind: &FilterKind,
+) -> FilterInstance<'ctx> {
+    let BgmFilt {
+        ir,
+        patch,
+        lops_order,
+        tab_ws,
+        zero,
+        ..
+    } = *f;
+    let BgmIr {
+        module,
+        builder,
+        st,
+        sr,
+        f32t,
+        i32t,
+        ..
+    } = ir;
+    match kind {
+        FilterKind::PdFexpr => {
+            // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (`expr_dsp` callocs the previous-block buffers): the ring
+            // position and the rings, zeroed; cycle 144: then the block position when the box has one
+            // (`FexprBox::x1_zero`).
+            let node = patch
+                .node(lops_order[i].0)
+                .expect("fexpr~ slot node exists (interned by resolve_pd_fexpr)");
+            let fb = sigexpr::pd_fexpr_box(node).expect("fexpr~ box checked by resolve");
+            let w = fb.words();
+            let base = st.alloc_array(&builder, i32t, &format!("pdfexpr{}_st", i), w);
+            builder
+                .build_memset(
+                    base,
+                    4,
+                    module.get_context().i8_type().const_zero(),
+                    i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            FilterInstance {
+                kind: FilterKind::PdFexpr,
+                ym_ptr: base,
+                k: None,
+                b: zero,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::PdTabOsc => {
+            // Cycle 148 (w1-tabosc): Pd's tabosc4~ (eval/tabsig.rs TABOSC_*): `x_phase` 0 (pd_new zeroes the
+            // object), tick index 0, then `x_conv = 1.0f / sr` (tabosc4_tilde_dsp's divss).
+            let base = st.alloc_array(
+                &builder,
+                i32t,
+                &format!("pdtabosc{}_st", i),
+                tabsig::TABOSC_WORDS,
+            );
+            builder
+                .build_memset(
+                    base,
+                    4,
+                    module.get_context().i8_type().const_zero(),
+                    i32t.const_int(tabsig::TABOSC_WORDS as u64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            let sr_f = builder
+                .build_float_trunc(sr, f32t, &format!("pdtabosc{}_srf", i))
+                .unwrap();
+            let conv = builder
+                .build_float_div(f32t.const_float(1.0), sr_f, &format!("pdtabosc{}_conv", i))
+                .unwrap();
+            let cp = tabsig::tabw_word(
+                &builder,
+                i32t,
+                base,
+                i32t.const_int(tabsig::TABOSC_CONV as u64, false),
+                &format!("pdtabosc{}_convp", i),
+            );
+            builder.build_store(cp, conv).unwrap();
+            FilterInstance {
+                kind: FilterKind::PdTabOsc,
+                ym_ptr: base,
+                k: None,
+                b: zero,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::PdTabPlay => {
+            // Cycle 149 (w1-tabplay): Pd's tabplay~ (eval/tabsig.rs TABPLAY_*): `tabplay_tilde_new` sets the
+            // phase 0x7fffffff (not playing) and the limit 0.
+            let base = st.alloc_array(
+                &builder,
+                i32t,
+                &format!("pdtabplay{}_st", i),
+                tabsig::TABPLAY_WORDS,
+            );
+            let wp = |k: usize, nm: &str| {
+                tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
+            };
+            builder
+                .build_store(
+                    wp(tabsig::TABPLAY_PH, &format!("pdtabplay{}_ph0", i)),
+                    i32t.const_int(tabsig::TABPLAY_STOPPED as u64, false),
+                )
+                .unwrap();
+            builder
+                .build_store(
+                    wp(tabsig::TABPLAY_LIM, &format!("pdtabplay{}_lim0", i)),
+                    i32t.const_zero(),
+                )
+                .unwrap();
+            FilterInstance {
+                kind: FilterKind::PdTabPlay,
+                ym_ptr: base,
+                k: None,
+                b: zero,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        FilterKind::PdTab => {
+            // Cycle 147 (w2-tabwrite): the written table's slot (eval/tabsig.rs TABW_*): zeroed (no staged
+            // write is pending at tick 0, index 0), then the phase Pd's tabwrite~ starts with (MAX_PHASE:
+            // not recording), the staged indices -1 and the table's points as Pd loads them. Render ABI: an
+            // internal global (up to MAX_TABLE_LEN points), re-initialised at every call; ctx ABI: a slot.
+            let tw = tab_ws
+                .iter()
+                .find(|t| t.node == lops_order[i].0)
+                .expect("a PdTab slot has its tabwrite~ (resolved above)");
+            let w = tabsig::TABW_BUF + tw.data.len();
+            let base = match st.ctxp {
+                None => {
+                    let aty = i32t.array_type(w as u32);
+                    let g = module.add_global(aty, None, &format!("pdlang_tabw{}_st", i));
+                    g.set_linkage(Linkage::Internal);
+                    g.set_initializer(&aty.const_zero());
+                    g.set_alignment(16);
+                    g.as_pointer_value()
+                }
+                Some(c) => st.alloc_words(&builder, c, i32t.into(), &format!("pdtabw{}_st", i), w),
+            };
+            builder
+                .build_memset(
+                    base,
+                    4,
+                    module.get_context().i8_type().const_zero(),
+                    i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            let wp = |k: usize, nm: &str| {
+                tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
+            };
+            builder
+                .build_store(
+                    wp(tabsig::TABW_PH, "pdtabw_ph0"),
+                    f32t.const_float(tabsig::TABW_STOPPED as f64),
+                )
+                .unwrap();
+            builder
+                .build_memset(
+                    wp(tabsig::TABW_IDX, "pdtabw_idx0"),
+                    4,
+                    module.get_context().i8_type().const_all_ones(),
+                    i32t.const_int(64 * CTX_SLOT_BYTES, false),
+                )
+                .unwrap();
+            if tw.data.iter().any(|v| v.to_bits() != 0) {
+                let ts = TabSig {
+                    interp: false,
+                    name: match patch.node(tw.node).and_then(|n| n.args.first()) {
+                        Some(pdparse::Arg::Sym(s)) => s.clone(),
+                        _ => String::new(),
+                    },
+                    data: tw.data.clone(),
+                    slot: None,
+                };
+                let g = tabsig::table_global(&module, f32t, &ts);
+                builder
+                    .build_memcpy(
+                        wp(tabsig::TABW_BUF, "pdtabw_buf0"),
+                        4,
+                        g,
+                        4,
+                        i32t.const_int(tw.data.len() as u64 * CTX_SLOT_BYTES, false),
+                    )
+                    .unwrap();
+            }
+            FilterInstance {
+                kind: FilterKind::PdTab,
+                ym_ptr: base,
+                k: None,
+                b: zero,
+                x1_ptr: None,
+                g: None,
+                bq: None,
+                vc: None,
+            }
+        }
+        _ => unreachable!("bgm_filt_tab: {:?}", kind),
+    }
+}
+
+/// Phase 13: each reached noise~'s state slot (and the pd noise~ metadata), then one slot per delayed s~ / r~ var.
+#[allow(clippy::needless_borrow, clippy::type_complexity)]
+fn bgm_state_slots<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    pd_noise: bool,
+    noise_inits: &[i32],
+    var_sends: &[usize],
+) -> Result<(Vec<PointerValue<'ctx>>, Vec<PointerValue<'ctx>>), String> {
+    let BgmIr {
+        ctx,
+        module,
+        builder,
+        st,
+        f32t,
+        i32t,
+        ..
+    } = ir;
 
     // --- noise~ state (cycle 21, D45): one i32 slot per noise~, allocated here
     // with the other state slots (PLAN R13: centralised), initialised to the
@@ -2156,6 +2792,21 @@ fn build_graph_module_inner<'ctx>(
             p
         })
         .collect();
+    Ok((noises, var_ptrs))
+}
+
+/// Phase 14: the delay runtime and, in the pd modes, one zeroed 64-word ring per previous-block writer.
+#[allow(clippy::needless_borrow)]
+fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize]) -> DelayRt<'ctx> {
+    let BgmIr {
+        ctx,
+        module,
+        builder,
+        st,
+        f32t,
+        i32t,
+        ..
+    } = ir;
 
     // --- delay lines (cycle 32, R25 / D62; docs/DESIGN-delay.md §1, §4) -------
     // Emitted ONLY when a delread~ is reached, so every other module is
@@ -2203,6 +2854,35 @@ fn build_graph_module_inner<'ctx>(
         builder.build_store(tick, i32t.const_zero()).unwrap();
         del_rt.blk_tick = Some(tick);
     }
+    del_rt
+}
+
+/// Phase 14a: each used delay table's size, each fixed reader's head, the heads' and buffers' slots, then the
+/// vd~ constants ([`bgm_vd_tables`]).
+#[allow(clippy::needless_borrow)]
+fn bgm_delay_lines<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    dp: &DelayPlan,
+    del: BgmDel,
+    del_rt: &mut DelayRt<'ctx>,
+) {
+    let BgmIr {
+        ctx,
+        module,
+        builder,
+        st,
+        sr,
+        f32t,
+        i32t,
+        ..
+    } = ir;
+    let BgmDel {
+        del_tables,
+        del_inputs,
+        del_caps,
+        del_used,
+        vd_used,
+    } = del;
     if !del_tables.is_empty() {
         let srf = builder.build_float_trunc(sr, f32t, "del_srf").unwrap();
         let sr1k = builder
@@ -2362,87 +3042,142 @@ fn build_graph_module_inner<'ctx>(
                 .unwrap();
             del_rt.tables.push((w_ptrs[ti], buf, sizes[ti].0));
         }
-        // vd~ (cycle 33, B14): per table a vd~ reads, hvcc's remote table head
-        // (`HvTable.head`, 0 at `hTable_init`, set to `w + 1` by every
-        // `__hv_tabwrite_f`) and the k-rate constants of `vd~.pd`'s loadbang
-        // chain (priority -1, so after delwrite~'s `resize`):
-        //   SZ   = (float) size        `table del-$1 size` -> `system`
-        //   SZm1 = SZ - 1.0f           `- 1` (cBinop_k SUBTRACT)
-        //   s1k  = (float) sr / 1000.0f `samplerate~` -> `/ 1000` (== del_sr1k)
-        // Emitted ONLY when a vd~ is reached: every other module is unchanged.
-        if !vd_used.is_empty() {
-            // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ (Pd's `sigvd_perform`, eval.rs) needs `x_sr`, its table's
-            // `limit` and the tick index instead of hvcc's head / SZ / s1k; emitted only when one is reached.
-            let any_pd = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_some());
-            let any_hv = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_none());
-            if any_hv {
-                del_rt.s1k = Some(sr1k);
-            }
-            if any_pd {
-                let f64t = ctx.f64_type();
-                let sr64 = builder.build_float_ext(srf, f64t, "pdvd_sr64").unwrap();
-                let srms = builder
-                    .build_float_mul(sr64, f64t.const_float(0.001), "pdvd_srms64")
-                    .unwrap();
-                del_rt.pd_srv = Some(builder.build_float_trunc(srms, f32t, "pdvd_srv").unwrap());
-                let tick = st.alloc(&builder, i32t.into(), "pdvd_tick");
-                builder.build_store(tick, i32t.const_zero()).unwrap();
-                del_rt.pd_tick = Some(tick);
-            }
-            for vi in vd_used.iter() {
-                del_rt.pd_vd.push(dp.vds[*vi].pd);
-            }
-            for (ti, t) in del_tables.iter().enumerate() {
-                let has_vd = vd_used.iter().any(|vi| dp.vds[*vi].table == *t);
-                let has_pd_vd = vd_used
-                    .iter()
-                    .any(|vi| dp.vds[*vi].table == *t && dp.vds[*vi].pd.is_some());
-                if any_pd {
-                    del_rt.pd_lim.push(if has_pd_vd {
-                        // limit = c_n - n = (S - 1) - 64 (sigvd_perform's `nsamps - n`, n = 64)
-                        let l = builder
-                            .build_int_sub(
-                                sizes[ti].0,
-                                i32t.const_int(65, false),
-                                &format!("del{}_pdlim", ti),
-                            )
-                            .unwrap();
-                        Some(
-                            builder
-                                .build_signed_int_to_float(l, f32t, &format!("del{}_pdlimf", ti))
-                                .unwrap(),
-                        )
-                    } else {
-                        None
-                    });
-                }
-                if !has_vd || has_pd_vd {
-                    del_rt.vt.push(None);
-                    continue;
-                }
-                let th = st.alloc(&builder, i32t.into(), &format!("del{}_th", ti));
-                builder.build_store(th, i32t.const_zero()).unwrap();
-                let szf = builder
-                    .build_unsigned_int_to_float(sizes[ti].0, f32t, &format!("del{}_szf", ti))
-                    .unwrap();
-                let szm1 = builder
-                    .build_float_sub(szf, one, &format!("del{}_szm1", ti))
-                    .unwrap();
-                del_rt.vt.push(Some((th, szf, szm1)));
-            }
-            for vi in vd_used.iter() {
-                let t = dp.vds[*vi].table;
-                del_rt.vds.push(
-                    del_tables
-                        .iter()
-                        .position(|x| *x == t)
-                        .expect("vd~ table used"),
-                );
-            }
-        }
+        bgm_vd_tables(
+            ir,
+            dp,
+            &del_tables,
+            &vd_used,
+            &sizes,
+            srf,
+            sr1k,
+            one,
+            del_rt,
+        );
         del_rt.inputs = del_inputs;
         del_rt.plan_tables = del_tables.clone();
     }
+}
+
+/// Phase 14b: per table a vd~ reads, hvcc's remote head and k-rate constants or Pd's `x_sr`, `limit` and tick.
+#[allow(clippy::too_many_arguments, clippy::needless_borrow)]
+fn bgm_vd_tables<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    dp: &DelayPlan,
+    del_tables: &[usize],
+    vd_used: &[usize],
+    sizes: &[(IntValue<'ctx>, FloatValue<'ctx>)],
+    srf: FloatValue<'ctx>,
+    sr1k: FloatValue<'ctx>,
+    one: FloatValue<'ctx>,
+    del_rt: &mut DelayRt<'ctx>,
+) {
+    let BgmIr {
+        ctx,
+        builder,
+        st,
+        f32t,
+        i32t,
+        ..
+    } = ir;
+    // vd~ (cycle 33, B14): per table a vd~ reads, hvcc's remote table head
+    // (`HvTable.head`, 0 at `hTable_init`, set to `w + 1` by every
+    // `__hv_tabwrite_f`) and the k-rate constants of `vd~.pd`'s loadbang
+    // chain (priority -1, so after delwrite~'s `resize`):
+    //   SZ   = (float) size        `table del-$1 size` -> `system`
+    //   SZm1 = SZ - 1.0f           `- 1` (cBinop_k SUBTRACT)
+    //   s1k  = (float) sr / 1000.0f `samplerate~` -> `/ 1000` (== del_sr1k)
+    // Emitted ONLY when a vd~ is reached: every other module is unchanged.
+    if !vd_used.is_empty() {
+        // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ (Pd's `sigvd_perform`, eval.rs) needs `x_sr`, its table's
+        // `limit` and the tick index instead of hvcc's head / SZ / s1k; emitted only when one is reached.
+        let any_pd = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_some());
+        let any_hv = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_none());
+        if any_hv {
+            del_rt.s1k = Some(sr1k);
+        }
+        if any_pd {
+            let f64t = ctx.f64_type();
+            let sr64 = builder.build_float_ext(srf, f64t, "pdvd_sr64").unwrap();
+            let srms = builder
+                .build_float_mul(sr64, f64t.const_float(0.001), "pdvd_srms64")
+                .unwrap();
+            del_rt.pd_srv = Some(builder.build_float_trunc(srms, f32t, "pdvd_srv").unwrap());
+            let tick = st.alloc(&builder, i32t.into(), "pdvd_tick");
+            builder.build_store(tick, i32t.const_zero()).unwrap();
+            del_rt.pd_tick = Some(tick);
+        }
+        for vi in vd_used.iter() {
+            del_rt.pd_vd.push(dp.vds[*vi].pd);
+        }
+        for (ti, t) in del_tables.iter().enumerate() {
+            let has_vd = vd_used.iter().any(|vi| dp.vds[*vi].table == *t);
+            let has_pd_vd = vd_used
+                .iter()
+                .any(|vi| dp.vds[*vi].table == *t && dp.vds[*vi].pd.is_some());
+            if any_pd {
+                del_rt.pd_lim.push(if has_pd_vd {
+                    // limit = c_n - n = (S - 1) - 64 (sigvd_perform's `nsamps - n`, n = 64)
+                    let l = builder
+                        .build_int_sub(
+                            sizes[ti].0,
+                            i32t.const_int(65, false),
+                            &format!("del{}_pdlim", ti),
+                        )
+                        .unwrap();
+                    Some(
+                        builder
+                            .build_signed_int_to_float(l, f32t, &format!("del{}_pdlimf", ti))
+                            .unwrap(),
+                    )
+                } else {
+                    None
+                });
+            }
+            if !has_vd || has_pd_vd {
+                del_rt.vt.push(None);
+                continue;
+            }
+            let th = st.alloc(&builder, i32t.into(), &format!("del{}_th", ti));
+            builder.build_store(th, i32t.const_zero()).unwrap();
+            let szf = builder
+                .build_unsigned_int_to_float(sizes[ti].0, f32t, &format!("del{}_szf", ti))
+                .unwrap();
+            let szm1 = builder
+                .build_float_sub(szf, one, &format!("del{}_szm1", ti))
+                .unwrap();
+            del_rt.vt.push(Some((th, szf, szm1)));
+        }
+        for vi in vd_used.iter() {
+            let t = dp.vds[*vi].table;
+            del_rt.vds.push(
+                del_tables
+                    .iter()
+                    .position(|x| *x == t)
+                    .expect("vd~ table used"),
+            );
+        }
+    }
+}
+
+/// Phase 15: the static loadbang event schedule and the run-time queue's initial cells ([`bgm_queue_cells`]).
+#[allow(clippy::needless_borrow)]
+fn bgm_ctl_rt<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    oscs_order: &[(usize, f64)],
+    oscs: &[OscInstance<'ctx>],
+    lops_order: &[(usize, f32, FilterKind)],
+    lops: &[FilterInstance<'ctx>],
+) -> Option<CtlRt<'ctx>> {
+    let BgmIr {
+        module,
+        builder,
+        st,
+        sr,
+        two32,
+        ..
+    } = ir;
 
     // --- the static loadbang event schedule (cycle 35, R26) -------------------
     // Emitted ONLY for a patch with control, so every other module is unchanged.
@@ -2463,97 +3198,123 @@ fn build_graph_module_inner<'ctx>(
     // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
     if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {
         if let (Some(qr), Some(q)) = (cl.queue.as_mut(), cp.queue.as_ref()) {
-            for (node, c) in &q.bp_cells {
-                let w = qr.cells_off + *c as usize;
-                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
-                    if let Some(bq) = lops[s].bq.as_ref() {
-                        for (j, v) in [bq.b0, bq.a1, bq.a2].iter().enumerate() {
-                            builder
-                                .build_store(qwc(&builder, qr.base, w + j, "q.bpc"), *v)
-                                .unwrap();
-                        }
-                        qr.bp_words.push((*node, w));
-                    }
+            bgm_queue_cells(ir, q, qr, lops_order, lops);
+        }
+    }
+    ctl_rt
+}
+
+/// Phase 15a: the queue's initial bp~ / lop~ / hip~ coefficient cells and the words each queue-driven signal object
+/// reads.
+#[allow(clippy::needless_borrow)]
+fn bgm_queue_cells<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    q: &crate::control::QueuePlan,
+    qr: &mut QueueRt<'ctx>,
+    lops_order: &[(usize, f32, FilterKind)],
+    lops: &[FilterInstance<'ctx>],
+) {
+    let BgmIr {
+        builder, sr, f32t, ..
+    } = ir;
+    for (node, c) in &q.bp_cells {
+        let w = qr.cells_off + *c as usize;
+        if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+            if let Some(bq) = lops[s].bq.as_ref() {
+                for (j, v) in [bq.b0, bq.a1, bq.a2].iter().enumerate() {
+                    builder
+                        .build_store(qwc(&builder, qr.base, w + j, "q.bpc"), *v)
+                        .unwrap();
                 }
-            }
-            for (node, c) in &q.line_cells {
-                qr.line_words.push((*node, qr.cells_off + *c as usize));
-            }
-            // Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
-            // plan to sigbiquad_list of its creation args) are read each sample after its due messages, as a
-            // message-driven sig~'s cell, under pd_bq_coef_key (Signal::Biquad's pd kernel looks them up).
-            for (node, c) in &q.biquad_cells {
-                for j in 0..5 {
-                    qr.sig_words
-                        .push((pd_bq_coef_key(*node, j), qr.cells_off + *c as usize + j));
-                }
-            }
-            // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
-            // chain's values (the constant filter's own init IR above, so the arithmetic is identical).
-            for (node, c) in &q.lop_cells {
-                let w = qr.cells_off + *c as usize;
-                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
-                    if matches!(lops[s].kind, FilterKind::PdLop | FilterKind::PdHip) {
-                        // Cycle 122 (w2-pdlop): a pd-mode lop~ / hip~ reads only the queue's stored cutoff (cell 2,
-                        // the scalar inlet's / x_hz value), registered from cell 1 so it is `lop_coef_key(s, 1)`;
-                        // it starts at Pd's creation cutoff (lop~'s default 0).
-                        builder
-                            .build_store(
-                                qwc(&builder, qr.base, w + 2, "q.pdfilt_hz"),
-                                f32t.const_float(lops_order[s].1 as f64),
-                            )
-                            .unwrap();
-                        qr.lop_words.push((s, w + 1));
-                        continue;
-                    }
-                    let gain = match lops[s].kind {
-                        FilterKind::Lop => lops[s].k,
-                        FilterKind::Hip => lops[s].g,
-                        _ => None,
-                    };
-                    if let Some(gain) = gain {
-                        builder
-                            .build_store(qwc(&builder, qr.base, w, "q.lopg"), gain)
-                            .unwrap();
-                        builder
-                            .build_store(qwc(&builder, qr.base, w + 1, "q.lopb"), lops[s].b)
-                            .unwrap();
-                        if lops[s].kind == FilterKind::Lop {
-                            // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k starts at the loadbang's
-                            // `6.28319 $1` -> `/`: (sr_f != 0) ? 6.28319f / sr_f : 0 (the queue's own run-time
-                            // divide, so a float message's k is the value it computed before cycle 83).
-                            let f32t = gain.get_type();
-                            let zero = f32t.const_float(0.0);
-                            let srf = builder.build_float_trunc(sr, f32t, "q.lopk_srf").unwrap();
-                            let wdiv = builder
-                                .build_float_div(f32t.const_float(HV_LOP_TWO_PI), srf, "q.lopk_div")
-                                .unwrap();
-                            let nz = builder
-                                .build_float_compare(
-                                    inkwell::FloatPredicate::UNE,
-                                    srf,
-                                    zero,
-                                    "q.lopk_nz",
-                                )
-                                .unwrap();
-                            let kw = builder.build_select(nz, wdiv, zero, "q.lopk").unwrap();
-                            builder
-                                .build_store(qwc(&builder, qr.base, w + 3, "q.lopkw"), kw)
-                                .unwrap();
-                        }
-                        qr.lop_words.push((s, w));
-                    }
-                }
-            }
-            // Cycle 69 (w1-fm5): a queue-driven vcf~'s q cells [qv, invq, amp, q]; their init values are the creation
-            // q's folded chain (compile-time, in `QueuePlan::cells`), so only the words are registered here.
-            for (node, c) in &q.vcf_cells {
-                if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
-                    qr.vcf_words.push((s, qr.cells_off + *c as usize));
-                }
+                qr.bp_words.push((*node, w));
             }
         }
     }
+    for (node, c) in &q.line_cells {
+        qr.line_words.push((*node, qr.cells_off + *c as usize));
+    }
+    // Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
+    // plan to sigbiquad_list of its creation args) are read each sample after its due messages, as a
+    // message-driven sig~'s cell, under pd_bq_coef_key (Signal::Biquad's pd kernel looks them up).
+    for (node, c) in &q.biquad_cells {
+        for j in 0..5 {
+            qr.sig_words
+                .push((pd_bq_coef_key(*node, j), qr.cells_off + *c as usize + j));
+        }
+    }
+    // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
+    // chain's values (the constant filter's own init IR above, so the arithmetic is identical).
+    for (node, c) in &q.lop_cells {
+        let w = qr.cells_off + *c as usize;
+        if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+            if matches!(lops[s].kind, FilterKind::PdLop | FilterKind::PdHip) {
+                // Cycle 122 (w2-pdlop): a pd-mode lop~ / hip~ reads only the queue's stored cutoff (cell 2,
+                // the scalar inlet's / x_hz value), registered from cell 1 so it is `lop_coef_key(s, 1)`;
+                // it starts at Pd's creation cutoff (lop~'s default 0).
+                builder
+                    .build_store(
+                        qwc(&builder, qr.base, w + 2, "q.pdfilt_hz"),
+                        f32t.const_float(lops_order[s].1 as f64),
+                    )
+                    .unwrap();
+                qr.lop_words.push((s, w + 1));
+                continue;
+            }
+            let gain = match lops[s].kind {
+                FilterKind::Lop => lops[s].k,
+                FilterKind::Hip => lops[s].g,
+                _ => None,
+            };
+            if let Some(gain) = gain {
+                builder
+                    .build_store(qwc(&builder, qr.base, w, "q.lopg"), gain)
+                    .unwrap();
+                builder
+                    .build_store(qwc(&builder, qr.base, w + 1, "q.lopb"), lops[s].b)
+                    .unwrap();
+                if lops[s].kind == FilterKind::Lop {
+                    // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k starts at the loadbang's
+                    // `6.28319 $1` -> `/`: (sr_f != 0) ? 6.28319f / sr_f : 0 (the queue's own run-time
+                    // divide, so a float message's k is the value it computed before cycle 83).
+                    let f32t = gain.get_type();
+                    let zero = f32t.const_float(0.0);
+                    let srf = builder.build_float_trunc(sr, f32t, "q.lopk_srf").unwrap();
+                    let wdiv = builder
+                        .build_float_div(f32t.const_float(HV_LOP_TWO_PI), srf, "q.lopk_div")
+                        .unwrap();
+                    let nz = builder
+                        .build_float_compare(inkwell::FloatPredicate::UNE, srf, zero, "q.lopk_nz")
+                        .unwrap();
+                    let kw = builder.build_select(nz, wdiv, zero, "q.lopk").unwrap();
+                    builder
+                        .build_store(qwc(&builder, qr.base, w + 3, "q.lopkw"), kw)
+                        .unwrap();
+                }
+                qr.lop_words.push((s, w));
+            }
+        }
+    }
+    // Cycle 69 (w1-fm5): a queue-driven vcf~'s q cells [qv, invq, amp, q]; their init values are the creation
+    // q's folded chain (compile-time, in `QueuePlan::cells`), so only the words are registered here.
+    for (node, c) in &q.vcf_cells {
+        if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
+            qr.vcf_words.push((s, qr.cells_off + *c as usize));
+        }
+    }
+}
+
+/// Phase 16: the ctx ABI's control tables (hvcc's construction contents), after every other slot.
+#[allow(clippy::needless_borrow)]
+fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
+    let BgmIr {
+        ctx,
+        module,
+        builder,
+        st,
+        f32t,
+        i32t,
+        ..
+    } = ir;
 
     // --- control tables (cycle 50, B19 step 13): hvcc's `HvTable` buffers in the ctx --------
     // Ctx ABI only, AFTER every other slot (no existing offset moves) and only for a patch that
@@ -2598,6 +3359,57 @@ fn build_graph_module_inner<'ctx>(
             }
         }
     }
+    Ok(())
+}
+
+/// Phase 17: ctx ABI: `pdlang_process` and `ctx_size` (`emit_ctx_process`); render ABI: the block loop around the
+/// shared per-sample body, then the return.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::needless_borrow,
+    clippy::type_complexity
+)]
+fn bgm_finish<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    func: FunctionValue<'ctx>,
+    fma_fn: FunctionValue<'ctx>,
+    render_params: Option<(PointerValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>)>,
+    max_sr: u32,
+    srp: &SendRecvPlan,
+    oscs: &[OscInstance<'ctx>],
+    lops: &[FilterInstance<'ctx>],
+    noises: &[PointerValue<'ctx>],
+    var_ptrs: &[PointerValue<'ctx>],
+    del_rt: &DelayRt<'ctx>,
+    ctl_rt: &Option<CtlRt<'ctx>>,
+    sigs: BgmSigs,
+) {
+    let BgmIr {
+        ctx,
+        module,
+        builder,
+        st,
+        i64t,
+        ..
+    } = ir;
+    let BgmSigs {
+        var_sends,
+        var_inputs,
+        blk_sends,
+        blk_inputs,
+        sig_l,
+        sig_r,
+        sig_snap,
+        sig_thr,
+        sig_env,
+        sig_qsnap,
+        qsnap_order,
+        sig_qthr,
+        pd_sigctl_order,
+        sig_tabpd,
+        tab_ws,
+        tab_ps,
+    } = sigs;
 
     let (out, bs, nblk) = match render_params {
         Some(p) => p,
@@ -2636,7 +3448,7 @@ fn build_graph_module_inner<'ctx>(
                     tab_ps: &tab_ps,
                 },
             );
-            return Ok(module);
+            return;
         }
     };
 
@@ -2717,6 +3529,4 @@ fn build_graph_module_inner<'ctx>(
 
     builder.position_at_end(bend);
     builder.build_return(None).unwrap();
-
-    Ok(module)
 }
