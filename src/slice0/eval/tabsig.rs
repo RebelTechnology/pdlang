@@ -206,6 +206,156 @@ pub(in crate::slice0) fn pd_table(
     pd_table_w(patch, reader, &[]).map(|(d, _)| d)
 }
 
+/// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal.
+pub(in crate::slice0) const HV_TABSIG_REFUSAL: &str =
+    "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table nothing writes, with no message \
+     into the reader";
+
+fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
+    format!(
+        "`{}` (node {}): {}: {}",
+        src.name, src.index, HV_TABSIG_REFUSAL, why
+    )
+}
+
+/// Cycle 164 (w1-hvtabread, D7 step 3): the table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
+/// (`crate::control::table_defs`: hvcc's length and contents, docs/STATE-ABI.md 4s), or the reason it is refused.
+/// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd (harness/evidence/hvtabread-cycle164/RESULTS.md): the
+/// table's size comes from a loadbang `table $1 size` query, so a table the patch writes or resizes at run time, a
+/// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
+pub(in crate::slice0) fn hv_table(
+    patch: &Patch,
+    reader: &pdparse::Node,
+) -> Result<Rc<[f32]>, String> {
+    let name =
+        match reader.args.as_slice() {
+            [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
+            [] => return Err(refuse_hv(reader, "it names no table")),
+            [_] => return Err(refuse_hv(reader, "its argument is not a table name")),
+            _ => return Err(refuse_hv(
+                reader,
+                "it has more than one argument (hvcc reads only `$1`; the others are not verified)",
+            )),
+        };
+    let n_in = if reader.name == "tabread4~" { 2 } else { 1 };
+    if let Some(e) = patch.edges.iter().find(|e| {
+        (e.dst_node == reader.index && e.dst_inlet >= n_in)
+            || (e.src_node == reader.index && e.src_outlet > 0)
+    }) {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "a connection from node {} outlet {} to node {} inlet {} is out of its range (hvcc's {} has {} \
+                 inlet(s) and one outlet)",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet, reader.name, n_in
+            ),
+        ));
+    }
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == reader.index && e.dst_inlet == 1)
+    {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "node {} reaches its inlet 1, hvcc's \"fake\" onset inlet (a control `inlet` connected to nothing), \
+                 which is not lowered",
+                e.src_node
+            ),
+        ));
+    }
+    let control_out = |s: &pdparse::Node| {
+        !(s.kind == NodeKind::Object && s.name.ends_with('~'))
+            || matches!(
+                s.name.as_str(),
+                "snapshot~" | "env~" | "threshold~" | "bang~" | "sig2float~"
+            )
+    };
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == reader.index && patch.node(e.src_node).map(control_out).unwrap_or(true)
+    }) {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "a message reaches its inlet {} from node {} (hvcc routes a `set` to its `__tabread~if`s and its \
+                 `table $1 size` query; not lowered)",
+                e.dst_inlet, e.src_node
+            ),
+        ));
+    }
+    if let Some((n, why)) = writer_of(patch, &name, None, false) {
+        return Err(refuse_hv(
+            reader,
+            &format!("table `{}`: {} (node {})", name, why, n),
+        ));
+    }
+    let defs = crate::control::table_defs(patch)?;
+    let d = defs.into_iter().find(|d| d.name == name).ok_or_else(|| {
+        refuse_hv(
+            reader,
+            &format!(
+                "no `#X array` or `table` named `{}` in the patch (hvcc finds no table; an abstraction's table is \
+                 not lowered)",
+                name
+            ),
+        )
+    })?;
+    if d.is_extern {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "table `{}` is an `@hv_table` the host may write (no host table API this cycle)",
+                name
+            ),
+        ));
+    }
+    if d.len == 0 {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "table `{}` has no points (a zero-length table is not lowered)",
+                name
+            ),
+        ));
+    }
+    // hTable_initWithData allocates exactly `len` floats under HV_SIMD_NONE (HvTable.c:34-45), and tabread4~ reads
+    // `b[i + 1]` with `i = 0` on a 1-point table: past the allocation. hTable_init (no `#A` values) allocates
+    // `len + 1` cleared floats, so a 1-point `table` reads a 0 there.
+    let from_values = patch
+        .arrays
+        .iter()
+        .any(|a| a.name.split(' ').next() == Some(name.as_str()) && !a.values.is_empty());
+    if reader.name == "tabread4~" && d.len == 1 && from_values {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "table `{}` is one `#A` point, and hvcc's tabread4~ reads one float past its allocation there",
+                name
+            ),
+        ));
+    }
+    Ok(d.init.into())
+}
+
+/// Cycle 164 (w1-hvtabread): the scalar model of hvcc's readers under HV_SIMD_NONE (the unit tests' reference):
+/// `tabread~` = `b[(int) fmaxf(fminf(x, n - 1), 0)]`; `tabread4~` = `c = fmaxf(fminf(x, n - 2), 0)`, `f = floorf(c)`,
+/// `i = (int) f`, `fmaf(b[i + 1] - b[i], c - f, b[i])` (hvcc's fma_replacement fuses the abstraction's `*~` into its
+/// `+~`), with `b[n]` = 0 (hTable_init's cleared extra float).
+#[cfg(test)]
+pub(in crate::slice0) fn hv_tabsig_ref(data: &[f32], interp: bool, x: f32) -> f32 {
+    let n = data.len() as f32;
+    let at = |i: i32| data.get(i as usize).copied().unwrap_or(0.0);
+    if !interp {
+        return at(x.min(n - 1.0).max(0.0) as i32);
+    }
+    let c = x.min(n - 2.0).max(0.0);
+    let f = c.floor();
+    let i = f as i32;
+    let a = at(i);
+    (at(i + 1) - a).mul_add(c - f, a)
+}
+
 fn refuse_w(src: &pdparse::Node, why: &str) -> String {
     format!(
         "`{}` (node {}): {}: {}",

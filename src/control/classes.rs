@@ -689,6 +689,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
+        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; slice0 checks the reader
+        // and its table where the walk reaches it (eval/tabsig.rs `hv_table`).
+        if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+            continue;
+        }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))

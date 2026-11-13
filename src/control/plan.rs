@@ -606,6 +606,11 @@ impl ControlPlan {
             {
                 continue;
             }
+            // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in slice0 (or refuses them
+            // with their cause, slice0/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
+            if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+                continue;
+            }
             if let Some(why) = refused_reason_m(n, timed) {
                 return Err(cerr(n, why));
             }
