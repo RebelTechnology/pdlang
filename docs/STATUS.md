@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 158
+Last updated: cycle 160
 
 ## Legend
 
@@ -313,7 +313,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `array` in libpd / pdlang mode: `quantile` `random`, a resize, `-k`, a re-target, a run-time `get` range, a written `get` over 255 points | refused |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |
 | `array` `sum` `get` `max` `min` over a table written at run time: a loop over its cells, run-time onset / count, libpd's sum order | PASS |
-| A table written at run time in libpd / pdlang mode: a signal reader, `tabread4`, `set` to another table, a resize, a signal sub-patch | refused |
+| `tabread~` `tabread4~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's index rules | PASS |
+| A table written at run time in libpd / pdlang mode: `tabosc4~` `tabplay~`, `tabread4`, `set` to another table, a resize, a signal sub-patch | refused |
 
 ## Rollup
 
