@@ -516,8 +516,13 @@ impl FmaPlan {
         let sim = HvReduce::build(patch, io);
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
+        // Cycle 165 (w1-hvtabwrite): an hvcc-mode `tabwrite~` is a sink too (libs/pd/tabwrite~.pd, a graph pd2hv keeps
+        // like delwrite~.pd, its `__tabwrite_stoppable~f` writing the table; the p165 probes' fma counts match hvcc's).
         let is_sink = |n: &pdparse::Node| {
-            n.name == "dac~" || n.name == "delwrite~" || sendrecv_class(&n.name) == Some(true)
+            n.name == "dac~"
+                || n.name == "delwrite~"
+                || n.name == "tabwrite~"
+                || sendrecv_class(&n.name) == Some(true)
         };
         for m in &nodes {
             if m.name != "*~" {

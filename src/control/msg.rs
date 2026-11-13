@@ -69,7 +69,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
         // Cycle 164 (w1-hvtabread, D7 step 3): `tabread~` / `tabread4~` left this arm (lowered by slice0 in every mode,
         // or refused there with their cause); the text is unchanged for the other classes.
-        "tabwrite~" | "tabosc4~" => SIGNAL_TABLE_REFUSAL,
+        // Cycle 165 (w1-hvtabwrite): `tabwrite~` left it too (the queue and slice0 lower it, or refuse it with its
+        // cause); `tabosc4~` keeps the text.
+        "tabosc4~" => SIGNAL_TABLE_REFUSAL,
         "table" | "tabread" | "tabwrite" | "array" => {
             "tables are outside the static loadbang schedule"
         }

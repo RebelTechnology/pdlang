@@ -131,6 +131,14 @@ const HV_WHAT_SNAP: HvWhat = HvWhat {
     tag: "(B-OP3 S5, cycle 70)",
 };
 
+/// Cycle 165 (w1-hvtabwrite): the words for an hvcc-mode `tabwrite~` and its readers.
+const HV_WHAT_TABLE: HvWhat = HvWhat {
+    path: "a written table's `tabwrite~` and reader",
+    pair: "a `tabwrite~` and a reader of its table",
+    one: "a `tabwrite~` or a reader of its table",
+    tag: "(D7 step 3, cycle 165)",
+};
+
 const HV_WHAT_DAC: HvWhat = HvWhat {
     path: "a `dac~` that adds into a shared output buffer",
     pair: "two `dac~`s adding into one output buffer",
@@ -171,6 +179,15 @@ impl<'p> HvGraphs<'p> {
             patch,
             lets: true,
             what: &HV_WHAT_DAC,
+        }
+    }
+    /// Cycle 165 (w1-hvtabwrite): the order of an hvcc-mode `tabwrite~` and its table's readers (the cycle-66 model:
+    /// control outlets not modelled; a writer inside a sub-patch is refused before this is asked).
+    pub(super) fn table(patch: &'p Patch) -> Self {
+        HvGraphs {
+            patch,
+            lets: false,
+            what: &HV_WHAT_TABLE,
         }
     }
     fn canvas_of(&self, node: usize) -> usize {
