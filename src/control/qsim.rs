@@ -2557,11 +2557,6 @@ pub const PD_TAB_SET_REFUSAL: &str =
     "a `set` naming another table (it re-targets the box at run time) is not \
      lowered in libpd / pdlang mode";
 
-/// Cycle 158: a message into a pd-mode `tabwrite` other than a float, a list of two floats (value, index) into inlet
-/// 0, or a float into its index inlet 1.
-pub const PD_TABWRITE_MSG_REFUSAL: &str = "takes a float or a list of two floats (value, index) into inlet 0 and a \
-     float into inlet 1 in libpd / pdlang mode (Pd posts an error for any other message, which is not lowered)";
-
 /// Cycle 158: a message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
 /// its onset inlet 1.
 pub const PD_ARRAY_SET_MSG_REFUSAL: &str =
@@ -2661,15 +2656,17 @@ impl<'a> QSim<'a> {
                 }
             };
             let fl = pd_list_floats(msg);
-            let refuse = || Err(cerr(n, &format!("`tabwrite` {}", PD_TABWRITE_MSG_REFUSAL)));
+            // Any other message (a bang, a symbol, a list into the float inlet 1) makes Pd post an error and write
+            // nothing (`pd_defaultanything`, `inlet_list`); nothing is lowered for it, as for `tabread`. A list of more
+            // than two floats sets `x_ft1` from element 1 and writes element 0 (`obj_list`: the rest finds no inlet).
             return match (inlet, fl.as_deref()) {
                 (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
                 (0, Some([v])) => self.pd_tabwrite_at(out, base, len, ix, v.clone()),
-                (0, Some([v, i])) => {
+                (0, Some([v, i, ..])) => {
                     self.push(out, QStmt::Store(ix, i.clone()))?;
                     self.pd_tabwrite_at(out, base, len, ix, v.clone())
                 }
-                _ => refuse(),
+                _ => Ok(()),
             };
         }
         // tabread: inlet 0 only (Pd's box has one inlet); a float, or a list's first float (`obj_list`).

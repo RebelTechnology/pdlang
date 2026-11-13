@@ -341,6 +341,18 @@ fn a_read_only_tabread_clamps_as_pd() {
 }
 
 #[test]
+fn a_bang_into_tabwrite_writes_nothing_and_a_long_list_writes_element_0() {
+    // Pd: a bang finds no method (an error, nothing written); `5 1 9` sets x_ft1 = 1 and writes 5 (`obj_list`).
+    let body = "#X obj 0 0 table tt 4;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b b;\n#X obj 0 0 tabwrite tt;\n\
+                #X msg 0 0 5 1 9;\n#X msg 0 0 0 \\, 1;\n#X obj 0 0 tabread tt;\n#X obj 0 0 print rd;\n\
+                #X obj 0 0 r pin;\n#X connect 1 0 2 0;\n#X connect 2 2 3 0;\n#X connect 2 1 4 0;\n\
+                #X connect 4 0 3 0;\n#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
+    for m in PD_MODES {
+        assert_eq!(qprints(&pt(body, m), 64), ["rd: 0", "rd: 5"], "{:?}", m);
+    }
+}
+
+#[test]
 fn hvcc_mode_is_unchanged() {
     // hvcc mode keeps its static `__tabwrite` / `__tabread` and its refusal of `array set`; no run-time table.
     let body = "#X obj 0 0 table tt 4;\n#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 7 2;\n\
