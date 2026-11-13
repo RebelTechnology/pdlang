@@ -1138,7 +1138,8 @@ fn pd_array_data(
         };
         if writes {
             return Err(tref(format!(
-                "`{}` (node {}) may write it (a table written at run time is not built yet, B88)",
+                "`{}` (node {}) may write it (a second writer, `tabwrite~` / `tabsend~` / `soundfiler` / a message or \
+                 `send` to the table, of a table written at run time is not built yet, B88)",
                 m.name, m.index
             )));
         }

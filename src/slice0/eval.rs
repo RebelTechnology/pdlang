@@ -1720,6 +1720,8 @@ pub(super) use tabsig::TabSig;
 pub(super) use tabsig::TabW;
 
 #[cfg(test)]
+mod mtabsig_cycle160_tests;
+#[cfg(test)]
 mod tabosc_cycle148_tests;
 #[cfg(test)]
 mod taboscmark_cycle153_tests;
