@@ -1724,6 +1724,8 @@ pub(super) use tabsig::TabSig;
 pub(super) use tabsig::TabW;
 
 #[cfg(test)]
+mod mtabosc_cycle161_tests;
+#[cfg(test)]
 mod mtabsig_cycle160_tests;
 #[cfg(test)]
 mod tabosc_cycle148_tests;

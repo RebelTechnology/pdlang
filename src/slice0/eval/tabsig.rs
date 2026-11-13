@@ -1442,10 +1442,7 @@ pub(in crate::slice0) fn pre_queue_mtabs(patch: &Patch) -> Vec<(String, u32, u32
         return Vec::new();
     }
     match crate::control::pd_mtab_init(patch) {
-        Ok(m) => m
-            .into_iter()
-            .map(|(k, v)| (k, 0, v.len() as u32))
-            .collect(),
+        Ok(m) => m.into_iter().map(|(k, v)| (k, 0, v.len() as u32)).collect(),
         Err(_) => Vec::new(),
     }
 }
