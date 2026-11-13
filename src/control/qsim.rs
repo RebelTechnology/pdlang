@@ -2459,6 +2459,10 @@ impl<'a> QSim<'a> {
             }
             _ => return refuse(PD_ARRAY_MSG_REFUSAL),
         }
+        // Cycle 159 (w1-mtabrange, B88): a table written at run time is read from its cells.
+        if self.mtab_init.contains_key(&spec.table) {
+            return self.pd_array_cells_q(node, n, &spec, odyn, cdyn, c, out, depth);
+        }
         // The result of the range (o, k) as the floats Pd outputs, one per outlet in Pd's output order.
         let op = spec.op;
         let d = &spec.data;
@@ -2819,6 +2823,85 @@ impl<'a> QSim<'a> {
             }];
             self.nstmt += 1;
             self.push(out, QStmt::If(QCond::NonZero(lt), w, Vec::new()))?;
+        }
+        Ok(())
+    }
+}
+
+impl<'a> QSim<'a> {
+    /// Cycle 159 (w1-mtabrange, D5 / B88): `array sum` / `get` / `max` / `min` over a table a control `tabwrite` /
+    /// `array set` writes at run time (its cells, [`QSim::mtab`]), after `pd_array_q` handled the message (an onset /
+    /// count float is in the box's cells `c`, `c + 1`). The range is `array_rangeop_getrange`'s (x_array.c:553-593):
+    /// a creation onset and count fold; a run-time one is clamped into the scratch cells (`pd_array_index`), and the
+    /// count is cut at `len - onset`. `sum` / `max` / `min` are [`QE::CellRange`] loops over the cells (libpd.a's
+    /// summation order; Pd's strict compare, the first index winning a tie); `max` / `min` compute both results before
+    /// emitting the index (outlet 1) and then the value (outlet 0). `get` (a creation range only, at most
+    /// [`PD_ARRAY_RANGE_MAX_LEN`] points, `pd_array_spec`) emits the list of the range's current points.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_cells_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        spec: &PdArraySpec,
+        odyn: bool,
+        cdyn: bool,
+        c: u32,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (base, len32) = self.mtab(n, &spec.table)?;
+        let len = len32 as usize;
+        if spec.op == PdArrayOp::Get {
+            if odyn || cdyn {
+                return Err(cerr(n, "a run-time `array get` range (internal)"));
+            }
+            let (o, k) = pd_array_range(len, spec.onset, spec.count);
+            let mut atoms = Vec::with_capacity(k);
+            for i in o..o + k {
+                let v = self.let_(out, QE::CellAt(base, len32, QV::K(i as f32)))?;
+                atoms.push(QAtom::F(v));
+            }
+            return self.emit(node, 0, &atoms, out, depth);
+        }
+        let (o, k) = if !odyn && !cdyn {
+            let (o, k) = pd_array_range(len, spec.onset, spec.count);
+            (QV::K(o as f32), QV::K(k as f32))
+        } else {
+            let o = if odyn {
+                self.pd_array_index(out, c, c + 2, len, false)?
+            } else {
+                QV::K(pd_array_range(len, spec.onset, 0.0).0 as f32)
+            };
+            // The count's class: len for `x_n < 0`, else `(int) x_n` cut at len (0 for NaN / outside the int range).
+            let kc = if cdyn {
+                self.pd_array_index(out, c + 1, c + 3, len, true)?
+            } else if spec.count < 0.0 {
+                QV::K(len as f32)
+            } else {
+                QV::K(pd_cvtt_i32(spec.count).max(0).min(len as i32) as f32)
+            };
+            let rest = self.let_(out, QE::Bin(BinOp::Sub, QV::K(len as f32), o.clone()))?;
+            let k = self.let_(out, QE::Bin(BinOp::Min, kc, rest))?;
+            (o, k)
+        };
+        let res = match spec.op {
+            PdArrayOp::Sum => vec![(0, CellOp::Sum)],
+            PdArrayOp::Max => vec![(1, CellOp::MaxAt), (0, CellOp::Max)],
+            PdArrayOp::Min => vec![(1, CellOp::MinAt), (0, CellOp::Min)],
+            _ => {
+                return Err(cerr(
+                    n,
+                    "an `array` box that is not a range operation (internal)",
+                ))
+            }
+        };
+        let mut vals = Vec::new();
+        for (outlet, op) in res {
+            let v = self.let_(out, QE::CellRange(op, base, len32, o.clone(), k.clone()))?;
+            vals.push((outlet, v));
+        }
+        for (outlet, v) in vals {
+            self.emit(node, outlet, &[QAtom::F(v)], out, depth)?;
         }
         Ok(())
     }

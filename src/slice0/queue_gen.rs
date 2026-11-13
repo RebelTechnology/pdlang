@@ -932,6 +932,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let p = self.mtab_ptr(*base, *len, x, loc);
                             b.build_load(f32t, p, "mtab.v").unwrap().into_float_value()
                         }
+                        // Cycle 159 (w1-mtabrange): a loop over a run-time-written table's points.
+                        QE::CellRange(op, base, len, o, k) => {
+                            self.cell_range(*op, *base, *len, o, k, loc)
+                        }
                     };
                     loc.insert(*i, v);
                 }
@@ -2253,6 +2257,209 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             )
             .unwrap();
         qw(b, self.base, w, "mtab.p")
+    }
+
+    /// Cycle 159 (w1-mtabrange, D5 / B88): a [`crate::control::QE::CellRange`]: a loop over the `k` points from point
+    /// `o` of the run-time-written table in cells `base .. base + len` (`o` clamped to `0 .. len`, `k` to `0 .. len -
+    /// o`, so every load stays inside the run). `Sum`: libpd.a's `array_sum_bang` order (x_array.o,
+    /// harness/evidence/mtabrange-cycle159/x_array.dis; [`crate::control::pd_array_sum`]): up to 6 points in order
+    /// from 0.0; more: two f64 lanes over groups of 4 (lane 0 points 0 + 2, lane 1 points 1 + 3; from -0.0 when the
+    /// group count is 3 mod 4, else 0.0), lane 1 + lane 0, then the remaining points in order; the f64 sum rounded to
+    /// f32. `Max` / `Min` (`MaxAt` / `MinAt` the index): from -1e30 / 1e30 and index -1, the index moves on a strictly
+    /// greater (smaller) point, the value is `best > v ? best : v` (`<` for min) ([`crate::control::pd_array_extreme`]).
+    /// No fast-math flag.
+    fn cell_range(
+        &self,
+        op: crate::control::CellOp,
+        base: u32,
+        len: u32,
+        o: &crate::control::QV,
+        k: &crate::control::QV,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use crate::control::CellOp;
+        use inkwell::FloatPredicate as FP;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        let lenv = i32t.const_int(len as u64, false);
+        // o, k: the f32 integers as i32, clamped (0 .. len, then 0 .. len - o).
+        let clamp =
+            |x: inkwell::values::IntValue<'ctx>, top: inkwell::values::IntValue<'ctx>, nm: &str| {
+                let neg = b
+                    .build_int_compare(IntPredicate::SLT, x, i32t.const_zero(), nm)
+                    .unwrap();
+                let x = b
+                    .build_select(neg, i32t.const_zero(), x, nm)
+                    .unwrap()
+                    .into_int_value();
+                let over = b.build_int_compare(IntPredicate::SGT, x, top, nm).unwrap();
+                b.build_select(over, top, x, nm).unwrap().into_int_value()
+            };
+        let oi = clamp(self.fptosi_sat(self.v(o, loc)), lenv, "cr.o");
+        let rest = b.build_int_sub(lenv, oi, "cr.rest").unwrap();
+        let ki = clamp(self.fptosi_sat(self.v(k, loc)), rest, "cr.k");
+        let w0 = b
+            .build_int_add(
+                oi,
+                i32t.const_int((self.lay.cells + base as usize) as u64, false),
+                "cr.w0",
+            )
+            .unwrap();
+        // Point i of the range (0 <= i < k) as f32.
+        let point = |i: inkwell::values::IntValue<'ctx>, nm: &str| {
+            let w = b.build_int_add(w0, i, nm).unwrap();
+            b.build_load(f32t, qw(b, self.base, w, nm), nm)
+                .unwrap()
+                .into_float_value()
+        };
+        let one = i32t.const_int(1, false);
+        let entry = b.get_insert_block().expect("block");
+        match op {
+            CellOp::Sum => {
+                let bvec = llctx.append_basic_block(self.f, "crs.vec");
+                let bvh = llctx.append_basic_block(self.f, "crs.vh");
+                let bvb = llctx.append_basic_block(self.f, "crs.vb");
+                let bvx = llctx.append_basic_block(self.f, "crs.vx");
+                let bth = llctx.append_basic_block(self.f, "crs.th");
+                let btb = llctx.append_basic_block(self.f, "crs.tb");
+                let btx = llctx.append_basic_block(self.f, "crs.tx");
+                let small = b
+                    .build_int_compare(IntPredicate::SLE, ki, i32t.const_int(6, false), "crs.small")
+                    .unwrap();
+                b.build_conditional_branch(small, bth, bvec).unwrap();
+                // The vector part: g = k / 4 groups.
+                b.position_at_end(bvec);
+                let g = b
+                    .build_right_shift(ki, i32t.const_int(2, false), false, "crs.g")
+                    .unwrap();
+                let g3 = b.build_and(g, i32t.const_int(3, false), "crs.g3").unwrap();
+                let is3 = b
+                    .build_int_compare(IntPredicate::EQ, g3, i32t.const_int(3, false), "crs.is3")
+                    .unwrap();
+                let init = b
+                    .build_select(
+                        is3,
+                        f64t.const_float(-0.0),
+                        f64t.const_float(0.0),
+                        "crs.init",
+                    )
+                    .unwrap()
+                    .into_float_value();
+                b.build_unconditional_branch(bvh).unwrap();
+                b.position_at_end(bvh);
+                let pj = b.build_phi(i32t, "crs.j").unwrap();
+                let pa0 = b.build_phi(f64t, "crs.a0").unwrap();
+                let pa1 = b.build_phi(f64t, "crs.a1").unwrap();
+                let j = pj.as_basic_value().into_int_value();
+                let a0 = pa0.as_basic_value().into_float_value();
+                let a1 = pa1.as_basic_value().into_float_value();
+                let more = b
+                    .build_int_compare(IntPredicate::SLT, j, g, "crs.more")
+                    .unwrap();
+                b.build_conditional_branch(more, bvb, bvx).unwrap();
+                b.position_at_end(bvb);
+                let i0 = b
+                    .build_int_mul(j, i32t.const_int(4, false), "crs.i0")
+                    .unwrap();
+                let x = |d: u64, nm: &str| {
+                    let i = b.build_int_add(i0, i32t.const_int(d, false), nm).unwrap();
+                    b.build_float_ext(point(i, nm), f64t, nm).unwrap()
+                };
+                let (x0, x1, x2, x3) = (
+                    x(0, "crs.x0"),
+                    x(1, "crs.x1"),
+                    x(2, "crs.x2"),
+                    x(3, "crs.x3"),
+                );
+                let s02 = b.build_float_add(x0, x2, "crs.s02").unwrap();
+                let s13 = b.build_float_add(x1, x3, "crs.s13").unwrap();
+                let a0n = b.build_float_add(a0, s02, "crs.a0n").unwrap();
+                let a1n = b.build_float_add(a1, s13, "crs.a1n").unwrap();
+                let jn = b.build_int_add(j, one, "crs.jn").unwrap();
+                b.build_unconditional_branch(bvh).unwrap();
+                pj.add_incoming(&[(&i32t.const_zero(), bvec), (&jn, bvb)]);
+                pa0.add_incoming(&[(&init, bvec), (&a0n, bvb)]);
+                pa1.add_incoming(&[(&init, bvec), (&a1n, bvb)]);
+                b.position_at_end(bvx);
+                let sv = b.build_float_add(a1, a0, "crs.sv").unwrap();
+                let start = b
+                    .build_int_mul(g, i32t.const_int(4, false), "crs.start")
+                    .unwrap();
+                b.build_unconditional_branch(bth).unwrap();
+                // The points left (all of them for k <= 6), in order.
+                b.position_at_end(bth);
+                let pi = b.build_phi(i32t, "crs.i").unwrap();
+                let ps = b.build_phi(f64t, "crs.s").unwrap();
+                let i = pi.as_basic_value().into_int_value();
+                let s = ps.as_basic_value().into_float_value();
+                let more = b
+                    .build_int_compare(IntPredicate::SLT, i, ki, "crs.tmore")
+                    .unwrap();
+                b.build_conditional_branch(more, btb, btx).unwrap();
+                b.position_at_end(btb);
+                let xv = b
+                    .build_float_ext(point(i, "crs.t"), f64t, "crs.td")
+                    .unwrap();
+                let sn = b.build_float_add(s, xv, "crs.sn").unwrap();
+                let in_ = b.build_int_add(i, one, "crs.in").unwrap();
+                b.build_unconditional_branch(bth).unwrap();
+                pi.add_incoming(&[(&i32t.const_zero(), entry), (&start, bvx), (&in_, btb)]);
+                ps.add_incoming(&[(&f64t.const_float(0.0), entry), (&sv, bvx), (&sn, btb)]);
+                b.position_at_end(btx);
+                b.build_float_trunc(s, f32t, "crs.v").unwrap()
+            }
+            CellOp::Max | CellOp::MaxAt | CellOp::Min | CellOp::MinAt => {
+                let max = matches!(op, CellOp::Max | CellOp::MaxAt);
+                let bh = llctx.append_basic_block(self.f, "cre.h");
+                let bb = llctx.append_basic_block(self.f, "cre.b");
+                let bx = llctx.append_basic_block(self.f, "cre.x");
+                b.build_unconditional_branch(bh).unwrap();
+                b.position_at_end(bh);
+                let pi = b.build_phi(i32t, "cre.i").unwrap();
+                let pv = b.build_phi(f32t, "cre.best").unwrap();
+                let pn = b.build_phi(i32t, "cre.bi").unwrap();
+                let i = pi.as_basic_value().into_int_value();
+                let best = pv.as_basic_value().into_float_value();
+                let bi = pn.as_basic_value().into_int_value();
+                let more = b
+                    .build_int_compare(IntPredicate::SLT, i, ki, "cre.more")
+                    .unwrap();
+                b.build_conditional_branch(more, bb, bx).unwrap();
+                b.position_at_end(bb);
+                let v = point(i, "cre.v");
+                let (pa, pb) = if max {
+                    (FP::OGT, FP::OGT)
+                } else {
+                    (FP::OLT, FP::OLT)
+                };
+                let better = b.build_float_compare(pa, v, best, "cre.better").unwrap();
+                let at = b.build_int_add(oi, i, "cre.at").unwrap();
+                let bin = b
+                    .build_select(better, at, bi, "cre.bin")
+                    .unwrap()
+                    .into_int_value();
+                let keep = b.build_float_compare(pb, best, v, "cre.keep").unwrap();
+                let bestn = b
+                    .build_select(keep, best, v, "cre.bestn")
+                    .unwrap()
+                    .into_float_value();
+                let in_ = b.build_int_add(i, one, "cre.in").unwrap();
+                b.build_unconditional_branch(bh).unwrap();
+                let init = f32t.const_float(if max { -1e30 } else { 1e30 });
+                pi.add_incoming(&[(&i32t.const_zero(), entry), (&in_, bb)]);
+                pv.add_incoming(&[(&init, entry), (&bestn, bb)]);
+                pn.add_incoming(&[(&i32t.const_all_ones(), entry), (&bin, bb)]);
+                b.position_at_end(bx);
+                if matches!(op, CellOp::MaxAt | CellOp::MinAt) {
+                    b.build_signed_int_to_float(bi, f32t, "cre.idx").unwrap()
+                } else {
+                    best
+                }
+            }
+        }
     }
 
     /// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (`control::x86_cvtt`): `fptosi.sat` inside the int range, INT_MIN

@@ -310,8 +310,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
-| `array` in libpd / pdlang mode: `quantile` `random`, a resize, `-k`, a re-target, a reader of a written table, a run-time `get` range | refused |
+| `array` in libpd / pdlang mode: `quantile` `random`, a resize, `-k`, a re-target, a run-time `get` range, a written `get` over 255 points | refused |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |
+| `array` `sum` `get` `max` `min` over a table written at run time: a loop over its cells, run-time onset / count, libpd's sum order | PASS |
 | A table written at run time in libpd / pdlang mode: a signal reader, `tabread4`, `set` to another table, a resize, a signal sub-patch | refused |
 
 ## Rollup

@@ -1095,8 +1095,9 @@ fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), String> {
 /// patch, that nothing writes or addresses (a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
 /// message box naming it, a `send` to it: a written table, B88, is a later step).
 /// Cycle 158 (w1-mtab, B88): a table a control `tabwrite` / `array set` writes ([`pd_ctl_writer_table`]) is accepted
-/// when `writable` (the reader is `array define`, `array size` or `array set`); its contents are then the load-time
-/// ones the run-time cells start from.
+/// when `writable` (the reader is `array define`, `array size` or `array set`; cycle 159 (w1-mtabrange): every
+/// `array` box, the range operations reading its cells); its contents are then the load-time ones the run-time cells
+/// start from.
 fn pd_array_data(
     patch: &Patch,
     reader: &Node,
@@ -1361,8 +1362,13 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
             "inside a signal sub-patch (its queue lowering is not built there)",
         ));
     }
-    let writable = matches!(op, PdArrayOp::Define | PdArrayOp::Size | PdArrayOp::Set);
+    // Cycle 159 (w1-mtabrange, B88): the range operations read a table written at run time from its cells too.
+    let writable = true;
     let data = pd_array_data(patch, n, &table, writable)?;
+    let written = patch
+        .nodes
+        .iter()
+        .any(|m| pd_ctl_writer_table(m) == Some(table.as_str()));
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
     }
@@ -1380,8 +1386,23 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
                 "over an empty range (Pd outputs an empty list)",
             ));
         }
+        if written && k > PD_ARRAY_RANGE_MAX_LEN {
+            return Err(pd_array_refusal(
+                n,
+                &format!(
+                    "over table `{}`, written at run time, with a range of {} points (more than the {} pdlang \
+                     lowers in one list)",
+                    table, k, PD_ARRAY_RANGE_MAX_LEN
+                ),
+            ));
+        }
     }
-    if op.is_range() && pd_array_count_dyn(patch, n) && data.len() > PD_ARRAY_RANGE_MAX_LEN {
+    // A table written at run time is read by a loop over its cells (no constant result table): no cap.
+    if op.is_range()
+        && !written
+        && pd_array_count_dyn(patch, n)
+        && data.len() > PD_ARRAY_RANGE_MAX_LEN
+    {
         return Err(pd_array_refusal(
             n,
             &format!(
