@@ -80,6 +80,44 @@ pub enum QE {
     /// Cycle 158: point `idx` of the run-time-written table held in the cells `base .. base + len`
     /// ([`QueuePlan::mtabs`]); `idx` is a [`QE::PdIdx`] value (in range: the IR also clamps it to `len - 1`).
     CellAt(u32, u32, QV),
+    /// Cycle 159 (w1-mtabrange, D5 / B88): a range operation of `array` over the run-time-written table held in the
+    /// cells `base .. base + len`: the `k` points from point `o` (`o`, `k` the clamped integer values of
+    /// `array_rangeop_getrange`, `o` in `0 .. len`, `k` in `0 .. len - o`; the IR clamps both again). A loop over the
+    /// cells at run time ([`CellOp`], [`cell_range_value`]).
+    CellRange(CellOp, u32, u32, QV, QV),
+}
+
+/// Cycle 159 (w1-mtabrange): what a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
+/// summation order, [`super::pd_array_sum`]), or `array max` / `array min`'s value or index outlet
+/// ([`super::pd_array_extreme`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellOp {
+    Sum,
+    Max,
+    MaxAt,
+    Min,
+    MinAt,
+}
+
+/// Cycle 159 (w1-mtabrange): the onset and count of a [`QE::CellRange`] over a table of `len` points, clamped as the
+/// IR clamps them (a value that is not an integer in range never reaches it: `pd_array_index` computes both).
+pub fn cell_range_bounds(len: u32, o: f32, k: f32) -> (usize, usize) {
+    let o = (o as u32).min(len);
+    let k = (k as u32).min(len - o);
+    (o as usize, k as usize)
+}
+
+/// Cycle 159 (w1-mtabrange): the value of a [`QE::CellRange`] of operation `op` over the points `d` (a run-time-written
+/// table's cells), from `o`, `k` points.
+pub fn cell_range_value(op: CellOp, d: &[f32], o: f32, k: f32) -> f32 {
+    let (o, k) = cell_range_bounds(d.len() as u32, o, k);
+    match op {
+        CellOp::Sum => super::pd_array_sum(d, o, k),
+        CellOp::Max => super::pd_array_extreme(d, o, k, true).0,
+        CellOp::MaxAt => super::pd_array_extreme(d, o, k, true).1,
+        CellOp::Min => super::pd_array_extreme(d, o, k, false).0,
+        CellOp::MinAt => super::pd_array_extreme(d, o, k, false).1,
+    }
 }
 
 /// A run-time branch condition.
@@ -1340,6 +1378,13 @@ impl<'a> QMachine<'a> {
                             let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
                             self.cells[(*base + i) as usize]
                         }
+                        // Cycle 159 (w1-mtabrange): `array sum` / `max` / `min` over a run-time-written table.
+                        QE::CellRange(op, base, len, o, k) => cell_range_value(
+                            *op,
+                            &self.cells[*base as usize..(*base + *len) as usize],
+                            Self::val(loc, o),
+                            Self::val(loc, k),
+                        ),
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;

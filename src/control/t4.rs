@@ -142,6 +142,8 @@ impl T4Walk<'_> {
             // the path may have changed.
             QE::PdIdx(_, a) => dep(a),
             QE::CellAt(..) => true,
+            // Cycle 159 (w1-mtabrange): a loop over a run-time-written table's points (as `CellAt`).
+            QE::CellRange(..) => true,
             _ => false,
         };
         (self.on_let_v(e, st), d)
