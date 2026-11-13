@@ -775,6 +775,7 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
 // `array quantile`, `array random`, `array max` or `array min`. In libpd / pdlang mode pdlang lowers the ones that READ
 // a table nothing writes (`array define` as a declaration, `size`, `sum`, `get`, `max`, `min`) on the run-time queue
 // (qsim.rs `QSim::pd_array_q`); docs/DESIGN-control-runtime.md section 49. hvcc mode keeps the class refused.
+// Cycle 163 (w1-arrq): `array quantile` / `array random` walk the table's cells (`QSim::pd_array_walk_q`, section 55).
 
 /// Cycle 157: an `array` subcommand pdlang lowers in libpd / pdlang mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
