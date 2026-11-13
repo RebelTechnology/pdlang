@@ -91,6 +91,13 @@ pub enum QE {
     PdTab4(u32, QV),
     /// Cycle 162: [`QE::PdTab4`] over the run-time-written table held in the cells `base .. base + len` (`len >= 4`).
     Cell4(u32, u32, QV),
+    /// Cycle 163 (w1-arrq, D5): `array quantile`'s walk ([`super::pd_array_quantile`], x_array.c:697-715) over the `k`
+    /// points from point `o` of the table held in the cells `base .. base + len` (a run-time-written table's, or a
+    /// box's copy of a read-only one), at the float `f`; `o`, `k` as [`QE::CellRange`]'s. The value is the index.
+    CellQuant(u32, u32, QV, QV, QV),
+    /// Cycle 163: `array random`'s draw ([`super::pd_array_random_step`]) on cell `c` (`x_state`, u32 bits): the
+    /// state advances and is stored back; the value is the quantile's f. Side-effecting, as [`QE::Rand`].
+    PdArrRand(u32),
 }
 
 /// Cycle 159 (w1-mtabrange): what a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
@@ -1399,6 +1406,17 @@ impl<'a> QMachine<'a> {
                             Self::val(loc, o),
                             Self::val(loc, k),
                         ),
+                        // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk and draw.
+                        QE::CellQuant(base, len, o, k, f) => {
+                            let d = &self.cells[*base as usize..(*base + *len) as usize];
+                            let (o, k) = cell_range_bounds(*len, Self::val(loc, o), Self::val(loc, k));
+                            pd_array_quantile(d, o, k, Self::val(loc, f))
+                        }
+                        QE::PdArrRand(c) => {
+                            let (s, f) = pd_array_random_step(self.cells[*c as usize].to_bits());
+                            self.cells[*c as usize] = f32::from_bits(s);
+                            f
+                        }
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;

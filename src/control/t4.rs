@@ -147,6 +147,8 @@ impl T4Walk<'_> {
             // Cycle 162 (w1-ctltr4): the control `tabread4` (over cells: as `CellAt`).
             QE::PdTab4(_, a) => dep(a),
             QE::Cell4(..) => true,
+            // Cycle 163 (w1-arrq): `array quantile`'s walk over the cells (as `CellRange`).
+            QE::CellQuant(..) => true,
             _ => false,
         };
         (self.on_let_v(e, st), d)
@@ -478,7 +480,7 @@ impl T4Walk<'_> {
                 _ => {}
             }
         }
-        if let QStmt::Let(_, QE::Rand(c) | QE::PdRand(c)) = s {
+        if let QStmt::Let(_, QE::Rand(c) | QE::PdRand(c) | QE::PdArrRand(c)) = s {
             if self.tracked.contains(c) {
                 self.err = Some(format!("T4: counter c{} written by a non-Store", c));
                 return None;

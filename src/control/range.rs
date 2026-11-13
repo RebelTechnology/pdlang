@@ -287,6 +287,9 @@ pub(super) fn range_walk(
                     QE::CellRange(..) => Iv::TOP,
                     // Cycle 162 (w1-ctltr4): the control `tabread4`'s value (any float).
                     QE::PdTab4(..) | QE::Cell4(..) => Iv::TOP,
+                    // Cycle 163 (w1-arrq): `array quantile`'s index (0 .. len - 1) and `array random`'s f in [0, 1].
+                    QE::CellQuant(_, n, _, _, _) => Iv::range(0.0, ((*n).max(1) - 1) as f64),
+                    QE::PdArrRand(_) => Iv::range(0.0, 1.0),
                 };
                 loc.insert(*l, v);
             }

@@ -99,6 +99,10 @@ pub(super) struct QSim<'a> {
     pub(super) mtab_of: HashMap<String, (u32, u32)>,
     pub(super) mtabs: Vec<(String, u32, u32)>,
     pub(super) mtab_ix: HashMap<usize, u32>,
+    /// Cycle 163 (w1-arrq, D5): each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
+    /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
+    pub(super) arr_rand: HashMap<usize, u32>,
+    pub(super) arr_copy: HashMap<String, (u32, u32)>,
     /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,
@@ -2635,6 +2639,10 @@ impl<'a> QSim<'a> {
                 )
             }
         };
+        // Cycle 163 (w1-arrq): `array quantile` / `array random` walk the table's cells.
+        if spec.op.is_walk() {
+            return self.pd_array_walk_q(node, n, inlet, msg, &spec, odyn, cdyn, out, depth);
+        }
         // Pd's selectors: `bang`; a float (`float` selector or a bare float); `list` through `pd_defaultlist` (no atom
         // = bang, one float = float); anything else (a symbol, another selector, a longer list) is refused.
         let body: Option<Option<QV>> = match msg {
@@ -3117,27 +3125,7 @@ impl<'a> QSim<'a> {
             }
             return self.emit(node, 0, &atoms, out, depth);
         }
-        let (o, k) = if !odyn && !cdyn {
-            let (o, k) = pd_array_range(len, spec.onset, spec.count);
-            (QV::K(o as f32), QV::K(k as f32))
-        } else {
-            let o = if odyn {
-                self.pd_array_index(out, c, c + 2, len, false)?
-            } else {
-                QV::K(pd_array_range(len, spec.onset, 0.0).0 as f32)
-            };
-            // The count's class: len for `x_n < 0`, else `(int) x_n` cut at len (0 for NaN / outside the int range).
-            let kc = if cdyn {
-                self.pd_array_index(out, c + 1, c + 3, len, true)?
-            } else if spec.count < 0.0 {
-                QV::K(len as f32)
-            } else {
-                QV::K(pd_cvtt_i32(spec.count).max(0).min(len as i32) as f32)
-            };
-            let rest = self.let_(out, QE::Bin(BinOp::Sub, QV::K(len as f32), o.clone()))?;
-            let k = self.let_(out, QE::Bin(BinOp::Min, kc, rest))?;
-            (o, k)
-        };
+        let (o, k) = self.pd_array_range_q(spec, odyn, cdyn, c, len, out)?;
         let res = match spec.op {
             PdArrayOp::Sum => vec![(0, CellOp::Sum)],
             PdArrayOp::Max => vec![(1, CellOp::MaxAt), (0, CellOp::Max)],
@@ -3158,5 +3146,215 @@ impl<'a> QSim<'a> {
             self.emit(node, outlet, &[QAtom::F(v)], out, depth)?;
         }
         Ok(())
+    }
+
+    /// Cycle 159 (w1-mtabrange): the range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`
+    /// points held in cells, as two values: a creation onset and count fold; a run-time one (in the box's cells `c`,
+    /// `c + 1`) is clamped into the scratch cells (`pd_array_index`), and the count is cut at `len - onset`. Cycle 163
+    /// (w1-arrq): shared with `array quantile` / `array random`.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_range_q(
+        &mut self,
+        spec: &PdArraySpec,
+        odyn: bool,
+        cdyn: bool,
+        c: u32,
+        len: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(QV, QV), String> {
+        if !odyn && !cdyn {
+            let (o, k) = pd_array_range(len, spec.onset, spec.count);
+            return Ok((QV::K(o as f32), QV::K(k as f32)));
+        }
+        let o = if odyn {
+            self.pd_array_index(out, c, c + 2, len, false)?
+        } else {
+            QV::K(pd_array_range(len, spec.onset, 0.0).0 as f32)
+        };
+        // The count's class: len for `x_n < 0`, else `(int) x_n` cut at len (0 for NaN / outside the int range).
+        let kc = if cdyn {
+            self.pd_array_index(out, c + 1, c + 3, len, true)?
+        } else if spec.count < 0.0 {
+            QV::K(len as f32)
+        } else {
+            QV::K(pd_cvtt_i32(spec.count).max(0).min(len as i32) as f32)
+        };
+        let rest = self.let_(out, QE::Bin(BinOp::Sub, QV::K(len as f32), o.clone()))?;
+        let k = self.let_(out, QE::Bin(BinOp::Min, kc, rest))?;
+        Ok((o, k))
+    }
+
+    /// Cycle 163 (w1-arrq, D5 / B-OP10 step 3): a message into a libpd / pdlang-mode `array quantile` or `array
+    /// random` (pure-data f009fd8d src/x_array.c:687-756), its shape checked by `pd_array_spec`. Both walk the table's
+    /// cells ([`QE::CellQuant`]): a run-time-written table's ([`QSim::mtab`]), else a copy of the read-only table
+    /// made the first time a walk reaches it. `quantile`: a float into inlet 0 outputs the walk's index at it; a float
+    /// into inlet 1 sets `x_onset`, into inlet 2 `x_n` (the box's cells, as the range operations'). `random`: a bang
+    /// draws ([`QE::PdArrRand`] on the box's `x_state` cell, which starts at Pd's creation-order seed,
+    /// [`pd_array_random_init_state`]) and outputs the walk's index at the draw; a float sets `x_onset` and draws;
+    /// `seed f` (a constant) sets the state; a float into inlet 1 sets `x_n`. Any other message is refused
+    /// ([`PD_ARRAY_WALK_MSG_REFUSAL`]: Pd posts an error for most of them).
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_walk_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        spec: &PdArraySpec,
+        odyn: bool,
+        cdyn: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let refuse = || Err(cerr(n, &pd_array_refusal(n, PD_ARRAY_WALK_MSG_REFUSAL)));
+        // The floats of a float or list message (`float f`; `list f ...`, a bare list).
+        let floats: Option<Vec<QV>> = {
+            let body = match msg {
+                [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
+                [QAtom::Sym(s), v @ QAtom::F(_)] if s == "float" => std::slice::from_ref(v),
+                _ => msg,
+            };
+            body.iter()
+                .map(|a| match a {
+                    QAtom::F(v) => Some(v.clone()),
+                    _ => None,
+                })
+                .collect::<Option<Vec<QV>>>()
+                .filter(|v| !v.is_empty())
+        };
+        let mut float: Option<QV> = floats.as_ref().map(|v| v[0].clone());
+        let bang = matches!(msg, [QAtom::Bang])
+            || matches!(msg, [QAtom::Sym(s)] if s == "bang" || s == "list");
+        let random = spec.op == PdArrayOp::Random;
+        let (onset_in, count_in) = if random { (0, 1) } else { (1, 2) };
+        // `array quantile` has no bang method: Pd posts "no method for 'bang'" and outputs nothing; nothing is lowered
+        // for it (as for the control `tabread`'s, `pd_tab_q`). A host receiver sends one.
+        if !random && inlet == 0 && bang {
+            return Ok(());
+        }
+        let c = if odyn || cdyn {
+            match self.arr_cell.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells
+                        .extend_from_slice(&[spec.onset, spec.count, 0.0, 0.0]);
+                    self.arr_cell.insert(node, c);
+                    c
+                }
+            }
+        } else {
+            u32::MAX
+        };
+        let internal = || {
+            Err(cerr(
+                n,
+                "an `array` onset / count message the static check did not see (internal)",
+            ))
+        };
+        // The cell stores and the value the walk runs at (None: no walk).
+        // `obj_list` (m_obj.c:296-316): a list of 2+ floats into inlet 0 first hands element j to inlet j (the onset /
+        // count inlets; an element into the name inlet makes Pd post "inlet: expected 'symbol' but got 'float'" and
+        // is dropped here, past the last inlet one is ignored), then element 0 is the float.
+        if inlet == 0 {
+            if let Some(fs) = floats.as_ref().filter(|v| v.len() >= 2) {
+                for (j, v) in fs.iter().enumerate().skip(1) {
+                    if j == onset_in {
+                        if !odyn {
+                            return internal();
+                        }
+                        self.push(out, QStmt::Store(c, v.clone()))?;
+                    } else if j == count_in {
+                        if !cdyn {
+                            return internal();
+                        }
+                        self.push(out, QStmt::Store(c + 1, v.clone()))?;
+                    }
+                }
+            }
+        } else if floats.as_ref().map(|v| v.len()) != Some(1) {
+            // A float inlet takes one float (a list of more is `inlet_wrong`).
+            float = None;
+        }
+        let at: Option<QV> = if random {
+            let sc = match self.arr_rand.get(&node) {
+                Some(s) => *s,
+                None => {
+                    let rank = pd_array_random_boxes(self.p)
+                        .iter()
+                        .position(|b| *b == node)
+                        .ok_or_else(|| cerr(n, "an `array random` not in the patch (internal)"))?;
+                    let s = self.cells.len() as u32;
+                    self.cells
+                        .push(f32::from_bits(pd_array_random_init_state(rank)));
+                    self.arr_rand.insert(node, s);
+                    s
+                }
+            };
+            match (inlet, msg) {
+                (0, [QAtom::Sym(s), QAtom::F(QV::K(f))]) if s == "seed" => {
+                    return self.push(
+                        out,
+                        QStmt::SetBits {
+                            cell: sc,
+                            bits: pd_random_seed_of(*f),
+                        },
+                    );
+                }
+                (0, [QAtom::Sym(s), QAtom::F(QV::L(_))]) if s == "seed" => {
+                    return Err(cerr(n, QUEUE_VALUE_REFUSAL))
+                }
+                _ => {}
+            }
+            if inlet == 0 && bang {
+                Some(self.let_(out, QE::PdArrRand(sc))?)
+            } else if inlet == 0 && float.is_some() {
+                if !odyn {
+                    return internal();
+                }
+                self.push(out, QStmt::Store(c, float.clone().unwrap_or(QV::K(0.0))))?;
+                Some(self.let_(out, QE::PdArrRand(sc))?)
+            } else {
+                None
+            }
+        } else if inlet == 0 && float.is_some() {
+            float.clone()
+        } else {
+            None
+        };
+        let at = match at {
+            Some(v) => v,
+            None => {
+                return match (float, inlet) {
+                    (Some(v), i) if i == onset_in && inlet != 0 => {
+                        if !odyn {
+                            return internal();
+                        }
+                        self.push(out, QStmt::Store(c, v))
+                    }
+                    (Some(v), i) if i == count_in => {
+                        if !cdyn {
+                            return internal();
+                        }
+                        self.push(out, QStmt::Store(c + 1, v))
+                    }
+                    _ => refuse(),
+                }
+            }
+        };
+        let (base, len32) = if self.mtab_init.contains_key(&spec.table) {
+            self.mtab(n, &spec.table)?
+        } else if let Some(t) = self.arr_copy.get(&spec.table) {
+            *t
+        } else {
+            let base = self.cells.len() as u32;
+            let len = spec.data.len() as u32;
+            self.cells.extend_from_slice(&spec.data);
+            self.arr_copy.insert(spec.table.clone(), (base, len));
+            (base, len)
+        };
+        let (o, k) = self.pd_array_range_q(spec, odyn, cdyn, c, len32 as usize, out)?;
+        let v = self.let_(out, QE::CellQuant(base, len32, o, k, at))?;
+        self.emit(node, 0, &[QAtom::F(v)], out, depth)
     }
 }
