@@ -1807,10 +1807,7 @@ impl Expander {
                     f,
                     b.pos,
                     "connect-missing",
-                    format!(
-                        "{}: hvcc refuses the patch (\"There was an error while connecting two objects\")",
-                        what
-                    ),
+                    format!("{}: hvcc refuses the patch", what),
                 );
             }
         }

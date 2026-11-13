@@ -616,7 +616,7 @@ fn a_bad_connection_points_at_its_connect_record() {
         lines[0],
         format!(
             "{}:4:1: error: `#X connect 0 0 1 5`: [dac~] (object 1) has no inlet 5 (it has 2): hvcc refuses the \
-             patch (\"There was an error while connecting two objects\")",
+             patch",
             pd
         )
     );
