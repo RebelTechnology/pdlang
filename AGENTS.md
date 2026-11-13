@@ -99,8 +99,9 @@ Builds and container runs:
   change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
 - An irdiff reads COPIES of the master and branch release binaries in your scratch (`cp .../release/pdlang
   $KIROCREW_SCRATCH/pdlang_<name>` first): a later release rebuild changes the default-path binary mid-run (cycle 147 w2 lost ~15 min).
-- To cap cargo's parallel jobs in your container runs on a shared host, write `$KIROCREW_SCRATCH/cargo_home/config.toml`
-  holding `[build]` / `jobs = 2` (`ci/container.sh` sets `CARGO_HOME` there); it is scratch, never committed.
+- `ci/container.sh` caps cargo's parallel jobs in your container runs: when `$KIROCREW_SCRATCH/cargo_home/config.toml` is missing
+  it writes one holding `[build]` / `jobs = ${PDLANG_CARGO_JOBS:-4}` (cycle 163); set `PDLANG_CARGO_JOBS` on a fresh scratch (or edit
+  the file, which is never overwritten) to change it. It is scratch, never committed.
 - `ci/container.sh run cargo fmt` is always allowed.
 - A patch to a file another worker owns is made in a detached worktree under your own scratch (`git worktree add --detach <dir> HEAD`,
   `git worktree remove` afterwards), never by editing your worktree while a gate runs there.
@@ -129,6 +130,8 @@ Tests, probes and evidence:
   A loadbang-only `line -> sig~` probe is refused by the static route although the queue builds it: an idle `[r pin]` sends it to the queue.
 - A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: Pd's console
   posts enter the trace like a [print] line, and only the by-value compare drops them.
+- `harness/plibpd.py` renders 94 host blocks of 512 frames at 48 kHz (`HOST`, `NBLK`: 48128 frames), so a hand-written
+  `.events.txt` must cover that length or the run fails with "length mismatch".
 - A `docs/STATUS.md` row fits 160 characters.
 - A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's own
   `f32` / `f64` maths (e.g. `cbrt`) is not glibc's and can differ by an ulp (`src/slice0/fexpr_pd_cycle142_tests.rs`,
