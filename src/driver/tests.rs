@@ -800,3 +800,70 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     assert_eq!(rc, 0);
     assert_eq!(std::fs::read_to_string(&hh).unwrap(), h);
 }
+
+/// Cycle 165 (B132): an `[osc~ <hz>] -> [outlet~]` abstraction at `<d>/<sub>/pinc_v.pd`; its path.
+fn incpath_voice(d: &Dir, sub: &str, hz: u32) -> String {
+    std::fs::create_dir_all(d.0.join(sub)).unwrap();
+    d.write(
+        &format!("{}/pinc_v.pd", sub),
+        &format!(
+            "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ {};\n#X obj 30 80 outlet~;\n#X connect 0 0 1 0;\n",
+            hz
+        ),
+    )
+}
+
+/// Cycle 165 (B132): `-I <dir>` and `-I<dir>` add abstraction folders; `-MD` lists the file found through
+/// them; a missing dir is ignored; with two dirs holding the same name hvcc mode takes the last, the pd modes
+/// the first (harness/evidence/incpath-cycle165/RESULTS.md).
+#[test]
+fn include_dirs_find_abstractions_and_the_depfile_lists_them() {
+    let d = Dir::new("incpath");
+    std::fs::create_dir_all(d.0.join("r")).unwrap();
+    let pd = d.write(
+        "r/main.pd",
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 pinc_v;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n",
+    );
+    let v1 = incpath_voice(&d, "i1", 440);
+    let v2 = incpath_voice(&d, "i2", 220);
+    let (i1, i2, o, dep) = (d.p("i1"), d.p("i2"), d.p("m.o"), d.p("m.d"));
+    // Without -I the class is unknown.
+    let (rc, _, err) = drive(&[&pd, "-o", &o]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("unknown object class 'pinc_v'"), "{}", err);
+    // Separate and joined spellings, a missing dir first; each mode's pick in the depfile.
+    let missing = d.p("nope");
+    let joined = format!("-I{}", i2);
+    for (mode, want) in [("hvcc", &v2), ("libpd", &v1), ("pdlang", &v1)] {
+        let compat = format!("-fcompat={}", mode);
+        let (rc, out, err) = drive(&[
+            &compat, "-I", &missing, "-I", &i1, &joined, "-MD", &pd, "-o", &o,
+        ]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{}", mode);
+        assert_eq!(
+            std::fs::read_to_string(&dep).unwrap(),
+            format!("{}: {} {}\n", o, pd, want),
+            "{}",
+            mode
+        );
+    }
+    // -I with no value is a usage error.
+    let (rc, _, err) = drive(&[&pd, "-o", &o, "-I"]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("argument to '-I' is missing (expected 1 value)"),
+        "{}",
+        err
+    );
+}
+
+/// Cycle 165 (B132): `-I` parses in both spellings, repeatable, in order; `--help` lists it.
+#[test]
+fn include_option_parses_and_is_in_help() {
+    let v = argv(&["-I", "a", "-Ib", "x.pd", "-I", "c d"]);
+    match opts::parse(&v, "x86_64-pc-linux-gnu").expect("parses") {
+        opts::Parsed::Compile(o) => assert_eq!(o.include, vec!["a", "b", "c d"]),
+        other => panic!("{:?}", other),
+    }
+    assert!(opts::HELP.contains("  -I <dir>  "), "{}", opts::HELP);
+}

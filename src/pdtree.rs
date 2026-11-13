@@ -2417,6 +2417,10 @@ mod legacy {
 #[cfg(test)]
 mod abslookup_tests;
 
+/// Cycle 165 (B132): the `-I <dir>` abstraction folders per mode.
+#[cfg(test)]
+mod incpath_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
