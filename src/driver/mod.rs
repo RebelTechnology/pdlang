@@ -438,6 +438,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         noise_seeds: o.noise_seeds.as_deref(),
         max_sr,
         abi: compile::Abi::Ctx,
+        include: &o.include,
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.
