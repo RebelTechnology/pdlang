@@ -933,3 +933,6 @@ impl Signal {
         }
     }
 }
+
+#[cfg(test)]
+mod signal_cycle164_tests;
