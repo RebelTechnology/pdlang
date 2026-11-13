@@ -663,7 +663,8 @@ fn load_at<'ctx>(
     builder.build_load(f32t, p, nm).unwrap().into_float_value()
 }
 
-/// One sample of `tabread~` (`onset` None) or `tabread4~` over `t` at index `x` (+ `onset`). `buf`: the table's
+/// One sample of `tabread~` (`onset` None) or `tabread4~` over `t` at index `x` (+ `onset`; `None`: no onset, or a
+/// constant +-0 one, split in f32 since cycle 159). `buf`: the table's
 /// run-time points (cycle 147, a written table's slot from [`TABW_BUF`]); `None` reads the constant global.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::slice0) fn tabsig_sample<'ctx>(
@@ -702,26 +703,40 @@ pub(in crate::slice0) fn tabsig_sample<'ctx>(
         return f32t.const_zero();
     }
     let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
-    let f64t = module.get_context().f64_type();
-    let xd = builder.build_float_ext(x, f64t, "tr4_xd").unwrap();
-    let od = match onset {
-        Some(o) => builder.build_float_ext(o, f64t, "tr4_od").unwrap(),
-        None => f64t.const_zero(),
-    };
-    let fi = builder.build_float_add(xd, od, "tr4_fi").unwrap();
-    let i = cvtt_i32(builder, i32t, fi, -2147483649.0, "tr4");
     let maxi = i32t.const_int(n - 3, false);
+    let (i, fr) = match onset {
+        // Cycle 159 (w3-tr4float, B125): no onset (the caller passes `None` for a constant +-0 onset) splits the
+        // read position in f32, bit-exact against Pd's double split: `(double)x` is exact, `(int)x` is the same
+        // truncation (cvttss2si / cvttsd2si agree on every f32, INT_MIN outside the int range and for NaN), and in
+        // the branch that uses `frac` (1 <= i <= n - 3) `(float)i` is exact (`i` is the truncation of an f32) and
+        // `x - (float)i` is exact (its bits are a subset of x's), so `(float)((double)x - i)` is the same value.
+        // Outside that branch `frac` is replaced by 0 or 1. Soft-double on thumbv7em was 7 calls per sample.
+        None => {
+            let i = cvtt_i32(builder, i32t, x, -2147483649.0, "tr4");
+            let id = builder
+                .build_signed_int_to_float(i, f32t, "tr4_if")
+                .unwrap();
+            (i, builder.build_float_sub(x, id, "tr4_fr").unwrap())
+        }
+        Some(o) => {
+            let f64t = module.get_context().f64_type();
+            let xd = builder.build_float_ext(x, f64t, "tr4_xd").unwrap();
+            let od = builder.build_float_ext(o, f64t, "tr4_od").unwrap();
+            let fi = builder.build_float_add(xd, od, "tr4_fi").unwrap();
+            let i = cvtt_i32(builder, i32t, fi, -2147483649.0, "tr4");
+            let id = builder
+                .build_signed_int_to_float(i, f64t, "tr4_id")
+                .unwrap();
+            let fr = builder.build_float_sub(fi, id, "tr4_frd").unwrap();
+            (i, builder.build_float_trunc(fr, f32t, "tr4_fr").unwrap())
+        }
+    };
     let low = builder
         .build_int_compare(I::SLT, i, i32t.const_int(1, false), "tr4_lo")
         .unwrap();
     let high = builder
         .build_int_compare(I::SGT, i, maxi, "tr4_hi")
         .unwrap();
-    let id = builder
-        .build_signed_int_to_float(i, f64t, "tr4_id")
-        .unwrap();
-    let fr = builder.build_float_sub(fi, id, "tr4_frd").unwrap();
-    let fr = builder.build_float_trunc(fr, f32t, "tr4_fr").unwrap();
     let ihi = builder
         .build_select(high, maxi, i, "tr4_ih")
         .unwrap()

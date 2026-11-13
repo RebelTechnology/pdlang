@@ -215,6 +215,7 @@ Every row is from `docs/BENCH.md` (the section named) and its evidence directory
 | 141, pdlang block loop | ACID_Groovebox / FascinationMachine II / r50_07 | 1140 -> 751 / 2753 -> 1773 / 64 -> 27 | `harness/evidence/pdlangblock-cycle141/` |
 | 141 | the host split | one `__aeabi_uldivmod` per block header while a host message waits (not measured) | same |
 | 142, SLP off | thumbv7em `.text`, 23 rows x 3 modes | identical (FPv4-SP has no float SIMD) | `harness/evidence/noslp-cycle142/` |
+| 159, `tabread4~` float split for a constant 0 onset (both pd modes, bit-exact) | MonoLooper (`Looper2.pd`) / GlitchyMonoLooper (`simpleSampler3.pd`), pdlang mode: soft-double calls in the per-sample loop; llvm-mca loop; `.text` | 7 -> 0 / 7 -> 0; 942 -> 225 / 944 -> 227 cycles per sample (157 -> 127 / 160 -> 129 instructions); 6548 -> 6464 / 8288 -> 7680 B | `harness/evidence/tr4float-cycle159/` (`asm.sh`, `asm.txt`) |
 
 Separately, D3's size check (`docs/STATUS.md`): hvcc mode's thumbv7em `.text` is 0.02-0.87x hvcc's on all 23 bench
 rows.
@@ -235,6 +236,11 @@ rows.
    process call.
 6. **Not yet built or measured on the pedal:** `-ffast-math` (B119, simulated only), and the `fma` split's real cost
    (D-OP5, estimated only).
+7. **`tabread4~`'s float split (cycle 159, B125).** The operator's hand-edited float split (reported 2026-11-12) took
+   MonoLooper from 30-31% to 20% and GlitchyMonoLooper from 33% to 23% on the pedal. Cycle 159's compiler change
+   (section 5's row: 7 -> 0 soft-double calls in each per-sample loop) has not been measured on the pedal yet (D16).
+   Outside that loop, `pdlang_process_in` keeps its 2 soft-double call sites in MonoLooper and goes from 8 to 4 in
+   GlitchyMonoLooper (2 `ddiv` and 2 `d2f` fewer); which of those run per sample was not measured.
 
 ## 7. Recorded LLVM tool commands (B-OP9)
 
