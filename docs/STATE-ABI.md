@@ -1156,7 +1156,8 @@ the table or box, among the other 4r state cells, so the ctx of such a patch gro
 cells move; a patch with no such table has no such cell: its layout and IR are unchanged. Only `StoreAt` (a write at
 an index clamped to `0 .. len - 1`) and `Store` write them; `CellAt` reads them. Cycle 160 (w1-mtabsig): a pd-mode
 `tabread~` / `tabread4~` over such a table reads the same cells in the sample loop (`QueueRt::mtab_words`); it adds no
-cell, so the layout is unchanged.
+cell, so the layout is unchanged. Cycle 161 (w1-mtabosc): a pd-mode `tabosc4~` / `tabplay~` over such a table reads
+the same cells too; no cell is added and the layout is unchanged.
 
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 

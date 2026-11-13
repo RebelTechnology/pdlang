@@ -314,7 +314,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |
 | `array` `sum` `get` `max` `min` over a table written at run time: a loop over its cells, run-time onset / count, libpd's sum order | PASS |
 | `tabread~` `tabread4~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's index rules | PASS |
-| A table written at run time in libpd / pdlang mode: `tabosc4~` `tabplay~`, `tabread4`, `set` to another table, a resize, a signal sub-patch | refused |
+| `tabosc4~` `tabplay~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's play rules | PASS |
+| A table written at run time in libpd / pdlang mode: `tabreceive~`, `tabread4`, `set` to another table, a resize, a signal sub-patch | refused |
 
 ## Rollup
 
