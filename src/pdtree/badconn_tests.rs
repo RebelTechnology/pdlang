@@ -1,0 +1,323 @@
+//! Cycle 166 (B57): a `#X connect` that names a box, an outlet or an inlet that does not exist ([`bad_connects`]).
+//! Vanilla Pd 0.56-5 drops it at load with "connection failed" (`src/g_editor.c` `canvas_connect`) and loads the
+//! patch; hvcc reports an error and fails (harness/evidence/badconn-cycle166/hvcc_verdict.log). `libpd` / `pdlang`
+//! mode drop it with a `pdlang: warning:`; hvcc mode refuses the patch.
+
+use super::*;
+use crate::pdparse::CompatMode;
+
+const C: &str = "#N canvas 0 0 450 300 10;\n";
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// `osc~ 440 -> dac~` (both channels) plus `extra` records.
+fn osc(extra: &str) -> String {
+    format!(
+        "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n{}",
+        C, extra
+    )
+}
+
+/// No class is a user abstraction.
+fn none(_: &str) -> Option<Option<(usize, usize)>> {
+    None
+}
+
+fn bad(s: &str) -> Vec<BadConnect> {
+    bad_connects(&PdFile::parse("t.pd", s), &none)
+}
+
+/// A fresh directory for one test (scratch).
+fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let base = std::env::var_os("KIROCREW_SCRATCH")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let d = base.join(format!("pdtree_badconn_{}_{}", tag, std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for (name, text) in files {
+        std::fs::write(d.join(name), text).unwrap();
+    }
+    d
+}
+
+fn load(d: &std::path::Path, root: &str, m: CompatMode) -> Result<(Patch, LoadInfo), LoadError> {
+    let p = d.join(root);
+    let text = std::fs::read_to_string(&p).unwrap();
+    load_patch_file_mode(p.to_str().unwrap(), &text, m)
+}
+
+#[test]
+fn port_counts_follow_pd_and_its_arguments() {
+    let v = |c: &str, a: &[&str]| vanilla_ports(c, a);
+    assert_eq!(v("osc~", &["440"]), Some((2, 1)));
+    assert_eq!(v("dac~", &[]), Some((2, 0)));
+    assert_eq!(v("dac~", &["1", "2", "3", "4"]), Some((4, 0)));
+    assert_eq!(v("adc~", &["1"]), Some((1, 1)));
+    assert_eq!(v("t", &["b", "b", "b"]), Some((1, 3)));
+    assert_eq!(v("trigger", &[]), Some((1, 2)));
+    assert_eq!(v("pack", &["f", "f", "f"]), Some((3, 1)));
+    assert_eq!(v("unpack", &[]), Some((1, 2)));
+    assert_eq!(v("sel", &["1"]), Some((2, 2)));
+    assert_eq!(v("select", &["1", "2"]), Some((1, 3)));
+    assert_eq!(v("route", &["a", "b", "c"]), Some((1, 4)));
+    assert_eq!(v("s", &["x"]), Some((1, 0)));
+    assert_eq!(v("send", &[]), Some((2, 0)));
+    assert_eq!(v("r", &["x"]), Some((0, 1)));
+    assert_eq!(v("receive", &[]), Some((1, 1)));
+    assert_eq!(v("v", &["x"]), Some((1, 1)));
+    assert_eq!(v("list", &["split"]), Some((2, 3)));
+    assert_eq!(v("list", &["1", "2"]), Some((2, 1)));
+    assert_eq!(v("array", &["size", "t"]), Some((2, 1)));
+    assert_eq!(v("*~", &["0.5"]), Some((2, 1)));
+    assert_eq!(v("print", &["x"]), Some((1, 0)));
+    // not modelled: argument-dependent counts, and unknown classes (Pd gives those dummy lets)
+    assert_eq!(v("expr", &["$f1+$f2"]), None);
+    assert_eq!(v("tgl", &[]), None);
+    assert_eq!(v("notein", &["1"]), None);
+    assert_eq!(v("pbc_no_such_class", &[]), None);
+}
+
+/// j165c (judge 165): a connect to no object 6 and one from `osc~`'s missing outlet 3.
+#[test]
+fn j165c_has_a_missing_box_and_a_missing_outlet() {
+    let s = format!(
+        "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 6 0;\n\
+         #X connect 0 3 1 1;\n",
+        C
+    );
+    let f = PdFile::parse("j.pd", &s);
+    let b = bad_connects(&f, &none);
+    assert_eq!(b.len(), 2);
+    assert_eq!(b[0].what, BadEnd::DstBox { have: 2 });
+    assert_eq!((b[0].pos.line, b[0].pos.col), (5, 1));
+    assert_eq!(
+        b[1].what,
+        BadEnd::Outlet {
+            class: "osc~".into(),
+            have: 1
+        }
+    );
+    assert_eq!(
+        b[0].describe(&f),
+        "`#X connect 0 0 6 0`: destination object 6 does not exist (the patch has 2 object(s))"
+    );
+    assert_eq!(
+        b[1].describe(&f),
+        "`#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has 1)"
+    );
+}
+
+#[test]
+fn missing_source_box_and_missing_inlet() {
+    let b = bad(&osc("#X connect 5 0 1 1;\n#X connect 0 0 1 4;\n"));
+    assert_eq!(b.len(), 2);
+    assert_eq!(b[0].what, BadEnd::SrcBox { have: 2 });
+    assert_eq!(
+        b[1].what,
+        BadEnd::Inlet {
+            class: "dac~".into(),
+            have: 2
+        }
+    );
+}
+
+/// Valid connections of every kind of box give no finding: messages, sub-patch lets, argument-dependent
+/// counts, unknown classes (dummy lets in Pd), iemguis.
+#[test]
+fn valid_connections_are_not_findings() {
+    let s = format!(
+        "{}#X msg 10 10 1 2 3;\n#X obj 10 40 unpack f f f;\n#X obj 10 70 pack f f f;\n#X obj 10 100 print;\n\
+         #X obj 100 10 pbc_unknown;\n#X obj 100 40 tgl 15 0 empty empty empty;\n#X obj 100 70 sel 1 2;\n\
+         #X connect 0 0 1 0;\n#X connect 1 2 2 2;\n#X connect 2 0 3 0;\n#X connect 4 7 5 3;\n\
+         #X connect 5 0 6 0;\n#X connect 6 2 3 0;\n",
+        C
+    );
+    assert_eq!(bad(&s), vec![]);
+    assert_eq!(bad(&osc("")), vec![]);
+}
+
+/// Inside a sub-patch the connect is checked against that canvas; a root connect into a sub-patch box is
+/// checked against its `inlet` / `inlet~` objects.
+#[test]
+fn sub_patch_connects_are_checked_in_their_canvas() {
+    let s = format!(
+        "{}#X obj 10 10 osc~ 440;\n#N canvas 0 0 450 300 sub 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 *~ 0.5;\n\
+         #X obj 10 70 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 9 0;\n\
+         #X connect 1 2 2 0;\n#X restore 10 40 pd sub;\n#X obj 10 70 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 0 0 1 1;\n#X connect 1 1 2 1;\n",
+        C
+    );
+    let f = PdFile::parse("s.pd", &s);
+    let b = bad_connects(&f, &none);
+    let got: Vec<(CanvasId, BadEnd)> = b.iter().map(|b| (b.canvas, b.what.clone())).collect();
+    assert_eq!(
+        got,
+        vec![
+            (1, BadEnd::DstBox { have: 3 }),
+            (
+                1,
+                BadEnd::Outlet {
+                    class: "*~".into(),
+                    have: 1
+                }
+            ),
+            (
+                0,
+                BadEnd::Inlet {
+                    class: "pd sub".into(),
+                    have: 1
+                }
+            ),
+            (
+                0,
+                BadEnd::Outlet {
+                    class: "pd sub".into(),
+                    have: 1
+                }
+            ),
+        ]
+    );
+    assert!(b[0]
+        .describe(&f)
+        .contains("(the sub-patch `sub` has 3 object(s))"));
+}
+
+/// A comment has no lets; an abstraction's lets are its file's.
+#[test]
+fn comments_and_abstractions() {
+    let b = bad(&osc("#X text 10 90 hello;\n#X connect 2 0 1 0;\n"));
+    assert_eq!(
+        b.iter().map(|b| b.what.clone()).collect::<Vec<_>>(),
+        vec![BadEnd::Outlet {
+            class: "comment".into(),
+            have: 0
+        }]
+    );
+    let s = format!(
+        "{}#X obj 10 10 osc~;\n#X obj 10 40 pbcabs;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
+        C
+    );
+    let abs = |c: &str| (c == "pbcabs").then_some(Some((1, 1)));
+    let f = PdFile::parse("a.pd", &s);
+    let b = bad_connects(&f, &abs);
+    assert_eq!(b.len(), 1);
+    assert_eq!(
+        b[0].what,
+        BadEnd::Inlet {
+            class: "pbcabs".into(),
+            have: 1
+        }
+    );
+}
+
+/// A file with a record the tree does not number (here `#X listbox`) is not checked: its ordinals may not be Pd's.
+#[test]
+fn a_file_with_an_unknown_record_is_not_checked() {
+    assert_eq!(
+        bad(&osc(
+            "#X listbox 10 90 5 0 0 0 - - - 0;\n#X connect 0 0 9 0;\n"
+        )),
+        vec![]
+    );
+}
+
+/// pd modes: the bad connects are dropped with one warning each, and the patch is the one without them; hvcc mode
+/// refuses it with a positioned error per bad connect.
+#[test]
+fn pd_modes_drop_with_a_warning_and_hvcc_mode_refuses() {
+    let good = osc("");
+    let badtext = osc("#X connect 0 0 6 0;\n#X connect 0 3 1 1;\n#X connect 0 0 1 7;\n");
+    let d = dir("load", &[("pbc_good.pd", &good), ("pbc_bad.pd", &badtext)]);
+    for m in PD_MODES {
+        let (pg, ig) = load(&d, "pbc_good.pd", m).expect("good loads");
+        let (pb, ib) = load(&d, "pbc_bad.pd", m).expect("bad loads in a pd mode");
+        assert_eq!(pb, pg, "{:?}: the bad connects are dropped", m);
+        assert!(ig.warnings.is_empty());
+        assert_eq!(ib.warnings.len(), 3, "{:?}: {:?}", m, ib.warnings);
+        let p = d.join("pbc_bad.pd");
+        assert_eq!(
+            ib.warnings[0],
+            format!(
+                "pdlang: warning: {}:6:1: `#X connect 0 0 6 0`: destination object 6 does not exist (the patch has 2 \
+                 object(s)); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
+                p.display()
+            )
+        );
+        assert!(ib.warnings[1]
+            .contains(":7:1: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3"));
+        assert!(
+            ib.warnings[2].contains(":8:1: `#X connect 0 0 1 7`: [dac~] (object 1) has no inlet 7")
+        );
+    }
+    match load(&d, "pbc_bad.pd", CompatMode::Hvcc) {
+        Err(LoadError::Refused(es)) => {
+            assert_eq!(es.len(), 3, "{:?}", es);
+            assert!(es[0].contains(
+                ":6:1: error: `#X connect 0 0 6 0`: destination object 6 does not exist"
+            ));
+            assert!(
+                es.iter().all(|e| e.contains("hvcc refuses the patch")),
+                "{:?}",
+                es
+            );
+        }
+        r => panic!("hvcc mode must refuse: {:?}", r.map(|x| x.1)),
+    }
+    assert!(load(&d, "pbc_good.pd", CompatMode::Hvcc).is_ok());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Inside an abstraction too: the warning names the abstraction's file; the inlined patch is the one without the
+/// bad connects. hvcc mode keeps its refusal of an abstraction with a connect to a missing box.
+#[test]
+fn abstraction_connects_are_dropped_in_the_pd_modes() {
+    let half = |extra: &str| {
+        format!(
+            "{}#X obj 10 10 inlet~;\n#X obj 10 40 *~ 0.5;\n#X obj 10 70 outlet~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n{}",
+            C, extra
+        )
+    };
+    let root = format!(
+        "{}#X obj 10 10 osc~ 440;\n#X obj 10 40 pbcabs_half;\n#X obj 10 70 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+        C
+    );
+    let good = dir(
+        "absgood",
+        &[("pbc_abs.pd", &root), ("pbcabs_half.pd", &half(""))],
+    );
+    let bad_abs = half("#X connect 1 0 7 0;\n#X connect 0 0 1 3;\n");
+    let badd = dir(
+        "absbad",
+        &[("pbc_abs.pd", &root), ("pbcabs_half.pd", &bad_abs)],
+    );
+    for m in PD_MODES {
+        let (pg, _) = load(&good, "pbc_abs.pd", m).expect("good loads");
+        let (pb, ib) = load(&badd, "pbc_abs.pd", m).expect("bad abstraction loads in a pd mode");
+        assert_eq!(pb, pg, "{:?}", m);
+        assert_eq!(ib.warnings.len(), 2, "{:?}", ib.warnings);
+        assert!(ib.warnings[0].contains("pbcabs_half.pd:7:1: `#X connect 1 0 7 0`"));
+        assert!(ib.warnings[1]
+            .contains("pbcabs_half.pd:8:1: `#X connect 0 0 1 3`: [*~] (object 1) has no inlet 3"));
+    }
+    match load(&badd, "pbc_abs.pd", CompatMode::Hvcc) {
+        Err(LoadError::Refused(es)) => assert!(es[0].contains("is malformed"), "{:?}", es),
+        r => panic!("hvcc mode must refuse: {:?}", r.map(|x| x.1)),
+    }
+    // a root connect into a missing inlet of the abstraction (it has one)
+    let root2 = root.replace(
+        "#X connect 0 0 1 0;\n",
+        "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
+    );
+    let d2 = dir(
+        "absport",
+        &[("pbc_abs.pd", &root2), ("pbcabs_half.pd", &half(""))],
+    );
+    let (_, i2) = load(&d2, "pbc_abs.pd", CompatMode::Libpd).expect("loads");
+    assert_eq!(i2.warnings.len(), 1);
+    assert!(i2.warnings[0].contains("[pbcabs_half] (object 1) has no inlet 1 (it has 1)"));
+    for d in [good, badd, d2] {
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

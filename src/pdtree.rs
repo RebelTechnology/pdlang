@@ -864,6 +864,10 @@ pub struct LoadInfo {
     /// Cycle 65: `#X coords` records dropped from inlined abstraction files (graph-on-parent is
     /// display-only for hvcc, fm1-cycle65 [G1]).
     pub dropped_coords: usize,
+    /// Cycle 166 (B57): `pdlang: warning:` lines of the load (`libpd` / `pdlang` mode: every `#X connect`
+    /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`]), in parse order.
+    /// The loader prints nothing: its callers print these.
+    pub warnings: Vec<String>,
 }
 
 /// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays): a signal delay-line name
@@ -1333,6 +1337,305 @@ pub fn signal_into_control(f: &PdFile, user_classes: &[String]) -> Vec<SignalInt
     out
 }
 
+/// Cycle 166 (B57): vanilla Pd 0.56-5's inlet / outlet counts of every class it creates with no
+/// arguments, as measured in libpd by cycle 144's inventory (`harness/forms/vanilla-0.56-5.tsv`,
+/// its `inlets` / `outlets` columns; a two-word row such as `list split` is keyed by both words).
+const VANILLA_FORMS_TSV: &str = include_str!("../harness/forms/vanilla-0.56-5.tsv");
+
+/// The inventory's `name -> (inlets, outlets)` map ([`VANILLA_FORMS_TSV`], rows Pd creates).
+fn vanilla_port_table() -> &'static std::collections::HashMap<String, (usize, usize)> {
+    static T: std::sync::OnceLock<std::collections::HashMap<String, (usize, usize)>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut lines = VANILLA_FORMS_TSV.lines();
+        let head: Vec<&str> = lines.next().unwrap_or("").split('\t').collect();
+        let col = |n: &str| head.iter().position(|h| *h == n);
+        let mut m = std::collections::HashMap::new();
+        if let (Some(cn), Some(cp), Some(ci), Some(co)) =
+            (col("name"), col("pd"), col("inlets"), col("outlets"))
+        {
+            for l in lines {
+                let f: Vec<&str> = l.split('\t').collect();
+                let get = |i: usize| f.get(i).copied().unwrap_or("");
+                if get(cp) != "created" {
+                    continue;
+                }
+                if let (Ok(i), Ok(o)) = (get(ci).parse::<usize>(), get(co).parse::<usize>()) {
+                    m.insert(get(cn).to_string(), (i, o));
+                }
+            }
+        }
+        m
+    })
+}
+
+/// Classes whose inlet / outlet counts depend on their arguments in a way [`vanilla_ports`] does not
+/// model (expressions, data-structure fields, MIDI channel filters, sound-file channels, iemgui send /
+/// receive names, multichannel `snake~`, `clone`, `pipe`): a connection to them is never checked.
+const PORTS_UNMODELLED: &[&str] = &[
+    "expr",
+    "expr~",
+    "fexpr~",
+    "clone",
+    "pipe",
+    "notein",
+    "ctlin",
+    "pgmin",
+    "bendin",
+    "touchin",
+    "polytouchin",
+    "readsf~",
+    "writesf~",
+    "sigmund~",
+    "bonk~",
+    "fiddle~",
+    "fiddle",
+    "pd~",
+    "bng",
+    "cnv",
+    "my_canvas",
+    "nbx",
+    "my_numbox",
+    "hradio",
+    "vradio",
+    "rdb",
+    "radiobut",
+    "radiobutton",
+    "hdl",
+    "vdl",
+    "hsl",
+    "vsl",
+    "hslider",
+    "vslider",
+    "tgl",
+    "toggle",
+    "vu",
+    "get",
+    "set",
+    "append",
+    "getsize",
+    "setsize",
+    "element",
+    "pointer",
+    "vpointer",
+    "struct",
+    "snake~",
+    "snake_in~",
+    "snake_out~",
+    "array",
+    "text",
+    "file",
+    "scalar",
+];
+
+/// Cycle 166 (B57): `(inlets, outlets)` of a vanilla Pd 0.56-5 box `class args...`, or `None` when it is not
+/// modelled (an unknown class: Pd gives a box it cannot create as many dummy lets as its connections need,
+/// `src/g_editor.c` `canvas_connect`). The no-argument counts are the inventory's ([`vanilla_port_table`]);
+/// the classes whose counts follow their arguments are modelled from Pd's constructors (`src/x_connective.c`
+/// `trigger_new`, `pack_new`, `unpack_new`, `select_new`, `route_new`; `src/x_connective.c` / `src/x_misc.c`
+/// `send_new`, `receive_new`, `value_new`; `src/d_dac.c` `dac_new`, `adc_new`), the subcommand classes
+/// (`list split`, `array get`, `text define`, ...) by their two-word row.
+pub fn vanilla_ports(class: &str, args: &[&str]) -> Option<(usize, usize)> {
+    let t = vanilla_port_table();
+    if let Some(a0) = args.first() {
+        if let Some(&p) = t.get(&format!("{} {}", class, a0)) {
+            return Some(p);
+        }
+    }
+    let n = args.len();
+    let p = match class {
+        "trigger" | "t" => (1, if n == 0 { 2 } else { n }),
+        "pack" => (if n == 0 { 2 } else { n }, 1),
+        "unpack" => (1, if n == 0 { 2 } else { n }),
+        "select" | "sel" | "route" => {
+            if n <= 1 {
+                (2, 2)
+            } else {
+                (1, n + 1)
+            }
+        }
+        "dac~" => (if n == 0 { 2 } else { n }, 0),
+        "adc~" => (1, if n == 0 { 2 } else { n }),
+        "send" | "s" => (if n == 0 { 2 } else { 1 }, 0),
+        "receive" | "r" => (if n == 0 { 1 } else { 0 }, 1),
+        "value" | "v" => (if n == 0 { 2 } else { 1 }, 1),
+        // `list` with a first word that is not a subcommand is `list append` (the table's `list` row).
+        "list" => return t.get("list").copied(),
+        c if PORTS_UNMODELLED.contains(&c) => return None,
+        c => return t.get(c).copied(),
+    };
+    Some(p)
+}
+
+/// What is missing at one end of a bad `#X connect`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BadEnd {
+    /// The source box (`#X connect` field 1) is not in its canvas, which has `have` boxes.
+    SrcBox { have: usize },
+    /// The destination box (field 3) is not in its canvas.
+    DstBox { have: usize },
+    /// The source box has only `have` outlets.
+    Outlet { class: String, have: usize },
+    /// The destination box has only `have` inlets.
+    Inlet { class: String, have: usize },
+}
+
+/// Cycle 166 (B57): a `#X connect` that vanilla Pd 0.56-5 refuses at load (`canvas_connect`: "connection
+/// failed"; the patch still loads without it) because a box, an outlet or an inlet it names does not exist.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BadConnect {
+    /// The `#X connect` record (index into [`PdFile::records`]).
+    pub rec: usize,
+    pub pos: Pos,
+    pub canvas: CanvasId,
+    pub connect: Connect,
+    pub what: BadEnd,
+}
+
+impl BadConnect {
+    /// What is missing, in words (`f` is the file the connect is in).
+    pub fn describe(&self, f: &PdFile) -> String {
+        let k = &self.connect;
+        let canvas = match f.canvases.get(self.canvas).map(|c| &c.kind) {
+            Some(CanvasKind::Subpatch { name: Some(n) }) => format!("sub-patch `{}`", n),
+            Some(CanvasKind::Root) | None => "patch".to_string(),
+            Some(_) => "sub-patch".to_string(),
+        };
+        let what = match &self.what {
+            BadEnd::SrcBox { have } => format!(
+                "source object {} does not exist (the {} has {} object(s))",
+                k.src, canvas, have
+            ),
+            BadEnd::DstBox { have } => format!(
+                "destination object {} does not exist (the {} has {} object(s))",
+                k.dst, canvas, have
+            ),
+            BadEnd::Outlet { class, have } => format!(
+                "[{}] (object {}) has no outlet {} (it has {})",
+                class, k.src, k.outlet, have
+            ),
+            BadEnd::Inlet { class, have } => format!(
+                "[{}] (object {}) has no inlet {} (it has {})",
+                class, k.dst, k.inlet, have
+            ),
+        };
+        format!(
+            "`#X connect {} {} {} {}`: {}",
+            k.src, k.outlet, k.dst, k.inlet, what
+        )
+    }
+}
+
+/// The text of a box for a message (`osc~`, `message box`, `pd sub`).
+fn item_text(f: &PdFile, it: &Item) -> String {
+    match &it.kind {
+        ItemKind::Obj { class: Some(c), .. } => c.text.clone(),
+        ItemKind::Obj { class: None, .. } => "empty box".to_string(),
+        ItemKind::Msg { .. } => "message box".to_string(),
+        ItemKind::Text { .. } => "comment".to_string(),
+        ItemKind::FloatAtom { .. } => "floatatom".to_string(),
+        ItemKind::SymbolAtom { .. } => "symbolatom".to_string(),
+        ItemKind::Sub(c) => match f.canvases.get(*c).map(|c| &c.kind) {
+            Some(CanvasKind::Subpatch { name: Some(n) }) => format!("pd {}", n),
+            Some(CanvasKind::Graph) => "graph".to_string(),
+            _ => "pd".to_string(),
+        },
+    }
+}
+
+/// `(inlets, outlets)` of a canvas as a box: its `inlet` / `inlet~` and `outlet` / `outlet~` objects.
+fn canvas_lets(c: &Canvas) -> (usize, usize) {
+    let count = |names: &[&str]| {
+        c.items
+            .iter()
+            .filter(|it| {
+                matches!(&it.kind, ItemKind::Obj { class: Some(t), .. } if names.contains(&t.text.as_str()))
+            })
+            .count()
+    };
+    (count(&["inlet", "inlet~"]), count(&["outlet", "outlet~"]))
+}
+
+/// Cycle 166 (B57): every `#X connect` of `f` (all its canvases) that names a box, an outlet or an inlet that
+/// does not exist, as vanilla Pd 0.56-5 sees it (`canvas_connect`). `abstraction` gives the `(inlets, outlets)`
+/// of a class that is a user abstraction in this mode's lookup (`Some(None)`: an abstraction that cannot be
+/// read), `None` for any other class. A box whose counts are not modelled ([`vanilla_ports`], an atom box, an
+/// `@hv_obj` box, an empty box) is never an outlet / inlet finding. A file holding a record the tree does not
+/// number but Pd might (an `unknown-record`, e.g. `#X listbox` or `#X scalar`) is not checked at all: its
+/// ordinals may not be Pd's.
+pub fn bad_connects(
+    f: &PdFile,
+    abstraction: &dyn Fn(&str) -> Option<Option<(usize, usize)>>,
+) -> Vec<BadConnect> {
+    let mut out = Vec::new();
+    if f.diags.iter().any(|d| d.code == "unknown-record") {
+        return out;
+    }
+    let ports = |it: &Item| -> Option<(usize, usize)> {
+        match &it.kind {
+            ItemKind::Obj {
+                class: Some(c),
+                args,
+            } => {
+                if c.text.contains('$') {
+                    return None;
+                }
+                if let Some(a) = abstraction(&c.text) {
+                    return a;
+                }
+                let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
+                vanilla_ports(&c.text, &a)
+            }
+            ItemKind::Msg { .. } => Some((1, 1)),
+            ItemKind::Text { .. } => Some((0, 0)),
+            ItemKind::Sub(c) => match f.canvases.get(*c) {
+                Some(
+                    cv @ Canvas {
+                        kind: CanvasKind::Subpatch { .. } | CanvasKind::Graph,
+                        ..
+                    },
+                ) => Some(canvas_lets(cv)),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    for c in &f.canvases {
+        let n = c.items.len();
+        for k in &c.connects {
+            let what = if k.src >= n {
+                Some(BadEnd::SrcBox { have: n })
+            } else if k.dst >= n {
+                Some(BadEnd::DstBox { have: n })
+            } else {
+                let (s, d) = (&c.items[k.src], &c.items[k.dst]);
+                match (ports(s), ports(d)) {
+                    (Some((_, o)), _) if k.outlet >= o => Some(BadEnd::Outlet {
+                        class: item_text(f, s),
+                        have: o,
+                    }),
+                    (_, Some((i, _))) if k.inlet >= i => Some(BadEnd::Inlet {
+                        class: item_text(f, d),
+                        have: i,
+                    }),
+                    _ => None,
+                }
+            };
+            if let Some(what) = what {
+                out.push(BadConnect {
+                    rec: k.rec,
+                    pos: k.pos,
+                    canvas: c.id,
+                    connect: k.clone(),
+                    what,
+                });
+            }
+        }
+    }
+    out.sort_by_key(|b| b.pos.offset);
+    out
+}
+
 /// One `$` atom resolved as hvcc's `__resolve_object_args` does ([A16]), on the RAW token text:
 /// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`).
 /// `Ok(None)`: nothing to replace. Errors: the `$1` / `$10` prefix ambiguity (hvcc iterates a
@@ -1451,6 +1754,22 @@ impl Expander {
             .find(|p| p.is_file())
     }
 
+    /// Cycle 166 (B57): for [`bad_connects`], the `(inlets, outlets)` of `class` when it is a user abstraction in
+    /// this mode's lookup (as [`Expander::expand`] decides it: `block~` and, in a pd mode, a vanilla class never
+    /// are): its file's root-canvas `inlet` / `inlet~` and `outlet` / `outlet~` objects (`Some(None)`: unreadable).
+    fn abs_ports(&self, local: &std::path::Path, class: &str) -> Option<Option<(usize, usize)>> {
+        if class == "block~"
+            || (self.builtin_first && crate::vanilla_classes::is_vanilla_class(class))
+        {
+            return None;
+        }
+        let p = self.find(local, class)?;
+        Some(std::fs::read_to_string(&p).ok().map(|t| {
+            let af = PdFile::parse(&p.display().to_string(), &t);
+            af.canvases.first().map(canvas_lets).unwrap_or((0, 0))
+        }))
+    }
+
     /// The `$`-resolved, inlined text of `f` (`None` when nothing changes). `args` are the
     /// instance's resolved creation args (empty for the root); `$0` is taken here.
     fn expand(&mut self, f: &PdFile, args: &[String], is_root: bool) -> Option<String> {
@@ -1469,7 +1788,37 @@ impl Expander {
             .unwrap_or_default();
         let mut out = String::new();
         let mut changed = false;
+        // Cycle 166 (B57): a `#X connect` naming a box, outlet or inlet that does not exist. Pd drops it with
+        // "connection failed" and loads the patch (`canvas_connect`): the pd modes drop it with a warning. hvcc
+        // reports an error and fails (`hvcc_verdict.log`, harness/evidence/badconn-cycle166): hvcc mode refuses.
+        let bad = bad_connects(f, &|class| self.abs_ports(&local, class));
+        let mut dropped = std::collections::HashSet::new();
+        for b in &bad {
+            let what = b.describe(f);
+            if self.builtin_first {
+                self.info.warnings.push(format!(
+                    "pdlang: warning: {}:{}:{}: {}; the connection is dropped, as vanilla Pd drops it \
+                     (\"connection failed\")",
+                    f.path, b.pos.line, b.pos.col, what
+                ));
+                dropped.insert(b.rec);
+            } else {
+                self.err(
+                    f,
+                    b.pos,
+                    "connect-missing",
+                    format!(
+                        "{}: hvcc refuses the patch (\"There was an error while connecting two objects\")",
+                        what
+                    ),
+                );
+            }
+        }
         for (ri, r) in f.records.iter().enumerate() {
+            if dropped.contains(&ri) {
+                changed = true;
+                continue;
+            }
             let raw = f.raw(ri);
             let w = |i: usize| r.text(i);
             let in_root_canvas = r.canvas == Some(0);
@@ -1699,7 +2048,13 @@ impl Expander {
             }
         };
         let af = PdFile::parse(&fname, &text);
-        if let Err(es) = af.check() {
+        // Cycle 166 (B57): in a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.
+        let es: Vec<String> = af
+            .errors()
+            .filter(|d| !(self.builtin_first && d.code == "connect-range"))
+            .map(|d| d.render(&af.path))
+            .collect();
+        if !es.is_empty() {
             self.err(
                 f,
                 r.start,
@@ -2420,6 +2775,10 @@ mod abslookup_tests;
 /// Cycle 165 (B132): the `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
 mod incpath_tests;
+
+/// Cycle 166 (B57): a `#X connect` to a missing box, outlet or inlet.
+#[cfg(test)]
+mod badconn_tests;
 
 #[cfg(test)]
 mod tests {

@@ -443,6 +443,10 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.
     let check = |_: &pdlang::pdparse::Patch, info: &LoadInfo| {
+        // Cycle 166 (B57): the load's warnings (a dropped `#X connect`), before anything is refused.
+        for w in &info.warnings {
+            let _ = writeln!(err, "{}", w);
+        }
         let user = user_classes(info);
         let mut refused = class_diagnostics(&o.input, &tree, &user);
         refused.extend(signal_diagnostics(&o.input, &tree, &user));
