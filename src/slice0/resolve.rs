@@ -341,6 +341,10 @@ pub(super) fn resolve_edge(
         "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" if patch.compat.follows_pd() => {
             resolve_table(patch, src, oscs_order, lops_order, noises_order, srp)
         }
+        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode's readers, as libs/pd/tabread~.pd / tabread4~.pd build them.
+        "tabread~" | "tabread4~" => {
+            resolve_hv_tabread(patch, src, oscs_order, lops_order, noises_order, srp)
+        }
         "pow~" => resolve_binop(patch, src, oscs_order, lops_order, noises_order, srp),
         "clip~" | "wrap~" => resolve_range(
             patch,
@@ -1001,6 +1005,86 @@ fn resolve_binop(
 
 /// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
 /// pdlang mode only).
+/// Cycle 164 (w1-hvtabread): the memo key of the `j`-th internal op (j < 8) of an hvcc-mode `tabread~` / `tabread4~`
+/// expansion (the last op keeps the reader's own index). `usize::MAX / 32768` downward: below `sigexpr_out_key`'s
+/// MAX/16384, the lowest other synthetic key range.
+fn hv_tab_key(node: usize, j: usize) -> usize {
+    usize::MAX / 32768 - 8 * node - j
+}
+
+/// Cycle 164 (w1-hvtabread, D7 step 3): hvcc's `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd; quotes
+/// in harness/evidence/hvtabread-cycle164/RESULTS.md) over a table nothing writes, `n` = its hvcc length (the
+/// loadbang `table $1 size` query, `hTable_getSize` = the length under HV_SIMD_NONE):
+/// * `tabread~`: `min~` (n - 1) -> `max~ 0` -> `__cast~fi` -> `__tabread~if`: `b[(int) fmaxf(fminf(x, n - 1), 0)]`.
+/// * `tabread4~`: `min~` (n - 2) -> `max~ 0` = c; `__floor~f` = f; `__cast~fi` = i; `__tabread~if` at i (a) and at
+///   `__add~i` 1 of it (b1); out = a + (b1 - a) * (c - f), whose `*~` hvcc's fma_replacement fuses into the `+~`
+///   (HeavyGraph.py:693-741, it recurses into the abstraction): `fmaf(b1 - a, c - f, a)`.
+///
+/// Built from the existing nodes: the clamp is `Signal::Min` / `Max` (`llvm.minnum` / `maxnum` = fminf / fmaxf), the
+/// read a pd-mode `Signal::TabRead` of an in-range integral index (Pd's truncation and clamp are the identity there;
+/// at `n = 1` it reads `b[0]` where hvcc reads hTable_init's cleared `b[1]`, which `c - f = 0` multiplies away).
+fn resolve_hv_tabread(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let data = tabsig::hv_table(patch, src)?;
+    let n = data.len() as f64;
+    let interp = src.name == "tabread4~";
+    let x = if srp.inlet_order.edges(src.index, 0).is_empty() {
+        // hvcc's unconnected `inlet~` reads its zero buffer.
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
+    } else {
+        resolve_signal(
+            patch,
+            src.index,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?
+    };
+    let k = |j| hv_tab_key(src.index, j);
+    // One constant global per table (`table_global` keys it by name), apart from any pd-mode name.
+    let gname = match src.args.first() {
+        Some(pdparse::Arg::Sym(s)) => format!("hv.{}", s),
+        _ => String::new(),
+    };
+    let ts = || tabsig::TabSig {
+        interp: false,
+        name: gname.clone(),
+        data: data.clone(),
+        slot: None,
+    };
+    let hi = if interp { n - 2.0 } else { n - 1.0 };
+    let lo = Signal::Min(k(0), Box::new(x), BinRight::Scalar(hi));
+    let c = Signal::Max(k(1), Box::new(lo), BinRight::Scalar(0.0));
+    if !interp {
+        return Ok(Signal::TabRead(
+            src.index,
+            Box::new(ts()),
+            Box::new(c),
+            None,
+        ));
+    }
+    let f = Signal::Floor(k(2), Box::new(c.clone()));
+    let a = Signal::TabRead(k(3), Box::new(ts()), Box::new(f.clone()), None);
+    let f1 = Signal::Add(k(4), Box::new(f.clone()), BinRight::Scalar(1.0));
+    let b1 = Signal::TabRead(k(5), Box::new(ts()), Box::new(f1), None);
+    let d = Signal::Sub(k(6), Box::new(b1), BinRight::Signal(Box::new(a.clone())));
+    let fr = Signal::Sub(k(7), Box::new(c), BinRight::Signal(Box::new(f)));
+    Ok(Signal::Fma(
+        src.index,
+        Box::new(d),
+        BinRight::Signal(Box::new(fr)),
+        BinRight::Signal(Box::new(a)),
+    ))
+}
+
 fn resolve_table(
     patch: &Patch,
     src: &pdparse::Node,

@@ -929,7 +929,8 @@ pub(super) fn eval_node<'ctx>(
             );
             // Cycle 159 (w3-tr4float, B125): a constant +-0 onset (an unconnected inlet 1 is `Signal::Sig(_, 0.0)`)
             // is passed as no onset, which `tabsig_sample` splits in f32 (bit-exact); any other onset keeps the
-            // double split. hvcc mode does not lower tabread4~ here.
+            // double split. hvcc mode's tabread4~ reaches here only as its two integral reads (resolve.rs
+            // `resolve_hv_tabread`, cycle 164), with no onset.
             let ov = match onset.as_deref() {
                 None => None,
                 Some(Signal::Sig(_, k)) if *k == 0.0 => None,
@@ -1723,6 +1724,8 @@ pub(super) mod tabsig;
 pub(super) use tabsig::TabSig;
 pub(super) use tabsig::TabW;
 
+#[cfg(test)]
+mod hvtabread_cycle164_tests;
 #[cfg(test)]
 mod mtabosc_cycle161_tests;
 #[cfg(test)]
