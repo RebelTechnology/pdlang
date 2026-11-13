@@ -2504,3 +2504,65 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `array`):
 
 Evidence: `harness/evidence/array-cycle157/RESULTS.md` (the p157 probes vs libpd, the `vanobj-pd` leg of `full`, its
 mutant, the unit tests `src/control/array_cycle157_tests.rs`).
+
+## 50. Tables written at run time by control objects in libpd / pdlang mode (cycle 158, D5 / B-OP10 step 3, B88 part 1)
+
+Pd 0.56-5's rule (pure-data f009fd8d, the archive of `docs/TOOLCHAIN.md`, sha256 checked):
+
+- `tabwrite NAME` (`src/d_array.c:913-967`): `tabwrite_new` (`:951-958`) sets `x_ft1 = 0` and adds the float inlet
+  1 (`floatinlet_new`, `:956`). `tabwrite_float` (`:924-944`): `int n = x->x_ft1` (`:936`), `n < 0` -> 0, `n >=
+  vecsize` -> `vecsize - 1`, then `vec[n].w_float = f` (`:941`). A list into inlet 0 goes through `obj_list`: element 1
+  into inlet 1 first, then element 0 as the float (further elements find no inlet). `set NAME` re-targets the box
+  (`tabwrite_set`, `:946-949`). A bang or another selector finds no method: Pd posts an error and writes nothing.
+- `tabread NAME` (`:794-859`): `tabread_float` (`:804-821`): `int n = f` (`:816`), the same clamp to `0 .. npoints -
+  1`, outputs `vec[n]` (0 when `npoints` is 0); a bang or another selector: no method, nothing out.
+- `array set NAME [ONSET [N]]` (`src/x_array.c:670-683`, `array_set_list`): the range of `array_rangeop_getrange`
+  (`:553-593`; section 49), `nitem` cut at the list length, each atom stored as `atom_getfloatarg` (a symbol is 0).
+  `array size NAME` (`:417-423`, `array_size_bang`): a bang outputs the length; a float resizes (`:425-...`).
+- libpd's `-O3 -ffast-math` d_array.o (`harness/evidence/mtab-cycle158/d_array.dis`, `dis.sh`): both `int n = f` are
+  `cvttss2si` (tabread_float `1c5c`, tabwrite_float `1f77`): NaN and every value outside the int range give INT_MIN,
+  which the clamp makes 0 (so an index 1e10 or NaN reads / writes point 0, not the last point).
+
+How pdlang lowers it (hvcc mode is unchanged: its static loadbang `__tabwrite`, hvcc's libs/pd/tabread.pd and its
+refusals):
+
+1. **Route.** A libpd / pdlang-mode patch with a control `tabwrite`, or with a control `tabread` in a patch that sends no
+   list to a table's name (cycle 122's loadbang `garray_list` fold keeps its route there), goes to the run-time queue
+   (`ControlPlan::build`, `tabw_queue_plan`, `pd_sends_to_table` in `src/control/plan.rs`); hvcc's spliced `__tabread`
+   is not used in the pd modes (`queue_tabread` in build_queue.rs returns false there).
+2. **Storage** (`pd_mtab_init`, prims.rs; `QSim::mtab`, qsim.rs). Each table a control `tabwrite` / `array set` names
+   is a run of queue cells holding Pd's load-time contents (`pd_array_data`: an `#X array` with its `#A` values, the
+   rest 0; `table NAME [SIZE]` / `array define NAME [SIZE]` zeros, 100 points when SIZE is absent or below 1), listed in
+   `QueuePlan::mtabs`. Cap: `PD_MTAB_MAX_LEN` = 65536 points (one state word each); a larger table is refused naming
+   its size. Layout: `docs/STATE-ABI.md` "Tables written at run time".
+3. **Statements** (queue.rs). `QE::PdIdx(len, x)`: Pd's `int n = f` (x86's `cvttss2si`, `x86_cvtt`) clamped to `0 ..
+   len - 1`, as f32. `QE::CellAt(base, len, i)` reads point `i`; `QStmt::StoreAt { base, len, idx, v }` writes it. The
+   IR (`queue_gen.rs`, `mtab_ptr`) clamps the index again (`fptosi.sat`, unsigned min with `len - 1`) so every input
+   stays inside the run. Every pass that matches all variants handles them (range: `PdIdx` in `0 .. len - 1`, `CellAt`
+   any float; t4: `CellAt` depends on the path, as a `StoreAt` earlier may have changed it).
+4. **Writers.** `tabwrite`: one cell per box for `x_ft1` (0 at init); a float into inlet 1 stores it; a float into
+   inlet 0 stores at `PdIdx(len, x_ft1)`; a list of two or more floats stores element 1 into `x_ft1` and then writes
+   element 0; any other message lowers nothing (Pd's error). `array set` (`QSim::pd_array_set_q`): from the onset
+   clamped to `0 .. len` (a creation onset folds; a connected onset inlet gives the box an `x_onset` cell), each atom
+   while the point is inside the table, capped at a creation `N >= 0`.
+5. **Readers.** A control `tabread` of a written table reads `CellAt(PdIdx(len, f))`. A control `tabread` of a READ-ONLY
+   table reads Pd's contents (`pd_table_contents`) with the same index rule: a constant index folds; a run-time one
+   reads `QueuePlan::tables` (a private constant global). Master's pd-mode spliced hvcc `tabread` clamped an index of
+   1e10 / NaN to the LAST point (`harness/evidence/mtab-cycle158/parent-tests.log`); this follows Pd (point 0). No
+   gated row moves with it (`plibpd moved: 0 row(s) changed` both pd modes). `array size NAME` (a bang) of a written
+   table emits its length (a constant: the size never changes, a resize is refused).
+6. **Refused**, control layer first, each text naming the box: `array sum` / `get` / `max` / `min` over a written table
+   (`` `<writer>` (node N) may write it ``); `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` / `tabreceive~` /
+   `tabwrite~` / `tabsend~` / `soundfiler` / control `tabread4` over a written table (`PD_MTAB_UNBUILT_READERS`; the
+   signal readers are B88 part 2); a float into `array size` (a resize); a `set` naming another table into `tabwrite` /
+   `tabread` (`PD_TAB_SET_REFUSAL`) and a connection into an `array` box's name inlet (a re-target); two tables of one
+   name (the table-namespace check); a `tabwrite` with no name, a `$` / quoted name, an extra argument, a connection
+   from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a writer inside a
+   sub-patch of a patch with a signal sub-patch (`pd_in_sig_subpatch`); a table above the cap.
+7. **Limits.** A written table's size is fixed (no resize). `pd_in_sig_subpatch` is coarse: a writer in ANY sub-patch of
+   a patch that has a signal sub-patch somewhere is refused, also when its own sub-patch is control-only. A list into
+   `tabwrite` with a symbol element stores it as 0 where Pd posts an error for the float inlet. A table only a
+   loadbang list fills keeps cycle 122's folded contents for `tabread`.
+
+Evidence: `harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd in the `vanobj-pd` leg of `full`, its
+mutant, the unit tests `src/control/mtab_cycle158_tests.rs`, the tests that fail on f91522b6).

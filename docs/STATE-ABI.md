@@ -1143,6 +1143,19 @@ and one word). Each sample loads the words it reads, computes every expression, 
 results at the position and advances it (mod depth). The rings span process calls of any length: they hold samples,
 not Pd's blocks.
 
+## Tables written at run time in libpd / pdlang mode (cycle 158, w1-mtab, D5 / B88)
+
+Evidence: `harness/evidence/mtab-cycle158/RESULTS.md`; design `docs/DESIGN-control-runtime.md` section 50. hvcc mode is
+unchanged (its static `__tabwrite`, no new cell). In a pd-mode queue plan each table that a control `tabwrite NAME` or
+`array set NAME` writes is a run of `len` consecutive 4r cells (f32, one per point, `QueuePlan::mtabs` = (name, first
+cell, len)), initialised by `pdlang_init` with Pd's load-time contents (an `#X array`'s `#A` values, the rest 0;
+`table` / `array define` zeros; `len` = Pd's size, 100 when absent or below 1; at most 65536). Each `tabwrite` box adds
+one cell after it (its `x_ft1`, the index inlet, init 0) and each `array set` box with a connected onset inlet adds two
+(`x_onset` = the creation onset, a scratch word 0). The cells are allocated where the queue simulation first reaches
+the table or box, among the other 4r state cells, so the ctx of such a patch grows by these words and the following
+cells move; a patch with no such table has no such cell: its layout and IR are unchanged. Only `StoreAt` (a write at
+an index clamped to `0 .. len - 1`) and `Store` write them; `CellAt` reads them.
+
 ## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
 
 Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the

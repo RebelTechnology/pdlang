@@ -54,6 +54,8 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::PdLineGo(c) => QE::PdLineGo(*c),
         QE::Expr(e, xs) => QE::Expr(e.clone(), xs.iter().map(|x| map_qv(x, f)).collect()),
         QE::PdExpr(e, xs) => QE::PdExpr(e.clone(), xs.iter().map(|x| map_qv(x, f)).collect()),
+        QE::PdIdx(n, a) => QE::PdIdx(*n, map_qv(a, f)),
+        QE::CellAt(c, n, a) => QE::CellAt(*c, *n, map_qv(a, f)),
     }
 }
 
@@ -129,6 +131,12 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
         QStmt::Call { proc, args } => QStmt::Call {
             proc: *proc,
             args: vs(args),
+        },
+        QStmt::StoreAt { base, len, idx, v } => QStmt::StoreAt {
+            base: *base,
+            len: *len,
+            idx: map_qv(idx, f),
+            v: map_qv(v, f),
         },
     }
 }
@@ -739,6 +747,13 @@ fn build_queue_with(
             );
         }
     }
+    // Cycle 158 (w1-mtab, D5 / B88): the tables a control `tabwrite` / `array set` writes at run time (libpd / pdlang
+    // mode), each with Pd's load-time contents; every shape not built is refused here (`pd_mtab_init`).
+    let mtab_init: HashMap<String, Vec<f32>> = if patch.compat.follows_pd() {
+        pd_mtab_init(patch)?
+    } else {
+        HashMap::new()
+    };
     // Cycle 74 (w1-fm10, B77 (b)): two passes of the SAME generation. Pass 0 = the flat program (as before, bounded
     // by MAX_QUEUE_FLAT_STMTS): every analysis below reads it, every refusal is its own. Pass 1 = MEMO mode: each
     // (node, inlet, message) send generated once as a proc; `share_plan` then outlines the procs reached from two
@@ -801,6 +816,10 @@ fn build_queue_with(
             tab_defs: tab_defs.clone(),
             tab_idx: HashMap::new(),
             tables: Vec::new(),
+            mtab_init: mtab_init.clone(),
+            mtab_of: HashMap::new(),
+            mtabs: Vec::new(),
+            mtab_ix: HashMap::new(),
             stmt_max: MAX_QUEUE_FLAT_STMTS,
             memo: if pass == 1 {
                 Some(QMemo::default())
@@ -1535,6 +1554,7 @@ fn build_queue_with(
     tabp_cells.sort_unstable();
     let mut tabo_cells: Vec<(usize, u32)> = sim.tabo_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabo_cells.sort_unstable();
+    let mtabs = sim.mtabs.clone();
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -1568,6 +1588,7 @@ fn build_queue_with(
         tabo_cells,
         tabp_dones: sim.tabpd_plan,
         tables: sim.tables,
+        mtabs,
         procs: shared.procs,
         sr_floor,
         // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.
@@ -1602,6 +1623,10 @@ fn queue_table_defs(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
 /// creation-arg table is declared ([`table_resolves`]) in a patch with no `tabwrite` (a written table is not
 /// read-only); every other `tabread` keeps QUEUE_OBJ_REFUSAL unexpanded (B26).
 pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
+    // Cycle 158 (w1-mtab, B88): libpd / pdlang mode lower `tabread` themselves (Pd's clamp, `QSim::pd_tab_q`).
+    if p.compat.follows_pd() {
+        return false;
+    }
     n.kind == NodeKind::Object
         && n.name == "tabread"
         && table_resolves(n, defs)

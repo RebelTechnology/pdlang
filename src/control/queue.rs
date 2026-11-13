@@ -73,6 +73,13 @@ pub enum QE {
     /// Cycle 139 (w1-pdctlexpr, D4 step 4a): one control `expr` expression in the pd modes, with vanilla Pd's
     /// x_vexp semantics ([`crate::expr::pdfold`]); the values as [`QE::Expr`]'s.
     PdExpr(Box<crate::expr::Ex>, Vec<QV>),
+    /// Cycle 158 (w1-mtab, D5 / B88): Pd's control-table index (`d_array.c:817-819` `tabread_float`, `:937-941`
+    /// `tabwrite_float`) for a table of `len >= 1` points: `int n = f` (x86's `cvttss2si`, [`super::x86_cvtt`]: INT_MIN
+    /// for NaN and outside the int range), then `n < 0` -> 0, `n >= len` -> `len - 1`; the value is `n` as f32 (exact).
+    PdIdx(u32, QV),
+    /// Cycle 158: point `idx` of the run-time-written table held in the cells `base .. base + len`
+    /// ([`QueuePlan::mtabs`]); `idx` is a [`QE::PdIdx`] value (in range: the IR also clamps it to `len - 1`).
+    CellAt(u32, u32, QV),
 }
 
 /// A run-time branch condition.
@@ -177,6 +184,14 @@ pub enum QStmt {
     Call {
         proc: u32,
         args: Vec<QV>,
+    },
+    /// Cycle 158 (w1-mtab, D5 / B88): store `v` into point `idx` of the run-time-written table in the cells `base ..
+    /// base + len` ([`QueuePlan::mtabs`]); `idx` as in [`QE::CellAt`].
+    StoreAt {
+        base: u32,
+        len: u32,
+        idx: QV,
+        v: QV,
     },
 }
 
@@ -405,6 +420,11 @@ pub struct QueuePlan {
     /// IR emits each as a private constant global, not state (docs/STATE-ABI.md unchanged). Empty on every
     /// earlier plan.
     pub tables: Vec<Vec<f32>>,
+    /// Cycle 158 (w1-mtab, libpd / pdlang mode, B88): the tables control objects write at run time (`tabwrite`, `array
+    /// set`), as (name, first cell, points): each is the run of [`QueuePlan::cells`] from its first cell, initialised
+    /// to Pd's load-time contents, read by [`QE::CellAt`] and written by [`QStmt::StoreAt`]. Empty on every earlier
+    /// plan and in hvcc mode (unchanged layout and IR). Only the docs and tests read it.
+    pub mtabs: Vec<(String, u32, u32)>,
     /// Cycle 74 (w1-fm10, B77 (b)): the shared dispatch bodies the targets' `sbody` call. Empty (and every `sbody`
     /// None) when no (node, inlet, message) send is reached from two places: the plan is then the flat one.
     pub procs: Vec<QProc>,
@@ -1315,6 +1335,11 @@ impl<'a> QMachine<'a> {
                             let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
                             crate::expr::pdfold::eval_rt(e, &a)
                         }
+                        QE::PdIdx(len, a) => pd_tab_index(*len, Self::val(loc, a)) as f32,
+                        QE::CellAt(base, len, a) => {
+                            let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
+                            self.cells[(*base + i) as usize]
+                        }
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;
@@ -1589,8 +1614,27 @@ impl<'a> QMachine<'a> {
                     }
                     self.walk(&pr.body, ts, pay, &mut l2);
                 }
+                // Cycle 158 (w1-mtab): a run-time-written table's point.
+                QStmt::StoreAt { base, len, idx, v } => {
+                    let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
+                    self.cells[(*base + i) as usize] = Self::val(loc, v);
+                }
             }
         }
+    }
+}
+
+/// Cycle 158 (w1-mtab, D5 / B88): Pd's control-table index, `tabread_float` / `tabwrite_float` (pure-data f009fd8d
+/// `src/d_array.c:817-819`, `:937-941`): `int n = f` as libpd's x86-64 build converts it (`cvttss2si`, INT_MIN for NaN
+/// and outside the int range), then clamped to `0 .. len - 1` (`len >= 1`; 0 for `len == 0`).
+pub fn pd_tab_index(len: u32, f: f32) -> u32 {
+    let n = x86_cvtt(f);
+    if n < 0 || len == 0 {
+        0
+    } else if n as u32 >= len {
+        len - 1
+    } else {
+        n as u32
     }
 }
 
