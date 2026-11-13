@@ -179,13 +179,14 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
-        // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` or `tabread`
-        // (`QSim::pd_tab_q`: a table written at run time lives in queue cells; Pd's index clamp): the static schedule
-        // has no table targets ("tables are outside the static loadbang schedule").
+        // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
+        // a table written at run time lives in queue cells): the static schedule has no table targets ("tables are
+        // outside the static loadbang schedule"). A `tabread` keeps its route (a static one reads at load, as before).
         if patch.compat.follows_pd()
-            && patch.nodes.iter().any(|n| {
-                n.kind == NodeKind::Object && (n.name == "tabwrite" || n.name == "tabread")
-            })
+            && patch
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Object && n.name == "tabwrite")
         {
             return tabw_queue_plan(patch);
         }

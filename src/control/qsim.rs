@@ -2683,12 +2683,22 @@ impl<'a> QSim<'a> {
             let v = self.let_(out, QE::CellAt(base, len, i))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
-        let data = pd_table_contents(self.p, n, &t).map_err(|w| cerr(n, &w))?;
+        // A table only a loadbang list fills (cycle 122's `garray_list` fold: `s NAME` / `; NAME ...`) reads its
+        // folded contents, as master's spliced hvcc `tabread` did; the read registers it (`tab_idx`), so a list
+        // written after it is refused (PD_TABLIST_READ_REFUSAL).
+        let (data, folded) = match pd_table_contents(self.p, n, &t) {
+            Ok(d) => (d, false),
+            Err(w) => match self.tab_defs.get(&t) {
+                Some(d) if pd_table_list_written_only(self.p, &t) => (d.clone(), true),
+                _ => return Err(cerr(n, &w)),
+            },
+        };
         let len = data.len() as u32;
         if len == 0 {
             return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
         }
-        if let QV::K(x) = f {
+        if let (QV::K(x), false) = (&f, folded) {
+            let x = *x;
             let v = data[pd_tab_index(len, x) as usize];
             return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
         }

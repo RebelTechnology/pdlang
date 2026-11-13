@@ -1237,6 +1237,19 @@ pub fn pd_table_contents(patch: &Patch, reader: &Node, name: &str) -> Result<Vec
     pd_array_data(patch, reader, name, false)
 }
 
+/// Cycle 158: is table `name` written by no object (`tabwrite`, `array set`, `tabwrite~`, `tabsend~`, `soundfiler`),
+/// so that only a list sent to its name (a `send` or a message box, cycle 122's loadbang `garray_list` fold) fills it?
+pub fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
+    !patch.nodes.iter().any(|m| {
+        m.kind == NodeKind::Object
+            && (pd_ctl_writer_table(m) == Some(name)
+                || (matches!(
+                    m.name.as_str(),
+                    "tabwrite" | "tabwrite~" | "tabsend~" | "soundfiler"
+                ) && names_table(m, name)))
+    })
+}
+
 /// Cycle 157: may the source of edge `e` send only bangs (so the `array` box it feeds never sets its onset)?
 fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
     let Some(s) = patch.node(e.src_node) else {
