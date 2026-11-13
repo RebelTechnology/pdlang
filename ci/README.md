@@ -133,6 +133,11 @@ ci/run.sh vanobj-pd
                     #   at least 8 rows per prefix p154 .. p162): the control `tabread4` over a read-only table and a
                     #   table a metro / loadbang `tabwrite` or `array set` writes; indices below 1, at 1, inside, at
                     #   and past n - 2, negative, +-1e10, +-inf; tables under 4 points; a host `[r]`; two readers
+                    # cycle 163 (w1-arrq, D5): also the p163 probes (harness/evidence/arrq-cycle163/probes, at least
+                    #   8 rows per prefix p154 .. p163): `array quantile` (f below 0, 0, inside, 1, above; negative /
+                    #   zero points; onset / count arguments and inlets; a `tabwrite`-written table) and `array random`
+                    #   (`seed`, two boxes beside a `random`, a float and a count inlet over an `array set`-written
+                    #   table, a host bang)
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
