@@ -446,7 +446,7 @@ full () {
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
   hvcc_scope_run "$BIN"  # cycle 163 (w1-arrq, D7 step 2): mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~ and tabwrite~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1607,8 +1607,10 @@ tabsig_pd () {
 # tabsig-hv (cycle 164, w1-hvtabread, D7 step 3): GATED, a leg of `full` after tabsig-pd. hvcc-mode `tabread~` /
 # `tabread4~` (hvcc's libs/pd graphs over a table nothing writes) vs mainline hvcc's C: harness/sweep.py (which passes
 # -fcompat=hvcc itself) over harness/rows-tabsig-hv.txt (the p164 probes, harness/evidence/hvtabread-cycle164/probes;
-# TABSIG_HV_ROWS overrides the file), native and wasm, N=1 / emcc N=1. Fails when sweep fails, when fewer than 10 rows
+# TABSIG_HV_ROWS overrides the file), native and wasm, N=1 / emcc N=1. Fails when sweep fails, when fewer than 26 rows
 # ran, or when any row's natM / natC / wasmM / wasmC score is below 90 dB (every row is inf dB, cycle 164).
+# Cycle 165 (w1-hvtabwrite, D7 step 3): plus hvcc-mode `tabwrite~` and the readers over the table it writes (the p165
+# probes, harness/evidence/hvtabwrite-cycle165/probes, p165k at 44.1 kHz too): 26 rows, the floor (was 10).
 TABSIG_HV_ROWS="${TABSIG_HV_ROWS:-$HARNESS/rows-tabsig-hv.txt}"
 tabsig_hv_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc w
@@ -1634,8 +1636,8 @@ for r in rows:
 print("tabsig-hv: %d rows, %d scores below 90 dB" % (len(rows), len(bad)))
 for b in bad:
     print("  below 90 dB: " + b)
-sys.exit(0 if len(rows) >= 10 and not bad else 1)
-' "$w/rows.json" || fail "tabsig-hv: fewer than 10 rows or a score below 90 dB ($w/rows.json)"
+sys.exit(0 if len(rows) >= 26 and not bad else 1)
+' "$w/rows.json" || fail "tabsig-hv: fewer than 26 rows or a score below 90 dB ($w/rows.json)"
   echo "tabsig-hv wall time: $(( $(date +%s) - t0 )) s"
 }
 

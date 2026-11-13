@@ -99,8 +99,10 @@ ci/run.sh tabsig-hv
                     # cycle 164: GATED (a leg of full, after tabsig-pd): hvcc-mode `tabread~` / `tabread4~` (hvcc's
                     #   libs/pd graphs over a table nothing writes) vs mainline hvcc's C: harness/sweep.py over
                     #   harness/rows-tabsig-hv.txt (the p164 probes, harness/evidence/hvtabread-cycle164/probes;
-                    #   TABSIG_HV_ROWS overrides it), native + wasm; fails on a sweep failure, fewer than 10 rows or any
-                    #   natM / natC / wasmM / wasmC score below 90 dB (all inf dB at cycle 164)
+                    #   TABSIG_HV_ROWS overrides it), native + wasm; fails on a sweep failure, fewer than 26 rows or any
+                    #   natM / natC / wasmM / wasmC score below 90 dB (all inf dB at cycle 164). Cycle 165: plus
+                    #   hvcc-mode `tabwrite~` and the readers over its table (the p165 probes,
+                    #   harness/evidence/hvtabwrite-cycle165/probes, p165k at 44.1 kHz too): 26 rows (the floor was 10)
 ci/run.sh vanobj-pd
                     # cycle 154: GATED (a leg of full, after tabsig-pd): vanilla Pd's `value` / `v` in libpd / pdlang
                     #   mode, the p154 probes (harness/evidence/value-cycle154/probes, at least 8, main file
