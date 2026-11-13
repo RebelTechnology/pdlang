@@ -1140,101 +1140,7 @@ fn bq_sig_cells(
             sim.line_cell.insert(n.index, c);
             continue;
         }
-        if q_bp_target(p, n) {
-            // Cycle 63 (B70): b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
-            // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`.
-            let q = match n.args.get(1) {
-                None => 1.0f32,
-                Some(a) => match a.as_num() {
-                    Some(v) => c_float_literal(v),
-                    None => return Err(cerr(n, "a `bp~` q that is not a number is not supported")),
-                },
-            };
-            let fc = match n.args.first() {
-                None => 22050.0f32,
-                Some(a) => match a.as_num() {
-                    Some(v) => c_float_literal(v),
-                    None => {
-                        return Err(cerr(n, "a `bp~` fc that is not a number is not supported"))
-                    }
-                },
-            };
-            let c = sim.cells.len() as u32;
-            sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
-            sim.bp_cell
-                .insert(n.index, (c, q.max(c_float_literal(0.001))));
-            continue;
-        }
-        if q_lop_target(p, n) {
-            // Cycle 68 (w1-fm4, Rule D): gain / b placeholders (init writes the loadbang chain's values) and the
-            // stored cutoff: `[f $1]` holds the creation fc ([L1] `@hv_arg $1 fc float 22050`, [L2] `... fc float 0`).
-            let dflt = if n.name == "lop~" { 22050.0 } else { 0.0 };
-            let fc = match n.args.first() {
-                None => dflt,
-                Some(a) => match a.as_num() {
-                    Some(v) => c_float_literal(v),
-                    None => {
-                        return Err(cerr(
-                            n,
-                            &format!(
-                                "a `{}` cutoff that is not a number is not supported",
-                                n.name
-                            ),
-                        ))
-                    }
-                },
-            };
-            let c = sim.cells.len() as u32;
-            sim.cells.extend([0.0f32, 0.0, fc]);
-            if n.name == "lop~" {
-                // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k (a placeholder: init writes the
-                // loadbang chain's 6.28319 / sr; a list's float element 1 replaces it).
-                sim.cells.push(0.0);
-            }
-            sim.lop_cell.insert(n.index, c);
-            continue;
-        }
-        if q_vcf_target(p, n) {
-            // Cycle 69 (w1-fm5): the vcf~'s three k-rate values, initialised to the creation q's folded loadbang
-            // chain (`f $1` = $1, default 0, quotes fm5-cycle69 [V1]), then the stored q of its `[f $1]`.
-            let q = match n.args.first() {
-                None => 0.0,
-                Some(a) => match a.as_num() {
-                    Some(v) => c_float_literal(v),
-                    None => {
-                        return Err(cerr(n, "a `vcf~` q that is not a number is not supported"))
-                    }
-                },
-            };
-            // Cycle 120 (w1-pdvcf): under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
-            // unclamped, d_osc.c:308-321); slice0's PdVcf kernel derives qinv / ampcorrect from it.
-            let v = if p.compat.follows_pd() {
-                [q, 0.0, 0.0]
-            } else {
-                vcf_q_values(q)
-            };
-            let c = sim.cells.len() as u32;
-            sim.cells.extend([v[0], v[1], v[2], q]);
-            sim.vcf_cell.insert(n.index, c);
-            continue;
-        }
-        if q_biquad_target(p, n) {
-            // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new calls sigbiquad_list on its creation args (missing: 0).
-            let mut v = [0.0f32; 5];
-            for (j, a) in n.args.iter().take(5).enumerate() {
-                v[j] = match a.as_num() {
-                    Some(x) => c_float_literal(x),
-                    None => {
-                        return Err(cerr(
-                            n,
-                            "a `biquad~` coefficient arg that is not a number is not supported",
-                        ))
-                    }
-                };
-            }
-            let c = sim.cells.len() as u32;
-            sim.cells.extend(pd_biquad_list(v));
-            sim.biquad_cell.insert(n.index, c);
+        if bq_filter_cells(sim, n)? {
             continue;
         }
         if q_osc_phase_target(p, n) {
@@ -1267,6 +1173,113 @@ fn bq_sig_cells(
         }
     }
     Ok((sig_cells, osc_cells))
+}
+
+/// Cells 2a: a queue-driven `bp~`'s or `lop~` / `hip~`'s cells, else [`bq_coef_cells`]'s (`vcf~`, `biquad~`), tried
+/// in that order; false if `n` is none of them.
+fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
+    let p = sim.p;
+    if q_bp_target(p, n) {
+        // Cycle 63 (B70): b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
+        // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`.
+        let q = match n.args.get(1) {
+            None => 1.0f32,
+            Some(a) => match a.as_num() {
+                Some(v) => c_float_literal(v),
+                None => return Err(cerr(n, "a `bp~` q that is not a number is not supported")),
+            },
+        };
+        let fc = match n.args.first() {
+            None => 22050.0f32,
+            Some(a) => match a.as_num() {
+                Some(v) => c_float_literal(v),
+                None => return Err(cerr(n, "a `bp~` fc that is not a number is not supported")),
+            },
+        };
+        let c = sim.cells.len() as u32;
+        sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
+        sim.bp_cell
+            .insert(n.index, (c, q.max(c_float_literal(0.001))));
+        return Ok(true);
+    }
+    if q_lop_target(p, n) {
+        // Cycle 68 (w1-fm4, Rule D): gain / b placeholders (init writes the loadbang chain's values) and the
+        // stored cutoff: `[f $1]` holds the creation fc ([L1] `@hv_arg $1 fc float 22050`, [L2] `... fc float 0`).
+        let dflt = if n.name == "lop~" { 22050.0 } else { 0.0 };
+        let fc = match n.args.first() {
+            None => dflt,
+            Some(a) => match a.as_num() {
+                Some(v) => c_float_literal(v),
+                None => {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "a `{}` cutoff that is not a number is not supported",
+                            n.name
+                        ),
+                    ))
+                }
+            },
+        };
+        let c = sim.cells.len() as u32;
+        sim.cells.extend([0.0f32, 0.0, fc]);
+        if n.name == "lop~" {
+            // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k (a placeholder: init writes the
+            // loadbang chain's 6.28319 / sr; a list's float element 1 replaces it).
+            sim.cells.push(0.0);
+        }
+        sim.lop_cell.insert(n.index, c);
+        return Ok(true);
+    }
+    bq_coef_cells(sim, n)
+}
+
+/// Cells 2b: a queue-driven `vcf~`'s or pd-mode `biquad~`'s cells (tried after `bq_filter_cells`'s); false if `n` is
+/// neither.
+fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
+    let p = sim.p;
+    if q_vcf_target(p, n) {
+        // Cycle 69 (w1-fm5): the vcf~'s three k-rate values, initialised to the creation q's folded loadbang
+        // chain (`f $1` = $1, default 0, quotes fm5-cycle69 [V1]), then the stored q of its `[f $1]`.
+        let q = match n.args.first() {
+            None => 0.0,
+            Some(a) => match a.as_num() {
+                Some(v) => c_float_literal(v),
+                None => return Err(cerr(n, "a `vcf~` q that is not a number is not supported")),
+            },
+        };
+        // Cycle 120 (w1-pdvcf): under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
+        // unclamped, d_osc.c:308-321); slice0's PdVcf kernel derives qinv / ampcorrect from it.
+        let v = if p.compat.follows_pd() {
+            [q, 0.0, 0.0]
+        } else {
+            vcf_q_values(q)
+        };
+        let c = sim.cells.len() as u32;
+        sim.cells.extend([v[0], v[1], v[2], q]);
+        sim.vcf_cell.insert(n.index, c);
+        return Ok(true);
+    }
+    if q_biquad_target(p, n) {
+        // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new calls sigbiquad_list on its creation args (missing: 0).
+        let mut v = [0.0f32; 5];
+        for (j, a) in n.args.iter().take(5).enumerate() {
+            v[j] = match a.as_num() {
+                Some(x) => c_float_literal(x),
+                None => {
+                    return Err(cerr(
+                        n,
+                        "a `biquad~` coefficient arg that is not a number is not supported",
+                    ))
+                }
+            };
+        }
+        let c = sim.cells.len() as u32;
+        sim.cells.extend(pd_biquad_list(v));
+        sim.biquad_cell.insert(n.index, c);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Cells 3: each queue-lowered `snapshot~`'s armed cell (refused beside an `env~`), each pd-mode `threshold~`'s
@@ -1796,50 +1809,17 @@ fn bq_delay_bounds(
             };
             if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
-                    if let Some(b) = timing_bound(targets, &sim.cells, delays, d, &pairs)
-                        .or_else(|| timing_bound_rel(targets, &sim.cells, delays, d, &pairs, ext))
-                        .or_else(|| match &ranges {
-                            // Cycle 76 (w1-fm12): Rule I, only with the internal switch ON.
-                            Some(r) => {
-                                let b = timing_bound_range(
-                                    targets, &sim.cells, delays, d, &pairs, ext, r, pdc,
-                                );
-                                if b.is_some() && pdc == Some(true) {
-                                    sr_floor = Some(TIMED_SR_FLOOR_HZ);
-                                }
-                                b
-                            }
-                            None => None,
-                        })
-                        .or_else(|| match &ranges {
-                            // Cycle 77 (w1-fm13): Rule T, only with the internal switch ON; its bound holds for
-                            // sr >= TIMED_SR_FLOOR_HZ, recorded in QueuePlan::sr_floor.
-                            Some(r) => {
-                                let b = timing_bound_feeder(
-                                    targets, &sim.cells, delays, d, &pairs, ext, r,
-                                );
-                                if b.is_some() {
-                                    sr_floor = Some(TIMED_SR_FLOOR_HZ);
-                                }
-                                b
-                            }
-                            None => None,
-                        })
-                        .or_else(|| match &ranges {
-                            // Cycle 78 (w1-fm14): T4, only with the internal switch ON; its bound holds for
-                            // sr >= TIMED_SR_FLOOR_HZ when a metro spaces the resets (recorded in QueuePlan::sr_floor).
-                            Some(r) => {
-                                let b = timing_bound_count(
-                                    targets, &sim.cells, delays, d, &pairs, ext, r, pdc,
-                                );
-                                if let Some((_, true)) = b {
-                                    sr_floor = Some(TIMED_SR_FLOOR_HZ);
-                                }
-                                b.map(|(n, _)| n)
-                            }
-                            None => None,
-                        })
-                    {
+                    if let Some(b) = bq_timing_bound(
+                        targets,
+                        &sim.cells,
+                        delays,
+                        d,
+                        &pairs,
+                        ext,
+                        &ranges,
+                        pdc,
+                        &mut sr_floor,
+                    ) {
                         timed.insert(d, b);
                         continue 'proof;
                     }
@@ -1879,6 +1859,60 @@ fn bq_delay_bounds(
         }
     }
     Ok(sr_floor)
+}
+
+/// The timing rules tried, in order, for a delay `d` the count cannot bound: the constant-period self-rearming
+/// delay, the relative one, then (with the declared parameter ranges) Rule I, Rule T and T4; `sr_floor` is set when
+/// the rule that holds needs sr >= TIMED_SR_FLOOR_HZ.
+#[allow(clippy::too_many_arguments)]
+fn bq_timing_bound(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    d: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+    ranges: &Option<HashMap<u32, (f32, f32)>>,
+    pdc: Option<bool>,
+    sr_floor: &mut Option<f64>,
+) -> Option<u32> {
+    timing_bound(targets, cells, delays, d, pairs)
+        .or_else(|| timing_bound_rel(targets, cells, delays, d, pairs, ext))
+        .or_else(|| match ranges {
+            // Cycle 76 (w1-fm12): Rule I, only with the internal switch ON.
+            Some(r) => {
+                let b = timing_bound_range(targets, cells, delays, d, pairs, ext, r, pdc);
+                if b.is_some() && pdc == Some(true) {
+                    *sr_floor = Some(TIMED_SR_FLOOR_HZ);
+                }
+                b
+            }
+            None => None,
+        })
+        .or_else(|| match ranges {
+            // Cycle 77 (w1-fm13): Rule T, only with the internal switch ON; its bound holds for
+            // sr >= TIMED_SR_FLOOR_HZ, recorded in QueuePlan::sr_floor.
+            Some(r) => {
+                let b = timing_bound_feeder(targets, cells, delays, d, pairs, ext, r);
+                if b.is_some() {
+                    *sr_floor = Some(TIMED_SR_FLOOR_HZ);
+                }
+                b
+            }
+            None => None,
+        })
+        .or_else(|| match ranges {
+            // Cycle 78 (w1-fm14): T4, only with the internal switch ON; its bound holds for
+            // sr >= TIMED_SR_FLOOR_HZ when a metro spaces the resets (recorded in QueuePlan::sr_floor).
+            Some(r) => {
+                let b = timing_bound_count(targets, cells, delays, d, pairs, ext, r, pdc);
+                if let Some((_, true)) = b {
+                    *sr_floor = Some(TIMED_SR_FLOOR_HZ);
+                }
+                b.map(|(n, _)| n)
+            }
+            None => None,
+        })
 }
 
 /// The plan itself: the queue capacity, the cell lists in node order and every table pass 0 built.
