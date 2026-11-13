@@ -1409,7 +1409,8 @@ impl<'a> QMachine<'a> {
                         // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk and draw.
                         QE::CellQuant(base, len, o, k, f) => {
                             let d = &self.cells[*base as usize..(*base + *len) as usize];
-                            let (o, k) = cell_range_bounds(*len, Self::val(loc, o), Self::val(loc, k));
+                            let (o, k) =
+                                cell_range_bounds(*len, Self::val(loc, o), Self::val(loc, k));
                             pd_array_quantile(d, o, k, Self::val(loc, f))
                         }
                         QE::PdArrRand(c) => {
@@ -1748,6 +1749,11 @@ pub fn pd_tabread4(d: &[f32], f: f32) -> f32 {
 #[cfg(test)]
 #[path = "ctltr4_cycle162_tests.rs"]
 mod ctltr4_cycle162_tests;
+
+// Cycle 163 (w1-arrq, D5): `array quantile` / `array random` (reference machine and IR).
+#[cfg(test)]
+#[path = "arrq_cycle163_tests.rs"]
+mod arrq_cycle163_tests;
 
 // Cycle 135 (w2-sclk441, K4): the sample clock against Pd's double clock at every rate (reference machine and IR).
 #[cfg(test)]

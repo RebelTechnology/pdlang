@@ -2678,7 +2678,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         b.build_conditional_branch(more, bsb, bsx).unwrap();
         b.position_at_end(bsb);
         let x = point(i, "cqs.v");
-        let pos = b.build_float_compare(FP::OGT, x, zero32, "cqs.pos").unwrap();
+        let pos = b
+            .build_float_compare(FP::OGT, x, zero32, "cqs.pos")
+            .unwrap();
         let xd = b.build_float_ext(x, f64t, "cqs.xd").unwrap();
         let sa = b.build_float_add(s, xd, "cqs.sa").unwrap();
         let sn = b
@@ -2710,7 +2712,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         b.build_conditional_branch(more, bwb, bwx).unwrap();
         b.position_at_end(bwb);
         let x = point(j, "cqw.v");
-        let pos = b.build_float_compare(FP::OGT, x, zero32, "cqw.pos").unwrap();
+        let pos = b
+            .build_float_compare(FP::OGT, x, zero32, "cqw.pos")
+            .unwrap();
         let xd = b.build_float_ext(x, f64t, "cqw.xd").unwrap();
         let wd = b.build_float_sub(w, xd, "cqw.wd").unwrap();
         let wn = b
