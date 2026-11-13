@@ -59,6 +59,10 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::CellRange(op, c, n, o, k) => QE::CellRange(*op, *c, *n, map_qv(o, f), map_qv(k, f)),
         QE::PdTab4(t, a) => QE::PdTab4(*t, map_qv(a, f)),
         QE::Cell4(c, n, a) => QE::Cell4(*c, *n, map_qv(a, f)),
+        QE::CellQuant(c, n, o, k, x) => {
+            QE::CellQuant(*c, *n, map_qv(o, f), map_qv(k, f), map_qv(x, f))
+        }
+        QE::PdArrRand(c) => QE::PdArrRand(*c),
     }
 }
 
@@ -1055,6 +1059,8 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         mtab_of: HashMap::new(),
         mtabs: Vec::new(),
         mtab_ix: HashMap::new(),
+        arr_rand: HashMap::new(),
+        arr_copy: HashMap::new(),
         stmt_max: MAX_QUEUE_FLAT_STMTS,
         memo: if pass == 1 {
             Some(QMemo::default())

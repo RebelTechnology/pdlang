@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 138 | 179 | 0 | 0 |
 | fed inlets | pdlang | 138 | 179 | 0 | 0 |
 | args | hvcc | 160 | 157 | 0 | 0 |
-| args | libpd | 178 | 139 | 0 | 0 |
-| args | pdlang | 178 | 139 | 0 | 0 |
+| args | libpd | 180 | 137 | 0 | 0 |
+| args | pdlang | 180 | 137 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 133 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 131 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -524,8 +524,8 @@ Class gaps (libpd mode lowers neither probe): 133 of 317 created rows.
 | `array sum` |  | control | ccc | c | no |  |  | refused | refused | refused | `array sum p145t` | refused | lowered | lowered | no |
 | `array get` |  | control | ccc | c | no |  |  | refused | refused | refused | `array get p145t` | refused | lowered | lowered | no |
 | `array set` |  | control | ccc | - | no |  |  | refused | refused | refused | `array set p145t` | refused | lowered | lowered | no |
-| `array quantile` |  | control | cccc | c | no |  |  | refused | refused | refused | `array quantile p145t` | refused | refused | refused | yes |
-| `array random` |  | control | ccc | c | no |  |  | refused | refused | refused | `array random p145t` | refused | refused | refused | yes |
+| `array quantile` |  | control | cccc | c | no |  |  | refused | refused | refused | `array quantile p145t` | refused | lowered | lowered | no |
+| `array random` |  | control | ccc | c | no |  |  | refused | refused | refused | `array random p145t` | refused | lowered | lowered | no |
 | `array max` |  | control | ccc | cc | no |  |  | refused | refused | refused | `array max p145t` | refused | lowered | lowered | no |
 | `array min` |  | control | ccc | cc | no |  |  | refused | refused | refused | `array min p145t` | refused | lowered | lowered | no |
 | `file define` |  | control | - | - | no |  |  | refused | refused | refused | `file define` | refused | refused | refused | yes |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (133): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `array quantile`, `array random`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
+Class gaps (131): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `rsqrt~`, `q8_rsqrt~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -734,8 +734,8 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `array sum`: `array` (object 4): `array sum` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `array get`: `array` (object 4): `array get` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `array set`: `array` (object 4): `array set` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
-- `array quantile`: `array` (object 4): `array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode
-- `array random`: `array` (object 4): `array random` (its seeded draw from the table is not built yet) is not lowered in libpd / pdlang mode
+- `array quantile`: `array` (object 4): `array quantile` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
+- `array random`: `array` (object 4): `array random` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `array max`: `array` (object 4): `array max` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `array min`: `array` (object 4): `array min` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `file define`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
@@ -872,8 +872,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `stdout` (`stdout`): refused: `stdout` (object 4): is not a supported control target
 - `array define` (`array define p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
 - `array d` (`array d p145a 64`): refused: `array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode
-- `array quantile` (`array quantile p145t`): refused: `array` (object 4): `array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode
-- `array random` (`array random p145t`): refused: `array` (object 4): `array random` (its seeded draw from the table is not built yet) is not lowered in libpd / pdlang mode
 - `file define` (`file define`): refused: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `file handle` (`file handle`): refused: `file` (object 4): is not a supported control target
 - `file which` (`file which`): refused: `file` (object 4): is not a supported control target

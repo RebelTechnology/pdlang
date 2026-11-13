@@ -332,7 +332,7 @@ fn written(more: &str, edges: &str) -> String {
 
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
-    let cases: [(String, &str); 8] = [
+    let cases: [(String, &str); 6] = [
         (
             written(
                 "#X obj 0 0 array get tt;\n",
@@ -378,20 +378,8 @@ fn each_unbuilt_shape_is_refused_by_name() {
             ),
             "`array sum` with a connection into its table-name inlet 2",
         ),
-        (
-            written(
-                "#X obj 0 0 array quantile tt;\n",
-                "#X connect 1 0 8 0;\n#X connect 8 0 7 0;\n",
-            ),
-            "`array quantile`",
-        ),
-        (
-            written(
-                "#X obj 0 0 array random tt;\n",
-                "#X connect 1 0 8 0;\n#X connect 8 0 7 0;\n",
-            ),
-            "`array random`",
-        ),
+        // Cycle 163 (w1-arrq): `array quantile` / `array random` over a written table are lowered
+        // (arrq_cycle163_tests.rs).
     ];
     for m in PD_MODES {
         for (body, want) in &cases {

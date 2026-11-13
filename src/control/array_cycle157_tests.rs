@@ -184,10 +184,9 @@ fn a_metro_onset_and_a_count_message_read_at_run_time() {
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
     let one = |obj: &str| pt(&load_read(obj, false), CompatMode::Pdlang);
-    let cases: [(Patch, &str); 9] = [
+    // Cycle 163 (w1-arrq): `array quantile` / `array random` are lowered (arrq_cycle163_tests.rs).
+    let cases: [(Patch, &str); 7] = [
         (one("array set ta"), PD_ARRAY_SET_REFUSAL),
-        (one("array quantile ta"), PD_ARRAY_QUANTILE_REFUSAL),
-        (one("array random ta"), PD_ARRAY_RANDOM_REFUSAL),
         (one("array define -k tb 4"), PD_ARRAY_KEEP_REFUSAL),
         (one("array define tb 4"), PD_ARRAY_POINTER_REFUSAL),
         (

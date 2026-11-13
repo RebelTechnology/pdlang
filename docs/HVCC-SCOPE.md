@@ -1,6 +1,6 @@
 # What pdlang's hvcc mode compiles of what hvcc compiles (D7)
 
-Cycle 162 (w3-hvscope, GOALS D7 step 1, G9), report-only. D7: every class of mainline hvcc's
+Cycle 162 (w3-hvscope, GOALS D7 step 1, G9), report-only then; gated in `full` since cycle 163 (D7 step 2). D7: every class of mainline hvcc's
 `docs/reference/objects/supported.md` lowered in hvcc mode or listed with a backlog item, and hvcc's `tests/*.py`
 passing native + wasm in hvcc mode, gated in `full`, except the tests hvcc skips or comments out and the D103
 oracle-blocked ones, each listed. This page is the starting census and the order of D7's next steps. Measured on
@@ -108,6 +108,6 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    inlet (B70).
 5. **The small classes**: `rsqrt~`, `q8_rsqrt~`, `bitsafe~` (then test_bitsafe joins the `cyclone` leg), `poly`
    (then test_poly joins `ctlvec-pdlang`), `symbolatom` (B78), `else/popmenu`.
-6. **Gate the census**: the `hvcc-scope` leg (`harness/evidence/hvscope-cycle162/hvscope-leg.patch`, report-only
-   today) joins `full`, so a row that moves is seen; then D7's acceptance is this page with every refused row gone or
-   listed.
+6. **Gate the census**: done in cycle 163 (D7 step 2): the `hvcc-scope` leg (`hvcc_scope_run` in `ci/run.sh`, from
+   `harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's
+   acceptance is this page with every refused row gone or listed.

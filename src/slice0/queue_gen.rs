@@ -936,6 +936,38 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         QE::CellRange(op, base, len, o, k) => {
                             self.cell_range(*op, *base, *len, o, k, loc)
                         }
+                        // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk over a table's cells.
+                        QE::CellQuant(base, len, o, k, x) => {
+                            self.cell_quant(*base, *len, o, k, x, loc)
+                        }
+                        // Cycle 163: `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
+                        // step, then `(1./4294967296.0) * (double) x_state` rounded to f32. No fast-math flag.
+                        QE::PdArrRand(c) => {
+                            let p = qwc(b, self.base, self.lay.cells + *c as usize, "parnd.p");
+                            let st = b.build_load(i32t, p, "parnd.s").unwrap().into_int_value();
+                            let s = b
+                                .build_int_add(
+                                    b.build_int_mul(
+                                        st,
+                                        i32t.const_int(472_940_017, false),
+                                        "parnd.m",
+                                    )
+                                    .unwrap(),
+                                    i32t.const_int(832_416_023, false),
+                                    "parnd.new",
+                                )
+                                .unwrap();
+                            b.build_store(p, s).unwrap();
+                            let sd = b.build_unsigned_int_to_float(s, f64t, "parnd.sd").unwrap();
+                            let sc = b
+                                .build_float_mul(
+                                    f64t.const_float(1.0 / 4_294_967_296.0),
+                                    sd,
+                                    "parnd.sc",
+                                )
+                                .unwrap();
+                            b.build_float_trunc(sc, f32t, "parnd.f").unwrap()
+                        }
                         // Cycle 162 (w1-ctltr4): Pd's control `tabread4` over a read-only table / the cells.
                         QE::PdTab4(t, x) => {
                             let x = self.v(x, loc);
@@ -2574,6 +2606,135 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
             }
         }
+    }
+
+    /// Cycle 163 (w1-arrq, D5): a [`crate::control::QE::CellQuant`]: `array_quantile_float` (x_array.c:697-715, the
+    /// order of libpd.a's x_array.o, harness/evidence/arrq-cycle163/x_array.dis;
+    /// [`crate::control::pd_array_quantile`]) over the `k` points from point `o` of the table in cells `base .. base +
+    /// len` (`o`, `k` clamped as [`Self::cell_range`]'s): the f64 sum, in order, of the points `> 0`, times `(double)
+    /// f`; then for `i` in `0 .. k - 1` a point `> 0` is subtracted and the walk stops when the sum is `< 0`. The value
+    /// is `i` as f32. No fast-math flag.
+    fn cell_quant(
+        &self,
+        base: u32,
+        len: u32,
+        o: &crate::control::QV,
+        k: &crate::control::QV,
+        f: &crate::control::QV,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use inkwell::FloatPredicate as FP;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        let lenv = i32t.const_int(len as u64, false);
+        let clamp =
+            |x: inkwell::values::IntValue<'ctx>, top: inkwell::values::IntValue<'ctx>, nm: &str| {
+                let neg = b
+                    .build_int_compare(IntPredicate::SLT, x, i32t.const_zero(), nm)
+                    .unwrap();
+                let x = b
+                    .build_select(neg, i32t.const_zero(), x, nm)
+                    .unwrap()
+                    .into_int_value();
+                let over = b.build_int_compare(IntPredicate::SGT, x, top, nm).unwrap();
+                b.build_select(over, top, x, nm).unwrap().into_int_value()
+            };
+        let fv = self.v(f, loc);
+        let oi = clamp(self.fptosi_sat(self.v(o, loc)), lenv, "cq.o");
+        let rest = b.build_int_sub(lenv, oi, "cq.rest").unwrap();
+        let ki = clamp(self.fptosi_sat(self.v(k, loc)), rest, "cq.k");
+        let w0 = b
+            .build_int_add(
+                oi,
+                i32t.const_int((self.lay.cells + base as usize) as u64, false),
+                "cq.w0",
+            )
+            .unwrap();
+        let point = |i: inkwell::values::IntValue<'ctx>, nm: &str| {
+            let w = b.build_int_add(w0, i, nm).unwrap();
+            b.build_load(f32t, qw(b, self.base, w, nm), nm)
+                .unwrap()
+                .into_float_value()
+        };
+        let one = i32t.const_int(1, false);
+        let zero32 = f32t.const_float(0.0);
+        let entry = b.get_insert_block().expect("block");
+        // The sum of the positive points.
+        let bsh = llctx.append_basic_block(self.f, "cqs.h");
+        let bsb = llctx.append_basic_block(self.f, "cqs.b");
+        let bsx = llctx.append_basic_block(self.f, "cqs.x");
+        b.build_unconditional_branch(bsh).unwrap();
+        b.position_at_end(bsh);
+        let pi = b.build_phi(i32t, "cqs.i").unwrap();
+        let ps = b.build_phi(f64t, "cqs.s").unwrap();
+        let i = pi.as_basic_value().into_int_value();
+        let s = ps.as_basic_value().into_float_value();
+        let more = b
+            .build_int_compare(IntPredicate::SLT, i, ki, "cqs.more")
+            .unwrap();
+        b.build_conditional_branch(more, bsb, bsx).unwrap();
+        b.position_at_end(bsb);
+        let x = point(i, "cqs.v");
+        let pos = b
+            .build_float_compare(FP::OGT, x, zero32, "cqs.pos")
+            .unwrap();
+        let xd = b.build_float_ext(x, f64t, "cqs.xd").unwrap();
+        let sa = b.build_float_add(s, xd, "cqs.sa").unwrap();
+        let sn = b
+            .build_select(pos, sa, s, "cqs.sn")
+            .unwrap()
+            .into_float_value();
+        let in_ = b.build_int_add(i, one, "cqs.in").unwrap();
+        b.build_unconditional_branch(bsh).unwrap();
+        pi.add_incoming(&[(&i32t.const_zero(), entry), (&in_, bsb)]);
+        ps.add_incoming(&[(&f64t.const_float(0.0), entry), (&sn, bsb)]);
+        b.position_at_end(bsx);
+        let fd = b.build_float_ext(fv, f64t, "cq.fd").unwrap();
+        let s0 = b.build_float_mul(s, fd, "cq.s0").unwrap();
+        let km1 = b.build_int_sub(ki, one, "cq.km1").unwrap();
+        // The walk over the first k - 1 points.
+        let bwh = llctx.append_basic_block(self.f, "cqw.h");
+        let bwb = llctx.append_basic_block(self.f, "cqw.b");
+        let bwl = llctx.append_basic_block(self.f, "cqw.l");
+        let bwx = llctx.append_basic_block(self.f, "cqw.x");
+        b.build_unconditional_branch(bwh).unwrap();
+        b.position_at_end(bwh);
+        let pj = b.build_phi(i32t, "cqw.i").unwrap();
+        let pw = b.build_phi(f64t, "cqw.s").unwrap();
+        let j = pj.as_basic_value().into_int_value();
+        let w = pw.as_basic_value().into_float_value();
+        let more = b
+            .build_int_compare(IntPredicate::SLT, j, km1, "cqw.more")
+            .unwrap();
+        b.build_conditional_branch(more, bwb, bwx).unwrap();
+        b.position_at_end(bwb);
+        let x = point(j, "cqw.v");
+        let pos = b
+            .build_float_compare(FP::OGT, x, zero32, "cqw.pos")
+            .unwrap();
+        let xd = b.build_float_ext(x, f64t, "cqw.xd").unwrap();
+        let wd = b.build_float_sub(w, xd, "cqw.wd").unwrap();
+        let wn = b
+            .build_select(pos, wd, w, "cqw.wn")
+            .unwrap()
+            .into_float_value();
+        let neg = b
+            .build_float_compare(FP::OLT, wn, f64t.const_float(0.0), "cqw.neg")
+            .unwrap();
+        b.build_conditional_branch(neg, bwx, bwl).unwrap();
+        b.position_at_end(bwl);
+        let jn = b.build_int_add(j, one, "cqw.jn").unwrap();
+        b.build_unconditional_branch(bwh).unwrap();
+        pj.add_incoming(&[(&i32t.const_zero(), bsx), (&jn, bwl)]);
+        pw.add_incoming(&[(&s0, bsx), (&wn, bwl)]);
+        b.position_at_end(bwx);
+        let pr = b.build_phi(i32t, "cqw.r").unwrap();
+        pr.add_incoming(&[(&j, bwh), (&j, bwb)]);
+        b.build_signed_int_to_float(pr.as_basic_value().into_int_value(), f32t, "cq.idx")
+            .unwrap()
     }
 
     /// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (`control::x86_cvtt`): `fptosi.sat` inside the int range, INT_MIN

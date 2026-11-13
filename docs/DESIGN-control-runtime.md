@@ -2749,7 +2749,61 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no control `tabread4`, an
    treats `Cell4` as path-dependent (as `CellAt`).
 4. **Layout.** No new cell (a read-only table is a constant global, a written one is cycle 158's cells); a patch with
    no control `tabread4` keeps its IR (hvcc-mode release irdiff identical on every default row).
+5. **A NaN index** (cycle 163, judge 162): Pd reads `vec[INT_MIN]` (outside the array: undefined behaviour, no defined
+   output to match); pdlang clamps the point into the table and outputs NaN (`frac` is NaN). This is a deliberate
+   deviation where Pd has no defined result, not a parity claim.
 
 Evidence: `harness/evidence/ctltr4-cycle162/RESULTS.md` (the p162 probes vs libpd in the `vanobj-pd` leg of `full`,
 the unit tests `src/control/ctltr4_cycle162_tests.rs` and the ones that fail on b63cd4d7, the gates and the release
+irdiff).
+
+## 55. `array quantile` / `array random` in libpd / pdlang mode (cycle 163, D5 / B-OP10 step 3)
+
+Pd 0.56-5's rule (pure-data f009fd8d `src/x_array.c`; the `-ffast-math` libpd.a's x_array.o,
+`harness/evidence/arrq-cycle163/x_array.dis`, keeps the C's order):
+
+- `array quantile NAME [ONSET [COUNT]]` (`array_rangeop_new` with an onset and a count inlet, `:687-695`): inlet 0 a
+  float f, inlet 1 the onset `x_onset`, inlet 2 the count `x_n`, inlet 3 the name; one float outlet. No bang method
+  (a bang posts "no method for 'bang'").
+- `array_quantile_float` (`:697-715`): `array_rangeop_getrange`'s range (section 49); the double sum of the points
+  `> 0` (a NaN point is not), `sum *= f`; then for `i` in `0 .. nitem - 1` a point `> 0` is subtracted and the walk
+  stops at the first `sum < 0` (a NaN sum never stops it); the output is `i`, relative to the onset (`nitem - 1` when
+  the walk does not stop, 0 for `nitem <= 1`). The libpd.a build sums in order (8-way unrolled, no reassociation).
+- `array random NAME [ONSET [COUNT]]` (`:717-756`): no onset inlet (a float into inlet 0 sets `x_onset`, then draws),
+  inlet 1 the count, inlet 2 the name. Its own `static unsigned int random_nextseed = 584926371`, stepped `* 435898247
+  + 938284287` per `array random` created (no mask; NOT shared with `random`'s `makeseed`, `src/control/pdrandom.rs`); `x_state` is
+  that value. A bang: `x_state = x_state * 472940017 + 832416023`, then the quantile at `(1./4294967296.0) * (double)
+  x_state` passed as a `t_floatarg` (`cvtsd2ss`: rounded to f32, 1.0 for a state near 2^32). `seed f` sets
+  `x_state` through a 64-bit `cvttss2si` (low 32 bits kept, as `random`'s seed).
+- A list into inlet 0 (`obj_list`): element j into inlet j first (onset / count), then element 0 as the float. An
+  element into the name inlet makes Pd post "inlet: expected 'symbol' but got 'float'".
+
+How pdlang lowers them (hvcc mode keeps the class refused):
+
+1. **Shape.** `pd_array_spec` (prims.rs) takes both subcommands (`PdArrayOp::Quantile` / `Random`, `is_walk`):
+   quantile has 4 inlets, random 3. The onset / count are run-time (`pd_array_onset_dyn` / `pd_array_count_dyn`)
+   when a float may reach their inlet, or a list inlet 0 (a non-bang source into inlet 0). A read-only table over
+   `PD_MTAB_MAX_LEN` points is refused (its copy is cells).
+2. **The table.** Both walk cells: a run-time-written table's (`QSim::mtab`, section 50), else a copy of the
+   read-only table made the first time a walk reaches it (`QSim::arr_copy`; not a `QueuePlan::mtabs` entry, so the
+   signal readers and `tabread` keep their constant table).
+3. **Messages** (`QSim::pd_array_walk_q`): quantile: a float into inlet 0 walks at it; a float into inlet 1 / 2 stores
+   the onset / count cell (the range operations' four cells, section 49); a bang does nothing (Pd only posts; as the
+   control `tabread`'s). random: a bang draws (`QE::PdArrRand` on the box's `x_state` cell, which starts at
+   `pd_array_random_init_state(rank)`, rank = the box's position among the patch's `array random` boxes in Pd's
+   creation order, `pd_array_random_boxes`), then walks at the draw; a float stores the onset and draws; a constant
+   `seed f` is a `SetBits` (`pd_random_seed_of`), a run-time one is refused (`QUEUE_VALUE_REFUSAL`); a float into
+   inlet 1 stores the count. A list of floats into inlet 0 follows `obj_list` (an element into the name inlet is
+   dropped: Pd's console error is not modelled). Anything else is refused (`PD_ARRAY_WALK_MSG_REFUSAL`).
+4. **The walk.** `QE::CellQuant(base, len, o, k, f)`, `o` / `k` from `pd_array_range_q` (the range operations' clamp,
+   shared with `pd_array_cells_q`). Reference machine (`queue.rs`): `pd_array_quantile`. IR (`queue_gen.rs`
+   `cell_quant`): two loops, the f64 sum of the points `> 0` (`fcmp ogt`, so NaN is skipped), `* (double) f`, then the
+   walk with an ordered `< 0` exit; no fast-math flag (C4). `QE::PdArrRand`: the i32 multiply-add, `uitofp` to
+   double, `* 2^-32`, `fptrunc` to f32. `range.rs`: the index is in `0 .. len - 1`, the draw in `[0, 1]`; `t4.rs` /
+   `bounds.rs` treat `PdArrRand` as a non-Store write of its cell (as `PdRand`) and `CellQuant` as path-dependent.
+5. **Layout.** New cells only for a patch with one of these boxes (the four range cells, one state cell per `array
+   random`, a read-only table's copy); every other patch keeps its IR (hvcc-mode release irdiff identical).
+
+Evidence: `harness/evidence/arrq-cycle163/RESULTS.md` (the p163 probes vs libpd in the `vanobj-pd` leg of `full`, the
+unit tests `src/control/arrq_cycle163_tests.rs` and the two that fail on 5c27b418, the gates and the release
 irdiff).

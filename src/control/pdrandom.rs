@@ -56,6 +56,30 @@ pub fn pd_random_seed_of(f: f32) -> u32 {
     }
 }
 
+/// Cycle 163 (w1-arrq, D5): `array random`'s own `static unsigned int random_nextseed = 584926371`
+/// (`x_array.c:731`), not shared with `random`'s.
+pub const PD_ARRAY_RANDOM_SEED0: u32 = 584_926_371;
+
+/// Cycle 163: `array_random_new` (`x_array.c:725-734`): `random_nextseed = random_nextseed * 435898247 + 938284287`
+/// per `array random` created, and `x_state` is that value (no mask). The k-th `array random` created (0-based, Pd
+/// creation order) in a fresh process starts at the (k+1)-th value.
+pub fn pd_array_random_init_state(rank: usize) -> u32 {
+    let mut s = PD_ARRAY_RANDOM_SEED0;
+    for _ in 0..=rank {
+        s = s.wrapping_mul(435_898_247).wrapping_add(938_284_287);
+    }
+    s
+}
+
+/// Cycle 163: `array_random_bang`'s draw (`x_array.c:742-752`): `x_state = x_state * 472940017 + 832416023`
+/// (unsigned, wrapping), then `(1./4294967296.0) * (double) x_state` (exact) passed as a `t_floatarg`: rounded to the
+/// nearest f32 (`cvtsd2ss`, so a state near 2^32 gives 1.0). Returns (new state, the quantile's f). `array_random_seed`
+/// sets the state as [`pd_random_seed_of`] (the same 64-bit `cvttss2si`, x_array.dis).
+pub fn pd_array_random_step(state: u32) -> (u32, f32) {
+    let s = state.wrapping_mul(472_940_017).wrapping_add(832_416_023);
+    (s, ((1.0 / 4_294_967_296.0) * (s as f64)) as f32)
+}
+
 /// What one message does to a pd-mode `random` (Pd's dispatch, `m_class.c:374-416` `pd_defaultlist`, `m_obj.c:296-316`
 /// `obj_list`, `m_class.c:1113-1124` A_FLOAT, `m_obj.c:1006-1009` the float inlet class).
 #[derive(Clone, Copy, Debug, PartialEq)]
