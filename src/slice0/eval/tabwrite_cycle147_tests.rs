@@ -177,17 +177,14 @@ fn queue_commands_and_refusals() {
     }
 }
 
-/// hvcc mode keeps the signal-table refusal.
+/// Cycle 165 (w1-hvtabwrite): hvcc mode lowers this patch now (hvcc's libs/pd/tabwrite~.pd; `hvtabwrite_cycle165_tests`),
+/// with hvcc's head, not Pd's: it no longer gives the signal-table refusal.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let ctx = Context::create();
     let p = pp(&patch("bang", 3), pdparse::CompatMode::Hvcc);
-    let e = match build_ctx_module_from_graph_seeded(&ctx, "t", &p, None) {
-        Ok(_) => panic!("hvcc mode lowered a tabwrite~"),
-        Err(e) => e,
-    };
-    assert!(
-        e.contains("signal-rate table objects are not lowered by pdlang"),
-        "{e}"
-    );
+    let r = build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).map(|_| ());
+    if let Err(e) = r {
+        panic!("hvcc mode refused the tabwrite~: {e}");
+    }
 }

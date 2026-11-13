@@ -1406,11 +1406,13 @@ impl<'a> QSim<'a> {
             HV_TABW_IN_SIZE => {
                 // `[table $1 size(` -> `system`: hTable_getSize, hvcc's length of the table (table_defs).
                 let name = match n.args.as_slice() {
-                    [Arg::Sym(s)] => s.clone(),
+                    [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
+                    [] => return Err(cerr(n, "it names no table")),
+                    [_] => return Err(cerr(n, "its argument is not a table name")),
                     _ => {
                         return Err(cerr(
                             n,
-                            "an hvcc tabwrite~ without one table name (internal)",
+                            "it has more than one argument (hvcc reads only `$1`; the others are not verified)",
                         ))
                     }
                 };

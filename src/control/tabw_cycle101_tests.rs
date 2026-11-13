@@ -8,24 +8,25 @@ fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", text).expect("parses")
 }
 
-/// A `loadbang` bang into a `tabwrite~` (probe t101_start0's control part): the static path names the
-/// `tabwrite~` with the signal-table text, not the old "outside the static loadbang schedule" one.
+/// A `loadbang` bang into a `tabwrite~` (probe t101_start0's control part). Cycle 165 (w1-hvtabwrite, D7 step 3): hvcc
+/// mode lowers it on the run-time queue (libs/pd/tabwrite~.pd's control part, `QSim::send_hv_tabw`): one writer's
+/// cells, no signal-table text.
 #[test]
 fn tabwrite_sig_from_loadbang_has_true_text() {
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 10 phasor~ 1000;\n\
               #X obj 10 10 tabwrite~ t;\n#X obj 10 10 table t 2000;\n\
               #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n";
-    let e = ControlPlan::build(&pp(pd)).unwrap_err();
-    assert!(e.starts_with("control: `tabwrite~` (node 2): "), "{e}");
-    assert!(e.contains(SIGNAL_TABLE_REFUSAL), "{e}");
-    assert!(
-        !e.contains("tables are outside the static loadbang schedule"),
-        "{e}"
-    );
+    let plan = ControlPlan::build(&pp(pd))
+        .expect("lowers")
+        .expect("a plan");
+    let q = plan.queue.expect("the run-time queue");
+    assert_eq!(q.tabw_cells.len(), 1);
+    assert_eq!(q.tabw_cells[0].0, 2);
 }
 
 /// The three library patches' shape (a host `r` -> `sel` bang and a `stop` message into `tabwrite~`
-/// inlet 0, beside its signal input): still refused, the `tabwrite~` named with the new text.
+/// inlet 0, beside its signal input). Cycle 165: lowered on the queue too; a `set` into it keeps a refusal with
+/// its own text (HV_TABW_SET_REFUSAL), naming the `tabwrite~`.
 #[test]
 fn tabwrite_sig_from_host_receive_still_refused() {
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 10 10 table s 144000;\n#X obj 10 10 adc~;\n\
@@ -33,9 +34,14 @@ fn tabwrite_sig_from_host_receive_still_refused() {
               #X msg 10 10 stop;\n#X obj 10 10 dac~;\n\
               #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 2 0;\n#X connect 4 1 5 0;\n\
               #X connect 5 0 2 0;\n#X connect 1 0 6 0;\n";
-    let e = ControlPlan::build(&pp(pd)).unwrap_err();
+    let plan = ControlPlan::build(&pp(pd))
+        .expect("lowers")
+        .expect("a plan");
+    assert_eq!(plan.queue.expect("the queue").tabw_cells.len(), 1);
+    let set = pd.replace("#X msg 10 10 stop;", "#X msg 10 10 set t;");
+    let e = ControlPlan::build(&pp(&set)).unwrap_err();
     assert!(e.contains("`tabwrite~` (node 2)"), "{e}");
-    assert!(e.contains(SIGNAL_TABLE_REFUSAL), "{e}");
+    assert!(e.contains(HV_TABW_SET_REFUSAL), "{e}");
 }
 
 /// The control table objects keep the shared text (B26).

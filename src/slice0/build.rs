@@ -1314,21 +1314,29 @@ fn bgm_tabs(
     // and ordered against its readers, eval/tabsig.rs `hv_tabw_table`), an unconnected signal inlet reading hvcc's
     // zero buffer. One no message reaches is only checked: it never writes.
     if !patch.compat.follows_pd() {
-        let written: Vec<usize> = patch
-            .nodes
-            .iter()
-            .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabwrite~")
-            .filter(|n| crate::control::q_hv_tabw_target(patch, n))
-            .flat_map(|w| {
-                patch.nodes.iter().filter(move |r| {
-                    r.kind == pdparse::NodeKind::Object
-                        && matches!(r.name.as_str(), "tabread~" | "tabread4~")
-                        && r.args.first().is_some()
-                        && r.args.first() == w.args.first()
-                })
-            })
-            .map(|r| r.index)
-            .collect();
+        // The readers of the tables whose writers run before their readers (emitted before the outputs).
+        let mut written: Vec<usize> = Vec::new();
+        for w in patch.nodes.iter().filter(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && n.name == "tabwrite~"
+                && crate::control::q_hv_tabw_target(patch, n)
+        }) {
+            if !tabsig::hv_tabw_table(patch, w)?.1 {
+                continue;
+            }
+            written.extend(
+                patch
+                    .nodes
+                    .iter()
+                    .filter(|r| {
+                        r.kind == pdparse::NodeKind::Object
+                            && matches!(r.name.as_str(), "tabread~" | "tabread4~")
+                            && r.args.first().is_some()
+                            && r.args.first() == w.args.first()
+                    })
+                    .map(|r| r.index),
+            );
+        }
         for n in &patch.nodes {
             if n.kind != pdparse::NodeKind::Object || n.name != "tabwrite~" {
                 continue;
@@ -1367,13 +1375,13 @@ fn bgm_tabs(
             } else {
                 Signal::Sig(zero_inlet_key(n.index), 0.0)
             };
-            // A writer emitted before the outputs evaluates its input there: a reader of a written table in it
-            // would be read before that table's own writer (refused; not ordered this cycle).
+            // A writer emitted before the outputs evaluates its input there: a reader in it of a table whose own
+            // writer is emitted there too may be read before that write (refused; not ordered this cycle).
             if early {
                 if let Some(r) = written.iter().find(|r| input.find(**r).is_some()) {
                     return Err(format!(
-                        "`tabwrite~` (node {}): {}: its input reads a written table (node {}) and its own readers run \
-                         after it (not ordered this cycle)",
+                        "`tabwrite~` (node {}): {}: its input reads a table (reader node {}) whose writer also runs \
+                         before its readers (two such writers are not ordered this cycle)",
                         n.index,
                         tabsig::HV_TABW_REFUSAL,
                         r

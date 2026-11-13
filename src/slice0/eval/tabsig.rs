@@ -306,6 +306,13 @@ pub(in crate::slice0) fn hv_table(
         .collect::<Vec<_>>();
     let skip = match tw.as_slice() {
         [w] => Some(*w),
+        // two writers: the first one's refusal names the second
+        [w, ..] => {
+            if let Some(n) = patch.node(*w) {
+                hv_tabw_table(patch, n)?;
+            }
+            None
+        }
         _ => None,
     };
     if let Some((n, why)) = writer_of(patch, &name, skip, false) {

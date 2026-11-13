@@ -283,7 +283,8 @@ fn hv_refusals_name_their_cause() {
     }
 }
 
-/// `tabwrite~` and `tabosc4~` keep their hvcc-mode text.
+/// `tabosc4~` keeps its hvcc-mode text. Cycle 165 (w1-hvtabwrite): `tabwrite~` left it (lowered in hvcc mode:
+/// `hvtabwrite_cycle165_tests`); this patch, a loadbang bang into one recording a constant, now lowers.
 #[test]
 fn hv_other_signal_tables_keep_their_text() {
     for obj in ["tabwrite~ t", "tabosc4~ t"] {
@@ -292,6 +293,14 @@ fn hv_other_signal_tables_keep_their_text() {
              #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n{}",
             array_decl("t", "7", TAB_A)
         );
+        if obj.starts_with("tabwrite~") {
+            // without its `2 0 3 0` (an outlet the writer does not have) it lowers
+            let pd = pd.replace("#X connect 2 0 3 0;\n", "#X connect 1 0 3 0;\n");
+            if let Err(e) = lower(&pd, pdparse::CompatMode::Hvcc) {
+                panic!("{obj}: {e}");
+            }
+            continue;
+        }
         let e = refusal(&pd);
         assert!(
             e.contains("signal-rate table objects are not lowered by pdlang"),
