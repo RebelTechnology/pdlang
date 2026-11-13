@@ -432,7 +432,7 @@ full () {
   sigexpr_pd_run "$BIN"
   fexpr_pd_run "$BIN"
   tabsig_pd_run "$BIN"  # cycle 146 (w2-tabsig, D5 step 2b): tabread~ / tabread4~ vs libpd, inf dB
-  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155); cycle 157: + the reading array subcommands (p157)
+  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155); cycle 157: + the reading array subcommands (p157); cycle 158: + run-time tables (p158)
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -1612,7 +1612,7 @@ tabsig_pd () {
 # host `[r]` chains, onset / count in and out of range, a 64-point table's vectorised double sum, a control sub-patch.
 # p158 (cycle 158, w1-mtab, B88; harness/evidence/mtab-cycle158/probes) = tables written at run time: control
 # `tabwrite` from a metro counter and a host `[r Channel-A]`, `array set` with an onset and a list cut at the end, read
-# by a control `tabread` and `array size`; Pd's index clamps (negative, past the end, a fraction, +-1e10, NaN); an `#X
+# by a control `tabread` and `array size`; Pd's index clamps (negative, past the end, a fraction, +-1e10; NaN only in the unit tests); an `#X
 # array` with `#A` contents, a `table` without a size, a writer in a control sub-patch; a read-only `tabread` out of
 # range from a loadbang and from a host `[r]`.
 # hvcc mode keeps its refusals and has no row here.

@@ -112,7 +112,7 @@ ci/run.sh vanobj-pd
                     # cycle 158 (w1-mtab, B88): also the p158 run-time table probes (harness/evidence/mtab-cycle158/
                     #   probes, at least 8 rows per prefix p154 / p155 / p157 / p158): control `tabwrite` from a metro
                     #   and a host `[r]`, `array set` with an onset and a cut list, read by `tabread` / `array size`;
-                    #   Pd's index clamps (negative, past the end, a fraction, +-1e10, NaN), `#A` contents, a `table`
+                    #   Pd's index clamps (negative, past the end, a fraction, +-1e10; NaN only in unit tests), `#A` contents, a `table`
                     #   without a size, a writer in a control sub-patch, a read-only `tabread` out of range
 ```
 
