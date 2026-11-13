@@ -111,8 +111,8 @@ fn the_clamps_are_pds() {
         assert_eq!(pd_tabread4(&T8, f), T8[6], "at {f}");
     }
     // A point index: the formula at frac 0 is point i exactly.
-    for i in 2..6 {
-        assert_eq!(pd_tabread4(&T8, i as f32), T8[i], "at {i}");
+    for (i, v) in T8.iter().enumerate().take(6).skip(2) {
+        assert_eq!(pd_tabread4(&T8, i as f32), *v, "at {i}");
     }
     // Just inside: 1 + 2^-23 uses a b c d = points 0..3; 6 - 2^-21 uses points 4..7.
     let lo = f32::from_bits(1f32.to_bits() + 1);
