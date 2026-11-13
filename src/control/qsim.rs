@@ -773,6 +773,9 @@ impl<'a> QSim<'a> {
         if self.bp_cell.contains_key(&node) || self.lop_cell.contains_key(&node) {
             return self.send_sig_simple_filter(node, n, inlet, msg, out);
         }
+        if !self.p.compat.follows_pd() && self.tabw_cell.contains_key(&node) {
+            return self.send_hv_tabw(node, n, inlet, msg, out, depth);
+        }
         if self.tabp_cell.contains_key(&node)
             || self.tabo_cell.contains_key(&node)
             || self.tabw_cell.contains_key(&node)
@@ -1377,6 +1380,102 @@ impl<'a> QSim<'a> {
             return self.push(out, QStmt::Store(c, gain));
         }
         unreachable!("send_sig_simple_filter: no bp~ / lop~ cell")
+    }
+
+    /// Cycle 165 (w1-hvtabwrite, D7 step 3): a message into an hvcc-mode queue-driven `tabwrite~`: the control part of
+    /// hvcc's libs/pd/tabwrite~.pd (quotes in harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). Inlet 0
+    /// (the `inlet~ -~>`) goes to `__switchcase start stop set`: `start` with no argument (`slice 1 1`'s right outlet,
+    /// `[0(`) or `start F` (its left outlet, F) and every other message (the default case, `[0(`: a bang, a float, a
+    /// `clear`, ...) give the onset; `stop` is `[stop(`; `set` is refused. The onset goes to `__tabwrite_stoppable~f`'s
+    /// inlet 1 (HvSignalTabwrite.c:30-34: the head becomes `f >= 0 ? (hv_uint32_t) f : stopped`, applied by the signal
+    /// side from the value and command cells) and to the `-` whose `* -1`, `/` (by `samplerate / 1000`) and `t a a a`
+    /// clear the `__delay`, set its ms and schedule it; the delay's output is `[stop(`. The synthetic inlets
+    /// ([`HV_TABW_IN_STOP`] ..) are the loadbangs' and the delay's (`bq_hv_tabw_nodes`).
+    fn send_hv_tabw(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let c = *self.tabw_cell.get(&node).expect("an hvcc tabwrite~ cell");
+        match inlet {
+            HV_TABW_IN_STOP => return self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(2.0))),
+            HV_TABW_IN_SIZE => {
+                // `[table $1 size(` -> `system`: hTable_getSize, hvcc's length of the table (table_defs).
+                let name = match n.args.as_slice() {
+                    [Arg::Sym(s)] => s.clone(),
+                    _ => {
+                        return Err(cerr(
+                            n,
+                            "an hvcc tabwrite~ without one table name (internal)",
+                        ))
+                    }
+                };
+                let len = table_defs(self.p)?
+                    .into_iter()
+                    .find(|d| d.name == name)
+                    .map(|d| d.len)
+                    .ok_or_else(|| {
+                        cerr(
+                            n,
+                            &format!("no `#X array` or `table` named `{}` in the patch", name),
+                        )
+                    })?;
+                return self.push(out, QStmt::Store(c + HV_TABW_SIZE, QV::K(len as f32)));
+            }
+            HV_TABW_IN_SR => {
+                // `[samplerate(` -> `system` -> `[/ 1000]` (a float division).
+                let sr = self.let_(out, QE::Sr)?;
+                let q = self.bin(n, out, BinOp::Div, sr, QV::K(1000.0))?;
+                return self.push(out, QStmt::Store(c + HV_TABW_MSPS, q));
+            }
+            0 => {}
+            _ => {
+                return Err(cerr(
+                    n,
+                    &format!("`tabwrite~` has no inlet {} in hvcc", inlet),
+                ))
+            }
+        }
+        let onset = match (&msg[0], msg.get(1)) {
+            (QAtom::Sym(s), _) if s == "set" => return Err(cerr(n, HV_TABW_SET_REFUSAL)),
+            (QAtom::Sym(s), _) if s == "stop" => {
+                return self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(2.0)))
+            }
+            (QAtom::Sym(s), None) if s == "start" => QV::K(0.0),
+            (QAtom::Sym(s), Some(QAtom::F(v))) if s == "start" => v.clone(),
+            (QAtom::Sym(s), Some(_)) if s == "start" => return Err(cerr(n, HV_TABW_START_REFUSAL)),
+            _ => QV::K(0.0),
+        };
+        self.push(out, QStmt::Store(c + HV_TABW_VAL, onset.clone()))?;
+        self.push(out, QStmt::Store(c + HV_TABW_CMD, QV::K(1.0)))?;
+        let size = self.let_(out, QE::Load(c + HV_TABW_SIZE))?;
+        let a = self.bin(n, out, BinOp::Sub, onset, size)?;
+        let b = self.bin(n, out, BinOp::Mul, a, QV::K(-1.0))?;
+        let q = self.let_(out, QE::Load(c + HV_TABW_MSPS))?;
+        let ms = self.bin(n, out, BinOp::Div, b, q)?;
+        let d = self
+            .p
+            .edges
+            .iter()
+            .find(|e| {
+                e.dst_node == node
+                    && e.dst_inlet == HV_TABW_IN_STOP
+                    && self
+                        .p
+                        .node(e.src_node)
+                        .map(|s| s.name == "@hv __delay")
+                        .unwrap_or(false)
+            })
+            .map(|e| e.src_node)
+            .ok_or_else(|| cerr(n, "an hvcc tabwrite~ without its `__delay` (internal)"))?;
+        // `t a a a`, right to left: `[clear(`, the delay's ms, the scheduled float.
+        self.send(d, 0, &[QAtom::Sym("clear".into())], out, depth + 1)?;
+        self.send(d, 1, &[QAtom::F(ms.clone())], out, depth + 1)?;
+        self.send(d, 0, &[QAtom::F(ms)], out, depth + 1)
     }
 
     /// A message into a queue-driven signal table object (libpd / pdlang mode): `tabplay~`, `tabosc4~`'s phase,

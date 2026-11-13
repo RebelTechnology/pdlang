@@ -1029,6 +1029,33 @@ pub(super) fn emit_block_loop<'ctx>(
             }
         }
     }
+    // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run after it in hvcc's signal
+    // order, before the sample's outputs (its input holds no reader of a written table: build.rs checks), so they
+    // read this sample's write (eval/tabsig.rs `hv_tabw_sample`).
+    for (i, tw) in g.tab_ws.iter().enumerate() {
+        if tw.hv != Some(true) {
+            continue;
+        }
+        let x = eval_node(
+            &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+            &mut cache,
+        );
+        let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
+            q.tabw_words
+                .iter()
+                .find(|(n, _)| *n == tw.node)
+                .map(|(_, w)| qwc(builder, q.base, *w, &format!("hvtabw{}_cmd", i)))
+        });
+        super::eval::tabsig::hv_tabw_sample(
+            module,
+            builder,
+            lops[tw.slot].ym_ptr,
+            tw.data.len() as u64,
+            x,
+            cmd,
+            &format!("hvtabw{}", i),
+        );
+    }
     // hvcc's dac~ (HLangDac.py:41-56): each CONNECTED channel is one `__add~f`
     // whose inlet 0 is the (cascade-summed) signal and inlet 1 the output buffer
     // O<k>, zeroed every block (`__hv_zero_f`, Heavy_NAME.cpp:230-233), so the
@@ -1438,6 +1465,9 @@ pub(super) fn emit_block_loop<'ctx>(
     }
     // Cycle 147 (w2-tabwrite, pd modes): each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
     for (i, tw) in g.tab_ws.iter().enumerate() {
+        if tw.hv.is_some() {
+            continue;
+        }
         let x = eval_node(
             &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
             &mut cache,
@@ -1457,6 +1487,37 @@ pub(super) fn emit_block_loop<'ctx>(
             x,
             cmd,
             &format!("tabw{}", i),
+        );
+    }
+    // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run before it in hvcc's
+    // signal order, after the sample's outputs: every input first (a reader in one is read before any of these
+    // writes), then the writes (eval/tabsig.rs `hv_tabw_sample`).
+    let mut hv_late: Vec<(usize, FloatValue<'ctx>)> = Vec::new();
+    for (i, tw) in g.tab_ws.iter().enumerate() {
+        if tw.hv == Some(false) {
+            let x = eval_node(
+                &tw.input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                &mut cache,
+            );
+            hv_late.push((i, x));
+        }
+    }
+    for (i, x) in hv_late {
+        let tw = &g.tab_ws[i];
+        let cmd = ctl.and_then(|cl| cl.queue.as_ref()).and_then(|q| {
+            q.tabw_words
+                .iter()
+                .find(|(n, _)| *n == tw.node)
+                .map(|(_, w)| qwc(builder, q.base, *w, &format!("hvtabw{}_cmd", i)))
+        });
+        super::eval::tabsig::hv_tabw_sample(
+            module,
+            builder,
+            lops[tw.slot].ym_ptr,
+            tw.data.len() as u64,
+            x,
+            cmd,
+            &format!("hvtabw{}", i),
         );
     }
     // Cycle 117 (w1-pdvd): the next sample's tick index.

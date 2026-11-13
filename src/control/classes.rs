@@ -694,6 +694,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
             continue;
         }
+        // Cycle 165 (w1-hvtabwrite, D7 step 3): and `tabwrite~` (the queue drives a message-driven one, slice0 checks
+        // the writer and its table, eval/tabsig.rs `hv_tabw_table`).
+        if n.kind == NodeKind::Object && n.name == "tabwrite~" {
+            continue;
+        }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))

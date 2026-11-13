@@ -577,7 +577,9 @@ fn bq_prechecks(patch: &Patch) -> Result<(), String> {
 
 /// Phase 2: the queue expansion (libs/pd spliced in) and its edge index.
 fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
-    let (p, meta, origin) = expand_queue(patch)?;
+    let (mut p, mut meta, mut origin) = expand_queue(patch)?;
+    // Cycle 165 (w1-hvtabwrite): an hvcc-mode tabwrite~'s loadbangs and `__delay` (none in any earlier plan).
+    bq_hv_tabw_nodes(&mut p, &mut meta, &mut origin);
     let pos: HashMap<usize, usize> = p
         .nodes
         .iter()
@@ -1098,6 +1100,13 @@ fn bq_table_cells(sim: &mut QSim) {
         if q_tabw_target(p, n) {
             let c = sim.cells.len() as u32;
             sim.cells.extend([0.0f32, 0.0]);
+            sim.tabw_cell.insert(n.index, c);
+        }
+        // Cycle 165 (w1-hvtabwrite): an hvcc-mode one's HV_TABW_CELLS cells, all 0 (no command; the size and
+        // samplerate operands are 0 until their loadbangs, as the abstraction's `-` and `/` are).
+        if q_hv_tabw_target(p, n) {
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32; HV_TABW_CELLS as usize]);
             sim.tabw_cell.insert(n.index, c);
         }
     }
@@ -2076,6 +2085,109 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
         && p.edges
             .iter()
             .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+}
+
+/// Cycle 165 (w1-hvtabwrite, D7 step 3): an hvcc-mode `tabwrite~` with at least one control edge into its inlet 0
+/// (hvcc's libs/pd/tabwrite~.pd: an `inlet~ -~>` whose messages reach a `__switchcase start stop set`). The queue runs
+/// the abstraction's control part ([`QSim`]'s `send_hv_tabw`, with the synthetic loadbangs and `__delay` of
+/// [`bq_hv_tabw_nodes`]) and stores the write head's pending command in the writer's cells (`QueuePlan::tabw_cells`,
+/// [`HV_TABW_CELLS`] of them); the signal side applies it (slice0/eval/tabsig.rs `hv_tabw_sample`).
+pub fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
+    !p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "tabwrite~"
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+}
+
+/// Cycle 165: the cells of an hvcc-mode queue-driven `tabwrite~` (offsets from its first cell): the value a float
+/// into `__tabwrite_stoppable~f`'s inlet 1 sets the head from, the pending command (0 none, 1 set the head from the
+/// value, 2 stop), the abstraction's `-` right operand (the table's size, set by the size loadbang; 0 before it) and
+/// its `/` right operand (`samplerate / 1000`, set by the samplerate loadbang; 0 before it).
+pub const HV_TABW_VAL: u32 = 0;
+pub const HV_TABW_CMD: u32 = 1;
+pub const HV_TABW_SIZE: u32 = 2;
+pub const HV_TABW_MSPS: u32 = 3;
+pub const HV_TABW_CELLS: u32 = 4;
+
+/// Cycle 165: the inlets of the synthetic edges [`bq_hv_tabw_nodes`] adds into an hvcc-mode `tabwrite~` (the user's
+/// patch has only inlet 0): any message stops the head (the `stop` loadbang and the `__delay` both reach
+/// `[stop(`), a bang sets the size cell, a bang sets the `samplerate / 1000` cell.
+pub const HV_TABW_IN_STOP: usize = 11;
+pub const HV_TABW_IN_SIZE: usize = 12;
+pub const HV_TABW_IN_SR: usize = 13;
+
+/// Cycle 165: the object numbers of libs/pd/tabwrite~.pd's three loadbangs (size, samplerate, stop) and its
+/// `__delay`, which give the synthetic nodes their place in hvcc's init order (the key a spliced abstraction's object
+/// gets, `queue_libs::expand_queue`).
+const HV_TABW_TMPL_LB_SIZE: usize = 25;
+const HV_TABW_TMPL_LB_SR: usize = 26;
+const HV_TABW_TMPL_LB_STOP: usize = 27;
+const HV_TABW_TMPL_DELAY: usize = 19;
+
+/// Cycle 165 (w1-hvtabwrite): an hvcc-mode `set` into `tabwrite~` (libs/pd/tabwrite~.pd's `set` case: a table hash
+/// into `__tabwrite_stoppable~f`'s inlet 2 and a new size query) is not lowered.
+pub const HV_TABW_SET_REFUSAL: &str =
+    "a `set` message into `tabwrite~` (hvcc re-targets `__tabwrite_stoppable~f` and re-reads the table's size at run \
+     time) is not supported in hvcc mode";
+
+/// Cycle 165: a `start` whose argument is not a float (hvcc's `slice 1 1` passes it to `__tabwrite_stoppable~f` and
+/// to a control `-`) is not lowered.
+pub const HV_TABW_START_REFUSAL: &str =
+    "a `start` message into `tabwrite~` whose argument is not a float is not supported in hvcc mode";
+
+/// Cycle 165 (w1-hvtabwrite): the synthetic nodes of each hvcc-mode queue-driven `tabwrite~` in the expanded patch:
+/// libs/pd/tabwrite~.pd's loadbangs (`table $1 size` into the `-`, `samplerate` / 1000 into the `/`, `[stop(` into
+/// `__tabwrite_stoppable~f`) and its `__delay`, whose output reaches `[stop(` (quotes in
+/// harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). They take the abstraction's places in hvcc's init order
+/// (one canvas below the writer, keyed by their object numbers); the rest of the abstraction is `send_hv_tabw`.
+fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
+    let ws: Vec<Node> = p
+        .nodes
+        .iter()
+        .filter(|n| q_hv_tabw_target(p, n))
+        .cloned()
+        .collect();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for w in ws {
+        let (wd, wk) = meta.get(&w.index).cloned().unwrap_or((1, vec![w.index]));
+        let org = origin
+            .get(&w.index)
+            .cloned()
+            .unwrap_or((w.index, w.name.clone()));
+        let parts = [
+            (HV_TABW_TMPL_LB_SIZE, "loadbang", None, HV_TABW_IN_SIZE),
+            (HV_TABW_TMPL_LB_SR, "loadbang", None, HV_TABW_IN_SR),
+            (HV_TABW_TMPL_LB_STOP, "loadbang", None, HV_TABW_IN_STOP),
+            (
+                HV_TABW_TMPL_DELAY,
+                "@hv __delay",
+                Some(Arg::Num(0.0)),
+                HV_TABW_IN_STOP,
+            ),
+        ];
+        for (ti, name, arg, inlet) in parts {
+            p.nodes.push(Node {
+                index: next,
+                kind: NodeKind::Object,
+                name: name.to_string(),
+                args: arg.into_iter().collect(),
+                body: Vec::new(),
+            });
+            p.edges.push(Edge {
+                src_node: next,
+                src_outlet: 0,
+                dst_node: w.index,
+                dst_inlet: inlet,
+            });
+            let mut k = wk.clone();
+            k.push(ti);
+            meta.insert(next, (wd + 1, k));
+            origin.insert(next, org.clone());
+            next += 1;
+        }
+    }
 }
 
 /// Cycle 150 (w1-tabplaydone): is the edge `e` a control connection (a message)? Its source is a control outlet
