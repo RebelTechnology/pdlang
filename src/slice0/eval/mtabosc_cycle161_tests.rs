@@ -349,10 +349,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             written("#X obj 0 0 soundfiler;\n#X msg 0 0 read x.wav tt;\n", "#X connect 9 0 8 0;\n"),
             "`soundfiler`".to_string(),
         ),
-        (
-            written("#X obj 0 0 tabread4 tt;\n", "#X connect 3 0 8 0;\n#X connect 8 0 7 0;\n"),
-            "`tabread4` (node 8): class `tabread4` is not lowered".to_string(),
-        ),
+        // Cycle 162 (w1-ctltr4): the control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
         (
             written(
                 "#X obj 0 0 array size tt;\n#X msg 0 0 4;\n#X obj 0 0 tabplay~ tt;\n#X obj 0 0 dac~;\n",

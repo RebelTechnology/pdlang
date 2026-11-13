@@ -1,0 +1,113 @@
+# What pdlang's hvcc mode compiles of what hvcc compiles (D7)
+
+Cycle 162 (w3-hvscope, GOALS D7 step 1, G9), report-only. D7: every class of mainline hvcc's
+`docs/reference/objects/supported.md` lowered in hvcc mode or listed with a backlog item, and hvcc's `tests/*.py`
+passing native + wasm in hvcc mode, gated in `full`, except the tests hvcc skips or comments out and the D103
+oracle-blocked ones, each listed. This page is the starting census and the order of D7's next steps. Measured on
+project master b63cd4d7 + this branch (no `src/` change), the image `pdlang-ci:c31`, mainline hvcc v0.17.3
+(`6fa166d`, the bind-mounted oracle checkout). Commands and wall times: `harness/evidence/hvscope-cycle162/RESULTS.md`.
+
+## 1. Method
+
+**The class table** (`harness/hvcc-scope.tsv`, written by `harness/hvcc_scope.py --build`, re-measured by `--check`):
+one row per object or abstraction listed in supported.md's sections Message Objects, Signal Objects, Cyclone, Other
+externals and Supported Abstractions (214 rows). Each row gets one typical probe:
+
+| source of the box | rows | probe |
+|---|---|---|
+| vanilla Pd 0.56-5 creates it (`harness/forms/vanilla-0.56-5.tsv`) | 173 | `harness/forms/vanilla.py`'s args probe unchanged: its typical creation arguments and partners, a `[loadbang]` into a control box's left inlet, `[sig~ 1]` into every signal inlet, every outlet observed; ports as Pd reports them when it opens the box |
+| one of Pd's extra abstractions (hilbert~, complex-mod~, rev1~, rev2~, rev3~) | 5 | the same probe, the abstraction files (committed unchanged in `harness/evidence/hvscope-cycle162/pd-extra/` from the pinned Pd archive) next to it |
+| an hvcc library abstraction (pd2hv `libs/cyclone`, `libs/else`, `libs/heavy`) | 23 | the same probe shape, ports read from the abstraction's top-level inlets / outlets |
+| an hvcc built-in binop (cyclone's `equals~` ... `notequals~`, pd2hv `PdBinopObject`) | 6 | the same probe shape, two signal inlets, one signal outlet |
+| shipped by neither hvcc nor Pd (the ELSE library's `else/above` ...) | 7 | the bare box, unconnected |
+
+Three deliberate deviations from vanilla.py's probe, each from supported.md or hvcc itself: `expr~ $v1+1` instead of
+Pd 0.56's saved `expr~ \$v1+1` (hvcc's expr~ parser rejects the escaped form: `arpeggio.NoMatch: Expected '-' or '~'
+...`, first build of this cycle; hvcc's own tests/pd/signal_expr patches use `$v1`); `lop~ 1000` with its right inlet
+unconnected ("right inlet does not support signals"; with `[sig~ 1]` there hvcc still generates C and pdlang refuses
+it, B70); the atom boxes as `#X floatatom` / `#X symbolatom` records.
+
+Two verdicts on the same probe file: **hvcc** = `hvcc.compile_dataflow` in the image's hvcc venv (`generates C`, or
+its first error; Python's `random` pinned so the cRandom_init seeds are fixed) and **hvcc mode** = `pdlang
+-fcompat=hvcc -c` (`lowered`, `refused: <first error line>`, `unknown` or `error`). A probe the static route refuses
+is compiled again with vanilla.py's idle `[r pin]` queue variant (`lowered: on the run-time queue route only`: `log`),
+and a refusal for a missing noise~ / random seed again with the seeds of hvcc's own C (`lowered: with hvcc's seeds`:
+`noise~`, `random`), so a lowered row means pdlang compiles the probe, not that its output was compared (the suites
+below compare output).
+
+**The suites table** (`harness/evidence/hvscope-cycle162/leg_counts.py`, from this cycle's leg logs in
+`harness/evidence/hvscope-cycle162/logs/`): per `tests/*.py`, its test methods (`hvcc_scope.py --suites`), the ones
+hvcc skips or comments out, the D103 oracle-blocked ones, the `ci/run.sh` leg that runs them, whether `full` runs that
+leg, and the methods that pass native and wasm, written "N of M (K run)" (M = methods including commented-out ones,
+K = methods hvcc does not skip).
+
+## 2. The class table: totals
+
+| supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
+|---|---|---|---|---|
+| Message Objects | 108 | 108 | 106 | 2 |
+| Signal Objects | 67 | 67 | 57 | 10 |
+| Cyclone | 26 | 26 | 25 | 1 |
+| Other externals | 3 | 2 | 1 | 1 |
+| Supported Abstractions | 10 | 3 | 3 | 0 |
+| **total** | **214** | **206** | **192** | **14** |
+
+Of the 192 lowered rows, 189 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
+hvcc's seeds. The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
+none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
+`else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
+object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
+
+## 3. Where pdlang refuses what hvcc compiles (14 rows), by cause
+
+| cause | rows | pdlang's first error (abridged) | backlog item |
+|---|---|---|---|
+| signal-rate table objects | `tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~` | "signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time" | B88 (tables), B-OP7 (the OWL `tabwrite~` loopers); D7's first step |
+| | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
+| control that reads a signal | `bang~` | "control that reads a signal is outside the static loadbang schedule" | B97 |
+| | `samplerate~` | "value computation is not modelled by the static loadbang schedule" | B97 (proposed; B-OP10 lists `samplerate~` for the pd modes only) |
+| run-time messages into the signal graph | `hilbert~` | "message edge from `msg` into the signal-only object `biquad~` inlet 0" (its loadbang coefficient lists) | B13 (run-time coefficient messages into filters) |
+| classes pdlang has no kernel for | `rsqrt~`, `q8_rsqrt~` | "unsupported object class ...: pdlang does not lower it yet" | none: a new D7 item (two small kernels) |
+| | `bitsafe~` | the same | B65 (cyclone corners); also the unrun test_bitsafe vector |
+| control classes | `poly` | "is not a supported control target" | B52; also the unrun test_poly vector |
+| | `else/popmenu` | "is not a supported control target" (hvcc converts it to `[f ]` like `else/knob`, which pdlang lowers) | none: a new D7 item (with the GUI value objects of cycle 51) |
+| symbol values | `symbolatom` | "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] ...: a symbol-valued `__var`" | B78 (the symbol families BF-8 / BF-16) |
+
+## 4. The suites table
+
+`leg_counts.py`'s output, this cycle's runs (logs in `harness/evidence/hvscope-cycle162/logs/`):
+
+| tests/*.py | methods | hvcc skips / comments out | D103 oracle-blocked | leg | in `full` | native | wasm |
+|---|---|---|---|---|---|---|---|
+| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row) | ctlvec-pdlang | yes | 105 of 108 (107 run) | 105 of 108 (107 run) |
+| test_control_expr.py | 48 | test_complex_expr2 (commented out) | - | ctlexpr | yes | 47 of 48 (47 run) | 47 of 48 (47 run) |
+| test_midi.py | 14 | test_midiin | test_midiin (`midivec --all`: hvcc's native build prints 0 of the golden's 465 lines) | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
+| test_midi_out.py | 14 | test_midiout (no golden file) | - | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
+| test_signal.py | 2 | - | - | sweep (corpus rows verbatim_test-line, verbatim_test-phasor-control; SNR vs hvcc, not vs hvcc's golden .wav) | yes (`sweep_quick`) | 2 of 2 (2 run) | 2 of 2 (2 run) |
+| test_signal_cyclone.py | 14 | test_bit_shift | - | cyclone | yes | 12 of 14 (13 run) | 12 of 14 (13 run) |
+| test_signal_expr.py | 50 | test_var_types, test_complex_expr2 (commented out) | - | sigexpr | yes | 48 of 50 (48 run) | 48 of 50 (48 run) |
+| test_speed.py | 2 | the whole module (`raise unittest.SkipTest()`) | - | bench (bench_pd.py's speed/ rows, a number, not a pass) | no | - | - |
+| test_speed_avx.py | 1 | the whole module | - | bench (the same tests/pd/speed patches) | no | - | - |
+| **total** (without the speed files) | **250** | | | | | **240 of 250 (243 run)** | **240 of 250 (243 run)** |
+
+The 3 methods hvcc runs that no gated leg passes: **test_poly** (`poly`, B52: "is not a supported control source"),
+**test_bitsafe** (`bitsafe~`, B65) and **test_list_store2** (oracle-blocked, above). The `ctlvec` leg (hvcc's side
+only, not in `full`) also finds hvcc defects: test_inlet DIFF on HV_SIMD_SSE, test_array_long and test_threshold
+crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIMD_NONE, where all three MATCH.
+
+## 5. Proposed order of D7's next steps
+
+1. **The table objects in hvcc mode**: `tabread~`, `tabread4~`, `tabwrite~` first (one shared cause), then
+   `tabosc4~` and `tabplay~` (its done-bang outlet also needs B97's signal-to-control edge). The pd modes already
+   lower all five over constant and run-time tables (cycles 146, 160, 161, gated in `tabsig-pd` / `vanobj-pd`); hvcc
+   mode needs hvcc's own semantics (C3: matched against hvcc), and unblocks B-OP7's `tabwrite~` loopers.
+2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge, `pd
+   @hv_obj`), measured by `plib` / `plib-gate`, not by this census (its probes take no host input).
+3. **Control that reads a signal**: `bang~`, `samplerate~` (B97), which also finishes `tabplay~`.
+4. **Run-time messages into the signal graph**: `hilbert~`'s `biquad~` coefficient lists (B13), `lop~`'s signal right
+   inlet (B70).
+5. **The small classes**: `rsqrt~`, `q8_rsqrt~`, `bitsafe~` (then test_bitsafe joins the `cyclone` leg), `poly`
+   (then test_poly joins `ctlvec-pdlang`), `symbolatom` (B78), `else/popmenu`.
+6. **Gate the census**: the `hvcc-scope` leg (`harness/evidence/hvscope-cycle162/hvscope-leg.patch`, report-only
+   today) joins `full`, so a row that moves is seen; then D7's acceptance is this page with every refused row gone or
+   listed.

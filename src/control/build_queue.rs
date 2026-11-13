@@ -57,6 +57,8 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::PdIdx(n, a) => QE::PdIdx(*n, map_qv(a, f)),
         QE::CellAt(c, n, a) => QE::CellAt(*c, *n, map_qv(a, f)),
         QE::CellRange(op, c, n, o, k) => QE::CellRange(*op, *c, *n, map_qv(o, f), map_qv(k, f)),
+        QE::PdTab4(t, a) => QE::PdTab4(*t, map_qv(a, f)),
+        QE::Cell4(c, n, a) => QE::Cell4(*c, *n, map_qv(a, f)),
     }
 }
 

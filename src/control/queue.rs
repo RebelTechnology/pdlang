@@ -85,6 +85,12 @@ pub enum QE {
     /// `array_rangeop_getrange`, `o` in `0 .. len`, `k` in `0 .. len - o`; the IR clamps both again). A loop over the
     /// cells at run time ([`CellOp`], [`cell_range_value`]).
     CellRange(CellOp, u32, u32, QV, QV),
+    /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` (`d_array.c:855-889` `tabread4_float`, libpd.a's
+    /// order: [`pd_tabread4`]) at the float `f` over READ-ONLY table `t` ([`QueuePlan::tables`], at least 4 points).
+    /// Every input reads inside the table (the IR clamps the point to `1 .. len - 3`).
+    PdTab4(u32, QV),
+    /// Cycle 162: [`QE::PdTab4`] over the run-time-written table held in the cells `base .. base + len` (`len >= 4`).
+    Cell4(u32, u32, QV),
 }
 
 /// Cycle 159 (w1-mtabrange): what a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
@@ -1378,6 +1384,14 @@ impl<'a> QMachine<'a> {
                             let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
                             self.cells[(*base + i) as usize]
                         }
+                        // Cycle 162 (w1-ctltr4): Pd's control `tabread4`.
+                        QE::PdTab4(t, a) => {
+                            pd_tabread4(&self.p.tables[*t as usize], Self::val(loc, a))
+                        }
+                        QE::Cell4(base, len, a) => pd_tabread4(
+                            &self.cells[*base as usize..(*base + *len) as usize],
+                            Self::val(loc, a),
+                        ),
                         // Cycle 159 (w1-mtabrange): `array sum` / `max` / `min` over a run-time-written table.
                         QE::CellRange(op, base, len, o, k) => cell_range_value(
                             *op,
@@ -1682,6 +1696,40 @@ pub fn pd_tab_index(len: u32, f: f32) -> u32 {
         n as u32
     }
 }
+
+/// Cycle 162 (w1-ctltr4, D5 / B88): Pd 0.56-5's control `tabread4` at `f` over the points `d` (pure-data f009fd8d
+/// `src/d_array.c:855-889` `tabread4_float`), in the order and types of the `-ffast-math` libpd.a
+/// (`harness/evidence/ctltr4-cycle162/tabread4_float.dis`): fewer than 4 points output 0; `f <= 1` (ordered) outputs
+/// point 1; `f >= (float)(n - 2)` point `n - 2`; else `i = (int)f` (`cvttss2si`), `frac = f - (float)i`, `a b c d` =
+/// points `i - 1 .. i + 2`, `cminusb = c - b` and, in f32, `t = (((a - d) + cminusb * 3) * frac - (a + a)) + (b * 3 -
+/// d)` (fast-math moved the C's minus inside), then in f64 `w = (1 - frac) * (double)0.1666667f` and the value
+/// `(float)(((double)t * w + cminusb) * frac + b)`. A NaN `f` passes both clamps (Pd then reads `vec[INT_MIN]`,
+/// outside the array): here `i` is clamped to `1 .. n - 3` (a no-op for every other `f`) and the value is NaN.
+pub fn pd_tabread4(d: &[f32], f: f32) -> f32 {
+    let n = d.len();
+    if n < 4 {
+        return 0.0;
+    }
+    if f <= 1.0 {
+        return d[1];
+    }
+    if f >= (n as i32 - 2) as f32 {
+        return d[n - 2];
+    }
+    let i = x86_cvtt(f).clamp(1, n as i32 - 3);
+    let frac = f - i as f32;
+    let i = i as usize;
+    let (a, b, c, dd) = (d[i - 1], d[i], d[i + 1], d[i + 2]);
+    let cmb = c - b;
+    let t = (((a - dd) + cmb * 3.0) * frac - (a + a)) + (b * 3.0 - dd);
+    let w = (1.0 - frac as f64) * (0.1666667f32 as f64);
+    ((((t as f64) * w + cmb as f64) * frac as f64) + b as f64) as f32
+}
+
+// Cycle 162 (w1-ctltr4, D5 / B88): the control `tabread4` (reference machine and IR).
+#[cfg(test)]
+#[path = "ctltr4_cycle162_tests.rs"]
+mod ctltr4_cycle162_tests;
 
 // Cycle 135 (w2-sclk441, K4): the sample clock against Pd's double clock at every rate (reference machine and IR).
 #[cfg(test)]

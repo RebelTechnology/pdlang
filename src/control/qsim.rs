@@ -726,10 +726,11 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && is_pd_array_box(n) {
             return self.pd_array_q(node, n, inlet, msg, out, depth);
         }
-        // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c).
+        // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c). Cycle 162
+        // (w1-ctltr4): and `tabread4`.
         if self.p.compat.follows_pd()
             && n.kind == NodeKind::Object
-            && (n.name == "tabwrite" || n.name == "tabread")
+            && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
         {
             return self.pd_tab_q(node, n, inlet, msg, out, depth);
         }
@@ -2852,7 +2853,8 @@ impl<'a> QSim<'a> {
     /// table's cells when it is written at run time, else of its read-only constant table (hvcc's contents,
     /// [`QueuePlan::tables`]); `npoints == 0` outputs 0. A `set` of the box's own table is a no-op; of another table
     /// it is refused ([`PD_TAB_SET_REFUSAL`]). Any other message into `tabread` makes Pd post "no method" and output
-    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it).
+    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it). Cycle 162 (w1-ctltr4): `tabread4` as
+    /// `tabread`, its value [`pd_tabread4`] (`QE::Cell4` over the cells, `QE::PdTab4` over a read-only table).
     pub(super) fn pd_tab_q(
         &mut self,
         node: usize,
@@ -2909,8 +2911,18 @@ impl<'a> QSim<'a> {
             Some([f, ..]) if inlet == 0 => f.clone(),
             _ => return Ok(()),
         };
+        // Cycle 162 (w1-ctltr4, D5 / B88): `tabread4` (`tabread4_float`, [`pd_tabread4`]; one inlet, as `tabread`).
+        let four = n.name == "tabread4";
         if self.mtab_init.contains_key(&t) {
             let (base, len) = self.mtab(n, &t)?;
+            if four {
+                let v = if len < 4 {
+                    QV::K(0.0)
+                } else {
+                    self.let_(out, QE::Cell4(base, len, f))?
+                };
+                return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+            }
             let i = self.let_(out, QE::PdIdx(len, f))?;
             let v = self.let_(out, QE::CellAt(base, len, i))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
@@ -2926,12 +2938,19 @@ impl<'a> QSim<'a> {
             },
         };
         let len = data.len() as u32;
+        if four && len < 4 {
+            return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
+        }
         if len == 0 {
             return self.emit(node, 0, &[QAtom::F(QV::K(0.0))], out, depth);
         }
         if let (QV::K(x), false) = (&f, folded) {
             let x = *x;
-            let v = data[pd_tab_index(len, x) as usize];
+            let v = if four {
+                pd_tabread4(&data, x)
+            } else {
+                data[pd_tab_index(len, x) as usize]
+            };
             return self.emit(node, 0, &[QAtom::F(QV::K(v))], out, depth);
         }
         let ti = match self.tab_idx.get(&t) {
@@ -2943,6 +2962,10 @@ impl<'a> QSim<'a> {
                 i
             }
         };
+        if four {
+            let v = self.let_(out, QE::PdTab4(ti, f))?;
+            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+        }
         let i = self.let_(out, QE::PdIdx(len, f))?;
         let mut a = Vec::new();
         let v = self.let_(&mut a, QE::TabRead(ti, i.clone()))?;
