@@ -69,6 +69,11 @@
 #                     # cycle 144 (D5 step 1): cargo build + the `full` leg harness/forms/vanilla.py --check: every box
 #                     # vanilla Pd 0.56-5 (libpd) creates, re-created in libpd and compiled by pdlang in each mode, keeps
 #                     # its row of harness/forms/vanilla-0.56-5.tsv (and docs/FORMS.md's section is not stale)
+#   ci/run.sh hvcc-scope
+#                     # cycle 162 (D7 step 1); a leg of `full` since cycle 163 (D7 step 2), alone here:
+#                     # cargo build + harness/hvcc_scope.py --check: every object /
+#                     # abstraction of mainline hvcc's supported.md, probed, keeps hvcc's verdict and pdlang's hvcc-mode
+#                     # result of its row of harness/hvcc-scope.tsv (docs/HVCC-SCOPE.md)
 #   ci/run.sh sweep [sweep.py args]
 #                     # cargo build, then harness/sweep.py --corpus: every corpus patch
 #                     # (anchors + verbatim hvcc tests + probes) x native/wasm/ARM x
@@ -439,7 +444,8 @@ full () {
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
+  hvcc_scope_run "$BIN"  # cycle 163 (w1-arrq, D7 step 2): mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1986,6 +1992,35 @@ vanilla_inv () {
   say "vanilla-inv tier: PASS"
 }
 
+# hvcc-scope (cycle 162, w3-hvscope, GOALS D7 step 1; a gated leg of `full` since cycle 163, D7 step 2, right after
+# vanilla-inv): harness/hvcc_scope.py
+# --check probes every object / abstraction of mainline hvcc's docs/reference/objects/supported.md (vanilla.py's args
+# probe for a vanilla box), runs hvcc's compile_dataflow and `pdlang -fcompat=hvcc -c` on it, and FAILS when a row,
+# hvcc's verdict or pdlang's result differs from harness/hvcc-scope.tsv. Re-measure with `--build` after a change that
+# moves a row (docs/HVCC-SCOPE.md). ~20 s warm. `ci/run.sh hvcc-scope` runs the leg alone.
+hvcc_scope_run () {  # $1 = pdlang binary
+  local bin="$1" t0 rc
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  say "hvcc-scope: harness/hvcc_scope.py --check (hvcc's supported.md, hvcc vs pdlang hvcc mode, vs harness/hvcc-scope.tsv)"
+  python3 "$HARNESS/hvcc_scope.py" --check --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_hvcc_scope" --jobs 4
+  rc=$?
+  echo "hvcc-scope wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "hvcc-scope: a supported.md row, hvcc's verdict or pdlang's hvcc-mode result differs from harness/hvcc-scope.tsv (rc=$rc)"
+  echo "hvcc-scope: PASS"
+}
+
+hvcc_scope () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  hvcc_scope_run "$BIN"
+  say "hvcc-scope tier: PASS"
+}
+
 fm_gate () {
   versions
   cd "$SRC" || fail "cannot cd to $SRC"
@@ -2035,6 +2070,7 @@ case "${1:-}" in
   fm-gate) fm_gate ;;
   forms-gate) forms_gate ;;
   vanilla-inv) vanilla_inv ;;
+  hvcc-scope) hvcc_scope ;;
   example) example ;;
   full)  full ;;
   bench) bench ;;
@@ -2064,5 +2100,5 @@ case "${1:-}" in
   tabsig-pd) shift; tabsig_pd "$@" ;;
   vanobj-pd) shift; vanobj_pd "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|vanobj-pd|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|vanobj-pd|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
