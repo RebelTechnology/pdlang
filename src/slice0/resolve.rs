@@ -1013,7 +1013,15 @@ fn resolve_table(
         // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode reads a read-only table as vanilla Pd does
         // (eval/tabsig.rs); hvcc mode keeps the walk's unknown-class refusal below.
         "tabread~" | "tabread4~" => {
-            let (data, writer) = tabsig::pd_table_w(patch, src)?;
+            // Cycle 160 (w1-mtabsig, B88): a table a control `tabwrite` / `array set` writes at run time (the queue
+            // plan's `mtabs`) is read from its queue cells (eval.rs `Signal::TabRead`, `tabsig::mtab_buf`).
+            let mtabs: &[(String, u32, u32)] = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.mtabs.as_slice())
+                .unwrap_or(&[]);
+            let (data, writer) = tabsig::pd_table_w(patch, src, mtabs)?;
             // Cycle 147 (w2-tabwrite): a table a message-driven tabwrite~ writes is read from its run-time slot.
             let slot = writer.map(|w| {
                 match lops_order

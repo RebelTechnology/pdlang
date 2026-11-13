@@ -356,11 +356,12 @@ fn each_unbuilt_shape_is_refused_by_name() {
             "`array get` over table `tt`, written at run time, with a range of 300 points (more than the 255",
         ),
         (
+            // Cycle 160 (w1-mtabsig): `tabread4~` over a written table is built; `tabplay~` keeps the refusal.
             written(
-                "#X obj 0 0 tabread4~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",
+                "#X obj 0 0 tabplay~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n",
                 "#X connect 10 0 8 0;\n#X connect 8 0 9 0;\n",
             ),
-            "`tabread4~` over table `tt`, which `tabwrite` (node 5) writes at run time",
+            "`tabplay~` over table `tt`, which `tabwrite` (node 5) writes at run time",
         ),
         (
             written(

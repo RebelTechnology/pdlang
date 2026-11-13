@@ -231,13 +231,15 @@ fn written(more: &str, edges: &str) -> String {
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
     // Cycle 159 (w1-mtabrange): `array sum` / `get` over a written table are built (mtabrange_cycle159_tests.rs).
+    // Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` over a written table are built (slice0
+    // eval/mtabsig_cycle160_tests.rs); `tabosc4~` keeps the refusal.
     let cases: [(String, &str); 7] = [
         (
             written(
-                "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",
+                "#X obj 0 0 tabosc4~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",
                 "#X connect 10 0 8 0;\n#X connect 8 0 9 0;\n",
             ),
-            "`tabread~` over table `tt`, which `tabwrite` (node 5) writes at run time",
+            "`tabosc4~` over table `tt`, which `tabwrite` (node 5) writes at run time",
         ),
         (
             written(

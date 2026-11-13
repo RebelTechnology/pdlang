@@ -119,6 +119,11 @@ ci/run.sh vanobj-pd
                     #   `min` over a table a metro `tabwrite` / `array set` writes, with a run-time onset (negative,
                     #   past the end, a host `[r]`) and count, a range cut at the end, max / min ties, `#A` contents
                     #   then `array set`, libpd's sum order, a 1024-point table
+                    # cycle 160 (w1-mtabsig, B88): also the p160 probes (harness/evidence/mtabsig-cycle160/probes,
+                    #   at least 8 rows per prefix p154 / p155 / p157 / p158 / p159 / p160): `tabread~` / `tabread4~`
+                    #   (no onset, a signal onset) over a table a metro / delayed / host `tabwrite` or `array set`
+                    #   writes, `#A` contents, a `table`, an `array define`, indices below 0 and past the end, a
+                    #   1024-point table, a control `tabread` beside the signal reader
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

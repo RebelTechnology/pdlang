@@ -691,6 +691,10 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family
+    /// once, in the order the single function tested its arms, and calls the family function that holds those arms
+    /// unchanged (docs/ARCHITECTURE.md 1.3). A family function re-tests its own arms in file order and ends in
+    /// `unreachable!`; `send_sig_source` is called from three places, as its arms were.
     fn send_inner(
         &mut self,
         node: usize,
@@ -706,6 +710,99 @@ impl<'a> QSim<'a> {
         if msg.is_empty() {
             return Err(cerr(n, "an empty message (internal)"));
         }
+        if n.kind == NodeKind::Placeholder {
+            return self.send_msg_box(node, n, msg, out, depth);
+        }
+        let nm = n.name.as_str();
+        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
+        if is_expr_obj(n) {
+            return self.expr_q(n, inlet, msg, out, depth);
+        }
+        let first_f = match &msg[0] {
+            QAtom::F(v) => Some(v.clone()),
+            _ => None,
+        };
+        // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
+        if self.p.compat.follows_pd() && is_pd_array_box(n) {
+            return self.pd_array_q(node, n, inlet, msg, out, depth);
+        }
+        // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c).
+        if self.p.compat.follows_pd()
+            && n.kind == NodeKind::Object
+            && (n.name == "tabwrite" || n.name == "tabread")
+        {
+            return self.pd_tab_q(node, n, inlet, msg, out, depth);
+        }
+        if self.p.compat.follows_pd() && (is_pd_value_box(n) || nm == PD_VCOMMON) {
+            return self.send_pd_value(node, n, inlet, msg, out, depth);
+        }
+        if nm == HV_VAR
+            || float_obj_value(n).is_some()
+            || nm.starts_with(HV_SWITCH)
+            || nm == HV_SLICE
+            || nm == HV_CAST_B
+            || is_bang_obj(n)
+            || nm == HV_UNUSED_INLET
+            || nm == HV_IF
+            || nm == "@hv __delay"
+            || nm == "@hv system"
+            || nm == HV_FLOOR
+            || nm == HV_CEIL
+            || nm == HV_PACK
+            || nm == HV_RANDOM
+        {
+            return self.send_hv_prim(node, n, inlet, msg, out, depth, first_f);
+        }
+        if nm == PD_TIMER || nm == PD_LINE || nm == PD_RANDOM {
+            return self.send_pd_prim(node, n, inlet, msg, out, depth);
+        }
+        if nm == HV_TABLEN || nm == HV_TABREAD {
+            return self.send_hv_tabread(node, n, inlet, msg, out, depth);
+        }
+        if is_hv_prim(n) {
+            return Err(cerr(n, QUEUE_OBJ_REFUSAL));
+        }
+        if self.line_cell.contains_key(&node) {
+            return self.send_sig_source(node, n, inlet, msg, out, first_f);
+        }
+        if self.bp_cell.contains_key(&node) || self.lop_cell.contains_key(&node) {
+            return self.send_sig_simple_filter(node, n, inlet, msg, out);
+        }
+        if self.tabp_cell.contains_key(&node)
+            || self.tabo_cell.contains_key(&node)
+            || self.tabw_cell.contains_key(&node)
+        {
+            return self.send_sig_table(node, n, inlet, msg, out);
+        }
+        if self.biquad_cell.contains_key(&node) || self.vcf_cell.contains_key(&node) {
+            return self.send_sig_raw_filter(node, n, inlet, msg, out);
+        }
+        if (!self.osc_cell.contains_key(&node) && self.phase_cell.contains_key(&node))
+            || self.sig_cell.contains_key(&node)
+        {
+            return self.send_sig_source(node, n, inlet, msg, out, first_f);
+        }
+        if self.thr_cell.contains_key(&node) || self.snap_cell.contains_key(&node) {
+            return self.send_sig_probe(node, n, inlet, msg, out, depth);
+        }
+        if self.osc_cell.contains_key(&node) {
+            return self.send_sig_source(node, n, inlet, msg, out, first_f);
+        }
+        if n.kind == NodeKind::Object && (binop_of(nm).is_some() || unop_of(nm).is_some()) {
+            return self.send_arith(node, n, inlet, msg, out, depth, first_f);
+        }
+        self.send_flow(node, n, inlet, msg, out, depth, first_f)
+    }
+
+    /// A message box: each `;`-free part, its `$k` from the incoming message, sent from outlet 0.
+    fn send_msg_box(
+        &mut self,
+        node: usize,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         if n.kind == NodeKind::Placeholder {
             if n.name != "msg" {
                 return Err(cerr(n, QUEUE_OBJ_REFUSAL));
@@ -748,27 +845,20 @@ impl<'a> QSim<'a> {
             }
             return Ok(());
         }
+        unreachable!("send_msg_box: not a message box")
+    }
+
+    /// libpd / pdlang mode's `value` / `v` and its `vcommon` receiver.
+    fn send_pd_value(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let nm = n.name.as_str();
-        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
-        if is_expr_obj(n) {
-            return self.expr_q(n, inlet, msg, out, depth);
-        }
-        let first_f = match &msg[0] {
-            QAtom::F(v) => Some(v.clone()),
-            _ => None,
-        };
-        let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
-        // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
-        if self.p.compat.follows_pd() && is_pd_array_box(n) {
-            return self.pd_array_q(node, n, inlet, msg, out, depth);
-        }
-        // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c).
-        if self.p.compat.follows_pd()
-            && n.kind == NodeKind::Object
-            && (n.name == "tabwrite" || n.name == "tabread")
-        {
-            return self.pd_tab_q(node, n, inlet, msg, out, depth);
-        }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
         // NAME, 0 at creation, held by the name's first-created box.
@@ -814,6 +904,24 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
             };
         }
+        unreachable!("send_pd_value: not a value box")
+    }
+
+    /// hvcc's control primitives: `__var` and the number classes, `__switchcase`, `__slice`, `__cast_b` / bang,
+    /// `__unused_inlet`, `__if`, `__delay`, `system`, `__floor` / `__ceil`, `__pack`, `__random`.
+    #[allow(clippy::too_many_arguments)]
+    fn send_hv_prim(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+        first_f: Option<QV>,
+    ) -> Result<(), String> {
+        let nm = n.name.as_str();
+        let num = |i: usize| n.args.get(i).and_then(|a| a.as_num()).unwrap_or(0.0);
         if nm == HV_VAR || float_obj_value(n).is_some() {
             if inlet > 1 {
                 return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));
@@ -1011,6 +1119,20 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
             };
         }
+        unreachable!("send_hv_prim: not an hvcc control primitive")
+    }
+
+    /// Pd's stateful control objects lowered to queue primitives: `timer`, control `line`, `random`.
+    fn send_pd_prim(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let nm = n.name.as_str();
         // Cycle 116 (w1-pdrandom, D2): Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
         // one of `rand_cells`) and `x_f` (f32) right after it; its state starts at the box's `random_seed_map` entry.
         // A run-time `seed` value is refused (QUEUE_VALUE_REFUSAL); a run-time range is stored.
@@ -1096,6 +1218,20 @@ impl<'a> QSim<'a> {
                 PdRandomMsg::Ignore => Ok(()),
             };
         }
+        unreachable!("send_pd_prim: not a Pd control primitive")
+    }
+
+    /// hvcc's `__tablen` / `__tabread` (libs/pd/tabread.pd) over a read-only table.
+    fn send_hv_tabread(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let nm = n.name.as_str();
         // Cycle 73 (w1-fm9, B-OP5 step 9, quotes fm9-cycle73 [C3] [C4]): libs/pd/tabread.pd on the run-time queue,
         // for a READ-ONLY table (no `tabwrite` in the patch, [`queue_tabread`]). `__tablen` (tabread.pd's `symbol $1`
         // -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the creation-arg table; `__tabread`
@@ -1153,36 +1289,18 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, &format!("`__tabread` has no inlet {}", inlet))),
             };
         }
-        if is_hv_prim(n) {
-            return Err(cerr(n, QUEUE_OBJ_REFUSAL));
-        }
-        // Cycle 63 (B70): a message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
-        // fire1-cycle63 [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
-        if let Some(c) = self.line_cell.get(&node).cloned() {
-            if inlet > 1 {
-                return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
-            }
-            return match (&msg[0], msg.get(1)) {
-                (QAtom::F(v), Some(QAtom::F(ms))) => self.push(
-                    out,
-                    QStmt::LineSet {
-                        cell: c,
-                        v: v.clone(),
-                        ms: Some(ms.clone()),
-                    },
-                ),
-                (QAtom::F(v), _) => self.push(
-                    out,
-                    QStmt::LineSet {
-                        cell: c,
-                        v: v.clone(),
-                        ms: None,
-                    },
-                ),
-                (QAtom::Sym(s), _) if s == "stop" => self.push(out, QStmt::LineStop(c)),
-                _ => Ok(()), // a bang / another symbol: neither branch of sLine_onMessage
-            };
-        }
+        unreachable!("send_hv_tabread: not `__tablen` / `__tabread`")
+    }
+
+    /// A message into a queue-driven hvcc-abstraction filter's frequency inlet: `bp~`, `lop~` / `hip~`.
+    fn send_sig_simple_filter(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
         // Cycle 63 (B70): a message into a queue-driven `bp~`'s centre-frequency inlet: libs/pd/bp~.pd's
         // `[f $1]` (stores a float, outputs it; a bang outputs the stored value) then the coefficient chain
         // ([B1]) with the creation q and the loadbang's sample rate, in hvcc's f32 order; the three biquad
@@ -1253,6 +1371,19 @@ impl<'a> QSim<'a> {
             self.push(out, QStmt::Store(c + 1, b))?;
             return self.push(out, QStmt::Store(c, gain));
         }
+        unreachable!("send_sig_simple_filter: no bp~ / lop~ cell")
+    }
+
+    /// A message into a queue-driven signal table object (libpd / pdlang mode): `tabplay~`, `tabosc4~`'s phase,
+    /// `tabwrite~`.
+    fn send_sig_table(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
         // Cycle 149 (w1-tabplay, libpd / pdlang mode): a message into a queue-driven `tabplay~` (d_array.c): the list
         // method `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list; atom k a missing or symbol
         // atom: 0) stores its onset and length and the pending command 1; `stop` stores 2 (the last one of a sample
@@ -1338,6 +1469,18 @@ impl<'a> QSim<'a> {
                 None => self.push(out, QStmt::Store(c + 1, QV::K(2.0))),
             };
         }
+        unreachable!("send_sig_table: no tabplay~ / tabosc4~ / tabwrite~ cell")
+    }
+
+    /// A message into a queue-driven raw filter's coefficient inlet: `biquad~` (libpd / pdlang mode), `vcf~`'s q.
+    fn send_sig_raw_filter(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
         // Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): a message into a queue-driven `biquad~`'s left inlet. A float
         // is Pd's input scalar (CLASS_MAINSIGNALIN), unused while a signal is connected (q_biquad_target): nothing. A
         // list of two or more atoms (or a bang: an empty list, pd_defaultbang) is `sigbiquad_list`: element k (a
@@ -1508,6 +1651,47 @@ impl<'a> QSim<'a> {
             }
             return self.push(out, QStmt::If(QCond::NonZero(ge), hi, lo));
         }
+        unreachable!("send_sig_raw_filter: no biquad~ / vcf~ cell")
+    }
+
+    /// A message into a queue-driven signal source: `line~`, an `osc~`'s phase inlet, a message-driven `sig~`, a
+    /// k-rate `osc~`.
+    fn send_sig_source(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        first_f: Option<QV>,
+    ) -> Result<(), String> {
+        // Cycle 63 (B70): a message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
+        // fire1-cycle63 [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
+        if let Some(c) = self.line_cell.get(&node).cloned() {
+            if inlet > 1 {
+                return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+            }
+            return match (&msg[0], msg.get(1)) {
+                (QAtom::F(v), Some(QAtom::F(ms))) => self.push(
+                    out,
+                    QStmt::LineSet {
+                        cell: c,
+                        v: v.clone(),
+                        ms: Some(ms.clone()),
+                    },
+                ),
+                (QAtom::F(v), _) => self.push(
+                    out,
+                    QStmt::LineSet {
+                        cell: c,
+                        v: v.clone(),
+                        ms: None,
+                    },
+                ),
+                (QAtom::Sym(s), _) if s == "stop" => self.push(out, QStmt::LineStop(c)),
+                _ => Ok(()), // a bang / another symbol: neither branch of sLine_onMessage
+            };
+        }
         // Cycle 68 (w1-fm4, Rule E (a)): a message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
         // inlet 1, [O4]); its frequency inlet carries only signals, so nothing else reaches it here.
         if !self.osc_cell.contains_key(&node) {
@@ -1534,17 +1718,6 @@ impl<'a> QSim<'a> {
                 None => Ok(()),
             };
         }
-        // Cycle 115 (w1-envthr, D2): a message into a queue-lowered threshold~ (libpd / pdlang mode).
-        if let Some(c) = self.thr_cell.get(&node).cloned() {
-            return self.pd_thr_msg(n.index, c, inlet, msg, out);
-        }
-        // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
-        if let Some(c) = self.snap_cell.get(&node).cloned() {
-            if self.p.compat.follows_pd() {
-                return self.pd_snap_msg(node, c, msg, out, depth);
-            }
-            return self.push(out, QStmt::Store(c, QV::K(1.0)));
-        }
         if let Some(c) = self.osc_cell.get(&node).cloned() {
             if inlet != 0 {
                 // Cycle 68 (w1-fm4, Rule E (b)): sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
@@ -1560,6 +1733,47 @@ impl<'a> QSim<'a> {
                 None => Ok(()),
             };
         }
+        unreachable!("send_sig_source: no line~ / osc~ / sig~ cell")
+    }
+
+    /// A message into a queue-lowered control-rate reader of a signal: `threshold~` (libpd / pdlang mode),
+    /// `snapshot~`.
+    fn send_sig_probe(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // Cycle 115 (w1-envthr, D2): a message into a queue-lowered threshold~ (libpd / pdlang mode).
+        if let Some(c) = self.thr_cell.get(&node).cloned() {
+            return self.pd_thr_msg(n.index, c, inlet, msg, out);
+        }
+        // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
+        if let Some(c) = self.snap_cell.get(&node).cloned() {
+            if self.p.compat.follows_pd() {
+                return self.pd_snap_msg(node, c, msg, out, depth);
+            }
+            return self.push(out, QStmt::Store(c, QV::K(1.0)));
+        }
+        unreachable!("send_sig_probe: no threshold~ / snapshot~ cell")
+    }
+
+    /// A control binop (`binop`) or unop on the queue.
+    #[allow(clippy::too_many_arguments)]
+    fn send_arith(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+        first_f: Option<QV>,
+    ) -> Result<(), String> {
+        let nm = n.name.as_str();
         if n.kind == NodeKind::Object {
             if let Some(op) = binop_of(nm) {
                 return self.binop(n, op, inlet, msg, out, depth);
@@ -1609,6 +1823,23 @@ impl<'a> QSim<'a> {
                 return self.emit(node, 0, &[QAtom::F(r)], out, depth);
             }
         }
+        unreachable!("send_arith: not a control binop / unop")
+    }
+
+    /// The message-flow objects `trigger`, `print`, `send` (host and parameter hooks, a table's list); any other
+    /// object is refused (the last family).
+    #[allow(clippy::too_many_arguments)]
+    fn send_flow(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+        first_f: Option<QV>,
+    ) -> Result<(), String> {
+        let nm = n.name.as_str();
         match nm {
             "t" | "trigger" => {
                 let casts = trigger_casts(n)?;

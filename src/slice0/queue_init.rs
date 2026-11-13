@@ -404,6 +404,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) tabp_words: Vec<(usize, usize)>,
     /// Cycle 151 (w1-taboscphase): per queue-driven pd-mode tabosc4~: (node, word of its phase cell; then the flag).
     pub(super) tabo_words: Vec<(usize, usize)>,
+    /// Cycle 160 (w1-mtabsig, B88): per table a control object writes at run time (`QueuePlan::mtabs` order): (name,
+    /// word of its first point, points). A pd-mode `tabread~` / `tabread4~` over it reads these words.
+    pub(super) mtab_words: Vec<(String, usize, usize)>,
     /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
     pub(super) env_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 67 (w1-fm3, Rule C): per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
@@ -919,6 +922,11 @@ pub(super) fn build_queue_init<'ctx>(
             .tabo_cells
             .iter()
             .map(|(n, c)| (*n, lay.cells + *c as usize))
+            .collect(),
+        mtab_words: q
+            .mtabs
+            .iter()
+            .map(|(t, c, n)| (t.clone(), lay.cells + *c as usize, *n as usize))
             .collect(),
         env_fns: q
             .envs
