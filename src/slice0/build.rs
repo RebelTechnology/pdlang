@@ -1331,7 +1331,7 @@ fn bgm_tabs(
                     .filter(|r| {
                         r.kind == pdparse::NodeKind::Object
                             && matches!(r.name.as_str(), "tabread~" | "tabread4~")
-                            && r.args.first().is_some()
+                            && !r.args.is_empty()
                             && r.args.first() == w.args.first()
                     })
                     .map(|r| r.index),

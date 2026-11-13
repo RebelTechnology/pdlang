@@ -750,7 +750,8 @@ pub(in crate::slice0) fn hv_tabw_ref(
 pub(in crate::slice0) fn hv_tabw_len(size: f32, onset: f32, sr: f64) -> u64 {
     let q = (sr as f32) / 1000.0f32;
     let a = onset - size;
-    let b = a * -1.0f32;
+    // `[* -1]`: -a is the same IEEE product
+    let b = -a;
     let ms = if q != 0.0 { b / q } else { 0.0 };
     ((ms.max(0.0) as f64) * sr / 1000.0) as u64
 }
