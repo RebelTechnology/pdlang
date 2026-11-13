@@ -114,6 +114,11 @@ ci/run.sh vanobj-pd
                     #   and a host `[r]`, `array set` with an onset and a cut list, read by `tabread` / `array size`;
                     #   Pd's index clamps (negative, past the end, a fraction, +-1e10; NaN only in unit tests), `#A` contents, a `table`
                     #   without a size, a writer in a control sub-patch, a read-only `tabread` out of range
+                    # cycle 159 (w1-mtabrange, B88): also the p159 probes (harness/evidence/mtabrange-cycle159/probes,
+                    #   at least 8 rows per prefix p154 / p155 / p157 / p158 / p159): `array sum` / `get` / `max` /
+                    #   `min` over a table a metro `tabwrite` / `array set` writes, with a run-time onset (negative,
+                    #   past the end, a host `[r]`) and count, a range cut at the end, max / min ties, `#A` contents
+                    #   then `array set`, libpd's sum order, a 1024-point table
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

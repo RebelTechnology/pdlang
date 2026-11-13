@@ -432,14 +432,14 @@ full () {
   sigexpr_pd_run "$BIN"
   fexpr_pd_run "$BIN"
   tabsig_pd_run "$BIN"  # cycle 146 (w2-tabsig, D5 step 2b): tabread~ / tabread4~ vs libpd, inf dB
-  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155); cycle 157: + the reading array subcommands (p157); cycle 158: + run-time tables (p158)
+  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155); cycle 157: + the reading array subcommands (p157); cycle 158: + run-time tables (p158); cycle 159: + array sum / get / max / min over run-time tables (p159)
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
   plib_gate_run "$BIN"
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv)"
 }
 
 # bench tier: MEASUREMENT (cycle 5). Not a pass/fail gate.
@@ -1614,9 +1614,12 @@ tabsig_pd () {
 # `tabwrite` from a metro counter and a host `[r Channel-A]`, `array set` with an onset and a list cut at the end, read
 # by a control `tabread` and `array size`; Pd's index clamps (negative, past the end, a fraction, +-1e10; NaN only in the unit tests); an `#X
 # array` with `#A` contents, a `table` without a size, a writer in a control sub-patch; a read-only `tabread` out of
-# range from a loadbang and from a host `[r]`.
+# range from a loadbang and from a host `[r]`. p159 (cycle 159, w1-mtabrange, B88; harness/evidence/mtabrange-cycle159/
+# probes) = `array sum` / `get` / `max` / `min` over a table written at run time: after metro `tabwrite`s and `array
+# set`, a run-time onset (negative, past the end, a host `[r]`) and count, a range cut at the end, max / min ties (the
+# first index), an `#X array` with `#A` contents, libpd's vector sum order, a 1024-point table.
 # hvcc mode keeps its refusals and has no row here.
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes $HARNESS/evidence/switch-cycle155/probes $HARNESS/evidence/array-cycle157/probes $HARNESS/evidence/mtab-cycle158/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes $HARNESS/evidence/switch-cycle155/probes $HARNESS/evidence/array-cycle157/probes $HARNESS/evidence/mtab-cycle158/probes $HARNESS/evidence/mtabrange-cycle159/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
   t0=$(date +%s)
@@ -1633,18 +1636,18 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    for p in p154 p155 p157 p158; do
+    for p in p154 p155 p157 p158 p159; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       [ "$pn" -ge 8 ] || fail "vanobj-pd: $pn $p probes in $VANOBJ_PD_PROBES, want at least 8"
     done
-    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 probes, each inf dB vs libpd with a line-exact trace)"
+    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 probes, each inf dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^p15[4578]|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^p15[4578][^ ]* +inf audible " "$w/plibpd.log")
-    nt=$(grep -cE "^p15[4578][^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
-    for p in p154 p155 p157 p158; do
+    grep -E "^p15[45789]|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^p15[45789][^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "^p15[45789][^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
+    for p in p154 p155 p157 p158 p159; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       pa=$(grep -cE "^$p[^ ]* +inf audible " "$w/plibpd.log")
       pt=$(grep -cE "^$p[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
@@ -1653,12 +1656,12 @@ vanobj_pd_run () {  # $1 = pdlang binary
     echo "vanobj-pd ($mode): probes audible and inf dB vs libpd: $na of $n"
     echo "vanobj-pd ($mode): probes with a line-exact trace vs libpd: $nt of $n"
     [ $rc -eq 0 ] || fail "vanobj-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^p15[4578]" "$w/plibpd.log" | grep -vE "^p15[4578][^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^p15[45789]" "$w/plibpd.log" | grep -vE "^p15[45789][^ ]* +inf audible "; \
       fail "vanobj-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array and p158 run-time table probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
+  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table and p159 run-time table range probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
 }
 
 vanobj_pd () {

@@ -396,6 +396,11 @@ mod array_cycle157_tests;
 #[cfg(test)]
 mod mtab_cycle158_tests;
 
+/// Cycle 159 (w1-mtabrange, D5 / B88): `array sum` / `get` / `max` / `min` over a table written at run time
+/// (`QSim::pd_array_cells_q`, `QE::CellRange`).
+#[cfg(test)]
+mod mtabrange_cycle159_tests;
+
 /// Cycle 120 (w2-iemguiinit, D2): an iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
 #[cfg(test)]
 mod iemguiinit_cycle120_tests;

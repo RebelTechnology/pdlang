@@ -279,6 +279,12 @@ pub(super) fn range_walk(
                     // Cycle 158 (w1-mtab): Pd's clamped table index; a run-time-written table's point (any float).
                     QE::PdIdx(n, _) => Iv::range(0.0, ((*n).max(1) - 1) as f64),
                     QE::CellAt(..) => Iv::TOP,
+                    // Cycle 159 (w1-mtabrange): `array sum` / `max` / `min` over a run-time-written table: any
+                    // float; the index outlet -1 (no point) .. len - 1.
+                    QE::CellRange(CellOp::MaxAt | CellOp::MinAt, _, n, _, _) => {
+                        Iv::range(-1.0, ((*n).max(1) - 1) as f64)
+                    }
+                    QE::CellRange(..) => Iv::TOP,
                 };
                 loc.insert(*l, v);
             }

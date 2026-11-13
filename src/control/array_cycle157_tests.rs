@@ -231,13 +231,14 @@ fn each_unbuilt_shape_is_refused_by_name() {
     );
     assert!(refusal(&pt(&body, CompatMode::Pdlang))
         .contains("`array get` with a run-time onset or count"));
-    // A table something writes (here a control `tabwrite`).
+    // A table something writes (here a control `tabwrite`). Cycle 159 (w1-mtabrange, B88): built, read from the
+    // table's queue cells (mtabrange_cycle159_tests.rs).
     let body = format!(
         "{}#X obj 0 0 loadbang;\n#X obj 0 0 array sum ta;\n#X obj 0 0 print p;\n#X obj 0 0 tabwrite ta;\n\
          #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         ARR
     );
-    assert!(refusal(&pt(&body, CompatMode::Pdlang)).contains("`tabwrite` (node 4) may write it"));
+    assert!(build(&pt(&body, CompatMode::Pdlang)).is_ok());
     // A message box into `array define` (Pd forwards it to the table).
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 const 1;\n#X obj 0 0 array define tb 4;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";

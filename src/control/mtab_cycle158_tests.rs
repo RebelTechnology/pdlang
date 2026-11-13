@@ -230,21 +230,8 @@ fn written(more: &str, edges: &str) -> String {
 
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
-    let cases: [(String, &str); 9] = [
-        (
-            written(
-                "#X obj 0 0 array sum tt;\n",
-                "#X connect 1 0 8 0;\n#X connect 8 0 7 0;\n",
-            ),
-            "`array sum` over table `tt`: `tabwrite` (node 5) may write it",
-        ),
-        (
-            written(
-                "#X obj 0 0 array get tt;\n",
-                "#X connect 1 0 8 0;\n#X connect 8 0 7 0;\n",
-            ),
-            "`array get` over table `tt`: `tabwrite` (node 5) may write it",
-        ),
+    // Cycle 159 (w1-mtabrange): `array sum` / `get` over a written table are built (mtabrange_cycle159_tests.rs).
+    let cases: [(String, &str); 7] = [
         (
             written(
                 "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",

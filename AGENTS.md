@@ -83,6 +83,8 @@ bash; the hvcc, FascinationMachine and library checkouts default to the maintain
 ## 6. Working rules
 
 Builds and container runs:
+- Run each long measurement (an irdiff, mutants, coverage, a gate) in the foreground within one turn, one command under 30 min,
+  and commit its log before the next step: a background run ends with the wake and its scratch is reclaimed.
 - Every cargo build and gate run of a worktree sets its own `CARGO_TARGET_DIR` (e.g. `$KIROCREW_SCRATCH/t_<worktree-name>`),
   never a shared one: test binaries keep the `CARGO_MANIFEST_DIR` of the worktree that built them.
 - A probe runner on the debug `pdlang` needs `ci/container.sh run cargo build` (or `bash ci/gate.sh pdref-gate`) first: `quick` does not build it.

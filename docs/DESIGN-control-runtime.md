@@ -2551,8 +2551,8 @@ refusals):
    1e10 / NaN to the LAST point (`harness/evidence/mtab-cycle158/parent-tests.log`); this follows Pd (point 0). No
    gated row moves with it (`plibpd moved: 0 row(s) changed` both pd modes). `array size NAME` (a bang) of a written
    table emits its length (a constant: the size never changes, a resize is refused).
-6. **Refused**, control layer first, each text naming the box: `array sum` / `get` / `max` / `min` over a written table
-   (`` `<writer>` (node N) may write it ``); `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` / `tabreceive~` /
+6. **Refused**, control layer first, each text naming the box (cycle 159: `array sum` / `get` / `max` / `min` over a
+   written table are built, section 51); `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` / `tabreceive~` /
    `tabwrite~` / `tabsend~` / `soundfiler` / control `tabread4` over a written table (`PD_MTAB_UNBUILT_READERS`; the
    signal readers are B88 part 2); a float into `array size` (a resize); a `set` naming another table into `tabwrite` /
    `tabread` (`PD_TAB_SET_REFUSAL`) and a connection into an `array` box's name inlet (a re-target); two tables of one
@@ -2566,3 +2566,55 @@ refusals):
 
 Evidence: `harness/evidence/mtab-cycle158/RESULTS.md` (the p158 probes vs libpd in the `vanobj-pd` leg of `full`, its
 mutant, the unit tests `src/control/mtab_cycle158_tests.rs`, the tests that fail on f91522b6).
+
+## 51. `array sum` / `get` / `max` / `min` over a table written at run time in libpd / pdlang mode (cycle 159, D5 / B-OP10 step 3, B88 part 2)
+
+Pd 0.56-5's rule (pure-data f009fd8d `src/x_array.c`, the archive of `docs/TOOLCHAIN.md`): the range operations read
+the table's CURRENT points each time they run (`array_rangeop_getrange`, `:553-593`, then `array_sum_bang` `:607-617`,
+`array_get_bang` `:638-650`, `array_max_bang` / `array_min_bang` `:778-840`); the onset / count rules are section 49's.
+libpd's `-O3 -ffast-math` x_array.o (`harness/evidence/mtabrange-cycle159/x_array.dis`, `dis.sh`; its three functions
+are instruction-identical to cycle 157's `sum.dis` / `max.dis` / `min.dis`, `cmp157.sh`): `array_sum_bang` takes 1 .. 6 points in order
+from 0.0 (`1823`-`18a2`: one `cvtss2sd` + `addsd` per point); more points run gcc's vector loop (`1607`-`1801`:
+`cvtps2pd` of points 0-1 and 2-3 of each group of 4, `addpd` of the two, then into the two-lane accumulator; the first
+group of a group count that is 3 mod 4 is taken as it is (`1636`, no add to 0.0), every other start adds to a `pxor`
+0.0), then `unpckhpd` + `addpd` (lane 1 + lane 0, `180a`-`1810`) and the 0-3 points left in order; `cvtsd2ss` at the
+end. A count of 0 outputs +0.0 (`1919`). `array_max_bang` / `array_min_bang`: `comiss` + `cmova` (the index moves only
+on a strictly greater / smaller point, so the first of equal points wins) and `maxss` / `minss` for the value.
+
+How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
+
+1. **Which tables.** A range operation names a table that a control `tabwrite` / `array set` writes (section 50,
+   `pd_ctl_writer_table`; `pd_array_data` now accepts it for every `array` box) -> `QSim::pd_array_cells_q` (qsim.rs),
+   after `pd_array_q`'s message handling (a float into inlet 0 / 1 stored in the box's `x_onset` / `x_n` cells as in
+   section 49). A table nothing writes keeps section 49's constant results (no loop, no cells).
+2. **The range.** Creation onset and count fold (`pd_array_range`). A run-time onset or count is clamped into the
+   box's scratch cells exactly as in section 49 (`pd_array_index`: the onset to `0 .. len`, the count's class `len`
+   for `x_n < 0`, else `(int) x_n` cut at `len`, 0 for NaN / outside the int range); the count is then
+   `min(class, len - onset)` (`QE::Bin(Min)` / `Sub`). No constant result table is built, so section 49's cap of 255
+   points for a run-time count does not apply to a written table.
+3. **The loop.** `QE::CellRange(op, base, len, o, k)` (queue.rs; `CellOp::Sum`, `Max` / `MaxAt`, `Min` / `MinAt`)
+   reads the `k` cells from `base + o`. Reference machine: `cell_range_value` = `pd_array_sum` / `pd_array_extreme`
+   over the cells. IR (`cell_range` in `src/slice0/queue_gen.rs`): `o`, `k` converted (`fptosi.sat`) and clamped
+   again (`0 .. len`, `0 .. len - o`) so every load stays inside the table's run; `Sum`: `k <= 6` -> the in-order loop
+   from 0.0; else the group loop over `g = k >> 2` groups with two f64 phis (lane 0 `+= x0 + x2`, lane 1 `+= x1 + x3`,
+   both from -0.0 when `g & 3 == 3`, else 0.0), `lane1 + lane0`, the in-order loop over points `4g .. k`, `fptrunc`.
+   `Max` / `Min`: from -1e30 / 1e30 and index -1, `better = v > best` (`<`) moves the index to `o + i`, `best = best >
+   v ? best : v` (`<`). No fast-math flag (C4). Every pass that matches all `QE` variants handles it: range.rs (`MaxAt`
+   / `MinAt` in `-1 .. len - 1`, else any float), t4.rs (path-dependent, as `CellAt`), build_queue.rs (`map_qv`).
+4. **Outputs.** `sum`: one float. `max` / `min`: both loops run (index and value) before anything is emitted, then
+   outlet 1 (the index) and outlet 0 (the value), so a writer downstream of the index outlet cannot change the value
+   Pd already computed. `get` (a creation range only): one `QE::CellAt` per point, the list emitted.
+5. **Caps.** `array get` over a written table lists at most `PD_ARRAY_RANGE_MAX_LEN` (255) points; a longer range is
+   refused naming the table and the count (control layer, `pd_array_spec`). The loops have no cap beyond the table's
+   (`PD_MTAB_MAX_LEN`, section 50).
+6. **Still refused**, control layer first: `array get` with a run-time onset or count (its list length varies); the
+   signal readers and control `tabread4` over a written table (section 50, `PD_MTAB_UNBUILT_READERS`); a float into
+   `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table and a connection into an `array`
+   box's name inlet (re-targets); `array quantile` / `random`.
+7. **Limits.** In the unrolled iterations of libpd's `array_max_bang` / `array_min_bang` gcc swaps `maxss` / `minss`'s
+   operands for some points (`max.dis` `2c59`: `maxss %xmm1,%xmm8`), which differs from `best > v ? best : v` only
+   for a NaN point or a +0 / -0 tie; pdlang follows section 49's model there (as for read-only tables). A -0 sum
+   cannot be seen at `dac~` (the output adds the signal to 0.0); the unit tests check it on the reference machine.
+
+Evidence: `harness/evidence/mtabrange-cycle159/RESULTS.md` (the p159 probes vs libpd in the `vanobj-pd` leg of `full`,
+its mutant, the unit tests `src/control/mtabrange_cycle159_tests.rs`, the tests that fail on e7821f2c).
