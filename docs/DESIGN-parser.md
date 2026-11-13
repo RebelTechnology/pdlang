@@ -153,7 +153,8 @@ For `#X obj x y CLASS args…` after `$`-resolution of CLASS and args [H8], pd2h
 So **a user abstraction shadows every built-in** (a local `osc~.pd` wins). `#X declare` is honoured in the ROOT canvas only,
 and only `-path DIR` (relative to the root file's dir; a missing dir is a warning) [H16]; every other flag is a warning.
 Measured: 306 local-dir and 5 `declare -path` references; `-lib` / `-stdpath` 0. `floatatom` / `symbolatom` records are the
-`libs/pd/floatatom.pd` / `symbolatom.pd` abstractions fed `line[1:]` [H13].
+`libs/pd/floatatom.pd` / `symbolatom.pd` abstractions fed `line[1:]` [H13]. Command-line folders (`-I`, hvcc's `-p`, Pd's `-path`)
+per mode: §2.20.
 
 Every step that ends in `graph_from_file` (1, 4–8, and `floatatom` / `symbolatom`) advances hvcc's `$0` counter, nested
 library files included; `.hv.json` (2, 3) does not. pdlang rule (cycle 48 as built, §2.9): step 1 exactly as hvcc
@@ -643,6 +644,47 @@ pdlang at the base revision 858ea566) and cycle 100's BD01 / BD07. Shapes: `shap
   `s` (Polysequencer); `tabread~` inside a signal sub-patch (Randelope); value computation through `__switchcase` on the queue (Karl);
   `metro` -> `tabwrite~` (complexoscV2); two queue `snapshot~`s in a nested patch (Quad_LFO). A queue value into `*~` right inside a signal
   sub-patch of a file with `snapshot~` / `threshold~` is refused on master and the tip alike (row `s101_c2`).
+
+### 2.20 Command-line search paths: `-I <dir>` per mode (cycle 165, B132, as built and measured)
+
+`-I <dir>` (driver, `render-emit-*`, `dev`; docs/CLI.md) passes folders, in command-line order, through `compile::Request::include`
+to `pdtree::load_patch_file_include`; `load_patch_file*` keep their signatures and pass none. A folder that is not a directory is
+dropped first (clang; hvcc `PdParser.py:137-142` `add_absolute_search_directory`: `if search_dir.is_dir(): self.search_paths.append`;
+in Pd an open in a missing folder simply fails). With no `-I` every mode's lookup is the one above (§2.3, cycle 145's built-in rule),
+byte-identical (irdiff, harness/evidence/incpath-cycle165/).
+
+**hvcc mode = hvcc's `-p`.** `hvcc/main.py:56` `-p/--search_paths` (`nargs="+"`) -> `pd2hv.py:61-63`: `for p in search_paths:
+parser.add_absolute_search_directory(p)` BEFORE `pd_graph = parser.graph_from_file(pd_path)`, whose `if is_root:
+self.search_paths.append(file_path.parent)` (`PdParser.py:187-188`) appends the root dir after them. `find_abstraction_path`
+(`PdParser.py:151-170`): "check local directory first", then "check search paths in reverse order (last added search path first)".
+So a class is looked up in the file's own dir, the root's `declare -path` dirs (last first), the root dir, then the `-I` dirs **last
+first**. A `declare -path D` stays relative to the ROOT FILE's dir: `PdParser.py:689-691` builds `pd_search = Path(pd_parent, line[3])`
+from the (absolute, `main.py:110`) root path and `add_relative_search_directory` joins it to `search_paths[0]`, which an absolute path
+overrides; measured: with `-p i1` and only `i1/dI`, hvcc warns `"dI" is not a valid relative abstraction search path` and cannot
+find the class (logs/orders.txt `decl`). pdlang: `search = [-I dirs..., root dir]`, declares joined to the root dir.
+
+**libpd / pdlang mode = Pd 0.56-5's global path** (`src/g_canvas.c` / `src/s_path.c` at f009fd8d). Abstractions are found by
+`sys_load_lib` -> `canvas_path_iterate(canvas, sys_loadlib_iter, ..)` (`s_loader.c`), whose order is (`g_canvas.c`
+`canvas_path_iterate`): "iterate through canvas-local paths" `for (y = x; y; y = y->gl_owner)` each env canvas's `ce_path` (its
+`declare -path` list, a relative entry prefixed with that canvas's dir), then "try canvas dir", then "now iterate through the global
+paths" `STUFF->st_searchpath` in list order, then the temp and the standard paths. `libpd_add_to_search_path` appends to
+`st_searchpath` (`namelist_append`, duplicates dropped). `canvas_path` (a `declare -path D`): absolute or `./` / `../` as is; else
+"check if path is a subdir of the canvas-path"; else "check whether the given subdir is in one of the user search-paths" (the first
+`s/D/` that exists). pdlang: the `-I` dirs are searched **in order, after** every lookup of §2.3 (`Expander::global`), and a root
+`declare -path D` with no `root/D` takes the first `-I` dir holding `D` (measured: libpd prints `g_i1dI`, logs/orders.txt `decl`).
+A vanilla built-in name is still never looked up as a file (cycle 145).
+
+**Measured** (`harness/evidence/incpath-cycle165/`, `run_orders.sh`: the pinned hvcc with `-p`, a libpd host calling
+`libpd_add_to_search_path` per dir, pdlang `-I` + `-MD`): on `pinc_main` (two `-I` dirs with one name, a class only in `-I`, `-I`
+against `declare -path`, against the patch's own dir, a nested lookup, a missing dir) and `pinc_decl`, pdlang's hvcc mode picks
+hvcc's file and its pd modes libpd's, in both dir orders.
+
+**Not modelled (pre-existing, unchanged; changing it would move today's output):** Pd searches an env canvas's `declare` dirs BEFORE
+its own dir, does NOT search the root's dir from inside an abstraction in another folder (only that abstraction's dir, the declares
+up its owner chain and the global path), and honours an abstraction's own `declare -path` (relative to its dir). pdlang's pd modes keep
+hvcc's order there. Measured on `pinc_dev` (`i1/pinc_k.pd` holds `[pinc_m]`, in `root3/` and `i2/`): libpd loads `i2/pinc_m.pd`,
+pdlang (every mode) loads `root3/pinc_m.pd`; by the same rule pdlang finds a root-dir sibling from such an abstraction without `-I`
+too, where Pd would not create the box (from the source; not measured). A follow-up in the loop's backlog (B132).
 
 ## 3. The `expr` grammar
 

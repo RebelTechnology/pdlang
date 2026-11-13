@@ -150,8 +150,10 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
 * `--max-sample-rate=<hz>` sets the size of the delay lines (see [Known limits](#known-limits)). It is not the sample rate:
   there is no sample-rate or block-size option, because the host passes the sample rate to `pdlang_init` and a block size to each
   `pdlang_process` call.
-* There is no link step, no `-I` option and no way to read the patch from standard input. Abstractions are found next to the
-  patch and through `#X declare -path`. In `libpd` and `pdlang` mode a box whose name vanilla Pd creates (`mtof`, `osc~`,
+* There is no link step and no way to read the patch from standard input. Abstractions are found next to the patch, through
+  `#X declare -path` and in the folders you name with `-I <dir>` (repeatable, also `-I<dir>`; a missing folder is ignored),
+  which are searched last: in order in `libpd` and `pdlang` mode (as Pd's `-path`), last first in `hvcc` mode (as hvcc's
+  `-p`); docs/CLI.md has the details. In `libpd` and `pdlang` mode a box whose name vanilla Pd creates (`mtof`, `osc~`,
   `print`, ...) is always that built-in object, as in Pd, even with a `mtof.pd` beside the patch; only other names load a
   file. In `hvcc` mode a file of that name replaces the built-in object, as in hvcc.
 
@@ -434,7 +436,7 @@ What you cannot do yet, or that differs from what you may expect:
   machine.
 * **ARM** is compiled and linked for the Cortex-M4F with the hard-float ABI (`FPv4-SP-D16`: no double precision instructions), and
   it is **not run** by the project. Nobody has measured its audio against hvcc's yet.
-* **Compiler options.** `-O0` to `-O3` and `-g` change nothing. There are no warning options (`-W`, `-Werror`), no `-I`, no
+* **Compiler options.** `-O0` to `-O3` and `-g` change nothing. There are no warning options (`-W`, `-Werror`), no
   linking, one input file, no standard input.
 * **Warnings** from the lowering have no file position.
 * **Thread safety.** A ctx is not thread safe; distinct ctxs are independent.

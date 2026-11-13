@@ -923,7 +923,7 @@ pub fn load_patch_file_mode(
 }
 
 /// Cycle 165 (B132): [`load_patch_file_mode`] plus the command line's `-I <dir>` abstraction folders, in
-/// command-line order (DESIGN-parser [A24]). A dir that is not a directory is ignored (clang, hvcc's
+/// command-line order (DESIGN-parser §2.20). A dir that is not a directory is ignored (clang, hvcc's
 /// `add_absolute_search_directory`, Pd's failed open). With no dir this is exactly [`load_patch_file_mode`].
 /// * hvcc mode follows hvcc's `-p` (`pd2hv.py` adds each before `graph_from_file` appends the root dir): the
 ///   dirs come FIRST in hvcc's `search_paths`, so a class is looked up in the file's own dir, the root file's
@@ -958,7 +958,7 @@ fn load_with(
         .parent()
         .map(|d| d.to_path_buf())
         .unwrap_or_default();
-    // Cycle 165: hvcc's `-p` dirs precede the root dir in `search_paths` ([A24]); Pd's global path is
+    // Cycle 165: hvcc's `-p` dirs precede the root dir in `search_paths` (§2.20); Pd's global path is
     // searched after everything else, in order (`global`).
     let (search, global) = if builtin_first {
         (vec![dir.clone()], include)
@@ -1416,10 +1416,10 @@ struct Expander {
     counter: u32,
     /// hvcc's `search_paths` (the root file's dir, after hvcc mode's `-I` dirs, then the declared dirs).
     search: Vec<std::path::PathBuf>,
-    /// The root file's dir: a `declare -path` is relative to it ([A15] [A24]).
+    /// The root file's dir: a `declare -path` is relative to it ([A15], DESIGN-parser §2.20).
     root_dir: std::path::PathBuf,
     /// Cycle 165: `libpd` / `pdlang` mode's `-I` dirs, Pd's global search path: searched after `search`, in
-    /// order ([A24]). Empty in hvcc mode (its `-I` dirs are in `search`).
+    /// order (DESIGN-parser §2.20). Empty in hvcc mode (its `-I` dirs are in `search`).
     global: Vec<std::path::PathBuf>,
     /// Canonical paths of the files on the call stack (root first).
     stack: Vec<std::path::PathBuf>,
@@ -1441,7 +1441,7 @@ impl Expander {
     }
 
     /// hvcc's `find_abstraction_path` ([A4]): the file's own dir, then the search paths last
-    /// added first; then (pd modes, cycle 165) the `-I` dirs in order ([A24]).
+    /// added first; then (pd modes, cycle 165) the `-I` dirs in order (DESIGN-parser §2.20).
     fn find(&self, local: &std::path::Path, class: &str) -> Option<std::path::PathBuf> {
         let name = format!("{}.pd", class);
         std::iter::once(local.to_path_buf())
@@ -1532,7 +1532,7 @@ impl Expander {
                     } else if let Some(g) =
                         self.global.iter().map(|g| g.join(d)).find(|g| g.is_dir())
                     {
-                        // Cycle 165 (pd modes): Pd's `canvas_path` tries `D` in each global path ([A24])
+                        // Cycle 165 (pd modes): Pd's `canvas_path` tries `D` in each global path (§2.20)
                         self.search.push(g);
                     }
                 }

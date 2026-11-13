@@ -41,6 +41,7 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-S` | Compile to assembly. With `-emit-llvm`, textual LLVM IR. |
 | `-emit-llvm` | Emit LLVM IR: bitcode with `-c`, text with `-S`. |
 | `-o <file>` | Write the output to `<file>`; may appear anywhere on the line. With `-S`, `-o -` writes to standard output. An output (also the header and the dependency file) in a directory that does not exist, or two outputs given the same name, is an error and nothing is written. |
+| `-I <dir>` | Add `<dir>` to the folders searched for abstractions (cycle 165, B132). Repeatable; `-I<dir>` also works. A relative `<dir>` is relative to the current directory. The folders are searched after the patch's own folder and its `declare -path` folders: in command-line order in `libpd` / `pdlang` mode (vanilla Pd's `-path` list), last first in `hvcc` mode (hvcc's `-p`). In `libpd` / `pdlang` mode a root `declare -path D` with no folder `D` beside the patch also finds `D` in the first `-I` folder that has it, as Pd does; hvcc mode ignores it, as hvcc does. A `<dir>` that does not exist is ignored, as clang does. The orders: [DESIGN-parser.md §2.20](DESIGN-parser.md). `-MD` lists the abstractions found through `-I`. |
 | `--target=<triple>` | `wasm32` (`wasm32-unknown-unknown`), `thumbv7em-none-eabihf` (Cortex-M4F, hard-float calling convention), or the host triple (the default). Any other triple is an error. `-target <triple>` and `--target <triple>` also work. |
 | `-O0` `-O1` `-O2` `-O3` | The LLVM IR optimisation level, run in-process before every output (object, assembly, bitcode, textual IR) on every target. `-O0` runs no pipeline; `-O1`, `-O2`, `-O3` run LLVM's `default<O1>`, `default<O2>`, `default<O3>`, with loop vectorisation at `-O2` and `-O3` only, as clang does, except that no level runs the SLP vectoriser (it slows per-sample bodies with feedback, cycle 142, B126) and every `simplifycfg` keeps loops and does not speculate blocks (`src/midend.rs`). pdlang adds no fast-math flag at any level; at `-O1` .. `-O3` LLVM may mark an operation `nnan` / `ninf` / `nsz` where it has proved the fact (e.g. a product of an integer converted to float), which never changes a result, so the audio output does not depend on the level (checked by `harness/sweep.py`, cycle 114). **Unlike clang, the default (no `-O`) is `-O2`**: a patch compiler is used for its output, and the internal `render-emit-*` commands use `-O2` too. `-S -emit-llvm` prints the optimised IR, as clang does. The code generator's own level is the same at every `-O` (native: aggressive; wasm32, thumbv7em: default). |
 | `-g` | Accepted. No debug information is emitted yet. |
@@ -134,6 +135,10 @@ file cannot be named like one of these commands unless it is written `./render-e
 
 The internal commands accept `-fcompat=hvcc|libpd|pdlang` anywhere in their argv, with the same meaning and default as the driver's (given
 at most once; a bad value is a usage error, exit 2).
+
+The `render-emit-*` commands and `dev queue-diag` / `dev param-info` accept `-I <dir>` / `-I<dir>` anywhere in their argv, repeatable,
+with the driver's meaning (cycle 165, B132); `dev param-info` loads in hvcc mode, as it always has. A `-I` with no value is a usage
+error, exit 2.
 
 They also accept `-O0` .. `-O3` anywhere in their argv (the last one wins), with the driver's meaning and default (`-O2`, cycle 113).
 The `.ll` they write is printed after emission, so at `-O1` .. `-O3` it is the optimised IR. The library's plain `emit_native_object`,
