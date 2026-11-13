@@ -335,19 +335,18 @@ fn writable_or_unsized_tables_are_refused() {
     assert_eq!(reader_table(&ctl_same).unwrap(), TAB.to_vec());
 }
 
-/// hvcc mode refuses this patch (its `tabread4~`'s onset inlet is connected: hvcc's "fake" inlet, cycle 164
-/// `hv_table`), in the slice0 builder.
+/// Cycle 164 (w1-hvtabread): hvcc mode now lowers this patch with hvcc's readers (hvtabread_cycle164_tests.rs), not
+/// with Pd's: at index 1.5 hvcc's linear tabread4~ and Pd's 4-point one differ.
 #[test]
-fn hvcc_mode_keeps_its_refusal() {
+fn hvcc_mode_lowers_hvccs_readers() {
     let ctx = Context::create();
     let p = pp(
-        &const_patch("1", "0", &array_decl("7", TAB_A)),
+        &const_patch("1.5", "0", &array_decl("7", TAB_A)),
         pdparse::CompatMode::Hvcc,
     );
-    let e = match build_ctx_module_from_graph_seeded(&ctx, "t", &p, None) {
-        Ok(_) => panic!("hvcc mode lowered a tabread~"),
-        Err(e) => e,
-    };
-    assert!(e.contains("tabread"), "{e}");
-    assert!(!e.contains(TABSIG_REFUSAL), "{e}");
+    build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).expect("hvcc mode lowers");
+    assert!(!same(
+        hv_tabsig_ref(&TAB, true, 1.5),
+        tabsig_ref(&TAB, true, 1.5, 0.0)
+    ));
 }

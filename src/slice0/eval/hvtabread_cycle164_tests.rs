@@ -173,6 +173,19 @@ fn hv_table_is_hvccs_length() {
     assert!(l.iter().all(|v| same(*v, 0.0)));
 }
 
+/// A signal into tabread4~'s inlet 1 (Pd's onset) does nothing in hvcc (its "fake" control inlet): not read.
+#[test]
+fn hv_signal_into_onset_is_ignored() {
+    let pd = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 2.5;\n#X obj 0 0 sig~ 1.75;\n#X obj 0 0 tabread4~ t;\n\
+         #X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n{}",
+        array_decl("t", "7", TAB_A)
+    );
+    let (l, _) = run(&pd);
+    let want = hv_tabsig_ref(&TAB, true, 2.5);
+    assert!(l.iter().all(|v| same(*v, want)), "{} vs {want}", l[0]);
+}
+
 /// An unconnected index inlet is hvcc's zero buffer: point 0.
 #[test]
 fn hv_unconnected_reads_point_0() {
@@ -191,14 +204,6 @@ fn hv_refusals_name_their_cause() {
     let arr = array_decl("t", "7", TAB_A);
     let head = "#N canvas 0 0 1 1 10;\n";
     let cases: Vec<(String, &str)> = vec![
-        // anything into tabread4~'s "fake" onset inlet
-        (
-            format!(
-                "{head}#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread4~ t;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
-                 #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n{arr}"
-            ),
-            "\"fake\" onset inlet",
-        ),
         // no table of that name
         (
             format!(

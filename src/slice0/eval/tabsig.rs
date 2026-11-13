@@ -250,20 +250,6 @@ pub(in crate::slice0) fn hv_table(
             ),
         ));
     }
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == reader.index && e.dst_inlet == 1)
-    {
-        return Err(refuse_hv(
-            reader,
-            &format!(
-                "node {} reaches its inlet 1, hvcc's \"fake\" onset inlet (a control `inlet` connected to nothing), \
-                 which is not lowered",
-                e.src_node
-            ),
-        ));
-    }
     let control_out = |s: &pdparse::Node| {
         !(s.kind == NodeKind::Object && s.name.ends_with('~'))
             || matches!(
@@ -271,6 +257,23 @@ pub(in crate::slice0) fn hv_table(
                 "snapshot~" | "env~" | "threshold~" | "bang~" | "sig2float~"
             )
     };
+    // A signal into tabread4~'s inlet 1 does nothing in hvcc (its "fake" onset inlet is a control `inlet` connected
+    // to nothing, and hvcc generates C for the patch; hvcc's supported.md: "right inlet does not do anything"): it is
+    // not read. A message into it is refused.
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == reader.index
+            && e.dst_inlet == 1
+            && patch.node(e.src_node).map(control_out).unwrap_or(true)
+    }) {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "node {} sends a message to its inlet 1, hvcc's \"fake\" onset inlet (a control `inlet` connected to \
+                 nothing), which is not lowered",
+                e.src_node
+            ),
+        ));
+    }
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == reader.index && patch.node(e.src_node).map(control_out).unwrap_or(true)
     }) {
