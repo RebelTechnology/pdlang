@@ -346,7 +346,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | FascinationMachine patches passing native + wasm | 5 of 5 |
-| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 45 of 69 |
+| OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 50 of 69 |
 | Objects with Parser `full` | 47 |
 | Objects fully compliant | 47 |
 
