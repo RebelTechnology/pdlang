@@ -1490,10 +1490,9 @@ pub fn pd_reader_refusal(n: &Node, why: &str) -> String {
 
 /// Cycle 158: the signal-rate and control classes that read a table by name and are not built over a table written
 /// at run time (the signal readers are part 2 of B88). Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` are built
-/// (they read the table's queue cells, slice0 eval/tabsig.rs `mtab_buf`).
+/// (they read the table's queue cells, slice0 eval/tabsig.rs `mtab_buf`). Cycle 161 (w1-mtabosc): `tabosc4~` /
+/// `tabplay~` too.
 const PD_MTAB_UNBUILT_READERS: &[&str] = &[
-    "tabosc4~",
-    "tabplay~",
     "tabreceive~",
     "tabread4",
     "tabwrite~",
@@ -1520,10 +1519,10 @@ fn pd_in_sig_subpatch(patch: &Patch, n: &Node) -> bool {
 /// 0; `table NAME [SIZE]` / `array define NAME [SIZE]` zeros, 100 points when SIZE is absent or < 1), or the refusal
 /// of the first shape that is not built, naming it: a `tabwrite` with no table name, a `$` / quoted name, an extra
 /// argument, a connection out of its two inlets or from it; a writer inside a signal sub-patch; a table of more than
-/// [`PD_MTAB_MAX_LEN`] points; a written table that `tabosc4~` / `tabplay~` / `tabreceive~` / a control `tabread4`
-/// also reads, or a second writer (`tabwrite~` / `tabsend~` / `soundfiler`) also writes (cycle 160: `tabread~` /
-/// `tabread4~` are built), or a message / `send` addresses. (`array set`'s own shape is `pd_array_spec`'s, checked
-/// before the queue is built.)
+/// [`PD_MTAB_MAX_LEN`] points; a written table that `tabreceive~` / a control `tabread4` also reads, or a second
+/// writer (`tabwrite~` / `tabsend~` / `soundfiler`) also writes (cycle 160: `tabread~` / `tabread4~` are built; cycle
+/// 161: `tabosc4~` / `tabplay~`), or a message / `send` addresses. (`array set`'s own shape is `pd_array_spec`'s,
+/// checked before the queue is built.)
 pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
     for n in &patch.nodes {
@@ -1590,8 +1589,8 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
                     r,
                     &format!(
                         "over table `{}`, which `{}` (node {}) writes at run time (over a table written at run time, \
-                         `tabosc4~`, `tabplay~`, `tabreceive~`, a control `tabread4` and a second writer `tabwrite~` / \
-                         `tabsend~` / `soundfiler` are not built yet, B88)",
+                         `tabreceive~`, a control `tabread4` and a second writer `tabwrite~` / `tabsend~` / \
+                         `soundfiler` are not built yet, B88)",
                         name,
                         pd_writer_label(n),
                         n.index

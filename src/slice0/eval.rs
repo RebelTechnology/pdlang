@@ -957,29 +957,33 @@ pub(super) fn eval_node<'ctx>(
             let fv = eval_node(
                 freq, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
-            let buf = t.slot.map(|s| {
-                tabsig::tabw_word(
+            let buf = match t.slot {
+                Some(s) => Some(tabsig::tabw_word(
                     builder,
                     i32t,
                     lops[s].ym_ptr,
                     i32t.const_int(tabsig::TABW_BUF as u64, false),
                     "to_buf",
-                )
-            });
+                )),
+                // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.
+                None => tabsig::mtab_buf(builder, qrt, t),
+            };
             tabsig::tabosc_sample(module, builder, f32t, i32t, t, lops[*slot].ym_ptr, fv, buf)
         }
         Signal::TabPlay(_, slot, t) => {
             // Cycle 149 (w1-tabplay, D5 step 2b): Pd's tabplay~ (eval/tabsig.rs `tabplay_sample`); its queue command
             // was applied at the sample's start (abi.rs `emit_block_loop`).
-            let buf = t.slot.map(|s| {
-                tabsig::tabw_word(
+            let buf = match t.slot {
+                Some(s) => Some(tabsig::tabw_word(
                     builder,
                     i32t,
                     lops[s].ym_ptr,
                     i32t.const_int(tabsig::TABW_BUF as u64, false),
                     "tp_buf",
-                )
-            });
+                )),
+                // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.
+                None => tabsig::mtab_buf(builder, qrt, t),
+            };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
         Signal::Gate(_, g) => {

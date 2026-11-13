@@ -410,13 +410,23 @@ fn build_graph_module_inner<'ctx>(
     // Cycle 151 (w1-taboscphase): a pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
     // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, several names, a sub-patch, a signal into inlet 1, ...;
     // cycle 152: a float frequency over a written table lowers, writer first refused by the writer) are named
-    // before the queue's.
+    // before the queue's. Cycle 161 (w1-mtabosc, B88): over a table a control `tabwrite` / `array set` writes at run
+    // time (computed as `pd_mtab_init` does: the queue plan does not exist yet).
+    let pre_mtabs = if patch
+        .nodes
+        .iter()
+        .any(|n| crate::control::q_tabosc_target(patch, n))
+    {
+        super::eval::tabsig::pre_queue_mtabs(patch)
+    } else {
+        Vec::new()
+    };
     for n in patch
         .nodes
         .iter()
         .filter(|n| crate::control::q_tabosc_target(patch, n))
     {
-        super::eval::tabsig::pd_tabosc(patch, n)?;
+        super::eval::tabsig::pd_tabosc(patch, n, &pre_mtabs)?;
     }
     let ctl_plan = ControlPlan::build(patch)?;
     // Cycle 52 (D102): one warning per receive name with no in-patch sender, on stderr (the
@@ -979,11 +989,23 @@ fn build_graph_module_inner<'ctx>(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
         .unwrap_or_default();
+    // Cycle 161 (w1-mtabosc, B88): over a table a control object writes at run time, the queue's cells.
+    let tpd_mtabs: Vec<(String, u32, u32)> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.mtabs.clone())
+        .unwrap_or_default();
     for ni in tpd_nodes {
         let n = patch
             .node(ni)
             .ok_or_else(|| format!("tabplay~ node {} not found", ni))?;
-        sig_tabpd.push(tabsig::tabplay_signal(patch, n, &mut lops_order)?);
+        sig_tabpd.push(tabsig::tabplay_signal(
+            patch,
+            n,
+            &mut lops_order,
+            &tpd_mtabs,
+        )?);
     }
 
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER

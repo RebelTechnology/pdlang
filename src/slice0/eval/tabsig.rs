@@ -1304,10 +1304,12 @@ pub(in crate::slice0) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
 }
 
 /// Cycle 148 (w1-tabosc): the table a pd-mode `tabosc4~` reads, as Pd loads it, and its message-driven `tabwrite~`
-/// if one writes it (readers first, cycle 147); or the refusal naming why it is not lowered.
+/// if one writes it (readers first, cycle 147); or the refusal naming why it is not lowered. Cycle 161 (w1-mtabosc,
+/// B88): `mtabs` as [`pd_table_w`]'s.
 pub(in crate::slice0) fn pd_tabosc(
     patch: &Patch,
     src: &pdparse::Node,
+    mtabs: &[(String, u32, u32)],
 ) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -1423,7 +1425,29 @@ pub(in crate::slice0) fn pd_tabosc(
             "it is inside a sub-patch or abstraction (a tabosc4~ inside a signal sub-patch is not lowered)",
         ));
     }
+    // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is read from its
+    // queue cells, as `pd_table_w` does for `tabread~`.
+    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
+        return mtab_table(patch, src, &name, *len as usize);
+    }
     table_of(patch, src, &name)
+}
+
+/// Cycle 161 (w1-mtabosc, B88): the tables a control `tabwrite` / `array set` writes at run time as
+/// `QueuePlan::mtabs` will list them (name, 0, points), for a check that runs before the queue plan is built
+/// (build.rs's `tabosc4~` check); empty in hvcc mode and when `crate::control::pd_mtab_init` refuses (its own
+/// refusal is then named later, after the reader's).
+pub(in crate::slice0) fn pre_queue_mtabs(patch: &Patch) -> Vec<(String, u32, u32)> {
+    if !patch.compat.follows_pd() {
+        return Vec::new();
+    }
+    match crate::control::pd_mtab_init(patch) {
+        Ok(m) => m
+            .into_iter()
+            .map(|(k, v)| (k, 0, v.len() as u32))
+            .collect(),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The bits of an f64 (Pd's `union tabfudge`).
@@ -1755,10 +1779,12 @@ pub(in crate::slice0) const TABPLAY_WORDS: usize = 2;
 pub(in crate::slice0) const TABPLAY_STOPPED: i32 = 0x7fff_ffff;
 
 /// Cycle 149 (w1-tabplay): the table a pd-mode `tabplay~` plays, as Pd loads it, and its message-driven `tabwrite~` if
-/// one writes it (readers first, cycle 147); or the refusal naming why it is not lowered.
+/// one writes it (readers first, cycle 147); or the refusal naming why it is not lowered. Cycle 161 (w1-mtabosc,
+/// B88): `mtabs` as [`pd_table_w`]'s.
 pub(in crate::slice0) fn pd_tabplay(
     patch: &Patch,
     src: &pdparse::Node,
+    mtabs: &[(String, u32, u32)],
 ) -> Result<(Rc<[f32]>, Option<usize>), String> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
@@ -1843,6 +1869,11 @@ pub(in crate::slice0) fn pd_tabplay(
             src,
             "it is inside a sub-patch or abstraction (a tabplay~ inside a signal sub-patch is not lowered)",
         ));
+    }
+    // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is played from its
+    // queue cells, as `pd_table_w` does for `tabread~`.
+    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
+        return mtab_table(patch, src, &name, *len as usize);
     }
     table_of(patch, src, &name)
 }
@@ -2078,8 +2109,9 @@ pub(in crate::slice0) fn tabplay_signal(
     patch: &Patch,
     n: &pdparse::Node,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    mtabs: &[(String, u32, u32)],
 ) -> Result<(Signal, usize, usize), String> {
-    let (data, writer) = pd_tabplay(patch, n)?;
+    let (data, writer) = pd_tabplay(patch, n, mtabs)?;
     let mut slot_of = |ni: usize, k: FilterKind| match lops_order
         .iter()
         .position(|(m, _, kk)| *m == ni && *kk == k)
