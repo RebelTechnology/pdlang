@@ -1,6 +1,6 @@
 //! Cycle 166 (B57): a `#X connect` that names a box, an outlet or an inlet that does not exist ([`bad_connects`]).
 //! Vanilla Pd 0.56-5 drops it at load with "connection failed" (`src/g_editor.c` `canvas_connect`) and loads the
-//! patch; hvcc reports an error and fails (harness/evidence/badconn-cycle166/hvcc_verdict.log). `libpd` / `pdlang`
+//! patch; hvcc reports an error and fails (harness/evidence/badconn-cycle166/runs/hvcc_verdict.txt). `libpd` / `pdlang`
 //! mode drop it with a `pdlang: warning:`; hvcc mode refuses the patch.
 
 use super::*;
@@ -224,7 +224,7 @@ fn a_file_with_an_unknown_record_is_not_checked() {
 /// pd modes: the bad connects are dropped with one warning each, and the patch is the one without them; hvcc mode
 /// refuses it with a positioned error per bad connect.
 #[test]
-fn pd_modes_drop_with_a_warning_and_hvcc_mode_refuses() {
+fn pd_modes_drop_with_a_warning_and_hvcc_mode_lists_refusals() {
     let good = osc("");
     let badtext = osc("#X connect 0 0 6 0;\n#X connect 0 3 1 1;\n#X connect 0 0 1 7;\n");
     let d = dir("load", &[("pbc_good.pd", &good), ("pbc_bad.pd", &badtext)]);
@@ -250,7 +250,11 @@ fn pd_modes_drop_with_a_warning_and_hvcc_mode_refuses() {
         );
     }
     match load(&d, "pbc_bad.pd", CompatMode::Hvcc) {
-        Err(LoadError::Refused(es)) => {
+        Ok((pb, ib)) => {
+            let (pg, _) = load(&d, "pbc_good.pd", CompatMode::Hvcc).expect("good loads");
+            assert_ne!(pb, pg, "hvcc mode keeps the connects for the lowering");
+            assert!(ib.warnings.is_empty());
+            let es = &ib.hvcc_refusals;
             assert_eq!(es.len(), 3, "{:?}", es);
             assert!(es[0].contains(
                 ":6:1: error: `#X connect 0 0 6 0`: destination object 6 does not exist"
@@ -261,9 +265,38 @@ fn pd_modes_drop_with_a_warning_and_hvcc_mode_refuses() {
                 es
             );
         }
-        r => panic!("hvcc mode must refuse: {:?}", r.map(|x| x.1)),
+        r => panic!(
+            "hvcc mode loads and lists its refusals: {:?}",
+            r.map(|x| x.1)
+        ),
     }
-    assert!(load(&d, "pbc_good.pd", CompatMode::Hvcc).is_ok());
+    assert!(load(&d, "pbc_good.pd", CompatMode::Hvcc)
+        .unwrap()
+        .1
+        .hvcc_refusals
+        .is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// hvcc mode checks an outlet / inlet of an hvcc library abstraction against hvcc's own file (`list` has 3
+/// outlets there): hvcc compiles such a patch (harness/forms/probes/f85_la18.pd: hvcc ok). The pd modes drop it (Pd's
+/// `list append` has one outlet).
+#[test]
+fn hvcc_library_abstractions_are_not_refused_in_hvcc_mode() {
+    let s = format!(
+        "{}#X obj 10 10 list append;\n#X obj 10 40 print a;\n#X obj 10 70 print b;\n#X connect 0 0 1 0;\n\
+         #X connect 0 1 2 0;\n",
+        C
+    );
+    let d = dir("hvlib", &[("pbc_list.pd", &s)]);
+    assert_eq!(hvcc_lib_lets("list"), Some((2, 3)));
+    assert_eq!(hvcc_lib_lets("osc~"), Some((2, 1)));
+    assert_eq!(hvcc_lib_lets("pbc_none"), None);
+    let (_, i) = load(&d, "pbc_list.pd", CompatMode::Hvcc).expect("loads");
+    assert!(i.hvcc_refusals.is_empty(), "{:?}", i.hvcc_refusals);
+    let (_, i) = load(&d, "pbc_list.pd", CompatMode::Libpd).expect("loads");
+    assert_eq!(i.warnings.len(), 1);
+    assert!(i.warnings[0].contains("[list] (object 0) has no outlet 1 (it has 1)"));
     let _ = std::fs::remove_dir_all(&d);
 }
 

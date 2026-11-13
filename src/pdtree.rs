@@ -868,6 +868,10 @@ pub struct LoadInfo {
     /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`]), in parse order.
     /// The loader prints nothing: its callers print these.
     pub warnings: Vec<String>,
+    /// Cycle 166 (B57): hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
+    /// reported only when nothing else refuses the patch first (`compile::build` checks them after the lowering), so
+    /// every diagnostic hvcc mode gave before for such a patch is unchanged.
+    pub hvcc_refusals: Vec<String>,
 }
 
 /// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays): a signal delay-line name
@@ -1337,6 +1341,20 @@ pub fn signal_into_control(f: &PdFile, user_classes: &[String]) -> Vec<SignalInt
     out
 }
 
+/// Cycle 166 (B57): hvcc's lets of each of its library abstractions (`libs/pd/<class>.pd`'s root-canvas `inlet(~)` /
+/// `outlet(~)` objects), generated from the pinned hvcc by harness/evidence/badconn-cycle166/gen_hvlets.py.
+mod hvcc_liblets {
+    include!("../harness/evidence/badconn-cycle166/hvlets.rs.txt");
+}
+
+/// `(inlets, outlets)` hvcc gives its library abstraction `class` (`None`: not one).
+fn hvcc_lib_lets(class: &str) -> Option<(usize, usize)> {
+    let t = hvcc_liblets::HVCC_LIB_LETS;
+    t.binary_search_by(|(n, _, _)| n.as_bytes().cmp(class.as_bytes()))
+        .ok()
+        .map(|i| (t[i].1, t[i].2))
+}
+
 /// Cycle 166 (B57): vanilla Pd 0.56-5's inlet / outlet counts of every class it creates with no
 /// arguments, as measured in libpd by cycle 144's inventory (`harness/forms/vanilla-0.56-5.tsv`,
 /// its `inlets` / `outlets` columns; a two-word row such as `list split` is keyed by both words).
@@ -1790,7 +1808,9 @@ impl Expander {
         let mut changed = false;
         // Cycle 166 (B57): a `#X connect` naming a box, outlet or inlet that does not exist. Pd drops it with
         // "connection failed" and loads the patch (`canvas_connect`): the pd modes drop it with a warning. hvcc
-        // reports an error and fails (`hvcc_verdict.log`, harness/evidence/badconn-cycle166): hvcc mode refuses.
+        // reports an error and fails (harness/evidence/badconn-cycle166/runs/hvcc_verdict*.txt): hvcc mode refuses,
+        // with hvcc's own lets for an hvcc library abstraction (`list` has 3 outlets there, Pd's `list append` one:
+        // harness/forms/probes/f85_la18.pd compiles in hvcc).
         let bad = bad_connects(f, &|class| self.abs_ports(&local, class));
         let mut dropped = std::collections::HashSet::new();
         for b in &bad {
@@ -1803,11 +1823,38 @@ impl Expander {
                 ));
                 dropped.insert(b.rec);
             } else {
-                self.err(
-                    f,
-                    b.pos,
-                    "connect-missing",
-                    format!("{}: hvcc refuses the patch", what),
+                // hvcc's lets: a user abstraction's file, else hvcc's own library abstraction file
+                // (HVCC_LIB_LETS), else Pd's ([`vanilla_ports`]: hvcc's native heavy objects).
+                let local_abs = |c: &str| self.abs_ports(&local, c).is_some();
+                let hv = match &b.what {
+                    BadEnd::Outlet { class, have } if !local_abs(class) => {
+                        hvcc_lib_lets(class).map(|(_, o)| (b.connect.outlet < o, o, *have))
+                    }
+                    BadEnd::Inlet { class, have } if !local_abs(class) => {
+                        hvcc_lib_lets(class).map(|(i, _)| (b.connect.inlet < i, i, *have))
+                    }
+                    _ => None,
+                };
+                let what = match hv {
+                    Some((true, _, _)) => continue,
+                    Some((false, n, pd)) if n != pd => {
+                        let mut h = b.clone();
+                        match &mut h.what {
+                            BadEnd::Outlet { have, .. } | BadEnd::Inlet { have, .. } => *have = n,
+                            _ => {}
+                        }
+                        h.describe(f)
+                    }
+                    _ => what,
+                };
+                self.info.hvcc_refusals.push(
+                    diag(
+                        Severity::Error,
+                        b.pos,
+                        "connect-missing",
+                        format!("{}: hvcc refuses the patch", what),
+                    )
+                    .render(&f.path),
                 );
             }
         }

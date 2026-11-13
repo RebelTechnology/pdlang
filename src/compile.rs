@@ -99,6 +99,11 @@ pub fn build<'ctx, E>(
     if let Err(e) = module.verify() {
         return Err(Failure::Verify(e.to_string()));
     }
+    // Cycle 166 (B57): hvcc mode refuses a `#X connect` to a missing box, outlet or inlet (hvcc fails on it), after
+    // every other check, so a patch refused before keeps its diagnostic.
+    if !info.hvcc_refusals.is_empty() {
+        return Err(Failure::Load(LoadError::Refused(info.hvcc_refusals)));
+    }
     Ok((module, info))
 }
 

@@ -603,8 +603,9 @@ fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_no
 
 #[test]
 fn a_bad_connection_points_at_its_connect_record() {
-    // Cycle 166 (B57): hvcc mode refuses a connect to a missing inlet at the load (hvcc fails on it), pointing at
-    // the connect record; the pd modes drop it with a warning (`a_bad_connection_is_dropped_with_a_warning...`).
+    // Cycle 166 (B57): in hvcc mode a refusal the lowering gave before is unchanged (the pd modes drop this connect
+    // with a warning: `a_bad_connection_is_dropped_with_a_warning...`); a bad connect nothing refused before (hvcc
+    // fails on it: harness/evidence/badconn-cycle166) is refused, pointing at its connect record.
     let d = Dir::new("conn");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n";
     d.write("c05_badinlet.pd", src);
@@ -615,12 +616,28 @@ fn a_bad_connection_points_at_its_connect_record() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:4:1: error: `#X connect 0 0 1 5`: [dac~] (object 1) has no inlet 5 (it has 2): hvcc refuses the \
-             patch",
+            "{}:4:1: error: dac~ (object 1) has 2 inlet(s) but object 0 connects to inlet 5",
             pd
         )
     );
     assert_eq!(lines[1], "#X connect 0 0 1 5;");
+    assert!(err.contains("object 1 is at canvas position (30, 70)"));
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n\
+               #X connect 0 3 1 1;\n";
+    d.write("c05_badoutlet.pd", src);
+    let pd = "c05_badoutlet.pd";
+    let (rc, _, err) = drive_in(&d, &[pd, "-fcompat=hvcc", "-o", "x.o"]);
+    assert_eq!(rc, 1);
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            "{}:5:1: error: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has 1): hvcc refuses the \
+             patch",
+            pd
+        )
+    );
+    assert_eq!(lines[1], "#X connect 0 3 1 1;");
     assert!(d.files().iter().all(|f| f != "x.o"));
 }
 
