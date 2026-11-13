@@ -95,6 +95,12 @@ ci/run.sh tabsig-pd
                     #   line-exact too: a user's own `sig~ 0` created last into a `tabosc4~` over a written and a
                     #   read-only table, beside an inserted one, in cycle 150's tabplay~ / threshold~ clock order)
                     #   The three *expr-pd legs print a line-exact and a '>= 90 dB by value' count per mode.
+ci/run.sh tabsig-hv
+                    # cycle 164: GATED (a leg of full, after tabsig-pd): hvcc-mode `tabread~` / `tabread4~` (hvcc's
+                    #   libs/pd graphs over a table nothing writes) vs mainline hvcc's C: harness/sweep.py over
+                    #   harness/rows-tabsig-hv.txt (the p164 probes, harness/evidence/hvtabread-cycle164/probes;
+                    #   TABSIG_HV_ROWS overrides it), native + wasm; fails on a sweep failure, fewer than 10 rows or any
+                    #   natM / natC / wasmM / wasmC score below 90 dB (all inf dB at cycle 164)
 ci/run.sh vanobj-pd
                     # cycle 154: GATED (a leg of full, after tabsig-pd): vanilla Pd's `value` / `v` in libpd / pdlang
                     #   mode, the p154 probes (harness/evidence/value-cycle154/probes, at least 8, main file
