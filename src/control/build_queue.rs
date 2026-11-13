@@ -444,6 +444,61 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     }
 }
 
+// ---- cycle 161 (w2-bqwith, M8 O7): build_queue_with's phases ---------------------------------------------------------
+//
+// `build_queue_with` was one ~1150-line function; it is now the sequence of its phases, each a function below in the
+// order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every refusal is tried
+// in the same order and every cell, target and table is allocated in the same order (harness/evidence/bqwith-cycle161/).
+
+/// The expansion's per-node meta (`queue_libs::expand_queue`: canvas depth, serial key).
+type BqMeta = HashMap<usize, (u32, Vec<usize>)>;
+
+/// One pass's sim and the per-pass lists `share_plan` compares (sig~ / osc~ cells, env~ and snapshot~ targets).
+type BqPass<'q> = (
+    QSim<'q>,
+    Vec<(usize, u32)>,
+    Vec<(usize, u32)>,
+    Vec<QEnv>,
+    Vec<QSnap>,
+);
+
+/// Cycle 161: the expanded patch ([`bq_graph`]) and its edge index, read by every later phase.
+struct BqGraph {
+    p: Patch,
+    meta: BqMeta,
+    origin: SynOrigin,
+    pos: HashMap<usize, usize>,
+    out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+}
+
+/// Cycle 161: the sends, buses and extern parameters of the expanded patch ([`bq_buses`]).
+struct BqBuses {
+    send_name: HashMap<usize, String>,
+    bus: HashMap<String, Vec<usize>>,
+    host_send: HashMap<usize, (u32, u32)>,
+    param_recv: Vec<(String, ExternKind)>,
+    param_send: HashMap<usize, u32>,
+    senders: HashSet<String>,
+}
+
+/// Cycle 161: everything the two passes of the generation ([`bq_passes`]) start from, built once.
+struct BqCtx {
+    g: BqGraph,
+    b: BqBuses,
+    host_names: Vec<String>,
+    host_events: HashSet<String>,
+    stateful: HashSet<usize>,
+    pd_f1: HashSet<usize>,
+    delays: Vec<QDelay>,
+    delay_of: HashMap<usize, u32>,
+    pd_pipe: HashSet<u32>,
+    inits: Vec<usize>,
+    rand_init: HashMap<usize, u32>,
+    tab_defs: HashMap<String, Vec<f32>>,
+    arr_spec: HashMap<usize, (PdArraySpec, bool, bool)>,
+    mtab_init: HashMap<String, Vec<f32>>,
+}
+
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
 /// (user node, name) of ALL such receives in file order (filled whether or not the build then succeeds); `split_sent_host` says
 /// which of them are admitted as host receivers.
@@ -456,6 +511,43 @@ fn build_queue_with(
     // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
     let lowered = lower_midi_remote_sends(patch);
     let patch = &lowered;
+    bq_prechecks(patch)?;
+    let g = bq_graph(patch)?;
+    let (b, params) = bq_buses(&g)?;
+    let (host_names, host_events, plain_host) = bq_host_recvs(patch, &g, &b, sent_host, sent);
+    bq_recv_refusals(&g, &b.senders, &host_names)?;
+    let (stateful, pd_f1) = bq_stateful(&g);
+    let (delays, delay_of, pd_pipe) = bq_delays(patch, &g)?;
+    let inits = bq_inits(patch, &g)?;
+    let (rand_init, tab_defs, arr_spec, mtab_init) = bq_tables(patch)?;
+    let c = BqCtx {
+        g,
+        b,
+        host_names,
+        host_events,
+        stateful,
+        pd_f1,
+        delays,
+        delay_of,
+        pd_pipe,
+        inits,
+        rand_init,
+        tab_defs,
+        arr_spec,
+        mtab_init,
+    };
+    let (pass0, shared) = bq_passes(patch, &c)?;
+    bq_finish(patch, &c, pass0, shared, params, plain_host)
+}
+
+/// The rank of node `i` in the expansion: deeper canvases first, then the serial key.
+fn bq_rank(meta: &BqMeta, i: usize) -> (std::cmp::Reverse<u32>, Vec<usize>) {
+    let (d, k) = meta.get(&i).cloned().unwrap_or((1, vec![i]));
+    (std::cmp::Reverse(d), k)
+}
+
+/// Phase 1: the refusals read on the patch as written (metro periods, number / symbol atoms).
+fn bq_prechecks(patch: &Patch) -> Result<(), String> {
     // metro periods: `max(1, period * (sr / 1000))` must be a hv_uint32_t for every
     // sr <= 192 kHz (a creation arg; a run-time period is characterised, not checked).
     for n in &patch.nodes {
@@ -474,6 +566,11 @@ fn build_queue_with(
             return Err(cerr(n, SYMBOLATOM_REFUSAL));
         }
     }
+    Ok(())
+}
+
+/// Phase 2: the queue expansion (libs/pd spliced in) and its edge index.
+fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     let (p, meta, origin) = expand_queue(patch)?;
     let pos: HashMap<usize, usize> = p
         .nodes
@@ -487,10 +584,22 @@ fn build_queue_with(
             .or_default()
             .push((e.dst_node, e.dst_inlet));
     }
-    let rank = |i: usize| {
-        let (d, k) = meta.get(&i).cloned().unwrap_or((1, vec![i]));
-        (std::cmp::Reverse(d), k)
-    };
+    Ok(BqGraph {
+        p,
+        meta,
+        origin,
+        pos,
+        out,
+    })
+}
+
+/// Phase 3: the sends (in-patch, MIDI output, extern parameters), each bus's receivers in delivery order, and every
+/// name something sends to; the host parameters are returned beside them (the plan keeps them).
+fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
+    let BqGraph {
+        p, meta, origin, ..
+    } = g;
+    let rank = |i: usize| bq_rank(meta, i);
     let mut send_name: HashMap<usize, String> = HashMap::new();
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     // Cycle 55 (B60 step 2): every `s __hv_<x>out @hv_param` (the MIDI output abstractions' extern sends, quotes
@@ -498,7 +607,7 @@ fn build_queue_with(
     // those abstractions, and `__hv_midiout` / `__hv_midioutport` are two more such sends.
     let mut host_send: HashMap<usize, (u32, u32)> = HashMap::new();
     // Cycle 58 (B60 step 3): the host parameters (extern receives / sends) of the expanded patch.
-    let (params, param_recv, param_send) = host_params(&p)?.unwrap_or_default();
+    let (params, param_recv, param_send) = host_params(p)?.unwrap_or_default();
     for n in &p.nodes {
         if let Some(h) = host_send_of(n) {
             host_send.insert(n.index, h);
@@ -517,7 +626,7 @@ fn build_queue_with(
             // receive inside an expansion binds at its user object's place, and keeps `rank` within it.
             v.sort_by_key(|i| {
                 let u = origin.get(i).map(|o| o.0).unwrap_or(*i);
-                (std::cmp::Reverse(pd_bind_serial(&p, u)), rank(*i))
+                (std::cmp::Reverse(pd_bind_serial(p, u)), rank(*i))
             });
         } else {
             v.sort_by_key(|i| rank(*i));
@@ -532,6 +641,32 @@ fn build_queue_with(
             }
         }
     }
+    Ok((
+        BqBuses {
+            send_name,
+            bus,
+            host_send,
+            param_recv,
+            param_send,
+            senders,
+        },
+        params,
+    ))
+}
+
+/// Phase 4: the host receivers (MIDI input names, extern receives, plain receives no one sends to and, with
+/// `sent_host`, the admitted sent ones), sorted, which of them take a bang, and the plain ones for the render ABI.
+fn bq_host_recvs(
+    patch: &Patch,
+    g: &BqGraph,
+    b: &BqBuses,
+    sent_host: bool,
+    sent: &mut Vec<(usize, String)>,
+) -> (Vec<String>, HashSet<String>, Vec<(usize, String)>) {
+    let BqGraph { p, origin, .. } = g;
+    let BqBuses {
+        bus, param_recv, ..
+    } = b;
     // Cycle 54 (B60 step 1): in a patch with a MIDI input object, every receive of one of hvcc's
     // MIDI input receiver names is a HOST receiver (addressed by its hash, `pdlang_send_message`).
     // Cycle 87 (B98): with or without a MIDI input object (hvcc's receiver set keys on the receiver names, quotes
@@ -549,7 +684,7 @@ fn build_queue_with(
         Vec::new()
     };
     // Cycle 58: every extern receive name is a HOST receiver too (hvcc's hash of the name).
-    for (nm, _) in &param_recv {
+    for (nm, _) in param_recv {
         if !host_names.contains(nm) {
             host_names.push(nm.clone());
         }
@@ -568,7 +703,7 @@ fn build_queue_with(
     // Cycle 94 (B102): a receive WITH an in-patch sender is a host receiver too (hvcc's switch ignores senders, HR04 HR10 HR13;
     // the host target runs the receive's connections as the in-patch `s` does, at the message's timestamp, HA01-HA03). It is
     // no entry of `plain_host` (that list feeds the render ABI's "never fires" warning, which is false for a sent receive).
-    let all_recvs = plain_host_recvs_all(&p);
+    let all_recvs = plain_host_recvs_all(p);
     for (i, nm, is_sent) in &all_recvs {
         if *is_sent {
             // Only a receive the USER wrote: a lib expansion's own internal `r $0-...` (poly, ...) is no entry point a host
@@ -589,6 +724,16 @@ fn build_queue_with(
         }
     }
     host_names.sort();
+    (host_names, host_events, plain_host)
+}
+
+/// Phase 5: a receive no one sends to that is no host receiver, and any other run-time / host input, is refused.
+fn bq_recv_refusals(
+    g: &BqGraph,
+    senders: &HashSet<String>,
+    host_names: &[String],
+) -> Result<(), String> {
+    let p = &g.p;
     for n in &p.nodes {
         if is_recv_obj(n) {
             let nm = qbus_name(n)?;
@@ -610,6 +755,13 @@ fn build_queue_with(
             }
         }
     }
+    Ok(())
+}
+
+/// Phase 6: the binops that keep their right operand in a cell (`stateful`) and, in libpd / pdlang mode, the ones
+/// whose left inlet may get a bang (`pd_f1`).
+fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
+    let BqGraph { p, out, .. } = g;
     let stateful: HashSet<usize> = p
         .nodes
         .iter()
@@ -648,6 +800,16 @@ fn build_queue_with(
     } else {
         HashSet::new()
     };
+    (stateful, pd_f1)
+}
+
+/// Phase 7: the `__delay`s (each one's period checked) and, in libpd / pdlang mode, the ones that are a user `pipe`.
+#[allow(clippy::type_complexity)]
+fn bq_delays(
+    patch: &Patch,
+    g: &BqGraph,
+) -> Result<(Vec<QDelay>, HashMap<usize, u32>, HashSet<u32>), String> {
+    let BqGraph { p, origin, .. } = g;
     let mut delays = Vec::new();
     let mut delay_of = HashMap::new();
     for n in &p.nodes {
@@ -689,6 +851,15 @@ fn build_queue_with(
     } else {
         HashSet::new()
     };
+    Ok((delays, delay_of, pd_pipe))
+}
+
+/// Phase 8: the loadbangs in hvcc's init order (a loadbang with an input refused).
+fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, String> {
+    let BqGraph {
+        p, meta, origin, ..
+    } = g;
+    let rank = |i: usize| bq_rank(meta, i);
     let mut inits: Vec<usize> = p
         .nodes
         .iter()
@@ -718,7 +889,7 @@ fn build_queue_with(
                 serial: k,
             });
         }
-        let bound = recv_bound(patch).max(recv_bound(&p)).max(inits.len());
+        let bound = recv_bound(patch).max(recv_bound(p)).max(inits.len());
         inits = order_init(&rx, bound).map_err(|(i, why)| ierr(i, why))?;
     }
     for i in &inits {
@@ -730,6 +901,23 @@ fn build_queue_with(
             ));
         }
     }
+    Ok(inits)
+}
+
+/// Phase 9: the `random` seeds, the control tables, the libpd / pdlang-mode `array` specs and the run-time-written
+/// tables (`mtab_init`).
+#[allow(clippy::type_complexity)]
+fn bq_tables(
+    patch: &Patch,
+) -> Result<
+    (
+        HashMap<usize, u32>,
+        HashMap<String, Vec<f32>>,
+        HashMap<usize, (PdArraySpec, bool, bool)>,
+        HashMap<String, Vec<f32>>,
+    ),
+    String,
+> {
     let rand_init = random_seed_map(patch)?;
     let tab_defs = queue_table_defs(patch)?;
     // Cycle 157 (w1-arrayread): each libpd / pdlang-mode `array` box resolved on the patch as written (the expansion
@@ -755,396 +943,470 @@ fn build_queue_with(
     } else {
         HashMap::new()
     };
+    Ok((rand_init, tab_defs, arr_spec, mtab_init))
+}
+
+/// Phase 10: the generation, run twice ([`bq_pass`]); pass 1's shared program is checked against pass 0's.
+fn bq_passes<'q>(patch: &Patch, c: &'q BqCtx) -> Result<(BqPass<'q>, SharedPlan), String> {
     // Cycle 74 (w1-fm10, B77 (b)): two passes of the SAME generation. Pass 0 = the flat program (as before, bounded
     // by MAX_QUEUE_FLAT_STMTS): every analysis below reads it, every refusal is its own. Pass 1 = MEMO mode: each
     // (node, inlet, message) send generated once as a proc; `share_plan` then outlines the procs reached from two
     // places, checks the shared program against the flat one and bounds it by MAX_QUEUE_STMTS
     // (docs/DESIGN-control-runtime.md section 39).
-    type Pass<'q> = (
-        QSim<'q>,
-        Vec<(usize, u32)>,
-        Vec<(usize, u32)>,
-        Vec<QEnv>,
-        Vec<QSnap>,
-    );
-    let mut pass0: Option<Pass> = None;
+    let mut pass0: Option<BqPass> = None;
     let mut shared: Option<SharedPlan> = None;
     for pass in 0..2 {
-        let mut sim = QSim {
-            p: &p,
-            pos: pos.clone(),
-            out: out.clone(),
-            send_name: send_name.clone(),
-            host_send: host_send.clone(),
-            param_send: param_send.clone(),
-            bus: bus.clone(),
-            stateful: stateful.clone(),
-            pd_f1: pd_f1.clone(),
-            pd_f1_cell: HashMap::new(),
-            origin: origin.clone(),
-            cells: Vec::new(),
-            cell_of: HashMap::new(),
-            pack_cells: HashMap::new(),
-            expr_cells: HashMap::new(),
-            delays: delays.clone(),
-            delay_of: delay_of.clone(),
-            targets: vec![QTarget::default()],
-            tkey: HashMap::new(),
-            todo: Vec::new(),
-            nloc: 0,
-            nstmt: 0,
-            sig_cell: HashMap::new(),
-            osc_cell: HashMap::new(),
-            rand_init: rand_init.clone(),
-            rand_cells: Vec::new(),
-            pdtimer_cells: Vec::new(),
-            pdline_cells: Vec::new(),
-            line_cell: HashMap::new(),
-            bp_cell: HashMap::new(),
-            snap_cell: HashMap::new(),
-            thr_cell: HashMap::new(),
-            thr_plan: Vec::new(),
-            tabpd_plan: Vec::new(),
-            lop_cell: HashMap::new(),
-            phase_cell: HashMap::new(),
-            vcf_cell: HashMap::new(),
-            biquad_cell: HashMap::new(),
-            tabw_cell: HashMap::new(),
-            tabp_cell: HashMap::new(),
-            tabo_cell: HashMap::new(),
-            arr_cell: HashMap::new(),
-            arr_spec: arr_spec.clone(),
-            tab_defs: tab_defs.clone(),
-            tab_idx: HashMap::new(),
-            tables: Vec::new(),
-            mtab_init: mtab_init.clone(),
-            mtab_of: HashMap::new(),
-            mtabs: Vec::new(),
-            mtab_ix: HashMap::new(),
-            stmt_max: MAX_QUEUE_FLAT_STMTS,
-            memo: if pass == 1 {
-                Some(QMemo::default())
+        let (sim, sig_cells, osc_cells, envs, snaps) = bq_pass(patch, c, pass)?;
+        if pass == 0 {
+            pass0 = Some((sim, sig_cells, osc_cells, envs, snaps));
+        } else {
+            let p0 = pass0.as_ref().expect("pass 0");
+            shared = Some(share_plan(
+                &p0.0,
+                &sim,
+                (&p0.1, &p0.2, &p0.3, &p0.4),
+                (&sig_cells, &osc_cells, &envs, &snaps),
+            )?);
+        }
+    }
+    Ok((pass0.expect("pass 0"), shared.expect("pass 1")))
+}
+
+/// Phase 10a: one pass's sim, every table and map filled from `c`, nothing allocated yet.
+fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
+    let BqCtx {
+        g,
+        b,
+        stateful,
+        pd_f1,
+        delays,
+        delay_of,
+        pd_pipe,
+        rand_init,
+        tab_defs,
+        arr_spec,
+        mtab_init,
+        ..
+    } = c;
+    let BqGraph {
+        p,
+        origin,
+        pos,
+        out,
+        ..
+    } = g;
+    let BqBuses {
+        send_name,
+        host_send,
+        param_send,
+        bus,
+        ..
+    } = b;
+    QSim {
+        p,
+        pos: pos.clone(),
+        out: out.clone(),
+        send_name: send_name.clone(),
+        host_send: host_send.clone(),
+        param_send: param_send.clone(),
+        bus: bus.clone(),
+        stateful: stateful.clone(),
+        pd_f1: pd_f1.clone(),
+        pd_f1_cell: HashMap::new(),
+        origin: origin.clone(),
+        cells: Vec::new(),
+        cell_of: HashMap::new(),
+        pack_cells: HashMap::new(),
+        expr_cells: HashMap::new(),
+        delays: delays.clone(),
+        delay_of: delay_of.clone(),
+        targets: vec![QTarget::default()],
+        tkey: HashMap::new(),
+        todo: Vec::new(),
+        nloc: 0,
+        nstmt: 0,
+        sig_cell: HashMap::new(),
+        osc_cell: HashMap::new(),
+        rand_init: rand_init.clone(),
+        rand_cells: Vec::new(),
+        pdtimer_cells: Vec::new(),
+        pdline_cells: Vec::new(),
+        line_cell: HashMap::new(),
+        bp_cell: HashMap::new(),
+        snap_cell: HashMap::new(),
+        thr_cell: HashMap::new(),
+        thr_plan: Vec::new(),
+        tabpd_plan: Vec::new(),
+        lop_cell: HashMap::new(),
+        phase_cell: HashMap::new(),
+        vcf_cell: HashMap::new(),
+        biquad_cell: HashMap::new(),
+        tabw_cell: HashMap::new(),
+        tabp_cell: HashMap::new(),
+        tabo_cell: HashMap::new(),
+        arr_cell: HashMap::new(),
+        arr_spec: arr_spec.clone(),
+        tab_defs: tab_defs.clone(),
+        tab_idx: HashMap::new(),
+        tables: Vec::new(),
+        mtab_init: mtab_init.clone(),
+        mtab_of: HashMap::new(),
+        mtabs: Vec::new(),
+        mtab_ix: HashMap::new(),
+        stmt_max: MAX_QUEUE_FLAT_STMTS,
+        memo: if pass == 1 {
+            Some(QMemo::default())
+        } else {
+            None
+        },
+        pd_pipe: pd_pipe.clone(),
+        init_gen: false,
+    }
+}
+
+/// Phase 10b: one pass of the generation: the state cells in their fixed order, then the targets (init, host, env~,
+/// snapshot~, threshold~, tabplay~ done) and the bodies of the delay targets reached.
+fn bq_pass<'q>(patch: &Patch, c: &'q BqCtx, pass: u32) -> Result<BqPass<'q>, String> {
+    let mut sim = bq_sim(c, pass);
+    bq_table_cells(&mut sim);
+    let (sig_cells, osc_cells) = bq_sig_cells(patch, &mut sim)?;
+    let (snap_nodes, thr_nodes, tabpd_nodes) = bq_probe_cells(&mut sim)?;
+    bq_init_target(&mut sim, &c.inits)?;
+    bq_host_targets(&mut sim, &c.host_names, &c.host_events)?;
+    let envs = bq_env_targets(&mut sim)?;
+    let snaps = bq_snap_targets(&mut sim, &snap_nodes)?;
+    bq_thr_targets(&mut sim, &thr_nodes)?;
+    bq_tabpd_targets(&mut sim, &tabpd_nodes)?;
+    bq_delay_bodies(&mut sim)?;
+    Ok((sim, sig_cells, osc_cells, envs, snaps))
+}
+
+/// Cells 1: each queue-driven pd-mode `tabwrite~`'s, `tabplay~`'s and `tabosc4~`'s cells, in that order.
+fn bq_table_cells(sim: &mut QSim) {
+    let p = sim.p;
+    // Cycle 147 (w2-tabwrite): each queue-driven pd-mode `tabwrite~`'s two cells (onset, pending command), 0: no
+    // command, so the writer starts as Pd's does, not recording (`d_phase = MAX_PHASE`).
+    for n in &p.nodes {
+        if q_tabw_target(p, n) {
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0]);
+            sim.tabw_cell.insert(n.index, c);
+        }
+    }
+    // Cycle 149 (w1-tabplay): each queue-driven pd-mode `tabplay~`'s three cells (onset, length, pending
+    // command), 0: no command, so the player starts as Pd's does, not playing (`d_phase = 0x7fffffff`).
+    for n in &p.nodes {
+        if q_tabplay_target(p, n) {
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0, 0.0]);
+            sim.tabp_cell.insert(n.index, c);
+        }
+    }
+    // Cycle 151 (w1-taboscphase): each queue-driven pd-mode `tabosc4~`'s two cells (the phase Pd's ft1 sets, a
+    // pending flag), 0: none pending, so the oscillator keeps Pd's initial `x_phase = 0`.
+    for n in &p.nodes {
+        if q_tabosc_target(p, n) {
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0]);
+            sim.tabo_cell.insert(n.index, c);
+        }
+    }
+}
+
+/// Cells 2: each queue-driven signal object's state cells in node order (`line~`, `bp~`, `lop~` / `hip~`, `vcf~`,
+/// `biquad~`, a signal-frequency `osc~`'s phase, `sig~`, a k-rate `osc~` / `phasor~`); returns the sig~ and osc~ cells.
+#[allow(clippy::type_complexity)]
+fn bq_sig_cells(
+    patch: &Patch,
+    sim: &mut QSim,
+) -> Result<(Vec<(usize, u32)>, Vec<(usize, u32)>), String> {
+    let p = sim.p;
+    // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
+    // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
+    // the sig~'s arg ([P3] [S1]); an osc~'s cell is a placeholder (its i32 increment is written by init).
+    let mut sig_cells = Vec::new();
+    let mut osc_cells = Vec::new();
+    let pd_osc_lo = pd_osc_lo_mode(patch);
+    for n in &p.nodes {
+        if !q_sig_target(p, n) {
+            continue;
+        }
+        if q_line_target(p, n) {
+            // Cycle 63 (B70): sLine_init: n = 0, x = m = t = 0 ([L3]).
+            let c = sim.cells.len() as u32;
+            // Cycle 107 (rule L): a pd-mode line~ has seven cells (crate::control::PdLine), all zero.
+            let w = line_words(patch.compat.follows_pd());
+            sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
+            sim.line_cell.insert(n.index, c);
+            continue;
+        }
+        if q_bp_target(p, n) {
+            // Cycle 63 (B70): b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
+            // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`.
+            let q = match n.args.get(1) {
+                None => 1.0f32,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => return Err(cerr(n, "a `bp~` q that is not a number is not supported")),
+                },
+            };
+            let fc = match n.args.first() {
+                None => 22050.0f32,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => {
+                        return Err(cerr(n, "a `bp~` fc that is not a number is not supported"))
+                    }
+                },
+            };
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
+            sim.bp_cell
+                .insert(n.index, (c, q.max(c_float_literal(0.001))));
+            continue;
+        }
+        if q_lop_target(p, n) {
+            // Cycle 68 (w1-fm4, Rule D): gain / b placeholders (init writes the loadbang chain's values) and the
+            // stored cutoff: `[f $1]` holds the creation fc ([L1] `@hv_arg $1 fc float 22050`, [L2] `... fc float 0`).
+            let dflt = if n.name == "lop~" { 22050.0 } else { 0.0 };
+            let fc = match n.args.first() {
+                None => dflt,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => {
+                        return Err(cerr(
+                            n,
+                            &format!(
+                                "a `{}` cutoff that is not a number is not supported",
+                                n.name
+                            ),
+                        ))
+                    }
+                },
+            };
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0, fc]);
+            if n.name == "lop~" {
+                // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k (a placeholder: init writes the
+                // loadbang chain's 6.28319 / sr; a list's float element 1 replaces it).
+                sim.cells.push(0.0);
+            }
+            sim.lop_cell.insert(n.index, c);
+            continue;
+        }
+        if q_vcf_target(p, n) {
+            // Cycle 69 (w1-fm5): the vcf~'s three k-rate values, initialised to the creation q's folded loadbang
+            // chain (`f $1` = $1, default 0, quotes fm5-cycle69 [V1]), then the stored q of its `[f $1]`.
+            let q = match n.args.first() {
+                None => 0.0,
+                Some(a) => match a.as_num() {
+                    Some(v) => c_float_literal(v),
+                    None => {
+                        return Err(cerr(n, "a `vcf~` q that is not a number is not supported"))
+                    }
+                },
+            };
+            // Cycle 120 (w1-pdvcf): under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
+            // unclamped, d_osc.c:308-321); slice0's PdVcf kernel derives qinv / ampcorrect from it.
+            let v = if p.compat.follows_pd() {
+                [q, 0.0, 0.0]
             } else {
-                None
-            },
-            pd_pipe: pd_pipe.clone(),
-            init_gen: false,
-        };
-        // Cycle 59 (B67): every message-driven `sig~` / frequency-driven `osc~` (a control edge into it) gets
-        // its state cell FIRST, in node order, so it exists even if no dispatch reaches it. Its init value:
-        // the sig~'s arg ([P3] [S1]); an osc~'s cell is a placeholder (its i32 increment is written by init).
-        let mut sig_cells = Vec::new();
-        let mut osc_cells = Vec::new();
-        let pd_osc_lo = pd_osc_lo_mode(patch);
-        // Cycle 147 (w2-tabwrite): each queue-driven pd-mode `tabwrite~`'s two cells (onset, pending command), 0: no
-        // command, so the writer starts as Pd's does, not recording (`d_phase = MAX_PHASE`).
-        for n in &p.nodes {
-            if q_tabw_target(&p, n) {
-                let c = sim.cells.len() as u32;
+                vcf_q_values(q)
+            };
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([v[0], v[1], v[2], q]);
+            sim.vcf_cell.insert(n.index, c);
+            continue;
+        }
+        if q_biquad_target(p, n) {
+            // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new calls sigbiquad_list on its creation args (missing: 0).
+            let mut v = [0.0f32; 5];
+            for (j, a) in n.args.iter().take(5).enumerate() {
+                v[j] = match a.as_num() {
+                    Some(x) => c_float_literal(x),
+                    None => {
+                        return Err(cerr(
+                            n,
+                            "a `biquad~` coefficient arg that is not a number is not supported",
+                        ))
+                    }
+                };
+            }
+            let c = sim.cells.len() as u32;
+            sim.cells.extend(pd_biquad_list(v));
+            sim.biquad_cell.insert(n.index, c);
+            continue;
+        }
+        if q_osc_phase_target(p, n) {
+            // Cycle 68 (w1-fm4, Rule E): a signal-frequency osc~'s phase cells (bits, pending flag), both 0.
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0]);
+            sim.phase_cell.insert(n.index, c);
+            continue;
+        }
+        if n.name == "sig~" {
+            let k = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
+            let c = sim.cell(n.index, c_float_literal(k));
+            sim.sig_cell.insert(n.index, c);
+            sig_cells.push((n.index, c));
+        } else {
+            let c = sim.cell(n.index, 0.0);
+            sim.osc_cell.insert(n.index, c);
+            osc_cells.push((n.index, c));
+            if pd_osc_lo && n.name == "osc~" {
+                // Cycle 126 (w1-pdoscmsg): libpd mode's osc~ step has 11 bits below the i32
+                // increment (Pd's 2^-43-cycle grid): their cell follows (init writes it).
+                sim.cells.push(0.0);
+            }
+            if q_has_phase_edge(p, n) {
+                // Cycle 68 (w1-fm4, Rule E (b)): a k-rate osc~'s phase cells (bits, pending flag), both 0.
+                let pc = sim.cells.len() as u32;
                 sim.cells.extend([0.0f32, 0.0]);
-                sim.tabw_cell.insert(n.index, c);
+                sim.phase_cell.insert(n.index, pc);
             }
         }
-        // Cycle 149 (w1-tabplay): each queue-driven pd-mode `tabplay~`'s three cells (onset, length, pending
-        // command), 0: no command, so the player starts as Pd's does, not playing (`d_phase = 0x7fffffff`).
-        for n in &p.nodes {
-            if q_tabplay_target(&p, n) {
-                let c = sim.cells.len() as u32;
-                sim.cells.extend([0.0f32, 0.0, 0.0]);
-                sim.tabp_cell.insert(n.index, c);
-            }
-        }
-        // Cycle 151 (w1-taboscphase): each queue-driven pd-mode `tabosc4~`'s two cells (the phase Pd's ft1 sets, a
-        // pending flag), 0: none pending, so the oscillator keeps Pd's initial `x_phase = 0`.
-        for n in &p.nodes {
-            if q_tabosc_target(&p, n) {
-                let c = sim.cells.len() as u32;
-                sim.cells.extend([0.0f32, 0.0]);
-                sim.tabo_cell.insert(n.index, c);
-            }
-        }
-        for n in &p.nodes {
-            if !q_sig_target(&p, n) {
-                continue;
-            }
-            if q_line_target(&p, n) {
-                // Cycle 63 (B70): sLine_init: n = 0, x = m = t = 0 ([L3]).
-                let c = sim.cells.len() as u32;
-                // Cycle 107 (rule L): a pd-mode line~ has seven cells (crate::control::PdLine), all zero.
-                let w = line_words(patch.compat.follows_pd());
-                sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
-                sim.line_cell.insert(n.index, c);
-                continue;
-            }
-            if q_bp_target(&p, n) {
-                // Cycle 63 (B70): b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
-                // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`.
-                let q = match n.args.get(1) {
-                    None => 1.0f32,
-                    Some(a) => match a.as_num() {
-                        Some(v) => c_float_literal(v),
-                        None => {
-                            return Err(cerr(n, "a `bp~` q that is not a number is not supported"))
-                        }
-                    },
-                };
-                let fc = match n.args.first() {
-                    None => 22050.0f32,
-                    Some(a) => match a.as_num() {
-                        Some(v) => c_float_literal(v),
-                        None => {
-                            return Err(cerr(n, "a `bp~` fc that is not a number is not supported"))
-                        }
-                    },
-                };
-                let c = sim.cells.len() as u32;
-                sim.cells.extend([0.0f32, 0.0, 0.0, fc]);
-                sim.bp_cell
-                    .insert(n.index, (c, q.max(c_float_literal(0.001))));
-                continue;
-            }
-            if q_lop_target(&p, n) {
-                // Cycle 68 (w1-fm4, Rule D): gain / b placeholders (init writes the loadbang chain's values) and the
-                // stored cutoff: `[f $1]` holds the creation fc ([L1] `@hv_arg $1 fc float 22050`, [L2] `... fc float 0`).
-                let dflt = if n.name == "lop~" { 22050.0 } else { 0.0 };
-                let fc = match n.args.first() {
-                    None => dflt,
-                    Some(a) => match a.as_num() {
-                        Some(v) => c_float_literal(v),
-                        None => {
-                            return Err(cerr(
-                                n,
-                                &format!(
-                                    "a `{}` cutoff that is not a number is not supported",
-                                    n.name
-                                ),
-                            ))
-                        }
-                    },
-                };
-                let c = sim.cells.len() as u32;
-                sim.cells.extend([0.0f32, 0.0, fc]);
-                if n.name == "lop~" {
-                    // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k (a placeholder: init writes the
-                    // loadbang chain's 6.28319 / sr; a list's float element 1 replaces it).
-                    sim.cells.push(0.0);
-                }
-                sim.lop_cell.insert(n.index, c);
-                continue;
-            }
-            if q_vcf_target(&p, n) {
-                // Cycle 69 (w1-fm5): the vcf~'s three k-rate values, initialised to the creation q's folded loadbang
-                // chain (`f $1` = $1, default 0, quotes fm5-cycle69 [V1]), then the stored q of its `[f $1]`.
-                let q = match n.args.first() {
-                    None => 0.0,
-                    Some(a) => match a.as_num() {
-                        Some(v) => c_float_literal(v),
-                        None => {
-                            return Err(cerr(n, "a `vcf~` q that is not a number is not supported"))
-                        }
-                    },
-                };
-                // Cycle 120 (w1-pdvcf): under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
-                // unclamped, d_osc.c:308-321); slice0's PdVcf kernel derives qinv / ampcorrect from it.
-                let v = if p.compat.follows_pd() {
-                    [q, 0.0, 0.0]
-                } else {
-                    vcf_q_values(q)
-                };
-                let c = sim.cells.len() as u32;
-                sim.cells.extend([v[0], v[1], v[2], q]);
-                sim.vcf_cell.insert(n.index, c);
-                continue;
-            }
-            if q_biquad_target(&p, n) {
-                // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new calls sigbiquad_list on its creation args (missing: 0).
-                let mut v = [0.0f32; 5];
-                for (j, a) in n.args.iter().take(5).enumerate() {
-                    v[j] =
-                        match a.as_num() {
-                            Some(x) => c_float_literal(x),
-                            None => return Err(cerr(
-                                n,
-                                "a `biquad~` coefficient arg that is not a number is not supported",
-                            )),
-                        };
-                }
-                let c = sim.cells.len() as u32;
-                sim.cells.extend(pd_biquad_list(v));
-                sim.biquad_cell.insert(n.index, c);
-                continue;
-            }
-            if q_osc_phase_target(&p, n) {
-                // Cycle 68 (w1-fm4, Rule E): a signal-frequency osc~'s phase cells (bits, pending flag), both 0.
-                let c = sim.cells.len() as u32;
-                sim.cells.extend([0.0f32, 0.0]);
-                sim.phase_cell.insert(n.index, c);
-                continue;
-            }
-            if n.name == "sig~" {
-                let k = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
-                let c = sim.cell(n.index, c_float_literal(k));
-                sim.sig_cell.insert(n.index, c);
-                sig_cells.push((n.index, c));
-            } else {
-                let c = sim.cell(n.index, 0.0);
-                sim.osc_cell.insert(n.index, c);
-                osc_cells.push((n.index, c));
-                if pd_osc_lo && n.name == "osc~" {
-                    // Cycle 126 (w1-pdoscmsg): libpd mode's osc~ step has 11 bits below the i32
-                    // increment (Pd's 2^-43-cycle grid): their cell follows (init writes it).
-                    sim.cells.push(0.0);
-                }
-                if q_has_phase_edge(&p, n) {
-                    // Cycle 68 (w1-fm4, Rule E (b)): a k-rate osc~'s phase cells (bits, pending flag), both 0.
-                    let pc = sim.cells.len() as u32;
-                    sim.cells.extend([0.0f32, 0.0]);
-                    sim.phase_cell.insert(n.index, pc);
-                }
-            }
-        }
-        // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
-        // [S2]), appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
-        let snap_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_snap_node(&p, n)).collect();
-        if !snap_nodes.is_empty()
-            && p.nodes
-                .iter()
-                .any(|n| n.kind == NodeKind::Object && n.name == "env~")
-        {
-            return Err(cerr(snap_nodes[0], QUEUE_SNAP_ENV_REFUSAL));
-        }
-        for n in &snap_nodes {
+    }
+    Ok((sig_cells, osc_cells))
+}
+
+/// Cells 3: each queue-lowered `snapshot~`'s armed cell (refused beside an `env~`), each pd-mode `threshold~`'s
+/// cells, each done-connected pd-mode `tabplay~`'s fired cell; returns those nodes for their targets.
+#[allow(clippy::type_complexity)]
+fn bq_probe_cells<'q>(
+    sim: &mut QSim<'q>,
+) -> Result<(Vec<&'q Node>, Vec<&'q Node>, Vec<(usize, u32)>), String> {
+    let p = sim.p;
+    // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
+    // [S2]), appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
+    let snap_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_snap_node(p, n)).collect();
+    if !snap_nodes.is_empty()
+        && p.nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "env~")
+    {
+        return Err(cerr(snap_nodes[0], QUEUE_SNAP_ENV_REFUSAL));
+    }
+    for n in &snap_nodes {
+        let c = sim.cells.len() as u32;
+        sim.cells.push(0.0);
+        sim.snap_cell.insert(n.index, c);
+    }
+    // Cycle 115 (w1-envthr, D2): each pd-mode threshold~'s eight cells (threshold_tilde_new, d_ctl.c:759-775:
+    // state low, no dead time, `set` of the creation args with lo clamped to hi), appended after every earlier cell.
+    let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(p, n)).collect();
+    for n in &thr_nodes {
+        let a = crate::control::params::pd_thr_args(n)?;
+        let c = sim.cells.len() as u32;
+        sim.cells
+            .extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0, 0.0]);
+        debug_assert_eq!(sim.cells.len() as u32 - c, crate::control::THR_CELLS);
+        sim.thr_cell.insert(n.index, c);
+    }
+    // Cycle 150 (w1-tabplaydone): each queue-driven pd-mode `tabplay~` with a connected done outlet gets one fired
+    // cell (0: no clock set), appended after every earlier cell.
+    let tabpd_nodes: Vec<(usize, u32)> = p
+        .nodes
+        .iter()
+        .filter(|n| q_tabplay_done(p, n))
+        .map(|n| {
             let c = sim.cells.len() as u32;
             sim.cells.push(0.0);
-            sim.snap_cell.insert(n.index, c);
-        }
-        // Cycle 115 (w1-envthr, D2): each pd-mode threshold~'s eight cells (threshold_tilde_new, d_ctl.c:759-775:
-        // state low, no dead time, `set` of the creation args with lo clamped to hi), appended after every earlier cell.
-        let thr_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_thr_source(&p, n)).collect();
-        for n in &thr_nodes {
-            let a = crate::control::params::pd_thr_args(n)?;
-            let c = sim.cells.len() as u32;
-            sim.cells
-                .extend([0.0, a[0], a[2], a[1], a[3], 0.0, 0.0, 0.0]);
-            debug_assert_eq!(sim.cells.len() as u32 - c, crate::control::THR_CELLS);
-            sim.thr_cell.insert(n.index, c);
-        }
-        // Cycle 150 (w1-tabplaydone): each queue-driven pd-mode `tabplay~` with a connected done outlet gets one fired
-        // cell (0: no clock set), appended after every earlier cell.
-        let tabpd_nodes: Vec<(usize, u32)> = p
-            .nodes
-            .iter()
-            .filter(|n| q_tabplay_done(&p, n))
-            .map(|n| {
-                let c = sim.cells.len() as u32;
-                sim.cells.push(0.0);
-                (n.index, c)
-            })
-            .collect();
-        let mut body = Vec::new();
-        // Cycle 122 (w3-tablelist): a list of constants sent to a table's name here is folded into the table.
-        sim.init_gen = true;
-        for i in &inits {
-            sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
-        }
-        sim.init_gen = false;
-        sim.targets[0].body = body;
-        sim.targets[0].nlocals = sim.nloc;
-        // Cycle 54: one HOST target per (host receiver, float count 1..=HOST_MAX_FLOATS): the message's
-        // floats go out of every receiver of the name, in hvcc's receiver order (the bus order, as an
-        // in-patch `s`), at the message's own ts (Heavy_NAME.cpp scheduleMessageForReceiver, [Q3]).
-        for name in &host_names {
-            let h = hv_hash_str(name);
-            let rs = sim.bus.get(name).cloned().unwrap_or_default();
-            // Cycle 58: an `@hv_event` receiver also takes a BANG from the host (n = 0 atoms:
-            // hv_sendBangToReceiver, [H2] [H3]); every other host receiver keeps 1..=4 floats.
-            let k0 = if host_events.contains(name) { 0 } else { 1 };
-            for k in k0..=HOST_MAX_FLOATS {
-                if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                    return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
-                }
-                sim.nloc = 0;
-                let mut body = Vec::new();
-                let mut msg = Vec::new();
-                for j in 0..k {
-                    let l = sim.nloc;
-                    sim.nloc += 1;
-                    body.push(QStmt::Let(l, QE::Pay(j)));
-                    msg.push(QAtom::F(QV::L(l)));
-                }
-                if k == 0 {
-                    msg.push(QAtom::Bang);
-                }
-                // Cycle 83 (B91): a host LIST into a lop~ cutoff / vcf~ q is lowered (the stored cBinop k / moses
-                // threshold), so every float count 1..4 gets its target again (cycle 82 dropped the 2..4-float ones).
-                for r in &rs {
-                    sim.emit(*r, 0, &msg, &mut body, 0)?;
-                }
-                sim.targets.push(QTarget {
-                    delay: None,
-                    host: Some(h),
-                    shape: if k == 0 {
-                        vec![QShape::B]
-                    } else {
-                        vec![QShape::F; k as usize]
-                    },
-                    npay: k,
-                    nlocals: sim.nloc,
-                    body,
-                    env: None,
-                    ..QTarget::default()
-                });
+            (n.index, c)
+        })
+        .collect();
+    Ok((snap_nodes, thr_nodes, tabpd_nodes))
+}
+
+/// Target 0: the init target, every loadbang's bang in init order.
+fn bq_init_target(sim: &mut QSim, inits: &[usize]) -> Result<(), String> {
+    let mut body = Vec::new();
+    // Cycle 122 (w3-tablelist): a list of constants sent to a table's name here is folded into the table.
+    sim.init_gen = true;
+    for i in inits {
+        sim.emit(*i, 0, &[QAtom::Bang], &mut body, 0)?;
+    }
+    sim.init_gen = false;
+    sim.targets[0].body = body;
+    sim.targets[0].nlocals = sim.nloc;
+    Ok(())
+}
+
+/// Targets 1: one HOST target per (host receiver, float count).
+fn bq_host_targets(
+    sim: &mut QSim,
+    host_names: &[String],
+    host_events: &HashSet<String>,
+) -> Result<(), String> {
+    // Cycle 54: one HOST target per (host receiver, float count 1..=HOST_MAX_FLOATS): the message's
+    // floats go out of every receiver of the name, in hvcc's receiver order (the bus order, as an
+    // in-patch `s`), at the message's own ts (Heavy_NAME.cpp scheduleMessageForReceiver, [Q3]).
+    for name in host_names {
+        let h = hv_hash_str(name);
+        let rs = sim.bus.get(name).cloned().unwrap_or_default();
+        // Cycle 58: an `@hv_event` receiver also takes a BANG from the host (n = 0 atoms:
+        // hv_sendBangToReceiver, [H2] [H3]); every other host receiver keeps 1..=4 floats.
+        let k0 = if host_events.contains(name) { 0 } else { 1 };
+        for k in k0..=HOST_MAX_FLOATS {
+            if sim.targets.len() >= MAX_QUEUE_TARGETS {
+                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
             }
-        }
-        // Cycle 64 (B70): one target per `env~` (quotes fire2-cycle64 [E6] [Q4]): the scheduled float leaves
-        // the env~'s outlet synchronously into every receiver (its `sEnv_<id>_sendMessage`), with the message's
-        // own ts. Ordered as hvcc's signal functions ([Q5]), so equal-stamp messages queue in that order.
-        let env_nodes: Vec<&Node> = p
-            .nodes
-            .iter()
-            .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
-            .collect();
-        let mut envs: Vec<QEnv> = Vec::new();
-        if !env_nodes.is_empty() {
-            for node in snapshot_signal_order(&p, &env_nodes) {
-                let n = p.node(node).expect("env~ node");
-                // Cycle 115 (w1-envthr, D2): libpd / pdlang mode take Pd's window / period (env_tilde_new).
-                let (window, period) = if p.compat.follows_pd() {
-                    crate::control::params::pd_env_args(n)?
-                } else {
-                    env_args(n)?
-                };
-                if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                    return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
-                }
-                sim.nloc = 0;
-                let mut body = Vec::new();
+            sim.nloc = 0;
+            let mut body = Vec::new();
+            let mut msg = Vec::new();
+            for j in 0..k {
                 let l = sim.nloc;
                 sim.nloc += 1;
-                body.push(QStmt::Let(l, QE::Pay(0)));
-                sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
-                let t = sim.targets.len() as u32;
-                sim.targets.push(QTarget {
-                    shape: vec![QShape::F],
-                    npay: 1,
-                    nlocals: sim.nloc,
-                    body,
-                    env: Some(envs.len() as u32),
-                    ..QTarget::default()
-                });
-                envs.push(QEnv {
-                    node,
-                    window,
-                    period,
-                    target: t,
-                });
+                body.push(QStmt::Let(l, QE::Pay(j)));
+                msg.push(QAtom::F(QV::L(l)));
             }
+            if k == 0 {
+                msg.push(QAtom::Bang);
+            }
+            // Cycle 83 (B91): a host LIST into a lop~ cutoff / vcf~ q is lowered (the stored cBinop k / moses
+            // threshold), so every float count 1..4 gets its target again (cycle 82 dropped the 2..4-float ones).
+            for r in &rs {
+                sim.emit(*r, 0, &msg, &mut body, 0)?;
+            }
+            sim.targets.push(QTarget {
+                delay: None,
+                host: Some(h),
+                shape: if k == 0 {
+                    vec![QShape::B]
+                } else {
+                    vec![QShape::F; k as usize]
+                },
+                npay: k,
+                nlocals: sim.nloc,
+                body,
+                env: None,
+                ..QTarget::default()
+            });
         }
-        // Cycle 67 (w1-fm3, Rule C): one target per queue-lowered snapshot~ ([S2]: its float leaves the outlet into
-        // every receiver), in hvcc's signal order (snapshot_signal_order; equal-stamp FIFO [M1]). Nested patches: the
-        // order across sub-graphs is checked by slice0 (HvGraphs) or refused there.
-        let mut snaps: Vec<QSnap> = Vec::new();
-        for node in snapshot_signal_order(&p, &snap_nodes) {
+    }
+    Ok(())
+}
+
+/// Targets 2: one target per `env~`, in hvcc's signal order; returns the plan's env~ entries.
+fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
+    let p = sim.p;
+    // Cycle 64 (B70): one target per `env~` (quotes fire2-cycle64 [E6] [Q4]): the scheduled float leaves
+    // the env~'s outlet synchronously into every receiver (its `sEnv_<id>_sendMessage`), with the message's
+    // own ts. Ordered as hvcc's signal functions ([Q5]), so equal-stamp messages queue in that order.
+    let env_nodes: Vec<&Node> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "env~")
+        .collect();
+    let mut envs: Vec<QEnv> = Vec::new();
+    if !env_nodes.is_empty() {
+        for node in snapshot_signal_order(p, &env_nodes) {
+            let n = p.node(node).expect("env~ node");
+            // Cycle 115 (w1-envthr, D2): libpd / pdlang mode take Pd's window / period (env_tilde_new).
+            let (window, period) = if p.compat.follows_pd() {
+                crate::control::params::pd_env_args(n)?
+            } else {
+                env_args(n)?
+            };
             if sim.targets.len() >= MAX_QUEUE_TARGETS {
                 return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
             }
@@ -1160,117 +1422,172 @@ fn build_queue_with(
                 npay: 1,
                 nlocals: sim.nloc,
                 body,
+                env: Some(envs.len() as u32),
                 ..QTarget::default()
             });
-            let cell = *sim.snap_cell.get(&node).expect("snapshot~ cell");
-            snaps.push(QSnap {
+            envs.push(QEnv {
                 node,
-                cell,
+                window,
+                period,
                 target: t,
             });
-        }
-        // Cycle 115 (w1-envthr, D2): one target per pd-mode threshold~, its clock's `threshold_tilde_tick`
-        // (d_ctl.c:797-802): the state read when it runs, a bang out of outlet 0 (high) or outlet 1 (low).
-        let mut thrs: Vec<crate::control::QThr> = Vec::new();
-        for node in snapshot_signal_order(&p, &thr_nodes) {
-            if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
-            }
-            let cell = *sim.thr_cell.get(&node).expect("threshold~ cell");
-            sim.nloc = 0;
-            let mut body = Vec::new();
-            let l = sim.nloc;
-            sim.nloc += 1;
-            body.push(QStmt::Let(l, QE::Load(cell + crate::control::THR_STATE)));
-            let (mut hi, mut lo) = (Vec::new(), Vec::new());
-            sim.emit(node, 0, &[QAtom::Bang], &mut hi, 0)?;
-            sim.emit(node, 1, &[QAtom::Bang], &mut lo, 0)?;
-            body.push(QStmt::If(QCond::NonZero(QV::L(l)), hi, lo));
-            let t = sim.targets.len() as u32;
-            sim.targets.push(QTarget {
-                shape: vec![QShape::B],
-                npay: 0,
-                nlocals: sim.nloc,
-                body,
-                ..QTarget::default()
-            });
-            thrs.push(crate::control::QThr {
-                node,
-                cell,
-                target: t,
-            });
-        }
-        sim.thr_plan = thrs;
-        // Cycle 150 (w1-tabplaydone): one target per done-connected pd-mode `tabplay~`, its clock's
-        // `tabplay_tilde_tick` (d_array.c): a bang out of outlet 1.
-        let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
-        for &(node, cell) in &tabpd_nodes {
-            if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
-            }
-            sim.nloc = 0;
-            let mut body = Vec::new();
-            sim.emit(node, 1, &[QAtom::Bang], &mut body, 0)?;
-            let t = sim.targets.len() as u32;
-            sim.targets.push(QTarget {
-                shape: vec![QShape::B],
-                npay: 0,
-                nlocals: sim.nloc,
-                body,
-                ..QTarget::default()
-            });
-            tabpd.push(crate::control::QTabDone {
-                node,
-                cell,
-                target: t,
-            });
-        }
-        sim.tabpd_plan = tabpd;
-        while let Some(t) = sim.todo.pop() {
-            sim.nloc = 0;
-            let tg = sim.targets[t as usize].clone();
-            let d = tg.delay.expect("delay target") as usize;
-            let dnode = p
-                .nodes
-                .iter()
-                .find(|n| sim.delay_of.get(&n.index) == Some(&(d as u32)))
-                .expect("delay node")
-                .index;
-            let mut body = Vec::new();
-            let mut msg = Vec::new();
-            let mut j = 0u32;
-            for s in &tg.shape {
-                match s {
-                    QShape::B => msg.push(QAtom::Bang),
-                    QShape::S(x) => msg.push(QAtom::Sym(x.clone())),
-                    QShape::F => {
-                        let l = sim.nloc;
-                        sim.nloc += 1;
-                        body.push(QStmt::Let(l, QE::Pay(j)));
-                        msg.push(QAtom::F(QV::L(l)));
-                        j += 1;
-                    }
-                }
-            }
-            sim.emit(dnode, 0, &msg, &mut body, 0)?;
-            sim.targets[t as usize].body = body;
-            sim.targets[t as usize].nlocals = sim.nloc;
-        }
-        if pass == 0 {
-            pass0 = Some((sim, sig_cells, osc_cells, envs, snaps));
-        } else {
-            let p0 = pass0.as_ref().expect("pass 0");
-            shared = Some(share_plan(
-                &p0.0,
-                &sim,
-                (&p0.1, &p0.2, &p0.3, &p0.4),
-                (&sig_cells, &osc_cells, &envs, &snaps),
-            )?);
         }
     }
-    let (sim, sig_cells, osc_cells, envs, snaps) = pass0.expect("pass 0");
-    let shared = shared.expect("pass 1");
-    let mut targets = sim.targets;
+    Ok(envs)
+}
+
+/// Targets 3: one target per queue-lowered `snapshot~`, in hvcc's signal order; returns the plan's snapshot~ entries.
+fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, String> {
+    let p = sim.p;
+    // Cycle 67 (w1-fm3, Rule C): one target per queue-lowered snapshot~ ([S2]: its float leaves the outlet into
+    // every receiver), in hvcc's signal order (snapshot_signal_order; equal-stamp FIFO [M1]). Nested patches: the
+    // order across sub-graphs is checked by slice0 (HvGraphs) or refused there.
+    let mut snaps: Vec<QSnap> = Vec::new();
+    for node in snapshot_signal_order(p, snap_nodes) {
+        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        sim.nloc = 0;
+        let mut body = Vec::new();
+        let l = sim.nloc;
+        sim.nloc += 1;
+        body.push(QStmt::Let(l, QE::Pay(0)));
+        sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+        let t = sim.targets.len() as u32;
+        sim.targets.push(QTarget {
+            shape: vec![QShape::F],
+            npay: 1,
+            nlocals: sim.nloc,
+            body,
+            ..QTarget::default()
+        });
+        let cell = *sim.snap_cell.get(&node).expect("snapshot~ cell");
+        snaps.push(QSnap {
+            node,
+            cell,
+            target: t,
+        });
+    }
+    Ok(snaps)
+}
+
+/// Targets 4: one target per pd-mode `threshold~` (its clock's tick), in hvcc's signal order (`sim.thr_plan`).
+fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), String> {
+    let p = sim.p;
+    // Cycle 115 (w1-envthr, D2): one target per pd-mode threshold~, its clock's `threshold_tilde_tick`
+    // (d_ctl.c:797-802): the state read when it runs, a bang out of outlet 0 (high) or outlet 1 (low).
+    let mut thrs: Vec<crate::control::QThr> = Vec::new();
+    for node in snapshot_signal_order(p, thr_nodes) {
+        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        let cell = *sim.thr_cell.get(&node).expect("threshold~ cell");
+        sim.nloc = 0;
+        let mut body = Vec::new();
+        let l = sim.nloc;
+        sim.nloc += 1;
+        body.push(QStmt::Let(l, QE::Load(cell + crate::control::THR_STATE)));
+        let (mut hi, mut lo) = (Vec::new(), Vec::new());
+        sim.emit(node, 0, &[QAtom::Bang], &mut hi, 0)?;
+        sim.emit(node, 1, &[QAtom::Bang], &mut lo, 0)?;
+        body.push(QStmt::If(QCond::NonZero(QV::L(l)), hi, lo));
+        let t = sim.targets.len() as u32;
+        sim.targets.push(QTarget {
+            shape: vec![QShape::B],
+            npay: 0,
+            nlocals: sim.nloc,
+            body,
+            ..QTarget::default()
+        });
+        thrs.push(crate::control::QThr {
+            node,
+            cell,
+            target: t,
+        });
+    }
+    sim.thr_plan = thrs;
+    Ok(())
+}
+
+/// Targets 5: one target per done-connected pd-mode `tabplay~` (its clock's tick, `sim.tabpd_plan`).
+fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), String> {
+    // Cycle 150 (w1-tabplaydone): one target per done-connected pd-mode `tabplay~`, its clock's
+    // `tabplay_tilde_tick` (d_array.c): a bang out of outlet 1.
+    let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
+    for &(node, cell) in tabpd_nodes {
+        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        sim.nloc = 0;
+        let mut body = Vec::new();
+        sim.emit(node, 1, &[QAtom::Bang], &mut body, 0)?;
+        let t = sim.targets.len() as u32;
+        sim.targets.push(QTarget {
+            shape: vec![QShape::B],
+            npay: 0,
+            nlocals: sim.nloc,
+            body,
+            ..QTarget::default()
+        });
+        tabpd.push(crate::control::QTabDone {
+            node,
+            cell,
+            target: t,
+        });
+    }
+    sim.tabpd_plan = tabpd;
+    Ok(())
+}
+
+/// Targets 6: the body of every delay target the earlier targets reached (`sim.todo`, newest first).
+fn bq_delay_bodies(sim: &mut QSim) -> Result<(), String> {
+    let p = sim.p;
+    while let Some(t) = sim.todo.pop() {
+        sim.nloc = 0;
+        let tg = sim.targets[t as usize].clone();
+        let d = tg.delay.expect("delay target") as usize;
+        let dnode = p
+            .nodes
+            .iter()
+            .find(|n| sim.delay_of.get(&n.index) == Some(&(d as u32)))
+            .expect("delay node")
+            .index;
+        let mut body = Vec::new();
+        let mut msg = Vec::new();
+        let mut j = 0u32;
+        for s in &tg.shape {
+            match s {
+                QShape::B => msg.push(QAtom::Bang),
+                QShape::S(x) => msg.push(QAtom::Sym(x.clone())),
+                QShape::F => {
+                    let l = sim.nloc;
+                    sim.nloc += 1;
+                    body.push(QStmt::Let(l, QE::Pay(j)));
+                    msg.push(QAtom::F(QV::L(l)));
+                    j += 1;
+                }
+            }
+        }
+        sim.emit(dnode, 0, &msg, &mut body, 0)?;
+        sim.targets[t as usize].body = body;
+        sim.targets[t as usize].nlocals = sim.nloc;
+    }
+    Ok(())
+}
+
+/// Phase 11: the plan from pass 0's sim and pass 1's shared bodies: the flush refusal, the delay bounds and slots,
+/// the queue capacity and every cell list in node order.
+fn bq_finish(
+    patch: &Patch,
+    c: &BqCtx,
+    pass0: BqPass,
+    shared: SharedPlan,
+    params: Vec<HostParam>,
+    plain_host: Vec<(usize, String)>,
+) -> Result<QueuePlan, String> {
+    let p = &c.g.p;
+    let (mut sim, sig_cells, osc_cells, envs, snaps) = pass0;
+    let mut targets = std::mem::take(&mut sim.targets);
     for (t, sb) in targets.iter_mut().zip(shared.sbodies) {
         if let Some((b, nl)) = sb {
             t.sbody = Some(b);
@@ -1278,8 +1595,7 @@ fn build_queue_with(
         }
     }
     let targets = targets;
-    let mut delays = sim.delays;
-    let nd = delays.len();
+    let mut delays = std::mem::take(&mut sim.delays);
     // A flushed message must not reach its own delay (HvControlDelay.c:37-41).
     for (di, dl) in delays.iter().enumerate() {
         if dl.flushed
@@ -1292,10 +1608,38 @@ fn build_queue_with(
             return Err(cerr(n, QUEUE_FLUSH_REFUSAL));
         }
     }
-    // The pending bound per delay: a fixed point over every body. Cycle 48 (B48): a
-    // delay the count cannot bound may get a TIMING bound (`timing_bound`: a delay fed
-    // only by one constant-period self-rearming delay); it then holds that value.
-    let mut timed: HashMap<usize, u32> = HashMap::new();
+    let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
+    let sr_floor = bq_delay_bounds(
+        patch,
+        &sim,
+        &targets,
+        &mut delays,
+        &ext,
+        &params,
+        &c.pd_pipe,
+    )?;
+    bq_plan(
+        patch,
+        p,
+        (sim, sig_cells, osc_cells, envs, snaps),
+        targets,
+        delays,
+        shared.procs,
+        params,
+        plain_host,
+        sr_floor,
+    )
+}
+
+/// The cells the signal side writes or initialises (Rule P's `ext`, DESIGN-control-runtime section 40).
+fn bq_ext_cells(
+    patch: &Patch,
+    sim: &QSim,
+    sig_cells: &[(usize, u32)],
+    osc_cells: &[(usize, u32)],
+    snaps: &[QSnap],
+) -> HashSet<u32> {
+    let p = sim.p;
     // Cycle 75 (w1-fm11): Rule P's exclusive `__if` gate pairs and the cells the signal side writes or initialises
     // (DESIGN-control-runtime section 40).
     let mut ext: HashSet<u32> = HashSet::new();
@@ -1348,9 +1692,28 @@ fn build_queue_with(
         // Cycle 137 (w1-pdline): a pd-mode control `line`'s cells.
         span(&mut ext, *c, PD_LINE_CELLS);
     }
-    for s in &snaps {
+    for s in snaps {
         span(&mut ext, s.cell, 1);
     }
+    ext
+}
+
+/// The pending bound of every delay (a fixed point over every body, with the timing rules where the count cannot
+/// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs.
+fn bq_delay_bounds(
+    patch: &Patch,
+    sim: &QSim,
+    targets: &[QTarget],
+    delays: &mut [QDelay],
+    ext: &HashSet<u32>,
+    params: &[HostParam],
+    pd_pipe: &HashSet<u32>,
+) -> Result<Option<f64>, String> {
+    let nd = delays.len();
+    // The pending bound per delay: a fixed point over every body. Cycle 48 (B48): a
+    // delay the count cannot bound may get a TIMING bound (`timing_bound`: a delay fed
+    // only by one constant-period self-rearming delay); it then holds that value.
+    let mut timed: HashMap<usize, u32> = HashMap::new();
     let gates: HashSet<u32> = sim
         .cell_of
         .iter()
@@ -1359,7 +1722,7 @@ fn build_queue_with(
         })
         .map(|(_, c)| *c)
         .collect();
-    let pairs = exclusive_pairs(&targets, &sim.cells, &gates);
+    let pairs = exclusive_pairs(targets, &sim.cells, &gates);
     // Cycle 76 (w1-fm12): Rule I's declared ranges (receiver hash -> [min, max] of every PARAMETER_IN entry with a
     // finite range); cycle 79: the default (the host contract), None only under the internal opt-out
     // PDLANG_ASSUME_PARAM_RANGE=0 (Rule I is not called).
@@ -1414,7 +1777,7 @@ fn build_queue_with(
                     st[d as usize] = st[d as usize].saturating_sub(1);
                 }
                 let cap = if pd_mode { PEND_WALK_CAP_PD } else { 64 };
-                if pend_walk_cap(&targets, &t.body, &mut st, &mut hi, 0, cap).is_err() {
+                if pend_walk_cap(targets, &t.body, &mut st, &mut hi, 0, cap).is_err() {
                     hi = vec![u32::MAX; nd];
                     break;
                 }
@@ -1433,15 +1796,13 @@ fn build_queue_with(
             };
             if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
-                    if let Some(b) = timing_bound(&targets, &sim.cells, &delays, d, &pairs)
-                        .or_else(|| {
-                            timing_bound_rel(&targets, &sim.cells, &delays, d, &pairs, &ext)
-                        })
+                    if let Some(b) = timing_bound(targets, &sim.cells, delays, d, &pairs)
+                        .or_else(|| timing_bound_rel(targets, &sim.cells, delays, d, &pairs, ext))
                         .or_else(|| match &ranges {
                             // Cycle 76 (w1-fm12): Rule I, only with the internal switch ON.
                             Some(r) => {
                                 let b = timing_bound_range(
-                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r, pdc,
+                                    targets, &sim.cells, delays, d, &pairs, ext, r, pdc,
                                 );
                                 if b.is_some() && pdc == Some(true) {
                                     sr_floor = Some(TIMED_SR_FLOOR_HZ);
@@ -1455,7 +1816,7 @@ fn build_queue_with(
                             // sr >= TIMED_SR_FLOOR_HZ, recorded in QueuePlan::sr_floor.
                             Some(r) => {
                                 let b = timing_bound_feeder(
-                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r,
+                                    targets, &sim.cells, delays, d, &pairs, ext, r,
                                 );
                                 if b.is_some() {
                                     sr_floor = Some(TIMED_SR_FLOOR_HZ);
@@ -1469,7 +1830,7 @@ fn build_queue_with(
                             // sr >= TIMED_SR_FLOOR_HZ when a metro spaces the resets (recorded in QueuePlan::sr_floor).
                             Some(r) => {
                                 let b = timing_bound_count(
-                                    &targets, &sim.cells, &delays, d, &pairs, &ext, r, pdc,
+                                    targets, &sim.cells, delays, d, &pairs, ext, r, pdc,
                                 );
                                 if let Some((_, true)) = b {
                                     sr_floor = Some(TIMED_SR_FLOOR_HZ);
@@ -1517,6 +1878,23 @@ fn build_queue_with(
             return Err(cerr(n, slots_refusal));
         }
     }
+    Ok(sr_floor)
+}
+
+/// The plan itself: the queue capacity, the cell lists in node order and every table pass 0 built.
+#[allow(clippy::too_many_arguments)]
+fn bq_plan(
+    patch: &Patch,
+    p: &Patch,
+    pass0: BqPass,
+    targets: Vec<QTarget>,
+    delays: Vec<QDelay>,
+    procs: Vec<QProc>,
+    params: Vec<HostParam>,
+    plain_host: Vec<(usize, String)>,
+    sr_floor: Option<f64>,
+) -> Result<QueuePlan, String> {
+    let (sim, sig_cells, osc_cells, envs, snaps) = pass0;
     let nflush = delays.iter().filter(|d| d.flushed).count();
     let host_nodes = if targets.iter().any(|t| t.host.is_some()) {
         HOST_NODES
@@ -1590,7 +1968,7 @@ fn build_queue_with(
         tabp_dones: sim.tabpd_plan,
         tables: sim.tables,
         mtabs,
-        procs: shared.procs,
+        procs,
         sr_floor,
         // Cycle 106 (B105 step 3 part 2): pd mode's tick delivery on the run-time queue.
         pd: patch.compat.follows_pd(),
