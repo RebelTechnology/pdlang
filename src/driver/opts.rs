@@ -53,6 +53,8 @@ pub struct Options {
     pub random_seeds: Option<Vec<i64>>,
     /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
     pub compat: pdlang::pdparse::CompatMode,
+    /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
+    pub include: Vec<String>,
 }
 
 /// What the command line asks for.
@@ -100,6 +102,10 @@ OPTIONS:
   -o <file>               Write the output to <file>. With -S, '-' is standard output.
                           Default: the input's name with .o, .s, .bc or .ll, in the
                           current directory.
+  -I <dir>                Add <dir> to the folders searched for abstractions (repeatable;
+                          also -I<dir>). They are searched after the patch's own folder and
+                          its declare -path folders: in order (libpd, pdlang), or last
+                          first as hvcc's -p (hvcc). A <dir> that does not exist is ignored.
   --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F, hard float), or the
                           host triple (the default).
   -O0, -O1, -O2, -O3      The LLVM IR optimisation level. -O0 runs no optimisation
@@ -159,6 +165,7 @@ const KNOWN: &[&str] = &[
     "-S",
     "-emit-llvm",
     "-o",
+    "-I",
     "--target=",
     "-O0",
     "-O1",
@@ -272,6 +279,7 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
         noise_seeds: None,
         random_seeds: None,
         compat: pdlang::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
+        include: Vec::new(),
     };
     let mut inputs: Vec<String> = Vec::new();
     let mut i = 0;
@@ -300,6 +308,7 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
             "-O0" | "-O1" | "-O2" | "-O3" => o.opt_level = Some(a.as_bytes()[2] - b'0'),
             "-o" => o.output = Some(sep_value("-o")?),
             "-MF" => o.depfile_path = Some(sep_value("-MF")?),
+            "-I" => o.include.push(sep_value("-I")?),
             "-target" | "--target" => o.target = parse_target(&sep_value(a)?, host_triple)?,
             "--max-sample-rate" => o.max_sample_rate = Some(parse_hz(&sep_value(a)?)?),
             "--noise-seed" => o.noise_seeds = Some(parse_seeds(a, &sep_value(a)?)?),
@@ -341,6 +350,10 @@ pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
                 o.output = Some(a[2..].to_string());
+            }
+            _ if a.starts_with("-I") && a.len() > 2 => {
+                // clang's joined form: `-Idir`.
+                o.include.push(a[2..].to_string());
             }
             _ if a.starts_with('-') && a.len() > 1 => {
                 let mut e = err(format!("unknown argument: '{}'", a));

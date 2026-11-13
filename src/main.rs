@@ -54,7 +54,7 @@ fn main() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd]\n\
+     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd] [-I <dir>]...\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -86,7 +86,16 @@ fn run(args: &[String]) -> u8 {
 /// exports (`pdlang_param_info`, docs/STATE-ABI.md "Host parameters"), computed from the front
 /// end alone, one line per entry; floats as their IEEE-754 bits. Exit 0 (also with no
 /// parameter: one `#` line), 13 unreadable, 14 parse error, 15 refused (the diagnostic on stderr).
-fn dev(args: &[String]) -> u8 {
+fn dev(raw_args: &[String]) -> u8 {
+    // Cycle 165 (B132): `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
+    let (args, include) = match split_include(raw_args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    let args = &args[..];
     match args.get(2).map(|s| s.as_str()) {
         Some("param-info") => {
             let Some(pd) = args.get(3) else {
@@ -100,7 +109,14 @@ fn dev(args: &[String]) -> u8 {
                     return 13;
                 }
             };
-            let patch = match pdtree::load_patch_file(pd, &text) {
+            let patch = match pdtree::load_patch_file_include(
+                pd,
+                &text,
+                pdparse::CompatMode::Hvcc,
+                &include,
+            )
+            .map(|(p, _)| p)
+            {
                 Ok(p) => p,
                 Err(pdtree::LoadError::Parse(e)) => {
                     eprintln!("PARSE FAILED: {}", e);
@@ -172,7 +188,9 @@ fn dev(args: &[String]) -> u8 {
                     return 13;
                 }
             };
-            let mut patch = match pdtree::load_patch_file_mode(pd, &text, compat).map(|(p, _)| p) {
+            let mut patch = match pdtree::load_patch_file_include(pd, &text, compat, &include)
+                .map(|(p, _)| p)
+            {
                 Ok(p) => p,
                 Err(pdtree::LoadError::Parse(e)) => {
                     eprintln!("PARSE FAILED: {}", e);
@@ -257,6 +275,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     };
     // Cycle 113 (B114): `-O0..-O3`, anywhere in the argv, as the public driver; default -O2.
     let (args, opt) = split_opt_level(&args);
+    // Cycle 165 (B132): `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
+    let (args, include) = match split_include(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     let default_sr = match target {
         Target::Arm => DEFAULT_MAX_SR_ARM,
         _ => DEFAULT_MAX_SR,
@@ -302,6 +328,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         noise_seeds: noise_seeds.as_deref(),
         max_sr,
         abi: if ctx_abi { Abi::Ctx } else { Abi::Render },
+        include: &include,
     };
     let ctx = Context::create();
     // Between the load and the build: the parse dump.
@@ -407,6 +434,33 @@ fn split_max_sample_rate(args: &[String], default: u32) -> Result<(Vec<String>, 
         i += 1;
     }
     Ok((out, sr.unwrap_or(default)))
+}
+
+/// Cycle 165 (B132): strip every `-I <dir>` / `-I<dir>` from the argv (the public driver's spelling, clang's);
+/// the dirs in order. A `-I` with no value is a usage error.
+fn split_include(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut dirs = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "-I" {
+            i += 1;
+            dirs.push(
+                args.get(i)
+                    .ok_or_else(|| {
+                        "pdlang: error: argument to '-I' is missing (expected 1 value)".to_string()
+                    })?
+                    .clone(),
+            );
+        } else if let Some(d) = a.strip_prefix("-I").filter(|d| !d.is_empty()) {
+            dirs.push(d.to_string());
+        } else {
+            rest.push(a.clone());
+        }
+        i += 1;
+    }
+    Ok((rest, dirs))
 }
 
 /// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
