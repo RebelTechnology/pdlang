@@ -199,19 +199,8 @@ fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
 #[test]
 fn each_unbuilt_shape_keeps_its_refusal() {
     let sig = "#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n";
-    let sig_e = "#X connect 10 0 8 0;\n#X connect 8 0 9 0;\n";
-    let over = |c: &str| {
-        format!(
-            "`{}` over table `tt`, which `tabwrite` (node 5) writes at run time",
-            c
-        )
-    };
+    // Cycle 161 (w1-mtabosc): `tabosc4~` / `tabplay~` over a written table are built (mtabosc_cycle161_tests.rs).
     let cases: Vec<(String, String)> = vec![
-        (written(&format!("#X obj 0 0 tabosc4~ tt;\n{sig}"), sig_e), over("tabosc4~")),
-        (
-            written("#X obj 0 0 tabplay~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n", sig_e),
-            over("tabplay~"),
-        ),
         (
             written("#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n", "#X connect 8 0 9 0;\n"),
             // A class pdlang does not lower in any mode: the class check comes first.

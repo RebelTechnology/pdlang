@@ -124,6 +124,10 @@ ci/run.sh vanobj-pd
                     #   (no onset, a signal onset) over a table a metro / delayed / host `tabwrite` or `array set`
                     #   writes, `#A` contents, a `table`, an `array define`, indices below 0 and past the end, a
                     #   1024-point table, a control `tabread` beside the signal reader
+                    # cycle 161 (w1-mtabosc, B88): also the p161 probes (harness/evidence/mtabosc-cycle161/probes,
+                    #   at least 8 rows per prefix p154 .. p161): `tabosc4~` (a float / signal frequency, phase
+                    #   messages) and `tabplay~` (bang, a float start, a (start, length) list, its done outlet) over a
+                    #   table a metro / host `tabwrite` or `array set` writes, `#A` contents, a write in a start's tick
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

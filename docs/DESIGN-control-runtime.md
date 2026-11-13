@@ -2552,8 +2552,9 @@ refusals):
    gated row moves with it (`plibpd moved: 0 row(s) changed` both pd modes). `array size NAME` (a bang) of a written
    table emits its length (a constant: the size never changes, a resize is refused).
 6. **Refused**, control layer first, each text naming the box (cycle 159: `array sum` / `get` / `max` / `min` over a
-   written table are built, section 51; cycle 160: `tabread~` / `tabread4~`, section 52); `tabosc4~` / `tabplay~` /
-   `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` / control `tabread4` over a written table
+   written table are built, section 51; cycle 160: `tabread~` / `tabread4~`, section 52; cycle 161: `tabosc4~` /
+   `tabplay~`, section 53); `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` / control `tabread4` over a written
+   table
    (`PD_MTAB_UNBUILT_READERS`; `tabreceive~` / `tabsend~` / `tabread4` are refused by the class check first); a float
    into `array size` (a resize); a `set` naming another table into `tabwrite` /
    `tabread` (`PD_TAB_SET_REFUSAL`) and a connection into an `array` box's name inlet (a re-target); two tables of one
@@ -2609,9 +2610,9 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
    refused naming the table and the count (control layer, `pd_array_spec`). The loops have no cap beyond the table's
    (`PD_MTAB_MAX_LEN`, section 50).
 6. **Still refused**, control layer first: `array get` with a run-time onset or count (its list length varies);
-   `tabosc4~` / `tabplay~` / `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` and control `tabread4` over a
+   `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` and control `tabread4` over a
    written table (section 50, `PD_MTAB_UNBUILT_READERS`; `tabread~` / `tabread4~` are built since cycle 160, section
-   52); a float into
+   52, `tabosc4~` / `tabplay~` since cycle 161, section 53); a float into
    `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table and a connection into an `array`
    box's name inlet (re-targets); `array quantile` / `random`.
 7. **Limits.** In the unrolled iterations of libpd's `array_max_bang` / `array_min_bang` gcc swaps `maxss` / `minss`'s
@@ -2656,8 +2657,8 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the class ther
 4. **Layout and IR.** No new cell (docs/STATE-ABI.md "Tables written at run time"); a patch with no control-written
    table keeps its IR (release irdiff identical on every other default row in all three modes,
    `harness/evidence/mtabsig-cycle160/RESULTS.md`). No fast-math flag (C4).
-5. **Still refused**, control layer first: `tabosc4~` / `tabplay~` over a written table (`PD_MTAB_UNBUILT_READERS`,
-   the text lists what is not built); `tabreceive~` / `tabsend~` / control `tabread4` (the class check); a second
+5. **Still refused**, control layer first: (cycle 161: `tabosc4~` / `tabplay~` over a written table are built, section
+   53) `tabreceive~` / `tabsend~` / control `tabread4` (the class check); a second
    writer, `tabwrite~` / `soundfiler` / a message or `send` to the table (`pd_array_data`: "a second writer ... is not
    built yet"); a float into `array size`; a `set` into the reader (the queue's message-into-a-signal-object refusal,
    plan.rs) or into `tabwrite` naming another table (`PD_TAB_SET_REFUSAL`).
@@ -2667,3 +2668,47 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the class ther
 
 Evidence: `harness/evidence/mtabsig-cycle160/RESULTS.md` (the p160 probes vs libpd in the `vanobj-pd` leg of `full`,
 its mutant, the unit tests `src/slice0/eval/mtabsig_cycle160_tests.rs`, the tests that fail on fdecbc33).
+
+## 53. `tabosc4~` / `tabplay~` over a table written at run time in libpd / pdlang mode (cycle 161, D5 / B-OP10 step 3 part 3b first half, B88)
+
+Pd 0.56-5's rule (pure-data f009fd8d, sha256 checked as section 52):
+
+- `tabosc4~ NAME` (`src/d_osc.c`): `tabosc4_tilde_dsp` (`:540-547`) calls `tabosc4_tilde_set` (`:504-538`), which takes
+  the array's vector `x_vec` and posts an error and keeps no vector unless the table has 2^k + 3 points (`:521-523`);
+  `tabosc4_tilde_perform` (`:452-502`) reads `addr[0..3].w_float` from `x_vec` (`:478-481`) every sample, so it reads
+  the table's CURRENT points. Phase and frequency rules are cycle 148 / 151 / 152's (eval/tabsig.rs).
+- `tabplay~ NAME` (`src/d_array.c`): `tabplay_tilde_perform` (`:313-353`) looks the array up each DSP tick
+  (`dsparray_get_array`, `:320`) and copies `(wp++)->w_float` (`:331`): the CURRENT points. `tabplay_tilde_list`
+  (`:374-387`) / `stop` (`:389-394`) and the done clock are cycle 149 / 150's, unchanged.
+- A control `tabwrite` / `array set` writes the points at once and `sched_tick` runs a tick's messages before its DSP
+  (section 52), so both readers see a write from the next DSP tick on; in pdlang mode a host message at an offset (K4)
+  from that offset (the queue's delivery).
+
+How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes there):
+
+1. **Which tables.** `PD_MTAB_UNBUILT_READERS` (prims.rs) no longer holds `tabosc4~` / `tabplay~`. `tabsig::pd_tabosc` /
+   `pd_tabplay` take the queue plan's `mtabs` as `pd_table_w` does: a table in it goes to `mtab_table` (the queue's own
+   control boxes skipped, the load-time contents from `pd_mtab_init`). Their callers pass the plan's `mtabs`
+   (`resolve.rs`; `build.rs`'s done-connected `tabplay_signal`). The `tabosc4~` phase-inlet check in `build.rs` runs
+   before the queue plan exists: it passes `tabsig::pre_queue_mtabs` (the written tables as `pd_mtab_init` finds them;
+   empty when `pd_mtab_init` refuses, so its refusal and the reader's keep cycle 160's order).
+2. **The read.** `Signal::TabOsc` / `Signal::TabPlay` (eval.rs) pass `tabsig::mtab_buf` as the kernel's `buf` when no
+   `tabwrite~` slot writes the table (`t.slot` is None): the kernels index the cells (one f32 word per point) instead
+   of the constant global, with Pd's interpolation, phase and play rules unchanged. A written table whose size
+   `tabosc4~` rejects keeps cycle 148's zeros (as a read-only one of that size; Pd posts its error).
+3. **Timing.** As section 52: the cells are read after the sample's deliveries. The unit tests
+   (`src/slice0/eval/mtabosc_cycle161_tests.rs`) check that the reference machine's contents are constant inside each
+   tick and compare the JIT with `tabosc_ref_tick` / tabplay's `ref_tick` on each tick's contents; the p161 probes
+   compare with libpd (a write in the same tick as a `tabplay~` start, a host `[r]`, the done outlet re-starting).
+4. **Layout and IR.** No new cell, no layout change (docs/STATE-ABI.md unchanged); a patch with no control-written
+   table keeps its IR (release irdiff identical on every default row but the new p161 probes in all three modes). No
+   fast-math flag (C4). No `src/control/build_queue.rs` change.
+5. **Still refused**, control layer first: `tabreceive~` / `tabsend~` / control `tabread4` (the class check; a control
+   `tabread4` over a written table is the next step); a second writer `tabwrite~` / `soundfiler` / a message or `send`
+   to the table; a float into `array size`; a `set` into `tabosc4~` (plan.rs's queue-coupling text, which names a
+   `value`, as section 52's 6) or into `tabplay~` (`PD_TABPLAY_SET_REFUSAL`), or into `tabwrite` naming another table
+   (`PD_TAB_SET_REFUSAL`). The `PD_MTAB_UNBUILT_READERS` text lists `tabreceive~`, a control `tabread4` and the second
+   writers.
+
+Evidence: `harness/evidence/mtabosc-cycle161/RESULTS.md` (the p161 probes vs libpd in the `vanobj-pd` leg of `full`,
+its mutant, the unit tests, the tests that fail on bd1136a2, the gates and the release irdiff).
