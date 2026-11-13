@@ -207,10 +207,11 @@ fn each_unbuilt_shape_is_refused_by_name() {
         let e = refusal(&p);
         assert!(e.contains(want), "{}\n  wants: {}", e, want);
     }
-    // A float into `array size` resizes the table.
+    // A float into `array size` resizes the table. Cycle 166 (w1-arrsize): a constant one is lowered
+    // (arrsize_cycle166_tests.rs); a run-time one (a host receiver) keeps the refusal.
     let body = format!(
-        "{}#X obj 0 0 loadbang;\n#X msg 0 0 4;\n#X obj 0 0 array size ta;\n#X obj 0 0 print p;\n\
-         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        "{}#X obj 0 0 r pin;\n#X obj 0 0 array size ta;\n#X obj 0 0 print p;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         ARR
     );
     assert!(refusal(&pt(&body, CompatMode::Libpd)).contains(PD_ARRAY_RESIZE_REFUSAL));

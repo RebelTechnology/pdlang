@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 165
+Last updated: cycle 166
 
 ## Legend
 
@@ -315,14 +315,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
-| `array` in libpd / pdlang mode: a resize, `-k`, a re-target, a run-time `get` range, a written `get` over 255 points | refused |
+| `array` in libpd / pdlang mode: a run-time resize value, `-k`, a re-target, a run-time `get` range, a written `get` over 255 points | refused |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |
 | `array` `sum` `get` `max` `min` over a table written at run time: a loop over its cells, run-time onset / count, libpd's sum order | PASS |
 | `tabread~` `tabread4~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's index rules | PASS |
 | `tabosc4~` `tabplay~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's play rules | PASS |
 | Control `tabread4` as Pd's d_array.c, read-only or written at run time: x86 truncation, both clamps, libpd.a's 4-point order | PASS |
 | `array` `quantile` `random` as Pd's x_array.c, read-only or written at run time: the weighted walk, its own creation-order seeds | PASS |
-| A table written at run time in libpd / pdlang mode: `tabreceive~`, `set` to another table, a resize, a signal sub-patch | refused |
+| `array size` with a constant float as Pd's garray_resize_long: a length cell, old points kept, new ones 0, every control reader cut | PASS |
+| A table written at run time in libpd / pdlang mode: `tabreceive~`, `set` to another table, a signal object over a resized one, a signal sub-patch | refused |
 
 ## Rollup
 
