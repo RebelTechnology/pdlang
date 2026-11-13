@@ -1261,9 +1261,36 @@ impl DelayPlan {
         }
     }
 
+    /// Cycle 163 (w2-delayin, M8 O7): the phases below, in the order the one function ran them
+    /// (harness/evidence/delayin-cycle163/RESULTS.md).
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
+        let hv_mode = Self::build_hv_mode(patch, force_hv)?;
+        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
+        nodes.sort_by_key(|n| n.index);
+        Self::build_writers(patch, &mut plan, &nodes, hv_mode)?;
+        Self::build_delreads(patch, &mut plan, &nodes)?;
+        let bare = Self::build_bare(&plan, &nodes)?;
+        Self::build_vds(patch, &mut plan, &nodes, &bare)?;
+        if plan.tables.is_empty() {
+            return Ok(plan);
+        }
+        Self::build_unread(&plan)?;
+        let ancestors = |start: usize| Self::build_ancestors(patch, start);
+        let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
+        if hv_mode {
+            Self::build_hv_order(patch, &mut plan, &anc)?;
+            return Ok(plan);
+        }
+        Self::build_reader_order(&mut plan, &anc)?;
+        Self::build_vd_order(patch, &mut plan, &anc)?;
+        plan.check_pd_order()?;
+        Ok(plan)
+    }
+
+    /// `build_in` phase 1: hv mode (the per-graph order) and its refusals.
+    fn build_hv_mode(patch: &Patch, force_hv: bool) -> Result<bool, String> {
         // Cycle 66 (B74 (b)): a delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
         let hv_mode = force_hv
@@ -1303,32 +1330,7 @@ impl DelayPlan {
                 .all(|n| n.index / pdparse::SUB_BASE == 0);
             let root_vars = force_hv && !sub_delay && sr_all_root;
             if root_vars {
-                for s in patch.nodes.iter().filter(|n| {
-                    sendrecv_class(&n.name) == Some(true)
-                        && patch.edges.iter().any(|e| e.dst_node == n.index)
-                }) {
-                    // the delay-line objects among the input-chain ancestors of this send
-                    let mut seen: HashSet<usize> = HashSet::new();
-                    let mut st = vec![s.index];
-                    while let Some(x) = st.pop() {
-                        for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-                            if seen.insert(e.src_node) {
-                                st.push(e.src_node);
-                            }
-                        }
-                    }
-                    if let Some(d) = patch.nodes.iter().find(|m| {
-                        seen.contains(&m.index)
-                            && (crate::control::SIGSUB_DELAY_CLASSES.contains(&m.name.as_str()))
-                    }) {
-                        return Err(format!(
-                            "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
-                             delay lines: the order of that read against the signal send's var read is not modelled \
-                             (B15, cycle 96)",
-                            s.name, s.index, d.index
-                        ));
-                    }
-                }
+                Self::build_hv_root_vars(patch)?;
             }
             if let Some(o) = patch.nodes.iter().find(|n| {
                 HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
@@ -1347,9 +1349,49 @@ impl DelayPlan {
                 ));
             }
         }
-        let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
-        nodes.sort_by_key(|n| n.index);
-        for n in &nodes {
+        Ok(hv_mode)
+    }
+
+    /// `build_hv_mode`'s root-vars refusal (cycle 96), called where it stood.
+    fn build_hv_root_vars(patch: &Patch) -> Result<(), String> {
+        use std::collections::HashSet;
+        for s in patch.nodes.iter().filter(|n| {
+            sendrecv_class(&n.name) == Some(true)
+                && patch.edges.iter().any(|e| e.dst_node == n.index)
+        }) {
+            // the delay-line objects among the input-chain ancestors of this send
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut st = vec![s.index];
+            while let Some(x) = st.pop() {
+                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                    if seen.insert(e.src_node) {
+                        st.push(e.src_node);
+                    }
+                }
+            }
+            if let Some(d) = patch.nodes.iter().find(|m| {
+                seen.contains(&m.index)
+                    && (crate::control::SIGSUB_DELAY_CLASSES.contains(&m.name.as_str()))
+            }) {
+                return Err(format!(
+                            "{} (node {}): its input chain holds the delay-line object node {} in a patch with cascaded \
+                             delay lines: the order of that read against the signal send's var read is not modelled \
+                             (B15, cycle 96)",
+                            s.name, s.index, d.index
+                        ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `build_in` phase 2: the delwrite~ tables.
+    fn build_writers(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        nodes: &[&pdparse::Node],
+        hv_mode: bool,
+    ) -> Result<(), String> {
+        for n in nodes {
             #[allow(clippy::single_match)]
             match n.name.as_str() {
                 "delwrite~" => {
@@ -1361,22 +1403,7 @@ impl DelayPlan {
                             n.index, name, t.writer
                         ));
                     }
-                    for e in patch.edges.iter() {
-                        if e.src_node == n.index {
-                            return Err(format!(
-                                "delwrite~ (node {}) has an outgoing edge (outlet {} -> node {}): \
-                                 delwrite~ has no outlet",
-                                n.index, e.src_outlet, e.dst_node
-                            ));
-                        }
-                        if e.dst_node == n.index && e.dst_inlet != 0 {
-                            return Err(format!(
-                                "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
-                                 signal inlet",
-                                n.index, e.dst_inlet
-                            ));
-                        }
-                    }
+                    Self::build_writer_edges(patch, n)?;
                     // Cycle 95 (w2-delfan, B-OP7 (i)): SEVERAL signal connections into the inlet are summed as
                     // for every other inlet. hvcc's delwrite~ is a `__graph` whose single `inlet~ -~>` feeds
                     // `__tabwrite~f` (quotes95d DF01); `cascade_expansion` folds the inlet's signal connections
@@ -1438,6 +1465,36 @@ impl DelayPlan {
                 _ => {}
             }
         }
+        Ok(())
+    }
+
+    /// `build_writers`' edge refusals, called where they stood.
+    fn build_writer_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+        for e in patch.edges.iter() {
+            if e.src_node == n.index {
+                return Err(format!(
+                    "delwrite~ (node {}) has an outgoing edge (outlet {} -> node {}): \
+                                 delwrite~ has no outlet",
+                    n.index, e.src_outlet, e.dst_node
+                ));
+            }
+            if e.dst_node == n.index && e.dst_inlet != 0 {
+                return Err(format!(
+                    "delwrite~ (node {}) inlet {} is connected: delwrite~ has one \
+                                 signal inlet",
+                    n.index, e.dst_inlet
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `build_in` phase 3: pd-mode tables and the delread~ readers.
+    fn build_delreads(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        nodes: &[&pdparse::Node],
+    ) -> Result<(), String> {
         // Cycle 105 (B105 step 4): under `-fcompat=libpd` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
         // delay rule (`pd_delay_samples`). Cycle 117 (w1-pdvd): a table a vd~ / delread4~ reads too (its vd~ is Pd's
         // `sigvd_perform`, `PdVd`). Pd's DSP sort: `pd_writer_first`.
@@ -1447,7 +1504,7 @@ impl DelayPlan {
                 t.pd = true;
             }
         }
-        for n in &nodes {
+        for n in nodes {
             if n.name != "delread~" {
                 continue;
             }
@@ -1465,24 +1522,7 @@ impl DelayPlan {
             } else {
                 delay_args(n)?
             };
-            for e in patch.edges.iter() {
-                if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
-                    continue;
-                }
-                if e.dst_node == n.index {
-                    return Err(format!(
-                        "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
-                         runtime delay-time messages are not supported (no control scheduler)",
-                        n.index, e.src_node, e.dst_inlet
-                    ));
-                }
-                if e.src_node == n.index && e.src_outlet != 0 {
-                    return Err(format!(
-                        "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
-                        n.index, e.src_outlet
-                    ));
-                }
-            }
+            Self::build_delread_edges(patch, n)?;
             let table = plan
                 .tables
                 .iter()
@@ -1518,11 +1558,42 @@ impl DelayPlan {
                 pd,
             });
         }
+        Ok(())
+    }
+
+    /// `build_delreads`' edge refusals, called where they stood.
+    fn build_delread_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+        for e in patch.edges.iter() {
+            if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
+                continue;
+            }
+            if e.dst_node == n.index {
+                return Err(format!(
+                    "delread~ (node {}) has an incoming edge (from node {} into inlet {}): \
+                         runtime delay-time messages are not supported (no control scheduler)",
+                    n.index, e.src_node, e.dst_inlet
+                ));
+            }
+            if e.src_node == n.index && e.src_outlet != 0 {
+                return Err(format!(
+                    "delread~ (node {}) outlet {} is connected: delread~ has one outlet",
+                    n.index, e.src_outlet
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `build_in` phase 4: the bare `table`s a vd~ may read.
+    fn build_bare(
+        plan: &DelayPlan,
+        nodes: &[&pdparse::Node],
+    ) -> Result<Vec<(String, usize)>, String> {
         // Bare `table <name> <n>` objects (cycle 33): only as the zero table of a
         // vd~ with no delwrite~ (verbatim test-vd.pd). A bare table that shares
         // its name with a delwrite~'s `del-<name>` table is unverified.
         let mut bare: Vec<(String, usize)> = Vec::new();
-        for n in &nodes {
+        for n in nodes {
             if n.name != "table" {
                 continue;
             }
@@ -1541,7 +1612,17 @@ impl DelayPlan {
                 bare.push((tn.clone(), n.index));
             }
         }
-        for n in &nodes {
+        Ok(bare)
+    }
+
+    /// `build_in` phase 5: the vd~ / delread4~ readers (and the bare tables they read).
+    fn build_vds(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        nodes: &[&pdparse::Node],
+        bare: &[(String, usize)],
+    ) -> Result<(), String> {
+        for n in nodes {
             if n.name != "vd~" && n.name != "delread4~" {
                 continue;
             }
@@ -1571,62 +1652,7 @@ impl DelayPlan {
             }
             let table = match plan.tables.iter().position(|t| t.name == name) {
                 Some(ti) => ti,
-                None => {
-                    let tn = format!("del-{}", name);
-                    let b = bare.iter().find(|(b, _)| *b == tn).map(|(_, i)| *i);
-                    match b.and_then(|bi| patch.node(bi)) {
-                        Some(bn) => {
-                            let size = match bn.args.as_slice() {
-                                [_, pdparse::Arg::Num(x)]
-                                    if *x >= 1.0
-                                        && x.fract() == 0.0
-                                        && *x <= DELAY_MAX_CAP as f64 =>
-                                {
-                                    *x as u32
-                                }
-                                _ => {
-                                    return Err(format!(
-                                        "table (node {}) `{}` read by {} (node {}): only `table \
-                                         <name> <size>` with a constant integer size in [1, {}] \
-                                         is supported",
-                                        bn.index, tn, n.name, n.index, DELAY_MAX_CAP
-                                    ))
-                                }
-                            };
-                            if patch
-                                .edges
-                                .iter()
-                                .any(|e| e.src_node == bn.index || e.dst_node == bn.index)
-                            {
-                                return Err(format!(
-                                    "table (node {}) `{}` is connected: messages to tables are \
-                                     not supported (no control scheduler)",
-                                    bn.index, tn
-                                ));
-                            }
-                            match plan.tables.iter().position(|t| t.writer == bn.index) {
-                                Some(ti) => ti,
-                                None => {
-                                    plan.tables.push(DelayTable {
-                                        writer: bn.index,
-                                        name: name.clone(),
-                                        wms: 0.0,
-                                        bare: Some(size),
-                                        pd: false,
-                                    });
-                                    plan.tables.len() - 1
-                                }
-                            }
-                        }
-                        None => {
-                            return Err(format!(
-                                "{} (node {}) reads table `{}` but no delwrite~ writes it (and \
-                                 there is no `table del-{} <size>`)",
-                                n.name, n.index, name, name
-                            ))
-                        }
-                    }
-                }
+                None => Self::build_vd_bare(patch, plan, n, &name, bare)?,
             };
             // Cycle 117: on a pd-mode table, Pd's order of this reader against the delwrite~ (`written` is set
             // below, once pdlang's per-sample order is known).
@@ -1645,9 +1671,74 @@ impl DelayPlan {
                 pd,
             });
         }
-        if plan.tables.is_empty() {
-            return Ok(plan);
-        }
+        Ok(())
+    }
+
+    /// `build_vds`'s bare-table resolution (a vd~ with no delwrite~ table), called where it stood.
+    #[allow(clippy::ptr_arg)]
+    fn build_vd_bare(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        n: &pdparse::Node,
+        name: &String,
+        bare: &[(String, usize)],
+    ) -> Result<usize, String> {
+        let tn = format!("del-{}", name);
+        let b = bare.iter().find(|(b, _)| *b == tn).map(|(_, i)| *i);
+        Ok(match b.and_then(|bi| patch.node(bi)) {
+            Some(bn) => {
+                let size = match bn.args.as_slice() {
+                    [_, pdparse::Arg::Num(x)]
+                        if *x >= 1.0 && x.fract() == 0.0 && *x <= DELAY_MAX_CAP as f64 =>
+                    {
+                        *x as u32
+                    }
+                    _ => {
+                        return Err(format!(
+                            "table (node {}) `{}` read by {} (node {}): only `table \
+                                         <name> <size>` with a constant integer size in [1, {}] \
+                                         is supported",
+                            bn.index, tn, n.name, n.index, DELAY_MAX_CAP
+                        ))
+                    }
+                };
+                if patch
+                    .edges
+                    .iter()
+                    .any(|e| e.src_node == bn.index || e.dst_node == bn.index)
+                {
+                    return Err(format!(
+                        "table (node {}) `{}` is connected: messages to tables are \
+                                     not supported (no control scheduler)",
+                        bn.index, tn
+                    ));
+                }
+                match plan.tables.iter().position(|t| t.writer == bn.index) {
+                    Some(ti) => ti,
+                    None => {
+                        plan.tables.push(DelayTable {
+                            writer: bn.index,
+                            name: name.clone(),
+                            wms: 0.0,
+                            bare: Some(size),
+                            pd: false,
+                        });
+                        plan.tables.len() - 1
+                    }
+                }
+            }
+            None => {
+                return Err(format!(
+                    "{} (node {}) reads table `{}` but no delwrite~ writes it (and \
+                                 there is no `table del-{} <size>`)",
+                    n.name, n.index, name, name
+                ))
+            }
+        })
+    }
+
+    /// `build_in` phase 6: every table has a reader.
+    fn build_unread(plan: &DelayPlan) -> Result<(), String> {
         for (ti, t) in plan.tables.iter().enumerate() {
             if !plan.readers.iter().any(|r| r.table == ti)
                 && !plan.vds.iter().any(|v| v.table == ti)
@@ -1659,66 +1750,85 @@ impl DelayPlan {
                 ));
             }
         }
+        Ok(())
+    }
+
+    /// `build_in`'s ancestors (the old closure's body).
+    fn build_ancestors(patch: &Patch, start: usize) -> std::collections::HashSet<usize> {
+        use std::collections::HashSet;
         // Backward reachability (all edges) from each writer.
-        let ancestors = |start: usize| -> HashSet<usize> {
-            let mut seen: HashSet<usize> = HashSet::new();
-            let mut stack = vec![start];
-            while let Some(x) = stack.pop() {
-                for e in patch.edges.iter().filter(|e| e.dst_node == x) {
-                    if seen.insert(e.src_node) {
-                        stack.push(e.src_node);
-                    }
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut stack = vec![start];
+        while let Some(x) = stack.pop() {
+            for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+                if seen.insert(e.src_node) {
+                    stack.push(e.src_node);
                 }
             }
-            seen
-        };
-        let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
-        if hv_mode {
-            // Cycle 66: every read / write in hvcc's order (cascades and cross-coupled lines
-            // included); only a vd~ whose delay time depends on a delay read stays refused.
-            let readers_nodes: HashSet<usize> = plan
-                .readers
-                .iter()
-                .map(|r| r.node)
-                .chain(plan.vds.iter().map(|v| v.node))
-                .collect();
-            for v in plan.vds.iter() {
-                if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
-                    return Err(format!(
-                        "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
-                         schedule is not verified",
-                        v.node, r
-                    ));
-                }
-            }
-            // Cycle 117 (w1-pdvd): pd-mode readers are sequenced in Pd's order against their writers.
-            let pd_wf: std::collections::HashMap<usize, bool> = plan
-                .readers
-                .iter()
-                .filter_map(|r| r.pd.map(|p| (r.node, p.writer_first)))
-                .chain(
-                    plan.vds
-                        .iter()
-                        .filter_map(|v| v.pd.map(|p| (v.node, p.writer_first))),
-                )
-                .collect();
-            let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
-            for r in plan.readers.iter_mut() {
-                let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
-                let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
-                r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
-            }
-            for v in plan.vds.iter_mut() {
-                let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
-                let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
-                if let Some(p) = v.pd.as_mut() {
-                    p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
-                }
-            }
-            plan.hv_seq = Some(seq);
-            plan.check_pd_order()?;
-            return Ok(plan);
         }
+        seen
+    }
+
+    /// `build_in` phase 7 (hv mode): every read / write in hvcc's per-graph order.
+    #[allow(clippy::needless_borrow)]
+    fn build_hv_order(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        anc: &[std::collections::HashSet<usize>],
+    ) -> Result<(), String> {
+        use std::collections::HashSet;
+        let ancestors = |start: usize| Self::build_ancestors(patch, start);
+        // Cycle 66: every read / write in hvcc's order (cascades and cross-coupled lines
+        // included); only a vd~ whose delay time depends on a delay read stays refused.
+        let readers_nodes: HashSet<usize> = plan
+            .readers
+            .iter()
+            .map(|r| r.node)
+            .chain(plan.vds.iter().map(|v| v.node))
+            .collect();
+        for v in plan.vds.iter() {
+            if let Some(r) = ancestors(v.node).iter().find(|x| readers_nodes.contains(x)) {
+                return Err(format!(
+                    "vd~ (node {}) delay time depends on the delay-line read (node {}): that \
+                         schedule is not verified",
+                    v.node, r
+                ));
+            }
+        }
+        // Cycle 117 (w1-pdvd): pd-mode readers are sequenced in Pd's order against their writers.
+        let pd_wf: std::collections::HashMap<usize, bool> = plan
+            .readers
+            .iter()
+            .filter_map(|r| r.pd.map(|p| (r.node, p.writer_first)))
+            .chain(
+                plan.vds
+                    .iter()
+                    .filter_map(|v| v.pd.map(|p| (v.node, p.writer_first))),
+            )
+            .collect();
+        let seq = hv_delay_seq(patch, &plan, &anc, &pd_wf)?;
+        for r in plan.readers.iter_mut() {
+            let wi = seq.iter().position(|o| *o == DelOp::Write(r.table));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(r.node));
+            r.read_first = matches!((ri, wi), (Some(a), Some(b)) if a < b);
+        }
+        for v in plan.vds.iter_mut() {
+            let wi = seq.iter().position(|o| *o == DelOp::Write(v.table));
+            let ri = seq.iter().position(|o| *o == DelOp::Read(v.node));
+            if let Some(p) = v.pd.as_mut() {
+                p.written = matches!((ri, wi), (Some(a), Some(b)) if b < a);
+            }
+        }
+        plan.hv_seq = Some(seq);
+        plan.check_pd_order()?;
+        Ok(())
+    }
+
+    /// `build_in` phase 8: the delread~ order against the writers (historical rules).
+    fn build_reader_order(
+        plan: &mut DelayPlan,
+        anc: &[std::collections::HashSet<usize>],
+    ) -> Result<(), String> {
         for r in plan.readers.iter_mut() {
             for (ti, a) in anc.iter().enumerate() {
                 if !a.contains(&r.node) {
@@ -1739,6 +1849,17 @@ impl DelayPlan {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// `build_in` phase 9: the vd~ order against the writers (historical rules) and its pd-mode `written` flag.
+    fn build_vd_order(
+        patch: &Patch,
+        plan: &mut DelayPlan,
+        anc: &[std::collections::HashSet<usize>],
+    ) -> Result<(), String> {
+        use std::collections::HashSet;
+        let ancestors = |start: usize| Self::build_ancestors(patch, start);
         // vd~ (cycle 33): hvcc's order verified (generated process(), evidence
         // vd-cycle33.txt) for a vd~ outside every writer's input chain (read
         // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
@@ -1776,8 +1897,7 @@ impl DelayPlan {
                 p.written = !first;
             }
         }
-        plan.check_pd_order()?;
-        Ok(plan)
+        Ok(())
     }
 
     /// Cycle 105: a pd-mode reader whose writer Pd runs first may have a zero delay, which the per-sample body

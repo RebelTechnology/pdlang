@@ -775,6 +775,7 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
 // `array quantile`, `array random`, `array max` or `array min`. In libpd / pdlang mode pdlang lowers the ones that READ
 // a table nothing writes (`array define` as a declaration, `size`, `sum`, `get`, `max`, `min`) on the run-time queue
 // (qsim.rs `QSim::pd_array_q`); docs/DESIGN-control-runtime.md section 49. hvcc mode keeps the class refused.
+// Cycle 163 (w1-arrq): `array quantile` / `array random` walk the table's cells (`QSim::pd_array_walk_q`, section 55).
 
 /// Cycle 157: an `array` subcommand pdlang lowers in libpd / pdlang mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -787,6 +788,12 @@ pub enum PdArrayOp {
     Min,
     /// Cycle 158 (w1-mtab, B88): `array set` (x_array.c:663-683), which writes its table at run time.
     Set,
+    /// Cycle 163 (w1-arrq, D5): `array quantile` (x_array.c:687-715): a float into inlet 0 outputs the index of the
+    /// weighted quantile; inlet 1 the onset, inlet 2 the count.
+    Quantile,
+    /// Cycle 163 (w1-arrq, D5): `array random` (x_array.c:717-756): a bang (or a float, which sets the onset first)
+    /// draws a quantile with its own seeded state; `seed f` sets the state; inlet 1 the count.
+    Random,
 }
 
 impl PdArrayOp {
@@ -800,7 +807,15 @@ impl PdArrayOp {
             PdArrayOp::Max => "max",
             PdArrayOp::Min => "min",
             PdArrayOp::Set => "set",
+            PdArrayOp::Quantile => "quantile",
+            PdArrayOp::Random => "random",
         }
+    }
+
+    /// Cycle 163 (w1-arrq): the walks over the points at a run-time value (`array quantile`, `array random`), built
+    /// over the table's cells (a run-time-written table's, else a copy of the read-only one).
+    pub fn is_walk(self) -> bool {
+        matches!(self, PdArrayOp::Quantile | PdArrayOp::Random)
     }
 
     /// The range operations (`array_rangeop_new`: inlet 0 bang / float = onset, inlet 1 the count, inlet 2 the name).
@@ -836,12 +851,11 @@ pub const PD_ARRAY_NOT_LOWERED: &str = "is not lowered in libpd / pdlang mode";
 pub const PD_ARRAY_SET_REFUSAL: &str =
     "`array set` with a connection from its outlet (Pd's `array set` has no outlet: Pd fails the connection and posts \
      an error) is not lowered in libpd / pdlang mode";
-/// Cycle 157: `array quantile`.
-pub const PD_ARRAY_QUANTILE_REFUSAL: &str =
-    "`array quantile` (its weighted search is not built yet) is not lowered in libpd / pdlang mode";
-/// Cycle 157: `array random`.
-pub const PD_ARRAY_RANDOM_REFUSAL: &str =
-    "`array random` (its seeded draw from the table is not built yet) is not lowered in libpd / pdlang mode";
+/// Cycle 163 (w1-arrq): a message into a pd-mode `array quantile` / `array random` that Pd does not take (or posts an
+/// error for): anything but a float into `quantile`'s inlet 0, a bang, a float or a constant `seed f` into `random`'s
+/// inlet 0, a float into an onset or count inlet.
+pub const PD_ARRAY_WALK_MSG_REFUSAL: &str = "a message other than a float into `array quantile`'s inlet 0, a bang, a \
+     float or a constant `seed f` into `array random`'s inlet 0, or a float into an onset or count inlet";
 /// Cycle 157: a float into `array size` resizes its table.
 pub const PD_ARRAY_RESIZE_REFUSAL: &str =
     "a float into `array size` (it resizes its table, `garray_resize_long`) is not lowered in libpd / pdlang mode";
@@ -958,6 +972,54 @@ pub fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) 
     (best, besti as f32)
 }
 
+/// Cycle 163 (w1-arrq, D5): `array_quantile_float` (x_array.c:697-715) as libpd's `-ffast-math -O3` x_array.o
+/// computes it (`harness/evidence/arrq-cycle163/x_array.dis`, the same order as the C): the double sum, in order, of
+/// the positive points of the `k` from `o` (a NaN point is not positive), times `(double) f`; then over the first
+/// `k - 1` points, each positive point subtracted, the walk stops at the first `i` where the sum is below 0 (a NaN
+/// sum never is). Returns `i` as the float Pd outputs: relative to the onset, `k - 1` when the walk does not stop, 0
+/// for `k <= 1`.
+pub fn pd_array_quantile(d: &[f32], o: usize, k: usize, f: f32) -> f32 {
+    let x = &d[o..o + k];
+    let mut sum = 0.0f64;
+    for v in x {
+        if *v > 0.0 {
+            sum += *v as f64;
+        }
+    }
+    sum *= f as f64;
+    let mut i = 0usize;
+    while i + 1 < k {
+        if x[i] > 0.0 {
+            sum -= x[i] as f64;
+        }
+        if sum < 0.0 {
+            break;
+        }
+        i += 1;
+    }
+    i as f32
+}
+
+/// Cycle 163 (w1-arrq): the `array random` boxes of `patch` in Pd's creation order (file order, a sub-patch's
+/// contents where its `#N canvas` block is, as `random_boxes`).
+pub fn pd_array_random_boxes(patch: &Patch) -> Vec<usize> {
+    let mut v: Vec<(usize, usize)> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            is_pd_array_box(n) && pd_array_sub(n).map(|(op, _)| op) == Ok(PdArrayOp::Random)
+        })
+        .map(|n| {
+            (
+                patch.nesting.get(&n.index).map(|x| x.1).unwrap_or(n.index),
+                n.index,
+            )
+        })
+        .collect();
+    v.sort_unstable();
+    v.into_iter().map(|x| x.1).collect()
+}
+
 /// Cycle 157: is `n` an `array` box of subcommand `op` that names `table`?
 fn names_table(n: &Node, table: &str) -> bool {
     n.args
@@ -984,8 +1046,8 @@ fn pd_array_sub(n: &Node) -> Result<(PdArrayOp, &[Arg]), String> {
                 "max" => PdArrayOp::Max,
                 "min" => PdArrayOp::Min,
                 "set" => PdArrayOp::Set,
-                "quantile" => return Err(PD_ARRAY_QUANTILE_REFUSAL.to_string()),
-                "random" => return Err(PD_ARRAY_RANDOM_REFUSAL.to_string()),
+                "quantile" => PdArrayOp::Quantile,
+                "random" => PdArrayOp::Random,
                 other => {
                     return Err(format!(
                         "`array {}` (Pd: \"array {}: unknown function\", no object) {}",
@@ -1276,7 +1338,20 @@ fn pd_bang_only_src(patch: &Patch, e: &Edge) -> bool {
 /// Cycle 158: `array set`'s onset is its float inlet 1 (`array_set_new`: `onsetin` 1, x_array.c:665-666); any
 /// message into it.
 pub fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
-    if pd_array_sub(n).map(|(op, _)| op) == Ok(PdArrayOp::Set) {
+    let op = pd_array_sub(n).map(|(op, _)| op);
+    // Cycle 163 (w1-arrq): a list into inlet 0 of `array quantile` / `array random` sets its onset / count too
+    // (`obj_list` hands elements 1.. to the inlets after inlet 0): a float source into inlet 0 makes both run-time.
+    let list0 = || {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
+    };
+    if op == Ok(PdArrayOp::Quantile) && list0() {
+        return true;
+    }
+    // Cycle 163 (w1-arrq): `array quantile`'s onset is its float inlet 1 too (`onsetin` 1, x_array.c:687-693).
+    if op == Ok(PdArrayOp::Set) || op == Ok(PdArrayOp::Quantile) {
         return patch
             .edges
             .iter()
@@ -1291,13 +1366,17 @@ pub fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
 /// Cycle 157: does a message reach the count (inlet 1) of range operation `n`? Cycle 158: `array set` has no count
 /// inlet (`nin` 0).
 pub fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
-    if pd_array_sub(n).map(|(op, _)| op) == Ok(PdArrayOp::Set) {
+    let op = pd_array_sub(n).map(|(op, _)| op);
+    if op == Ok(PdArrayOp::Set) {
         return false;
     }
-    patch
-        .edges
-        .iter()
-        .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+    // Cycle 163 (w1-arrq): `array quantile`'s count is inlet 2; a list into inlet 0 of a walk sets it too.
+    let k = if op == Ok(PdArrayOp::Quantile) { 2 } else { 1 };
+    let walk = matches!(op, Ok(o) if o.is_walk());
+    patch.edges.iter().any(|e| {
+        e.dst_node == n.index
+            && (e.dst_inlet == k || (walk && e.dst_inlet == 0 && !pd_bang_only_src(patch, e)))
+    })
 }
 
 /// Cycle 157: the most points of a table whose range operation takes a run-time count (its results are a
@@ -1316,6 +1395,8 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
         PdArrayOp::Size => (2, 1),
         PdArrayOp::Max | PdArrayOp::Min => (3, 2),
         PdArrayOp::Set => (3, 0),
+        // Cycle 163 (w1-arrq): `array quantile`: f, onset, count, name; `array random`: draw, count, name.
+        PdArrayOp::Quantile => (4, 1),
         _ => (3, 1),
     };
     let name_inlet = n_in - 1;
@@ -1371,6 +1452,10 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
         .iter()
         .any(|m| pd_ctl_writer_table(m) == Some(table.as_str()));
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
+        return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
+    }
+    // Cycle 163 (w1-arrq): a walk over a read-only table reads a copy of it in queue cells.
+    if op.is_walk() && !written && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
     }
     if op == PdArrayOp::Get && (pd_array_onset_dyn(patch, n) || pd_array_count_dyn(patch, n)) {

@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 162
+Last updated: cycle 163
 
 ## Legend
 
@@ -118,7 +118,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `table` | control table | subset | trace | trace |
 | `tabread` `tabwrite` | table I/O | subset | trace | trace |
 | `tabread4` | table read (4-point interpolation) | subset | pd only | pd only |
-| `array` (`define` `size` `set` `sum` `get` `max` `min`) | table declaration, reads and writes | subset | pd only | pd only |
+| `array` (`define` `size` `set` `sum` `get` `max` `min` `quantile` `random`) | table declaration, reads and writes | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `tgl` | toggle | subset | trace | trace |
@@ -311,12 +311,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
-| `array` in libpd / pdlang mode: `quantile` `random`, a resize, `-k`, a re-target, a run-time `get` range, a written `get` over 255 points | refused |
+| `array` in libpd / pdlang mode: a resize, `-k`, a re-target, a run-time `get` range, a written `get` over 255 points | refused |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |
 | `array` `sum` `get` `max` `min` over a table written at run time: a loop over its cells, run-time onset / count, libpd's sum order | PASS |
 | `tabread~` `tabread4~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's index rules | PASS |
 | `tabosc4~` `tabplay~` over a table a control `tabwrite` / `array set` writes at run time: read from its cells, Pd's play rules | PASS |
 | Control `tabread4` as Pd's d_array.c, read-only or written at run time: x86 truncation, both clamps, libpd.a's 4-point order | PASS |
+| `array` `quantile` `random` as Pd's x_array.c, read-only or written at run time: the weighted walk, its own creation-order seeds | PASS |
 | A table written at run time in libpd / pdlang mode: `tabreceive~`, `set` to another table, a resize, a signal sub-patch | refused |
 
 ## Rollup
@@ -326,7 +327,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 85 of 87 listed |
 | Signal objects `inf` on native and wasm | 58 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 106 of 108 listed |
+| Control objects whose Parser cell is not `none` | 115 of 117 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
