@@ -226,6 +226,8 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 /// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd (harness/evidence/hvtabread-cycle164/RESULTS.md): the
 /// table's size comes from a loadbang `table $1 size` query, so a table the patch writes or resizes at run time, a
 /// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
+/// Cycle 165 (w1-hvtabwrite): except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
+/// its node when messages drive it (the reader then reads its run-time slot), `None` for a read-only table.
 pub(in crate::slice0) fn hv_table(
     patch: &Patch,
     reader: &pdparse::Node,

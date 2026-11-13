@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 164
+Last updated: cycle 165
 
 ## Legend
 
@@ -23,7 +23,7 @@ Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
 - `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
 - `pd only` — lowered only in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode (hvcc has no
-  such object, or, for `tabwrite~` `tabosc4~` `tabplay~`, pdlang does not lower hvcc's form yet).
+  such object, or, for `tabosc4~` `tabplay~`, pdlang does not lower hvcc's form yet).
 - `—` — not lowered.
 
 ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
@@ -71,7 +71,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bitsafe~` | cyclone NaN / inf guard | none | — | — |
 | `env~` | envelope follower | full | trace | trace |
 | `tabread~` `tabread4~` | table read | subset | inf | inf |
-| `tabwrite~` | table write (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
+| `tabwrite~` | table write (message-driven, one writer per table) | subset | inf | inf |
 | `tabosc4~` | wavetable oscillator (a table of 2^k + 3 points) | subset | pd only | pd only |
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
 | `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
@@ -241,6 +241,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pow~` is an unguarded `powf`: NaN for a negative base to a fraction, inf for 0 to a negative power | PASS |
 | `tabread~` `tabread4~` as libs/pd's graphs over hvcc's table: float clamp, truncation, `tabread4~` linear and fused | PASS |
 | `tabread~` `tabread4~` in hvcc mode over a table something writes, a message into a reader, an `@hv_table` | refused |
+| `tabwrite~` as libs/pd's graph: switchcase, a stoppable head, the `__delay` stop in hvcc's float ms, readers either side | PASS |
+| `tabwrite~` in hvcc mode: `set`, two writers, a sub-patch, readers on both sides, a control `tabread`, an `@hv_table` | refused |
 
 ## Vanilla Pd behaviours (`-fcompat=libpd` / `pdlang`)
 
@@ -327,7 +329,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Metric | Count |
 |---|---|
 | Signal objects whose Parser cell is not `none` | 85 of 87 listed |
-| Signal objects `inf` on native and wasm | 60 |
+| Signal objects `inf` on native and wasm | 61 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects whose Parser cell is not `none` | 115 of 117 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |

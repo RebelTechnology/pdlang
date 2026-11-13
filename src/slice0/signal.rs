@@ -123,7 +123,9 @@ pub(super) enum FilterKind {
     /// Cycle 147 (w2-tabwrite, D5 step 2b): the run-time copy of a libpd / pdlang-mode table a message-driven
     /// `tabwrite~` writes (keyed by the writer's node): one slot of `eval::tabsig::TABW_BUF + n` words (the
     /// writer's phase, its place in Pd's tick, the tick's staged writes, then the table's `n` points). Its readers
-    /// read it (`Signal::TabRead`), the writer records into it (`eval::tabsig::tabw_sample`).
+    /// read it (`Signal::TabRead`), the writer records into it (`eval::tabsig::tabw_sample`). Cycle 165 (w1-hvtabwrite):
+    /// an hvcc-mode writer's table takes the same slot (word 0 its head, the points from `TABW_BUF`; the tick and
+    /// staged words unused), recorded by `eval::tabsig::hv_tabw_sample`.
     PdTab,
     /// Cycle 148 (w1-tabosc, D5 step 2b): a libpd / pdlang-mode `tabosc4~` (`Signal::TabOsc`): one slot of
     /// `eval::tabsig::TABOSC_WORDS` words (Pd's `x_phase`, the running `dphase`, the place in Pd's tick, `x_conv`),
@@ -497,7 +499,10 @@ pub(super) enum Signal {
     ),
     /// Cycle 146 (w2-tabsig, D5 step 2b): a libpd / pdlang-mode `tabread~` / `tabread4~` over a read-only table --
     /// `(node index, the reader and its table, index signal, onset signal (`tabread4~` only))`. Lowered per sample by
-    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it).
+    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it). Later cycles read a written
+    /// table's run-time slot or queue cells with it too (`TabSig::slot`, `tabsig::mtab_buf`). Cycle 164 / 165: hvcc mode
+    /// uses it as the integral-index read of its libs/pd graphs (resolve.rs `resolve_hv_tabread`, no onset), over a
+    /// read-only table or the slot an hvcc-mode `tabwrite~` writes.
     TabRead(
         usize,
         Box<super::eval::TabSig>,
