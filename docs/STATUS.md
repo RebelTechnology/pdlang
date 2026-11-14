@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 167
+Last updated: cycle 168
 
 ## Legend
 
@@ -43,6 +43,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
+| `rsqrt~` `q8_rsqrt~` | reciprocal square root | subset | inf | inf |
 | `sig~` | constant to signal | subset | inf | inf |
 | `noise~` | white noise | subset | inf | inf |
 | `line~` | ramp generator | subset | inf | inf |

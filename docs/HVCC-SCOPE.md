@@ -46,13 +46,13 @@ K = methods hvcc does not skip).
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
 | Message Objects | 108 | 108 | 106 | 2 |
-| Signal Objects | 67 | 67 | 60 | 7 |
+| Signal Objects | 67 | 67 | 62 | 5 |
 | Cyclone | 26 | 26 | 25 | 1 |
 | Other externals | 3 | 2 | 1 | 1 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **195** | **11** |
+| **total** | **214** | **206** | **197** | **9** |
 
-Of the 195 lowered rows, 192 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
+Of the 197 lowered rows, 194 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
 hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `slice0/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
@@ -71,8 +71,7 @@ object", pdlang `unknown`). They need the user's abstraction or model; pdlang re
 | control that reads a signal | `bang~` | "control that reads a signal is outside the static loadbang schedule" | B97 |
 | | `samplerate~` | "value computation is not modelled by the static loadbang schedule" | B97 (proposed; B-OP10 lists `samplerate~` for the pd modes only) |
 | run-time messages into the signal graph | `hilbert~` | "message edge from `msg` into the signal-only object `biquad~` inlet 0" (its loadbang coefficient lists) | B13 (run-time coefficient messages into filters) |
-| classes pdlang has no kernel for | `rsqrt~`, `q8_rsqrt~` | "unsupported object class ...: pdlang does not lower it yet" | none: a new D7 item (two small kernels) |
-| | `bitsafe~` | the same | B65 (cyclone corners); also the unrun test_bitsafe vector |
+| classes pdlang has no kernel for | `bitsafe~` | "unsupported object class ...: pdlang does not lower it yet" | B65 (cyclone corners); also the unrun test_bitsafe vector |
 | control classes | `poly` | "is not a supported control target" | B52; also the unrun test_poly vector |
 | | `else/popmenu` | "is not a supported control target" (hvcc converts it to `[f ]` like `else/knob`, which pdlang lowers) | none: a new D7 item (with the GUI value objects of cycle 51) |
 | symbol values | `symbolatom` | "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] ...: a symbol-valued `__var`" | B78 (the symbol families BF-8 / BF-16) |
@@ -115,7 +114,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 3. **Control that reads a signal**: `bang~`, `samplerate~` (B97), which also finishes `tabplay~`.
 4. **Run-time messages into the signal graph**: `hilbert~`'s `biquad~` coefficient lists (B13), `lop~`'s signal right
    inlet (B70).
-5. **The small classes**: `rsqrt~`, `q8_rsqrt~`, `bitsafe~` (then test_bitsafe joins the `cyclone` leg), `poly`
+5. **The small classes**: `bitsafe~` (then test_bitsafe joins the `cyclone` leg), `poly`
    (then test_poly joins `ctlvec-pdlang`), `symbolatom` (B78), `else/popmenu`.
 6. **Gate the census**: done in cycle 163 (D7 step 2): the `hvcc-scope` leg (`hvcc_scope_run` in `ci/run.sh`, from
    `harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's

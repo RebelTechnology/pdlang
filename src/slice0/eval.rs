@@ -1070,6 +1070,42 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
+        Signal::RSqrtRaw(_, input) => {
+            // hvcc q8_rsqrt~ (HV_SIMD_NONE): `1.0f / sqrtf(x)`, UNMASKED
+            // (__hv_rsqrt_f). +inf at 0, NaN for a negative. 0 fast-math.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+            );
+            let s = unary_f32(module, builder, f32t, "llvm.sqrt.f32", x);
+            let one = f32t.const_float(1.0);
+            builder.build_float_div(one, s, "rsqrt_raw").unwrap()
+        }
+        Signal::RSqrtPos(_, input) => {
+            // hvcc masked rsqrt~ and Pd's rsqrt~ / q8_rsqrt~ in the pd modes:
+            //   gt = (x > 0.0f) ? 1.0f : 0.0f;  r = 1.0f / sqrtf(x);
+            //   out = (gt == 0 || r == 0) ? 0.0f : r
+            // Same mask as SqrtPos; Pd's `f <= 0 ? 0 : 1/sqrt(f)` is the same
+            // partition (`x > 0 ? r : 0`). `fcmp ogt` is false for NaN / +-0.0,
+            // so those give +0.0. 0 fast-math.
+            let x = eval_node(
+                input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+            );
+            let zero = f32t.const_float(0.0);
+            let gt = builder
+                .build_float_compare(inkwell::FloatPredicate::OGT, x, zero, "rsqrt_gt")
+                .unwrap();
+            let s = unary_f32(module, builder, f32t, "llvm.sqrt.f32", x);
+            let one = f32t.const_float(1.0);
+            let r = builder.build_float_div(one, s, "rsqrt_r").unwrap();
+            let r_nz = builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, r, zero, "rsqrt_rnz")
+                .unwrap();
+            let keep = builder.build_and(gt, r_nz, "rsqrt_keep").unwrap();
+            builder
+                .build_select(keep, r, zero, "rsqrt_and")
+                .unwrap()
+                .into_float_value()
+        }
         Signal::RPoleSig(_, slot, input, coef) => {
             // hvcc rpole~ (HV_SIMD_NONE): `b = a * -1.0f` (`__hv_neg_f`; the ZERO
             // buffer when inlet 1 is unconnected), `y = x - b * ym; ym = y`.
