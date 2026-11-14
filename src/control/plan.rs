@@ -1625,12 +1625,12 @@ impl ControlPlan {
     }
 
     /// The drive mode of a `phasor~` node (`None`: no incoming edge).
-    pub fn phasor_mode(&self, node: usize) -> Option<PhasorMode> {
+    pub(crate) fn phasor_mode(&self, node: usize) -> Option<PhasorMode> {
         self.phasors.iter().find(|p| p.0 == node).map(|p| p.1)
     }
 
     /// Every op of the plan (root first, then dispatches in order).
-    pub fn all_ops(&self) -> impl Iterator<Item = &CtlOp> {
+    pub(crate) fn all_ops(&self) -> impl Iterator<Item = &CtlOp> {
         self.root_ops
             .iter()
             .chain(self.dispatches.iter().flat_map(|d| d.ops.iter()))
@@ -1639,7 +1639,7 @@ impl ControlPlan {
     /// Reference implementation of the runtime order for one sample rate
     /// (unit tests + docs): per dispatch its timestamp, then the dispatch
     /// indices in delivery order. Mirrors the IR emitted by `lower`.
-    pub fn order_at(&self, sr: f64) -> (Vec<u32>, Vec<usize>) {
+    pub(crate) fn order_at(&self, sr: f64) -> (Vec<u32>, Vec<usize>) {
         let ts: Vec<u32> = {
             let mut ts = vec![0u32; self.dispatches.len()];
             for (i, d) in self.dispatches.iter().enumerate() {
@@ -1683,7 +1683,7 @@ impl ControlPlan {
 /// `state = (hv_uint32_t)(((unsigned long long) state * 279470273UL) % 4294967291UL)`,
 /// output `((float)(state >> 9)) * 0.00000011920929f` (the C literal rounded to
 /// binary32, one f32 multiply). Returns (new state, output).
-pub fn random_step(state: u32) -> (u32, f32) {
+pub(crate) fn random_step(state: u32) -> (u32, f32) {
     let s = ((state as u64 * 279_470_273u64) % 4_294_967_291u64) as u32;
     let f = ((s >> 9) as f32) * c_float_literal(0.000_000_119_209_29);
     (s, f)
@@ -1691,7 +1691,7 @@ pub fn random_step(state: u32) -> (u32, f32) {
 
 /// Cycle 47: `(hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40): truncation
 /// toward zero; `None` where C leaves it undefined (NaN, integral part outside u32).
-pub fn random_seed_of(f: f32) -> Option<u32> {
+pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
     if f.is_nan() || f <= -1.0 || f >= 4_294_967_296.0 {
         return None;
     }
@@ -1700,32 +1700,32 @@ pub fn random_seed_of(f: f32) -> Option<u32> {
 
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
 /// (HeavyContext.hpp:39) — the reference for the IR's init arithmetic.
-pub fn ms2samples(ms: f32, sr: f64) -> u32 {
+pub(crate) fn ms2samples(ms: f32, sr: f64) -> u32 {
     let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
     (m as f64 * sr / 1000.0) as u32
 }
 
 /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md rule X): Pd's `TIMEUNITPERMSEC`
 /// (`m_sched.c:21`: 32 * 441 Pd time units per ms).
-pub const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
+pub(crate) const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
 
 /// Cycle 105 (rule T): Pd's `SYSTIMEPERTICK` at sample rate `sr`, as `m_sched.c:21-24` computes it:
 /// `(double)((float)64 / (float)sr) * 14112000` (the tick length is rounded to binary32 first).
-pub fn pd_tpt(sr: f64) -> f64 {
+pub(crate) fn pd_tpt(sr: f64) -> f64 {
     (64.0f32 / sr as f32) as f64 * (PD_UNITS_PER_MS * 1000.0)
 }
 
 /// Cycle 105 (rule X): the Pd time of a `clock_delay(ms)` set at Pd time `parent`:
 /// `parent + 14112 * (double) ms` (`m_sched.c:113-119`), with a negative / NaN delay as 0 (`x_time.c`
 /// `delay_ft` clamps at 0; pdlang's `ms2samples` maps NaN to 0 alike).
-pub fn pd_time(parent: f64, ms: f32) -> f64 {
+pub(crate) fn pd_time(parent: f64, ms: f32) -> f64 {
     let m = if ms > 0.0 { ms } else { 0.0 };
     parent + PD_UNITS_PER_MS * m as f64
 }
 
 /// Cycle 109 (rule P, docs/DESIGN-pd-ticks.md "`print` time as built"): the slack added before the floor of
 /// [`pd_print_ts`], in samples (2^-7, below the `%.3f` ms rounding of the print shims, 0.024 samples at 48 kHz).
-pub const PD_PRINT_EPS: f64 = 1.0 / 128.0;
+pub(crate) const PD_PRINT_EPS: f64 = 1.0 / 128.0;
 
 /// Cycle 109 (rule P): the sample a pd-mode `print` reports for a message of Pd time `s` at sample rate `sr`:
 /// `floor(s * 64 / TPT + PD_PRINT_EPS)`, saturated to u32. Pd's logical time while the print runs
@@ -1733,7 +1733,7 @@ pub const PD_PRINT_EPS: f64 = 1.0 / 128.0;
 /// for a host message); Pd computes 64 samples per `TPT` ([`pd_tpt`]), so `s * 64 / TPT` is the sample index that
 /// time falls on in Pd's own audio stream. The slack absorbs the f64 rounding of `A`'s accumulation and of the
 /// binary32 tick: a tick start reports `64 k`, not `64 k - 1`. The IR computes the same expression.
-pub fn pd_print_ts(s: f64, sr: f64) -> u32 {
+pub(crate) fn pd_print_ts(s: f64, sr: f64) -> u32 {
     let x = s * 64.0 / pd_tpt(sr) + PD_PRINT_EPS;
     // `as` saturates (NaN -> 0), as the IR's `fptoui.sat`.
     x.floor() as u32
@@ -1743,7 +1743,7 @@ pub fn pd_print_ts(s: f64, sr: f64) -> u32 {
 /// `64 * k` for the tick k with `A_k <= s < A_(k+1)`, `A_0 = 0`, `A_(k+1) = A_k + TPT` accumulated in
 /// f64 exactly as `sched_tick` does (`m_sched.c:365-390`). A reference model (unit tests); the IR does
 /// the same accumulation at run time. Panics past 2^26 ticks (a test bound, never reached by a case).
-pub fn pd_effect(s: f64, sr: f64) -> u32 {
+pub(crate) fn pd_effect(s: f64, sr: f64) -> u32 {
     let p = pd_tpt(sr);
     let mut a = 0.0f64;
     for k in 0..(1u32 << 26) {
@@ -1863,21 +1863,21 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
 /// `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o, `harness/evidence/pdctlfix-cycle138/dis/`); pdlang's
 /// clocks count milliseconds only, so a unit of seconds, minutes, samples, `per...` or a tempo other than 1 would be
 /// dropped silently.
-pub const PD_CLOCK_UNIT_REFUSAL: &str =
+pub(crate) const PD_CLOCK_UNIT_REFUSAL: &str =
     "a creation tempo / time unit other than 1 millisecond (Pd's time units, \
      `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode";
 
 /// Cycle 138 (w2-pdctlfix, B105 B): a libpd / pdlang-mode `tempo` message (Pd's `delay_tempo` / `metro_tempo` /
 /// `timer_tempo`: a run-time clock unit, `clock_setunit`, which rescales a pending timeout). pdlang's clocks have no
 /// unit, so the message would act as a bang (delay.pd's / the pd metro's default arm).
-pub const PD_TEMPO_METHOD_REFUSAL: &str =
+pub(crate) const PD_TEMPO_METHOD_REFUSAL: &str =
     "a `tempo` message (Pd's run-time time units, `clock_setunit`) is not \
      supported in libpd / pdlang mode";
 
 /// Cycle 138 (w2-pdctlfix, B105 C): a fed libpd / pdlang-mode `tgl` with the init flag, saved on, and a nonzero value
 /// other than 1. `lower_iemgui_init` (desugar.rs) inlines such a tgl as tgl.pd's `[f 0]` -> `[== 0]`, which toggles
 /// between 0 and 1, not Pd's nonzero.
-pub const PD_TGL_INIT_NONZERO_REFUSAL: &str =
+pub(crate) const PD_TGL_INIT_NONZERO_REFUSAL: &str =
     "a fed `tgl` with the init flag, saved on, and a nonzero value other \
      than 1 is not supported in libpd / pdlang mode (the init lowering toggles 0 / 1)";
 
@@ -2039,23 +2039,23 @@ fn msg_sends_tempo(n: &Node) -> bool {
 
 /// Cycle 147 (w2-tabwrite): why a pd-mode `tabwrite~` patch's message into a signal object is not lowered (the queue
 /// path it takes lowers the run-time queue's signal targets and `tabwrite~` commands only).
-pub const PD_TABW_COUPLING_REFUSAL: &str =
+pub(crate) const PD_TABW_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabwrite~` is lowered on the run-time queue, which does not lower this message \
      into a signal object";
 
 /// Cycle 149 (w1-tabplay): [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a `tabplay~`.
-pub const PD_TABP_COUPLING_REFUSAL: &str =
+pub(crate) const PD_TABP_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabplay~` is lowered on the run-time queue, which does not lower this message \
      into a signal object";
 
 /// Cycle 151 (w1-taboscphase): [`PD_TABW_COUPLING_REFUSAL`] for a patch whose message-driven table object is a
 /// `tabosc4~`'s phase inlet.
-pub const PD_TABO_COUPLING_REFUSAL: &str =
+pub(crate) const PD_TABO_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabosc4~` phase inlet is lowered on the run-time queue, which does not lower \
      this message into a signal object";
 
 /// Cycle 154 (w1-value): [`PD_TABW_COUPLING_REFUSAL`] for a patch with a `value` / `v` box.
-pub const PD_VALUE_COUPLING_REFUSAL: &str =
+pub(crate) const PD_VALUE_COUPLING_REFUSAL: &str =
     "a patch with a `value` is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
@@ -2063,12 +2063,12 @@ pub const PD_VALUE_COUPLING_REFUSAL: &str =
 /// message-driven signal reader puts the patch on the run-time queue, and a message into a signal object that is not a
 /// queue target (a `set` or a float into a signal table reader, say) is not lowered there. (Cycles 160-167 worded
 /// this as "a patch with a `value`" whatever the cause.)
-pub const PD_SIGOBJ_COUPLING_REFUSAL: &str =
+pub(crate) const PD_SIGOBJ_COUPLING_REFUSAL: &str =
     "a message into this signal object (a `set` or a float into a signal table reader, say) is not lowered in a patch \
      the run-time queue lowers in libpd / pdlang mode";
 
 /// Cycle 157 (w1-arrayread): [`PD_TABW_COUPLING_REFUSAL`] for a patch with an `array` box.
-pub const PD_ARRAY_COUPLING_REFUSAL: &str =
+pub(crate) const PD_ARRAY_COUPLING_REFUSAL: &str =
     "a patch with an `array` box is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
@@ -2140,7 +2140,7 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
 
 /// Cycle 165 (w1-hvtabwrite): why an hvcc-mode `tabwrite~` patch's coupling between control and signal is not lowered
 /// (the queue path it takes lowers the run-time queue's signal targets and `tabwrite~` messages only).
-pub const HV_TABW_COUPLING_REFUSAL: &str =
+pub(crate) const HV_TABW_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabwrite~` is lowered on the run-time queue in hvcc mode, which does not lower \
      this coupling between control and signal";
 

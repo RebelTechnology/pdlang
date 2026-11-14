@@ -17,33 +17,33 @@
 use pdlang::pdtree::PdFile;
 
 /// The longest line the driver prints (the DevX suite's `diagnostic_lines_le_200_chars`).
-pub const MAX_LINE: usize = 200;
+pub(crate) const MAX_LINE: usize = 200;
 /// How much of a source line is echoed under a diagnostic.
 const MAX_ECHO: usize = 120;
 
 /// A note under a diagnostic, optionally at a position of its own.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Note {
-    pub pos: Option<(u32, u32)>,
-    pub message: String,
+pub(crate) struct Note {
+    pub(crate) pos: Option<(u32, u32)>,
+    pub(crate) message: String,
 }
 
 /// One diagnostic.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Diagnostic {
-    pub file: String,
+pub(crate) struct Diagnostic {
+    pub(crate) file: String,
     /// 1-based line and column.
-    pub pos: Option<(u32, u32)>,
-    pub message: String,
-    pub notes: Vec<Note>,
+    pub(crate) pos: Option<(u32, u32)>,
+    pub(crate) message: String,
+    pub(crate) notes: Vec<Note>,
     /// The source line at `pos`, echoed with a caret.
-    pub source_line: Option<String>,
+    pub(crate) source_line: Option<String>,
     /// A stable machine name (`unknown-class`, `unterminated-record`, ...).
-    pub code: &'static str,
+    pub(crate) code: &'static str,
 }
 
 impl Diagnostic {
-    pub fn error(file: &str, code: &'static str, message: impl Into<String>) -> Diagnostic {
+    pub(crate) fn error(file: &str, code: &'static str, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
             file: file.to_string(),
             pos: None,
@@ -54,13 +54,13 @@ impl Diagnostic {
         }
     }
 
-    pub fn at(mut self, tree: &PdFile, line: u32, col: u32) -> Diagnostic {
+    pub(crate) fn at(mut self, tree: &PdFile, line: u32, col: u32) -> Diagnostic {
         self.pos = Some((line, col));
         self.source_line = tree.source_line(line).map(|s| s.to_string());
         self
     }
 
-    pub fn note(mut self, message: impl Into<String>) -> Diagnostic {
+    pub(crate) fn note(mut self, message: impl Into<String>) -> Diagnostic {
         self.notes.push(Note {
             pos: None,
             message: message.into(),
@@ -114,7 +114,7 @@ fn echo(text: &str) -> String {
 }
 
 /// The diagnostic as clang prints it: every line at most [`MAX_LINE`] characters.
-pub fn render_text(d: &Diagnostic) -> Vec<String> {
+pub(crate) fn render_text(d: &Diagnostic) -> Vec<String> {
     let mut lines = Vec::new();
     let head = prefix(&d.file, d.pos, "error");
     let note_head = prefix(&d.file, d.pos, "note");
@@ -146,7 +146,7 @@ pub fn render_text(d: &Diagnostic) -> Vec<String> {
 /// [`MAX_LINE`] characters: the first line is `pdlang: <word>: <start of the message>`, the rest of a
 /// long message continues in `pdlang: note: ...` lines (clang's form, as [`render_text`] does for a
 /// patch diagnostic).
-pub fn render_plain(word: &str, message: &str) -> Vec<String> {
+pub(crate) fn render_plain(word: &str, message: &str) -> Vec<String> {
     let head = format!("pdlang: {}: ", word);
     let note_head = "pdlang: note: ";
     let room = MAX_LINE.saturating_sub(head.len()).max(40);
@@ -180,7 +180,7 @@ fn json_str(s: &str) -> String {
 }
 
 /// `-fdiagnostics-format=json`: one line, a JSON array with one object per diagnostic.
-pub fn render_json(ds: &[Diagnostic]) -> String {
+pub(crate) fn render_json(ds: &[Diagnostic]) -> String {
     let objs: Vec<String> = ds
         .iter()
         .map(|d| {
@@ -205,11 +205,11 @@ pub fn render_json(ds: &[Diagnostic]) -> String {
 }
 
 /// What the driver learnt about the file while it loaded it (to place a lowering message).
-pub struct Where<'a> {
-    pub file: &'a str,
-    pub tree: &'a PdFile,
+pub(crate) struct Where<'a> {
+    pub(crate) file: &'a str,
+    pub(crate) tree: &'a PdFile,
     /// Root-canvas ordinals are the lowering's node numbers (no sub-patch box, no abstraction).
-    pub flat: bool,
+    pub(crate) flat: bool,
 }
 
 /// The first `` `X` `` or `X (node N)` class named in `msg`.
@@ -254,7 +254,7 @@ fn objects_for_nodes(msg: &str) -> String {
 }
 
 /// A lowering failure (`lower` / `control` message) as a diagnostic.
-pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
+pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     // Cycle 136 (w1-ctlexpr): an `expr` diagnostic carries the box atom and offset it points at.
     let (msg, expr_loc) = pdlang::expr::split_expr_at(msg);
     let msg = msg.trim();

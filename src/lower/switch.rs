@@ -37,21 +37,21 @@ pub(super) const SWITCH_SIGNAL_OK: &[&str] = &[
 /// runs outside the gate), and a bang into the canvas's `switch~` would advance it ([`bang_safe`]).
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~"];
 
-pub const SWITCH_ARGS_REFUSAL: &str =
+pub(crate) const SWITCH_ARGS_REFUSAL: &str =
     "a `switch~` that reblocks (a block size other than 64, an overlap other than \
      1, resampling or an offset; backlog B112 (c)) is not built";
-pub const SWITCH_SET_REFUSAL: &str =
+pub(crate) const SWITCH_SET_REFUSAL: &str =
     "a `set` message into a `switch~` (Pd reblocks the canvas) is not built";
-pub const SWITCH_TWO_REFUSAL: &str =
+pub(crate) const SWITCH_TWO_REFUSAL: &str =
     "two `block~` / `switch~` objects in one canvas (Pd: \"conflicting block~ \
      and/or switch~ objects in same window\") are not built";
-pub const SWITCH_NESTED_REFUSAL: &str =
+pub(crate) const SWITCH_NESTED_REFUSAL: &str =
     "a `switch~` canvas inside another `switch~` canvas is not built";
-pub const SWITCH_CLASS_REFUSAL: &str =
+pub(crate) const SWITCH_CLASS_REFUSAL: &str =
     "inside a `switch~` canvas is not built (pdlang does not model its off state)";
-pub const SWITCH_MSG_REFUSAL: &str =
+pub(crate) const SWITCH_MSG_REFUSAL: &str =
     "a message into it inside a `switch~` canvas is not built (its kernel runs outside the switch)";
-pub const SWITCH_BANG_REFUSAL: &str = "a source that can send `bang` into a `switch~` whose canvas holds state (or \
+pub(crate) const SWITCH_BANG_REFUSAL: &str = "a source that can send `bang` into a `switch~` whose canvas holds state (or \
      into a root-canvas `switch~`, unless the host sends it) is not built (Pd runs the canvas once at the bang)";
 
 /// The root-canvas gate keys (one per output channel), below `catch_elem_key`'s range and above the filter keys'.

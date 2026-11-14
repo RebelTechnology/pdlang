@@ -8,23 +8,25 @@ use super::{
 
 /// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
-pub const HVCC_REJECTS: &str = "hvcc rejects it too";
+pub(crate) const HVCC_REJECTS: &str = "hvcc rejects it too";
 
 /// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]).
-pub const SIGSUB_ZERO_REFUSAL: &str =
+pub(crate) const SIGSUB_ZERO_REFUSAL: &str =
     "this sub-patch holds no signal object (e.g. an `inlet~` wired \
      straight to an `outlet~`): hvcc leaves such a sub-graph out of the signal order \
      (HeavyGraph.does_process_signal) and its outlet~ delivers hvcc's zero buffer; pdlang does not \
      lower that silence (B-OP3 S5)";
 /// Cycle 62 (S5): an `outlet~` with nothing connected inside, read by the parent.
-pub const SIGSUB_EMPTY_OUTLET_REFUSAL: &str = "this sub-patch `outlet~` has no signal connection \
+pub(crate) const SIGSUB_EMPTY_OUTLET_REFUSAL: &str =
+    "this sub-patch `outlet~` has no signal connection \
      inside its sub-patch: hvcc's parent reads its zero buffer there; pdlang does not lower that \
      silence (B-OP3 S5)";
 /// Cycle 62 (S5): a message through a kept signal let.
-pub const SIGSUB_MESSAGE_REFUSAL: &str = "a message through a signal sub-patch's `inlet~` / \
+pub(crate) const SIGSUB_MESSAGE_REFUSAL: &str =
+    "a message through a signal sub-patch's `inlet~` / \
      `outlet~` is not lowered (B-OP3 S5 lowers its signal connections only)";
 /// Cycle 62 (S5): a connection into an `inlet~` object from inside its own sub-patch.
-pub const SIGSUB_INNER_INLET_REFUSAL: &str =
+pub(crate) const SIGSUB_INNER_INLET_REFUSAL: &str =
     "a connection into an `inlet~` object from inside its \
      own sub-patch is not lowered (B-OP3 S5)";
 
@@ -55,12 +57,12 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
 /// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
 /// signal sub-patch: `lower` emits their reads and writes in hvcc's per-graph signal order
 /// (`lower::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
-pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
+pub(crate) const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
 /// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
 /// lowered inside a signal sub-patch: `lower::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
 /// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
-pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
+pub(crate) const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 
 /// The Pd spelling of an S5 kept let (for diagnostics).
 fn sig_let_pd_name(name: &str) -> &'static str {
@@ -74,7 +76,7 @@ fn sig_let_pd_name(name: &str) -> &'static str {
 /// Cycle 62 (B72 = B-OP3 S5): refuse, with its cause, every signal sub-patch shape the S5
 /// flattening keeps but pdlang does not lower. A patch with no S5 let (every patch the historical
 /// front end parses) returns `Ok` at once, so no earlier diagnostic moves.
-pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
+pub(crate) fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
     use crate::pdparse::{is_sig_let, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
     if !patch.nodes.iter().any(|n| is_sig_let(&n.name)) {
         return Ok(());
@@ -169,7 +171,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
 /// - two extern receivers of one kind (`r <name> @hv_param` = input parameter,
 ///   `@hv_event` = input event) whose names differ only in case
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
-pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
+pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     for n in &patch.nodes {
         // Cycle 62 (S5): a ROOT-canvas let also when the file is flattened (its nodes carry
         // nesting depth 1); a sub-patch let is kept under its internal `@let` class.
@@ -236,7 +238,8 @@ pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
 // not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
 
 /// The class marker of the B50 diagnostic.
-pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
+pub(crate) const B50_NOT_LOWERED: &str =
+    "is not lowered by pdlang (an unconnected or unreachable box is \
      not dropped silently)";
 
 /// pdlang's signal classes (the `lower::resolve_edge` arms + its sinks).
@@ -303,7 +306,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
-pub fn is_signal_only_outlet_class(c: &str) -> bool {
+pub(crate) fn is_signal_only_outlet_class(c: &str) -> bool {
     LOWERED_SIGNAL.contains(&c)
         && !matches!(
             c,
@@ -425,7 +428,7 @@ const NEUTRAL_UNCONNECTED: &[&str] = &["declare", "cnv", "block~"];
 /// (20; also spelled `else/…` / `cyclone/…` through `libs/<sub>/`), `__PD_CLASSES`
 /// (PdParser.py:797-825) and `PdBinopObject.__PD_HEAVY_DICT` (PdBinopObject.py:28-77).
 /// `hvcc_class_list_matches_checkout` re-derives it from the checkout.
-pub const HVCC_CLASSES_LIBS: &[(&str, &[&str])] = &[
+pub(crate) const HVCC_CLASSES_LIBS: &[(&str, &[&str])] = &[
     (
         "pd",
         &[
@@ -579,7 +582,7 @@ pub const HVCC_CLASSES_LIBS: &[(&str, &[&str])] = &[
 ];
 
 /// `__PD_CLASSES` keys + the PdBinopObject Pd spellings.
-pub const HVCC_CLASSES_PY: &[&str] = &[
+pub(crate) const HVCC_CLASSES_PY: &[&str] = &[
     "adc~", "dac~", "expr", "expr~", "inlet", "inlet~", "outlet", "outlet~", "pack", "pd", "route",
     "sel", "select", "t", "trigger", "table", "unpack", "s", "send", "s~", "send~", "throw~", "r",
     "receive", "r~", "receive~", "catch~", "+", "+~", "-", "-~", "*", "*~", "/", "/~", "mod", "%",
@@ -588,7 +591,7 @@ pub const HVCC_CLASSES_PY: &[&str] = &[
 ];
 
 /// `PdBinopObject.__PD_HEAVY_DICT_CYCLONE` (also spelled `cyclone/…`).
-pub const HVCC_CLASSES_CYCLONE_BINOP: &[&str] = &[
+pub(crate) const HVCC_CLASSES_CYCLONE_BINOP: &[&str] = &[
     ">~",
     "greaterthan~",
     ">=~",
@@ -605,7 +608,7 @@ pub const HVCC_CLASSES_CYCLONE_BINOP: &[&str] = &[
 
 /// Where hvcc finds `class` (a box class), if it knows it at all (ignoring user
 /// abstractions, which the front end loads or refuses before lowering).
-pub fn hvcc_class_source(class: &str) -> Option<String> {
+pub(crate) fn hvcc_class_source(class: &str) -> Option<String> {
     let (sub, base) = match class.split_once('/') {
         Some((s, b)) if s == "else" || s == "cyclone" => (Some(s), b),
         _ => (None, class),
@@ -633,18 +636,22 @@ pub fn hvcc_class_source(class: &str) -> Option<String> {
 /// (connected, unconnected, unreachable). Called by `lower` ONLY after every
 /// other check accepted the patch, so no refused patch changes its diagnostic (B26).
 /// ONE diagnostic, for the first such node in file order.
-pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+pub(crate) fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
     check_lowered_classes_opts(patch, false)
 }
 
 /// `check_lowered_classes` with cycle 61's `adc~` (B66): `adc_ok` = the ctx ABI, which lowers
 /// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
-pub fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
+pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
     check_lowered_classes_env(patch, adc_ok, false)
 }
 
 /// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
-pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
+pub(crate) fn check_lowered_classes_env(
+    patch: &Patch,
+    adc_ok: bool,
+    env_ok: bool,
+) -> Result<(), String> {
     let touched = |i: usize| {
         patch
             .edges

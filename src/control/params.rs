@@ -36,12 +36,12 @@ pub enum ExternKind {
 /// Cycle 58: an extern receive's / send's `attributes` dict as pd2hv builds it ([P1] [P3] [P5]):
 /// `None` = the key is absent (an `@hv_event` has none; a `@raw` / `@owl` one has no `type`).
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct ExternAttrs {
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    pub default: Option<f64>,
-    pub typ: Option<String>,
-    pub raw: Option<String>,
+pub(crate) struct ExternAttrs {
+    pub(crate) min: Option<f64>,
+    pub(crate) max: Option<f64>,
+    pub(crate) default: Option<f64>,
+    pub(crate) typ: Option<String>,
+    pub(crate) raw: Option<String>,
 }
 
 impl ExternAttrs {
@@ -69,13 +69,14 @@ pub struct HostParam {
 }
 
 /// Cycle 58: an extern receive / send in a patch whose control part touches the signal graph.
-pub const PARAM_SIGNAL_REFUSAL: &str = "a host parameter (an `@hv_param` / `@hv_event` / `@raw` / \
+pub(crate) const PARAM_SIGNAL_REFUSAL: &str = "a host parameter (an `@hv_param` / `@hv_event` / `@raw` / \
      `@owl` receive or send) in a patch whose control part has an edge to or from a signal object is \
      not lowered (B60 step 3: host parameters run on the control-only run-time queue; hvcc accepts it)";
 /// Cycle 58: an extern receive / send shape pdlang does not reproduce (the cause follows).
-pub const PARAM_SHAPE_REFUSAL: &str = "this host parameter declaration is not lowered";
+pub(crate) const PARAM_SHAPE_REFUSAL: &str = "this host parameter declaration is not lowered";
 /// Cycle 58: a message into an extern parameter send that is neither 1..=4 floats nor a bang.
-pub const PARAM_SEND_SHAPE_REFUSAL: &str = "a message into an extern parameter send (`s <name> \
+pub(crate) const PARAM_SEND_SHAPE_REFUSAL: &str =
+    "a message into an extern parameter send (`s <name> \
      @hv_param` / `@hv_event` / `@raw` / `@owl`) that is not 1..=4 floats or a bang is not lowered \
      (`pdlang_host_send` passes floats; hvcc's send hook gets any message)";
 
@@ -114,7 +115,7 @@ fn extern_name_ok(s: &str) -> bool {
 /// before). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
 /// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
 /// named, `PARAM_SHAPE_REFUSAL`).
-pub fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
     let recv = is_recv_obj(n);
     if !(recv || is_send_obj(n)) || n.args.len() < 2 {
         return Ok(None);
@@ -663,7 +664,7 @@ pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
 }
 
 /// Cycle 58: does `patch` hold an extern receive / send of the parameter path?
-pub fn has_host_param(patch: &Patch) -> bool {
+pub(crate) fn has_host_param(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| {
         (is_recv_obj(n) || (is_send_obj(n) && host_send_of(n).is_none()))
             && !matches!(extern_decl(n), Ok(None))
@@ -720,35 +721,35 @@ pub(super) fn midi_decoupled(patch: &Patch) -> bool {
 /// Cycle 59 (B67): a run-time message into an `osc~`'s PHASE inlet (sPhasor_k_onMessage inlet 1, quotes
 /// paramsig-cycle59 [S4]: `phase = (hv_uint32_t)(wrap01(p) * 2^32)` with hvcc's while-loop wrap) is not
 /// lowered on the run-time queue (hvcc accepts it).
-pub const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
+pub(crate) const QUEUE_OSC_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `osc~` is not \
      lowered (B67: the run-time control queue drives an osc~'s frequency inlet only; hvcc accepts it)";
 
 /// Cycle 95 (w1-ctlsig, B70): the same for a `phasor~`'s phase inlet 1 (`sPhasor_k_onMessage`, quotes `ctlsig-cycle95` CS05): a
 /// message whose value is only known at run time needs hvcc's unbounded `while (p < 0) p += 1; while (p > 1) p -= 1;` loops
 /// (they do not terminate for a large |p|), so only a constant phase (a message box's float, a folded constant) is lowered.
-pub const QUEUE_PHASOR_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `phasor~` whose value is only known at \
+pub(crate) const QUEUE_PHASOR_PHASE_REFUSAL: &str = "a run-time message into the phase inlet of `phasor~` whose value is only known at \
      run time is not lowered (hvcc wraps it with unbounded `while` loops before (uint32)(p * 2^32); the run-time control queue \
      lowers a constant phase only; hvcc accepts it)";
 
 /// Cycle 95 (w1-ctlsig, B70): the `phasor~` twin of [`QUEUE_OSC_PHASE_WRAP_REFUSAL`].
-pub const QUEUE_PHASOR_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `phasor~` whose phase \
+pub(crate) const QUEUE_PHASOR_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `phasor~` whose phase \
      wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
 
 /// Cycle 68 (w1-fm4, Rule E): a CONSTANT phase on the run-time queue whose hvcc wrap (`while (p < 0) p += 1; while
 /// (p > 1) p -= 1;`, quotes fm4-cycle68 [O4] [O5]) ends at exactly 1.0 or is not finite: `(hv_uint32_t)(p * 2^32)` is
 /// undefined in C there.
-pub const QUEUE_OSC_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `osc~` whose phase \
+pub(crate) const QUEUE_OSC_PHASE_WRAP_REFUSAL: &str = "a run-time-queue message into the phase inlet of `osc~` whose phase \
      wraps to exactly 1.0 or is not finite ((hv_uint32_t)(p * 2^32) is undefined in C) is not lowered";
 
 /// Cycle 67 (w1-fm3, Rule C): a queue-lowered `snapshot~` in a patch that also has an `env~` (their joint signal
 /// order on the queue is not modelled).
-pub const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in a patch that also has an `env~` is not \
+pub(crate) const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in a patch that also has an `env~` is not \
      lowered (their joint hvcc signal order on the run-time queue is not modelled; hvcc accepts it)";
 
 /// Cycle 59 (B67): hvcc REJECTS a signal binop inlet fed by both a signal and a control connection
 /// (HLangBinop.reduce, quotes paramsig-cycle59 [V2]: "A binary operator cannot have both a signal and control
 /// connection to the same inlet").
-pub const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
+pub(crate) const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
      (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
 
 /// Cycle 90: does inlet `inlet` of `n`, a VANILLA signal binop or a cyclone comparison, have both a signal and a control
@@ -803,7 +804,7 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
 /// numbers and its `#X connect` lines are read as root connections. A mixed inlet found in such a graph can come from those
 /// misread lines (FmPerc `fmperc.pd` and Kick_Drum `Kick.pd`: hvcc, which numbers each canvas on its own, BC10 BC13, sees no mixed
 /// inlet and compiles both, logs/shapes99b_*.txt), so [`MIXED_INLET_REFUSAL`]'s claim "hvcc rejects it" is not made for them.
-pub const FLAT_SUBPATCH_REFUSAL: &str = "the patch has a `pd` sub-patch that pdlang's front end reads flat (a file whose `~` \
+pub(crate) const FLAT_SUBPATCH_REFUSAL: &str = "the patch has a `pd` sub-patch that pdlang's front end reads flat (a file whose `~` \
      objects are all in the root canvas: docs/DESIGN-parser.md D3), so the sub-patch's objects take root node numbers and its \
      connections are read as root connections; the signal / control mix found at this inlet may be that misreading (hvcc reads \
      each canvas on its own and is not shown to reject the patch), and the patch is not lowered";
@@ -812,7 +813,7 @@ pub const FLAT_SUBPATCH_REFUSAL: &str = "the patch has a `pd` sub-patch that pdl
 /// `<type>` (an hvcc IR object, quotes99b BC12) and types a connection by the SOURCE outlet's descriptor (BC06 BC08: `__rpole~f` has a
 /// signal outlet, BC09). pdlang keeps no type for the box (a Placeholder `restore`) and counts it as a control source, so the
 /// mix it reports is not hvcc's rule (Dustbowl `Dustbowl13.pd`: all three inputs of its `+~` are signals).
-pub const IR_BOX_REFUSAL: &str = "an input of this signal binop is a `pd @hv_obj <type>` box, an hvcc IR object that pdlang \
+pub(crate) const IR_BOX_REFUSAL: &str = "an input of this signal binop is a `pd @hv_obj <type>` box, an hvcc IR object that pdlang \
      does not lower and keeps no type for (hvcc types the connection from the IR descriptor of <type>, so this is not hvcc's \
      mixed-inlet rule); node";
 
@@ -887,7 +888,7 @@ pub(super) fn q_vcf_target(p: &Patch, n: &Node) -> bool {
 /// f32 ops in hvcc's order: `[moses 1e-05]` right (q >= 1e-05f): min~ right = q, invq = 1 / q, ampcorrect = 2 -
 /// 2 / (q + 2); left (q < 1e-05f, or NaN: `>=` is false): min~ right = -1, invq = -1, ampcorrect = 2 - 2 / (0 + 2)
 /// = 1 (msg 0 -> `+ 2` -> msg `2 $1` -> `/` -> msg `2 $1` -> `-`). Returns [min~ right, invq, ampcorrect].
-pub fn vcf_q_values(q: f32) -> [f32; 3] {
+pub(crate) fn vcf_q_values(q: f32) -> [f32; 3] {
     let thr = c_float_literal(1e-05);
     if rt_binop(BinOp::Gte, q, thr) != 0.0 {
         let invq = rt_binop(BinOp::Div, 1.0, q);
@@ -905,7 +906,7 @@ pub fn vcf_q_values(q: f32) -> [f32; 3] {
 /// RESULTS.md section 1) on `[fb1 fb2 ff1 ff2 ff3]` (each `atom_getfloatarg`: a missing or symbol atom is 0), in f32:
 /// `d = fb1 * fb1 + 4 * fb2`; stable when `d < 0` and `fb2 >= -1`, or (`d` not below 0) `fb1 <= 2`, `fb1 >= -2`, `fb1 + fb2 <= 1` and `fb1 - fb2 >= -1`; an unstable list sets ALL FIVE coefficients to 0.
 /// Returns the stored `[fb1 fb2 ff1 ff2 ff3]`.
-pub fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
+pub(crate) fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
     if pd_biquad_stable(v[0], v[1]) {
         v
     } else {
@@ -915,12 +916,12 @@ pub fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
 
 /// Cycle 134 (w1-pdfiltcoef): a `set` / `clear` message into a pd-mode `biquad~` (Pd's sigbiquad_set, which writes the
 /// filter's two state words) is not built.
-pub const PD_BIQUAD_SET_REFUSAL: &str =
+pub(crate) const PD_BIQUAD_SET_REFUSAL: &str =
     "a `set` / `clear` message into `biquad~` (Pd's sigbiquad_set, the \
      filter's state) is not supported in libpd / pdlang mode";
 
 /// Cycle 134 (w1-pdfiltcoef): [`pd_biquad_list`]'s stability test, as libpd.a's `comiss` branches.
-pub fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
+pub(crate) fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
     let d = fb1 * fb1 + 4.0 * fb2;
     if d < 0.0 {
         fb2 >= -1.0
@@ -1133,7 +1134,7 @@ fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {
 
 /// Cycle 67 (w1-fm3 step 1, unmask): the coupling edges [`param_coupling_ok`] rejects, in edge order, each
 /// described as `<kind>: `S` (node a) outlet o -> `D` (node b) inlet i`. Measurement / diagnostics only.
-pub fn param_coupling_failures(patch: &Patch) -> Vec<String> {
+pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
     let mut out = Vec::new();
     for e in &patch.edges {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
@@ -1189,7 +1190,7 @@ pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> String {
 /// refusal recorded and its node removed (with its edges) before the next run, until both pass or 400 rounds.
 /// Removing a node is a CENSUS approximation (a later refusal may only exist because of the removal, or be hidden
 /// by it); it is never used to compile anything.
-pub fn queue_census(patch: &Patch) -> Vec<String> {
+pub(crate) fn queue_census(patch: &Patch) -> Vec<String> {
     let mut out: Vec<String> = param_coupling_failures(patch)
         .into_iter()
         .map(|s| format!("coupling: {}", s))
@@ -1341,7 +1342,7 @@ pub(super) fn c63_vcf_only_entry(patch: &Patch) -> bool {
 }
 
 /// Cycle 64 (B70): the largest `env~` window lowered (its state is 3 * window words of the queue block).
-pub const ENV_MAX_WINDOW: u32 = 16384;
+pub(crate) const ENV_MAX_WINDOW: u32 = 16384;
 
 /// Cycle 64 (B70): an `env~` the run-time queue lowers: one or more SIGNAL edges into inlet 0 only (no
 /// message into it: heavy `__env~f` has a signal inlet only, quotes fire2-cycle64 [E2]) and at least one
@@ -1365,7 +1366,7 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
 /// Cycle 64 (B70): `env~`'s window / period as hvcc builds them: libs/pd/env~.pd's `@hv_arg $1 windowSize float
 /// 1024` / `$2 period float 512` ([E1]), ir2c's `int(...)` (Python truncation, [E3]), then sEnv_init's
 /// HV_SIMD_NONE clamps ([E5]: window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
-pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
+pub(crate) fn env_args(n: &Node) -> Result<(u32, u32), String> {
     let arg = |k: usize, d: f64| -> Result<f64, String> {
         match n.args.get(k) {
             None => Ok(d),
@@ -1412,7 +1413,7 @@ pub(crate) fn pd_float_to_int(v: f64) -> i32 {
 /// `d_ctl.c:621-632`): `npoints = (int) arg 1`, below 1 -> 1024; `period = (int) arg 2`, below 1 -> `npoints / 2`,
 /// then at least `npoints / MAXOVERLAP + 1` (MAXOVERLAP 32). A period above the window is kept (Pd allows it).
 /// Used in libpd and pdlang mode; hvcc mode keeps [`env_args`].
-pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
+pub(crate) fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
     let arg = |k: usize| -> Result<i32, String> {
         match n.args.get(k) {
             None => Ok(0),
@@ -1499,7 +1500,7 @@ pub(super) fn q_thr_source(p: &Patch, n: &Node) -> bool {
 /// Cycle 115 (w1-envthr, D2): `threshold~`'s creation args (hi, hideadtime, lo, lodeadtime; missing 0) as binary32,
 /// Pd's `threshold_tilde_new` -> `threshold_tilde_set` (`d_ctl.c:759-789`, `lo > hi` -> `lo = hi`). More than four,
 /// or a non-number, is refused with the existing signal -> control args text.
-pub fn pd_thr_args(n: &Node) -> Result<[f32; 4], String> {
+pub(crate) fn pd_thr_args(n: &Node) -> Result<[f32; 4], String> {
     if n.args.len() > 4 {
         return Err(cerr(n, crate::control::timed::SIGCTL_ARGS_REFUSAL));
     }
@@ -1544,7 +1545,7 @@ pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
 
 /// Cycle 63 (B54): the user `random` boxes in FILE order (record order across canvases, hvcc's
 /// `cRandom_init` order, quotes [R5]): a flattened sub-patch node by its file position, else its index.
-pub fn random_boxes(patch: &Patch) -> Vec<usize> {
+pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
     let mut v: Vec<(usize, usize)> = patch
         .nodes
         .iter()
@@ -1568,7 +1569,7 @@ pub fn random_boxes(patch: &Patch) -> Vec<usize> {
 /// without seeds, the rank-k box (file order = Pd's creation order, as noise~'s cycle-106 rule) starts at
 /// [`pd_random_init_state`]`(k)` (a fresh Pd process); with `--random-seed` (the same count rule) seed k is box k's
 /// raw state, as Pd's `seed` sets it (an int or unsigned int, kept modulo 2^32).
-pub fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
+pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
     if patch.compat.follows_pd() {
         let boxes = random_boxes(patch);
         if let Some(seeds) = &patch.random_seeds {
@@ -1712,9 +1713,9 @@ pub(super) fn is_new_queue_refusal(e: &str) -> bool {
 /// Upper bound on the statements of all dispatch bodies together. Cycle 74 (w1-fm10, B77 (b)): of the SHARED program
 /// the IR emits (every target `sbody` / flat body plus every outlined [`QProc`]; an `If` is 1 + its arms, a `Call`
 /// is 1).
-pub const MAX_QUEUE_STMTS: usize = 50_000;
+pub(crate) const MAX_QUEUE_STMTS: usize = 50_000;
 /// Cycle 74 (w1-fm10, B77 (b)): upper bound on the FLAT (fully inlined) program the analyses walk (the pending-slot
 /// proof, the timing bound, the flush check). FascinationMachine I is 55 643 statements flat.
-pub const MAX_QUEUE_FLAT_STMTS: usize = 1_000_000;
+pub(crate) const MAX_QUEUE_FLAT_STMTS: usize = 1_000_000;
 /// Upper bound on the dispatch targets (delay x message shape).
-pub const MAX_QUEUE_TARGETS: usize = 256;
+pub(crate) const MAX_QUEUE_TARGETS: usize = 256;

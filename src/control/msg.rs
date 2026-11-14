@@ -21,7 +21,7 @@ pub(super) const LIST_DEL_REFUSAL: &str =
      supported (only the loadbang instant folds hvcc's `__list`)";
 
 /// Cycle 85: why a `symbolatom` is refused (it is not host input: hvcc wires no send / receive for one).
-pub const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] with $1 = the \
+pub(crate) const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] with $1 = the \
      class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
      which pdlang does not lower";
 
@@ -38,7 +38,7 @@ pub(super) const SIGNAL_TABLE_REFUSAL: &str = "signal-rate table objects are not
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
 /// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`).
-pub const HV_TABREAD_REFUSAL: &str =
+pub(crate) const HV_TABREAD_REFUSAL: &str =
     "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table \
      nothing writes, with no message into the reader";
 
@@ -99,7 +99,7 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
 /// f64)` is the shortest round-trip decimal (the same value as Python's repr),
 /// and `str::parse::<f32>` rounds a decimal correctly (nearest-even) — no double
 /// rounding through the f64.
-pub fn c_float_literal(v: f64) -> f32 {
+pub(crate) fn c_float_literal(v: f64) -> f32 {
     let s = format!("{:?}", v);
     s.parse::<f32>().unwrap_or(v as f32)
 }
@@ -107,7 +107,7 @@ pub fn c_float_literal(v: f64) -> f32 {
 /// `while (p < 0) p += 1; while (p > 1) p -= 1;` in float, then
 /// `(hv_uint32_t)(p * 2^32)` (HvSignalPhasor.c:102-115). `None` where C is UB
 /// or never terminates (non-finite, or p == 1.0 -> 2^32 out of range).
-pub fn phasor_phase_bits(p: f32) -> Option<u32> {
+pub(crate) fn phasor_phase_bits(p: f32) -> Option<u32> {
     if !p.is_finite() {
         return None;
     }
@@ -150,7 +150,7 @@ pub(super) fn plain_symbol(t: &str) -> bool {
 /// hvcc's `print` label (cycle 39): the RAW first argument token
 /// (`libs/pd/print.pd` `@hv_arg \$1 label string print false`; measured: `print 012`
 /// -> `012`, `print 1.50` -> `1.50`, `print x y` -> `x`), default `print`.
-pub fn print_label(n: &Node) -> Result<String, String> {
+pub(crate) fn print_label(n: &Node) -> Result<String, String> {
     match n.body.first() {
         None => Ok("print".to_string()),
         Some(t) if plain_symbol(t) => Ok(t.clone()),
@@ -197,7 +197,8 @@ pub(super) fn c_literal_label(t: &str) -> Option<String> {
 
 /// Parse a message-box body (the raw tokens after `#X msg x y`). Symbols other
 /// than `stop` are refused, exactly as before cycle 39.
-pub fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
+#[allow(dead_code)]
+pub(crate) fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
     parse_msg_body_opts(n, false)
 }
 
@@ -206,7 +207,7 @@ pub fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
 /// whose every path reaches a `print` (hvcc: `msg_setSymbol(m, i, "<token>")`).
 /// Tokens with a backslash or an embedded `$` (other than `$N` / `\$N`) keep their
 /// refusal.
-pub fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
+pub(crate) fn parse_msg_body_opts(n: &Node, allow_sym: bool) -> Result<Vec<BoxAtom>, String> {
     parse_msg_tokens(n, &n.body, allow_sym)
 }
 
@@ -272,7 +273,7 @@ pub(super) fn parse_msg_tokens(
 
 /// Cycle 41: does this message box use hvcc's `,` sequencing or `;` remote
 /// sends (a body token containing `,` or `;` — Pd writes them as `\,` / `\;`)?
-pub fn is_seq_msg(n: &Node) -> bool {
+pub(crate) fn is_seq_msg(n: &Node) -> bool {
     n.kind == NodeKind::Placeholder
         && n.name == "msg"
         && n.body.iter().any(|t| t.contains(',') || t.contains(';'))
@@ -286,14 +287,14 @@ pub fn is_seq_msg(n: &Node) -> bool {
 /// `{receiver: l_split[0], message: l_split[1:]}`. (`obj_args[0]` is the record's
 /// tokens joined by one space, `PdParser.py` `" ".join(line[4:])`.)
 #[derive(Clone, Debug, PartialEq)]
-pub struct MsgSplit {
+pub(crate) struct MsgSplit {
     /// The local messages, each a token list, sent out of the box's outlet in order.
-    pub local: Vec<Vec<String>>,
+    pub(crate) local: Vec<Vec<String>>,
     /// The remote messages: (receiver name, the message tokens — which may hold `\,`).
-    pub remote: Vec<(String, Vec<String>)>,
+    pub(crate) remote: Vec<(String, Vec<String>)>,
 }
 
-pub fn split_msg(n: &Node) -> Result<MsgSplit, String> {
+pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
     let s = n.body.join(" ").replace("\\$", "$");
     let semi: Vec<&str> = s.split("\\;").filter(|x| !x.is_empty()).collect();
     let local = match semi.first() {
@@ -326,7 +327,7 @@ pub fn split_msg(n: &Node) -> Result<MsgSplit, String> {
 /// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
 /// "send objects don't necessarily need to have a name"; a bare `s` reaches a
 /// bare `r`, test-send_receive.pd). Only a plain symbol name is supported.
-pub fn bus_name(n: &Node) -> Result<String, String> {
+pub(crate) fn bus_name(n: &Node) -> Result<String, String> {
     match n.args.as_slice() {
         [] => Ok(String::new()),
         [Arg::Sym(s)] if plain_symbol(s) => Ok(s.clone()),
@@ -366,11 +367,12 @@ pub(super) struct HostLess {
 pub(super) const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
 
 /// Cycle 52: `list store` `send` with a name element that is not a symbol.
-pub const LS_SEND_NAME_REFUSAL: &str = "a `list store` `send` whose name element is not a symbol \
+pub(crate) const LS_SEND_NAME_REFUSAL: &str =
+    "a `list store` `send` whose name element is not a symbol \
      (hvcc hashes a symbol; any other atom gives hash 0, HvControlList.c cList_store_send) is not \
      supported";
 /// Cycle 52: a receiver of a `list store` `send` must feed only `print` inlets directly.
-pub const LS_SEND_RECV_REFUSAL: &str =
+pub(crate) const LS_SEND_RECV_REFUSAL: &str =
     "a receive reached by `list store` `send` (delivered through \
      hvcc's input queue at the start of the NEXT process() call, stamped with the current call's \
      start: HeavyContext.cpp sendMessageToReceiver) must connect only to `print` inlets: any \
@@ -530,7 +532,7 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
 /// The pre-cycle-41 diagnostic for a `,` / `;` message box, kept verbatim (B26) for
 /// the shapes that stay refused: one reached from a `del` dispatch, or one whose
 /// output can reach a signal object.
-pub const SEQ_REFUSAL: &str =
+pub(crate) const SEQ_REFUSAL: &str =
     "message boxes with `,` or `;` are not supported by the static schedule";
 
 /// `$N` substitution of one message (part): hvcc's `msg_setElementToFrom(m, i, n, N-1)`.

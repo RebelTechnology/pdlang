@@ -247,7 +247,7 @@ pub(super) fn meet_paths(tw: &mut Option<TWalk>, pa: Option<PathSets>, pb: Optio
 /// to a fixed point over the cells (end-of-target-0 value joined with every other body's stores) and the delay
 /// targets' payloads (the join of every Sched into them). `ranges` = receiver hash -> declared [min, max] of a
 /// PARAMETER_IN receiver; every other host / env payload is TOP. None = target 0 flushes, or no fixed point.
-pub fn range_facts(
+pub(crate) fn range_facts(
     targets: &[QTarget],
     cells: &[f32],
     ext: &HashSet<u32>,

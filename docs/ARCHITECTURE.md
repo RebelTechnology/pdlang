@@ -419,7 +419,7 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 | O10 | `Display` of the passed `Patch` and of `ControlPlan`; stage tests that read them (R1.1, R1.2, R1.4) | medium-high for tests: 72 test files start from `.pd` text | none to output (new code); the text format is a new interface | 2 | the printers' own tests; `cargo test` count rises by the new tests only | `src/pdparse.rs`, `src/control.rs`, new test files | later (after O5, O9) |
 | O11 | One `Settings` value (mode, max sample rate, seeds, ABI, opt level) instead of argument lists (R1.3; 43 `too_many_arguments`) | medium; B111's block size becomes one more field | low for the builders; `emit_block_loop`'s 16 parameters are B111's code | 1 (builders), more with B111 | part-3 check | `src/lower/build.rs`, `src/main.rs`, `src/driver/mod.rs`; `src/lower/abi.rs` only with B111 | later (after O4; the `abi.rs` part with B111) |
 | O12 | A ctx-ABI "code container" (per-method parts filled once, emitted once) where the block loop picks scalar or block form (R1.2) | high for B111 | high: it is B111's block-loop code | (B111) | B111's own checks | `src/lower/abi.rs`, `src/lower/rt.rs`, `src/lower/queue_init.rs` (D5 4/10) | later: part of B111, not a separate step |
-| O13 | `pub(crate)` outside the chosen library API, then `unreachable_pub` (R2.2: 668 `pub`) | medium | none in output; needs the API the binary and `harness/` use first | 1 | `cargo build`, quick gate | `src/lib.rs`, every file with a `pub` item | **do** (operator, 2026-11-14: as O23's precondition): after O8 |
+| O13 | `pub(crate)` outside the chosen library API, then `unreachable_pub` (R2.2: 668 `pub`) | medium | none in output; needs the API the binary and `harness/` use first | 1 | `cargo build`, quick gate | `src/lib.rs`, every file with a `pub` item | **done (cycle 176, w1-pubcrate; `pub(crate)` outside the library API, `unreachable_pub = "warn"` in `Cargo.toml` `[lints.rust]`)**. Next: O23 |
 | O14 | Typed diagnostics: a `Diag` (id, severity, node / edge, args) returned by `control` and `lower`, rendered to today's exact text; warnings returned, not printed (1.6; R1.1, R2.3) | high: removes `from_lowering`'s text parsing and the 19 text tests | medium: every message is an interface; touches most of `control/` and `lower/` | 4+ (incremental: one error family per step) | part-3 check; every corpus-errors / sweep-err row's text identical | `src/driver/diag.rs`, then `src/control/`, `src/lower/` | later (after O5, O8) |
 | O15 | `ModeRules`: named per-mode questions in one table in place of 98 `follows_pd()` tests (1.4; R2.5) | medium: makes "what differs by mode" greppable | low per question, but the sites are in D5's files | 0.5 (classify, docs) + 1 per question family | classification: every site listed with its question; then part-3 check per family | `src/pdparse.rs` (the table), then the 24 files of 1.4 | later: classify first (docs only), implement after O8 |
 | O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `src/pdparse.rs`, most of `control/` and `lower/` | later (after O8, O13) |
@@ -439,7 +439,7 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 The "do" items in order: O1 + O2 + O3 (one step), O4, O5, then O7 (one function per step) and O8 (one family per
 step); O6 runs beside any of them, its files being ones D5 has not touched in ten cycles. After O8: O18 (rename
 `slice0` -> `lower`, done in cycle 175, a cycle with no D5 worker in `lower/`), then O13 (`pub(crate)` + the library
-API, the next step), then O23
+API, done in cycle 176), then O23
 (the crate split that carries the `codegen` / `lower` separation, operator 2026-11-14). The first three steps run
 beside D5 work with disjoint files except step 3, which needs `src/lower/build.rs` and `src/lower/signal.rs` for
 one cycle. None touches B111's `src/lower/abi.rs` / `src/lower/queue_init.rs`.
@@ -501,7 +501,7 @@ compiler to zero warnings = master; a module's `pub(super)` / `pub(in crate::<ro
 keep a `pub(in crate::<root>) use x::{...}` line (a `pub use` of them is rejected, E0364). Compile-only: output
 never changes (`harness/evidence/facades-cycle174/verify_use_only.py master HEAD` PASS, 2 files identical outside
 import statements). Both families' file-level globs and both roots' facades are now explicit. Remaining non-test
-files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. O18 (rename `slice0` to `lower`) **done in cycle 175** (w1-rename). Next step: O13.
+files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. O18 (rename `slice0` to `lower`) **done in cycle 175** (w1-rename). O13 (`pub(crate)` outside the library API, `unreachable_pub` on) **done in cycle 176** (w1-pubcrate). Next: O23.
 
 ## 5. What part 2 did not measure
 

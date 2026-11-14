@@ -21,7 +21,7 @@ use inkwell::module::Module;
 use std::path::Path;
 
 /// The module name every compile gives its module.
-pub const MODULE_NAME: &str = "pdlang_graph";
+pub(crate) const MODULE_NAME: &str = "pdlang_graph";
 
 /// The object a compile emits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

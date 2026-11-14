@@ -18,3 +18,8 @@ path = "src/lib.rs"
 # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
 # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.
 inkwell = { version = "=0.11.0", features = ["llvm23-1"] }
+
+[lints.rust]
+# M8 O13 (cycle 176): a `pub` item must be reachable from outside the crate, so the
+# remaining `pub` surface is the library API (docs/ARCHITECTURE.md section 3.2).
+unreachable_pub = "warn"

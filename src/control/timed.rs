@@ -27,41 +27,46 @@ use super::{
 // ===========================================================================
 
 /// hvcc's `__HV_DELAY_MAX_MESSAGES` (HvControlDelay.h:20).
-pub const HV_DELAY_SLOTS: usize = 8;
+pub(crate) const HV_DELAY_SLOTS: usize = 8;
 /// Upper bound on the decision tree's leaves (sample-rate-dependent orderings).
-pub const MAX_TIMED_LEAVES: usize = 64;
+pub(crate) const MAX_TIMED_LEAVES: usize = 64;
 /// Upper bound on print events in one trace (one ctx table entry each).
-pub const MAX_TIMED_EVENTS: usize = 256;
+pub(crate) const MAX_TIMED_EVENTS: usize = 256;
 /// Upper bound on queue dispatches along one path (a blow-up guard; a finite
 /// history is guaranteed by the self-rearming check).
-pub const MAX_TIMED_DISPATCHES: usize = 1024;
+pub(crate) const MAX_TIMED_DISPATCHES: usize = 1024;
 /// The largest timestamp total (ms) accepted: `sum * 192 kHz / 1000 < 2^32`, so
 /// no timestamp or `(hv_uint32_t)` conversion wraps at any sr <= 192 kHz.
-pub const TIMED_MAX_TOTAL_MS: f64 = 4294967295.0 / 192.0;
+pub(crate) const TIMED_MAX_TOTAL_MS: f64 = 4294967295.0 / 192.0;
 
 /// NEW diagnostics of the timed path (each a unique phrase, `is_new_timed_refusal`).
-pub const TIMED_QUEUE_REFUSAL: &str = "needs hvcc's run-time message queue (a periodic `metro`, \
+pub(crate) const TIMED_QUEUE_REFUSAL: &str =
+    "needs hvcc's run-time message queue (a periodic `metro`, \
      a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered \
      yet (the static timed table covers only a finite message history)";
-pub const TIMED_SLOTS_REFUSAL: &str = "more than 8 messages pending on one delay (hvcc's \
+pub(crate) const TIMED_SLOTS_REFUSAL: &str = "more than 8 messages pending on one delay (hvcc's \
      `__delay` has 8 slots and `hv_assert`s on a ninth) is not supported";
-pub const TIMED_FLUSH_REFUSAL: &str = "a message flushed out of this delay reaches the same \
+pub(crate) const TIMED_FLUSH_REFUSAL: &str =
+    "a message flushed out of this delay reaches the same \
      delay again during the flush (hvcc's NOTE in HvControlDelay.c: its closing memclear orphans \
      what was just scheduled) is not supported";
-pub const TIMED_TS_REFUSAL: &str = "a timed message whose timestamp can reach 2^32 samples \
+pub(crate) const TIMED_TS_REFUSAL: &str = "a timed message whose timestamp can reach 2^32 samples \
      (hvcc's hv_uint32_t timestamps wrap) is not supported";
-pub const TIMED_MS_REFUSAL: &str = "a non-finite delay time on the timed path (hvcc's \
+pub(crate) const TIMED_MS_REFUSAL: &str = "a non-finite delay time on the timed path (hvcc's \
      `(hv_uint32_t)` conversion of it is undefined) is not supported";
-pub const TIMED_TIMER_OUT: &str = "a `timer` output that reaches anything but a `print` inlet \
+pub(crate) const TIMED_TIMER_OUT: &str =
+    "a `timer` output that reaches anything but a `print` inlet \
      directly is not lowered (its value is computed at init from the run-time sample rate)";
-pub const TIMED_TIMER_ARGS: &str = "a `timer` creation arg is dropped by hvcc (libs/pd/timer.pd \
+pub(crate) const TIMED_TIMER_ARGS: &str =
+    "a `timer` creation arg is dropped by hvcc (libs/pd/timer.pd \
      has no `$1`): not verified, so it is not supported";
-pub const TIMED_PIPE_ARGS: &str = "a `pipe` with more than one creation arg (Pd's typed pipe; \
+pub(crate) const TIMED_PIPE_ARGS: &str =
+    "a `pipe` with more than one creation arg (Pd's typed pipe; \
      hvcc's libs/pd/pipe.pd keeps only `$1`) is not supported";
-pub const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabulate (more \
+pub(crate) const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabulate (more \
      sample-rate-dependent orderings, print events or dispatches than pdlang's static table \
      holds) and needs the run-time queue";
-pub const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
+pub(crate) const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
 const TIMED_NEW: [&str; 14] = [
     // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
@@ -83,29 +88,35 @@ const TIMED_NEW: [&str; 14] = [
 ];
 
 /// Cycle 47: a `random` output that depends on hvcc's compile-time seed.
-pub const RANDOM_SEED_REFUSAL: &str = "a `random` that outputs before a `seed` message has set \
+pub(crate) const RANDOM_SEED_REFUSAL: &str =
+    "a `random` that outputs before a `seed` message has set \
      its state: hvcc seeds every `__random` at compile time with Python's unseeded \
      `random.uniform(-2147483647, 2147483648)` (HLangRandom.reduce), a different value on every \
      build, so that output cannot be reproduced";
 /// Cycle 47: `o->state = (hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40) is
 /// undefined in C unless the float's integral part fits a `hv_uint32_t`.
-pub const RANDOM_SEED_RANGE_REFUSAL: &str = "a `random` seed whose `(hv_uint32_t)` conversion \
+pub(crate) const RANDOM_SEED_RANGE_REFUSAL: &str =
+    "a `random` seed whose `(hv_uint32_t)` conversion \
      is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported";
 /// Cycle 49: `symbol <word>` initialises hvcc's `__var` with `cVar_init_s` (a hash).
-pub const SYMBOL_HASH_ARG_REFUSAL: &str = "a `symbol` whose creation arg is a symbol: hvcc's \
+pub(crate) const SYMBOL_HASH_ARG_REFUSAL: &str =
+    "a `symbol` whose creation arg is a symbol: hvcc's \
      `__var` stores it as a hash (cVar_init_s, HV_MSG_HASH) and outputs that hash, which pdlang \
      does not lower, so it is not supported (a numeric arg is lowered)";
 /// Cycle 49: a loadbang creation arg sets its `__hv_init` receiver's priority.
-pub const LOADBANG_PRIORITY_ARG_REFUSAL: &str =
+#[allow(dead_code)]
+pub(crate) const LOADBANG_PRIORITY_ARG_REFUSAL: &str =
     "a loadbang with a creation arg (libs/pd/loadbang.pd \
      passes it to `r __hv_init` as the receiver's PRIORITY) next to another loadbang: the order it \
      sets is not modelled, so it is not supported";
 /// Cycle 49: hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
-pub const LOADBANG_1000_REFUSAL: &str = "several loadbangs in a patch of 1000 or more objects: \
+pub(crate) const LOADBANG_1000_REFUSAL: &str =
+    "several loadbangs in a patch of 1000 or more objects: \
      hvcc's receiver priority `depth * 1000 - instance` may then order a shallower loadbang first, \
      which pdlang does not model, so it is not supported";
 /// Cycle 47: a libs/pd abstraction's loadbang at the user loadbang's canvas depth.
-pub const LIB_LOADBANG_TIE_REFUSAL: &str = "its libs/pd abstraction has a loadbang at the same \
+pub(crate) const LIB_LOADBANG_TIE_REFUSAL: &str =
+    "its libs/pd abstraction has a loadbang at the same \
      canvas depth as the patch's own loadbang: hvcc orders the two by pd2hv's receiver instance \
      counter (PdReceiveObject priority `depth * 1000 - instance`), which pdlang does not model, \
      so it is not supported";
@@ -262,27 +273,32 @@ pub(super) fn has_sigctl(patch: &Patch) -> bool {
 }
 
 /// Cycle 70 (w1-fm6): a q message into `vcf~`'s control inlet 2 outside the run-time control queue.
-pub const VCF_Q_STATIC_REFUSAL: &str = "the q inlet of `vcf~` is a control inlet (libs/pd vcf~.pd `inlet \
+pub(crate) const VCF_Q_STATIC_REFUSAL: &str = "the q inlet of `vcf~` is a control inlet (libs/pd vcf~.pd `inlet \
      q`); pdlang lowers a q message only on the run-time control queue (cycle 69 / 70), not on the static \
      loadbang schedule";
 
 /// Cycle 53: the NEW diagnostics of the signal -> control objects (reported as they are, B26).
-pub const SIGCTL_MANY_REFUSAL: &str =
+pub(crate) const SIGCTL_MANY_REFUSAL: &str =
     "more than one `snapshot~` / more than one `threshold~` in a \
      patch: the order of their outputs within one sample follows hvcc's signal-function order, \
      which pdlang does not model (cycle 53)";
-pub const SIGCTL_SNAP_OUT_REFUSAL: &str = "a `snapshot~` output that reaches anything but a \
+pub(crate) const SIGCTL_SNAP_OUT_REFUSAL: &str =
+    "a `snapshot~` output that reaches anything but a \
      `print` inlet directly: its value is a run-time signal sample (cycle 53, like `timer`)";
-pub const SIGCTL_THR_OUT_REFUSAL: &str = "a `threshold~` output that reaches anything but `print` \
+pub(crate) const SIGCTL_THR_OUT_REFUSAL: &str =
+    "a `threshold~` output that reaches anything but `print` \
      (directly or through a `bng`): its bangs are run-time signal events (cycle 53)";
-pub const SIGCTL_ARGS_REFUSAL: &str = "creation args of a signal -> control object that hvcc's \
+pub(crate) const SIGCTL_ARGS_REFUSAL: &str =
+    "creation args of a signal -> control object that hvcc's \
      libs/pd abstraction does not take as numbers (`snapshot~` takes none, `threshold~` at most \
      four numbers)";
-pub const SIGCTL_DEB_REFUSAL: &str = "a `threshold~` dead time whose `(int)(ms * sr / 1000)` \
+pub(crate) const SIGCTL_DEB_REFUSAL: &str =
+    "a `threshold~` dead time whose `(int)(ms * sr / 1000)` \
      overflows an int at some sample rate <= 192 kHz (C undefined behaviour in hvcc)";
-pub const SIGCTL_INLET_REFUSAL: &str = "a signal into a signal -> control object inlet other \
+pub(crate) const SIGCTL_INLET_REFUSAL: &str =
+    "a signal into a signal -> control object inlet other \
      than its left (signal) inlet";
-pub const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `inlet~` that has no signal \
+pub(crate) const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `inlet~` that has no signal \
      connection while its left outlet is connected: whether hvcc sends the message there is not modelled \
      (cycle 53, probe p53e: it did not)";
 pub(super) const SIGCTL_NEW: [&str; 7] = [
@@ -378,12 +394,12 @@ pub(super) fn check_self_rearming(
 /// A symbolic timestamp: the multiset of positive ms terms whose
 /// `(hv_uint32_t)(ms * sr / 1000.0)` values sum to it (sorted ascending; an empty
 /// expression is ts 0). A delay of `ms <= 0` contributes 0 samples and no term.
-pub type TsExpr = Vec<f32>;
+pub(crate) type TsExpr = Vec<f32>;
 
 /// Cycle 53: the term of a [`TsExpr`] that is exactly ONE SAMPLE at every sample rate (hvcc's
 /// `snapshot~` output, `(i + HV_N_SIMD) & ~mask` = i + 1 under HV_SIMD_NONE [N2]). Every real ms
 /// term is > 0, so this negative value is never a delay; it sorts first.
-pub const TS_ONE_SAMPLE: f32 = -1.0;
+pub(crate) const TS_ONE_SAMPLE: f32 = -1.0;
 
 fn is_one_sample(ms: f32) -> bool {
     ms.to_bits() == TS_ONE_SAMPLE.to_bits()
@@ -405,7 +421,7 @@ fn ts_push_sample(t: &TsExpr) -> TsExpr {
 }
 
 /// One term's samples: `ms2samples`, or 1 for [`TS_ONE_SAMPLE`].
-pub fn term_samples(ms: f32, sr: f64) -> u32 {
+pub(crate) fn term_samples(ms: f32, sr: f64) -> u32 {
     if is_one_sample(ms) {
         1
     } else {
@@ -425,7 +441,7 @@ fn ts_push(t: &TsExpr, ms: f32) -> TsExpr {
 /// One atom of a timed print: a compile-time constant, or (`timer`) a value the
 /// init code computes in f32 from two timestamps (index into the event's timers).
 #[derive(Clone, Debug, PartialEq)]
-pub enum TAtom {
+pub(crate) enum TAtom {
     C(MAtom),
     Timer(usize),
     /// Cycle 53: the value `snapshot~` read (its ctx cell, written at the end of the read sample).
@@ -436,7 +452,7 @@ pub enum TAtom {
 /// Cycle 53 (w1-sigctl): what a timed template DOES when its event is delivered (before the
 /// sample, like a print). `Print` for every template of a plan without a signal -> control class.
 #[derive(Clone, Debug, PartialEq)]
-pub enum TAct {
+pub(crate) enum TAct {
     /// `pdlang_host_print` (the template's label + atoms).
     Print,
     /// A float into a message-driven `sig~` (`sVarf_onMessage`, [O2]): its value cell := v.
@@ -457,47 +473,47 @@ pub enum TAct {
 /// args as sSchmitt_init stores them [T3] and, per outlet (0 trigger, 1 rest), the print labels a
 /// bang out of it reaches (through bng's `__cast_b`), in hvcc's call order.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ThrPlan {
-    pub node: usize,
-    pub t_val: f32,
-    pub t_deb: f32,
-    pub r_val: f32,
-    pub r_deb: f32,
-    pub outs: [Vec<String>; 2],
+pub(crate) struct ThrPlan {
+    pub(crate) node: usize,
+    pub(crate) t_val: f32,
+    pub(crate) t_deb: f32,
+    pub(crate) r_val: f32,
+    pub(crate) r_deb: f32,
+    pub(crate) outs: [Vec<String>; 2],
     /// Cycle 109 (rule P, `patch.compat`): under -fcompat=libpd a bang's print reports Pd's logical time, the end of
     /// the tick that computed the crossing (`threshold_tilde_tick` runs from a 0-delay clock set during
     /// `dsp_tick`, `d_ctl.c:797-840`, `m_sched.c:386-389`).
-    pub pd: bool,
+    pub(crate) pd: bool,
 }
 
 /// Cycle 53: the signal -> control objects of a timed plan (at most one of each).
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct SigCtl {
+pub(crate) struct SigCtl {
     /// The `snapshot~` nodes, in hvcc's signal-function order (their values feed
     /// `TAtom::Snap(k)` print atoms only). Cycle 53: at most one; cycle 56: several, all on the
     /// root canvas.
-    pub snaps: Vec<usize>,
-    pub thr: Option<ThrPlan>,
+    pub(crate) snaps: Vec<usize>,
+    pub(crate) thr: Option<ThrPlan>,
     /// Cycle 113 (w2-snapshot, D2): under -fcompat=libpd / pdlang (`patch.compat`), each snapshot~'s value cell
     /// holds the last sample of the last computed tick (Pd's `snapshot_tilde_perform`) and a bang reads it at once.
-    pub pd: bool,
+    pub(crate) pd: bool,
 }
 
 /// One print event of a trace: its timestamp, its (label, atoms) template, and per
 /// `TAtom::Timer` the (now, start) timestamps (`None` start = the `-`'s k = 0).
 #[derive(Clone, Debug, PartialEq)]
-pub struct TEvent {
-    pub ts: TsExpr,
+pub(crate) struct TEvent {
+    pub(crate) ts: TsExpr,
     /// Cycle 109 (rule P): under `-fcompat=libpd`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
     /// in delivery order from 0), whose sample [`super::pd_print_ts`] a print reports. `None` in hvcc mode.
-    pub pd: Option<f64>,
-    pub tpl: usize,
-    pub timers: Vec<(TsExpr, Option<TsExpr>)>,
+    pub(crate) pd: Option<f64>,
+    pub(crate) tpl: usize,
+    pub(crate) timers: Vec<(TsExpr, Option<TsExpr>)>,
 }
 
 /// The decision tree: `Le` tests `sum(x) <= sum(y)` (u32 sums of truncated terms).
 #[derive(Clone, Debug, PartialEq)]
-pub enum TTree {
+pub(crate) enum TTree {
     Leaf(usize),
     Le {
         x: TsExpr,
@@ -509,35 +525,35 @@ pub enum TTree {
 
 /// The timed plan: templates, one event list per leaf, and the tree.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TimedPlan {
-    pub templates: Vec<(String, Vec<TAtom>)>,
-    pub leaves: Vec<Vec<TEvent>>,
+pub(crate) struct TimedPlan {
+    pub(crate) templates: Vec<(String, Vec<TAtom>)>,
+    pub(crate) leaves: Vec<Vec<TEvent>>,
     /// Cycle 52: per leaf, the DEFERRED print events (a `list store` `send` reaching a
     /// receive -> `print`), in send order: hvcc delivers each at the start of the process()
     /// call AFTER the one its `ts` falls in, stamped with the start of that earlier call
     /// (docs/DESIGN-control-runtime.md section 20). EMPTY (no leaf at all) on every plan
     /// without one, so their IR is unchanged.
-    pub deferred: Vec<Vec<TEvent>>,
-    pub tree: TTree,
+    pub(crate) deferred: Vec<Vec<TEvent>>,
+    pub(crate) tree: TTree,
     /// Cycle 53: per template, its action (aligned with `templates`); EMPTY on every plan without a
     /// signal -> control class (all prints, unchanged IR).
-    pub acts: Vec<TAct>,
+    pub(crate) acts: Vec<TAct>,
     /// Cycle 56 (B62): `Some(hz)` when the tree was built under the sample-rate floor
     /// [`TIMED_SR_FLOOR_HZ`] (the unrestricted tree exceeded [`MAX_TIMED_LEAVES`]); `None` on every
     /// plan the unrestricted exploration tabulates (unchanged trees and IR).
-    pub sr_floor: Option<f64>,
+    pub(crate) sr_floor: Option<f64>,
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
 #[derive(Clone, Debug, PartialEq)]
-pub enum TVal {
+pub(crate) enum TVal {
     Bang,
     F(f32),
     S(String),
 }
 
 /// `(hv_uint32_t)(ms * sr / 1000.0)` summed with u32 wrap (hvcc's `ts + o->delay`).
-pub fn ts_eval(t: &[f32], sr: f64) -> u32 {
+pub(crate) fn ts_eval(t: &[f32], sr: f64) -> u32 {
     t.iter()
         .fold(0u32, |a, ms| a.wrapping_add(term_samples(*ms, sr)))
 }
@@ -546,7 +562,7 @@ pub fn ts_eval(t: &[f32], sr: f64) -> u32 {
 /// HvControlBinop.c:27) divided (`[/]`, :29, `k != 0 ? f / k : 0`) by
 /// `(float) sr / 1000` (`system samplerate` = `(float) hv_getSampleRate`,
 /// HvControlSystem.c:24, then `[/ 1000]`), all f32.
-pub fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
+pub(crate) fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
     let d = now as f32 - start.map(|s| s as f32).unwrap_or(0.0);
     let k = (sr as f32) / 1000.0f32;
     if k != 0.0 {
@@ -558,17 +574,17 @@ pub fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
 
 impl TimedPlan {
     /// Any print at all (the dac~-less rule, lower).
-    pub fn has_print(&self) -> bool {
+    pub(crate) fn has_print(&self) -> bool {
         self.leaves.iter().any(|l| !l.is_empty())
     }
 
     /// Cycle 53: template `k`'s action (`Print` on every plan without a signal -> control class).
-    pub fn act(&self, k: usize) -> TAct {
+    pub(crate) fn act(&self, k: usize) -> TAct {
         self.acts.get(k).cloned().unwrap_or(TAct::Print)
     }
 
     /// The leaf `pdlang_init` selects for `sr` (the IR evaluates the same guards).
-    pub fn leaf_at(&self, sr: f64) -> usize {
+    pub(crate) fn leaf_at(&self, sr: f64) -> usize {
         let mut t = &self.tree;
         loop {
             match t {
@@ -587,7 +603,7 @@ impl TimedPlan {
     /// Reference trace for `sr` when the host processes `horizon` samples: every
     /// event with `ts < horizon` (pdlang_process delivers `ts <= now` before sample
     /// `now`), in table order. Mirrors the IR.
-    pub fn trace_at(&self, sr: f64, horizon: u64) -> Vec<(u32, String, Vec<TVal>)> {
+    pub(crate) fn trace_at(&self, sr: f64, horizon: u64) -> Vec<(u32, String, Vec<TVal>)> {
         let mut out = Vec::new();
         for ev in &self.leaves[self.leaf_at(sr)] {
             let ts = ts_eval(&ev.ts, sr);
@@ -625,12 +641,12 @@ impl TimedPlan {
     }
 
     /// The most events of any leaf (the ctx table capacity).
-    pub fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.leaves.iter().map(|l| l.len()).max().unwrap_or(0)
     }
 
     /// The most `timer` floats of any template (ctx floats per event).
-    pub fn floats_per_event(&self) -> usize {
+    pub(crate) fn floats_per_event(&self) -> usize {
         self.templates
             .iter()
             .map(|(_, a)| a.iter().filter(|x| matches!(x, TAtom::Timer(_))).count())
@@ -1435,7 +1451,7 @@ fn explore(
 /// not tabulate. Every ordering of two timestamps that can only tie (or invert by the one-sample
 /// `snapshot~` term) below this rate is decided as at every rate >= it; the tree's guards still
 /// compare the run-time sums. docs/STATE-ABI.md "Timed plans below the sample-rate floor".
-pub const TIMED_SR_FLOOR_HZ: f64 = 8000.0;
+pub(crate) const TIMED_SR_FLOOR_HZ: f64 = 8000.0;
 
 thread_local! {
     /// The lower bound on r = sr / 1000 that [`r_interval`] starts from (0 = every sr > 0).

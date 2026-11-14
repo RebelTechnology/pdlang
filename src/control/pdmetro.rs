@@ -12,7 +12,7 @@
 use super::{Arg, Node, PD_UNITS_PER_MS};
 
 /// `metro_ft1` (`x_time.c:152-157`): `if (g <= 0) g = 1;` (NaN is kept, as in Pd).
-pub fn pd_metro_period(g: f32) -> f32 {
+pub(crate) fn pd_metro_period(g: f32) -> f32 {
     if g <= 0.0 {
         1.0
     } else {
@@ -24,7 +24,7 @@ pub fn pd_metro_period(g: f32) -> f32 {
 /// (`m_sched.c:162-173`) = `(pd_systime - x_settime) / (TIMEUNITPERMSEC * 1)` in double, output as `t_float`. `now` and
 /// `start` are Pd logical times (Pd time units, [`super::pd_time`]); `timer_new` / `timer_bang` set `start` from the
 /// logical time (0 at creation).
-pub fn pd_timer_value(now: f64, start: f64) -> f32 {
+pub(crate) fn pd_timer_value(now: f64, start: f64) -> f32 {
     ((now - start) / PD_UNITS_PER_MS) as f32
 }
 

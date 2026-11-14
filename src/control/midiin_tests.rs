@@ -16,7 +16,7 @@ fn err(pd: &str) -> String {
     ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
 }
 /// An event list (harness/midi_test_events.txt format).
-pub fn events(text: &str) -> Vec<HostEvent> {
+pub(crate) fn events(text: &str) -> Vec<HostEvent> {
     let mut v = Vec::new();
     for l in text.lines() {
         let t: Vec<&str> = l.split_whitespace().collect();

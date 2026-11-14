@@ -33,7 +33,7 @@ use super::{BinOp, Ex, ExprError, Lit, UnOp, VarKind};
 
 /// A C value of one of the three arithmetic types a control expr computes in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CVal {
+pub(crate) enum CVal {
     I(i32),
     F(f32),
     D(f64),
@@ -41,14 +41,14 @@ pub enum CVal {
 
 /// A C arithmetic type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum CTy {
+pub(crate) enum CTy {
     I,
     F,
     D,
 }
 
 impl CVal {
-    pub fn ty(self) -> CTy {
+    pub(crate) fn ty(self) -> CTy {
         match self {
             CVal::I(_) => CTy::I,
             CVal::F(_) => CTy::F,
@@ -56,7 +56,7 @@ impl CVal {
         }
     }
     /// C's conversion to float (round to nearest).
-    pub fn to_f32(self) -> f32 {
+    pub(crate) fn to_f32(self) -> f32 {
         match self {
             CVal::I(i) => i as f32,
             CVal::F(f) => f,
@@ -136,7 +136,7 @@ fn err(e: &Ex, msg: impl Into<String>) -> ExprError {
 
 /// The C type of `e` (static: it does not depend on any value). `Err` where hvcc's C build fails
 /// (an int-only operator on a float operand).
-pub fn ty(e: &Ex) -> Result<CTy, ExprError> {
+pub(crate) fn ty(e: &Ex) -> Result<CTy, ExprError> {
     Ok(match e {
         Ex::Num {
             lit: Lit::Int(_), ..
@@ -242,7 +242,7 @@ fn overflow(e: &Ex, op: &str, a: i32, b: i32) -> ExprError {
 
 /// Evaluate `e` with the inlet values `args` (`args[N-1]` is `$fN` / `$iN`, as hvcc's
 /// `ControlExpr::args`).
-pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
+pub(crate) fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
     ev(e, args, false)
 }
 
@@ -253,7 +253,7 @@ pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
 /// shift count is taken mod 32. `fmaxf` / `fminf` and `copysignf` are computed as LLVM's `maxnum` / `minnum` /
 /// `copysign` (a +0 / -0 pair, a NaN sign source: the target's). The type errors stay errors (`ty` refuses them
 /// at plan time).
-pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
+pub(crate) fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
     match ev(e, args, true) {
         Ok(v) => v.to_f32(),
         Err(_) => f32::NAN,
@@ -539,7 +539,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], rt: bool) -> Result<CVal, Expr
 }
 
 /// One control expression's result as hvcc's `evaluate` returns it (`float`).
-pub fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
+pub(crate) fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
     ty(e)?;
     Ok(eval(e, args)?.to_f32())
 }
@@ -547,7 +547,7 @@ pub fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
 /// Cycle 138 (w1-qexpr): the plan-time check of an expression evaluated at run time. What C leaves undefined is
 /// refused where its operand is a CONSTANT: a variable-free subexpression must fold ([`eval`], strict), and an int
 /// `/` / `%` by a constant 0 or a shift by a constant count outside 0..31 is refused whatever the other operand.
-pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
+pub(crate) fn check_rt(e: &Ex) -> Result<(), ExprError> {
     ty(e)?;
     let free = |x: &Ex| {
         let mut v = Vec::new();

@@ -15,14 +15,14 @@
 //!
 //! [`cfold`] evaluates a parsed control expression with hvcc's C semantics (C's typing).
 
-pub mod cfold;
-pub mod pdfold;
+pub(crate) mod cfold;
+pub(crate) mod pdfold;
 #[cfg(test)]
 mod tests;
 
 /// Which precedence ladder and literal syntax the box is parsed with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Profile {
+pub(crate) enum Profile {
     /// hvcc's `expr~` PEG [H22].
     HvccSignal,
     /// Control `expr` (C's grammar over hvcc's names [H24]); also Pd's ladder [P3].
@@ -53,26 +53,26 @@ pub struct Loc {
 
 /// A parse (or fold) diagnostic and where it is.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExprError {
-    pub loc: Option<Loc>,
-    pub msg: String,
+pub(crate) struct ExprError {
+    pub(crate) loc: Option<Loc>,
+    pub(crate) msg: String,
 }
 
 impl ExprError {
-    pub fn at(loc: Loc, msg: impl Into<String>) -> ExprError {
+    pub(crate) fn at(loc: Loc, msg: impl Into<String>) -> ExprError {
         ExprError {
             loc: Some(loc),
             msg: msg.into(),
         }
     }
-    pub fn nowhere(msg: impl Into<String>) -> ExprError {
+    pub(crate) fn nowhere(msg: impl Into<String>) -> ExprError {
         ExprError {
             loc: None,
             msg: msg.into(),
         }
     }
     /// The message with its position as a marker the driver reads (`[expr-at A:O]`).
-    pub fn render(&self) -> String {
+    pub(crate) fn render(&self) -> String {
         match self.loc {
             Some(l) => format!("{} {}{}:{}]", self.msg, EXPR_AT, l.atom, l.off),
             None => self.msg.clone(),
@@ -81,16 +81,16 @@ impl ExprError {
 }
 
 /// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
-pub const EXPR_AT: &str = "[expr-at ";
+pub(crate) const EXPR_AT: &str = "[expr-at ";
 
 /// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1972-1980).
-pub const FEXPR_NO_V: &str =
+pub(crate) const FEXPR_NO_V: &str =
     "`$v` (signal) variables work only in an `expr~` (vanilla Pd: \"$v? works only for \
      expr~\", a syntax error); an `fexpr~` reads its signal inlets as `$x`";
 
 /// Cycle 143: `$x1` after a bare `$y` in an `fexpr~`. Vanilla Pd's lexer gives inlet 1 the type of a bare `$y`
 /// (ET_YO, x_vexp.c:1996-2007) and refuses a later `$x1` (ET_XI) for it (x_vexp.c:2074-2084).
-pub const FEXPR_ONE_TYPE: &str = "`$x1` after a bare `$y` (no number): vanilla Pd gives inlet 1 the type of the \
+pub(crate) const FEXPR_ONE_TYPE: &str = "`$x1` after a bare `$y` (no number): vanilla Pd gives inlet 1 the type of the \
      bare `$y` and refuses the box (\"expr: syntax error: inlets can only have one type\"); write `$y1` for the \
      bare `$y`";
 
@@ -113,7 +113,7 @@ pub fn split_expr_at(msg: &str) -> (String, Option<Loc>) {
 
 /// A variable's kind letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VarKind {
+pub(crate) enum VarKind {
     /// `$fN`: inlet N as a float.
     F,
     /// `$iN`: inlet N as an int.
@@ -129,7 +129,7 @@ pub enum VarKind {
 }
 
 impl VarKind {
-    pub fn letter(self) -> char {
+    pub(crate) fn letter(self) -> char {
         match self {
             VarKind::F => 'f',
             VarKind::I => 'i',
@@ -143,7 +143,7 @@ impl VarKind {
 
 /// A binary operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BinOp {
+pub(crate) enum BinOp {
     LOr,
     LAnd,
     BOr,
@@ -165,7 +165,7 @@ pub enum BinOp {
 }
 
 impl BinOp {
-    pub fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         use BinOp::*;
         match self {
             LOr => "||",
@@ -215,7 +215,7 @@ impl BinOp {
 }
 
 /// The precedence level of `op` in `profile` (1 = loosest), DESIGN-parser.md section 3.2's table.
-pub fn level(profile: Profile, op: BinOp) -> u8 {
+pub(crate) fn level(profile: Profile, op: BinOp) -> u8 {
     use BinOp::*;
     match (profile, op) {
         (_, LOr) => 1,
@@ -238,7 +238,7 @@ pub fn level(profile: Profile, op: BinOp) -> u8 {
 
 /// A unary operator (`+` only in the control / C profile).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnOp {
+pub(crate) enum UnOp {
     Neg,
     BNot,
     LNot,
@@ -248,14 +248,14 @@ pub enum UnOp {
 /// A literal, typed as C types it: an integer literal is `int`, one with a dot or an exponent is
 /// `double` (the expr~ profile has no exponent).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Lit {
+pub(crate) enum Lit {
     Int(i32),
     Dbl(f64),
 }
 
 /// One expression node.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Ex {
+pub(crate) enum Ex {
     Num {
         lit: Lit,
         loc: Loc,
@@ -287,7 +287,7 @@ pub enum Ex {
 }
 
 impl Ex {
-    pub fn loc(&self) -> Loc {
+    pub(crate) fn loc(&self) -> Loc {
         match self {
             Ex::Num { loc, .. }
             | Ex::Var { loc, .. }
@@ -298,7 +298,7 @@ impl Ex {
     }
 
     /// Fully parenthesised text (the tests' associativity probe).
-    pub fn sexp(&self) -> String {
+    pub(crate) fn sexp(&self) -> String {
         match self {
             Ex::Num {
                 lit: Lit::Int(i), ..
@@ -329,7 +329,7 @@ impl Ex {
     }
 
     /// Visit every variable (kind, index).
-    pub fn vars(&self, out: &mut Vec<(VarKind, u32, Loc)>) {
+    pub(crate) fn vars(&self, out: &mut Vec<(VarKind, u32, Loc)>) {
         match self {
             Ex::Var { kind, n, idx, loc } => {
                 out.push((*kind, *n, *loc));
@@ -350,7 +350,7 @@ impl Ex {
 
 /// The 47 function names of hvcc's expr grammar (`f_name`, `size` / `sum` commented out there) and
 /// their arity.
-pub const FUNCS: &[(&str, usize)] = &[
+pub(crate) const FUNCS: &[(&str, usize)] = &[
     ("abs", 1),
     ("acos", 1),
     ("acosh", 1),
@@ -403,18 +403,18 @@ pub const FUNCS: &[(&str, usize)] = &[
 /// A parsed box: one expression per `\;`-separated part (one outlet each), and the inlet count
 /// (the largest variable index, at least 1: hvcc's PdParser `max_inlet`, Pd's expr inlets).
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExprBox {
-    pub exprs: Vec<Ex>,
-    pub inlets: usize,
+pub(crate) struct ExprBox {
+    pub(crate) exprs: Vec<Ex>,
+    pub(crate) inlets: usize,
     /// Cycle 144 ([`Profile::PdFexpr`] only, else false): Pd's lexer leaves inlet 1 typed ET_YO, i.e. the box's
     /// last bare `$x` / bare `$y` / `$x1` is a bare `$y` (x_vexp.c:1981-2007, 2074-2084). `expr_perform` then never
     /// saves inlet 1's block (x_vexp_if.c:540-542 copy only ET_XI inlets), so a `$x1[-k]` reaching before the
     /// block start reads the calloc'ed buffer: 0 (x_vexp_if.c:428-433, x_vexp.c:1811-1824).
-    pub inlet1_y: bool,
+    pub(crate) inlet1_y: bool,
 }
 
 /// hvcc's `MAX_EXPR_ARGS` (HvControlExpr.h; PdParser: "Heavy expr supports up to 100 variables").
-pub const MAX_EXPR_ARGS: usize = 100;
+pub(crate) const MAX_EXPR_ARGS: usize = 100;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Tok {
@@ -938,7 +938,7 @@ impl<'t> P<'t> {
 }
 
 /// Parse one box (its argument atoms, raw file text: `\,` `\;` `\$` escaped or not).
-pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprError> {
+pub(crate) fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprError> {
     let (toks, inlet1_y) = lex(atoms, profile)?;
     if toks.len() == 1 {
         return Err(ExprError::nowhere(
