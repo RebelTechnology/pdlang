@@ -32,13 +32,22 @@ use crate::control::{ControlPlan, CtlOp, PhasorMode};
 use crate::pdparse::{self, Patch};
 
 mod signal;
-pub use signal::{ExprSem, adc_channels, adc_num_inputs, is_cyclone_bitwise, is_cyclone_comparison, is_cyclone_signal_class, queue_diag, queue_refusal_census};
-pub(crate) use signal::{BiquadState, CmpOp, FilterInstance, FilterKind, GateSpec, OscInstance, PD_CFILT_WORDS, PD_FILT_WORDS, Signal, UnOp, adc_out_key, cfilt_out1_key, cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2};
+pub use signal::{
+    adc_channels, adc_num_inputs, is_cyclone_bitwise, is_cyclone_comparison,
+    is_cyclone_signal_class, queue_diag, queue_refusal_census, ExprSem,
+};
+pub(in crate::slice0) use signal::{
+    adc_out_key, cfilt_out1_key, cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2,
+    BiquadState, CmpOp, FilterInstance, FilterKind, GateSpec, OscInstance, Signal, UnOp,
+    PD_CFILT_WORDS, PD_FILT_WORDS,
+};
 mod plans;
 use plans::*;
 mod delay;
+pub(in crate::slice0) use delay::{
+    pd_cap_at, pd_head_ir, pd_size_ir, pd_vd_ir, pd_writer_first, DelayPlan, PdVd, DELAY_MAX_CAP,
+};
 pub use delay::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
-pub(crate) use delay::{DELAY_MAX_CAP, DelayPlan, DelayReader, DelayTable, PD_DELAY_LOWERED, PD_RING_EXTRA, PdRead, PdVd, VdReader, delay_args, delread_args_pd, delread_dropped_signal_edge, pd_cap_at, pd_cn_at, pd_delay_samples, pd_dsp_order, pd_dsp_order_tab, pd_head_ir, pd_round_ms, pd_size_ir, pd_vd_ir, pd_writer_first, vd_name};
 mod hv_order;
 use hv_order::*;
 mod resolve;
@@ -50,8 +59,14 @@ mod eval;
 use eval::*;
 mod build;
 pub mod sigexpr;
-pub use build::{build_ctx_module_from_graph_opts, build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_opts, build_module_from_graph_seeded};
-pub(crate) use build::{front_end_passes, graph_checks, no_checks};
+pub use build::{
+    build_ctx_module_from_graph_opts, build_ctx_module_from_graph_seeded, build_module_from_graph,
+    build_module_from_graph_opts, build_module_from_graph_seeded,
+};
+// Cycle 174 (w1-facades, M8 O8): delay symbols reached only through this facade
+// by a `#[cfg(test)]` `use super::*` / `use crate::slice0::*` test module.
+#[cfg(test)]
+pub(in crate::slice0) use delay::{delay_args, delread_dropped_signal_edge, vd_name};
 mod rt;
 use rt::*;
 mod abi;
