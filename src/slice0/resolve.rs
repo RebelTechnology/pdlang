@@ -381,7 +381,7 @@ pub(super) fn resolve_edge(
             srp,
         ),
         "abs~" | "exp~" | "q8_sqrt~" | "mtof~" | "dbtopow~" | "dbtorms~" | "ftom~" | "powtodb~" | "rmstodb~"
-        | "samphold~" | "cos~" | "sqrt~" => resolve_math(
+        | "samphold~" | "cos~" | "sqrt~" | "rsqrt~" | "q8_rsqrt~" => resolve_math(
             patch,
             src,
             oscs_order,
@@ -440,7 +440,7 @@ pub(super) fn resolve_edge(
             resolve_sig_let(patch, src, oscs_order, lops_order, noises_order, srp)
         }
         other => Err(format!(
-            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
+            "node {} inlet {} is driven by `{}`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)",
             dst_node, dst_inlet, other
         )),
     }
@@ -1664,7 +1664,7 @@ fn resolve_simple_filter(
 }
 
 /// The unary maths and `samphold~`: `abs~`, `exp~`, `q8_sqrt~`, `mtof~`, `dbtopow~`, `dbtorms~`, `ftom~`,
-/// `powtodb~`, `rmstodb~`, `samphold~`, `cos~` and `sqrt~` (`resolve_edge`'s arms).
+/// `powtodb~`, `rmstodb~`, `samphold~`, `cos~`, `sqrt~`, `rsqrt~` and `q8_rsqrt~` (`resolve_edge`'s arms).
 fn resolve_math(
     patch: &Patch,
     src: &pdparse::Node,
@@ -1901,6 +1901,33 @@ fn resolve_math(
                 srp,
             )?;
             Ok(Signal::SqrtPos(src.index, Box::new(input)))
+        }
+        "rsqrt~" | "q8_rsqrt~" => {
+            // B131 (cycle 168). Pd's `sigrsqrt` is ONE class (both creator
+            // names, d_math.c @ f009fd8d): at compat>=55 `f <= 0 ? 0 : 1/sqrt(f)`.
+            // hvcc splits the two: `q8_rsqrt~.pd` is a bare `__rsqrt~f`
+            // (unmasked `1/sqrtf(x)`), `rsqrt~.pd` is masked like `sqrt~.pd`
+            // (`__gt~f` / `__rsqrt~f` / `__and~f`). ONE signal inlet; hvcc's
+            // abstractions carry no `@hv_arg`, so creation args are ignored.
+            // An edge into any other inlet is a hard error (C6, `unop_inlet_check`).
+            unop_inlet_check(patch, src)?;
+            let input = resolve_signal(
+                patch,
+                src.index,
+                0,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            // pd modes: both names are Pd's masked `f<=0 ? 0 : 1/sqrt(f)`
+            // (the `x>0 ? r : 0` partition = `RSqrtPos`). hvcc mode: `rsqrt~`
+            // masked, `q8_rsqrt~` unmasked.
+            if patch.compat.follows_pd() || src.name == "rsqrt~" {
+                Ok(Signal::RSqrtPos(src.index, Box::new(input)))
+            } else {
+                Ok(Signal::RSqrtRaw(src.index, Box::new(input)))
+            }
         }
         _ => unreachable!(
             "resolve_edge sends only unary maths classes and samphold~ to resolve_math"
