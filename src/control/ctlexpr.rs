@@ -26,7 +26,10 @@
 //! what C leaves undefined at run time gets the defined results of [`cfold::eval_rt`]
 //! (docs/DESIGN-parser.md section 3.6), and a NaN computed at run time is the target's.
 
-use super::*;
+use super::{
+    cerr, Arg, CtlOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, Sim, QE, QV,
+    TIMED_QUEUE_REFUSAL,
+};
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 
 #[cfg(test)]

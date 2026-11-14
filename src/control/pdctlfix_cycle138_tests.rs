@@ -5,7 +5,7 @@
 //! args, bang, list). Each expected value is libpd 0.56-5's (the probes `harness/evidence/pdctlfix-cycle138/`).
 //! The tests use only the plan / queue entry points and literal texts, so they also build on the parent commit,
 //! where each one fails (`harness/evidence/pdctlfix-cycle138/RESULTS.md`, "Tests on the parent").
-use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";

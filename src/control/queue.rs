@@ -1,6 +1,11 @@
 //! The run-time queue program (`QueuePlan`, `QStmt` ...), its run-time arithmetic and the reference machine.
 
-use super::*;
+use super::{
+    ms2samples, pd_acoustic, pd_array_quantile, pd_array_random_step, pd_intdiv_i, pd_line_done,
+    pd_line_go, pd_line_value, pd_logexp, pd_mod_i, pd_pow_takes, pd_random_step, qsize,
+    random_step, unop_k_log10, unop_k_log2, x86_cvtt, BinOp, HostEvent, HostParam, TVal, UnOp,
+    HOST_SEND_LABEL, PL_IN1, PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME,
+};
 
 // ---- the queue path: the program ----------------------------------------------
 

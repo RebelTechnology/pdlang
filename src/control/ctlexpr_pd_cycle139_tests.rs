@@ -2,7 +2,7 @@
 //! x_vexp computes (`crate::expr::pdfold`), on the static loadbang fold and on the run-time control queue (its
 //! reference machine, `QE::PdExpr`). Each expected value is libpd's own print (harness/evidence/pdctlexpr-cycle139,
 //! the p139 probes); every test here fails on the parent commit a40ecbae (hvcc's C semantics in the pd modes).
-use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";

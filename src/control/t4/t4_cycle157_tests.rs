@@ -5,6 +5,7 @@
 //! and change one statement, cell or delay at a time so that exactly one T4 condition fails.
 
 use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const EV: &str = env!("CARGO_MANIFEST_DIR");

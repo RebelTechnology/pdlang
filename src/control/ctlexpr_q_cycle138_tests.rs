@@ -4,6 +4,7 @@
 //! refusals of those cases on constants, and the routes that now take a patch to the queue. Every test here fails on
 //! the parent commit (its `build_queue` refused any patch holding an `expr`).
 use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";

@@ -1,6 +1,19 @@
 //! Host parameters (`@hv_param` / `@hv_event`), signal coupling of the queue path, `env~`, `random` seeds.
 
-use super::*;
+use super::{
+    build_queue, bus_name, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
+    host_send_of, hv_hash_str, is_recv_obj, is_send_obj, is_signal_obj, pd_random_init_state,
+    plain_symbol, rt_binop, Arg, BTreeMap, BTreeSet, BinOp, ControlPlan, Edge, HashMap, Node,
+    NodeKind, Patch, PhasorMode, QueuePlan, EXPR_QUEUE_REFUSAL, HOST_SEND_ANY_SHAPE_REFUSAL,
+    HOST_SEND_SHAPE_REFUSAL, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT, LIB_CTLIN, LIB_CTLOUT,
+    LIB_MIDIIN, LIB_MIDIOUT, LIB_MIDIREALTIMEIN, LIB_NOTEIN, LIB_NOTEOUT, LIB_PGMIN, LIB_PGMOUT,
+    LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT, MIDI_OUT_SIGNAL_REFUSAL,
+    MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_PIPE_FLUSH_REFUSAL,
+    PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_TABSET_REFUSAL,
+    QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
+};
 
 // ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
 //

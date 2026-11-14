@@ -1,6 +1,10 @@
 //! Class checks: hvcc's own rejections, signal sub-patches and the B50 no-silent-drop rule.
 
-use super::*;
+use super::{
+    bng_names_empty, cerr, expr_box_in, float_obj_value, is_expr_obj, is_null_object,
+    is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
+    tgl_names_empty, Arg, Edge, Node, NodeKind, Patch, PD_VCOMMON,
+};
 
 /// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.

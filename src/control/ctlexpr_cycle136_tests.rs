@@ -3,6 +3,7 @@
 //! the refusals of what it does not lower yet. The vectors are hvcc's tests/test_control_expr.py
 //! (`ci/run.sh ctlexpr`).
 use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";

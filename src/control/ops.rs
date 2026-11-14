@@ -1,6 +1,9 @@
 //! Control binops / unops: classification, creation args and compile-time evaluation (hvcc's HvControlBinop / HvControlUnop).
 
-use super::*;
+use super::{
+    c_float_literal, cerr, Arg, Node, NodeKind, PD_DBTOPOW, PD_DBTORMS, PD_FTOM, PD_MTOF,
+    PD_POWTODB, PD_RMSTODB,
+};
 
 /// Cycle 40: hvcc's control binops lowered on the static schedule
 /// (`HLangBinop.py` -> `__add`/`__add_k` ..., `ControlBinop.py`, `HvControlBinop.c`),

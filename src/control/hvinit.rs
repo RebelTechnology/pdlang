@@ -14,7 +14,7 @@
 //! depth * 1000 - 1]`, N = an upper bound on hvcc's instance counter ([`recv_bound`]). Inside that range the order
 //! depends on hvcc's exact counter, which pdlang does not reproduce: refused.
 
-use super::*;
+use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patch};
 
 /// `body[0]` of a user `[r __hv_init ...]` rewritten into a `loadbang` node by [`lower_hv_init`] (the receive's
 /// own raw tokens follow it). A Pd token cannot contain an unescaped space, so no real body starts with it.
