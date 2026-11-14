@@ -263,10 +263,6 @@ pub(in crate::control) use pdmetro::{pd_metro_creation_ms, pd_metro_text, PD_TIM
 pub use pdmetro::{pd_metro_period, pd_timer_value};
 /// Cycle 137 (w1-pdline, D2): Pd's control `line` for `-fcompat=libpd` / `pdlang`.
 mod pdctlline;
-pub(in crate::control) use pdctlline::{pd_line_creation, pd_line_text};
-// Cycle 174 (w1-facades, M8 O8): symbols only reached through a facade by a
-// `#[cfg(test)]` `use crate::control::*` test module, re-exported test-only so
-// the release build keeps zero unused_imports (cycle 173 note 2).
 #[cfg(test)]
 pub(in crate::control) use classes::{LOWERED_CONTROL, LOWERED_SIGNAL};
 #[cfg(test)]
@@ -278,6 +274,7 @@ pub(in crate::control) use params::{
     c97_snap_sig_entry, flat_subpatch_let, param_coupling_ok, q_lop_input_var, q_sig_target_c62,
     q_snap_sig_target, queue_signal_phasors,
 };
+pub(in crate::control) use pdctlline::{pd_line_creation, pd_line_text};
 pub use pdctlline::{
     pd_line_done, pd_line_go, pd_line_init, pd_line_value, PD_LINE_CELLS, PD_LINE_DONE_SINCE,
     PL_GOT, PL_GRAIN, PL_IN1, PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME,

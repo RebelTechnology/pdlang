@@ -63,8 +63,6 @@ pub use build::{
     build_ctx_module_from_graph_opts, build_ctx_module_from_graph_seeded, build_module_from_graph,
     build_module_from_graph_opts, build_module_from_graph_seeded,
 };
-// Cycle 174 (w1-facades, M8 O8): delay symbols reached only through this facade
-// by a `#[cfg(test)]` `use super::*` / `use crate::slice0::*` test module.
 #[cfg(test)]
 pub(in crate::slice0) use delay::{delay_args, delread_dropped_signal_edge, vd_name};
 mod rt;
