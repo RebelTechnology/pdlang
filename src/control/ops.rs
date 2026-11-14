@@ -657,6 +657,7 @@ pub(crate) fn pd_logexp(op: UnOp, f: f32) -> f32 {
 }
 
 /// Cycle 127 (w1-pdmtof): is `op` one of Pd's x_acoustics unops ([`pd_acoustic`])?
+#[cfg(test)]
 pub(crate) fn is_pd_acoustic(op: UnOp) -> bool {
     matches!(
         op,

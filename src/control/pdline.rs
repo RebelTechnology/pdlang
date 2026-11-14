@@ -9,12 +9,14 @@
 //! tick-start prologue consumes it, so the retarget and the denormal flush happen in Pd's order.
 
 /// `x_dspticktomsec = s_sr / (1000 * s_n)` with `s_sr` a `t_float` and `s_n = 64` (`d_ctl.c:193`).
+#[cfg(test)]
 pub(crate) fn pd_line_dtm(sr: f64) -> f32 {
     (sr as f32) / 64000.0f32
 }
 
 /// `nticks = x_inletwas * x_dspticktomsec; if (!nticks) nticks = 1` (`d_ctl.c:101-102`): an f32 product
 /// truncated to int. `ms` must be > 0 (a ramp; `ms <= 0` is a jump, `pd_line_is_ramp`).
+#[cfg(test)]
 pub(crate) fn pd_line_nticks(ms: f32, sr: f64) -> i32 {
     let n = (ms * pd_line_dtm(sr)) as i32;
     if n == 0 {
@@ -31,12 +33,14 @@ pub(crate) fn pd_line_is_ramp(ms: f32) -> bool {
 }
 
 /// `PD_BIGORSMALL` for a 32-bit float (`m_pd.h:940-945`): exponent outside (-64, 64), zero included.
+#[cfg(test)]
 pub(crate) fn pd_bigorsmall(f: f32) -> bool {
     let u = f.to_bits();
     (u & 0x2000_0000) == ((u >> 1) & 0x2000_0000)
 }
 
 /// One pd-mode `line~` (the seven cells).
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct PdLine {
     pub(crate) ticksleft: i32,
@@ -48,6 +52,7 @@ pub(crate) struct PdLine {
     pub(crate) retarget: i32,
 }
 
+#[cfg(test)]
 impl PdLine {
     /// A `<v> <ms>` message (or `<v>` with `ms = None`): `line_tilde_float` with the right inlet set first.
     pub(crate) fn msg(&mut self, v: f32, ms: Option<f32>, sr: f64) {

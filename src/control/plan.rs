@@ -1644,6 +1644,7 @@ impl ControlPlan {
     /// Reference implementation of the runtime order for one sample rate
     /// (unit tests + docs): per dispatch its timestamp, then the dispatch
     /// indices in delivery order. Mirrors the IR emitted by `lower`.
+    #[cfg(test)]
     pub(crate) fn order_at(&self, sr: f64) -> (Vec<u32>, Vec<usize>) {
         let ts: Vec<u32> = {
             let mut ts = vec![0u32; self.dispatches.len()];
@@ -1705,6 +1706,7 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
 
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
 /// (HeavyContext.hpp:39) — the reference for the IR's init arithmetic.
+#[cfg(test)]
 pub(crate) fn ms2samples(ms: f32, sr: f64) -> u32 {
     let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
     (m as f64 * sr / 1000.0) as u32
@@ -1716,6 +1718,7 @@ pub(crate) const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
 
 /// Cycle 105 (rule T): Pd's `SYSTIMEPERTICK` at sample rate `sr`, as `m_sched.c:21-24` computes it:
 /// `(double)((float)64 / (float)sr) * 14112000` (the tick length is rounded to binary32 first).
+#[cfg(test)]
 pub(crate) fn pd_tpt(sr: f64) -> f64 {
     (64.0f32 / sr as f32) as f64 * (PD_UNITS_PER_MS * 1000.0)
 }
@@ -1738,6 +1741,7 @@ pub(crate) const PD_PRINT_EPS: f64 = 1.0 / 128.0;
 /// for a host message); Pd computes 64 samples per `TPT` ([`pd_tpt`]), so `s * 64 / TPT` is the sample index that
 /// time falls on in Pd's own audio stream. The slack absorbs the f64 rounding of `A`'s accumulation and of the
 /// binary32 tick: a tick start reports `64 k`, not `64 k - 1`. The IR computes the same expression.
+#[cfg(test)]
 pub(crate) fn pd_print_ts(s: f64, sr: f64) -> u32 {
     let x = s * 64.0 / pd_tpt(sr) + PD_PRINT_EPS;
     // `as` saturates (NaN -> 0), as the IR's `fptoui.sat`.
@@ -1748,6 +1752,7 @@ pub(crate) fn pd_print_ts(s: f64, sr: f64) -> u32 {
 /// `64 * k` for the tick k with `A_k <= s < A_(k+1)`, `A_0 = 0`, `A_(k+1) = A_k + TPT` accumulated in
 /// f64 exactly as `sched_tick` does (`m_sched.c:365-390`). A reference model (unit tests); the IR does
 /// the same accumulation at run time. Panics past 2^26 ticks (a test bound, never reached by a case).
+#[cfg(test)]
 pub(crate) fn pd_effect(s: f64, sr: f64) -> u32 {
     let p = pd_tpt(sr);
     let mut a = 0.0f64;
