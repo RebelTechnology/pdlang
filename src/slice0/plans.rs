@@ -1,6 +1,9 @@
 //! Per-patch lowering plans: binop right operands, inlet order, send / receive and FMA plans.
 
-use super::*;
+use super::pdparse;
+use super::{
+    adc_channels, sendrecv_class, sendrecv_ns, ControlPlan, DelayPlan, GateSpec, Patch, Signal,
+};
 
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
 /// or a second signal. Shared by `Mul` and `Add` — both have the identical

@@ -1,6 +1,14 @@
 //! Resolving a signal edge to the value it carries (`resolve_edge` and friends).
 
-use super::*;
+use super::{
+    adc_channels, adc_out_key, arg_f32, biquad_args, bp_args, catch_elem_key, cfilt_out1_key,
+    clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
+    is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, osc_signal_driven, q_lop_driven,
+    q_phase_driven, q_vcf_driven, resolve_binop_right, unop_abs_key, unop_inlet_check,
+    vcf_inner_key, wrap_inner_key, zero_inlet_key, BinRight, FilterKind, Patch, PhasorMode,
+    ReadKind, SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
+};
+use super::{pdparse, sigexpr, tabsig};
 
 /// Cycle 123 (w2-pdrpole): the memo key of the `Signal::Sig` that carries a libpd / pdlang-mode `rpole~` /
 /// `rzero~` / `rzero_rev~` creation arg into its unconnected coefficient inlet. `usize::MAX / 4096` downward,

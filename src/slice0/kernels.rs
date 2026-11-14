@@ -1,6 +1,10 @@
 //! Parameter info, `osc~` / `phasor~` kernels and the scalar maths helpers the lowering emits.
 
-use super::*;
+use super::pdparse;
+use super::{
+    AddressSpace, Builder, FloatValue, IntPredicate, IntValue, Linkage, Module, PointerValue, UnOp,
+    C3, C5, TWO_PI,
+};
 
 /// Cycle 58 (B60 step 3): the descriptor function. hvcc's `getParameterInfo(index, info)`
 /// (quotes [G4] [H1]) with the same field prefix {name, hash, type, min, max, default} and two

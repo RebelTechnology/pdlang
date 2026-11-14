@@ -1,6 +1,7 @@
 //! hvcc's per-graph signal order for the delay family and `snapshot~` (`HvGraphs`).
 
-use super::*;
+use super::pdparse;
+use super::{DelayPlan, Patch};
 
 // ---- cycle 66 (w1-fm2, B74 (b)): hvcc's per-graph signal order for the delay family ----------
 //

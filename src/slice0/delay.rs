@@ -1,6 +1,10 @@
 //! The delay family (`delwrite~` / `delread~` / `delread4~` / `vd~`): tables, readers, `DelayPlan`.
 
-use super::*;
+use super::pdparse;
+use super::{
+    arg_f32, build_fp_binop_intrinsic, hv_delay_seq, sendrecv_class, unary_f32, Builder, DelOp,
+    FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
+};
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (cycle 32, ctx ABI Option A, Plan D62): native and wasm32. thumbv7em (OWL)
