@@ -2663,10 +2663,11 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the class ther
 5. **Still refused**, control layer first: (cycle 161: `tabosc4~` / `tabplay~` over a written table are built, section
    53) `tabreceive~` / `tabsend~` / control `tabread4` (the class check); a second
    writer, `tabwrite~` / `soundfiler` / a message or `send` to the table (`pd_array_data`: "a second writer ... is not
-   built yet"); a float into `array size`; a `set` into the reader (the queue's message-into-a-signal-object refusal,
-   plan.rs) or into `tabwrite` naming another table (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired
-   to the `tabwrite`'s inlet 0, section 57, though a signal reader over a table such a `set` names is still refused by
-   slice0, eval/tabsig.rs: "table `T`: a message box names it", `harness/evidence/tabset-cycle167/sigreader/`).
+   built yet"); a float into `array size`; a float into the reader (the queue's message-into-a-signal-object refusal,
+   plan.rs; cycle 169: a constant `set NAME` into the reader is built, section 58) or a `set` into `tabwrite` naming
+   another table (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired
+   to the `tabwrite`'s inlet 0, section 57, though a signal reader over a table such a `set` names was still refused by
+   slice0 until cycle 169, eval/tabsig.rs: "table `T`: a message box names it", `harness/evidence/tabset-cycle167/sigreader/`).
 6. **Limits.** A table a control `tabwrite` names but the queue simulation never reaches is not in `mtabs`: its signal
    reader keeps cycle 146's refusal (`` `tabwrite` writes it ``). The plan.rs text for a `set` into the reader
    names a `value` box (the queue-coupling text cycle 158 reuses), which a later change to plan.rs should reword.
@@ -2711,7 +2712,8 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes th
 5. **Still refused**, control layer first: `tabreceive~` / `tabsend~` / control `tabread4` (the class check; a control
    `tabread4` over a written table is the next step); a second writer `tabwrite~` / `soundfiler` / a message or `send`
    to the table; a float into `array size`; a `set` into `tabosc4~` (plan.rs's queue-coupling text, which names a
-   `value`, as section 52's 6) or into `tabplay~` (`PD_TABPLAY_SET_REFUSAL`), or into `tabwrite` naming another table
+   `value`, as section 52's 6) or into `tabplay~` (`PD_TABPLAY_SET_REFUSAL`) stay refused (cycle 169: a `set` into
+   `tabread~` / `tabread4~` is built, section 58), or into `tabwrite` naming another table
    (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired to its inlet 0, section 57). The
    `PD_MTAB_UNBUILT_READERS` text lists `tabreceive~`, a control `tabread4` and the second
    writers.
@@ -2909,11 +2911,45 @@ switched between tables of different lengths and back, a `tabwrite` switched and
 re-targeted to each other's table, the `set` from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence:
 `harness/evidence/tabset-cycle167/RESULTS.md`.
 
-## 58. A constant `set` into `tabread~` / `tabread4~` (cycle 168, D5 / B-OP10 step 3d, second part): NOT BUILT
+## 58. A constant `set` re-targets `tabread~` / `tabread4~` in libpd / pdlang mode (cycle 169, D5 / B-OP10 step 3d, second part)
 
-A `set` into a pd-mode signal reader is still refused. Cycle 168 only reworded the refusal that sections 52 and 53
-describe: a message into a signal object in a patch the run-time queue lowers now says so
-(`PD_SIGOBJ_COUPLING_REFUSAL`, plan.rs) instead of blaming "a patch with a `value`", which stays the text of a patch
-with a `value` / `v` box. The lowering needs a per-reader table selector cell the sample loop can read (a `TabSig`
-candidate list and a `QueueRt` list of selector words); design and the files it touches:
-`harness/evidence/sigset-cycle168/RESULTS.md`.
+Pd 0.56-5 (pure-data f009fd8d `src/d_array.c`): `tabread_tilde_set` / `tabread4_tilde_set` store the name and look the
+table up at the `set` (`tabread_tilde_dsp` does the same at DSP start; no table: "no such array" and zeros). A float
+into the signal inlet is the index. Cycle 168 reworded the queue-coupling refusal (`PD_SIGOBJ_COUPLING_REFUSAL`,
+plan.rs: a message into a signal object that is not a queue target; a patch with a `value` / `v` box keeps its own
+text) and designed this section (`harness/evidence/sigset-cycle168/RESULTS.md`); cycle 169 builds it. hvcc mode is
+unchanged.
+
+1. **Candidates** (`pd_tab_set_names`, section 57's rule): the reader's own table first, then every table a `set NAME`
+   in a message box wired to its inlet 0 names, in order. Only a message box of `set` messages with no remote part
+   whose every connection goes into inlet 0 of a `tabread~` / `tabread4~` re-targets a reader
+   (`pd_sigset_box`, prims.rs); a reader with any other control edge keeps its refusal ("a message reaches its inlet"
+   in slice0, the queue-coupling text in plan.rs).
+2. **Cell** (`q_tabsel_target`, build_queue.rs; `QSim::send_sig_tabsel`, qsim.rs): a re-targeted reader has one cell,
+   0 at creation (its own table). `set NAME` stores NAME's position in the candidate list at the message, as Pd looks
+   the table up at the `set`; the signal loop reads the cell every sample, so the new table is read from the
+   sample after the delivery (the queue delivers a timed or loadbang message at its tick start, a host message at its
+   offset). The cell is kept in `QueuePlan::tabo_cells` (the node's cell list `QueueRt::tabo_words`, which only
+   `tabosc4~` nodes used; queue.rs is another file's) and found by the reader's node.
+3. **Sample loop** (`TabSig::alts`, `tabsig_read_sel`, eval/tabsig.rs): `TabSig` carries the other candidates; the
+   reader computes its own table's read and each candidate's read (each clamped to its own length, `tabread4~`'s
+   fewer-than-4-points rule per table, a candidate over a control-written table reads its queue cells) and picks one by
+   the cell with a `select` chain, no branch. A reader with no `set` is unchanged (`alts` empty). The `set` boxes'
+   edges are dropped from the reader's signal fan-in (resolve.rs `resolve_fanin`) and `writer_of` ignores a
+   `set NAME` box of this kind (it names a table and writes none).
+4. **Refused**, each naming the reader or the message box: a `set` with no argument; a `set` whose argument is not
+   one constant plain symbol (a number, a `$`, two atoms); a `set` naming no table of the patch (Pd posts "no such
+   array"); a candidate that `array size` resizes ("re-targeted by a `set` over table `T`, which `array size` resizes at
+   run time"; not built, as section 57); a candidate a `tabwrite~` writes ("which a `tabwrite~` writes (a re-targeted
+   reader over a `tabwrite~` table is not built)"); a float, or a `set` relayed by another object (a `t a`) or sent by a
+   box that also feeds another object, into the reader (the existing refusals). `tabosc4~` / `tabplay~` `set` stay
+   refused.
+5. **Not verified.** What Pd does to a reader after its table is resized following a `set` (the old pointer may be
+   kept until the next `set` or DSP start): not read in the source, so no resized table is a candidate. A `set` that
+   a host message delivers inside a 64-sample tick is applied at its sample, as the other queue cells are (the
+   probes' host messages arrive at block starts).
+
+Probes (`harness/evidence/sigset-cycle169/probes`, the `vanobj-pd` leg of `full`): 11 patches, `tabread~` and `tabread4~`
+over tables of 3 to 10 points switched and back from a loadbang, a metro and host `[r pin]` / `[r pinb]`, a `table`
+a control `tabwrite` fills, two readers, a box of two `set`s, a `set` of the reader's own table. Evidence:
+`harness/evidence/sigset-cycle169/RESULTS.md`.

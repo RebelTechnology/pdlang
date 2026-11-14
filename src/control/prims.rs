@@ -1619,14 +1619,19 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
     {
         return false;
     }
-    let mut outs = patch.edges.iter().filter(|e| e.src_node == m.index).peekable();
+    let mut outs = patch
+        .edges
+        .iter()
+        .filter(|e| e.src_node == m.index)
+        .peekable();
     outs.peek().is_some()
         && outs.all(|e| {
             e.dst_inlet == 0
                 && patch
                     .node(e.dst_node)
                     .map(|d| {
-                        d.kind == NodeKind::Object && matches!(d.name.as_str(), "tabread~" | "tabread4~")
+                        d.kind == NodeKind::Object
+                            && matches!(d.name.as_str(), "tabread~" | "tabread4~")
                     })
                     .unwrap_or(false)
         })
@@ -2040,8 +2045,8 @@ pub fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>, String
 mod arrsize_cycle166_tests;
 
 #[cfg(test)]
-#[path = "tabset_cycle167_tests.rs"]
-mod tabset_cycle167_tests;
-#[cfg(test)]
 #[path = "sigset_cycle169_tests.rs"]
 mod sigset_cycle169_tests;
+#[cfg(test)]
+#[path = "tabset_cycle167_tests.rs"]
+mod tabset_cycle167_tests;

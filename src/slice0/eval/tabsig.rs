@@ -112,11 +112,14 @@ fn pd_int(f: f32) -> Option<i64> {
 /// message-driven `tabwrite~` (cycle 147) if one writes it, or refuse with the reason the table is not lowered.
 /// Cycle 160 (w1-mtabsig, B88): `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
 /// without a queue): a table a control `tabwrite` / `array set` writes is read from its queue cells.
+/// Cycle 169: a resolved reader table: its points, its message-driven `tabwrite~`'s node, the `set` candidates.
+pub(in crate::slice0) type ReaderTable = (Rc<[f32]>, Option<usize>, Vec<TabSig>);
+
 pub(in crate::slice0) fn pd_table_w(
     patch: &Patch,
     reader: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<usize>, Vec<TabSig>), String> {
+) -> Result<ReaderTable, String> {
     let name = match reader.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -188,7 +191,11 @@ pub(in crate::slice0) fn pd_table_w(
     // candidates are read-only tables or tables a control `tabwrite` / `array set` writes (the queue's cells); one a
     // `tabwrite~` writes is refused. (`pd_tab_set_names` refuses a candidate that `array size` resizes.)
     let mut alts = Vec::new();
-    if patch.edges.iter().any(|e| e.dst_node == reader.index && sigset(e)) {
+    if patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == reader.index && sigset(e))
+    {
         for cand in crate::control::pd_tab_set_names(patch, reader)?
             .into_iter()
             .filter(|c| *c != name)
@@ -1221,7 +1228,8 @@ fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Optio
                     ));
                 }
             }
-            NodeKind::Placeholder if n.name == "msg" && crate::control::pd_sigset_box(patch, n) => {}
+            NodeKind::Placeholder if n.name == "msg" && crate::control::pd_sigset_box(patch, n) => {
+            }
             NodeKind::Placeholder if n.name == "msg" => {
                 let mut after_semi = false;
                 for t in &n.body {

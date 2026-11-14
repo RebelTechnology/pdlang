@@ -82,7 +82,8 @@ fn resolve_fanin(
         && patch
             .node(dst_node)
             .map(|n| {
-                n.kind == pdparse::NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                n.kind == pdparse::NodeKind::Object
+                    && matches!(n.name.as_str(), "tabread~" | "tabread4~")
             })
             .unwrap_or(false)
     {

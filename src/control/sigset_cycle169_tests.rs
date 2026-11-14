@@ -56,7 +56,8 @@ fn patch(reader: &str, extra: &str, edges: &str) -> String {
 /// Four objects that put a patch on the run-time queue (a message-driven `tabwrite~` over an unread table `zz`): a
 /// `sig~` and the `tabwrite~` it records, a `bang` message box and the table; `qon(b)` wires them for a first node `b`
 /// (the loadbang, node 3, sends the bang).
-const QON: &str = "#X obj 0 0 sig~ 1;\n#X obj 0 0 tabwrite~ zz;\n#X msg 0 0 bang;\n#X obj 0 0 table zz 4;\n";
+const QON: &str =
+    "#X obj 0 0 sig~ 1;\n#X obj 0 0 tabwrite~ zz;\n#X msg 0 0 bang;\n#X obj 0 0 table zz 4;\n";
 
 fn qon(b: usize) -> String {
     format!(
@@ -94,12 +95,15 @@ fn the_selector_cell_follows_the_sets() {
             let p = pp(&patch(cls, "", ""), mode);
             let t = cell_trace(&p, 600);
             assert_eq!(t[0], 0.0, "{mode:?} {cls}: starts on its own table");
-            assert!(t.iter().any(|v| *v == 1.0), "{mode:?} {cls}: `set tb` stores 1");
+            assert!(t.contains(&1.0), "{mode:?} {cls}: `set tb` stores 1");
             assert!(
                 t.windows(2).any(|w| w[0] == 1.0 && w[1] == 0.0),
                 "{mode:?} {cls}: `set ta` stores 0 again"
             );
-            assert!(t.iter().all(|v| *v == 0.0 || *v == 1.0), "{mode:?} {cls}: {t:?}");
+            assert!(
+                t.iter().all(|v| *v == 0.0 || *v == 1.0),
+                "{mode:?} {cls}: {t:?}"
+            );
         }
     }
 }
@@ -147,9 +151,14 @@ fn the_jit_reads_the_table_the_cell_names() {
         let out = run(&p, N);
         for s in 0..N {
             let want = if cell[s] == 0.0 { 0.1f32 } else { -0.6f32 };
-            assert_eq!(out[s].to_bits(), want.to_bits(), "{mode:?} tabread~ @{s}: cell {}", cell[s]);
+            assert_eq!(
+                out[s].to_bits(),
+                want.to_bits(),
+                "{mode:?} tabread~ @{s}: cell {}",
+                cell[s]
+            );
         }
-        assert!(cell.iter().any(|c| *c == 1.0) && cell.iter().any(|c| *c == 0.0));
+        assert!(cell.contains(&1.0) && cell.contains(&0.0));
         let p = pp(&patch("tabread4~", "", ""), mode);
         let cell = cell_trace(&p, N as u64);
         let out = run(&p, N);
@@ -161,14 +170,22 @@ fn the_jit_reads_the_table_the_cell_names() {
                 Some(v) => assert_eq!(*v, out[s].to_bits(), "{mode:?} tabread4~ @{s}"),
             }
         }
-        assert_ne!(a.expect("own table read"), b.expect("`tb` read"), "{mode:?}: two tables, two readings");
+        assert_ne!(
+            a.expect("own table read"),
+            b.expect("`tb` read"),
+            "{mode:?}: two tables, two readings"
+        );
     }
 }
 
 #[test]
 fn the_candidate_list_is_the_own_table_then_each_set_name() {
     let p = pp(&patch("tabread~", "", ""), CompatMode::Libpd);
-    let n = p.nodes.iter().find(|n| n.name == "tabread~").expect("reader");
+    let n = p
+        .nodes
+        .iter()
+        .find(|n| n.name == "tabread~")
+        .expect("reader");
     assert_eq!(
         pd_tab_set_names(&p, n),
         Ok(vec!["ta".to_string(), "tb".to_string()])
@@ -179,7 +196,11 @@ fn the_candidate_list_is_the_own_table_then_each_set_name() {
     }
     // hvcc mode never makes the reader a target.
     let h = pp(&patch("tabread~", "", ""), CompatMode::Hvcc);
-    let n = h.nodes.iter().find(|n| n.name == "tabread~").expect("reader");
+    let n = h
+        .nodes
+        .iter()
+        .find(|n| n.name == "tabread~")
+        .expect("reader");
     assert!(!q_tabsel_target(&h, n));
 }
 
