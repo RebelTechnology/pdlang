@@ -5340,6 +5340,181 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
     }
 }
 
+// ============ cycle 168 (w2-rsqrt): rsqrt~ / q8_rsqrt~ (B131) ============
+
+/// Pd's `sigrsqrt_perform` (d_math.c @ f009fd8d, compat>=55): the masked form
+/// `f <= 0 ? 0 : 1./sqrt(f)`, used in libpd / pdlang mode for BOTH names and in
+/// hvcc mode for `rsqrt~`. The partition (`x > 0 ? r : 0`) matches hvcc's
+/// masked `__and~f(__gt~f(x,0), __rsqrt~f(x))`.
+fn rsqrt_masked_ref(x: f32) -> f32 {
+    let gt = if x > 0.0 { 1.0_f32 } else { 0.0 };
+    let r = 1.0_f32 / std::hint::black_box(x).sqrt();
+    if gt == 0.0 || r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+/// hvcc's unmasked `q8_rsqrt~` (`libs/pd/q8_rsqrt~.pd` = a bare `__rsqrt~f`,
+/// HV_SIMD_NONE `1.0f / sqrtf(x)`): no guard, so +inf at 0 and NaN for a
+/// negative are passed through.
+fn rsqrt_raw_ref(x: f32) -> f32 {
+    1.0_f32 / std::hint::black_box(x).sqrt()
+}
+
+/// A one-object signal patch in a chosen compat mode: `sig~ K -> <obj> -> dac~`.
+fn rsqrt_mode_module<'c>(ctx: &'c Context, k: f32, obj: &str, m: pdparse::CompatMode) -> Module<'c> {
+    let pd = format!(
+        "#N canvas 0 0 300 200 10;\n\
+             #X obj 23 21 sig~ {:e};\n\
+             #X obj 23 51 {};\n\
+             #X obj 23 81 dac~;\n\
+             #X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n\
+             #X connect 1 0 2 1;\n",
+        k, obj
+    );
+    let mut p = pdparse::parse_patch(&pd).expect("patch must parse");
+    p.compat = m;
+    build_module_from_graph(ctx, "r", &p).expect("graph must lower")
+}
+
+/// IR + no-fast-math (C2): hvcc-mode `q8_rsqrt~` is the UNMASKED `fdiv 1.0,
+/// sqrt(x)` (no `fcmp`, no `select`); hvcc-mode `rsqrt~` is the MASKED form
+/// (`fcmp ogt` + `llvm.sqrt.f32` + `fdiv` + `select %rsqrt_keep`, a float
+/// select, not a bitwise and). Neither carries a fast-math flag.
+#[test]
+fn rsqrt_hvcc_mode_ir_shapes_no_fast_math() {
+    // q8_rsqrt~: unmasked reciprocal sqrt.
+    let ctx = Context::create();
+    let ir = build_from_text(&ctx, "q", &unop_pd("osc~ 440", "q8_rsqrt~"))
+        .print_to_string()
+        .to_string();
+    assert!(ir.contains("call float @llvm.sqrt.f32("), "{}", ir);
+    assert!(ir.contains("= fdiv float 1.000000e+00,"), "{}", ir);
+    assert!(!ir.contains("%rsqrt_keep"), "q8_rsqrt~ is unmasked: {}", ir);
+    assert!(!ir.contains("fcmp ogt float"), "q8_rsqrt~ is unmasked: {}", ir);
+    assert_no_fast_math(&ir, "q8_rsqrt~");
+
+    // rsqrt~: masked like sqrt~ but over 1/sqrt.
+    let ctx = Context::create();
+    let ir = build_from_text(&ctx, "r", &unop_pd("osc~ 440", "rsqrt~"))
+        .print_to_string()
+        .to_string();
+    assert!(ir.contains("fcmp ogt float"), "{}", ir);
+    assert!(ir.contains("call float @llvm.sqrt.f32("), "{}", ir);
+    assert!(ir.contains("= fdiv float 1.000000e+00,"), "{}", ir);
+    assert!(ir.contains("select i1 %rsqrt_keep"), "{}", ir);
+    assert!(!ir.contains("bitcast float"), "NONE path is a select: {}", ir);
+    // osc~ 440 alone carries hvcc's 2 fmas; rsqrt~ adds none.
+    assert_eq!(ir.matches("call float @llvm.fma.f32(").count(), 2, "{}", ir);
+    assert_no_fast_math(&ir, "rsqrt~");
+}
+
+/// hvcc-mode JIT bit-exact vs the op-for-op hvcc reference:
+///   q8_rsqrt~ (unmasked): +inf at 0, NaN for a negative, 1/sqrt otherwise;
+///   rsqrt~ (masked): every input <= 0 (and NaN) gives +0.0, never NaN.
+#[test]
+fn rsqrt_hvcc_mode_jit_bit_exact() {
+    let ks: [f32; 9] = [-1.0, -0.0, 0.0, 1.0e-40, -1.0e-40, 4.0, 2.0, 1.0e30, 0.25];
+    for k in ks {
+        // q8_rsqrt~ raw.
+        let ctx = Context::create();
+        let v = jit_render(&rsqrt_mode_module(&ctx, k, "q8_rsqrt~", pdparse::CompatMode::Hvcc), 2);
+        for x in &v {
+            assert_eq!(x.to_bits(), rsqrt_raw_ref(k).to_bits(), "q8_rsqrt~ hvcc of {:e}", k);
+        }
+        // rsqrt~ masked.
+        let ctx = Context::create();
+        let v = jit_render(&rsqrt_mode_module(&ctx, k, "rsqrt~", pdparse::CompatMode::Hvcc), 2);
+        for x in &v {
+            assert_eq!(x.to_bits(), rsqrt_masked_ref(k).to_bits(), "rsqrt~ hvcc of {:e}", k);
+        }
+    }
+    // 0 -> +inf (raw), -2 -> NaN (raw).
+    let ctx = Context::create();
+    let z = jit_render(&rsqrt_mode_module(&ctx, 0.0, "q8_rsqrt~", pdparse::CompatMode::Hvcc), 1)[0];
+    assert_eq!(z.to_bits(), f32::INFINITY.to_bits(), "q8_rsqrt~ of 0 is +inf");
+    let ctx = Context::create();
+    let n = jit_render(&rsqrt_mode_module(&ctx, -2.0, "q8_rsqrt~", pdparse::CompatMode::Hvcc), 1)[0];
+    assert!(n.is_nan(), "q8_rsqrt~ of a negative is NaN");
+}
+
+/// pd modes (libpd AND pdlang): BOTH `rsqrt~` and `q8_rsqrt~` are Pd's masked
+/// `f <= 0 ? 0 : 1/sqrt(f)` (same class in d_math.c). The IR is the masked
+/// shape and the JIT is bit-exact vs `rsqrt_masked_ref` — NO +inf or NaN even
+/// for q8_rsqrt~ at 0 / a negative. No fast-math.
+#[test]
+fn rsqrt_pd_modes_masked_both_names() {
+    let ks: [f32; 9] = [-1.0, -0.0, 0.0, 1.0e-40, -1.0e-40, 4.0, 2.0, 1.0e30, 0.25];
+    for m in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        for obj in ["rsqrt~", "q8_rsqrt~"] {
+            // IR: masked (fcmp ogt + sqrt + fdiv + select), no fast-math. Use a
+            // non-constant (osc~) input so the `x > 0` compare is not folded.
+            let ctx = Context::create();
+            let mut p = pdparse::parse_patch(&unop_pd("osc~ 440", obj)).unwrap();
+            p.compat = m;
+            let ir = build_module_from_graph(&ctx, "r", &p)
+                .expect("lowers")
+                .print_to_string()
+                .to_string();
+            assert!(ir.contains("fcmp ogt float"), "{} {:?}: {}", obj, m, ir);
+            assert!(ir.contains("= fdiv float 1.000000e+00,"), "{} {:?}: {}", obj, m, ir);
+            assert!(ir.contains("select i1 %rsqrt_keep"), "{} {:?}: {}", obj, m, ir);
+            assert_no_fast_math(&ir, obj);
+            // JIT: every edge finite, bit-exact vs the Pd-masked reference.
+            for k in ks {
+                let ctx = Context::create();
+                let v = jit_render(&rsqrt_mode_module(&ctx, k, obj, m), 2);
+                for x in &v {
+                    assert_eq!(
+                        x.to_bits(),
+                        rsqrt_masked_ref(k).to_bits(),
+                        "{} {:?} of {:e}",
+                        obj,
+                        m,
+                        k
+                    );
+                    assert!(!x.is_nan(), "{} {:?} of {:e} is NaN", obj, m, k);
+                }
+            }
+        }
+    }
+}
+
+/// An edge into inlet 1 of rsqrt~ / q8_rsqrt~ is a hard error (one signal
+/// inlet, like sqrt~); creation args are ignored (hvcc's abstractions carry no
+/// @hv_arg).
+#[test]
+fn rsqrt_inlet1_hard_error_and_args_ignored() {
+    for obj in ["rsqrt~", "q8_rsqrt~"] {
+        let pd = format!(
+            "#N canvas 0 0 300 200 10;\n\
+                 #X obj 23 21 osc~ 440;\n\
+                 #X obj 23 51 {};\n\
+                 #X obj 23 81 dac~;\n\
+                 #X obj 120 21 sig~ 0.1;\n\
+                 #X connect 0 0 1 0;\n\
+                 #X connect 3 0 1 1;\n\
+                 #X connect 1 0 2 0;\n",
+            obj
+        );
+        let ctx = Context::create();
+        let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap())
+            .expect_err("edge into inlet 1 must be a hard error");
+        assert!(err.contains(obj) && err.contains("inlet 1"), "{}", err);
+        // `<obj> 5` lowers like `<obj>` (args ignored).
+        let plain = build_from_text(&ctx, "a", &unop_pd("osc~ 440", obj))
+            .print_to_string()
+            .to_string();
+        let with = build_from_text(&ctx, "a", &unop_pd("osc~ 440", &format!("{} 5", obj)))
+            .print_to_string()
+            .to_string();
+        assert_eq!(plain, with, "{} 5 must lower like {}", obj, obj);
+    }
+}
+
 // ===== cycle 31: biquad~ + cpole~ / czero~ / czero_rev~ (signal-only) =====
 
 /// Left channel of a block-major render, as one stream.
