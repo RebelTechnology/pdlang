@@ -2953,3 +2953,57 @@ Probes (`harness/evidence/sigset-cycle169/probes`, the `vanobj-pd` leg of `full`
 over tables of 3 to 10 points switched and back from a loadbang, a metro and host `[r pin]` / `[r pinb]`, a `table`
 a control `tabwrite` fills, two readers, a box of two `set`s, a `set` of the reader's own table. Evidence:
 `harness/evidence/sigset-cycle169/RESULTS.md`.
+
+**Writer note (cycle 170).** This section's reader `set` and section 59's writer `set` are the two halves of
+B-OP10 step 3d. The refusal in point 4 above ("a candidate a `tabwrite~` writes") is KEPT, not narrowed: a reader
+whose OWN `set` candidate is a table a `tabwrite~` writes is still refused here. The separate case a reader reads a
+table a `tabwrite~` `set`-re-targets (so the reader resolves to the writer's candidate slot, section 59 point 3) is
+NEW and accepted; it is not this section's refusal.
+
+## 59. A constant `set` re-targets a signal `tabwrite~` in libpd / pdlang mode (cycle 170, D5 / B-OP10 step 3d, writer half)
+
+The writer parallel of section 58: a constant `set NAME` (a plain symbol, from a message box on any queue route) into
+inlet 0 of a `tabwrite~` re-targets the writer, so from the next block it records its input into table NAME. Pd 0.56-5
+(pure-data f009fd8d `src/d_array.c`): `tabwrite_tilde_set` (d_array.c:223) calls `arrayvec_set`, resolving the named
+array AT THE SET, and `canvas_update_dsp` only when the channel count changes (d_array.c:230); `tabwrite_tilde_perform`
+(d_array.c:187) writes the input from `d_phase` (set by `bang` / `start`, d_array.c:205) up to the resolved array's
+length, one-shot (`d_phase = MAX_PHASE` at the end, d_array.c:210). So a single-channel `set NAME` swaps which table's
+run-time slot the writer records into, and the write length follows the new table's length. hvcc mode is unchanged (C3).
+
+1. **Candidates** (`pd_tab_set_names`, section 57's rule, already generic over a reader or writer node): the writer's
+   own table first, then every table a `set NAME` message box wired to its inlet 0 names, in order. A `set` box is a
+   re-target only when it names at least one real alternative table (`q_tabsel_target`, build_queue.rs); a `set` that
+   names only the writer's own table or an unknown table is NOT a re-target and falls through to the writer path's
+   existing `set`-into-`tabwrite~` refusal (`PD_TABW_SET_REFUSAL`). The writer still takes `bang` / `start` / `stop`
+   on the same inlet (`q_tabw_target`), so it keeps both a command cell and the selector cell.
+2. **Cell** (`q_tabsel_target`, build_queue.rs; `QSim::send_sig_tabsel`, qsim.rs): a re-targeted writer has one
+   selector cell, 0 at creation (its own table). `set NAME` stores NAME's position in the candidate list at the
+   message (Pd resolves the array at the `set`); `bang` / `start` / `stop` go to the command cell. The selector cell is
+   kept with the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: none has both), found by the
+   writer's node.
+3. **Sample loop** (`TabW::alts`, `tabw_sample` / the `tabw_sample_sel` dispatch, eval/tabsig.rs; `build.rs` allocates
+   one `PdTab` run-time slot per candidate, keyed `(writer node, k+1 as f32, PdTab)`, each initialised to its own
+   table's data and length): the writer reads the selector cell and records this sample into the selected candidate's
+   slot only, clamped to that candidate's length; the non-selected tables keep their phase (Pd only touches the
+   resolved array). A reader (`tabread~` / `tabread4~` / `tabosc4~` / `tabplay~`) of a table the writer `set`-re-targets
+   resolves to the writer's slot for that candidate (`tabw_set_writer`), so it reads what the re-targeted writer wrote;
+   this requires the reader to run before the writer in Pd's DSP order (the same bar as the own-table writer,
+   section 57 / cycle 147: the per-sample body cannot show the whole tick's writes to a reader Pd runs after it).
+4. **Refused**, each naming the writer or the message box (the `pd_tab_set_names` refusals of point 1 are reused, not
+   restated): a `set` naming a table another `tabwrite~` or a control writer also writes (two writers, B88); a
+   candidate written at run time by any other object (another `tabwrite~`, a control `tabwrite` / `array`, a `send` /
+   `qlist`) — a run-time-written candidate the writer would also record into is not built this cycle, only a read-only
+   patch table is a candidate; a reader Pd runs after the writer (point 3). A `set` into `tabplay~` stays refused.
+5. **Resolution self-reference.** Because a reader of a re-targeted table resolves to the writer's slot
+   (`tabw_set_writer`), and the writer resolves its own candidates (`tabw_alts`), the two must not recurse into each
+   other: `tabw_set_writer` gets a candidate's slot index from `pd_tab_set_names` directly (own at position 0, each alt
+   at `k+1`), not from `tabw_alts`, and short-circuits when the "reader" node IS the writer; `tabw_alts` treats a
+   candidate whose resolved writer is THIS writer as the expected self-reference, only a DIFFERENT writer is a
+   two-writer refusal. (Before this, the resumed implementation overflowed the stack on a reader over a re-targeted
+   table; the regression test is `tabwset_cycle170_tests::reader_over_retargeted_table_lowers_no_recursion`.)
+
+Probes (`harness/evidence/tabwset-cycle170/probes`, the `vanobj-pd` leg of `full`): 8 patches, a `tabwrite~` switched
+between tables of different lengths and back (and among three) from a loadbang, a metro and host `[r pin]` / `[r pinb]`,
+read back by a `tabread~` / `tabread4~` ordered before the writer; two independent writers, a one-box-two-`set`s, a
+length-clamp row. Each inf dB vs libpd with a line-exact trace in both pd modes, refused on master 8c492f12. Evidence:
+`harness/evidence/tabwset-cycle170/RESULTS.md`.
