@@ -128,7 +128,18 @@ fn pd_int(f: f32) -> Option<i64> {
 /// Cycle 160 (w1-mtabsig, B88): `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
 /// without a queue): a table a control `tabwrite` / `array set` writes is read from its queue cells.
 /// Cycle 169: a resolved reader table: its points, its message-driven `tabwrite~`'s node, the `set` candidates.
-pub(in crate::slice0) type ReaderTable = (Rc<[f32]>, Option<(usize, f32)>, Vec<TabSig>);
+pub(in crate::slice0) type ReaderTable = (Rc<[f32]>, WriterSlot, Vec<TabSig>);
+
+/// Cycle 170 (w1-tabwset): a pd-mode reader's resolved writer slot: the writer node and its candidate-slot
+/// discriminator (0.0 the writer's own table, `k + 1` the table it `set`-re-targets at as candidate `k`), or `None`
+/// for a read-only / control-written table. Threaded from [`tabw_writer`] to resolve the reader's `PdTab` slot.
+pub(in crate::slice0) type WriterSlot = Option<(usize, f32)>;
+
+/// Cycle 170: a writer's `set`-re-targetable candidate tables: each name and its points.
+pub(in crate::slice0) type WriterAlts = Vec<(String, Rc<[f32]>)>;
+
+/// Cycle 170: a resolved table's points and its writer slot ([`WriterSlot`]).
+pub(in crate::slice0) type TableData = (Rc<[f32]>, WriterSlot);
 
 pub(in crate::slice0) fn pd_table_w(
     patch: &Patch,
@@ -245,7 +256,7 @@ fn table_by_name(
     reader: &pdparse::Node,
     name: &str,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
+) -> Result<TableData, String> {
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| t == name) {
         return mtab_table(patch, reader, name, *len as usize);
     }
@@ -261,7 +272,7 @@ fn mtab_table(
     reader: &pdparse::Node,
     name: &str,
     len: usize,
-) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
+) -> Result<TableData, String> {
     if let Some((n, why)) = writer_of(patch, name, None, true) {
         return Err(refuse(
             reader,
@@ -886,7 +897,7 @@ pub(in crate::slice0) fn tabw_table(
 pub(in crate::slice0) fn tabw_alts(
     patch: &Patch,
     writer: &pdparse::Node,
-) -> Result<Vec<(String, Rc<[f32]>)>, String> {
+) -> Result<WriterAlts, String> {
     // No `set` box wired to the writer: no candidates (keeps today's single-table writer unchanged).
     let has_set = patch.edges.iter().any(|e| {
         e.dst_node == writer.index
@@ -936,7 +947,7 @@ pub(in crate::slice0) fn tabw_alts(
 /// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
 /// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
 /// writer that takes no message never records: the table stays as loaded).
-fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<(usize, f32)>, String> {
+fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<WriterSlot, String> {
     let tw: Vec<&pdparse::Node> = patch
         .nodes
         .iter()
@@ -1065,12 +1076,8 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<
 /// `k + 1` (its index in [`tabw_alts`]), or `None` when no writer `set`-targets `name`. Requires the reader to run
 /// before the writer in Pd's DSP order (the reader sees the write only from the next tick), the writer to be lowered
 /// (`q_tabw_target`), and at most one such writer.
-fn tabw_set_writer(
-    patch: &Patch,
-    src: &pdparse::Node,
-    name: &str,
-) -> Result<Option<(usize, f32)>, String> {
-    let mut hit: Option<(usize, f32)> = None;
+fn tabw_set_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<WriterSlot, String> {
+    let mut hit: WriterSlot = None;
     for w in &patch.nodes {
         if w.kind != NodeKind::Object || w.name != "tabwrite~" {
             continue;
@@ -1134,11 +1141,7 @@ fn tabw_set_writer(
 
 /// The table `name` that `src` (a pd-mode reader or writer) uses, as Pd sizes and fills it at load, and its
 /// message-driven writer if any; or the refusal naming why it is not lowered.
-fn table_of(
-    patch: &Patch,
-    reader: &pdparse::Node,
-    name: &str,
-) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
+fn table_of(patch: &Patch, reader: &pdparse::Node, name: &str) -> Result<TableData, String> {
     let name = name.to_string();
     let writer = tabw_writer(patch, reader, &name)?;
     let skip = patch
@@ -2194,7 +2197,7 @@ pub(in crate::slice0) fn pd_tabosc(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
+) -> Result<TableData, String> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -2666,7 +2669,7 @@ pub(in crate::slice0) fn pd_tabplay(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
+) -> Result<TableData, String> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {

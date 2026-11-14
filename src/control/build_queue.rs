@@ -2279,19 +2279,27 @@ pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
     };
     if n.name == "tabwrite~" {
         // Cycle 170: a `tabwrite~` re-targeted by at least one `set` box on inlet 0 (its other edges are its
-        // commands, checked by the writer path).
-        return p
+        // commands, checked by the writer path). A `set` box naming no real alternative table (an invalid or own-only
+        // name) is not a re-target: it falls through to the writer path's existing `set` refusal.
+        let has_box = p
             .edges
             .iter()
             .any(|e| e.dst_node == n.index && pd_ctl_edge(p, e) && is_set_box(e));
+        return has_box && pd_tab_set_names(p, n).map(|v| v.len() > 1).unwrap_or(false);
     }
     if matches!(n.name.as_str(), "tabread~" | "tabread4~") {
-        let mut ctl = p
+        let mut saw = false;
+        for e in p
             .edges
             .iter()
             .filter(|e| e.dst_node == n.index && pd_ctl_edge(p, e))
-            .peekable();
-        return ctl.peek().is_some() && ctl.all(|e| is_set_box(e));
+        {
+            saw = true;
+            if !is_set_box(e) {
+                return false;
+            }
+        }
+        return saw;
     }
     false
 }
