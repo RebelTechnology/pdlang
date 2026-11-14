@@ -686,7 +686,7 @@ hvcc's order there. Measured on `pinc_dev` (`i1/pinc_k.pd` holds `[pinc_m]`, in 
 pdlang (every mode) loads `root3/pinc_m.pd`; by the same rule pdlang finds a root-dir sibling from such an abstraction without `-I`
 too, where Pd would not create the box (from the source; not measured). A follow-up in the loop's backlog (B132).
 
-### 2.21 A `#X connect` to a missing box, outlet or inlet (cycle 166, B57, as built and measured)
+### 2.21 A `#X connect` to a missing box, outlet or inlet, or repeated (cycles 166-167, B57, as built and measured)
 
 **The rule.** `pdtree::bad_connects` checks every `#X connect` of a file, in its own canvas, as vanilla Pd 0.56-5's
 `canvas_connect` (`src/g_editor.c`) does: the source and destination ordinal must name a box of the canvas, the outlet must be below the
@@ -715,13 +715,23 @@ diagnostic (`dac~ (object 1) has 2 inlet(s) but ...`, every `harness/corpus-erro
 abstraction is checked against hvcc's own file (`libs/pd/<class>.pd`'s lets, the generated `HVCC_LIB_LETS`): hvcc's `list` has 3
 outlets and its `tabwrite` 1, so `harness/forms/probes/f85_la18.pd` and `f83_tw22.pd` keep compiling, as in hvcc.
 
-**Measured** (`harness/evidence/badconn-cycle166/RESULTS.md`): the census over `harness/corpus.txt`, the OWL library, FascinationMachine
-I-V and hvcc's `tests/pd` finds no such connect (Pd's own "connection failed" lines there are `@hv_obj` boxes and one duplicate pair);
-the probes render inf dB vs libpd in both pd modes; release irdiff vs master is identical in hvcc mode and differs in the pd modes only
-on five probes that hold such a connect.
+**Repeated connects (cycle 167, B57).** A `#X connect` record identical to an earlier one of its canvas (same source, outlet,
+destination and inlet; `pdtree::dup_connects`) is refused by Pd: `canvas_connect` finds the pair already connected
+(`canvas_isconnected`, a debug-level "io pair already connected"), posts the same "connection failed" line and keeps the first.
+libpd / pdlang mode leave the repeat out of the inlined text with one warning `pdlang: warning: <file>:<line>:<col>: \`#X connect a b c
+d\` repeats the connection made at line <L> ("io pair already connected"); the repeat is dropped, as vanilla Pd drops it ("connection
+failed")`; the warnings of a file (bad and repeated) come in parse order. A repeat of a bad connect is only bad (Pd made no first
+connection). Only records read from a file are checked: an edge pdlang makes itself is never a repeat. hvcc mode keeps both, as hvcc
+does: `PdGraph.add_parsed_connection` appends both, and hvcc's C sums the signal twice (`__hv_add_f(Bf1, Bf1, ...)`) and sends a
+control message twice (`harness/evidence/dupconn-cycle167/runs/hvcc_c.txt`); pdlang's hvcc mode matches it (`runs/probe-hvcc.txt`).
 
-**Not done.** A duplicate `#X connect` (Pd: "io pair already connected", the second dropped) is kept in every mode; Pd's posts are not
-reproduced; `render-emit-*` (`src/main.rs`) drops the same connects but does not print the warnings.
+**Measured** (`harness/evidence/badconn-cycle166/RESULTS.md`, `harness/evidence/dupconn-cycle167/RESULTS.md`): the census over
+`harness/corpus.txt`, the OWL library, FascinationMachine I-V and hvcc's `tests/pd` finds no bad connect (Pd's own "connection
+failed" lines there are `@hv_obj` boxes) and one repeated pair (quadsine's `mmp_delaywavey.pd`, not gated, refused before and after);
+the probes render inf dB vs libpd in both pd modes; release irdiff vs master is identical in hvcc mode and differs in the pd modes only
+on probes that hold such a connect (and, cycle 167, in `render-emit-*`'s stderr, which now prints the warnings).
+
+**Not done.** Pd's posts are not reproduced in pdlang's trace (`harness/plibpd.py`'s CONSOLE drops them in the by-value compare).
 
 ## 3. The `expr` grammar
 

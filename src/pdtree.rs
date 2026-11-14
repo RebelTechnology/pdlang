@@ -865,7 +865,8 @@ pub struct LoadInfo {
     /// display-only for hvcc, fm1-cycle65 [G1]).
     pub dropped_coords: usize,
     /// Cycle 166 (B57): `pdlang: warning:` lines of the load (`libpd` / `pdlang` mode: every `#X connect`
-    /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`]), in parse order.
+    /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`], and, cycle 167, every
+    /// `#X connect` repeating an earlier one of its canvas, [`dup_connects`]), in parse order per file.
     /// The loader prints nothing: its callers print these.
     pub warnings: Vec<String>,
     /// Cycle 166 (B57): hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
@@ -1655,6 +1656,65 @@ pub fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) -> Vec<Ba
     out
 }
 
+/// Cycle 167 (B57): a `#X connect` record that repeats an earlier one of the same canvas (same source, outlet,
+/// sink and inlet). Vanilla Pd 0.56-5 refuses it at load (`canvas_connect`: `canvas_isconnected`, "io pair
+/// already connected", then "connection failed") and keeps the first; hvcc keeps both
+/// (harness/evidence/dupconn-cycle167/RESULTS.md).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DupConnect {
+    /// The repeated `#X connect` record (index into [`PdFile::records`]).
+    pub rec: usize,
+    pub pos: Pos,
+    pub canvas: CanvasId,
+    pub connect: Connect,
+    /// The position of the first record of the pair, which Pd keeps.
+    pub first: Pos,
+}
+
+impl DupConnect {
+    /// The repeat, in words.
+    pub fn describe(&self) -> String {
+        let k = &self.connect;
+        format!(
+            "`#X connect {} {} {} {}` repeats the connection made at line {} (\"io pair already connected\")",
+            k.src, k.outlet, k.dst, k.inlet, self.first.line
+        )
+    }
+}
+
+/// Cycle 167 (B57): every `#X connect` record of `f` (all its canvases) identical to an earlier one of its canvas,
+/// in parse order. `bad` are `f`'s [`bad_connects`]: a repeat of a refused connect is itself refused there (Pd
+/// finds no connection to repeat, and the same missing end), so it is never listed here. Only records read from
+/// the file are seen: an edge pdlang makes itself is never a repeat.
+pub fn dup_connects(f: &PdFile, bad: &[BadConnect]) -> Vec<DupConnect> {
+    let refused: std::collections::HashSet<usize> = bad.iter().map(|b| b.rec).collect();
+    let mut out = Vec::new();
+    for c in &f.canvases {
+        let mut seen: std::collections::HashMap<(usize, usize, usize, usize), Pos> =
+            std::collections::HashMap::new();
+        for k in &c.connects {
+            if refused.contains(&k.rec) {
+                continue;
+            }
+            let key = (k.src, k.outlet, k.dst, k.inlet);
+            match seen.get(&key) {
+                Some(first) => out.push(DupConnect {
+                    rec: k.rec,
+                    pos: k.pos,
+                    canvas: c.id,
+                    connect: k.clone(),
+                    first: *first,
+                }),
+                None => {
+                    seen.insert(key, k.pos);
+                }
+            }
+        }
+    }
+    out.sort_by_key(|d| d.pos.offset);
+    out
+}
+
 /// One `$` atom resolved as hvcc's `__resolve_object_args` does ([A16]), on the RAW token text:
 /// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`).
 /// `Ok(None)`: nothing to replace. Errors: the `$1` / `$10` prefix ambiguity (hvcc iterates a
@@ -1814,13 +1874,18 @@ impl Expander {
         // harness/forms/probes/f85_la18.pd compiles in hvcc).
         let bad = bad_connects(f, &|class| self.abs_ports(&local, class));
         let mut dropped = std::collections::HashSet::new();
+        // the pd modes' warnings of this file, by source offset (bad and repeated connects, in parse order)
+        let mut warns: Vec<(usize, String)> = Vec::new();
         for b in &bad {
             let what = b.describe(f);
             if self.builtin_first {
-                self.info.warnings.push(format!(
-                    "pdlang: warning: {}:{}:{}: {}; the connection is dropped, as vanilla Pd drops it \
-                     (\"connection failed\")",
-                    f.path, b.pos.line, b.pos.col, what
+                warns.push((
+                    b.pos.offset,
+                    format!(
+                        "pdlang: warning: {}:{}:{}: {}; the connection is dropped, as vanilla Pd drops it \
+                         (\"connection failed\")",
+                        f.path, b.pos.line, b.pos.col, what
+                    ),
                 ));
                 dropped.insert(b.rec);
             } else {
@@ -1859,6 +1924,27 @@ impl Expander {
                 );
             }
         }
+        // Cycle 167 (B57): a `#X connect` repeating an earlier one of its canvas. Pd refuses it ("io pair already
+        // connected", then "connection failed") and keeps the first: the pd modes drop the repeat with a warning.
+        // hvcc keeps both (harness/evidence/dupconn-cycle167/runs/hvcc_*.txt): hvcc mode keeps both (C3).
+        if self.builtin_first {
+            for d in dup_connects(f, &bad) {
+                warns.push((
+                    d.pos.offset,
+                    format!(
+                        "pdlang: warning: {}:{}:{}: {}; the repeat is dropped, as vanilla Pd drops it \
+                         (\"connection failed\")",
+                        f.path,
+                        d.pos.line,
+                        d.pos.col,
+                        d.describe()
+                    ),
+                ));
+                dropped.insert(d.rec);
+            }
+        }
+        warns.sort_by_key(|w| w.0);
+        self.info.warnings.extend(warns.into_iter().map(|w| w.1));
         for (ri, r) in f.records.iter().enumerate() {
             if dropped.contains(&ri) {
                 changed = true;
@@ -2824,6 +2910,10 @@ mod incpath_tests;
 /// Cycle 166 (B57): a `#X connect` to a missing box, outlet or inlet.
 #[cfg(test)]
 mod badconn_tests;
+
+/// Cycle 167 (B57): a `#X connect` repeating an earlier one of its canvas.
+#[cfg(test)]
+mod dupconn_tests;
 
 #[cfg(test)]
 mod tests {
