@@ -8,6 +8,7 @@
 //! return the candidates, and every shape not built is refused with a text naming the box. hvcc mode: never. The
 //! renders against libpd: harness/evidence/tabwset-cycle170/RESULTS.md.
 use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];

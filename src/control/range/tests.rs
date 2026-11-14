@@ -8,6 +8,7 @@
 //! test reads a point value; `strict_tests.rs` checks it over a grid of non-empty intervals.
 
 use super::*;
+use crate::control::*;
 
 const INF: f64 = f64::INFINITY;
 

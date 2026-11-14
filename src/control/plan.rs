@@ -1,5 +1,7 @@
 //! Building the `ControlPlan` (static, timed, sig->ctl and queue paths) and its shared helpers.
 
+#[cfg(test)]
+use super::range::RANGE_SWITCH_TEST;
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_warning, binop_inlet_is_mixed,
     binop_mix_refusal, binop_of, bng_names_empty, build_queue, bus_name, c63_queue_entry,
