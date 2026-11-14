@@ -3,8 +3,8 @@
 //! outputs zeros and does not advance; a float switches it at a tick start; every shape pdlang does not build is refused
 //! with its own text naming `switch~`; hvcc mode keeps its B50 refusal. The renders against libpd:
 //! harness/evidence/switch-cycle155/RESULTS.md.
-use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 

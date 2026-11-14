@@ -2,8 +2,8 @@
 //! the slot ([`super::pd_vcf_qcoefs`], words 3-5 of [`super::PD_VCF_WORDS`]) instead of computed per sample. Every
 //! test renders a whole patch with the cached kernel and with master's per-sample kernel
 //! ([`super::PD_VCF_Q_PER_SAMPLE`]) and requires every output bit equal, in both pd modes and two host partitions.
-use super::*;
 use crate::slice0::pdvcf_cycle120_tests as c120;
+use crate::slice0::*;
 
 const PARTS: [usize; 2] = [64, 37];
 

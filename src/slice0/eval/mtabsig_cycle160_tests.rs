@@ -5,7 +5,7 @@
 //! after load-time writes; every shape still refused, by its text; hvcc mode unchanged. The renders against libpd:
 //! harness/evidence/mtabsig-cycle160/RESULTS.md.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 

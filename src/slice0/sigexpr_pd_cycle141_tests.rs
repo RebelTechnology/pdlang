@@ -3,8 +3,8 @@
 //! vector operand's element-wise float rules, the int-converting operators, an `if` with a scalar or a vector
 //! condition, the top-level broadcast, several outlets, and the pd-mode refusals.
 
-use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 fn from_text(text: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdparse::hvcc_mode(

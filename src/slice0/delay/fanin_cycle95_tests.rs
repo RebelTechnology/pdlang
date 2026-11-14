@@ -2,6 +2,7 @@
 //! DF01-DF12; own sweep rows `harness/forms/sweep-rows-delfan.txt`).
 
 use super::*;
+use crate::slice0::*;
 use inkwell::context::Context;
 
 /// A patch of `objs` (one per line, index = line number) and `conns` as `(src, outlet, dst, inlet)`.

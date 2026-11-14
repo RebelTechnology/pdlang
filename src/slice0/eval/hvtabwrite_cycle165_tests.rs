@@ -4,7 +4,7 @@
 //! end-of-table stop sample hvcc's float maths gives); a reader before the writer in hvcc's order; each new hvcc-mode
 //! refusal by its text.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 fn pp(text: &str) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");

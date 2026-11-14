@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::expr::{cfold, pdfold};
+use crate::slice0::*;
 
 type F3 = unsafe extern "C" fn(f32, f32, f32) -> f32;
 
