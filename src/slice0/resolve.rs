@@ -1183,14 +1183,16 @@ fn resolve_table(
                 .unwrap_or(&[]);
             let (data, writer, alts) = tabsig::pd_table_w(patch, src, mtabs)?;
             // Cycle 147 (w2-tabwrite): a table a message-driven tabwrite~ writes is read from its run-time slot.
-            let slot = writer.map(|w| {
+            // Cycle 170 (w1-tabwset): `writer` carries the slot discriminator (0: the writer's own table, `k + 1`: a
+            // table the writer `set`-re-targets at), so a reader of a `set`-written candidate reads that slot.
+            let slot = writer.map(|(w, disc)| {
                 match lops_order
                     .iter()
-                    .position(|(ni, _, k)| *ni == w && *k == FilterKind::PdTab)
+                    .position(|(ni, d, k)| *ni == w && *d == disc && *k == FilterKind::PdTab)
                 {
                     Some(i) => i,
                     None => {
-                        lops_order.push((w, 0.0, FilterKind::PdTab));
+                        lops_order.push((w, disc, FilterKind::PdTab));
                         lops_order.len() - 1
                     }
                 }
@@ -1253,20 +1255,23 @@ fn resolve_table(
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
             let (data, writer) = tabsig::pd_tabosc(patch, src, mtabs)?;
-            let slot_of =
-                |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
-                    match lops_order
-                        .iter()
-                        .position(|(n, _, kk)| *n == ni && *kk == k)
-                    {
-                        Some(i) => i,
-                        None => {
-                            lops_order.push((ni, 0.0, k));
-                            lops_order.len() - 1
-                        }
+            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>,
+                           ni: usize,
+                           disc: f32,
+                           k: FilterKind| {
+                match lops_order
+                    .iter()
+                    .position(|(n, d, kk)| *n == ni && *d == disc && *kk == k)
+                {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((ni, disc, k));
+                        lops_order.len() - 1
                     }
-                };
-            let tslot = writer.map(|w| slot_of(lops_order, w, FilterKind::PdTab));
+                }
+            };
+            // Cycle 170 (w1-tabwset): `writer` carries the candidate slot discriminator.
+            let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
             let freq = if srp.inlet_order.edges(src.index, 0).is_empty() {
                 Signal::Sig(zero_inlet_key(src.index), 0.0)
             } else {
@@ -1280,7 +1285,7 @@ fn resolve_table(
                     srp,
                 )?
             };
-            let slot = slot_of(lops_order, src.index, FilterKind::PdTabOsc);
+            let slot = slot_of(lops_order, src.index, 0.0, FilterKind::PdTabOsc);
             Ok(Signal::TabOsc(
                 src.index,
                 slot,
@@ -1308,21 +1313,24 @@ fn resolve_table(
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
             let (data, writer) = tabsig::pd_tabplay(patch, src, mtabs)?;
-            let slot_of =
-                |lops_order: &mut Vec<(usize, f32, FilterKind)>, ni: usize, k: FilterKind| {
-                    match lops_order
-                        .iter()
-                        .position(|(n, _, kk)| *n == ni && *kk == k)
-                    {
-                        Some(i) => i,
-                        None => {
-                            lops_order.push((ni, 0.0, k));
-                            lops_order.len() - 1
-                        }
+            let slot_of = |lops_order: &mut Vec<(usize, f32, FilterKind)>,
+                           ni: usize,
+                           disc: f32,
+                           k: FilterKind| {
+                match lops_order
+                    .iter()
+                    .position(|(n, d, kk)| *n == ni && *d == disc && *kk == k)
+                {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((ni, disc, k));
+                        lops_order.len() - 1
                     }
-                };
-            let tslot = writer.map(|w| slot_of(lops_order, w, FilterKind::PdTab));
-            let slot = slot_of(lops_order, src.index, FilterKind::PdTabPlay);
+                }
+            };
+            // Cycle 170 (w1-tabwset): `writer` carries the candidate slot discriminator.
+            let tslot = writer.map(|(w, disc)| slot_of(lops_order, w, disc, FilterKind::PdTab));
+            let slot = slot_of(lops_order, src.index, 0.0, FilterKind::PdTabPlay);
             Ok(Signal::TabPlay(
                 src.index,
                 slot,

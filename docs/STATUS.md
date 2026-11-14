@@ -301,7 +301,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first, a float or a non-constant `set`, many names | refused |
 | `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
-| `tabwrite~` in libpd / pdlang mode: writer before a reader, `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |
+| `tabwrite~` as Pd's tabwrite_tilde_set: a constant `set NAME` re-targets the writer among the patch's tables, from the next block | PASS |
+| `tabwrite~` in libpd / pdlang mode: writer before a reader, a non-constant `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |
 | `tabosc4~` phase inlet as Pd's tabosc4_tilde_ft1: a float sets the phase at the next tick start, the last one wins, any value | PASS |
 | `tabosc4~` float frequency over a `tabwrite~`-written table, readers first: the float is its scalar, a source in Pd's DSP order | PASS |
