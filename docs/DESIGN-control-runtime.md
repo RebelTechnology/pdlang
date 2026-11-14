@@ -2908,3 +2908,12 @@ switched between tables of different lengths and back, a `tabwrite` switched and
 `get` / `max`, three candidate tables (`#X array`, `table`, `array define`) with `set NAME, F` boxes, two boxes
 re-targeted to each other's table, the `set` from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence:
 `harness/evidence/tabset-cycle167/RESULTS.md`.
+
+## 58. A constant `set` into `tabread~` / `tabread4~` (cycle 168, D5 / B-OP10 step 3d, second part): NOT BUILT
+
+A `set` into a pd-mode signal reader is still refused. Cycle 168 only reworded the refusal that sections 52 and 53
+describe: a message into a signal object in a patch the run-time queue lowers now says so
+(`PD_SIGOBJ_COUPLING_REFUSAL`, plan.rs) instead of blaming "a patch with a `value`", which stays the text of a patch
+with a `value` / `v` box. The lowering needs a per-reader table selector cell the sample loop can read (a `TabSig`
+candidate list and a `QueueRt` list of selector words); design and the files it touches:
+`harness/evidence/sigset-cycle168/RESULTS.md`.

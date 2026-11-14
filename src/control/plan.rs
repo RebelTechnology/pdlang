@@ -1785,6 +1785,14 @@ pub const PD_VALUE_COUPLING_REFUSAL: &str =
     "a patch with a `value` is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
+/// Cycle 168 (w1-sigset): [`PD_TABW_COUPLING_REFUSAL`] for a patch with none of those boxes: a control table box or a
+/// message-driven signal reader puts the patch on the run-time queue, and a message into a signal object that is not a
+/// queue target (a `set` or a float into a signal table reader, say) is not lowered there. (Cycles 160-167 worded
+/// this as "a patch with a `value`" whatever the cause.)
+pub const PD_SIGOBJ_COUPLING_REFUSAL: &str =
+    "a message into this signal object (a `set` or a float into a signal table reader, say) is not lowered in a patch \
+     the run-time queue lowers in libpd / pdlang mode";
+
 /// Cycle 157 (w1-arrayread): [`PD_TABW_COUPLING_REFUSAL`] for a patch with an `array` box.
 pub const PD_ARRAY_COUPLING_REFUSAL: &str =
     "a patch with an `array` box is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
@@ -1836,8 +1844,14 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
                 PD_TABO_COUPLING_REFUSAL
             } else if patch.nodes.iter().any(is_pd_array_box) {
                 PD_ARRAY_COUPLING_REFUSAL
-            } else {
+            } else if patch
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Object && matches!(n.name.as_str(), "value" | "v"))
+            {
                 PD_VALUE_COUPLING_REFUSAL
+            } else {
+                PD_SIGOBJ_COUPLING_REFUSAL
             };
             return Err(cerr(
                 d,

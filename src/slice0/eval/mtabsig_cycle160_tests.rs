@@ -233,8 +233,8 @@ fn each_unbuilt_shape_keeps_its_refusal() {
                 "#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 8 0;\n",
             ),
             // A `set` into the reader: a message into a signal object on the queue (plan.rs's queue-coupling text).
-            "`tabread~` (node 8): a patch with a `value` is lowered on the run-time queue in libpd / pdlang mode, \
-             which does not lower this message into a signal object"
+            "`tabread~` (node 8): a message into this signal object (a `set` or a float into a signal table reader, say) \
+             is not lowered in a patch the run-time queue lowers in libpd / pdlang mode"
                 .to_string(),
         ),
         (
