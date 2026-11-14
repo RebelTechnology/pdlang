@@ -1064,6 +1064,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         mtab_rsz: None,
         mtab_lc: HashMap::new(),
         mtab_ovr: HashMap::new(),
+        tab_sel: HashMap::new(),
         arr_rand: HashMap::new(),
         arr_copy: HashMap::new(),
         stmt_max: MAX_QUEUE_FLAT_STMTS,
