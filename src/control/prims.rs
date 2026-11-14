@@ -1,6 +1,9 @@
 //! hvcc's control primitives: value / routing objects, `__symhash`, control tables, `__list`, message hashes.
 
-use super::*;
+use super::{
+    c_float_literal, c_int, cerr, is_list_store, is_seq_msg, plain_symbol, split_msg, Arg, Edge,
+    HashMap, MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
+};
 
 // ---- cycle 43 (w2-ctlvalue): value / routing / conversion objects --------
 //

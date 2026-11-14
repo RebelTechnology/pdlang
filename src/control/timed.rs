@@ -1,6 +1,10 @@
 //! The TIMED static class: symbolic timestamps, the decision tree over sample rates (`TimedPlan`).
 
-use super::*;
+use super::{
+    c_float_literal, cerr, ctl_succ, del_arg_ms, del_is_stop, expr_connected_in, is_ctl_supported,
+    is_list_store, is_signal_obj, ms2samples, print_label, refused_reason, Arg, HashMap, HashSet,
+    MAtom, Node, NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
+};
 
 // ===========================================================================
 // Cycle 45 (task 45.1, B19 step 8): the TIMED static class.

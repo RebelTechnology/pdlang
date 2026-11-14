@@ -1,6 +1,12 @@
 //! Static-path expansion of libs/pd abstractions and heavy-language objects into `@hv` primitive templates.
 
-use super::*;
+use super::{
+    bng_names_empty, case_hash, cerr, lib_template, table_ref, Arg, HashSet, Node, NodeKind,
+    HV_CAST_B, HV_CEIL, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
+    HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIB_MAKENOTE, LIB_RANDOM,
+    LIB_STRIPNOTE, LIB_TGL, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM, PD_MTOF, PD_POWTODB,
+    PD_RANDOM, PD_RMSTODB, PD_STRIPNOTE, SYMBOL_HASH_ARG_REFUSAL,
+};
 
 /// One object of an expansion template.
 #[derive(Clone, Debug)]

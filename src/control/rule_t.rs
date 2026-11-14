@@ -1,6 +1,10 @@
 //! Rule T: the pass-2 elapsed-time walk and the restartable-feeder timing bound.
 
-use super::*;
+use super::{
+    body_lets, pd_windows, range_walk, range_wild_cells, rt_binop, rt_unop, sched_count,
+    sched_count_ps, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv, QCond, QDelay, QStmt,
+    QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, PD_DELAY_SLOTS_MAX, QE, QV, TIMED_SR_FLOOR_HZ,
+};
 
 // ---- cycle 77 (w1-fm13, B77 (a)): Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
 //
