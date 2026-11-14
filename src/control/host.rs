@@ -1,6 +1,9 @@
 //! Run-time queue diagnostics, host events and the MIDI input / output objects.
 
-use super::*;
+use super::{
+    bus_name, extern_decl, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg,
+    qbus_name, split_msg, Arg, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG,
+};
 
 // ---- the queue path: diagnostics ---------------------------------------------
 

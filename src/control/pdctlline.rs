@@ -24,7 +24,7 @@
 //! outputs `targetval` exactly as Pd's; it lands in a later 64-sample tick than Pd's only when the target time lies
 //! that close below a tick end.
 
-use super::*;
+use super::{Arg, Node};
 
 /// The cells of one pd-mode control `line`, from its first cell.
 pub const PD_LINE_CELLS: u32 = 11;

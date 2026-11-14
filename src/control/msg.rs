@@ -1,6 +1,9 @@
 //! Message boxes, labels, buses, remote sends, trigger casts and the static path's refusal reasons.
 
-use super::*;
+use super::{
+    hash_atom, is_signal_obj, symhash_ok, Arg, BoxAtom, Edge, HashMap, HashSet, MAtom, Node,
+    NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
+};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
 pub(super) type SynOrigin = HashMap<usize, (usize, String)>;

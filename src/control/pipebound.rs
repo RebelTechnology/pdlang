@@ -24,7 +24,10 @@
 //! at most one sample, so `floor((W r + 2) / (L r - 1)) + 1` at r = 8 samples / ms, which bounds every sr >= 8 kHz
 //! (`QueuePlan::sr_floor`).
 
-use super::*;
+use super::{
+    decide_cond, BinOp, HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, HV_DELAY_SLOTS, QE,
+    QV, TIMED_SR_FLOOR_HZ,
+};
 
 /// The largest pd-mode pool of one delay.
 pub const PD_DELAY_SLOTS_MAX: u32 = 64;

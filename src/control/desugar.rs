@@ -1,6 +1,12 @@
 //! Patch rewrites before the schedule: cyclone binops, signal-binop `__var`s, GUI objects, value-object expansion.
 
-use super::*;
+use super::{
+    bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
+    is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
+    plain_symbol, raw_reaches_signal, split_msg, table_resolves, tgl_names_empty, Arg, Edge,
+    HashMap, HashSet, Node, NodeKind, Patch, SynOrigin, TObj, TableDef, GUI_GEN_TAG,
+    MIDI_IN_RECEIVERS,
+};
 
 // ---------------------------------------------------------------------------------------------
 // Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them

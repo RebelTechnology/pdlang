@@ -1,6 +1,39 @@
 //! Building the `ControlPlan` (static, timed, sig->ctl and queue paths) and its shared helpers.
 
-use super::*;
+#[cfg(test)]
+use super::range::RANGE_SWITCH_TEST;
+use super::{
+    augment_remote, binop_always_stateful, binop_arg, binop_arg_warning, binop_inlet_is_mixed,
+    binop_mix_refusal, binop_of, bng_names_empty, build_queue, bus_name, c63_queue_entry,
+    c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
+    check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
+    check_sig_subpatch, coupled_queue_eligible_c62, del_arg_ms, expand_values, explore_timed,
+    extern_decl, has_host_param, has_sigctl, host_params, host_send_of, iemgui_init_value,
+    init_class, init_priority, is_ctl_supported_m, is_engaging, is_hv_init_recv, is_list_store,
+    is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, is_new_queue_refusal, is_new_timed_refusal,
+    is_pd_array_box, is_pd_value_box, is_recv_obj, is_send_obj, is_seq_msg, is_signal_obj,
+    is_table_obj, is_value_obj, list_fed_inlets, lower_hv_init, midi_decoupled, mixed_binop_inlet,
+    observable_values, order_init, param_coupling_failures, param_coupling_ok_c62,
+    param_coupling_ok_c67, param_signal_refusal_with, parse_msg_body_opts, parse_msg_tokens,
+    pd_array_shape_refusal, pd_ctl_edge, pd_ctl_outlet, pd_tgl_nonzero, pd_value_shape_refusal,
+    pipe_arg_ms, plain_host_recvs_all, print_label, print_only_nodes, q_biquad_target, q_bp_target,
+    q_hv_tabw_target, q_line_target, q_lop_target, q_osc_phase_target, q_phasor_target,
+    q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target, q_tabsel_target, q_tabw_target,
+    q_vcf_target, queue_plan_with_signal_cells, random_seed_map, raw_reaches_signal,
+    reaches_signal, recv_bound, recv_label, refused_reason_m, snapshot_signal_order, split_msg,
+    static_ls_artifact, symhash_rewrite, table_defs, thr_args, timed_eligible, timed_ms_ok,
+    trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of, uses_control_tables, Arg,
+    ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind,
+    Patch, PdTicks, PhasorMode, SigCtl, Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES,
+    GUI_GEN_TAG, HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL,
+    LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, MAX_DEPTH, MAX_DISPATCHES,
+    MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
+    MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
+    PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, QUEUE_REFUSES_IT, SEQ_REFUSAL,
+    SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL,
+    SIGCTL_THR_OUT_REFUSAL, STATIC_RUNTIME_TIMED_REFUSAL, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
+    TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
+};
 
 /// Cycle 171 (w1-modecore): what `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch

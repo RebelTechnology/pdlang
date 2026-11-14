@@ -7,6 +7,7 @@
 //! machine, the JIT of the ctx module reads the table the cell names sample for sample, and every shape not built is
 //! refused with a text naming the box. The renders against libpd: harness/evidence/sigset-cycle169/RESULTS.md.
 use super::*;
+use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];

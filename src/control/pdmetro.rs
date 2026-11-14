@@ -9,7 +9,7 @@
 //! `metro_float` (`:166-171`) ticks on a non-zero float or bang, unsets the clock on 0 / `stop`, then sets `x_hit`. So a
 //! period sent from the metro's own output applies to the re-arm that follows, and a `stop` from its own output stops it.
 
-use super::*;
+use super::{Arg, Node, PD_UNITS_PER_MS};
 
 /// `metro_ft1` (`x_time.c:152-157`): `if (g <= 0) g = 1;` (NaN is kept, as in Pd).
 pub fn pd_metro_period(g: f32) -> f32 {

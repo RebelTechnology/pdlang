@@ -1,6 +1,26 @@
 //! Shared dispatch bodies and `build_queue`, the run-time queue path's entry point.
 
-use super::*;
+use super::{
+    assume_param_range, binop_always_stateful, binop_of, c_float_literal, cerr, delay_slot_count,
+    env_args, exclusive_pairs, expand_queue, host_params, host_send_of, hv_hash_str, init_class,
+    init_priority, is_hv_init_recv, is_midi_in_obj, is_midi_in_recv, is_pd_array_box, is_recv_obj,
+    is_send_obj, is_seq_msg, is_signal_obj, line_words, lower_midi_remote_sends, order_init,
+    pd_array_count_dyn, pd_array_onset_dyn, pd_array_spec, pd_bind_serial, pd_biquad_list,
+    pd_mtab_init, pd_sigset_box, pd_tab_set_names, pend_walk_cap, plain_host_recvs_all,
+    q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
+    q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
+    random_seed_map, recv_bound, refused_reason, runtime_named_sender, snapshot_signal_order,
+    split_msg, split_sent_host, table_defs, table_resolves, timing_bound, timing_bound_count,
+    timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
+    uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
+    Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
+    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
+    HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
+    MIDI_IN_RECEIVERS, PD_DELAY_SLOTS_MAX, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, PEND_WALK_CAP_PD,
+    QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL,
+    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+};
 
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
 //
