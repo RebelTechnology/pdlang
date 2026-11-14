@@ -2800,6 +2800,7 @@ fn bgm_filt_tab<'ctx>(
                     },
                     data: tw.data.clone(),
                     slot: None,
+                    alts: Vec::new(),
                 };
                 let g = tabsig::table_global(&module, f32t, &ts);
                 builder

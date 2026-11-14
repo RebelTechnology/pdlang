@@ -438,7 +438,7 @@ full () {
   fexpr_pd_run "$BIN"
   tabsig_pd_run "$BIN"  # cycle 146 (w2-tabsig, D5 step 2b): tabread~ / tabread4~ vs libpd, inf dB
   tabsig_hv_run "$BIN"  # cycle 164 (w1-hvtabread, D7 step 3): hvcc-mode tabread~ / tabread4~ vs hvcc, >= 90 dB
-  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155); cycle 157: + the reading array subcommands (p157); cycle 158: + run-time tables (p158); cycle 159: + array sum / get / max / min over run-time tables (p159); cycle 160: + tabread~ / tabread4~ over run-time tables (p160); cycle 161: + tabosc4~ / tabplay~ over run-time tables (p161); cycle 162: + the control tabread4 (p162); cycle 163: + array quantile / array random (p163); cycle 166: + array size resizes (p166); cycle 167: + a constant set re-targets tabread / tabread4 / tabwrite (p167)
+  vanobj_pd_run "$BIN"  # cycle 154 (w1-value, D5 / B-OP10 step 1): value / v vs libpd, inf dB, traces line-exact; cycle 155: + switch~ (p155); cycle 157: + the reading array subcommands (p157); cycle 158: + run-time tables (p158); cycle 159: + array sum / get / max / min over run-time tables (p159); cycle 160: + tabread~ / tabread4~ over run-time tables (p160); cycle 161: + tabosc4~ / tabplay~ over run-time tables (p161); cycle 162: + the control tabread4 (p162); cycle 163: + array quantile / array random (p163); cycle 166: + array size resizes (p166); cycle 167: + a constant set re-targets tabread / tabread4 / tabwrite (p167); cycle 169: + a constant set re-targets tabread~ / tabread4~ (p169)
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -1701,8 +1701,12 @@ tabsig_hv () {
 # clamp of each), a re-targeted `tabwrite`'s writes read back by `tabread`, `array sum` / `get` / `max`, three
 # candidate tables (`#X array`, `table`, `array define`) and a `set NAME, F` box, the `set` from a loadbang, a metro
 # and host `[r pin]` / `[r pinb]`.
+# p169 (cycle 169, w1-sigset, D5; harness/evidence/sigset-cycle169/probes) = a constant `set NAME` from a message box
+# re-targeting a signal `tabread~` / `tabread4~` between tables of different lengths and back (the index clamp of
+# each; a table of fewer than 4 points for `tabread4~`), from a loadbang, a metro and host `[r pin]` / `[r pinb]`,
+# over `#X array`s and a `table` a control `tabwrite` fills, two readers, a box of two `set`s, a `set` of its own table.
 # hvcc mode keeps its refusals and has no row here.
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes $HARNESS/evidence/switch-cycle155/probes $HARNESS/evidence/array-cycle157/probes $HARNESS/evidence/mtab-cycle158/probes $HARNESS/evidence/mtabrange-cycle159/probes $HARNESS/evidence/mtabsig-cycle160/probes $HARNESS/evidence/mtabosc-cycle161/probes $HARNESS/evidence/ctltr4-cycle162/probes $HARNESS/evidence/arrq-cycle163/probes $HARNESS/evidence/arrsize-cycle166/probes $HARNESS/evidence/tabset-cycle167/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes $HARNESS/evidence/switch-cycle155/probes $HARNESS/evidence/array-cycle157/probes $HARNESS/evidence/mtab-cycle158/probes $HARNESS/evidence/mtabrange-cycle159/probes $HARNESS/evidence/mtabsig-cycle160/probes $HARNESS/evidence/mtabosc-cycle161/probes $HARNESS/evidence/ctltr4-cycle162/probes $HARNESS/evidence/arrq-cycle163/probes $HARNESS/evidence/arrsize-cycle166/probes $HARNESS/evidence/tabset-cycle167/probes $HARNESS/evidence/sigset-cycle169/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
   t0=$(date +%s)
@@ -1719,18 +1723,18 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167; do
+    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       [ "$pn" -ge 8 ] || fail "vanobj-pd: $pn $p probes in $VANOBJ_PD_PROBES, want at least 8"
     done
-    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 probes, each inf dB vs libpd with a line-exact trace)"
+    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 / p169 probes, each inf dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^(p15[45789]|p16[012367])|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^(p15[45789]|p16[012367])[^ ]* +inf audible " "$w/plibpd.log")
-    nt=$(grep -cE "^(p15[45789]|p16[012367])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167; do
+    grep -E "^(p15[45789]|p16[0123679])|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^(p15[45789]|p16[0123679])[^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "^(p15[45789]|p16[0123679])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
+    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       pa=$(grep -cE "^$p[^ ]* +inf audible " "$w/plibpd.log")
       pt=$(grep -cE "^$p[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
@@ -1739,12 +1743,12 @@ vanobj_pd_run () {  # $1 = pdlang binary
     echo "vanobj-pd ($mode): probes audible and inf dB vs libpd: $na of $n"
     echo "vanobj-pd ($mode): probes with a line-exact trace vs libpd: $nt of $n"
     [ $rc -eq 0 ] || fail "vanobj-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[012367])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[012367])[^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[0123679])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[0123679])[^ ]* +inf audible "; \
       fail "vanobj-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize and p167 constant set re-target probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
+  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target and p169 signal-reader set re-target probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
 }
 
 vanobj_pd () {

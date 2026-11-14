@@ -922,7 +922,7 @@ pub(super) fn eval_node<'ctx>(
             cache.insert(*ni, outs[0]);
             outs[*outlet]
         }
-        Signal::TabRead(_, t, x, onset) => {
+        Signal::TabRead(ni, t, x, onset) => {
             // Cycle 146 (w2-tabsig, D5 step 2b): Pd's tabread~ / tabread4~ over a read-only table (eval/tabsig.rs).
             let xv = eval_node(
                 x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -951,7 +951,7 @@ pub(super) fn eval_node<'ctx>(
                 // writes it), so a write is seen from the sample after its delivery.
                 None => tabsig::mtab_buf(builder, qrt, t),
             };
-            tabsig::tabsig_sample(module, builder, f32t, i32t, t, xv, ov, buf)
+            tabsig::tabsig_read_sel(module, builder, f32t, i32t, t, xv, ov, buf, qrt, *ni)
         }
         Signal::TabOsc(_, slot, t, freq) => {
             // Cycle 148 (w1-tabosc, D5 step 2b): Pd's tabosc4~ (eval/tabsig.rs `tabosc_sample`).

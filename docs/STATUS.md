@@ -298,7 +298,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
-| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first, `set`, a message into an inlet, many names | refused |
+| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first, a float or a non-constant `set`, many names | refused |
+| `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` in libpd / pdlang mode: writer before a reader, `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |

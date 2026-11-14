@@ -366,7 +366,9 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             ),
             // A `set` into the reader: a message into a signal object on the queue (plan.rs's queue-coupling text,
             // as cycle 160's `tabread~` case).
-            "`tabosc4~` (node 8): a patch with a `value` is lowered on the run-time queue".to_string(),
+            "`tabosc4~` (node 8): a message into this signal object (a `set` or a float into a signal table reader, \
+             say) is not lowered in a patch the run-time queue lowers"
+                .to_string(),
         ),
         (
             written(

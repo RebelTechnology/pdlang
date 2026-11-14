@@ -155,6 +155,10 @@ ci/run.sh vanobj-pd
                     #   at least 8 rows per prefix p154 .. p167): a constant `set NAME` re-targeting a control
                     #   `tabread` / `tabread4` / `tabwrite` between tables of different lengths and back (loadbang,
                     #   metro and host `[r pin]` sets; the writes read back by `tabread` and `array sum` / `get`)
+                    # cycle 169 (w1-sigset, D5): also the p169 probes (harness/evidence/sigset-cycle169/probes,
+                    #   at least 8 rows per prefix p154 .. p169): a constant `set NAME` re-targeting a signal
+                    #   `tabread~` / `tabread4~` between tables of different lengths and back (loadbang, metro and
+                    #   host `[r pin]` sets; a `table` a control `tabwrite` fills; two readers; a box of two `set`s)
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang
