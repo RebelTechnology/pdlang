@@ -1,6 +1,10 @@
 //! The signal send / receive plan (`s~` / `r~` / `throw~` / `catch~`).
 
-use super::*;
+use super::pdparse;
+use super::{
+    pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
+    SendRecvPlan,
+};
 
 impl SendRecvPlan {
     pub(super) fn build(patch: &Patch) -> Result<SendRecvPlan, String> {

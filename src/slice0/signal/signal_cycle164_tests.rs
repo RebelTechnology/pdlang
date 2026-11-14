@@ -9,6 +9,7 @@
 use super::*;
 use crate::expr::{Ex, Lit, Loc};
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 fn pp(text: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");

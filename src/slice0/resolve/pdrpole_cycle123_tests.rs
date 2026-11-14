@@ -3,8 +3,8 @@
 //! coefficient signal inlet's scalar, which a signal connection into inlet 1 replaces. hvcc has no `@hv_arg`, so in
 //! hvcc mode the argument is ignored (coefficient 0, C3). Probes vs libpd: `harness/evidence/pdrpole-cycle123/`.
 
-use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 use inkwell::context::Context;
 
 /// A patch of `objs` (one per line, index = line number) and `conns` as `(src, outlet, dst, inlet)`.

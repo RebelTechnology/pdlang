@@ -6,8 +6,8 @@
 //! hvcc's kernels (`__hv_cpole_f` with `*~ -1` coefficients; czero~ / czero_rev~ with their fused multiply-add, C3).
 //! Every filter input is noise~ (the left dac~ channel) times a constant through one `*~`, so the model rebuilds it.
 
-use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 use inkwell::context::Context;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];

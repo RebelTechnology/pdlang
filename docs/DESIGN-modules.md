@@ -11,7 +11,9 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
   doc, its imports, a few core types, and the `mod` declarations.
 - Each child file starts with `use super::*;`, so it sees everything its root sees. The root re-imports each child
   with `pub use child::*;` (or `use child::*;` when the child has no `pub` item). Every old path still works:
-  `crate::control::ControlPlan`, `pdlang::slice0::build_module_from_graph`, and so on.
+  `crate::control::ControlPlan`, `pdlang::slice0::build_module_from_graph`, and so on. (Exception since cycle 172,
+  M8 O8: the 17 non-test files of `slice0/` import explicitly, `use super::{...}`, in place of the glob; the facade
+  `pub use child::*;` in each root is unchanged, so the paths above still resolve.)
 - A child item that the root, a sibling or a test uses is `pub(super)`: visible inside its root's subtree only.
   Items that were `pub` before are still `pub`. A new item goes in the module of its concern. Make it `pub(super)`
   only if another module of the same root uses it.

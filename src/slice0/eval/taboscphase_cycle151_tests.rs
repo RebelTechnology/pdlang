@@ -3,7 +3,7 @@
 //! at a tick start: at load, out of [0, 1), the last of several in one gap, a pdlang-mode host message mid-tick (the
 //! next tick start), its queue cells; the refusals that stay; hvcc mode unchanged.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 10;

@@ -6,6 +6,7 @@
 //! `control::lower_hv_init` on its own output, and on the chain's output, is a no-op.
 use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
 

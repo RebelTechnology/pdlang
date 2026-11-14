@@ -3,7 +3,7 @@
 //! variants (the interpolation's outer stage in f32, no tick-end renormalisation) that must differ; Pd's table-size
 //! rule; the float frequency inlet; the refusals; hvcc mode unchanged.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 8;

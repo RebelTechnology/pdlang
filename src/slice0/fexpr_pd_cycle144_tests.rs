@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 fn from_text(text: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdparse::hvcc_mode(

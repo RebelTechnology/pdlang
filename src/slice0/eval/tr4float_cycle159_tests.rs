@@ -5,7 +5,7 @@
 //! 2^20 points; through whole patches in both pd modes; and the shipped -O2 IR of a no-onset reader has no double
 //! operation in its render loop while a signal onset keeps its fpext.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 use std::rc::Rc;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];

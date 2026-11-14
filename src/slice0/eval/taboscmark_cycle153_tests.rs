@@ -4,7 +4,7 @@
 //! (cycle 150-152 matched by shape and position and dropped it). Checked through the production rewrite chain
 //! (insert, then `crate::control::desugar_gui`), as `build.rs` and `signal.rs` run it.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 

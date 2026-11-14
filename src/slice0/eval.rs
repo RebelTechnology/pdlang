@@ -1,6 +1,15 @@
 //! `eval_node`: one node's per-sample lowering to IR.
 
-use super::*;
+use super::sigexpr;
+use super::{
+    bp_coef_key, build_fp_binop_intrinsic, cfilt_out1_key, cos_expansion_input, fabs_f32,
+    floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32, pd_bq_coef_key,
+    pd_cos_out, pd_osc_1word_node, pd_osc_split, pd_osc_step, pd_osc_word, pd_phase_out, pd_step,
+    pd_vcf_step, pd_vd_ir, phasor_sample_mode, unary_f32, BinRight, BiquadState, Builder, CmpOp,
+    ExprSem, FilterInstance, FilterKind, FloatValue, IntPredicate, Module, OscInstance,
+    PointerValue, QueueRt, Signal, UnOp, VdInst, C3, C5, HV_NOISE_LCG_MUL, HV_NOISE_OUT_SCALE,
+    PD_COSTAB, PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL, PD_NOISE_OUT_SCALE, TWO_PI,
+};
 
 /// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
 /// by source node index (`cache`): a node is lowered exactly ONCE per sample and

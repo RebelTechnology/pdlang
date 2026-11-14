@@ -1,6 +1,13 @@
 //! The run-time queue's dispatch functions (`QGen`: a `QueuePlan` lowered to IR).
 
-use super::*;
+use super::{
+    build_fp_binop_intrinsic, entry_alloca, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
+    hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_ir, pd_print_ts_ir, pd_q_ins,
+    print_call_args, qnode_s, qt_add, qt_cmp, qt_load, qt_none, qt_store, qt_units, qt_us, qw, qwc,
+    sl_word, store_f64, timed_cstr, AddressSpace, Builder, FloatValue, FunctionValue, IntPredicate,
+    IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT,
+    QW_HEAD, QW_MIN,
+};
 
 /// The target functions and `pdlang_q_run`; returns the run function.
 pub(super) fn build_queue_fns<'ctx>(

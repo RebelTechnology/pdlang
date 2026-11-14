@@ -3,7 +3,7 @@
 //! the fused multiply-add hvcc's fma_replacement builds; hvcc's table sizing; each new hvcc-mode refusal by its text;
 //! libpd / pdlang mode unchanged.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const TAB: [f32; 7] = [0.11, -0.52, 0.93, 0.31, -0.74, 0.27, 0.66];
 const TAB_A: &str = "0.11 -0.52 0.93 0.31 -0.74 0.27 0.66";

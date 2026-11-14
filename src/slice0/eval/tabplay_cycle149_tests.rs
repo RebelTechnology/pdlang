@@ -5,7 +5,7 @@
 //!
 //! Part 1 (up to `---- part 2`) uses only items the parent commit has, so it is the test-side diff checked to fail on
 //! 69abda39 (harness/evidence/tabplay-cycle149/parent-tests.diff).
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 

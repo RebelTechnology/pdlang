@@ -3,7 +3,7 @@
 //! writer in each tick; wrong variants (no per-tick staging, the onset off by one) that must differ; the queue's
 //! commands; the refusals; hvcc mode unchanged.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 

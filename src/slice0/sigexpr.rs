@@ -20,7 +20,12 @@
 //! libpd / pdlang mode (cycle 141, w1-pdsigexpr, D4 step 4b): vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
 //! the section at the end of this file); `$f` / `$i` control inlets and message connections are refused by name.
 
-use super::*;
+use super::pdparse;
+use super::{
+    build_fp_binop_intrinsic, libm_call_f32, resolve_signal, unary_f32, zero_inlet_key, Builder,
+    ExprSem, FilterKind, FloatValue, IntPredicate, IntValue, Linkage, Module, Patch, PointerValue,
+    SendRecvPlan, Signal,
+};
 use crate::expr::cfold::{self, CTy};
 use crate::expr::{self, BinOp, Ex, ExprBox, Lit, Profile, UnOp as XUn, VarKind};
 use inkwell::FloatPredicate as P;

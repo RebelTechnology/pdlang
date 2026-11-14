@@ -21,8 +21,10 @@
 //! values from point 0, the rest 0 and any surplus dropped (`garray_list`); a `table NAME SIZE` is `(int)SIZE` zeros (100
 //! when < 1 or absent, x_array.c `table_donew`). A value atom is read as Pd's binbuf does (decimal -> double -> float).
 
-use super::*;
-use crate::pdparse::{Arg, NodeKind};
+use super::super::{Builder, FilterKind, FloatValue, Module, PointerValue, QueueRt, Signal};
+use crate::pdparse::{self, Arg, NodeKind, Patch};
+use inkwell::module::Linkage;
+use inkwell::values::{FunctionValue, IntValue};
 use std::rc::Rc;
 
 /// A table reader's compile-time part: which object, the table's name and its contents as Pd sizes them.
