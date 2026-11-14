@@ -2557,7 +2557,9 @@ refusals):
    table
    (`PD_MTAB_UNBUILT_READERS`; `tabreceive~` / `tabsend~` / `tabread4` are refused by the class check first); a float
    into `array size` (a resize); a `set` naming another table into `tabwrite` /
-   `tabread` (`PD_TAB_SET_REFUSAL`) and a connection into an `array` box's name inlet (a re-target); two tables of one
+   `tabread` (`PD_TAB_SET_REFUSAL`; cycle 167: a constant `set` from a message box wired to the box's inlet 0 is
+   built, section 57, and `PD_TAB_SET_REFUSAL` is left for one relayed any other way) and a connection into an `array`
+   box's name inlet (a re-target); two tables of one
    name (the table-namespace check); a `tabwrite` with no name, a `$` / quoted name, an extra argument, a connection
    from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a writer inside a
    sub-patch of a patch with a signal sub-patch (`pd_in_sig_subpatch`); a table above the cap.
@@ -2613,7 +2615,8 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
    `tabreceive~` / `tabwrite~` / `tabsend~` / `soundfiler` and control `tabread4` over a
    written table (section 50, `PD_MTAB_UNBUILT_READERS`; `tabread~` / `tabread4~` are built since cycle 160, section
    52, `tabosc4~` / `tabplay~` since cycle 161, section 53); a float into
-   `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table and a connection into an `array`
+   `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table (built since cycle 167 from a
+   message box wired to inlet 0, section 57) and a connection into an `array`
    box's name inlet (re-targets); `array quantile` / `random`.
 7. **Limits.** In the unrolled iterations of libpd's `array_max_bang` / `array_min_bang` gcc swaps `maxss` / `minss`'s
    operands for some points (`max.dis` `2c59`: `maxss %xmm1,%xmm8`), which differs from `best > v ? best : v` only
@@ -2661,7 +2664,9 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the class ther
    53) `tabreceive~` / `tabsend~` / control `tabread4` (the class check); a second
    writer, `tabwrite~` / `soundfiler` / a message or `send` to the table (`pd_array_data`: "a second writer ... is not
    built yet"); a float into `array size`; a `set` into the reader (the queue's message-into-a-signal-object refusal,
-   plan.rs) or into `tabwrite` naming another table (`PD_TAB_SET_REFUSAL`).
+   plan.rs) or into `tabwrite` naming another table (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired
+   to the `tabwrite`'s inlet 0, section 57, though a signal reader over a table such a `set` names is still refused by
+   slice0, eval/tabsig.rs: "table `T`: a message box names it", `harness/evidence/tabset-cycle167/sigreader/`).
 6. **Limits.** A table a control `tabwrite` names but the queue simulation never reaches is not in `mtabs`: its signal
    reader keeps cycle 146's refusal (`` `tabwrite` writes it ``). The plan.rs text for a `set` into the reader
    names a `value` box (the queue-coupling text cycle 158 reuses), which a later change to plan.rs should reword.
@@ -2707,7 +2712,8 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc's walk refuses the classes th
    `tabread4` over a written table is the next step); a second writer `tabwrite~` / `soundfiler` / a message or `send`
    to the table; a float into `array size`; a `set` into `tabosc4~` (plan.rs's queue-coupling text, which names a
    `value`, as section 52's 6) or into `tabplay~` (`PD_TABPLAY_SET_REFUSAL`), or into `tabwrite` naming another table
-   (`PD_TAB_SET_REFUSAL`). The `PD_MTAB_UNBUILT_READERS` text lists `tabreceive~`, a control `tabread4` and the second
+   (`PD_TAB_SET_REFUSAL`; cycle 167: built from a message box wired to its inlet 0, section 57). The
+   `PD_MTAB_UNBUILT_READERS` text lists `tabreceive~`, a control `tabread4` and the second
    writers.
 
 Evidence: `harness/evidence/mtabosc-cycle161/RESULTS.md` (the p161 probes vs libpd in the `vanobj-pd` leg of `full`,
@@ -2737,7 +2743,8 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no control `tabread4`, an
 1. **Route.** A libpd / pdlang-mode patch with a control `tabread4` goes to the run-time queue (`plan.rs`, beside
    cycle 158's `tabwrite` / `tabread` rule); `check_lowered_classes` lets the class through in the pd modes
    (`classes.rs`); `QSim::pd_tab_q` (`qsim.rs`) takes it with `tabread`'s message rules (inlet 0, a float or a list's
-   first float, a `set` of its own table a no-op, another table refused, any other message nothing).
+   first float, a `set` of its own table a no-op, another table refused (cycle 167: a constant one from a message box
+   wired to its inlet 0 re-targets it, section 57), any other message nothing).
 2. **The read.** Over a table a control object writes at run time (`mtab_init`): `QE::Cell4(base, len, f)` on the
    table's cells. Over a read-only table: a constant float folds at build time (`pd_tabread4`), a run-time one is
    `QE::PdTab4(t, f)` on the plan's constant table (`QueuePlan::tables`, as `tabread`'s `QE::TabRead`). A table of
@@ -2853,3 +2860,51 @@ Probes (`harness/evidence/arrsize-cycle166/probes`, the `vanobj-pd` leg of `full
 below 1, fractions, the same size twice, `array size` bangs, `tabread` / `tabread4` / `array sum` / `get` / `max` /
 `min` past the old end, `tabwrite` / `array set` cut at the length, an `#X array`, a `table`, an `array define`,
 resizes from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence: `harness/evidence/arrsize-cycle166/RESULTS.md`.
+
+## 57. A constant `set` re-targets a control `tabread` / `tabread4` / `tabwrite` in libpd / pdlang mode (cycle 167, D5 / B-OP10 step 3d, first part)
+
+Pd 0.56-5's rule (pure-data f009fd8d `src/d_array.c`):
+
+- `tabread_set` (`:823`), `tabread4_set` (`:891`) and `tabwrite_set` (`:946`) only store the new name (`set` takes one
+  `A_SYMBOL`); `tabread_float` (`:804`), `tabread4_float` (`:855`) and `tabwrite_float` (`:924`) look the table up by
+  that name on every float (`pd_findbyclass`). With no table of that name they post `"%s: no such array"` and output /
+  write nothing. A `set` with no argument or a float argument is a "bad arguments" error. `tabwrite`'s float inlet 1
+  (`x_ft1`) does not depend on the table.
+
+How pdlang lowers it (hvcc mode is unchanged):
+
+1. **Candidates** (`pd_tab_set_names`, prims.rs): a box's tables are its own (first) and, in order, every other table
+   a `set NAME` names in a message box wired to its inlet 0 (each local message of the box, `split_msg`; a `set NAME,
+   F` box counts). The patch is checked when the queue's tables are resolved (`pd_mtab_init`), so a refusal does not
+   depend on whether the `set` is reached.
+2. **Cell and dispatch** (`QSim::pd_tab_sel`, `pd_tab_q`): a box with more than one table gets a cell holding the index
+   of its current table (0, its own, at creation). A `set NAME` into inlet 0 stores NAME's index (`QSim::pd_tab_set`);
+   a float or list into inlet 0 loads the cell and runs the existing lowering (sections 50, 54) once per table, each
+   under a `QCond::BitsEq` branch (as section 56's length dispatch, which still runs inside each branch). A float into
+   `tabwrite`'s inlet 1 stores `x_ft1` with no dispatch. A box with one table has no cell: a `set` of its own table is
+   a no-op, as before.
+3. **Writes** (`pd_ctl_writes`): every table a re-targeted `tabwrite` can write is a run-time table (`pd_mtab_init`
+   lists it, section 50), so its other readers (`tabread`, `tabread4`, the `array` subcommands) read the cells the
+   writes land in. A message box of `set NAME` messages does not count as a message that writes table NAME
+   (`pd_msg_may_write`, the `pd_array_data` check).
+4. **Refused**, each naming the box: a `set` with no argument (Pd's bad-arguments error); a `set` whose argument is not
+   one constant plain symbol (a number, a `$`, two atoms); a `set` naming no table of the patch (Pd posts "no such
+   array" on the next float); a box with more than one table, one of which `array size` resizes at run time (the
+   combination is not built: "re-targeted by a `set` over table `T`, which `array size` resizes at run time"); a `set`
+   naming another table that reaches the box other than from a message box wired to its inlet 0 (a relay such as `t a`,
+   a `send`; `PD_TAB_SET_REFUSAL`, its text extended to say so). A signal reader (`tabread~` ...) over a table a `set`
+   message box names keeps slice0's own refusal ("a message box names it", eval/tabsig.rs, not changed here).
+5. **The cycle-122 route.** A `tabread` in a patch that sends a list to a table's name keeps its route (plan.rs); a
+   `set` there matched libpd on master already and still does
+   (`harness/evidence/tabset-cycle167/route122/plibpd.log`: inf dB, 2/2 trace lines, both pd modes, both builds).
+6. **Layout.** New cells only for a box with a `set` naming another table. hvcc-mode release irdiff identical; in libpd /
+   pdlang mode 6 default rows differ, each holding a `set` into a control table box: FascinationMachineIV (its
+   `quantizer2` abstraction's `[set major_scale(` into `tabread minor_scale`; the fmpd gate holds it at 146.53 dB),
+   fm9-cycle73's `e73b_queue_set_other_table` (refused on master) and `p73b_root_graph_queue_counter`, and the p167
+   probes in the default rows.
+
+Probes (`harness/evidence/tabset-cycle167/probes`, the `vanobj-pd` leg of `full`): a `tabread` and a `tabread4`
+switched between tables of different lengths and back, a `tabwrite` switched and read back by `tabread`, `array sum` /
+`get` / `max`, three candidate tables (`#X array`, `table`, `array define`) with `set NAME, F` boxes, two boxes
+re-targeted to each other's table, the `set` from a loadbang, a metro and host `[r pin]` / `[r pinb]`. Evidence:
+`harness/evidence/tabset-cycle167/RESULTS.md`.
