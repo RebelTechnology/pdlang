@@ -1598,11 +1598,12 @@ impl<'a> QSim<'a> {
         unreachable!("send_sig_table: no tabplay~ / tabosc4~ / tabwrite~ cell")
     }
 
-    /// Cycle 169 (w1-sigset, D5 step 3d, libpd / pdlang mode): a message into a `set`-re-targeted `tabread~` /
-    /// `tabread4~` ([`q_tabsel_target`]). Only a constant `set NAME` into inlet 0 reaches it (the message boxes wired
-    /// there hold nothing else, [`pd_sigset_box`]); `tabread_tilde_set` / `tabread4_tilde_set` (d_array.c) look the
-    /// table up at the `set`, so the selector cell takes NAME's index among [`pd_tab_set_names`] (0: the reader's own)
-    /// at the message and the signal side reads that table from the next sample.
+    /// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset), D5 step 3d, libpd / pdlang mode: a message into a
+    /// `set`-re-targeted `tabread~` / `tabread4~` reader or a `tabwrite~` writer ([`q_tabsel_target`]). A constant
+    /// `set NAME` into inlet 0 (the message boxes wired there hold nothing else, [`pd_sigset_box`]) stores NAME's index
+    /// among [`pd_tab_set_names`] (0: the object's own) in the selector cell; `tabread_tilde_set` / `tabwrite_tilde_set`
+    /// (d_array.c) look the table up at the `set`, so the signal side uses that table from the next sample. For a
+    /// `tabwrite~` every other message (`bang` / `start` / `stop`) still goes to [`QSim::send_sig_table`].
     fn send_sig_tabsel(
         &mut self,
         node: usize,
@@ -1611,6 +1612,12 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
+        // Cycle 170: a `tabwrite~` also carries its start/stop cells (`tabw_cell`); a non-`set` message is its
+        // command, handled by `send_sig_table`.
+        let is_set = matches!(msg, [QAtom::Sym(s), ..] if s == "set");
+        if self.tabw_cell.contains_key(&node) && !is_set {
+            return self.send_sig_table(node, n, inlet, msg, out);
+        }
         let c = self.tabsel_cell[&node];
         let names = pd_tab_set_names(self.p, n)?;
         match (inlet, msg) {

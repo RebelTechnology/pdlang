@@ -55,6 +55,21 @@ pub(in crate::slice0) struct TabW {
     /// after it in hvcc's signal order (the writer is emitted before the sample's outputs), `Some(false)` when they run
     /// before it (emitted after them); `None` for a libpd / pdlang-mode writer (`tabw_sample`).
     pub(in crate::slice0) hv: Option<bool>,
+    /// Cycle 170 (w1-tabwset): the other tables a constant `set NAME` into the writer's inlet 0 can re-target it at
+    /// (`crate::control::pd_tab_set_names` order, the writer's own table excluded). Each has its own `PdTab` run-time
+    /// slot (`TabWAlt::slot`), keyed in `lops_order` by `(writer node, k + 1 as f32, PdTab)` and initialised to its
+    /// own data; empty for every writer no `set` re-targets. The writer's selector cell holds 0 (its own table) or
+    /// `k + 1` (candidate `k`); `tabw_sample` records into the selected slot, clamped to that table's length.
+    pub(in crate::slice0) alts: Vec<TabWAlt>,
+}
+
+/// Cycle 170 (w1-tabwset): a `set`-re-targetable candidate table of a libpd / pdlang-mode `tabwrite~`: its name, its
+/// own run-time `PdTab` slot and the table as Pd loads it (its length bounds the write).
+#[derive(Clone)]
+pub(in crate::slice0) struct TabWAlt {
+    pub(in crate::slice0) name: String,
+    pub(in crate::slice0) slot: usize,
+    pub(in crate::slice0) data: Rc<[f32]>,
 }
 
 /// Cycle 147: the words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
@@ -862,6 +877,62 @@ pub(in crate::slice0) fn tabw_table(
     Ok(data)
 }
 
+/// Cycle 170 (w1-tabwset): the other tables a constant `set NAME` into writer `writer`'s inlet 0 can re-target it at
+/// (`crate::control::pd_tab_set_names` order, the writer's own table excluded), each with the table as Pd loads it.
+/// Empty when no `set` box re-targets the writer. A candidate is lowered only when it is a read-only patch table:
+/// a candidate another signal `tabwrite~` writes, a control `tabwrite` / `array` writes, or any other writer / sender
+/// addresses is refused (two writers, or a run-time-written candidate the writer would also record into — not built
+/// this cycle). Scope: a control-written candidate is left refused (RESULTS.md), the reader half handles those.
+pub(in crate::slice0) fn tabw_alts(
+    patch: &Patch,
+    writer: &pdparse::Node,
+) -> Result<Vec<(String, Rc<[f32]>)>, String> {
+    // No `set` box wired to the writer: no candidates (keeps today's single-table writer unchanged).
+    let has_set = patch.edges.iter().any(|e| {
+        e.dst_node == writer.index
+            && e.dst_inlet == 0
+            && patch
+                .node(e.src_node)
+                .map(|s| crate::control::pd_sigset_box(patch, s))
+                .unwrap_or(false)
+    });
+    if !has_set {
+        return Ok(Vec::new());
+    }
+    let own = table_name(writer).map(|s| s.to_string());
+    let mut out = Vec::new();
+    for cand in crate::control::pd_tab_set_names(patch, writer)?
+        .into_iter()
+        .filter(|c| Some(c) != own.as_ref())
+    {
+        // The candidate must be a read-only patch table: `table_of` refuses any run-time writer or addresser of it
+        // (another `tabwrite~`, a control `tabwrite` / `array`, a `send` / `qlist`). A candidate the writer itself
+        // writes is impossible (its own table was filtered out).
+        let (cd, cw) = table_of(patch, writer, &cand).map_err(|_| {
+            refuse_w(
+                writer,
+                &format!(
+                    "re-targeted by a `set` over table `{}`, which is written at run time by another object (two \
+                     writers, or a run-time-written candidate; a `set` over such a table is not built this cycle)",
+                    cand
+                ),
+            )
+        })?;
+        if cw.is_some() {
+            return Err(refuse_w(
+                writer,
+                &format!(
+                    "re-targeted by a `set` over table `{}`, which a `tabwrite~` writes (two writers of one table \
+                     are not lowered)",
+                    cand
+                ),
+            ));
+        }
+        out.push((cand, cd));
+    }
+    Ok(out)
+}
+
 /// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
 /// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
 /// writer that takes no message never records: the table stays as loaded).
@@ -1583,6 +1654,61 @@ pub(in crate::slice0) fn mtab_buf<'ctx>(
     Some(super::super::queue_init::qwc(
         builder, q.base, *w, "mtab_buf",
     ))
+}
+
+/// Cycle 170 (w1-tabwset, libpd / pdlang mode): one sample of a `tabwrite~` that a constant `set` re-targets. `slots`
+/// is the writer's candidate slots `(base, length)` in selector order (0: its own table, `k + 1`: candidate `k`);
+/// `sel` holds the selected index (`QueueRt::tabo_words`, the queue resolves it at the `set`, constant across a tick).
+/// Only the selected slot's write runs this sample (its phase advances, its input is staged); the others are left
+/// untouched, as Pd's writer only touches the array it resolved. Each arm is [`tabw_sample`] over its own slot.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::slice0) fn tabw_sample_sel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    slots: &[(PointerValue<'ctx>, u64)],
+    sel: PointerValue<'ctx>,
+    x: FloatValue<'ctx>,
+    cmd: Option<PointerValue<'ctx>>,
+    nm: &str,
+) {
+    use inkwell::FloatPredicate as F;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let selv = builder
+        .build_load(f32t, sel, &format!("{}_selv", nm))
+        .unwrap()
+        .into_float_value();
+    let bend = llctx.append_basic_block(func, &format!("{}.selend", nm));
+    for (k, (base, n)) in slots.iter().enumerate() {
+        let barm = llctx.append_basic_block(func, &format!("{}.sel{}", nm, k));
+        let bnext = llctx.append_basic_block(func, &format!("{}.selnext{}", nm, k));
+        let hit = builder
+            .build_float_compare(
+                F::OEQ,
+                selv,
+                f32t.const_float(k as f64),
+                &format!("{}_selis{}", nm, k),
+            )
+            .unwrap();
+        builder.build_conditional_branch(hit, barm, bnext).unwrap();
+        builder.position_at_end(barm);
+        tabw_sample(
+            module,
+            builder,
+            func,
+            *base,
+            *n,
+            x,
+            cmd,
+            &format!("{}s{}", nm, k),
+        );
+        builder.build_unconditional_branch(bend).unwrap();
+        builder.position_at_end(bnext);
+    }
+    // No arm matched (should not happen: the selector is 0..slots.len()): fall through.
+    builder.build_unconditional_branch(bend).unwrap();
+    builder.position_at_end(bend);
 }
 
 /// Cycle 147 (w2-tabwrite, D5 step 2b): one sample of a pd-mode `tabwrite~` (d_array.c `tabwrite_tilde_perform` and

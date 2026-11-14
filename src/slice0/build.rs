@@ -1273,7 +1273,7 @@ fn bgm_tabs(
             let data = tabsig::tabw_table(patch, n)?;
             let slot = match lops_order
                 .iter()
-                .position(|(ni, _, k)| *ni == n.index && *k == FilterKind::PdTab)
+                .position(|(ni, d, k)| *ni == n.index && *d == 0.0 && *k == FilterKind::PdTab)
             {
                 Some(i) => i,
                 None => {
@@ -1281,6 +1281,28 @@ fn bgm_tabs(
                     lops_order.len() - 1
                 }
             };
+            // Cycle 170 (w1-tabwset): each table a constant `set` re-targets the writer at gets its own `PdTab` slot,
+            // keyed by `(writer node, k + 1 as f32, PdTab)`, initialised to its own data (bgm_filt_tab resolves it by
+            // node + discriminator). The writer records into the selected slot (tabw_sample), clamped to its length.
+            let mut alts = Vec::new();
+            for (k, (cand, cd)) in tabsig::tabw_alts(patch, n)?.into_iter().enumerate() {
+                let disc = (k + 1) as f32;
+                let aslot = match lops_order
+                    .iter()
+                    .position(|(ni, d, kk)| *ni == n.index && *d == disc && *kk == FilterKind::PdTab)
+                {
+                    Some(i) => i,
+                    None => {
+                        lops_order.push((n.index, disc, FilterKind::PdTab));
+                        lops_order.len() - 1
+                    }
+                };
+                alts.push(tabsig::TabWAlt {
+                    name: cand,
+                    slot: aslot,
+                    data: cd,
+                });
+            }
             let has_sig = patch.edges.iter().any(|e| {
                 e.dst_node == n.index
                     && patch
@@ -1307,6 +1329,7 @@ fn bgm_tabs(
                 data,
                 input,
                 hv: None,
+                alts,
             });
         }
     }
@@ -1394,6 +1417,7 @@ fn bgm_tabs(
                 data,
                 input,
                 hv: Some(early),
+                alts: Vec::new(),
             });
         }
     }
@@ -2750,11 +2774,20 @@ fn bgm_filt_tab<'ctx>(
             // write is pending at tick 0, index 0), then the phase Pd's tabwrite~ starts with (MAX_PHASE:
             // not recording), the staged indices -1 and the table's points as Pd loads them. Render ABI: an
             // internal global (up to MAX_TABLE_LEN points), re-initialised at every call; ctx ABI: a slot.
+            // Cycle 170 (w1-tabwset): a writer `set`-re-targets among candidate tables, each its own slot; the slot's
+            // discriminator (lops_order[i].1) is 0 for the writer's own table or `k + 1` for its candidate `k`, so
+            // this slot's data and length come from the writer's own table or its `alts[k]`.
             let tw = tab_ws
                 .iter()
                 .find(|t| t.node == lops_order[i].0)
                 .expect("a PdTab slot has its tabwrite~ (resolved above)");
-            let w = tabsig::TABW_BUF + tw.data.len();
+            let disc = lops_order[i].1;
+            let cdata: &[f32] = if disc == 0.0 {
+                &tw.data
+            } else {
+                &tw.alts[disc as usize - 1].data
+            };
+            let w = tabsig::TABW_BUF + cdata.len();
             let base = match st.ctxp {
                 None => {
                     let aty = i32t.array_type(w as u32);
@@ -2791,14 +2824,19 @@ fn bgm_filt_tab<'ctx>(
                     i32t.const_int(64 * CTX_SLOT_BYTES, false),
                 )
                 .unwrap();
-            if tw.data.iter().any(|v| v.to_bits() != 0) {
-                let ts = TabSig {
-                    interp: false,
-                    name: match patch.node(tw.node).and_then(|n| n.args.first()) {
+            if cdata.iter().any(|v| v.to_bits() != 0) {
+                let cname = if disc == 0.0 {
+                    match patch.node(tw.node).and_then(|n| n.args.first()) {
                         Some(pdparse::Arg::Sym(s)) => s.clone(),
                         _ => String::new(),
-                    },
-                    data: tw.data.clone(),
+                    }
+                } else {
+                    tw.alts[disc as usize - 1].name.clone()
+                };
+                let ts = TabSig {
+                    interp: false,
+                    name: cname,
+                    data: std::rc::Rc::from(cdata),
                     slot: None,
                     alts: Vec::new(),
                 };
@@ -2809,7 +2847,7 @@ fn bgm_filt_tab<'ctx>(
                         4,
                         g,
                         4,
-                        i32t.const_int(tw.data.len() as u64 * CTX_SLOT_BYTES, false),
+                        i32t.const_int(cdata.len() as u64 * CTX_SLOT_BYTES, false),
                     )
                     .unwrap();
             }

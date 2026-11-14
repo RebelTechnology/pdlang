@@ -1600,9 +1600,11 @@ fn pd_msg_may_write(m: &Node, name: &str) -> bool {
     }
 }
 
-/// Cycle 169 (w1-sigset): is message box `m` a box of constant `set` messages (every local message starts with `set`,
-/// no remote part) whose every connection goes into inlet 0 of a `tabread~` / `tabread4~`? Such a box re-targets
-/// those signal readers ([`pd_tab_set_names`] reads its names) and sends them nothing else.
+/// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset): is message box `m` a box of constant `set` messages (every local
+/// message starts with `set`, no remote part) whose every connection goes into inlet 0 of a signal table object that
+/// a `set` re-targets — a `tabread~` / `tabread4~` reader (cycle 169) or a `tabwrite~` writer (cycle 170)? Such a box
+/// re-targets those objects ([`pd_tab_set_names`] reads its names) and sends them nothing else. A box may target a
+/// mix (each edge checked), but every edge must reach a `set`-re-targeted signal object's inlet 0.
 pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
     if m.kind != NodeKind::Placeholder || m.name != "msg" {
         return false;
@@ -1631,7 +1633,7 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
                     .node(e.dst_node)
                     .map(|d| {
                         d.kind == NodeKind::Object
-                            && matches!(d.name.as_str(), "tabread~" | "tabread4~")
+                            && matches!(d.name.as_str(), "tabread~" | "tabread4~" | "tabwrite~")
                     })
                     .unwrap_or(false)
         })

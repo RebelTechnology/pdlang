@@ -2259,30 +2259,41 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
             .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && pd_ctl_edge(p, e))
 }
 
-/// Cycle 169 (w1-sigset, D5 step 3d): a libpd / pdlang-mode `tabread~` / `tabread4~` that a constant `set NAME`
-/// re-targets: it has a control edge into inlet 0 and every control edge into it comes from a message box of `set`
-/// messages wired to signal readers' inlet 0 alone ([`pd_sigset_box`]). The queue gives it one selector cell (0 its
-/// own table, `k + 1` its candidate `k`, [`pd_tab_set_names`]' order without the reader's own table), stored with
-/// the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: no node has both); the signal side
-/// reads it every sample (slice0/eval/tabsig.rs `tabsig_read_sel`). hvcc mode: never.
+/// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset), D5 step 3d: a libpd / pdlang-mode signal table object that a
+/// constant `set NAME` re-targets — a `tabread~` / `tabread4~` reader or a `tabwrite~` writer — i.e. a `set` message
+/// box ([`pd_sigset_box`]) is wired to its inlet 0. For a reader every control edge into it must be such a box (a
+/// reader takes nothing else into inlet 0); a writer also takes `bang` / `start` / `stop`, so it needs only one such
+/// box. The queue gives it one selector cell (0 its own table, `k + 1` its candidate `k`, [`pd_tab_set_names`]' order
+/// without its own table), stored with the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: no
+/// node has both); the signal side uses it every sample (slice0/eval/tabsig.rs `tabsig_read_sel` / `tabw_sample`).
+/// hvcc mode: never.
 pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd()
-        && n.kind == NodeKind::Object
-        && matches!(n.name.as_str(), "tabread~" | "tabread4~")
-        && {
-            let mut ctl = p
-                .edges
-                .iter()
-                .filter(|e| e.dst_node == n.index && pd_ctl_edge(p, e))
-                .peekable();
-            ctl.peek().is_some()
-                && ctl.all(|e| {
-                    e.dst_inlet == 0
-                        && p.node(e.src_node)
-                            .map(|s| pd_sigset_box(p, s))
-                            .unwrap_or(false)
-                })
-        }
+    if !(p.compat.follows_pd() && n.kind == NodeKind::Object) {
+        return false;
+    }
+    let is_set_box = |e: &Edge| {
+        e.dst_inlet == 0
+            && p.node(e.src_node)
+                .map(|s| pd_sigset_box(p, s))
+                .unwrap_or(false)
+    };
+    if n.name == "tabwrite~" {
+        // Cycle 170: a `tabwrite~` re-targeted by at least one `set` box on inlet 0 (its other edges are its
+        // commands, checked by the writer path).
+        return p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && pd_ctl_edge(p, e) && is_set_box(e));
+    }
+    if matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+        let mut ctl = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && pd_ctl_edge(p, e))
+            .peekable();
+        return ctl.peek().is_some() && ctl.all(|e| is_set_box(e));
+    }
+    false
 }
 
 /// Cycle 151 (w1-taboscphase): a message whose first atom is a symbol into a pd-mode `tabosc4~`'s phase inlet (Pd's
