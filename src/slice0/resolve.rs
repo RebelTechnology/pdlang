@@ -76,6 +76,24 @@ fn resolve_fanin(
                 .unwrap_or(true)
         });
     }
+    // Cycle 169 (w1-sigset): a pd-mode `tabread~` / `tabread4~` re-targeted by a constant `set` (a message box wired to
+    // its inlet 0, `pd_sigset_box`; the run-time queue's) takes only its signal connections as the index.
+    if patch.compat.follows_pd()
+        && patch
+            .node(dst_node)
+            .map(|n| {
+                n.kind == pdparse::NodeKind::Object
+                    && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+            })
+            .unwrap_or(false)
+    {
+        order.retain(|&i| {
+            patch
+                .node(patch.edges[i].src_node)
+                .map(|s| !crate::control::pd_sigset_box(patch, s))
+                .unwrap_or(true)
+        });
+    }
     fold_fanin(
         patch,
         &order,
@@ -1116,6 +1134,7 @@ fn resolve_hv_tabread(
         name: gname.clone(),
         data: data.clone(),
         slot,
+        alts: Vec::new(),
     };
     let hi = if interp { n - 2.0 } else { n - 1.0 };
     let lo = Signal::Min(k(0), Box::new(x), BinRight::Scalar(hi));
@@ -1162,7 +1181,7 @@ fn resolve_table(
                 .and_then(|c| c.queue.as_ref())
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
-            let (data, writer) = tabsig::pd_table_w(patch, src, mtabs)?;
+            let (data, writer, alts) = tabsig::pd_table_w(patch, src, mtabs)?;
             // Cycle 147 (w2-tabwrite): a table a message-driven tabwrite~ writes is read from its run-time slot.
             let slot = writer.map(|w| {
                 match lops_order
@@ -1182,7 +1201,12 @@ fn resolve_table(
                          oscs_order: &mut Vec<(usize, f64)>,
                          lops_order: &mut Vec<(usize, f32, FilterKind)>,
                          noises_order: &mut Vec<usize>| {
-                if srp.inlet_order.edges(src.index, k).is_empty() {
+                if srp.inlet_order.edges(src.index, k).iter().all(|&i| {
+                    patch
+                        .node(patch.edges[i].src_node)
+                        .map(|s| crate::control::pd_sigset_box(patch, s))
+                        .unwrap_or(false)
+                }) {
                     Ok(zero())
                 } else {
                     resolve_signal(
@@ -1212,6 +1236,7 @@ fn resolve_table(
                     },
                     data,
                     slot,
+                    alts,
                 }),
                 Box::new(x),
                 onset,
@@ -1267,6 +1292,7 @@ fn resolve_table(
                     },
                     data,
                     slot: tslot,
+                    alts: Vec::new(),
                 }),
                 Box::new(freq),
             ))
@@ -1308,6 +1334,7 @@ fn resolve_table(
                     },
                     data,
                     slot: tslot,
+                    alts: Vec::new(),
                 }),
             ))
         }

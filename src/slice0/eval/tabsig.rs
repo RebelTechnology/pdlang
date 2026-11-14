@@ -37,6 +37,10 @@ pub(in crate::slice0) struct TabSig {
     /// Cycle 147 (w2-tabwrite): the filter slot (`FilterKind::PdTab`) of the table's run-time copy when a
     /// `tabwrite~` writes it (the reader then reads [`TABW_BUF`] onwards of that slot), `None` for a read-only table.
     pub(in crate::slice0) slot: Option<usize>,
+    /// Cycle 169 (w1-sigset): the other tables a constant `set NAME` into the reader's inlet 0 can point it at
+    /// (`crate::control::pd_tab_set_names` order, the reader's own table excluded; each with no `alts` of its own).
+    /// Empty for every reader no `set` re-targets. The reader's selector cell holds 0 (its own table) or `k + 1`.
+    pub(in crate::slice0) alts: Vec<TabSig>,
 }
 
 /// Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode `tabwrite~` that takes messages, resolved: its node, its
@@ -108,11 +112,14 @@ fn pd_int(f: f32) -> Option<i64> {
 /// message-driven `tabwrite~` (cycle 147) if one writes it, or refuse with the reason the table is not lowered.
 /// Cycle 160 (w1-mtabsig, B88): `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
 /// without a queue): a table a control `tabwrite` / `array set` writes is read from its queue cells.
+/// Cycle 169: a resolved reader table: its points, its message-driven `tabwrite~`'s node, the `set` candidates.
+pub(in crate::slice0) type ReaderTable = (Rc<[f32]>, Option<usize>, Vec<TabSig>);
+
 pub(in crate::slice0) fn pd_table_w(
     patch: &Patch,
     reader: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<ReaderTable, String> {
     let name = match reader.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -134,7 +141,9 @@ pub(in crate::slice0) fn pd_table_w(
             ))
         }
     };
-    // A message into the reader (`set`, or a float into its main signal inlet) is not lowered.
+    // A message into the reader is not lowered, except (cycle 169, w1-sigset) a constant `set NAME` from a message box
+    // wired to its inlet 0 alone ([`crate::control::pd_sigset_box`]): it re-targets the reader among the tables such
+    // boxes name.
     let control_out = |s: &pdparse::Node| {
         !(s.kind == NodeKind::Object && s.name.ends_with('~'))
             || matches!(
@@ -142,8 +151,17 @@ pub(in crate::slice0) fn pd_table_w(
                 "snapshot~" | "env~" | "threshold~" | "bang~" | "sig2float~"
             )
     };
+    let sigset = |e: &pdparse::Edge| {
+        e.dst_inlet == 0
+            && patch
+                .node(e.src_node)
+                .map(|s| crate::control::pd_sigset_box(patch, s))
+                .unwrap_or(false)
+    };
     if let Some(e) = patch.edges.iter().find(|e| {
-        e.dst_node == reader.index && patch.node(e.src_node).map(control_out).unwrap_or(true)
+        e.dst_node == reader.index
+            && !sigset(e)
+            && patch.node(e.src_node).map(control_out).unwrap_or(true)
     }) {
         return Err(refuse(
             reader,
@@ -167,10 +185,56 @@ pub(in crate::slice0) fn pd_table_w(
             ),
         ));
     }
-    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
-        return mtab_table(patch, reader, &name, *len as usize);
+    let (data, slot) = table_by_name(patch, reader, &name, mtabs)?;
+    // Cycle 169 (w1-sigset): the other tables a constant `set` can point the reader at (`pd_tab_set_names`' rule:
+    // the reader's own first, then each table a `set NAME` message box wired to inlet 0 names, in order). The
+    // candidates are read-only tables or tables a control `tabwrite` / `array set` writes (the queue's cells); one a
+    // `tabwrite~` writes is refused. (`pd_tab_set_names` refuses a candidate that `array size` resizes.)
+    let mut alts = Vec::new();
+    if patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == reader.index && sigset(e))
+    {
+        for cand in crate::control::pd_tab_set_names(patch, reader)?
+            .into_iter()
+            .filter(|c| *c != name)
+        {
+            let (cd, cs) = table_by_name(patch, reader, &cand, mtabs)?;
+            if cs.is_some() {
+                return Err(refuse(
+                    reader,
+                    &format!(
+                        "re-targeted by a `set` over table `{}`, which a `tabwrite~` writes (a re-targeted reader over \
+                         a `tabwrite~` table is not built)",
+                        cand
+                    ),
+                ));
+            }
+            alts.push(TabSig {
+                interp: reader.name == "tabread4~",
+                name: cand,
+                data: cd,
+                slot: None,
+                alts: Vec::new(),
+            });
+        }
     }
-    table_of(patch, reader, &name)
+    Ok((data, slot, alts))
+}
+
+/// Cycle 169 (w1-sigset): the table `name` a pd-mode signal reader reads: a run-time-written queue table's contents
+/// at load (`mtabs`) or a patch table as Pd sizes it ([`table_of`]), with its message-driven `tabwrite~` if any.
+fn table_by_name(
+    patch: &Patch,
+    reader: &pdparse::Node,
+    name: &str,
+    mtabs: &[(String, u32, u32)],
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
+    if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| t == name) {
+        return mtab_table(patch, reader, name, *len as usize);
+    }
+    table_of(patch, reader, name)
 }
 
 /// Cycle 160 (w1-mtabsig, D5 / B88): the table `name` that a control `tabwrite` / `array set` writes at run time
@@ -208,7 +272,7 @@ pub(in crate::slice0) fn pd_table(
     patch: &Patch,
     reader: &pdparse::Node,
 ) -> Result<Rc<[f32]>, String> {
-    pd_table_w(patch, reader, &[]).map(|(d, _)| d)
+    pd_table_w(patch, reader, &[]).map(|(d, _, _)| d)
 }
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal.
@@ -1102,8 +1166,13 @@ fn table_of(
 /// table is a run-time-written queue table, whose control `tabwrite` / `array` boxes naming it are the queue's.
 fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Option<(usize, String)> {
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
+    // Cycle 169 (w1-sigset): a message box of `set NAME` messages wired only to signal readers' inlet 0
+    // (`pd_sigset_box`) re-targets those readers and writes no table.
     let has_set_msg = patch.nodes.iter().any(|n| {
-        n.kind == NodeKind::Placeholder && n.name == "msg" && n.body.iter().any(|t| t == "set")
+        n.kind == NodeKind::Placeholder
+            && n.name == "msg"
+            && n.body.iter().any(|t| t == "set")
+            && !crate::control::pd_sigset_box(patch, n)
     });
     for n in &patch.nodes {
         if Some(n.index) == skip {
@@ -1158,6 +1227,8 @@ fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Optio
                         format!("`{}` names its receiver at run time", n.name),
                     ));
                 }
+            }
+            NodeKind::Placeholder if n.name == "msg" && crate::control::pd_sigset_box(patch, n) => {
             }
             NodeKind::Placeholder if n.name == "msg" => {
                 let mut after_semi = false;
@@ -1256,6 +1327,67 @@ fn load_at<'ctx>(
 ) -> FloatValue<'ctx> {
     let p = unsafe { builder.build_in_bounds_gep(f32t, g, &[i], &format!("{}_p", nm)) }.unwrap();
     builder.build_load(f32t, p, nm).unwrap().into_float_value()
+}
+
+/// Cycle 169 (w1-sigset): [`tabsig_sample`] of a reader a constant `set` can re-target: the read of its own table
+/// (`buf`), then each candidate's read (`TabSig::alts`, its queue cells), picked by the reader's selector cell
+/// (`QueueRt::tabo_words`, node `node`: 0 its own table, `k + 1` candidate `k`) with one `select` chain, no branch.
+/// Each read is clamped to its own table's length. Without candidates it is [`tabsig_sample`].
+#[allow(clippy::too_many_arguments)]
+pub(in crate::slice0) fn tabsig_read_sel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    t: &TabSig,
+    x: FloatValue<'ctx>,
+    onset: Option<FloatValue<'ctx>>,
+    buf: Option<PointerValue<'ctx>>,
+    qrt: Option<&QueueRt<'ctx>>,
+    node: usize,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as F;
+    let own = tabsig_sample(module, builder, f32t, i32t, t, x, onset, buf);
+    if t.alts.is_empty() {
+        return own;
+    }
+    let q = qrt.expect("a re-targeted reader is lowered on the run-time queue");
+    let (_, w) = q
+        .tabo_words
+        .iter()
+        .find(|(n, _)| *n == node)
+        .expect("a re-targeted reader has a selector cell");
+    let sp = super::super::queue_init::qwc(builder, q.base, *w, "tabsel_p");
+    let sel = builder
+        .build_load(f32t, sp, "tabsel")
+        .unwrap()
+        .into_float_value();
+    let mut v = own;
+    for (k, a) in t.alts.iter().enumerate() {
+        let vk = tabsig_sample(
+            module,
+            builder,
+            f32t,
+            i32t,
+            a,
+            x,
+            onset,
+            mtab_buf(builder, qrt, a),
+        );
+        let hit = builder
+            .build_float_compare(
+                F::OEQ,
+                sel,
+                f32t.const_float((k + 1) as f64),
+                &format!("tabsel_is{}", k + 1),
+            )
+            .unwrap();
+        v = builder
+            .build_select(hit, vk, v, &format!("tabsel_v{}", k + 1))
+            .unwrap()
+            .into_float_value();
+    }
+    v
 }
 
 /// One sample of `tabread~` (`onset` None) or `tabread4~` over `t` at index `x` (+ `onset`; `None`: no onset, or a
@@ -2686,6 +2818,7 @@ pub(in crate::slice0) fn tabplay_signal(
                 },
                 data,
                 slot: tslot,
+                alts: Vec::new(),
             }),
         ),
         slot,

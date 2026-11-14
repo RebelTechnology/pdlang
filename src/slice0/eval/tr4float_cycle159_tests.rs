@@ -82,6 +82,7 @@ fn with_jit(
         name: "t".to_string(),
         data: Rc::from(data.to_vec().into_boxed_slice()),
         slot: None,
+        alts: Vec::new(),
     };
     let x = f.get_nth_param(0).unwrap().into_float_value();
     let o = f.get_nth_param(1).unwrap().into_float_value();

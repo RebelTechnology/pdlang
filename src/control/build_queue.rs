@@ -1052,6 +1052,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         tabw_cell: HashMap::new(),
         tabp_cell: HashMap::new(),
         tabo_cell: HashMap::new(),
+        tabsel_cell: HashMap::new(),
         arr_cell: HashMap::new(),
         arr_spec: arr_spec.clone(),
         tab_defs: tab_defs.clone(),
@@ -1130,6 +1131,15 @@ fn bq_table_cells(sim: &mut QSim) {
             let c = sim.cells.len() as u32;
             sim.cells.extend([0.0f32, 0.0]);
             sim.tabo_cell.insert(n.index, c);
+        }
+    }
+    // Cycle 169 (w1-sigset): each `set`-re-targeted pd-mode `tabread~` / `tabread4~`'s one selector cell, 0: its own
+    // table, as Pd's reader starts.
+    for n in &p.nodes {
+        if q_tabsel_target(p, n) {
+            let c = sim.cells.len() as u32;
+            sim.cells.push(0.0);
+            sim.tabsel_cell.insert(n.index, c);
         }
     }
 }
@@ -1986,7 +1996,12 @@ fn bq_plan(
     tabw_cells.sort_unstable();
     let mut tabp_cells: Vec<(usize, u32)> = sim.tabp_cell.iter().map(|(n, c)| (*n, *c)).collect();
     tabp_cells.sort_unstable();
-    let mut tabo_cells: Vec<(usize, u32)> = sim.tabo_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    let mut tabo_cells: Vec<(usize, u32)> = sim
+        .tabo_cell
+        .iter()
+        .chain(sim.tabsel_cell.iter())
+        .map(|(n, c)| (*n, *c))
+        .collect();
     tabo_cells.sort_unstable();
     let mtabs = sim.mtabs.clone();
     let phasor_nodes: Vec<usize> = osc_cells
@@ -2242,6 +2257,32 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
         && p.edges
             .iter()
             .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && pd_ctl_edge(p, e))
+}
+
+/// Cycle 169 (w1-sigset, D5 step 3d): a libpd / pdlang-mode `tabread~` / `tabread4~` that a constant `set NAME`
+/// re-targets: it has a control edge into inlet 0 and every control edge into it comes from a message box of `set`
+/// messages wired to signal readers' inlet 0 alone ([`pd_sigset_box`]). The queue gives it one selector cell (0 its
+/// own table, `k + 1` its candidate `k`, [`pd_tab_set_names`]' order without the reader's own table), stored with
+/// the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: no node has both); the signal side
+/// reads it every sample (slice0/eval/tabsig.rs `tabsig_read_sel`). hvcc mode: never.
+pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+        && {
+            let mut ctl = p
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && pd_ctl_edge(p, e))
+                .peekable();
+            ctl.peek().is_some()
+                && ctl.all(|e| {
+                    e.dst_inlet == 0
+                        && p.node(e.src_node)
+                            .map(|s| pd_sigset_box(p, s))
+                            .unwrap_or(false)
+                })
+        }
 }
 
 /// Cycle 151 (w1-taboscphase): a message whose first atom is a symbol into a pd-mode `tabosc4~`'s phase inlet (Pd's

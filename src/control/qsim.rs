@@ -81,6 +81,9 @@ pub(super) struct QSim<'a> {
     pub(super) tabp_cell: HashMap<usize, u32>,
     /// Cycle 151 (w1-taboscphase): a queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
     pub(super) tabo_cell: HashMap<usize, u32>,
+    /// Cycle 169 (w1-sigset): per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
+    /// selector cell (0 its own table, `k + 1` candidate `k`).
+    pub(super) tabsel_cell: HashMap<usize, u32>,
     /// Cycle 157 (w1-arrayread): a pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
     pub(super) arr_cell: HashMap<usize, u32>,
@@ -789,6 +792,9 @@ impl<'a> QSim<'a> {
         }
         if !self.p.compat.follows_pd() && self.tabw_cell.contains_key(&node) {
             return self.send_hv_tabw(node, n, inlet, msg, out, depth);
+        }
+        if self.tabsel_cell.contains_key(&node) {
+            return self.send_sig_tabsel(node, n, inlet, msg, out);
         }
         if self.tabp_cell.contains_key(&node)
             || self.tabo_cell.contains_key(&node)
@@ -1590,6 +1596,39 @@ impl<'a> QSim<'a> {
             };
         }
         unreachable!("send_sig_table: no tabplay~ / tabosc4~ / tabwrite~ cell")
+    }
+
+    /// Cycle 169 (w1-sigset, D5 step 3d, libpd / pdlang mode): a message into a `set`-re-targeted `tabread~` /
+    /// `tabread4~` ([`q_tabsel_target`]). Only a constant `set NAME` into inlet 0 reaches it (the message boxes wired
+    /// there hold nothing else, [`pd_sigset_box`]); `tabread_tilde_set` / `tabread4_tilde_set` (d_array.c) look the
+    /// table up at the `set`, so the selector cell takes NAME's index among [`pd_tab_set_names`] (0: the reader's own)
+    /// at the message and the signal side reads that table from the next sample.
+    fn send_sig_tabsel(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let c = self.tabsel_cell[&node];
+        let names = pd_tab_set_names(self.p, n)?;
+        match (inlet, msg) {
+            (0, [QAtom::Sym(s), QAtom::Sym(x)]) if s == "set" && plain_symbol(x) => {
+                match names.iter().position(|t| t == x) {
+                    Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
+                    None => Err(cerr(
+                        n,
+                        &format!(
+                            "`{}` with a `set` naming `{}`, which is not one of its tables (a `set` that reaches it \
+                             other than from a message box wired to its inlet 0 is not lowered)",
+                            n.name, x
+                        ),
+                    )),
+                }
+            }
+            _ => Err(cerr(n, PD_SIGOBJ_COUPLING_REFUSAL)),
+        }
     }
 
     /// A message into a queue-driven raw filter's coefficient inlet: `biquad~` (libpd / pdlang mode), `vcf~`'s q.

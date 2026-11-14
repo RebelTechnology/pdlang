@@ -306,14 +306,21 @@ fn writable_or_unsized_tables_are_refused() {
         wf.contains(TABW_REFUSAL) && wf.contains("Pd runs the writer before its reader (node 1)"),
         "{wf}"
     );
-    // A message into the reader (`set`).
+    // A message into the reader: a float keeps the refusal; a constant `set` (cycle 169, w1-sigset) is lowered when it
+    // names a table of the patch, and refused naming the box when it names none.
     let set = format!(
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X msg 0 0 set u;\n\
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n#X msg 0 0 7;\n\
          {decl}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 1 0;\n"
     );
     assert!(reader_table(&set)
         .unwrap_err()
         .contains("a message reaches its inlet 0 from node 3"));
+    let set_none = set.replace("msg 0 0 7;", "msg 0 0 set u;");
+    let e = reader_table(&set_none).unwrap_err();
+    assert!(
+        e.contains("with a `set` naming `u`, no table of the patch (message box node 3"),
+        "{e}"
+    );
     // No table, two names, two tables of one name, a control tabread that reads hvcc's (different) table.
     let none = reader_with("", "");
     assert!(reader_table(&none)
