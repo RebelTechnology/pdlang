@@ -37,7 +37,7 @@ pub(super) const SIGNAL_TABLE_REFUSAL: &str = "signal-rate table objects are not
      init-time contents that only the control layer reads";
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
-/// control layer's, `plan.rs`, and slice0's, `slice0/eval/tabsig.rs` `hv_table`).
+/// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`).
 pub const HV_TABREAD_REFUSAL: &str =
     "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table \
      nothing writes, with no message into the reader";
@@ -57,7 +57,7 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     }
     Some(match nm {
         // Cycle 61 (B66): `adc~` left this list: it is a signal source (no control inlet or outlet in
-        // hvcc, quotes adc-cycle61 [P3]), lowered by slice0 on the ctx ABI; the render ABI refuses it
+        // hvcc, quotes adc-cycle61 [P3]), lowered by lower on the ctx ABI; the render ABI refuses it
         // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
@@ -70,9 +70,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
         // Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
         // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
-        // Cycle 164 (w1-hvtabread, D7 step 3): `tabread~` / `tabread4~` left this arm (lowered by slice0 in every mode,
+        // Cycle 164 (w1-hvtabread, D7 step 3): `tabread~` / `tabread4~` left this arm (lowered by lower in every mode,
         // or refused there with their cause); the text is unchanged for the other classes.
-        // Cycle 165 (w1-hvtabwrite): `tabwrite~` left it too (the queue and slice0 lower it, or refuse it with its
+        // Cycle 165 (w1-hvtabwrite): `tabwrite~` left it too (the queue and lower lower it, or refuse it with its
         // cause); `tabosc4~` keeps the text.
         "tabosc4~" => SIGNAL_TABLE_REFUSAL,
         "table" | "tabread" | "tabwrite" | "array" => {

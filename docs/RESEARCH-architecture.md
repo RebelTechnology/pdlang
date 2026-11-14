@@ -24,8 +24,8 @@ ideas fit pdlang's size and which do not, and the pdlang stage each fitting idea
 
 pdlang's stages today (`docs/DESIGN-modules.md`, `AGENTS.md` section 4): `src/pdlex.rs` (tokens) -> `src/pdtree.rs`
 (canvas tree `PdFile`, abstraction loading, `to_patch`) -> `src/pdparse.rs` (`Patch`, `CompatMode`) -> `src/control/`
-(`ControlPlan::build` in `src/control/plan.rs`: static / timed / queue schedules) -> `src/slice0/` (graph walk and IR
-emission; `src/slice0/build.rs` is the entry) -> `src/midend.rs` (LLVM pass pipeline) -> `src/lib.rs` (target
+(`ControlPlan::build` in `src/control/plan.rs`: static / timed / queue schedules) -> `src/lower/` (graph walk and IR
+emission; `src/lower/build.rs` is the entry) -> `src/midend.rs` (LLVM pass pipeline) -> `src/lib.rs` (target
 machines, object emission); `src/driver/` is the public CLI, `src/main.rs` adds the internal `render-emit-*` and `dev`
 commands.
 
@@ -38,7 +38,7 @@ against each:
 | AOSA point | What the chapter says | pdlang today |
 |---|---|---|
 | Three-phase design joined by one IR | front ends and back ends meet at one shared representation, so N front ends and M targets need N + M parts, not N * M (section 11.1.1) | **Follows it at the back**: one LLVM module per patch feeds three targets through one `TargetMachine` path (`src/lib.rs` `emit_object_for_triple_opt`). In front of LLVM there is no such seam: lowering takes the `Patch` itself. |
-| IR is a complete representation, and the only interface to the optimiser | everything a front end needs to know is the IR; the chapter's counter-example is GCC's back end reaching back into the source tree for debug info (11.4.1) | **Not followed in front of LLVM.** `src/slice0/build.rs` re-runs the front-end rewrites itself (the seven measured: `drop_cyclone_bitwise_messages`, `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`, `tabosc_scalar_inlets`, `desugar_gui`), and the same chain runs at two more sites in `src/slice0/signal.rs` (`queue_diag`, `queue_census`): measure.txt section 8, each has 3 call sites. `ControlPlan::build` is called from inside the lowering (`src/slice0/build.rs` lines 362 and 389), not passed to it. That is the GCC pattern the chapter names: the later stage reaches back to the earlier form. |
+| IR is a complete representation, and the only interface to the optimiser | everything a front end needs to know is the IR; the chapter's counter-example is GCC's back end reaching back into the source tree for debug info (11.4.1) | **Not followed in front of LLVM.** `src/lower/build.rs` re-runs the front-end rewrites itself (the seven measured: `drop_cyclone_bitwise_messages`, `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`, `tabosc_scalar_inlets`, `desugar_gui`), and the same chain runs at two more sites in `src/lower/signal.rs` (`queue_diag`, `queue_census`): measure.txt section 8, each has 3 call sites. `ControlPlan::build` is called from inside the lowering (`src/lower/build.rs` lines 362 and 389), not passed to it. That is the GCC pattern the chapter names: the later stage reaches back to the earlier form. |
 | A first-class textual form; tests load IR, run one pass, check it (`opt` + FileCheck, 11.6.2) | a regression test exercises one pass, independent of every earlier stage | **Only for LLVM IR**: `-S -emit-llvm` (`docs/CLI.md`) and `harness/irdiff_mode.sh` compare IR text. The pdlang stages have `#[derive(Debug)]` only (`PdFile`, `Patch`, `ControlPlan`, `QueuePlan`, `TimedPlan`) and a one-way `pdparse::dump` with one caller; none can be read back. So unit tests start from `.pd` text and run every stage before the one they test: 71 test files call `parse_patch(`, 35 `parse_patch_file(`, 21 `load_patch_file(` (measure.txt section 8), the style the chapter contrasts with `opt` + FileCheck. |
 | A set of libraries, not one tool (11.4.2) | clients link only what they use | One crate (`Cargo.toml`): the library is already separate from the binary (`src/lib.rs`, `src/main.rs`), but every module is in one compilation unit. See 2.1. |
 | Passes as independent units, run by a pass manager | each pass declares what it needs; the PassManager orders and caches | pdlang's own rewrites are plain `Patch -> Patch` functions (`src/control/desugar.rs`) called in a hand-written order at each site; there is no list of them and no single place that runs them. The LLVM side uses the new pass manager through one pipeline string per level (`src/midend.rs` `pipeline`, `run`). |
@@ -47,7 +47,7 @@ against each:
 The AOSA question, answered: pdlang follows the three-phase design, the library form (lib + bin) and the
 pass-pipeline idea at and after LLVM IR. It lacks a single, testable interface at three seams: (1) **graph ->
 lowering**: there is no "lowered graph" value; the rewrite chain runs at three call sites on the `Patch`; (2) **graph ->
-control plan**: the plan is built inside lowering, so a control-plan test still goes through `src/slice0/build.rs` or
+control plan**: the plan is built inside lowering, so a control-plan test still goes through `src/lower/build.rs` or
 calls `ControlPlan::build` on a `Patch` made from `.pd` text; (3) **every stage -> diagnostics**: errors are `String`s
 that the driver parses back (`src/driver/diag.rs` `from_lowering` strips `control: `, finds `node N` and `is driven by`
 in the text to set a code and a position).
@@ -58,15 +58,15 @@ fetched; Driver design, [clang.llvm.org/docs/DriverInternals.html](https://clang
   Basic, Driver, Frontend, Lex, Parse, AST, Sema, CodeGen. *Fits*, as module layers inside one crate first (a crate
   split later, 2.1): Basic -> a small shared module (source positions, `CompatMode`, diagnostics types; today
   `CompatMode` sits in `src/pdparse.rs`), Lex -> `src/pdlex.rs`, Parse/AST -> `src/pdtree.rs` + `src/pdparse.rs`,
-  Sema -> the checks and rewrites now in `src/control/classes.rs`, `src/control/desugar.rs` and `src/slice0/build.rs`'s
-  front half, CodeGen -> `src/slice0/`, Driver -> `src/driver/`. *Does not fit*: clang's size of split (dozens of
+  Sema -> the checks and rewrites now in `src/control/classes.rs`, `src/control/desugar.rs` and `src/lower/build.rs`'s
+  front half, CodeGen -> `src/lower/`, Driver -> `src/driver/`. *Does not fit*: clang's size of split (dozens of
   libraries); pdlang's 111k lines (38 % tests) want a handful.
 - **One diagnostics engine.** In clang each diagnostic has a unique ID, a severity, a source location and arguments, and
   a `DiagnosticConsumer` renders it (manual, "The Diagnostics Subsystem"). *Fits, and is the largest gap*: pdlang has a
   `Diagnostic` with a `code` and a position only in the driver (`src/driver/diag.rs`), filled by parsing message text;
   the library returns `String` (196 non-test `Result<_, String>` signatures, 2.3) and prints 5 warnings straight to
-  stderr from `src/slice0/` (measure.txt section 8). Mapped stage: a `Diag { id, severity, node / edge, args }` made where
-  the error arises (`src/control/`, `src/slice0/`), rendered by `src/driver/diag.rs`. Constraint: `AGENTS.md` says error
+  stderr from `src/lower/` (measure.txt section 8). Mapped stage: a `Diag { id, severity, node / edge, args }` made where
+  the error arises (`src/control/`, `src/lower/`), rendered by `src/driver/diag.rs`. Constraint: `AGENTS.md` says error
   texts are an interface, so the rendered text must stay byte-identical. *Does not fit*: clang's `.td`-generated
   diagnostic tables; a Rust enum is enough.
 - **The driver / `-cc1` split.** The clang driver parses options once and then calls the language compiler (`cc1`)
@@ -107,15 +107,15 @@ and [compiler/generator/code_container.hh](https://github.com/grame-cncm/faust/b
 - **Fits pdlang:**
   - *A "what to emit" value between analysis and IR emission* (the code container). pdlang's ctx ABI has exactly
     these methods (`pdlang_ctx_size`, `pdlang_init`, `pdlang_process`, `pdlang_send_message`; `docs/STATE-ABI.md`
-    "Entry points"), but their bodies are built by separate modules that each walk the graph (`src/slice0/rt.rs`
-    `StateAbi`, `src/slice0/abi.rs` `emit_block_loop` / `emit_ctx_process`, `src/slice0/queue_init.rs`). A plain struct
+    "Entry points"), but their bodies are built by separate modules that each walk the graph (`src/lower/rt.rs`
+    `StateAbi`, `src/lower/abi.rs` `emit_block_loop` / `emit_ctx_process`, `src/lower/queue_init.rs`). A plain struct
     of per-method parts (state cells, init statements, per-tick control, per-sample body) filled once and emitted once
-    maps to `src/slice0/rt.rs` + `src/slice0/abi.rs`, and is where B111's block loop would choose scalar vs block form,
+    maps to `src/lower/rt.rs` + `src/lower/abi.rs`, and is where B111's block loop would choose scalar vs block form,
     as Faust's scalar / vector containers do.
   - *Orthogonal options.* `-fcompat` (mode), block size / vectorisation and target are already meant to be
     orthogonal (operator rule, B111). Faust keeps them apart by making the loop form a container choice, not a branch
-    in every node's code. Mapped: mode chooses kernels (`src/slice0/eval.rs`, `src/slice0/kernels.rs`), loop form
-    chooses the container (`src/slice0/abi.rs`); neither should test the other.
+    in every node's code. Mapped: mode chooses kernels (`src/lower/eval.rs`, `src/lower/kernels.rs`), loop form
+    chooses the container (`src/lower/abi.rs`); neither should test the other.
   - *A textual dump of the middle IR with statistics* (`-lang fir`): a `Display` for the lowered graph and plan
     (see "Candidates for part 2") would give pdlang the same debugging and test hook.
 - **Does not fit:** Faust's semantic phase (lambda-calculus evaluation, symbolic propagation, signal normal forms):
@@ -148,11 +148,11 @@ and [include/cmajor/API/cmaj_Performer.h](https://github.com/cmajor-lang/cmajor/
   the comparison says pdlang's ABI should change (and part 3 forbids it); it says the *compiler side* could have
   Cmajor's shape: one settings value and one diagnostics list through every step.
 - **Fits pdlang:** one file per transformation in a `transformations/` directory, run by one driver function (maps to
-  `src/control/desugar.rs`, `src/control/expand.rs` and the rewrites `src/slice0/build.rs` calls); a separate validator
-  module (maps to `src/control/classes.rs` and the `check_*` functions `src/slice0/build.rs` calls before lowering); a
+  `src/control/desugar.rs`, `src/control/expand.rs` and the rewrites `src/lower/build.rs` calls); a separate validator
+  module (maps to `src/control/classes.rs` and the `check_*` functions `src/lower/build.rs` calls before lowering); a
   program printer for tests (as 1.1); one diagnostics list (as 1.1); one build-settings value (mode, max sample rate,
   seeds, opt level), which pdlang passes today as separate arguments (`build_module_from_graph_opts` and the ctx
-  variants in `src/slice0/build.rs`; 43 `#[allow(clippy::too_many_arguments)]`, 2.7).
+  variants in `src/lower/build.rs`; 43 `#[allow(clippy::too_many_arguments)]`, 2.7).
 - **Does not fit:** Cmajor's language front end (types, generics, namespaces, name resolution passes): a Pd patch has
   none of these. Its multi-backend codegen (C++, wasm, LLVM): pdlang emits wasm through LLVM.
 
@@ -182,7 +182,7 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
   `SecondaryMap`, `EntitySet`). *Fits pdlang directly*: `Patch` nodes and edges are `Vec`s indexed by `usize`
   (`src/pdparse.rs`), with 145 index-named `usize` parameters in non-test signatures and no newtype index (2.4).
   `NodeId(u32)` / `InletId` / `OutletId` and a `SecondaryMap`-style per-node table map to `src/pdparse.rs` and every
-  `src/control/` and `src/slice0/` signature that takes `node: usize`. *Does not fit:* interning and a global context
+  `src/control/` and `src/lower/` signature that takes `node: usize`. *Does not fit:* interning and a global context
   type (`TyCtxt`): pdlang has one patch per run and no type system.
 - **Pass structure.** rustc is "not organized as a series of passes" but as queries, and the overview says the query
   system was retrofitted and that lexing, parsing, name resolution and macro expansion still run all at once.
@@ -209,15 +209,15 @@ comments stripped; an estimate is labelled as one.
 #### 2.1 One crate or a workspace; where `inkwell` is used
 
 - **Measured** (measure.txt sections 1 and 2): one crate, 182 `.rs` files, 111,199 lines, 4.64 MB; 41,957 lines (38 %)
-  are in test files. By top-level module: `slice0` 80 files / 54,003 lines, `control` 84 / 41,552, `pdtree` 5,269,
+  are in test files. By top-level module: `lower` 80 files / 54,003 lines, `control` 84 / 41,552, `pdtree` 5,269,
   `driver` 2,890, `expr` 2,893, `pdparse` 1,727, `pdlex` 1,266, `main` 674, `lib` 396, `vanilla_classes` 323, `midend`
   206. `inkwell` is named in 75 of 182 files (208 `use` statements); in non-test code only in `src/lib.rs`,
-  `src/main.rs`, `src/midend.rs`, `src/driver/mod.rs`, `src/driver/header.rs` and 12 `src/slice0/` files. `src/pdlex.rs`,
+  `src/main.rs`, `src/midend.rs`, `src/driver/mod.rs`, `src/driver/header.rs` and 12 `src/lower/` files. `src/pdlex.rs`,
   `src/pdtree.rs`, `src/pdparse.rs`, `src/expr/` and all non-test `src/control/` code have none; `src/control/` has it in
   4 test files only (they JIT a lowered module).
 - **Build time** (build_times.txt, two runs, pinned container, wall clock incl. ~2 s container start): cold
   `cargo build --lib` 13-20 s (19 crates incl. inkwell / llvm-sys); after touching `src/pdlex.rs` 7-8 s, after touching
-  `src/slice0/eval.rs` 3-4 s, no-op 2 s; cold `cargo test --no-run` 22-23 s, after touching `src/pdlex.rs` 7-9 s.
+  `src/lower/eval.rs` 3-4 s, no-op 2 s; cold `cargo test --no-run` 22-23 s, after touching `src/pdlex.rs` 7-9 s.
   Limit: `touch` changes no content, so rustc's incremental cache reuses most work; a real edit costs more and was not
   measured.
 - **Practice:** a crate is Rust's unit of compilation and parallelism, and "the most important property of a crate is
@@ -229,14 +229,14 @@ comments stripped; an estimate is labelled as one.
   `pdlang-frontend` crate (`pdlex`, `pdtree`, `pdparse`, `expr`) that cannot import `inkwell` makes 2.1's measured
   invariant a compile error instead of a convention. pdlang's graph would be a chain (front end -> control -> lowering
   -> driver), the shape Kladov says gains least, so a split is a boundary tool, not a speed tool. The `control` /
-  `slice0` boundary is not clean today (`src/slice0/build.rs` and `src/slice0/signal.rs` call 7 `crate::control::`
-  rewrites; `src/control/` test files call slice0), so module boundaries come before crate boundaries.
+  `lower` boundary is not clean today (`src/lower/build.rs` and `src/lower/signal.rs` call 7 `crate::control::`
+  rewrites; `src/control/` test files call lower), so module boundaries come before crate boundaries.
 
 #### 2.2 Visibility
 
 - **Measured** (section 3, non-test code, item keywords after the visibility): `pub` 656, `pub(crate)` 8,
   `pub(super)` 547, `pub(in ..)` 41, `pub(self)` 0; struct fields `pub` 287, `pub(super)` 334. By module: `control`
-  405 `pub` / 289 `pub(super)`, `slice0` 39 `pub` / 256 `pub(super)` / 41 `pub(in ..)`, `pdtree` 45 `pub`, `expr` 61
+  405 `pub` / 289 `pub(super)`, `lower` 39 `pub` / 256 `pub(super)` / 41 `pub(in ..)`, `pdtree` 45 `pub`, `expr` 61
   `pub`. `src/lib.rs` declares every top-level module `pub mod`, so every `pub` item is part of the library's public
   API (the binary and the tests are its only users).
 - **Practice:** the Reference defines `pub(crate)`, `pub(super)` and `pub(in path)` as visibility limited to a scope
@@ -244,19 +244,19 @@ comments stripped; an estimate is labelled as one.
   fetched); rustc's allowed-by-default `unreachable_pub` lint flags a `pub` item that no other crate can reach and
   suggests `pub(crate)` ([doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html](https://doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html),
   fetched, "unreachable-pub"). rust-analyzer marks which crates are API boundaries (1.4).
-- **For pdlang:** `slice0` already uses `pub(super)` as `docs/DESIGN-modules.md` prescribes; `control` keeps 405 plain
+- **For pdlang:** `lower` already uses `pub(super)` as `docs/DESIGN-modules.md` prescribes; `control` keeps 405 plain
   `pub` items. Choosing the real API (what `src/main.rs`, `src/driver/` and `harness/` need) and making the rest
   `pub(crate)` is a mechanical, output-neutral step; `unreachable_pub` would then guard it, but only once the library
   no longer exports every module (`pub mod` in `src/lib.rs`).
 
 #### 2.3 Errors and diagnostics
 
-- **Measured** (section 4): 196 non-test fn signatures return `Result<_, String>` (`control` 122, `slice0` 54, `driver`
+- **Measured** (section 4): 196 non-test fn signatures return `Result<_, String>` (`control` 122, `lower` 54, `driver`
   6, `lib` 6, `main` 4, `midend`, `pdparse`, `pdtree` 1 each) and 37 more in tests: 233 in all, against the brief's
   "about 250". Typed errors already exist at the edges: `ParseError` (`src/pdparse.rs`, 11 + 3 signatures), `LoadError`
   (`src/pdtree.rs`), `ExprError` (`src/expr.rs`; 32 signatures), `UsageError` (`src/driver/opts.rs`), `Vec<Diagnostic>`
   (`src/driver/`); a few use `()` or `&'static str` as the error (section 4 list). 19 non-test sites test an error's
-  text (`e.contains(` / `.starts_with(`, section 8), e.g. `src/slice0/build.rs` `e.contains(crate::control::HVCC_REJECTS)`;
+  text (`e.contains(` / `.starts_with(`, section 8), e.g. `src/lower/build.rs` `e.contains(crate::control::HVCC_REJECTS)`;
   the driver parses lowering errors back into a code and a position (`src/driver/diag.rs` `from_lowering`).
 - **Practice:** "Error types are meaningful and well-behaved (C-GOOD-ERR)": implement `std::error::Error`, `Display`,
   `Send + Sync`, and never use `()` as an error type (Rust API Guidelines,
@@ -265,30 +265,30 @@ comments stripped; an estimate is labelled as one.
   `(T, Vec<Error>)` rather than failing (architecture page, `crates/parser`). Cmajor passes one
   `DiagnosticMessageList` through every step (1.3).
 - **For pdlang:** a `Diag` enum (or struct with an ID enum) carrying the node / edge it names, returned by `control` and
-  `slice0`, with `Display` producing today's exact text, would remove the 19 text tests and `from_lowering`'s parsing
+  `lower`, with `Display` producing today's exact text, would remove the 19 text tests and `from_lowering`'s parsing
   while keeping every message byte-identical (`AGENTS.md`: diagnostics are an interface). Warnings (`eprintln!` in
-  `src/slice0/build.rs`, `ControlPlan::warnings`) would join the same list.
+  `src/lower/build.rs`, `ControlPlan::warnings`) would join the same list.
 
 #### 2.4 Newtype IDs
 
 - **Measured** (section 4, an estimate by parameter name): non-test fn signatures have 145 `usize` parameters whose
   name says index (`node` 38, `inlet` 27, `outlet` 7, `src`, `dst`, `dst_inlet`, `dst_node`, `i`, `j`, `k`, ...), 102
   other `usize` parameters (`depth` 30 is the largest group) and 23 `&[usize]` / `Vec<usize>` / `(usize, usize)`
-  parameters; `control` 55 / 56 / 2, `slice0` 80 / 33 / 17. There is no newtype index struct
+  parameters; `control` 55 / 56 / 2, `lower` 80 / 33 / 17. There is no newtype index struct
   (`struct X(usize)` / `(u32)`) in `src/`.
 - **Practice:** "Newtypes provide static distinctions (C-NEWTYPE)" and "Arguments convey meaning through types
   (C-CUSTOM-TYPE)" ([rust-lang.github.io/api-guidelines/type-safety.html](https://rust-lang.github.io/api-guidelines/type-safety.html),
   fetched); Cranelift's `cranelift-entity` exists for exactly this (1.4).
 - **For pdlang:** `NodeId`, `InletIdx`, `OutletIdx` (and a queue `CellId` in `src/control/queue.rs` /
-  `src/slice0/queue_init.rs`) are the newtypes the counts point at. It is a wide, mechanical change; it should follow
+  `src/lower/queue_init.rs`) are the newtypes the counts point at. It is a wide, mechanical change; it should follow
   the module-boundary steps, so that each move touches fewer signatures.
 
 #### 2.5 Mode handling
 
 - **Measured** (section 5, non-test code): 127 mode checks in 24 files: `.follows_pd()` 95, `CompatMode::` variants 13,
   `.deviates(` 6, `compat ==` / `!=` 7 (6 of them in `src/pdtree.rs`, on the parser's own `pdtree::Compat` axis), a
-  `match` on a `compat` value 6. By module: `control` 70, `slice0` 36, `pdtree` 10, `pdparse` 7. Top files:
-  `src/control/build_queue.rs` 17, `src/slice0/resolve.rs` 16, `src/control/plan.rs` 12, `src/pdtree.rs` 10,
+  `match` on a `compat` value 6. By module: `control` 70, `lower` 36, `pdtree` 10, `pdparse` 7. Top files:
+  `src/control/build_queue.rs` 17, `src/lower/resolve.rs` 16, `src/control/plan.rs` 12, `src/pdtree.rs` 10,
   `src/control/params.rs` 8, `src/control/qsim.rs` 7. Tests hold another 608.
 - **Already in place:** the pdlang-mode deviations are one table (`PDLANG_DEVIATIONS` in `src/pdparse.rs`, queried by
   `CompatMode::deviates`): that half is already table-driven.
@@ -303,7 +303,7 @@ comments stripped; an estimate is labelled as one.
 #### 2.6 Tests
 
 - **Measured** (section 6): 123 test files (`tests.rs` or `*_tests.rs`), 97 of them cycle-named
-  (`*_cycle<n>_tests.rs`: `slice0` 56, `control` 41), against the brief's 88; 1,207 `#[test]` functions (1,067 in test
+  (`*_cycle<n>_tests.rs`: `lower` 56, `control` 41), against the brief's 88; 1,207 `#[test]` functions (1,067 in test
   files, 140 in inline `#[cfg(test)] mod` blocks of 12 files); no `tests/` directory. 71 test files call `parse_patch(` (section 8): unit tests start from `.pd` text.
 - **Practice:** for an internal library, keep tests as unit tests in `src/` (one test binary, access to private API);
   each file in `tests/` is a separate binary linked against the library, and one consolidated integration crate cut
@@ -346,7 +346,7 @@ comments stripped; an estimate is labelled as one.
 One line each, not ranked; part 2 scores them.
 - One front-end pass list run once, whose output value lowering takes (1.1 AOSA "complete IR"; measure.txt section 8:
   each rewrite has 3 call sites).
-- Build the control plan before lowering and pass it in (1.1 seam 2; `ControlPlan::build` at `src/slice0/build.rs`
+- Build the control plan before lowering and pass it in (1.1 seam 2; `ControlPlan::build` at `src/lower/build.rs`
   lines 362, 389).
 - A printable form (`Display`) of `Patch` after the passes and of `ControlPlan`, for stage-level tests (1.1 textual IR,
   1.2 `-lang fir`, 1.4 `.clif` file tests).
@@ -363,25 +363,25 @@ One line each, not ranked; part 2 scores them.
 - Test files named by feature, not cycle (2.6: 97 cycle-named files).
 - A `[lints]` table and a `rustfmt.toml` with `style_edition` (2.7).
 - Added in cycle 154, from section 3's tools and judge 153's findings (each checked with grep on e9e1e6d4):
-  - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/slice0/build.rs` (the lowering entry)
-    and in `src/slice0/signal.rs` `queue_diag` and `queue_census` (all seven rewrites, `drop_cyclone_bitwise_messages`
+  - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/lower/build.rs` (the lowering entry)
+    and in `src/lower/signal.rs` `queue_diag` and `queue_census` (all seven rewrites, `drop_cyclone_bitwise_messages`
     to `desugar_gui`, at each site; measure.txt section 8). B88's marker node indices ride on the chain's output
     (PLAN R34), so all three must stay identical; this is the first candidate above made concrete.
   - One "compile this patch with these settings" library function for the driver sequence, which is written twice:
     `src/main.rs` (`pdtree::load_patch_file_mode` at lines 187 and 309, `build_ctx_module_from_graph_opts` /
     `build_module_from_graph_opts` at 330-332, `emit_*_object_opt` at 349-353) and `src/driver/mod.rs` (lines 259,
     447, 579-588); the `-cc1` analogue of 1.1.
-  - Remove dead `slice0::build_module_from_text` (`src/slice0/kernels.rs` line 106, re-exported by `src/lib.rs` line
-    33): no caller in `src/`, `harness/`, `ci/`, `examples/` or `devx/`, only a comment in `src/slice0/tests.rs`;
+  - Remove dead `lower::build_module_from_text` (`src/lower/kernels.rs` line 106, re-exported by `src/lib.rs` line
+    33): no caller in `src/`, `harness/`, `ci/`, `examples/` or `devx/`, only a comment in `src/lower/tests.rs`;
     `rustc`'s dead-code lint cannot see it because the library exports it.
-  - Explicit imports in `control/` and `slice0/` in place of the glob facade (40 non-test files `use super::*;`,
-    `src/control.rs` 22 and `src/slice0.rs` 4 `pub use x::*;`; 3.1): it makes each file's real dependencies visible,
+  - Explicit imports in `control/` and `lower/` in place of the glob facade (40 non-test files `use super::*;`,
+    `src/control.rs` 22 and `src/lower.rs` 4 `pub use x::*;`; 3.1): it makes each file's real dependencies visible,
     to readers and to cargo-modules, and is the first step of the `pub(crate)` candidate above.
   - Split the largest functions, in this order of complexity (3.2, 3.3): `build_queue_with`, `emit_block_loop` (with
     B111), `resolve_edge`, `QSim::send_inner`, `build_graph_module_inner` (2,351 lines), `ControlPlan::build_mode_core`,
     `DelayPlan::build_in`.
   - Tests before moving the low-coverage files (3.5): `src/pdlex.rs` 57.8 % of lines, `src/control/t4.rs` 69.3 %,
-    `src/slice0/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
+    `src/lower/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
     `src/control/range.rs`'s interval arithmetic, where 42 of 89 viable mutants survive the tests (3.6).
 - Not candidates: a query system / salsa (1.4), a second IR with several backends (1.2, 1.3), clang-sized library
   splits (1.1).
@@ -408,17 +408,17 @@ the same numbers, only the timing lines differ; cargo-mutants the same counts an
 `s3_modules.sh`, `s3_modules.txt`; summary by `s3_modules_graph.py`.
 - **Tree:** the library has 56 modules without `--cfg-test`, 193 with it (the difference is the 137 test modules).
   `src/control.rs` declares all 26 children private (`mod x;`) and re-exports 22 of them whole (`pub use x::*;`);
-  `src/slice0.rs` re-exports 4 the same way.
-- **Graph, top-level modules** (item "uses" edges, non-test code): `control -> pdparse` 394, `slice0 -> pdparse` 138,
-  `slice0 -> control` 84, `slice0 -> expr` 33, `pdtree -> pdlex` 22, `pdtree -> pdparse` 16, `control -> expr` 6.
-  **No cycle between top-level modules**; nothing points back at `slice0`, and `control` uses nothing of `slice0`
+  `src/lower.rs` re-exports 4 the same way.
+- **Graph, top-level modules** (item "uses" edges, non-test code): `control -> pdparse` 394, `lower -> pdparse` 138,
+  `lower -> control` 84, `lower -> expr` 33, `pdtree -> pdlex` 22, `pdtree -> pdparse` 16, `control -> expr` 6.
+  **No cycle between top-level modules**; nothing points back at `lower`, and `control` uses nothing of `lower`
   outside tests. The front end (`pdlex`, `pdtree`, `pdparse`, `expr`) uses only itself. This is the layering 2.1
   measured by `inkwell` imports, now confirmed by the graph.
-- **Cycles inside a family:** two strongly connected components, `control` (26 modules) and `slice0` (17); with the
+- **Cycles inside a family:** two strongly connected components, `control` (26 modules) and `lower` (17); with the
   re-exporting parents removed still 23 and 15, and 358 module pairs use each other directly. The cause is the glob
   imports: 40 non-test files start with `use super::*;`, and cargo-modules draws a glob import as a "uses" edge to every
   item it brings in, so every child "uses" every sibling. The tool cannot tell which of these edges are real, and
-  neither can a reader: inside `control/` and `slice0/` every file can see every other file's items.
+  neither can a reader: inside `control/` and `lower/` every file can see every other file's items.
 - **`--acyclic`** stops at the first item-level cycle it meets, `CompatMode` <-> `CompatMode::follows_pd` (a type and
   its own method): of no use as a module check on this crate.
 - **`orphans --cfg-test`:** 15 files reported, all false positives: 14 are test modules declared with
@@ -426,8 +426,8 @@ the same numbers, only the timing lines differ; cargo-mutants the same counts an
   belongs to the binary, not the library.
 - **Verdict: keep, for part 2 and part 3.** For part 2 it draws the top-level layering and proves it acyclic. For part 3
   it is the check of a dependency invariant (1.4, 2.1: "the front end and the control planner know nothing of
-  `slice0` / LLVM"): `s3_modules_graph.py`'s top-level table must keep no edge from a lower layer to a higher one. Inside
-  `control/` and `slice0/` it says nothing until the glob imports are explicit; that change is itself a part-2
+  `lower` / LLVM"): `s3_modules_graph.py`'s top-level table must keep no edge from a lower layer to a higher one. Inside
+  `control/` and `lower/` it says nothing until the glob imports are explicit; that change is itself a part-2
   candidate (below). Skip `--acyclic` and `orphans`.
 
 #### 3.2 rust-code-analysis-cli 0.0.25: complexity and size per function
@@ -438,15 +438,15 @@ the same numbers, only the timing lines differ; cargo-mutants the same counts an
   with their file (the tool does not mark them: `pdtree_corpus` and `corpus_driver` are two), and a function's numbers
   include its closures.
 - **Top by cognitive complexity** (cog / cyc / lines): `src/control/build_queue.rs` `build_queue_with` 443 / 310 /
-  1122; `src/slice0/abi.rs` `emit_block_loop` 394 / 191 / 1384 (16 parameters); `src/slice0/resolve.rs` `resolve_edge`
-  384 / 489 / 1707; `src/control/qsim.rs` `QSim::send_inner` 375 / 409 / 1001; `src/slice0/build.rs`
+  1122; `src/lower/abi.rs` `emit_block_loop` 394 / 191 / 1384 (16 parameters); `src/lower/resolve.rs` `resolve_edge`
+  384 / 489 / 1707; `src/control/qsim.rs` `QSim::send_inner` 375 / 409 / 1001; `src/lower/build.rs`
   `build_graph_module_inner` 373 / 412 / 2351; `src/control/plan.rs` `ControlPlan::build_mode_core` 256 / 285 / 827;
-  `src/slice0/delay.rs` `DelayPlan::build_in` 195 / 165 / 518. Then a step down to 138 (`src/control/t4.rs`
+  `src/lower/delay.rs` `DelayPlan::build_in` 195 / 165 / 518. Then a step down to 138 (`src/control/t4.rs`
   `timing_bound_count_why`) and about 100 (`QMachine::walk`, `Sim::send_inner`, `Sim::prim`, `QGen::stmts`,
   `build_ctl_rt`).
-- **Per module** (functions, cognitive > 25, lines > 100): `control` 1,591 / 58 / 41, `slice0` 1,421 / 31 / 54,
+- **Per module** (functions, cognitive > 25, lines > 100): `control` 1,591 / 58 / 41, `lower` 1,421 / 31 / 54,
   `pdtree` 323 / 8 / 7, others at most 4. Files with most functions over 25: `src/control/desugar.rs` 11 (worst 69),
-  `src/control/bounds.rs` 8, `src/pdtree.rs` 8, `src/control/sim.rs` 6, `src/slice0/rt.rs` 5.
+  `src/control/bounds.rs` 8, `src/pdtree.rs` 8, `src/control/sim.rs` 6, `src/lower/rt.rs` 5.
 - **Verdict: keep, for part 2 (the hot-spot table) and part 3** (a split function's before / after numbers). It reads
   source only, takes seconds, and its JSON has per-function spans, so a step can show that it split
   `build_graph_module_inner` and not just moved it. Not a gate: 111 functions are over clippy's threshold today.
@@ -471,10 +471,10 @@ lint allowed (`-A clippy::all -W clippy::cognitive_complexity -W clippy::too_man
 
 `s3_tokei.sh`, `s3_tokei.txt`.
 - `src/`: 183 Rust files, 101,915 lines of which 93,250 code, 4,844 comments, 3,821 blank, plus 8,918 lines of
-  doc comments (tokei counts `///` and `//!` as embedded Markdown). Per module (code lines): `slice0` 44,973, `control`
+  doc comments (tokei counts `///` and `//!` as embedded Markdown). Per module (code lines): `lower` 44,973, `control`
   34,116, `pdtree` (`src/pdtree.rs` + `src/pdtree/`) 4,697, `driver` 2,558, `expr` 1,630, `pdparse` 1,211, `pdlex` 1,098.
-  Largest by code: `src/slice0/tests.rs` 6,442, `src/pdtree.rs` 4,447, `src/slice0/queue_init.rs` 2,756,
-  `src/slice0/build.rs` 2,222, `src/slice0/queue_gen.rs` 2,216.
+  Largest by code: `src/lower/tests.rs` 6,442, `src/pdtree.rs` 4,447, `src/lower/queue_init.rs` 2,756,
+  `src/lower/build.rs` 2,222, `src/lower/queue_gen.rs` 2,216.
 - **Verdict: one-off.** `measure.py` (section 2) already gives files, lines and bytes per module and lists files over
   45 KiB; tokei adds only the code / comment split. Not worth an image change.
 
@@ -486,9 +486,9 @@ toolchain's profiler runtime works); test files left out of the report.
 - Cost: 40 s for the instrumented build and the 1,141 lib tests (5 ignored). Binary tests (`src/main.rs`,
   `src/driver/`) are not in this run.
 - Non-test library code: lines 89.9 % (40,987 / 45,579), regions 89.7 %, functions 91.6 %. Per module: `control`
-  91.0 %, `slice0` 92.3 %, `pdparse` 95.3 %, `expr` 88.5 %, `pdtree` 76.6 %, `pdlex` 57.8 % (lines).
+  91.0 %, `lower` 92.3 %, `pdparse` 95.3 %, `expr` 88.5 %, `pdtree` 76.6 %, `pdlex` 57.8 % (lines).
 - The candidate module, `src/control/`: by uncovered lines `qsim.rs` 256 (84.3 %), `t4.rs` 199 (69.3 %), `bounds.rs`
-  160 (80.2 %), `sim.rs` 130 (89.6 %); the rest is above 87 %. `src/slice0/signal.rs`, which holds two of the three
+  160 (80.2 %), `sim.rs` 130 (89.6 %); the rest is above 87 %. `src/lower/signal.rs`, which holds two of the three
   copies of the rewrite chain, is at 73.9 % (regions 65.3 %).
 - **Verdict: keep, for part 3**: before a step moves a file, its line coverage says how much of it the unit tests run
   at all; under ~80 % (`t4.rs`, `bounds.rs`, `signal.rs`, `pdlex.rs`, `pdtree.rs`) the step leans on the full gate and
@@ -510,7 +510,7 @@ of the tree under `$KIROCREW_SCRATCH` (`--jobs 3`) and runs `cargo test` on it.
   and today only the full gate's corpora would show it.
 - **Verdict: one-off, before a step on a small file whose tests are doubted.** It measures what coverage cannot (the
   range.rs gap above), but at about 25 s of build and test per mutant (3 at a time) it is too slow for a large file
-  (`src/slice0/build.rs` would be thousands of mutants) or for every step; `--shard k/n` cuts a run to a fixed
+  (`src/lower/build.rs` would be thousands of mutants) or for every step; `--shard k/n` cuts a run to a fixed
   fraction.
 
 #### 3.7 cargo-machete 0.9.2 / cargo-udeps 0.1.61: unused dependencies
@@ -542,10 +542,10 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 
 | Tool | Version | Reported on pdlang (e9e1e6d4) | Verdict |
 |---|---|---|---|
-| cargo-modules | 0.28.0 | 56 modules; top-level graph acyclic (`control -> pdparse` 394 ... `slice0 -> control` 84); `control` / `slice0` one cycle each, made by 40 `use super::*` | keep: part 2 layering, part 3 invariant check |
+| cargo-modules | 0.28.0 | 56 modules; top-level graph acyclic (`control -> pdparse` 394 ... `lower -> control` 84); `control` / `lower` one cycle each, made by 40 `use super::*` | keep: part 2 layering, part 3 invariant check |
 | rust-code-analysis-cli | 0.0.25 | 111 non-test functions over cognitive 25; top `build_queue_with` 443, `emit_block_loop` 394, `resolve_edge` 384 | keep: part 2 hot spots, part 3 before / after |
 | clippy lints | 0.1.99 (image) | 21 over cognitive 25, 96 over 100 lines (non-test) | keep, report-only; a gate after part 3 |
-| tokei | 15.0.0 | 93,250 code lines; `slice0` 44,973, `control` 34,116 | one-off (`measure.py` covers it) |
+| tokei | 15.0.0 | 93,250 code lines; `lower` 44,973, `control` 34,116 | one-off (`measure.py` covers it) |
 | cargo-llvm-cov | 0.9.1 | lib lines 89.9 %; `src/control/` 91.0 %; `pdlex` 57.8 %, `t4.rs` 69.3 % | keep: part 3, before a move |
 | cargo-mutants | 27.1.0 | `src/control/range.rs`: 47 caught, 42 missed, 5 unviable (53 % of viable; 91 % line coverage) | one-off, small files only |
 | cargo-machete / cargo-udeps | 0.9.2 / 0.1.61 | no unused dependency (1 dependency) | no |
@@ -559,14 +559,14 @@ Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`harness/ev
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
-  - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/slice0/tests.rs` 288 KiB, `src/pdtree.rs`
+  - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `src/pdtree.rs`
     221 KiB, 111,276 lines in 183 files of one crate, 38 % of them in test files);
   - complexity hot spots and mode branching per file (section 3.2 / 3.3 tables; 127 mode checks in 24 files);
   - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`, the rewrite chain
     written 3 times, the driver sequence twice);
   - errors and tests: 234 `Result<_, String>` signatures (196 outside tests), 124 test files of which 98 are
     cycle-named;
-  - legacy names (`slice0`).
+  - legacy names (`lower`).
   - `harness/` and `ci/` are evaluated after `src/`.
 - **The target architecture.**
 - **A ranked list of opportunities.** Score each by:
@@ -587,6 +587,6 @@ Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`harness/ev
   - CLI and ABI unchanged (`docs/CLI.md`, `docs/STATE-ABI.md`).
 - **Git history:** moves keep it (`git mv`, a move and an edit in separate commits).
 - **Ownership:** one step per worker, disjoint files. No other worker gets the files a step moves in that cycle.
-  Steps on the block-loop code (`src/slice0/abi.rs` `emit_block_loop`, `queue_init.rs`) go with B111's remaining steps,
+  Steps on the block-loop code (`src/lower/abi.rs` `emit_block_loop`, `queue_init.rs`) go with B111's remaining steps,
   never on the same files in parallel.
 - **Docs:** `AGENTS.md` and `docs/ARCHITECTURE.md` keep describing the code as it is.

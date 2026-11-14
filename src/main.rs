@@ -35,7 +35,7 @@ mod driver;
 
 use inkwell::context::Context;
 use pdlang::compile::{self, Abi, Failure, Target};
-use pdlang::slice0::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
+use pdlang::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang::{init_all_targets, midend};
 use pdlang::{pdparse, pdtree};
 use std::convert::Infallible;
@@ -131,7 +131,7 @@ fn dev(raw_args: &[String]) -> u8 {
             };
             // Cycle 61 (B66): a patch with an `adc~` first prints hvcc's input channel count
             // (getNumInputChannels; param_hv_main.c / pdlang_param_shim.c `info` print the same line).
-            match pdlang::slice0::adc_num_inputs(&patch) {
+            match pdlang::lower::adc_num_inputs(&patch) {
                 Ok(0) => {}
                 Ok(n) => println!("# inputs {}", n),
                 Err(e) => {
@@ -158,7 +158,7 @@ fn dev(raw_args: &[String]) -> u8 {
         }
         Some("queue-diag") => {
             // Cycle 64: measurement only (fire_blockers64.py): the run-time queue's OWN verdict on a patch
-            // (`control::build_queue` after slice0's front-end rewrites), whichever route the patch takes.
+            // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
             let (rest, seeds) = match split_seed_flag(args, "--random-seed") {
                 Ok(x) => x,
                 Err(e) => {
@@ -207,12 +207,12 @@ fn dev(raw_args: &[String]) -> u8 {
             patch.compat = compat;
             // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
-                for l in pdlang::slice0::queue_refusal_census(&patch) {
+                for l in pdlang::lower::queue_refusal_census(&patch) {
                     println!("{}", l);
                 }
                 return 0;
             }
-            match pdlang::slice0::queue_diag(&patch) {
+            match pdlang::lower::queue_diag(&patch) {
                 Ok(s) => {
                     println!("queue: OK {}", s);
                     0

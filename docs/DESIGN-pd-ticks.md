@@ -65,11 +65,11 @@ arithmetic: 292 Pd change samples, all match.
 
 | Path | Plan / compile time | Init (sr known) | Run-time delivery |
 |---|---|---|---|
-| (1) static loadbang schedule (cycle 35: `del` / `pipe` -> `sig~`, `line~`, binop vars, phasor) | `control/plan.rs` (event table, `ms2samples` reference `:1227`) | `slice0/rt.rs` `build_ctl_rt` `:1274`, `ms2samples_ir` `:345` (calls `:1398` ramp lengths `ctlk`, `:1459` delays `ctld`) into `ctl_sts` / `ctl_ord` | `slice0/abi.rs` `emit_block_loop` `:330-360`: per sample, events with `ctl_sts[e] <= now` (`ev.due`) |
-| (2) timed static class (cycle 45: prints, `timer`, `snapshot~`) | `control/timed.rs` `ts_eval` `:515`, `decide_le` `:1058` (order of two timestamp sums for every sr >= 8 kHz) | `slice0/rt.rs` `build_timed_init` `:579` (`:649`) | `slice0/rt.rs` `emit_timed_delivery` `:931`; `emit_deferred_delivery` `:1132` (block start) |
-| (3) run-time queue (cycle 46+: `metro`, control `line`, re-arming delays, queue -> signal cells) | `control/build_queue.rs` `build_queue` `:395`; models `control/qsim.rs`, `QMachine` in `control.rs` | `slice0/queue_init.rs` `build_queue_init` `:235` (`:269`, `:276` init delays) | `slice0/queue_gen.rs` `QStmt::Sched` `:674` (node ts = own ts + samples), `ms_samples` `:1081` (run-time ms); `slice0/queue_init.rs` `emit_queue_delivery` `:1134` (`qmin <= now`) |
+| (1) static loadbang schedule (cycle 35: `del` / `pipe` -> `sig~`, `line~`, binop vars, phasor) | `control/plan.rs` (event table, `ms2samples` reference `:1227`) | `lower/rt.rs` `build_ctl_rt` `:1274`, `ms2samples_ir` `:345` (calls `:1398` ramp lengths `ctlk`, `:1459` delays `ctld`) into `ctl_sts` / `ctl_ord` | `lower/abi.rs` `emit_block_loop` `:330-360`: per sample, events with `ctl_sts[e] <= now` (`ev.due`) |
+| (2) timed static class (cycle 45: prints, `timer`, `snapshot~`) | `control/timed.rs` `ts_eval` `:515`, `decide_le` `:1058` (order of two timestamp sums for every sr >= 8 kHz) | `lower/rt.rs` `build_timed_init` `:579` (`:649`) | `lower/rt.rs` `emit_timed_delivery` `:931`; `emit_deferred_delivery` `:1132` (block start) |
+| (3) run-time queue (cycle 46+: `metro`, control `line`, re-arming delays, queue -> signal cells) | `control/build_queue.rs` `build_queue` `:395`; models `control/qsim.rs`, `QMachine` in `control.rs` | `lower/queue_init.rs` `build_queue_init` `:235` (`:269`, `:276` init delays) | `lower/queue_gen.rs` `QStmt::Sched` `:674` (node ts = own ts + samples), `ms_samples` `:1081` (run-time ms); `lower/queue_init.rs` `emit_queue_delivery` `:1134` (`qmin <= now`) |
 | (4) host parameters / MIDI in | `control/params.rs` | | the host's call: on the queue or the ctl table at the host block |
-| `line~` kernel | `control/sim.rs` `:1330` (model) | ops `slice0/rt.rs` `CtlOp::LineRamp` `:1392`, `RtOp::Ramp` `:420`; queue `QStmt::LineSet` `queue_gen.rs:996`, `LineStop` `:1040` | `slice0/abi.rs` `:380-400` (`__hv_line_f`: `out = n<0 ? t : x; n -= 1; x += m`) |
+| `line~` kernel | `control/sim.rs` `:1330` (model) | ops `lower/rt.rs` `CtlOp::LineRamp` `:1392`, `RtOp::Ramp` `:420`; queue `QStmt::LineSet` `queue_gen.rs:996`, `LineStop` `:1040` | `lower/abi.rs` `:380-400` (`__hv_line_f`: `out = n<0 ? t : x; n -= 1; x += m`) |
 
 Every path stamps an event with an integer sample (hvcc's truncated count) and delivers it at that sample. `now`
 (`ctl_now`, `abi.rs:145`, `:452`) counts samples from 0 across host calls, so the grid of rule T is already available and is
@@ -190,11 +190,11 @@ Evidence: `harness/evidence/pdticks-cycle105/RESULTS.md`. What changed:
   `(s, set order)` selection (the same as `order_at` with hvcc's truncated sample replaced by `s`). Under
   `-fcompat=libpd`, a static-schedule plan with at least one dispatch and no timed part carries
   `ControlPlan::pd_ticks` (per rank: `s` and the dispatch index); every other plan, and hvcc mode, has `None`.
-- `slice0/rt.rs` `build_ctl_rt`: with `pd_ticks`, the table is two private constants (`ctl_pd_sts` f64,
+- `lower/rt.rs` `build_ctl_rt`: with `pd_ticks`, the table is two private constants (`ctl_pd_sts` f64,
   `ctl_pd_ord` i32) instead of the `ctl_sts` / `ctl_ord` state and the init-time `ms2samples` + O(D^2) selection;
   the state holds `A` (0) and `TPT` (f64, `align 4`). The ramp lengths and phasor increments of the ops keep their
   hvcc init arithmetic (rule L is step 3).
-- `slice0/abi.rs` `emit_block_loop`: with `pd_ticks`, a tick-start block (`now & 63 == 0`: `A += TPT`) precedes the
+- `lower/abi.rs` `emit_block_loop`: with `pd_ticks`, a tick-start block (`now & 63 == 0`: `A += TPT`) precedes the
   dispatch loop, whose test is `s < A`; at other samples the loop is skipped. The loop re-tests after each body, so a
   dispatch whose `s` falls in the same tick (a `del 0` set by an earlier one) runs in that tick.
 - `docs/STATE-ABI.md` section "libpd mode".
@@ -214,7 +214,7 @@ Evidence: `harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is D
   sets its child at `pd_time(cur, ms)` (rule X: `metro` and every re-arm count from the node's own exact time; a flush
   keeps the flusher's `cur`). A body's ts is the delivery sample `now`, so a print's ts and `system currentTime` are the
   sample the message runs at. `run_cell` traces one cell per sample for the tests (`control/pdqticks_cycle106_tests.rs`).
-- `slice0/queue_init.rs`, `queue_gen.rs`: the 4r block in libpd mode (`docs/STATE-ABI.md`, "the run-time queue on Pd's
+- `lower/queue_init.rs`, `queue_gen.rs`: the 4r block in libpd mode (`docs/STATE-ABI.md`, "the run-time queue on Pd's
   64-sample tick"): an f64 `s` per node in place of the u32 ts, f32 ms in the delay and constant-ms words, and eight
   words at the end (`pmin`, `cur`, `A`, `TPT`). `pdlang_q_run` has a pd form (`build_queue_run_pd`); `QStmt::Sched`
   computes `cur + 14112 * (double) ms` from the delay's f32 ms; `SetMs` stores the clamped f32 ms; `SetSamples` (hvcc's
@@ -223,7 +223,7 @@ Evidence: `harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is D
   f32 tick, same f64 product). A plan is either a static schedule or a queue (`ControlPlan::build` returns the queue
   plan with `..ControlPlan::default()`, so `pd_ticks` and `queue` never coexist), so the two pairs never run in one
   module. Unifying them into one ctx pair is a follow-up only if a plan ever holds both.
-- `slice0/abi.rs`: `QueueRt::pd`; `emit_queue_delivery` in libpd mode is the tick block (`q.ptick`: `A += TPT`, call
+- `lower/abi.rs`: `QueueRt::pd`; `emit_queue_delivery` in libpd mode is the tick block (`q.ptick`: `A += TPT`, call
   `pdlang_q_run` when `pmin < A`) instead of the per-sample `q_min <= now`.
 - **Messages not set by a delay** take Pd's current time `A` (the last tick end): a host message from
   `pdlang_send_message` (`A + 14112 * ms` with a delay; where Pd applies host messages is still not measured, section 5)
@@ -243,7 +243,7 @@ Evidence: `harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step 3 is DON
 - `control/pdline.rs`: the reference model `PdLine` (seven cells: ticksleft, value, inc, target, biginc, f, retarget),
   `pd_line_nticks(ms, sr)` (`(int)((float) ms * ((float) sr / 64000))`, at least 1), `pd_line_is_ramp` (`ms > 0`) and
   `pd_bigorsmall` (`m_pd.h:940-945`). `PdLine::sample(now)` is the kernel one sample at a time. Unit tests
-  (`slice0/pdline_cycle107_tests.rs`) check it bit for bit against a C copy of `d_ctl.c`
+  (`lower/pdline_cycle107_tests.rs`) check it bit for bit against a C copy of `d_ctl.c`
   (`harness/evidence/pdline-cycle107/pdline_model.c`, ten scripted cases: 100 ms at 48 / 44.1 kHz, 10.5 ms, two ramps
   in one tick, a jump, a stop mid-ramp, a denormal start value, a ramp to a tiny target, 1 ms at 32 kHz, retargets
   every 7 ms) and against cycle 103's `line_model.c`.
@@ -251,15 +251,15 @@ Evidence: `harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step 3 is DON
   perform routine from `x_inletwas * x_dspticktomsec`. Only the message writes `x_inletwas` and `x_dspticktomsec` is
   fixed for a run, so the message computes nticks and stores it in `retarget` (0 = no ramp pending); the kernel's
   tick start does the rest (denormal flush, `biginc`, `inc`) in Pd's order. One i32 cell replaces Pd's flag plus float.
-- **Static schedule** (`slice0/rt.rs`): with `ControlPlan::pd_ticks`, every `line~` gets the three more cells
+- **Static schedule** (`lower/rt.rs`): with `ControlPlan::pd_ticks`, every `line~` gets the three more cells
   (`line_pd`); `CtlOp::LineRamp` with `ms > 0` becomes `RtOp::Ramp` whose `ctl_k` constant is nticks
   (`pd_nticks_ir`, computed by init), with `ms <= 0` a jump; `Jump` / `Stop` follow `line_tilde_float` /
   `line_tilde_stop`. `pd_ticks` is now `Some` on a libpd-mode plan with no dispatch too (a loadbang-only `line~`, t09); with no
   dispatch there is still no table and no A / TPT.
-- **Run-time queue** (`slice0/queue_gen.rs`, `control/build_queue.rs`, `control/queue.rs`): a libpd-mode queue `line~`
+- **Run-time queue** (`lower/queue_gen.rs`, `control/build_queue.rs`, `control/queue.rs`): a libpd-mode queue `line~`
   has seven cell words (`line_words(true)`); `QStmt::LineSet` / `LineStop` have pd forms (nticks from the run-time ms
   and 4r's `sr64`); `QMachine` runs `PdLine::msg` / `stop` on the same words.
-- **Kernel** (`rt.rs` `emit_pd_line_sample`, called from `slice0/abi.rs` for both paths): straight-line selects keyed on
+- **Kernel** (`rt.rs` `emit_pd_line_sample`, called from `lower/abi.rs` for both paths): straight-line selects keyed on
   `now & 63` (0: the perform prologue; 63: `value += biginc`, `ticksleft -= 1`). It needs only `now`, so a host block
   that is not a multiple of 64 renders the same samples (t07 at block 37, p1 at 37).
 
@@ -338,17 +338,17 @@ Evidence: `harness/evidence/pdprint-cycle109/RESULTS.md`. Pd 0.56-5 (pure-data `
 
 What changed (libpd mode only; hvcc mode emits master's IR):
 
-- **Run-time queue** (`slice0/queue_gen.rs` `QGen::print_ts`, `control/queue.rs` `QMachine`): a print's ts is
+- **Run-time queue** (`lower/queue_gen.rs` `QGen::print_ts`, `control/queue.rs` `QMachine`): a print's ts is
   `pd_print_ts(cur, TPT)` from the 4r words `cur` (the dispatched node's `s`) and `TPT`. The delivery sample (the tick
   start), `system currentTime` and `pdlang_host_send`'s ts are unchanged.
-- **Timed path** (`control/timed.rs`, `slice0/rt.rs` `build_timed_init`): every queue node carries its Pd time
+- **Timed path** (`control/timed.rs`, `lower/rt.rs` `build_timed_init`): every queue node carries its Pd time
   (`pd_time` from its parent's, in delivery order), and `TEvent::pd` keeps it under `-fcompat=libpd` (`None` in hvcc
   mode). Init stores each event's reported sample in the libpd-mode table `tev_pts` (`tdv_pts` for the deferred `list
   store` sends, stamped with the send's own time, since Pd's send is synchronous, `x_list.c:373-397`); the delivery
   test kept hvcc's `ts` (PLAN D110) until cycle 146, which delivers at the tick start ("The timed plan on the tick"). A
   `snapshot~` output's print takes the bang's
   time (Pd answers the bang at once, `d_ctl.c:480-483`). `TimedPlan::trace_at` reports the same.
-- **`threshold~`** (`slice0/abi.rs`, `ThrPlan::pd` from `patch.compat`): a bang's print reports `(n & ~63) + 64`, the
+- **`threshold~`** (`lower/abi.rs`, `ThrPlan::pd` from `patch.compat`): a bang's print reports `(n & ~63) + 64`, the
   end of the crossing's tick, also when held for the next host call.
 - **Static schedule**: prints only at the loadbang instant (`sim.rs` refuses a print after a `del`), Pd time 0, ts 0:
   unchanged.
@@ -375,14 +375,14 @@ What changed (libpd and pdlang mode, `CompatMode::follows_pd()`; hvcc mode emits
   sample at the message, send it one sample later) is not used. The per-sample code stores the input when `now & 63
   == 63` (queue kernel `pdlang_qsnap<k>`: `ts & 63 == 0`, `ts` = sample + 1) and otherwise keeps the cell. The cell
   starts at 0 (`SETFLOAT(x_vec, 0)`).
-- **Run-time queue** (`control/qsim.rs` `pd_snap_msg`, `slice0/queue_init.rs` `build_snap_kernel`): a bang is `Let l =
+- **Run-time queue** (`control/qsim.rs` `pd_snap_msg`, `lower/queue_init.rs` `build_snap_kernel`): a bang is `Let l =
   Load(cell)` and the float leaves the outlet in the same body, depth-first like Pd's synchronous outlet; `set` is a
   `Store`; a float, a list or another selector is no statement. The kernel never queues (the reserved node and the
   snapshot~'s target stay, unused). Delivery is the tick start (step 2), before that sample's signal, so the cell holds
   the previous tick's last sample; a host bang sent mid-tick runs at the next tick start (rule H) and reads the tick
   that just ended.
-- **Timed static path** (`control/timed.rs` `pd_snap_msg`, `SigCtl::pd`; `slice0/rt.rs` `TAct::SnapSet`,
-  `SigCtlRt::pd_snap`; `slice0/abi.rs`): no `SnapRead` node and no one-sample term; a bang is one print event per
+- **Timed static path** (`control/timed.rs` `pd_snap_msg`, `SigCtl::pd`; `lower/rt.rs` `TAct::SnapSet`,
+  `SigCtlRt::pd_snap`; `lower/abi.rs`): no `SnapRead` node and no one-sample term; a bang is one print event per
   receiver at the bang's own time (its print reports Pd's logical time, rule P), `set` is `TAct::SnapSet`. The timed
   path still delivers at hvcc's sample (PLAN D110), which lies in the bang's Pd tick, so the cell holds the previous
   tick's last sample there too.
@@ -417,10 +417,10 @@ What changed (libpd and pdlang mode only; hvcc mode emits master's IR):
 - **Timed path, a changing stored list** (`control/sim.rs`, `Some("send")`): the print events are ordinary events of
   the send's instant instead of `deferred` ones, so no `tdv_*` table is emitted. Gated by `PD_LS_SEND_SYNC` (false on
   the branch; `harness/evidence/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
-  `slice0/pdprint_cycle109_tests.rs`, which pinned the deferral).
+  `lower/pdprint_cycle109_tests.rs`, which pinned the deferral).
 
-Tests: `slice0/queue_delivery_tests.rs` `pd_semi_sends_same_tick_in_order`, `pd_semi_send_depth_first`,
-`pd_list_store_send_same_tick` (host blocks 64 / 512 / 32 / 37); `slice0/timed_delivery_tests.rs`
+Tests: `lower/queue_delivery_tests.rs` `pd_semi_sends_same_tick_in_order`, `pd_semi_send_depth_first`,
+`pd_list_store_send_same_tick` (host blocks 64 / 512 / 32 / 37); `lower/timed_delivery_tests.rs`
 `pd_list_store_send_synchronous_timed` (with the patch); `control/pdsends_cycle114_tests.rs` (the rewrite; hvcc mode
 unchanged).
 
@@ -441,11 +441,11 @@ B116):
 - **Both on the run-time queue, into any control object.** `control::c64_queue_entry` also takes a patch whose
   connected `threshold~`s are all `q_thr_source`s (a signal into inlet 0 only, messages into inlet 1); an `env~` /
   `threshold~` outlet counts as a CONTROL source for a queue-driven `sig~` / `osc~` (`q_sig_target_c62`,
-  `slice0/resolve.rs`). The threshold~'s state is eight queue cells (`control::QThr`: state, hi, lo, the two dead
+  `lower/resolve.rs`). The threshold~'s state is eight queue cells (`control::QThr`: state, hi, lo, the two dead
   times, `x_deadwait`, "looking this tick", "fired this tick"); `ft1` (right inlet) stores the state and clears the
   dead time, `set` with constant atoms stores the thresholds (`lo > hi` -> `lo = hi`), anything else is a no-op as in
   Pd. Its clock's target reads the state when it runs (`threshold_tilde_tick`) and bangs outlet 0 or 1.
-- **`env~` is Pd's algorithm** (`slice0/queue_init.rs` `build_pd_env_init` / `build_pd_env_kernel`): window / period
+- **`env~` is Pd's algorithm** (`lower/queue_init.rs` `build_pd_env_init` / `build_pd_env_kernel`): window / period
   from `control::pd_env_args` (`env_tilde_new`: window below 1 -> 1024, period below 1 -> window / 2, at least
   window / 32 + 1, a period above the window kept), period rounded up to a multiple of 64. The kernel stores each
   sample and at the tick's last sample runs `env_tilde_perform` on the 64-sample block: per window slot, four lane
@@ -457,7 +457,7 @@ B116):
   `x_deadwait` loses `x_msecpertick` (`(float)(64000.0 / sr)`) and the tick is skipped, so the dead time counts whole
   ticks; otherwise the first crossing of the tick flips the state, sets the dead time and marks the clock.
 - **The clocks' order.** Each kernel queues its clock at Pd's time `A` at the tick's last sample, and the per-sample
-  calls run in Pd's DSP order (`slice0::delay::pd_dsp_order`: the sort list from the last created object, each
+  calls run in Pd's DSP order (`lower::delay::pd_dsp_order`: the sort list from the last created object, each
   source walked depth-first, an outlet's connections newest first, `d_ugen.c` `ugen_doit` / `ugen_connect`), so the
   queue's insertion order is Pd's `clock_set` order for clocks at the same time (probe e5: U, E, T).
 
@@ -478,8 +478,8 @@ threshold~'s state runs before that tick's threshold~ clock, as in Pd (FIFO by s
 ## Delay-read order in any canvas and `vd~` / `delread4~` as built (cycle 117, w1-pdvd, D2)
 
 Pd 0.56-5 (`d_delay.c`, `d_ugen.c`, `g_canvas.c` at pure-data `f009fd8d`). Evidence, probes and commands:
-`harness/evidence/pdvd-cycle117/RESULTS.md`; code: `src/slice0/delay.rs` (`pd_writer_first`, `pd_canvas_sort`,
-`pd_vd_ir`), tests `src/slice0/delay/pdvd_cycle117_tests.rs`.
+`harness/evidence/pdvd-cycle117/RESULTS.md`; code: `src/lower/delay.rs` (`pd_writer_first`, `pd_canvas_sort`,
+`pd_vd_ir`), tests `src/lower/delay/pdvd_cycle117_tests.rs`.
 
 **The order model.** A delay reader (`delread~`, `vd~`, `delread4~`) gets `x_zerodel` = 0 when its `delwrite~`'s
 `dsp` already ran in this DSP sort, else the block size (d_delay.c:284-285, 407-408). The sort number is one counter
@@ -544,7 +544,7 @@ canvas's `[loadbang]`s in creation order.
 source: its node index is taken by a NEW `loadbang` -> a NEW `[<value>(` -> the GUI body, which moves to a new index
 with all its edges and its `nesting` entry. The loadbang sits at the GUI's place (index and nesting), so the init
 receivers' order (`hvinit::order_init`: deeper canvases first, then file position) puts it where the GUI is. No
-slice0 or queue file changed; hvcc mode is unchanged (IR equal to master on 1261 comparisons).
+lower or queue file changed; hvcc mode is unchanged (IR equal to master on 1261 comparisons).
 
 Limits (C6): pdlang orders every init receiver (iemgui or `[loadbang]`) by hvcc's rule, deeper canvases first. That
 equals rule G in one canvas, in nested sub-patches and in an abstraction beside the objects of its parent, but not
@@ -596,7 +596,7 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
   start (rule S), and `snapshot~` returns the last sample of the last whole tick. A patch-scheduled `lop~` / `hip~`
   cutoff takes effect from its tick, as in libpd mode.
 - Measured: `harness/evidence/pdhost-cycle129/RESULTS.md` ("The rule as built"); unit tests
-  `src/slice0/pdsample_cycle124_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
+  `src/lower/pdsample_cycle124_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
   `harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `src/control/sclk441_cycle135_tests.rs` (`metro` / `del`
   / two-metro ties against Pd's double clock and libpd mode at 22.05-96 kHz, reference machine and JIT).
 
@@ -631,7 +631,7 @@ any `snapshot~` / `threshold~`, `control/timed.rs` `has_sigctl`) delivered each 
 modes, mid-tick: `loadbang -> del 6 -> [1( -> sig~` with an idle `snapshot~` on the `sig~` changed at sample 288, where
 Pd changes it at 256 (31.75 dB, `harness/evidence/exprleg-cycle145/RESULTS.md` section 4). What changed:
 
-- `slice0/rt.rs` `build_timed_init`: in libpd and pdlang mode each event's delivery sample (`tev_ts`,
+- `lower/rt.rs` `build_timed_init`: in libpd and pdlang mode each event's delivery sample (`tev_ts`,
   docs/STATE-ABI.md 4o) is the first sample of the tick holding its Pd time `s` (`TEvent::pd`, rule X: each event's
   own logical time, unchanged). libpd mode: Pd's f64 tick ends, `A_k <= s < A_(k+1)` with `A` accumulated by TPT
   (`control::pd_effect`, at init by `pdlang_tev_pd_tick`). pdlang mode: the tick holding `s` on the sample clock with
@@ -640,9 +640,9 @@ Pd changes it at 256 (31.75 dB, `harness/evidence/exprleg-cycle145/RESULTS.md` s
   tree, `timer` values and rule P's stamps are unchanged; `snapshot~` keeps its cell (the last sample of the last
   whole tick), so a bang at a tick start reads the tick before it, as Pd. hvcc mode: unchanged (same IR).
 - Unchanged: the deferred `list store` sends (4qa-4qe) keep their delivery rule; `threshold~`'s bangs keep rule S.
-- `block_loop_kind` still excludes timed plans (`slice0/abi.rs`). Whether they could take the block loop now:
+- `block_loop_kind` still excludes timed plans (`lower/abi.rs`). Whether they could take the block loop now:
   `harness/evidence/timedtick-cycle146/RESULTS.md`.
-- Unit tests: `src/slice0/pdtimed_cycle146_tests.rs` (`del 2 / 4 / 6` into `sig~` with a `snapshot~`, 48 and
+- Unit tests: `src/lower/pdtimed_cycle146_tests.rs` (`del 2 / 4 / 6` into `sig~` with a `snapshot~`, 48 and
   44.1 kHz, host buffers 64 / 37 / 1 / 512: the pd modes at 64 / 192 / 256 and 64 / 128 / 256, hvcc at its own sample).
 
 Limits (C6): the pdlang-mode time is `round(s * 2^16)` of the f64 `s`, exact for every sum of delays whose ms has at

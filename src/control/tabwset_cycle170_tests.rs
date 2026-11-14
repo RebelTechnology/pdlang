@@ -3,7 +3,7 @@
 //! resolves the array at the `set`). The writer's tables are its own and each table such a `set` names
 //! (`pd_tab_set_names`, already generic over reader and writer nodes); the queue gives the writer one selector cell
 //! (`q_tabsel_target`, in `QueuePlan::tabo_cells`) holding 0 (its own table) or the candidate's position, and the
-//! sample loop records into the selected candidate's run-time slot (slice0 eval/tabsig.rs `tabw_sample_sel`). Here:
+//! sample loop records into the selected candidate's run-time slot (lower eval/tabsig.rs `tabw_sample_sel`). Here:
 //! the control plan accepts a valid writer-`set` patch and gives it a selector cell, `pd_tab_set_names` / `tabw_alts`
 //! return the candidates, and every shape not built is refused with a text naming the box. hvcc mode: never. The
 //! renders against libpd: harness/evidence/tabwset-cycle170/RESULTS.md.
@@ -34,7 +34,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
         Err(e) => e,
         Ok(_) => {
             let ctx = inkwell::context::Context::create();
-            crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
                 .err()
                 .unwrap_or_else(|| panic!("lowered: {text}"))
         }
@@ -138,7 +138,7 @@ fn refuse_set_nonconst() {
 fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
     build(&pp(text, mode))?;
     let ctx = inkwell::context::Context::create();
-    crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
+    crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
 
 /// Regression (cycle 170): a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the

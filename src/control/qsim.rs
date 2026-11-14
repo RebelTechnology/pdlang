@@ -350,7 +350,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 63 (B70): libs/pd/bp~.pd's coefficient chain (quotes fire1-cycle63 [B1]) on a run-time fc, in
-    /// hvcc's message order and f32 ops (the same formulas slice0's `bp_coeffs_ir` folds at init; `pow 2`
+    /// hvcc's message order and f32 ops (the same formulas lower's `bp_coeffs_ir` folds at init; `pow 2`
     /// is the queue's run-time `pow`, hvcc's `powf` call [B1]):
     ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
     ///   r = onemr * -1 + 1;  a2 = ((r > 0 ? powf(r, 2) : 0) * -1) * -1;  a1 = (r * c2) * -1;
@@ -389,7 +389,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 68 (w1-fm4, Rule D): libs/pd lop~.pd / hip~.pd's cutoff chain (quotes fm4-cycle68 [L1] [L2] [L3], the
-    /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops slice0 folds at init for a
+    /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops lower folds at init for a
     /// constant lop~ / hip~. Returns (gain, b):
     ///   lop~: w = 6.28319 / sr;  k = max(min(fc * w, 1), 0);  (k, k - 1)
     ///   hip~: w = (max(fc, 1) * 6.28319) / sr;  c = max(min(1 - w, 1), 0);  ((c + 1) * 0.5, c * -1)

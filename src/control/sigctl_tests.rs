@@ -2,7 +2,7 @@ use super::hvcc_test::parse_patch_file;
 use super::*;
 
 /// hvcc mode (rule D112): these tests check hvcc's signal -> control rules; cycle 113's libpd / pdlang `snapshot~`
-/// is tested in slice0/timed_delivery_tests.rs.
+/// is tested in lower/timed_delivery_tests.rs.
 fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     let p =
         parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses");

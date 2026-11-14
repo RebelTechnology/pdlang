@@ -36,7 +36,7 @@
 //!   the parent's dispatch in depth-first order, so the global dispatch order
 //!   is: smallest `ts`, then the earliest-dispatched parent, then `dfs`. That
 //!   order is sr-dependent for deep chains, so `pdlang_init` computes it from
-//!   the runtime timestamps (`slice0`'s selection, a direct queue simulation).
+//!   the runtime timestamps (`lower`'s selection, a direct queue simulation).
 //!
 //! Shapes this static schedule does not cover are HARD errors (DESIGN-control
 //! section 5): runtime / host input, control reading a signal, control out,
@@ -383,7 +383,7 @@ pub enum PhasorMode {
     Control,
 }
 
-/// The compile-time result: everything `slice0` needs to emit the schedule.
+/// The compile-time result: everything `lower` needs to emit the schedule.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct ControlPlan {
     /// Updates of the loadbang instant (ts 0), applied by init.

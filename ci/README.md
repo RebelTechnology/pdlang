@@ -328,7 +328,7 @@ Reported, not gated:
 oracle logic. The corpus `harness/corpus.txt` lists one patch per line (`#`
 comments, `<path> as <name>`, `<orig> => <variant>` negative controls) and the
 `@anchors` directive (the `const TEST_*_PD` strings read from the working-tree
-`src/slice0.rs` and `src/pdparse.rs`). A missing / unsupported entry is a
+`src/lower.rs` and `src/pdparse.rs`). A missing / unsupported entry is a
 FAILING row, never skipped. Other modes (run inside the image, e.g. via
 `ci/container.sh run`): `--patches <files|dirs>`, `--select <regex>`, `--no-emcc`,
 `--quick` (N=1/1, the same as the default since 2026-10-29), `--geom SR:BS:BLOCKS` (cycle 33; repeatable, default

@@ -6,13 +6,13 @@
 //! Finding: none of the three has a mixed inlet in hvcc's graph. FmPerc and Kick_Drum are read FLAT by pdlang's front end (a control-only
 //! `pd` sub-patch in a file whose `~` objects are all in the root, D3), so sub-patch connect lines land on root nodes; Dustbowl feeds a
 //! `+~` from a `pd @hv_obj __rpole~f` box (an hvcc IR object, a signal source) that pdlang counts as a control source. The gate that
-//! refuses them is unchanged (lowering needs the front end, `pdtree.rs`, or hvcc IR objects, `slice0/**`: not this task's files); the
+//! refuses them is unchanged (lowering needs the front end, `pdtree.rs`, or hvcc IR objects, `lower/**`: not this task's files); the
 //! TEXT is narrowed to what is true.
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
 
-/// slice0::build_graph_module's rewrite order (build.rs), up to the control plan.
+/// lower::build_graph_module's rewrite order (build.rs), up to the control plan.
 fn lowered(text: &str) -> Patch {
     let p = parse_patch_file("t.pd", text).expect("parses");
     let ek = else_knob_as_knob(&p);

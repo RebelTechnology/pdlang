@@ -35,7 +35,7 @@ fn jit(p: &Patch, n: usize) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let m = crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)

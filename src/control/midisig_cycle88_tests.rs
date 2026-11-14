@@ -78,7 +78,7 @@ fn midi_input_into_each_signal_target_lowers() {
     // sig~ and a control-fed *~ right inlet (pd2hv's var): sig cells.
     let p = build("#X obj 0 0 bendin;\n#X obj 0 30 sig~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
     assert!(!p.sigs.is_empty(), "sig~");
-    // (after slice0's front-end rewrite `insert_binop_vars`, as build_graph_module runs it)
+    // (after lower's front-end rewrite `insert_binop_vars`, as build_graph_module runs it)
     let raw = parse_patch(&format!(
         "{}#X obj 0 0 midiin;\n#X obj 90 0 osc~ 220;\n#X obj 90 30 *~;\n#X obj 90 60 dac~;\n#X connect 0 0 2 1;\n\
          #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",

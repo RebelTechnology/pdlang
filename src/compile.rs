@@ -12,9 +12,9 @@
 //! driver's assembly, bitcode and textual-IR outputs keep their own target-machine set-up
 //! (`stamp` / `prepare_ir` in `src/driver/mod.rs`).
 
+use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 use crate::pdparse::{CompatMode, Patch};
 use crate::pdtree::{self, LoadError, LoadInfo};
-use crate::slice0::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 use crate::{emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt};
 use inkwell::context::Context;
 use inkwell::module::Module;
