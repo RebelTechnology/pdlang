@@ -1,6 +1,21 @@
 //! The public module builders and the graph walk (`build_graph_module_inner`).
 
-use super::*;
+use super::{
+    adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_coeffs_ir, build_ctl_rt,
+    build_fp_binop_intrinsic, delay_size_at, emit_block_loop, emit_ctx_process, emit_pd_cos_table,
+    entry_alloca, fanin_add_key, freq_to_inc, freq_to_inc_pd, freq_to_inc_pd_osc,
+    freq_to_inc_pd_osc1, hv_dac_order, hv_noise_init_state, hv_snap_order, osc_signal_driven,
+    pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir, pd_hip_coef, pd_hip_normal, pd_lop_coef,
+    pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact, pd_osc_word, pd_size_ir, q_lop_driven,
+    qwc, resolve_edge, resolve_signal, unary_f32, zero_inlet_key, AddressSpace, BinRight, Builder,
+    Context, ControlPlan, CtlOp, CtlRt, DelayPlan, DelayRt, FilterInstance, FilterKind, FloatValue,
+    FmaPlan, FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, Patch,
+    PhasorMode, PointerValue, QueueRt, SendRecvPlan, Signal, StateAbi, StateAlloc, TabW,
+    CTX_SLOT_BYTES, DEFAULT_MAX_SR, DELAY_MAX_CAP, HV_LOP_TWO_PI, PD_CFILT_WORDS, PD_FILT_WORDS,
+    PD_NOISE_MD, PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI, PD_VCF_WORDS,
+};
+use super::{pdparse, sigexpr, tabsig};
+use super::{BiquadState, SampleGraph, TabSig};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING

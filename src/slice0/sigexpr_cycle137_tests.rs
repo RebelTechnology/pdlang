@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 extern "C" {
     fn erff(x: f32) -> f32;

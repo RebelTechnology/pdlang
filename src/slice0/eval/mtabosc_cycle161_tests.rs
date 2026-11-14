@@ -5,7 +5,7 @@
 //! (`QueuePlan::run_cell`), sample for sample in both pd modes; a written table tabosc4~ rejects; every shape still
 //! refused, by its text; hvcc mode unchanged. The renders against libpd: harness/evidence/mtabosc-cycle161/RESULTS.md.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 

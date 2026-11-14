@@ -1,6 +1,11 @@
 //! The persistent-state ABI's slots and the control run time (static / timed / sig->ctl delivery).
 
-use super::*;
+use super::{
+    build_queue_init, entry_alloca, freq_to_inc, freq_to_inc_pd, freq_to_inc_pd_osc, pd_osc_word,
+    qwc, AddressSpace, BasicTypeEnum, Builder, Context, ControlPlan, CtlOp, FloatValue,
+    FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, PdVd, PhasorMode,
+    PointerValue, QueueRt, Signal,
+};
 
 /// Which state ABI a graph module is emitted for (cycle 24, Plan D48 / R13).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -3,8 +3,8 @@
 //! across a block boundary (`$x1[-1]`, `$x1[-63]`, `$x1[-64]`), two expressions reading each other's `$y`, control
 //! expr's int typing per sample, the state in both ABIs, and every pd-mode refusal with its named text.
 
-use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 
 fn from_text(text: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdparse::hvcc_mode(

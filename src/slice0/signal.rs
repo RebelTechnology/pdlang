@@ -1,6 +1,7 @@
 //! The graph walk's value types (`Signal`, osc / filter instances), `adc~` keys, the signal unops and cyclone classes.
 
-use super::*;
+use super::pdparse;
+use super::{vcf_coef_key, BinRight, FloatValue, IntValue, Patch, PointerValue};
 
 // ===========================================================================
 // Cycle 11 (Phase 3 CONSOLIDATION) — ONE graph-walking lowering pass.

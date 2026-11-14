@@ -1,6 +1,10 @@
 //! Filter / unop creation args, inner state keys, `cos~` expansion and the binop right operand.
 
-use super::*;
+use super::pdparse;
+use super::{
+    arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
+    Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
+};
 
 /// `bp~`'s creation args (cycle 22): `$1` = fc (default 22050, hvcc `@hv_arg $1
 /// fc float 22050`), `$2` = q (default 1, `@hv_arg $2 q float 1`). hvcc's values

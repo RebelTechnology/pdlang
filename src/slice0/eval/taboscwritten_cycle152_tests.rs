@@ -4,7 +4,7 @@
 //! order places it as a source at its own place (the inserted `sig~ 0` is no Pd object); writer first stays refused
 //! (backlog B112 (a)); hvcc mode keeps its refusal.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 8;

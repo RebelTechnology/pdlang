@@ -3,7 +3,7 @@
 //! ctx module in both pd modes; hand-computed values; wrong variants that must differ; Pd's table sizing; the
 //! read-only refusals; hvcc mode unchanged.
 use super::tabsig::*;
-use super::*;
+use crate::slice0::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 

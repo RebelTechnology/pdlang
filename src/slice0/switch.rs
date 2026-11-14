@@ -22,7 +22,8 @@
 //! a source that may send one is accepted only into a canvas with no state to advance (and, on the root canvas, only
 //! from the host), see [`bang_safe`].
 
-use super::*;
+use super::{pdparse, resolve};
+use super::{FilterKind, GateSpec, Patch, SendRecvPlan, Signal};
 use crate::pdparse::{Arg, NodeKind};
 
 /// The signal classes a switched canvas may hold (with the signal lets, the `switch~` itself and, on the root canvas,

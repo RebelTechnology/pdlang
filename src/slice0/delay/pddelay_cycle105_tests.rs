@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::pdparse::CompatMode;
+use crate::slice0::*;
 use inkwell::context::Context;
 
 /// A patch of `objs` (one per line, index = line number) and `conns` as `(src, outlet, dst, inlet)`.

@@ -7,6 +7,7 @@
 //! (`ci/test.sh --release pdvcfint_cycle136 -- --ignored`); the log is in harness/evidence/pdvcfint-cycle136/.
 use super::*;
 use crate::slice0::pdvcf_cycle120_tests as c120;
+use crate::slice0::*;
 
 const U: f64 = 1572864.0;
 /// The largest non-NaN non-negative f32 pattern (+inf).
