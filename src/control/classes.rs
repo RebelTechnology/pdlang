@@ -272,6 +272,9 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "samphold~",
     "cos~",
     "sqrt~",
+    // Cycle 168 (w2-rsqrt, B131): the reciprocal-sqrt kernels (slice0's `RSqrtRaw` / `RSqrtPos`).
+    "rsqrt~",
+    "q8_rsqrt~",
     "rpole~",
     "rzero~",
     "rzero_rev~",

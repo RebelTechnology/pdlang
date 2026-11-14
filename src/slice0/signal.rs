@@ -400,6 +400,25 @@ pub(super) enum Signal {
     /// mask). Lowered as `fcmp ogt x, 0`, `llvm.sqrt.f32`, `fcmp oeq s, 0`,
     /// `select(gt && !(s == 0), s, +0.0)`, 0 fast-math (C2).
     SqrtPos(usize, Box<Signal>),
+    /// hvcc's `q8_rsqrt~` (cycle 168, B131) — `(node index, input)`. UNMASKED
+    /// reciprocal square root: `libs/pd/q8_rsqrt~.pd` is a single
+    /// `pd @hv_obj __rsqrt~f`, HV_SIMD_NONE `__hv_rsqrt_f(x) = 1.0f/hv_sqrt_f(x)`
+    /// = `1.0f/sqrtf(x)` (HvMath.h:277-287, HvUtils.h `hv_sqrt_f`=`sqrtf`). No
+    /// guard: +inf at 0, NaN for a negative (hvcc does not mask it). Lowered as
+    /// `llvm.sqrt.f32` then `fdiv 1.0, s`, 0 fast-math (C2). NOT the compat<55
+    /// table approximation; pd modes use the masked `RSqrtPos` instead (Pd's
+    /// `sigrsqrt` is ONE class guarding `f<=0`).
+    RSqrtRaw(usize, Box<Signal>),
+    /// hvcc's masked `rsqrt~` AND vanilla Pd's `rsqrt~` / `q8_rsqrt~` in the pd
+    /// modes (cycle 168, B131) — `(node index, input)`. `libs/pd/rsqrt~.pd` is
+    /// masked exactly like `sqrt~.pd` but over `__rsqrt~f`: `gt = __gt~f(x, 0)`,
+    /// `r = __rsqrt~f(x) = 1/sqrtf(x)`, `out = __and~f(gt, r)` =
+    /// `(gt==0 || r==0) ? 0 : r`. Pd's `sigrsqrt_perform` (d_math.c, compat>=55)
+    /// is `f <= 0 ? 0 : 1./sqrt(f)` — the same partition (`x>0 ? r : 0`), so the
+    /// pd modes use this masked form for both creator names. Lowered as
+    /// `fcmp ogt x, 0`, `llvm.sqrt.f32`, `fdiv 1.0, s`, `fcmp une r, 0`,
+    /// `select(gt && r!=0, r, +0.0)`, 0 fast-math (C2), like `Signal::SqrtPos`.
+    RSqrtPos(usize, Box<Signal>),
     /// hvcc's user-facing `rpole~` (cycle 28) — `(rpole~ node index, own state
     /// slot, x, coefficient)`. `libs/pd/rpole~.pd`: left `inlet~` (x) ->
     /// `pd @hv_obj __rpole~f` inlet 0; right `inlet~` (a) -> `*~ -1` -> inlet 1.
@@ -853,6 +872,8 @@ impl Signal {
             | Signal::Floor(_, s)
             | Signal::Unary(_, _, s)
             | Signal::SqrtPos(_, s)
+            | Signal::RSqrtRaw(_, s)
+            | Signal::RSqrtPos(_, s)
             | Signal::RPole(_, _, s)
             | Signal::RZero(_, _, s)
             | Signal::HipGain(_, _, s)
@@ -918,6 +939,8 @@ impl Signal {
             Signal::Fma(ni, _, _, _) => *ni,
             Signal::Unary(ni, _, _) => *ni,
             Signal::SqrtPos(ni, _) => *ni,
+            Signal::RSqrtRaw(ni, _) => *ni,
+            Signal::RSqrtPos(ni, _) => *ni,
             Signal::RPoleSig(ni, _, _, _) => *ni,
             Signal::RZeroSig(ni, _, _, _, _) => *ni,
             Signal::CFilt(key, _, _, _, _, _) => *key,
