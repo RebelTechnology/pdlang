@@ -2050,5 +2050,8 @@ mod arrsize_cycle166_tests;
 #[path = "sigset_cycle169_tests.rs"]
 mod sigset_cycle169_tests;
 #[cfg(test)]
+#[path = "tabwset_cycle170_tests.rs"]
+mod tabwset_cycle170_tests;
+#[cfg(test)]
 #[path = "tabset_cycle167_tests.rs"]
 mod tabset_cycle167_tests;
