@@ -919,6 +919,11 @@ pub(in crate::slice0) fn tabw_alts(
         // The candidate must be a read-only patch table: `table_of` refuses any run-time writer or addresser of it
         // (another `tabwrite~`, a control `tabwrite` / `array`, a `send` / `qlist`). A candidate the writer itself
         // writes is impossible (its own table was filtered out).
+        // The candidate must be a read-only patch table: `table_of` refuses any run-time writer or addresser of it
+        // (another `tabwrite~`, a control `tabwrite` / `array`, a `send` / `qlist`). A candidate the writer itself
+        // writes is impossible (its own table was filtered out), BUT `table_of` now reports THIS writer as the
+        // candidate's `set`-writer (`tabw_set_writer` points a reader of the candidate back at this slot); that
+        // self-reference is expected, not a two-writer conflict, so accept `cw == this writer`.
         let (cd, cw) = table_of(patch, writer, &cand).map_err(|_| {
             refuse_w(
                 writer,
@@ -929,7 +934,7 @@ pub(in crate::slice0) fn tabw_alts(
                 ),
             )
         })?;
-        if cw.is_some() {
+        if cw.is_some() && cw.map(|(n, _)| n) != Some(writer.index) {
             return Err(refuse_w(
                 writer,
                 &format!(
@@ -1085,8 +1090,13 @@ fn tabw_set_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Wri
         if !crate::control::q_tabw_target(patch, w) {
             continue;
         }
-        let alts = tabw_alts(patch, w)?;
-        let Some(k) = alts.iter().position(|(c, _)| c == name) else {
+        // Candidate slot index WITHOUT resolving each candidate's table: `tabw_alts` would call `table_of` ->
+        // `tabw_writer` -> back into `tabw_set_writer` for a candidate this writer also `set`s, so use the candidate
+        // NAME list (`pd_tab_set_names`, own at position 0, each alt at `k + 1`) directly. The candidate set's
+        // validity (a control-written or two-writer candidate) is enforced when the writer itself is lowered
+        // (`tabw_alts`); a reader resolving here to a slot the writer then refuses makes the whole patch refused.
+        let names = crate::control::pd_tab_set_names(patch, w)?;
+        let Some(disc) = names.iter().position(|c| c == name).filter(|p| *p > 0) else {
             continue;
         };
         if hit.is_some() {
@@ -1100,7 +1110,12 @@ fn tabw_set_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Wri
             ));
         }
         // The reader must run before the writer in Pd's DSP order (a per-sample body cannot show the whole tick's
-        // writes to a reader Pd runs after the writer).
+        // writes to a reader Pd runs after the writer). When `src` IS this writer (`tabw_alts` resolving the
+        // writer's own candidate, not a real reader), there is no reader/writer order to check: return the slot.
+        if src.index == w.index {
+            hit = Some((w.index, disc as f32));
+            continue;
+        }
         let Some(ord) = crate::slice0::delay::pd_dsp_order_tab(patch) else {
             return Err(refuse(
                 src,
@@ -1134,7 +1149,7 @@ fn tabw_set_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Wri
                 ))
             }
         }
-        hit = Some((w.index, (k + 1) as f32));
+        hit = Some((w.index, disc as f32));
     }
     Ok(hit)
 }
