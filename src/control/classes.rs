@@ -53,12 +53,12 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
 ];
 
 /// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
-/// signal sub-patch: `slice0` emits their reads and writes in hvcc's per-graph signal order
-/// (`slice0::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
+/// signal sub-patch: `lower` emits their reads and writes in hvcc's per-graph signal order
+/// (`lower::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
 pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
 /// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
-/// lowered inside a signal sub-patch: `slice0::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
+/// lowered inside a signal sub-patch: `lower::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
 /// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
 pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 
@@ -157,7 +157,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
         ));
     }
     // Cycle 84 (B92): several `dac~` (also inside sub-patches) are summed in hvcc's order by
-    // `slice0::hv_dac_order` (refused there when the order is not proven).
+    // `lower::hv_dac_order` (refused there when the order is not proven).
     Ok(())
 }
 
@@ -239,7 +239,7 @@ pub fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
 pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
      not dropped silently)";
 
-/// pdlang's signal classes (the `slice0::resolve_edge` arms + its sinks).
+/// pdlang's signal classes (the `lower::resolve_edge` arms + its sinks).
 pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "osc~",
     "phasor~",
@@ -254,9 +254,9 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "/~",
     "max~",
     "min~",
-    // Cycle 99 (w1-pow, B-OP7): the vanilla signal binop `pow~` (slice0's `Signal::Pow`, libm `powf`).
+    // Cycle 99 (w1-pow, B-OP7): the vanilla signal binop `pow~` (lower's `Signal::Pow`, libm `powf`).
     "pow~",
-    // Cycle 137 (w2-sigexpr, D4 step 2): hvcc-mode `expr~` (slice0::sigexpr); refused in the pd modes.
+    // Cycle 137 (w2-sigexpr, D4 step 2): hvcc-mode `expr~` (lower::sigexpr); refused in the pd modes.
     "expr~",
     "clip~",
     "wrap~",
@@ -276,7 +276,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "samphold~",
     "cos~",
     "sqrt~",
-    // Cycle 168 (w2-rsqrt, B131): the reciprocal-sqrt kernels (slice0's `RSqrtRaw` / `RSqrtPos`).
+    // Cycle 168 (w2-rsqrt, B131): the reciprocal-sqrt kernels (lower's `RSqrtRaw` / `RSqrtPos`).
     "rsqrt~",
     "q8_rsqrt~",
     "rpole~",
@@ -286,7 +286,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "cpole~",
     "czero~",
     "czero_rev~",
-    // Cycle 69 (w1-fm5): libs/pd/vcf~.pd (slice0's `vcf~` composite).
+    // Cycle 69 (w1-fm5): libs/pd/vcf~.pd (lower's `vcf~` composite).
     "vcf~",
     "r~",
     "receive~",
@@ -630,7 +630,7 @@ pub fn hvcc_class_source(class: &str) -> Option<String> {
 
 /// Cycle 48 (B50): refuse every node of `patch` whose class pdlang does not lower
 /// and whose box is not provably output-neutral in hvcc, wherever it sits
-/// (connected, unconnected, unreachable). Called by `slice0` ONLY after every
+/// (connected, unconnected, unreachable). Called by `lower` ONLY after every
 /// other check accepted the patch, so no refused patch changes its diagnostic (B26).
 /// ONE diagnostic, for the first such node in file order.
 pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
@@ -669,22 +669,22 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         // it with vanilla Pd's semantics when `sigexpr::pd_sig_expr_box` accepts it.
         if n.kind == NodeKind::Object && n.name == "expr~" {
             if patch.compat.follows_pd() {
-                crate::slice0::sigexpr::pd_sig_expr_box(n)?;
+                crate::lower::sigexpr::pd_sig_expr_box(n)?;
             } else {
-                crate::slice0::sigexpr::sig_expr_box(n)?;
+                crate::lower::sigexpr::sig_expr_box(n)?;
             }
             continue;
         }
         // Cycle 142 (w1-pdfexpr, D4 step 5): libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
         // `sigexpr::pd_fexpr_box` accepts it; hvcc mode keeps the class refused (hvcc has no fexpr~).
         if n.kind == NodeKind::Object && n.name == "fexpr~" && patch.compat.follows_pd() {
-            crate::slice0::sigexpr::pd_fexpr_box(n)?;
+            crate::lower::sigexpr::pd_fexpr_box(n)?;
             continue;
         }
         // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode lower `tabread~` / `tabread4~` over a read-only
-        // table; slice0 checks the table where the walk reaches the reader (eval/tabsig.rs `pd_table`). An unreached
+        // table; lower checks the table where the walk reaches the reader (eval/tabsig.rs `pd_table`). An unreached
         // reader computes nothing Pd outputs. hvcc mode keeps the class refused.
-        // Cycle 147 (w2-tabwrite): `tabwrite~` too; slice0 checks the writer and its table (eval/tabsig.rs).
+        // Cycle 147 (w2-tabwrite): `tabwrite~` too; lower checks the writer and its table (eval/tabsig.rs).
         // Cycle 148 (w1-tabosc): `tabosc4~` too (eval/tabsig.rs `pd_tabosc`).
         // Cycle 149 (w1-tabplay): `tabplay~` too (eval/tabsig.rs `pd_tabplay`).
         if n.kind == NodeKind::Object
@@ -696,12 +696,12 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
-        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; slice0 checks the reader
+        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
         // and its table where the walk reaches it (eval/tabsig.rs `hv_table`).
         if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
             continue;
         }
-        // Cycle 165 (w1-hvtabwrite, D7 step 3): and `tabwrite~` (the queue drives a message-driven one, slice0 checks
+        // Cycle 165 (w1-hvtabwrite, D7 step 3): and `tabwrite~` (the queue drives a message-driven one, lower checks
         // the writer and its table, eval/tabsig.rs `hv_tabw_table`).
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
             continue;
@@ -753,7 +753,7 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                     && (LOWERED_SIGNAL.contains(&c)
                         || LOWERED_CONTROL.contains(&c)
                         // Cycle 56: the cyclone comparison / bitwise signal classes.
-                        || crate::slice0::is_cyclone_signal_class(c)
+                        || crate::lower::is_cyclone_signal_class(c)
                         || float_obj_value(n).is_some())
                 {
                     continue;

@@ -326,7 +326,7 @@ pub struct QThr {
 /// Cycle 150 (w1-tabplaydone, libpd / pdlang mode): a queue-driven `tabplay~` whose right outlet is connected. Pd's
 /// `tabplay_tilde_perform` (d_array.c) calls `clock_delay(x_clock, 0)` in the tick its play reaches its end, and the
 /// clock's `tabplay_tilde_tick` bangs the right outlet at the next tick start. `cell`: one f32 queue cell, set by the
-/// signal side in that tick and cleared when the clock is queued at the tick's last sample (slice0/queue_init.rs
+/// signal side in that tick and cleared when the clock is queued at the tick's last sample (lower/queue_init.rs
 /// `build_pd_tabpdone_kernel`); `target`: the bang out of outlet 1.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QTabDone {
@@ -449,20 +449,20 @@ pub struct QueuePlan {
     /// Cycle 147 (w2-tabwrite, libpd / pdlang mode): the queue-driven `tabwrite~`s, as (node, first of its two cells:
     /// the `start` onset and a pending command, 0 none, 1 start (`bang` = `start 0`), 2 `stop`), both 0 at init. Each
     /// sample, after its due messages, the signal side applies a pending command to the writer's phase
-    /// (`tabwrite_tilde_start` / `_stop`, d_array.c) and clears it (slice0/eval/tabsig.rs). Empty on every earlier
+    /// (`tabwrite_tilde_start` / `_stop`, d_array.c) and clears it (lower/eval/tabsig.rs). Empty on every earlier
     /// plan and in hvcc mode.
     pub tabw_cells: Vec<(usize, u32)>,
     /// Cycle 149 (w1-tabplay, libpd / pdlang mode): the queue-driven `tabplay~`s, as (node, first of its three cells:
     /// the list's onset and length, then a pending command, 0 none, 1 the list method (`bang` = the empty list, a
     /// float a one-atom list), 2 `stop`), all 0 at init. Each sample, after its due messages and before its signal,
     /// the signal side applies a pending command to the player's phase and limit (`tabplay_tilde_list` / `_stop`,
-    /// d_array.c) and clears it (slice0/eval/tabsig.rs `tabplay_apply`). Empty on every earlier plan and in hvcc mode.
+    /// d_array.c) and clears it (lower/eval/tabsig.rs `tabplay_apply`). Empty on every earlier plan and in hvcc mode.
     pub tabp_cells: Vec<(usize, u32)>,
     /// Cycle 151 (w1-taboscphase, libpd / pdlang mode): the queue-driven `tabosc4~`s (a control edge into the phase
     /// inlet), as (node, first of its two cells: the phase a float sets (Pd's t_float) and a pending flag, 0 none, 1
     /// set), both 0 at init. A float stores the phase and the flag (the last one before a tick start wins). At the next
     /// 64-sample tick start (the sample whose tick index is 0), before its signal, the signal side sets Pd's `x_phase`
-    /// to the phase (f32 -> f64, Pd's `tabosc4_tilde_ft1`) and clears the flag (slice0/eval/tabsig.rs
+    /// to the phase (f32 -> f64, Pd's `tabosc4_tilde_ft1`) and clears the flag (lower/eval/tabsig.rs
     /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its K4 offset) waits for that tick start.
     /// Empty on every earlier plan and in hvcc mode.
     pub tabo_cells: Vec<(usize, u32)>,
@@ -501,7 +501,7 @@ pub struct QueuePlan {
     pub sclock: bool,
     /// Cycle 126 (w1-pdoscmsg, `-fcompat=libpd` only): every `osc~` of [`QueuePlan::osc_cells`] (not a
     /// `phasor~`) has a second cell after its increment cell, the low 11 bits of Pd's 2^-43-cycle step
-    /// (slice0 kernels.rs `PD_OSC_WORDS` word 2), so a run-time frequency message sets Pd's whole step.
+    /// (lower kernels.rs `PD_OSC_WORDS` word 2), so a run-time frequency message sets Pd's whole step.
     /// `false` in hvcc and pdlang mode (unchanged layout and IR).
     pub pd_osc_lo: bool,
 }

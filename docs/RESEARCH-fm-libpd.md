@@ -76,14 +76,14 @@ Measured at master 86bfa228; evidence and commands: `harness/evidence/fm2diag-cy
   is the modulator `osc~` (about 16 Hz: FM II's notes are near MIDI 0), 92.87 / 93.76 dB. Two causes:
   (A) `mtof` is hvcc's `440 * pow(2, (m - 69) / 12)` in float (`src/control/expand.rs`), 1 ulp from Pd's
   `8.17579891564 * exp(0.0577622650 * m)` in double (the reference libpd.a's `mtof`); (B) the run-time queue's
-  `osc~` step keeps the init frequency's low 11 bits (`src/slice0/queue_gen.rs`, `freq_to_inc_pd_osc`), cycle 126
+  `osc~` step keeps the init frequency's low 11 bits (`src/lower/queue_gen.rs`, `freq_to_inc_pd_osc`), cycle 126
   w1-pdoscmsg's task. A `sig~` before the `osc~` (Pd's output unchanged, byte-identical) gives B's fix: FM II
   109.09 / 109.00 dB at 1 s, 96.62 / 96.51 at 4 s; with `mtof` equalised as well, 136.84 / 142.82 dB at 4 s, flat,
   the modulator inf. The flat rest (137-147 dB) is in the carrier path and not pinned.
 - **pdlang mode: `sample-clock`, and `line~` rule L under it.** The first fmperc~ note is an in-patch clock message
   at sample 48 (logical 1 ms). Pd lets it move audio from sample 0 (tick-start delivery); pdlang mode delivers it at
-  48 (`emit_queue_delivery_pd`, `src/slice0/queue_init.rs`: the carrier's Hz and phase change at 48), but the
-  envelope `line~` starts at the next tick start, 64 (rule L, `emit_pd_line_sample`, `src/slice0/rt.rs`), so the
+  48 (`emit_queue_delivery_pd`, `src/lower/queue_init.rs`: the carrier's Hz and phase change at 48), but the
+  envelope `line~` starts at the next tick start, 64 (rule L, `emit_pd_line_sample`, `src/lower/rt.rs`), so the
   first block is silent. Not a host message and not a one-block delivery delay. Master with `sample-clock` removed
   is libpd mode to the printed digit (94.26 / 94.20 dB at 1 s); with `osc-1word` removed it is unchanged (1.13 /
   1.37). `osc-1word` costs nothing today (the queue-driven `osc~` already drops the same bits) but will once B is
@@ -123,8 +123,8 @@ birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose in
    `r = qinv > 0 ? max(0, 1 - cf * qinv) : 0`, coefr / coefi from Pd's cosine table `PD_COSTAB` with its
    interpolation, `isr = 6.28318f / sr`, `ampcorrect = 2 - 2 / (q + 2)`, `sigvcf_ft1`'s q clamp to [0, 1e19],
    PD_BIGORSMALL flush of the state per block), hvcc mode unchanged (C3). Files likely touched:
-   `src/slice0/resolve.rs` (`"vcf~"` arm), `src/slice0/build.rs` (`FilterKind::Vcf`), `src/slice0/eval.rs`,
-   `src/slice0/kernels.rs`, `src/control/params.rs` (`vcf_q_values`), `docs/STATUS.md`. Gate: probes
+   `src/lower/resolve.rs` (`"vcf~"` arm), `src/lower/build.rs` (`FilterKind::Vcf`), `src/lower/eval.rs`,
+   `src/lower/kernels.rs`, `src/control/params.rs` (`vcf_q_values`), `docs/STATUS.md`. Gate: probes
    `c1`-`c4`, `c6` >= 120 dB or inf; FM V >= 90 dB at 1 s is the expected result (causes 1 and 2 are both in
    this one kernel). If `pdlang` mode later wants hvcc's libm kernel as a faster deviation, it needs its own
    `docs/DESIGN-compat.md` row; cause 1 alone already costs 57 dB, so it cannot be a deviation.

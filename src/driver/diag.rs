@@ -9,7 +9,7 @@
 //!
 //! A message longer than the limit continues in `note:` lines. With
 //! `-fdiagnostics-format=json` the same diagnostics are one JSON array on one line of standard
-//! error. The lowering's own messages (`slice0` / `control`) are rewritten here: the stage prefix is
+//! error. The lowering's own messages (`lower` / `control`) are rewritten here: the stage prefix is
 //! dropped, `node N` becomes `object N` where the number is the box's ordinal in the file, and a
 //! position is attached where the message names a box or a connection of the root canvas
 //! unambiguously (docs/CLI.md, "Positions").
@@ -253,7 +253,7 @@ fn objects_for_nodes(msg: &str) -> String {
     out
 }
 
-/// A lowering failure (`slice0` / `control` message) as a diagnostic.
+/// A lowering failure (`lower` / `control` message) as a diagnostic.
 pub fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     // Cycle 136 (w1-ctlexpr): an `expr` diagnostic carries the box atom and offset it points at.
     let (msg, expr_loc) = pdlang::expr::split_expr_at(msg);

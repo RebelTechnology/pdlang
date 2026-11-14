@@ -483,7 +483,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   the OWL library is proposed (backlog suggestion), not added. TSan: no (nothing to race). UBSan: no gate (the shims
   are test scaffolding, as section 3's clang-tidy verdict; a sanitized shim build is a harness change). Rust
   sanitizers: no, while the toolchain is stable (the compiler's `unsafe` blocks are few: JIT calls in tests and
-  `src/slice0/rt.rs`, not counted here), and the fuzz trial below found no panic or crash.
+  `src/lower/rt.rs`, not counted here), and the fuzz trial below found no panic or crash.
 
 **Source-based coverage: llvm-cov and llvm-profdata, on the compiler and on emitted patches** (`s4_cov.sh`, `s4_cov.txt`).
 - Does: counters at every source region (Rust's `-C instrument-coverage`, clang's `-fcoverage-mapping`) plus a
@@ -494,7 +494,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
 - Tried: a release pdlang with `RUSTFLAGS="-C instrument-coverage"` in its own target dir (20 s cold), run on the 3
   patches x 2 modes x 3 targets (`-c -O2`, 18 compiles, 6 s), `llvm-profdata merge`, `llvm-cov report`: **32.6% of
   43574 lines, 36.3% of 3376 functions** (branch counts 0: none emitted). Per file, e.g.
-  `slice0/queue_init.rs` 57.8%, `slice0/rt.rs` 23.4%, `slice0/sigexpr.rs` 1.1%;
+  `lower/queue_init.rs` 57.8%, `lower/rt.rs` 23.4%, `lower/sigexpr.rs` 1.1%;
   `llvm-cov show` lists the never-run lines (`src/midend.rs`: the `-O0`, `-O1` and `-O3` arms). The unit tests were
   not run under coverage (not tried; the gate's `cargo test` would need the flag in its own target dir).
   Emitted patches: `llvm-cov report` on s1_pgo.sh's IR-instrumented fm1: "no coverage data found": pdlang emits no

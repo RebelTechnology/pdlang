@@ -11,7 +11,7 @@ fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
 }
 
-/// The pipeline order `slice0::build_graph_module` uses for the new rewrite: `lop~` control inlets first, then the binop vars.
+/// The pipeline order `lower::build_graph_module` uses for the new rewrite: `lop~` control inlets first, then the binop vars.
 fn lowered(text: &str) -> Patch {
     desugar_gui(&insert_binop_vars(&expand_lop_controls(&pp(text))))
 }

@@ -25,7 +25,7 @@ fn render(p: &Patch) -> (Vec<u32>, Vec<u32>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     let ctx = Context::create();
-    let m = crate::slice0::build_module_from_graph(&ctx, "m", p)
+    let m = crate::lower::build_module_from_graph(&ctx, "m", p)
         .unwrap_or_else(|e| panic!("lowers: {}", e));
     m.verify().expect("verifies");
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -50,7 +50,7 @@ fn render(p: &Patch) -> (Vec<u32>, Vec<u32>) {
 
 fn refusal(p: &Patch) -> String {
     let ctx = Context::create();
-    let r = crate::slice0::build_module_from_graph(&ctx, "m", p).map(|_| ());
+    let r = crate::lower::build_module_from_graph(&ctx, "m", p).map(|_| ());
     match r {
         Ok(()) => panic!("lowers, expected a refusal"),
         Err(e) => e,

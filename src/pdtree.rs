@@ -6,7 +6,7 @@
 //! S2 (cycle 46) proved `to_patch(Compat::Pdparse) == pdparse::parse_patch` on every reachable
 //! file before anything depended on it; the proof is the test `pdtree::tests::pdtree_corpus`
 //! (`cargo test --lib -- --ignored pdtree_corpus`, in `ci/run.sh quick`).
-//! [`crate::pdparse::parse_patch`] stays: the control / slice0 unit tests call it.
+//! [`crate::pdparse::parse_patch`] stays: the control / lower unit tests call it.
 //!
 //! ## What it builds
 //!
@@ -4147,7 +4147,7 @@ mod tests {
             add(p.to_string_lossy().into_owned(), "hvcc-libs", d);
         }
         let mut anchors: Vec<(String, String)> = Vec::new();
-        for stem in ["slice0", "pdparse"] {
+        for stem in ["lower", "pdparse"] {
             let s = std::fs::read_to_string(root.join("src").join(format!("{}.rs", stem)))
                 .expect("anchor source");
             extract_anchors(&s, stem, &mut anchors);
@@ -4798,10 +4798,10 @@ mod s5_cycle62_tests {
             #X obj 10 10 inlet~;\n#X obj 10 30 delwrite~ dl 10;\n#X obj 80 30 delread~ dl 1;\n\
             #X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd g;\n\
             #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-        // Cycle 66 (B74 (b)): the delay family is lowered in hvcc's per-graph order (slice0 hv mode);
+        // Cycle 66 (B74 (b)): the delay family is lowered in hvcc's per-graph order (lower hv mode);
         // a signal send inside the sub-patch keeps the S5 order-class refusal.
         assert!(crate::control::check_sig_subpatch(&hv(d)).is_ok());
-        // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (slice0 orders them per graph or refuses);
+        // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (lower orders them per graph or refuses);
         // `throw~` keeps the S5 order-class refusal.
         let s = d.replace("delwrite~ dl 10", "s~ dl");
         assert!(crate::control::check_sig_subpatch(&hv(&s)).is_ok());

@@ -7,7 +7,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 
-/// slice0::build_graph_module's rewrite order (build.rs), up to the control plan.
+/// lower::build_graph_module's rewrite order (build.rs), up to the control plan.
 fn lowered(text: &str) -> Patch {
     let p = parse_patch_file("t.pd", text).expect("parses");
     let ek = else_knob_as_knob(&p);

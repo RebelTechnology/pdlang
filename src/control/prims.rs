@@ -1744,7 +1744,7 @@ pub fn pd_reader_refusal(n: &Node, why: &str) -> String {
 
 /// Cycle 158: the signal-rate and control classes that read a table by name and are not built over a table written
 /// at run time (the signal readers are part 2 of B88). Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` are built
-/// (they read the table's queue cells, slice0 eval/tabsig.rs `mtab_buf`). Cycle 161 (w1-mtabosc): `tabosc4~` /
+/// (they read the table's queue cells, lower eval/tabsig.rs `mtab_buf`). Cycle 161 (w1-mtabosc): `tabosc4~` /
 /// `tabplay~` too. Cycle 162 (w1-ctltr4): the control `tabread4` (it reads the cells, `QE::Cell4`).
 const PD_MTAB_UNBUILT_READERS: &[&str] = &["tabreceive~", "tabwrite~", "tabsend~", "soundfiler"];
 

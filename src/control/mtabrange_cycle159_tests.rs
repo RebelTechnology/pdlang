@@ -61,7 +61,7 @@ fn jit(p: &Patch, n: usize) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let m = crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
@@ -357,7 +357,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
         ),
         (
             // Cycle 160 (w1-mtabsig): `tabread4~` over a written table is built. Cycle 161 (w1-mtabosc): `tabplay~`
-            // too (slice0 eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal.
+            // too (lower eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal.
             written(
                 "#X obj 0 0 tabwrite~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",
                 "#X connect 10 0 8 0;\n",

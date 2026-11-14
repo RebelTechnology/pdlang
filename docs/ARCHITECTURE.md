@@ -24,8 +24,8 @@ CLI module `src/driver/` (cargo-modules reports `src/driver/mod.rs` as a library
 | Layer | Modules | Files / lines (all .rs, tests incl.) | Uses (item edges, non-test) |
 |---|---|---|---|
 | front end | `pdlex`, `pdtree`, `pdparse`, `expr` | 1 / 1,266; 2 / 5,269; 1 / 1,732; 5 / 2,893 | `pdtree -> pdlex` 22, `pdtree -> pdparse` 16 |
-| control | `control` (`src/control.rs` + 84 files) | 85 / 42,077 | `-> pdparse` 400, `-> expr` 6; `-> slice0` 10 by full path (cycle 157, below) |
-| lowering / codegen | `slice0` (`src/slice0.rs` + 80 files) | 81 / 54,075 | `-> pdparse` 138, `-> control` 84, `-> expr` 33 |
+| control | `control` (`src/control.rs` + 84 files) | 85 / 42,077 | `-> pdparse` 400, `-> expr` 6; `-> lower` 10 by full path (cycle 157, below) |
+| lowering / codegen | `lower` (`src/lower.rs` + 80 files) | 81 / 54,075 | `-> pdparse` 138, `-> control` 84, `-> expr` 33 |
 | mid-end, targets | `midend`, `lib` | 1 / 206; 1 / 396 | (LLVM only) |
 | drivers | `src/main.rs`, `src/driver/` | 1 / 674; 5 / 2,890 | the whole library |
 | tables | `vanilla_classes` | 1 / 323 | - |
@@ -33,23 +33,23 @@ CLI module `src/driver/` (cargo-modules reports `src/driver/mod.rs` as a library
 Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'uses' edges between top-level modules".
 
 - **The top-level graph is acyclic**: 0 cycles between top-level modules
-  (`P2/s3_modules.txt`). The front end uses only itself. `control` is not clean of `slice0`, although
+  (`P2/s3_modules.txt`). The front end uses only itself. `control` is not clean of `lower`, although
   `P2/s3_modules.txt` counted no such edge: cycle 157's `harness/check_layers.py` found 10 non-test uses by full
-  path, `crate::slice0::sigexpr::{pd_sig_expr_box, sig_expr_box, pd_fexpr_box}` and
-  `crate::slice0::is_cyclone_signal_class` in `src/control/classes.rs`, `crate::slice0::is_cyclone_bitwise` /
+  path, `crate::lower::sigexpr::{pd_sig_expr_box, sig_expr_box, pd_fexpr_box}` and
+  `crate::lower::is_cyclone_signal_class` in `src/control/classes.rs`, `crate::lower::is_cyclone_bitwise` /
   `is_cyclone_comparison` in `src/control/desugar.rs` and `src/control/params.rs` (the guard's `KNOWN` list,
   `harness/evidence/layers-cycle157/check_layers.txt`). Moving those predicates below `control` is open.
 - **`inkwell` stays below the line**: in non-test code only `src/lib.rs`, `src/main.rs`, `src/midend.rs`,
-  `src/driver/mod.rs`, `src/driver/header.rs` and `src/slice0/` name it (since cycle 156 also `src/compile.rs`,
+  `src/driver/mod.rs`, `src/driver/header.rs` and `src/lower/` name it (since cycle 156 also `src/compile.rs`,
   step 2); `src/control/` has it in 4 test files only
   (`P2/measure.txt` section 2). This is the R1.4 / R2.1 invariant "the front end and the control planner know
-  nothing of LLVM", checked since cycle 157 by `harness/check_layers.py` (front end: no `slice0`, `inkwell` or
-  `crate::control`; non-test `control/`: no `slice0` beyond the 10 known uses, no `inkwell`), a quick-gate leg once
+  nothing of LLVM", checked since cycle 157 by `harness/check_layers.py` (front end: no `lower`, `inkwell` or
+  `crate::control`; non-test `control/`: no `lower` beyond the 10 known uses, no `inkwell`), a quick-gate leg once
   `harness/evidence/layers-cycle157/ci-run-quick.patch` is applied.
-- **Inside `control/` and `slice0/` there is no layering to see.** cargo-modules finds one strongly connected
+- **Inside `control/` and `lower/` there is no layering to see.** cargo-modules finds one strongly connected
   component per family (26 and 17 modules; 23 and 15 without the re-exporting roots) and 358 two-way module pairs
   (`P2/s3_modules.txt`). The cause is the glob facade, not real cycles: 24 non-test files in `src/control/` and 16 in
-  `src/slice0/` start with `use super::*;`, and the roots re-export 22 (`src/control.rs`) and 4 (`src/slice0.rs`)
+  `src/lower/` start with `use super::*;`, and the roots re-export 22 (`src/control.rs`) and 4 (`src/lower.rs`)
   children whole with `pub use x::*;` (`P2/dup_sites.txt`, last two sections). Every file sees every sibling's items.
 - **Visibility**: 668 `pub` items, 8 `pub(crate)`, 547 `pub(super)`, 41 `pub(in ..)` in non-test code;
   `control` alone has 417 `pub` (`P2/measure.txt` section 3). Because `src/lib.rs` exports every module, all 668 are
@@ -59,9 +59,9 @@ Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'use
 ### 1.2 File sizes
 
 184 `.rs` files, 111,801 lines, 4.67 MB, 42,357 lines (38 %) in test files (`P2/measure.txt` section 1); 93,671
-code lines by tokei (`P2/s3_tokei.txt`). 26 files are over 45 KiB; the largest are `src/slice0/tests.rs`
-287.9 KiB / 7,532 lines (one test module), `src/pdtree.rs` 220.8 KiB / 4,990, `src/slice0/queue_init.rs` 119.6 KiB /
-3,091, `src/slice0/build.rs` 118.7 KiB / 2,658, `src/slice0/queue_gen.rs` 114.9 KiB / 2,398, `src/control/qsim.rs`
+code lines by tokei (`P2/s3_tokei.txt`). 26 files are over 45 KiB; the largest are `src/lower/tests.rs`
+287.9 KiB / 7,532 lines (one test module), `src/pdtree.rs` 220.8 KiB / 4,990, `src/lower/queue_init.rs` 119.6 KiB /
+3,091, `src/lower/build.rs` 118.7 KiB / 2,658, `src/lower/queue_gen.rs` 114.9 KiB / 2,398, `src/control/qsim.rs`
 102.6 KiB / 2,302 (`P2/measure.txt` section 1). `src/control/desugar.rs` grew from 90.3 to 96.8 KiB in cycle 154.
 
 ### 1.3 Complexity hot spots
@@ -74,22 +74,22 @@ over `cognitive_complexity` 25, 96 over `too_many_lines` 100 (part 1 on e9e1e6d4
 |---|---|---|---|---|
 | `build_queue_with` | `src/control/build_queue.rs:441` | 443 / 310 / 1,122; 448 / 317 / 1,153 on bd1136a2; **0 / 9 / 37 after the cycle-161 split** (below) | 122 / 990 (not re-measured after the split) | D5 (4 of 10 cycles) |
 | `QSim::send_inner` | `src/control/qsim.rs:681` | 395 / 430 / 1,046; 400 / 436 / 1,057 on fdecbc33; **36 / 54 / 98 after the cycle-160 split** (below) | 78 / 919 (not re-measured after the split) | D5 (5 of 10); cycle 154 grew it from 375 / 1,001 |
-| `emit_block_loop` | `src/slice0/abi.rs:106` | 394 / 191 / 1,384, 16 parameters | 126 / 1,212 | B111 |
-| `resolve_edge` | `src/slice0/resolve.rs:239` | 384 / 489 / 1,707; 389 / 492 / 1,722 on e7821f2c; **9 / 39 / 204 after the cycle-159 split** (below) | 95 / 1,259 (not re-measured after the split) | D5 (4 of 10) |
-| `build_graph_module_inner` | `src/slice0/build.rs:341` | 373 / 412 / 2,351; 375 / 417 / 2,383 on b63cd4d7; **0 / 13 / 125 after the cycle-162 split** (below) | 111 / 2,013 (not re-measured after the split) | D5 (6 of 10) |
+| `emit_block_loop` | `src/lower/abi.rs:106` | 394 / 191 / 1,384, 16 parameters | 126 / 1,212 | B111 |
+| `resolve_edge` | `src/lower/resolve.rs:239` | 384 / 489 / 1,707; 389 / 492 / 1,722 on e7821f2c; **9 / 39 / 204 after the cycle-159 split** (below) | 95 / 1,259 (not re-measured after the split) | D5 (4 of 10) |
+| `build_graph_module_inner` | `src/lower/build.rs:341` | 373 / 412 / 2,351; 375 / 417 / 2,383 on b63cd4d7; **0 / 13 / 125 after the cycle-162 split** (below) | 111 / 2,013 (not re-measured after the split) | D5 (6 of 10) |
 | `ControlPlan::build_mode_core` | `src/control/plan.rs:500` | 270 / 296 / 855; **1 / 10 / 49 after the cycle-171 split** (below) | 69 / 686 (not re-measured after the split) | D5 (8 of 10) |
-| `DelayPlan::build_in` | `src/slice0/delay.rs:1264` | 195 / 165 / 518; **2 / 16 / 25 after the cycle-163 split** (below) | 44 / 473 (not re-measured after the split) | D5 (5 of 10) |
-| `QGen::stmts` | `src/slice0/queue_gen.rs:602` | 101 / 104 / 1,248 | 35 / 1,166 | none in 145-154 |
-| `eval_node` | `src/slice0/eval.rs:14` | 97 / 145 / 1,204, 11 parameters | 40 / 982 | D5 (8 of 10) |
+| `DelayPlan::build_in` | `src/lower/delay.rs:1264` | 195 / 165 / 518; **2 / 16 / 25 after the cycle-163 split** (below) | 44 / 473 (not re-measured after the split) | D5 (5 of 10) |
+| `QGen::stmts` | `src/lower/queue_gen.rs:602` | 101 / 104 / 1,248 | 35 / 1,166 | none in 145-154 |
+| `eval_node` | `src/lower/eval.rs:14` | 97 / 145 / 1,204, 11 parameters | 40 / 982 | D5 (8 of 10) |
 
 "Who changes it": the number of accepted cycles 145-154 whose merge changed the file (`P2/src_churn.txt`). Per
-module (`P2/s3_rca.txt`): `control` 1,609 functions, 58 over cognitive 25; `slice0` 1,421 / 31; `pdtree` 323 / 8.
+module (`P2/s3_rca.txt`): `control` 1,609 functions, 58 over cognitive 25; `lower` 1,421 / 31; `pdtree` 323 / 8.
 Files with most functions over 25: `src/control/desugar.rs` 11, `src/control/bounds.rs` 8, `src/pdtree.rs` 8,
-`src/control/sim.rs` 6, `src/slice0/rt.rs` 5. 43 functions carry `#[allow(clippy::too_many_arguments)]`
+`src/control/sim.rs` 6, `src/lower/rt.rs` 5. 43 functions carry `#[allow(clippy::too_many_arguments)]`
 (`P2/measure.txt` section 7).
 
 The `file:line` in the table are last measured at part 2 and each function's split cycle; later edits shift them (O8,
-cycle 172, added `use` lines to every `src/slice0/` file, so the `slice0` rows' line numbers moved). Treat the line
+cycle 172, added `use` lines to every `src/lower/` file, so the `lower` rows' line numbers moved). Treat the line
 as a pointer to the function, not a current offset; the metrics are from the commit each row names.
 
 The hot spots are where D5 adds each object: an object's arm goes into `resolve_edge`, `eval_node`,
@@ -212,17 +212,17 @@ cog 25: 133 -> 133 (build_mode_core leaves the list, bmc_classify_edge joins —
 
 127 mode checks in 24 non-test files on 044c6bf6: `.follows_pd()` 98, `CompatMode::` 13, `.deviates(` 6,
 `compat ==` / `!=` 7 (6 on `src/pdtree.rs`'s own parser axis), `match` on a compat value 6; another 616 in tests
-(`P2/measure.txt` section 5; 95 `follows_pd()` on e9e1e6d4, cycle 154 added 3). Per module: `control` 73, `slice0`
+(`P2/measure.txt` section 5; 95 `follows_pd()` on e9e1e6d4, cycle 154 added 3). Per module: `control` 73, `lower`
 36, `pdtree` 10, `pdparse` 7, `driver` 2, `main` 2. Most per file: `src/control/build_queue.rs` 17,
-`src/slice0/resolve.rs` 16, `src/control/plan.rs` 13, `src/pdtree.rs` 10, `src/control/params.rs` 8,
+`src/lower/resolve.rs` 16, `src/control/plan.rs` 13, `src/pdtree.rs` 10, `src/control/params.rs` 8,
 `src/control/qsim.rs` 8.
 
 The pdlang-mode deviations are already one table (`PDLANG_DEVIATIONS`, `src/pdparse.rs:242`, queried by
 `CompatMode::deviates` at `src/pdparse.rs:276`); `CompatMode` itself is at `src/pdparse.rs:199`, inside the parser.
 Read from the grep lines, the `follows_pd()` sites fall into a few families: an object the pd modes lower and hvcc mode
-refuses or rewrites (`src/slice0/resolve.rs` match guards such as the `tabread~` / `tabread4~` arm at
-`src/slice0/resolve.rs:700`, `src/control/classes.rs:664-695`), Pd's kernel vs hvcc's
-(`src/slice0/build.rs:1564` biquad coefficients, `:1033` noise), and Pd's message / clock rules
+refuses or rewrites (`src/lower/resolve.rs` match guards such as the `tabread~` / `tabread4~` arm at
+`src/lower/resolve.rs:700`, `src/control/classes.rs:664-695`), Pd's kernel vs hvcc's
+(`src/lower/build.rs:1564` biquad coefficients, `:1033` noise), and Pd's message / clock rules
 (`src/control/sim.rs:287` and `src/control/qsim.rs:1551` both call `pd_unop(op, ...follows_pd())`; `src/control/plan.rs:1268`
 Pd ticks; `src/control/timed.rs`). This grouping is a reading, not a count: each site's question has not been
 classified (that is the first step of the `ModeRules` item, 3.2 O15).
@@ -234,28 +234,28 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
 - **D1, the front-end rewrite chain, written three times** [D1]. Ten rewrites in the same order:
   `else_knob_as_knob`, `lower_hv_init`, `drop_cyclone_bitwise_messages`, `drop_plain_inlet_messages`,
   `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`,
-  `tabosc_scalar_inlets`, `desugar_gui`. In `build_graph_module` (`src/slice0/build.rs:248`; the chain at
-  `src/slice0/build.rs:264-296`, with three checks after `lower_hv_init` and two warning loops that `eprintln!` at
-  `:278` and `:284`), in `queue_diag` (`src/slice0/signal.rs:570`; chain `:571-580`) and `queue_census`
-  (`src/slice0/signal.rs:599`; chain `:600-612`). Part 1 counted 7
+  `tabosc_scalar_inlets`, `desugar_gui`. In `build_graph_module` (`src/lower/build.rs:248`; the chain at
+  `src/lower/build.rs:264-296`, with three checks after `lower_hv_init` and two warning loops that `eprintln!` at
+  `:278` and `:284`), in `queue_diag` (`src/lower/signal.rs:570`; chain `:571-580`) and `queue_census`
+  (`src/lower/signal.rs:599`; chain `:600-612`). Part 1 counted 7
   rewrites with 3 call sites each (R1.1); `else_knob_as_knob`, `lower_hv_init` and `drop_plain_inlet_messages` make
   10. B88's marker node indices ride on the chain's output (R "Candidates", PLAN R34), so the three copies must stay
   identical by hand; `queue_diag` / `queue_census` feed `pdlang dev queue-diag` (`src/main.rs:203-209`), which
   `harness/plib/plib_report.py` reads and irdiff does not cover. `ControlPlan::build` then runs `lower_hv_init` a
   second time on the rewritten patch (`src/control/plan.rs:94`) [D1c].
-  **One copy since cycle 158 (O5)**: `front_end_passes` (`src/slice0/build.rs`) holds the chain, now eleven
+  **One copy since cycle 158 (O5)**: `front_end_passes` (`src/lower/build.rs`) holds the chain, now eleven
   rewrites with cycle 155's `switch::lower_switches` after `else_knob_as_knob`, and all three callers run it (the
   queue reports had drifted: they lacked `lower_switches`). The graph walk's three checks are its `checks` argument
   (`graph_checks`, run between `lower_hv_init` and the first message-edge drop; the queue reports pass `no_checks`),
   and the two warning outputs a `warn` callback called where the `eprintln!` loops were (the graph walk prints, the
-  queue reports drop). D1c measured (`lower_hv_init_is_idempotent_on_corpus`, `src/slice0/passes_cycle158_tests.rs`;
+  queue reports drop). D1c measured (`lower_hv_init_is_idempotent_on_corpus`, `src/lower/passes_cycle158_tests.rs`;
   every corpus.txt row and probe, three modes): `lower_hv_init` of its own output is always a no-op, but of the pass
   list's output it is not on one probe, `harness/evidence/init-cycle85/ctl/p85_hv15.pd` in libpd and pdlang mode:
   `desugar_gui` turns the message box's `; __hv_init bang` into an `s` the first run never saw, and the re-run in
   `ControlPlan::build` is what refuses the patch (`control: \`s\` (node 5): a send to \`__hv_init\` ...`, rc 15;
   hvcc mode accepts it). So the re-run is load-bearing and stays; the plan.rs comment "a no-op there" is wrong
   (follow-up, section 5).
-- **D1b, the control plan built inside lowering** [D1b]: `ControlPlan::build` at `src/slice0/build.rs:362` (only to
+- **D1b, the control plan built inside lowering** [D1b]: `ControlPlan::build` at `src/lower/build.rs:362` (only to
   pick the error of a `dac~`-less patch) and `:389`.
 - **D2, the driver sequence, written twice** [D2]: load `pdtree::load_patch_file_mode` (`src/main.rs:187`, `:309`;
   `src/driver/mod.rs:259`) -> build `build_ctx_module_from_graph_opts` / `build_module_from_graph_opts`
@@ -276,22 +276,22 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
   above -O0, so merging the two would change the `-O0` `.ll` of `render-emit-mul`. `pdlang dev param-info` still
   calls `pdtree::load_patch_file_mode` itself (`src/main.rs:175`): it only loads.
 - **D3, Pd's `x_acoustics` written three times** [D3]: compile time `control::pd_acoustic` (`src/control/ops.rs:695`),
-  signal IR `pd_acoustic_f32` (`src/slice0/kernels.rs:1812`), queue IR `QGen::pd_acoustic`
-  (`src/slice0/queue_gen.rs:2329`). The two IR forms build the same instructions but name the values differently
+  signal IR `pd_acoustic_f32` (`src/lower/kernels.rs:1812`), queue IR `QGen::pd_acoustic`
+  (`src/lower/queue_gen.rs:2329`). The two IR forms build the same instructions but name the values differently
   (`"pdsa_s"`, `"pdsa_c"`, ... vs `"pdacs"`, `"pdaclt"`, ...) and take the libm name differently (`op.intrinsic()` at
-  `src/slice0/kernels.rs:1836`, string literals at `src/slice0/queue_gen.rs:2349`), so merging them changes the IR
+  `src/lower/kernels.rs:1836`, string literals at `src/lower/queue_gen.rs:2349`), so merging them changes the IR
   text of every patch with a pd-mode acoustic op (value names only; objects unchanged), which part 3's "irdiff
   identical" rule forbids as written.
 - **D4, record splitting written twice** [D4]: `strip_width` / `split_records` in `src/pdparse.rs:411`, `:426` (used by
   `parse_patch`, `src/pdparse.rs:826`, `:835`, `:840`, `:1041-1042`) and byte-identical copies in `src/pdtree.rs:1718`, `:1729` (`mod legacy`,
   "moved from `pdparse.rs` unchanged"). `src/pdlex.rs:383`, `:402` have the same names on tokens (a different job).
   One copy since cycle 157 (O3): `mod legacy` imports `crate::pdparse::{split_records, strip_width}`.
-- **D5, one name for two functions** [D5]: `pub fn queue_census` at `src/slice0/signal.rs:599` (the chain + the census)
-  and at `src/control/params.rs:1179` (the census); both are reachable as `pdlang::slice0::` / `pdlang::control::`.
-  **Two names since cycle 158 (O22)**: slice0's is `queue_refusal_census` (`pdlang dev queue-diag --all`, unchanged).
+- **D5, one name for two functions** [D5]: `pub fn queue_census` at `src/lower/signal.rs:599` (the chain + the census)
+  and at `src/control/params.rs:1179` (the census); both are reachable as `pdlang::lower::` / `pdlang::control::`.
+  **Two names since cycle 158 (O22)**: lower's is `queue_refusal_census` (`pdlang dev queue-diag --all`, unchanged).
 - **Model twins, by design** [D6-D9]: the compile-time reference and the IR emitter of the same run-time behaviour,
-  e.g. `x86_cvtt` (`src/control/ops.rs:106`, `src/slice0/queue_gen.rs:2192`), the line cells `pl_value` / `pl_since`
-  (`src/control/queue.rs:966`, `:982`; `src/slice0/queue_gen.rs:543`, `:581`). The reference machine (`QMachine`) is
+  e.g. `x86_cvtt` (`src/control/ops.rs:106`, `src/lower/queue_gen.rs:2192`), the line cells `pl_value` / `pl_since`
+  (`src/control/queue.rs:966`, `:982`; `src/lower/queue_gen.rs:543`, `:581`). The reference machine (`QMachine`) is
   how the queue IR is tested (JIT = reference), so these pairs stay; they are listed because each new run-time object
   needs both halves. Two control simulators also share message semantics: the static `Sim` and the queue builder
   `QSim` each have `send_inner` (`src/control/sim.rs:1228`, `src/control/qsim.rs:681`), `pd_unop` calls and a `snapshot~`
@@ -299,17 +299,17 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
 
 ### 1.6 Errors and diagnostics
 
-196 non-test fn signatures return `Result<_, String>` (`control` 123, `slice0` 54, `driver` 6, `lib` 6, `main` 4,
+196 non-test fn signatures return `Result<_, String>` (`control` 123, `lower` 54, `driver` 6, `lib` 6, `main` 4,
 others 1 each) and 39 more in tests, 235 in all (`P2/measure.txt` section 4). Typed errors exist at the edges only
 (`ParseError`, `LoadError`, `ExprError`, `UsageError`, `Vec<Diagnostic>`), and four signatures use `()` as the error. 19
 non-test sites test an error's text (`P2/measure.txt` section 8); the driver turns a lowering `String` back into a
 code and a position by parsing it (`src/driver/diag.rs:257` `from_lowering`: strips `control: ` at `:261`, finds
 `is driven by` at `:267`, `node ` at `:226`, `:241`) [dup_sites "driver parses"]. The library prints 5 warnings
-itself (`eprintln!` at `src/slice0/build.rs:137`, `:278`, `:284`, `:394`, `:423`) instead of returning them.
+itself (`eprintln!` at `src/lower/build.rs:137`, `:278`, `:284`, `:394`, `:423`) instead of returning them.
 
 ### 1.7 Tests
 
-125 test files (`tests.rs` / `*_tests.rs`), 99 of them cycle-named (`*_cycle<n>_tests.rs`: `slice0` 57, `control` 42);
+125 test files (`tests.rs` / `*_tests.rs`), 99 of them cycle-named (`*_cycle<n>_tests.rs`: `lower` 57, `control` 42);
 1,219 `#[test]` functions (1,079 in test files, 140 in inline modules of 12 files); no `tests/` directory
 (`P2/measure.txt` section 6). Tests enter through `.pd` text: 72 files call `parse_patch(`, 37 `parse_patch_file(`, 23
 `load_patch_file(` (section 8); no stage has a printable, re-readable form (`PdFile`, `Patch`, `ControlPlan`,
@@ -317,18 +317,20 @@ itself (`eprintln!` at `src/slice0/build.rs:137`, `:278`, `:284`, `:394`, `:423`
 
 Coverage of `cargo test --lib` (1,150 passed, 5 ignored, 46 s; `P2/s3_llvmcov.txt`, per file `P2/llvmcov_files.txt`):
 lines 90.0 % of non-test library code (41,146 / 45,733). Lowest: `src/pdlex.rs` 57.8 % (379 lines uncovered),
-`src/control/t4.rs` 69.3 %, `src/slice0/sigexpr.rs` 73.1 % (486 uncovered, the most of any file),
-`src/slice0/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 % (802 uncovered), `src/expr/pdfold.rs` 79.6 %,
+`src/control/t4.rs` 69.3 %, `src/lower/sigexpr.rs` 73.1 % (486 uncovered, the most of any file),
+`src/lower/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 % (802 uncovered), `src/expr/pdfold.rs` 79.6 %,
 `src/control/bounds.rs` 80.2 %. The binary (`src/main.rs`, `src/driver/`) is not in this run. Test strength, part 1
 on e9e1e6d4 (`harness/evidence/architecture/s3_mutants.txt`): `src/control/range.rs` 47 mutants caught, 42 missed, 5
 unviable, against 91 % line coverage (still 91.0 % on 044c6bf6).
 
 ### 1.8 Legacy names
 
-`slice0` is the name of the first lowering slice, now the whole IR lowering and codegen layer (54,075 lines). It is
+`slice0` was the name of the first lowering slice, later the whole IR lowering and codegen layer (54,075 lines). It was
 named in 44 files of `src/`, 10 of `harness/` (outside `evidence/`), 2 of `ci/` and 16 of `docs/` (`P2/dup_sites.txt`,
-"legacy name"); `harness/sweep.py` reads `src/slice0.rs` by file name (its sweep anchors, `docs/DESIGN-modules.md`),
-and every slice0 test is named `slice0::...`. Other historical names: `t4.rs`, `rule_t.rs` (rules by letter),
+"legacy name"). **Renamed `lower` in cycle 175 (O18, w1-rename)**: `src/slice0.rs` and `src/slice0/` became
+`src/lower.rs` and `src/lower/` with `git mv`, and every lower test is now named `lower::...`. `harness/sweep.py`
+reads `src/lower.rs` (its sweep anchors, `docs/DESIGN-modules.md`) but keeps the literal row-name prefix `slice0_`
+(`slice0_TEST_X_PD`), because the five gated baselines in `harness/baselines/` are keyed by it. Other historical names: `t4.rs`, `rule_t.rs` (rules by letter),
 `pdtree::legacy` (the old parser view), the `c63_` / `c64_` / `c97_` prefixes of queue entries in
 `src/control/params.rs` (cycle numbers in function names).
 
@@ -351,7 +353,7 @@ Layers, each using only those below it (arrows point to what a layer may use). E
    |           both call one  compile(input, &Settings) -> Result<Output, Diags>     [R1.1 driver / -cc1]
  pipeline     load -> passes -> plan -> lower -> mid-end -> emit, in one library function     [R1.3 Engine]
    |
- codegen      today's slice0/: graph walk, kernels, ctx-ABI "container" (B111's loop form)   [R1.2 code container]
+ codegen      today's lower/: graph walk, kernels, ctx-ABI "container" (B111's loop form)   [R1.2 code container]
    |           input: the passed Patch + ControlPlan + Settings; the only layer naming inkwell (with midend, lib targets)
  control      passes (one ordered list, run once) | validation | ControlPlan | queue program + reference machine
    |           [R1.3 transformations/ + validation/, R1.1 pass list]
@@ -361,7 +363,7 @@ Layers, each using only those below it (arrows point to what a layer may use). E
 ```
 
 Boundaries and invariants:
-- **No upward use** (R1.4 rust-analyzer invariants): the front end and `control` name neither `slice0` nor
+- **No upward use** (R1.4 rust-analyzer invariants): the front end and `control` name neither `lower` nor
   `inkwell`. True today (1.1); the target makes it a gate check (O1), and a crate split only after the module
   boundaries hold (R2.1).
 - **One pass list** (R1.1 seam 1, R1.3): the rewrites run once, in one function, and lowering takes their output; no
@@ -374,7 +376,7 @@ Boundaries and invariants:
 - **Mode is a value of questions, loop form is a container choice** (R1.2 orthogonal options, R2.5): mode picks
   kernels and message rules through named `ModeRules` questions; block size / vectorisation (B111) picks the
   container; neither tests the other.
-- **Explicit imports inside a family** (R3.1): each file of `control/` / `slice0/` names what it uses, so the
+- **Explicit imports inside a family** (R3.1): each file of `control/` / `lower/` names what it uses, so the
   layering inside a family becomes visible and checkable.
 - **Printed stage forms** (R1.1 textual IR, R1.2 `-lang fir`, R1.4 `.clif` file tests): `Patch` after the passes and
   `ControlPlan` print to text, so a stage test reads a plan instead of running every earlier stage.
@@ -390,13 +392,13 @@ Every step that changes `src/` keeps behaviour: release `harness/irdiff_mode.sh`
 all three modes (~12 min per mode, `AGENTS.md` section 5); full gate PASS with no baseline retaken; bench ns/sample
 within spread; thumbv7em `.text` identical or each change explained; `cargo test` count unchanged; CLI and ABI
 unchanged (`docs/CLI.md`, `docs/STATE-ABI.md`). Moves keep history (`git mv`, move and edit in separate commits).
-One step per worker on disjoint files; steps on `src/slice0/abi.rs` `emit_block_loop` / `src/slice0/queue_init.rs`
+One step per worker on disjoint files; steps on `src/lower/abi.rs` `emit_block_loop` / `src/lower/queue_init.rs`
 go with B111, never beside it. `AGENTS.md` and this page describe the code as it is after each step. Below, "the
 part-3 check" means this list; extra checks are named.
 
 Value: maintainability, and whether it unblocks B111 (block processing), B112 or D5 (the next vanilla objects).
 Risk: behaviour change, and the files shared with D5 / B111 work. "D5 x/10" is how many of the accepted cycles 145-154
-changed the file (`P2/src_churn.txt`); D5 runs every cycle in `src/control/` and `src/slice0/`. Cost: engineer
+changed the file (`P2/src_churn.txt`); D5 runs every cycle in `src/control/` and `src/lower/`. Cost: engineer
 sessions of about 100-150 tool calls (one session is about one cycle's worker).
 
 ### 3.2 The table
@@ -405,28 +407,28 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 
 | # | Opportunity (R source) | Value | Risk | Cost | Check | Files | Verdict |
 |---|---|---|---|---|---|---|---|
-| O1 | Layering guard: a script checking 1.1's invariant (no `slice0` / `inkwell` / `crate::control` use from the front end; no `slice0` / `inkwell` from non-test `control/`), as a quick-gate leg; plus `rustfmt.toml` with `style_edition` (R1.4, R2.1, R2.7, R3.1) | medium: every later move keeps the layering by gate, not by review | none: no `src/` change; `rustfmt.toml` must leave `cargo fmt --check` clean | 0.3 | its own unit test (a planted bad import fails it); quick gate; `cargo fmt --check` | new `harness/check_layers.py` + test, `ci/run.sh` (quick leg), new `rustfmt.toml` | **done** (step 1, cycle 157: the guard allows the 10 `control -> slice0` uses master had, 1.1; the quick leg ships as `harness/evidence/layers-cycle157/ci-run-quick.patch`) |
-| O2 | Remove dead `build_module_from_text` (`src/slice0/kernels.rs:106`, re-export `src/lib.rs:33`) (R "Candidates") | low: one fewer public entry | none (no caller in `src/`, `harness/`, `ci/`, `examples/`, `devx/`, [dead]) | 0.1 | part-3 check | `src/slice0/kernels.rs` (D5 0/10), `src/lib.rs` (1/10) | **done** (step 1, cycle 157; also `src/slice0.rs`'s `pub use kernels::*` -> `use kernels::*`) |
+| O1 | Layering guard: a script checking 1.1's invariant (no `lower` / `inkwell` / `crate::control` use from the front end; no `lower` / `inkwell` from non-test `control/`), as a quick-gate leg; plus `rustfmt.toml` with `style_edition` (R1.4, R2.1, R2.7, R3.1) | medium: every later move keeps the layering by gate, not by review | none: no `src/` change; `rustfmt.toml` must leave `cargo fmt --check` clean | 0.3 | its own unit test (a planted bad import fails it); quick gate; `cargo fmt --check` | new `harness/check_layers.py` + test, `ci/run.sh` (quick leg), new `rustfmt.toml` | **done** (step 1, cycle 157: the guard allows the 10 `control -> lower` uses master had, 1.1; the quick leg ships as `harness/evidence/layers-cycle157/ci-run-quick.patch`) |
+| O2 | Remove dead `build_module_from_text` (`src/lower/kernels.rs:106`, re-export `src/lib.rs:33`) (R "Candidates") | low: one fewer public entry | none (no caller in `src/`, `harness/`, `ci/`, `examples/`, `devx/`, [dead]) | 0.1 | part-3 check | `src/lower/kernels.rs` (D5 0/10), `src/lib.rs` (1/10) | **done** (step 1, cycle 157; also `src/lower.rs`'s `pub use kernels::*` -> `use kernels::*`) |
 | O3 | One copy of `strip_width` / `split_records` (D4) | low | none: byte-identical copies | 0.1 | part-3 check | `src/pdparse.rs` (1/10), `src/pdtree.rs` (1/10) | **done** (step 1, cycle 157: `legacy` uses `pdparse`'s `pub(crate)` pair) |
 | O4 | One "compile this patch with these settings" library function, called by `src/main.rs` and `src/driver/mod.rs` (D2; R1.1 `-cc1`) | medium: one sequence to change for B111's settings and for O8 / O11; ends the two halves drifting (only the driver runs `midend::run` itself) | low: the output of `render-emit-*` (its `== ... ==` lines, exit codes) and the driver's diagnostics must stay byte-identical; irdiff covers both kinds | 1 | part-3 check; `bash ci/test.sh driver`; `bash ci/gate.sh example` | `src/main.rs` (1/10), `src/driver/mod.rs` (1/10), `src/lib.rs` or a new `src/compile.rs` | **done** (step 2, cycle 156: `src/compile.rs`; load -> build -> verify and the object emit shared, 1.5 D2) |
-| O5 | Run the front-end pass list once: one function returning the rewritten `Patch` and its warnings, called by `build_graph_module`, `queue_diag`, `queue_census`; the `lower_hv_init` re-run in `ControlPlan::build` reviewed (D1, D1c; R1.1 seam 1) | high: each new D5 rewrite is added once instead of three times; B88 / R34's "identical chains" hold by construction | low if the order is kept; the three checks and two warning loops of `build_graph_module` stay where they are | 1 | part-3 check; plus `pdlang dev queue-diag` and `--all` on every corpus row identical before / after (not covered by irdiff) | `src/slice0/build.rs` (D5 6/10), `src/slice0/signal.rs` (4/10) | **done** (step 3, cycle 158): `front_end_passes` with a `checks` step and a `warn` callback; the `lower_hv_init` re-run measured load-bearing (1.5 D1c) and kept |
-| O6 | Tests for the low-coverage files before part 3 moves them: `src/control/range.rs` (42 missed mutants), `src/pdlex.rs` 57.8 %, `src/slice0/sigexpr.rs` 73.1 %, `src/slice0/signal.rs` 73.9 %, `src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `src/control/range.rs` (0/10), `src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **do** (beside step 1-3: disjoint files) |
-| O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first (grew in cycle 154), then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: D5 adds its arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a D5 file | 1 per function | part-3 check; rca cog / lines before and after (`../s3_rca.sh`); line coverage of the file first (O6) | `src/control/qsim.rs` (D5 5/10), `src/slice0/resolve.rs` (4/10), `src/control/build_queue.rs` (4/10), `src/slice0/build.rs` (6/10), `src/control/plan.rs` (8/10), `src/slice0/delay.rs` (5/10) | **do** (after O5; each when no D5 worker owns the file that cycle). `resolve_edge` **done in cycle 159** (ten family functions, 1.3; cog 389 -> 9); `QSim::send_inner` **done in cycle 160** (twelve family functions, 1.3; cog 400 -> 36); `build_queue_with` **done in cycle 161** (its phases as 30 functions, 1.3; cog 448 -> 0, largest `bq_delay_bounds` 65); `build_graph_module_inner` **done in cycle 162** (its phases as 27 functions, 1.3; cog 375 -> 0, largest `bgm_queue_cells` 33); `DelayPlan::build_in` **done in cycle 163** (its phases as 14 functions, 1.3; cog 195 -> 2, largest `build_vds` 21); `resolve_source` **done in cycle 167** (six per-class functions, 1.3; cog 86 -> 1, largest `resolve_phasor` 25); `ControlPlan::build_mode_core` **done in cycle 171** (its phases as 14 functions, 1.3; cog 270 -> 1, largest `bmc_classify_edge` 46). O7 is complete; O8 next |
-| O8 | Explicit imports in `control/` and `slice0/` in place of `use super::*;` (24 + 16 files) and the `pub use x::*;` facade (22 + 4) (R3.1) | high: the only way cargo-modules and a reader see the real dependencies inside a family; first step of O13 | none in output (compile-only), but it touches every file D5 owns | 1 per family | `cargo build`, quick gate, `cargo test` count; cargo-modules' SCC sizes drop (`../s3_modules.sh`); irdiff not needed if no non-`use` line changes (the diff says so) | every non-test file of `src/control/` or `src/slice0/`, and the roots | **complete.** `src/slice0/` **done (cycle 172)**: the 17 non-test files' glob replaced with explicit `use super::{...}`; the slice0 SCC split from one of 18 into size 8 + 3 + 2 (`harness/evidence/impslice-cycle172/`). `src/control/` **done (cycle 173)**: the 24 non-test files' glob replaced with explicit `use super::{...}`; the control SCC split from one of 23 into size 18 + 2 (`msg`, `prims`), with `ops` and `hvinit` leaving the control cycles (`harness/evidence/impctl-cycle173/`). Both roots' facades **done (cycle 174, w1-facades, B-OP8)**: the 22 + 3 `pub use x::*;` globs in `control.rs` / `slice0.rs` replaced with explicit `pub use x::{...}` (with a `pub(in crate::<root>) use` line for each module's `pub(super)` items, which a `pub use` rejects, E0364), driven to zero new warnings vs master; compile-only, `verify_use_only.py master HEAD` PASS (`harness/evidence/facades-cycle174/`). Remaining non-test files starting with `use super::*;`: `src/control/` 0, `src/slice0/` 0. Next: O13 |
-| O9 | Build `ControlPlan` before lowering and pass it in (D1b; R1.1 seam 2) | medium: a control-plan test no longer goes through `src/slice0/build.rs`; prepares O11 | medium: the `dac~`-less error choice at `src/slice0/build.rs:362` must stay; every builder signature changes (tests call them) | 1-2 | part-3 check | `src/slice0/build.rs`, the builders' callers in `src/main.rs`, `src/driver/mod.rs`, tests | later (after O4, O5) |
+| O5 | Run the front-end pass list once: one function returning the rewritten `Patch` and its warnings, called by `build_graph_module`, `queue_diag`, `queue_census`; the `lower_hv_init` re-run in `ControlPlan::build` reviewed (D1, D1c; R1.1 seam 1) | high: each new D5 rewrite is added once instead of three times; B88 / R34's "identical chains" hold by construction | low if the order is kept; the three checks and two warning loops of `build_graph_module` stay where they are | 1 | part-3 check; plus `pdlang dev queue-diag` and `--all` on every corpus row identical before / after (not covered by irdiff) | `src/lower/build.rs` (D5 6/10), `src/lower/signal.rs` (4/10) | **done** (step 3, cycle 158): `front_end_passes` with a `checks` step and a `warn` callback; the `lower_hv_init` re-run measured load-bearing (1.5 D1c) and kept |
+| O6 | Tests for the low-coverage files before part 3 moves them: `src/control/range.rs` (42 missed mutants), `src/pdlex.rs` 57.8 %, `src/lower/sigexpr.rs` 73.1 %, `src/lower/signal.rs` 73.9 %, `src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `src/control/range.rs` (0/10), `src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **do** (beside step 1-3: disjoint files) |
+| O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first (grew in cycle 154), then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: D5 adds its arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a D5 file | 1 per function | part-3 check; rca cog / lines before and after (`../s3_rca.sh`); line coverage of the file first (O6) | `src/control/qsim.rs` (D5 5/10), `src/lower/resolve.rs` (4/10), `src/control/build_queue.rs` (4/10), `src/lower/build.rs` (6/10), `src/control/plan.rs` (8/10), `src/lower/delay.rs` (5/10) | **do** (after O5; each when no D5 worker owns the file that cycle). `resolve_edge` **done in cycle 159** (ten family functions, 1.3; cog 389 -> 9); `QSim::send_inner` **done in cycle 160** (twelve family functions, 1.3; cog 400 -> 36); `build_queue_with` **done in cycle 161** (its phases as 30 functions, 1.3; cog 448 -> 0, largest `bq_delay_bounds` 65); `build_graph_module_inner` **done in cycle 162** (its phases as 27 functions, 1.3; cog 375 -> 0, largest `bgm_queue_cells` 33); `DelayPlan::build_in` **done in cycle 163** (its phases as 14 functions, 1.3; cog 195 -> 2, largest `build_vds` 21); `resolve_source` **done in cycle 167** (six per-class functions, 1.3; cog 86 -> 1, largest `resolve_phasor` 25); `ControlPlan::build_mode_core` **done in cycle 171** (its phases as 14 functions, 1.3; cog 270 -> 1, largest `bmc_classify_edge` 46). O7 is complete; O8 next |
+| O8 | Explicit imports in `control/` and `lower/` in place of `use super::*;` (24 + 16 files) and the `pub use x::*;` facade (22 + 4) (R3.1) | high: the only way cargo-modules and a reader see the real dependencies inside a family; first step of O13 | none in output (compile-only), but it touches every file D5 owns | 1 per family | `cargo build`, quick gate, `cargo test` count; cargo-modules' SCC sizes drop (`../s3_modules.sh`); irdiff not needed if no non-`use` line changes (the diff says so) | every non-test file of `src/control/` or `src/lower/`, and the roots | **complete.** `src/lower/` **done (cycle 172)**: the 17 non-test files' glob replaced with explicit `use super::{...}`; the lower SCC split from one of 18 into size 8 + 3 + 2 (`harness/evidence/impslice-cycle172/`). `src/control/` **done (cycle 173)**: the 24 non-test files' glob replaced with explicit `use super::{...}`; the control SCC split from one of 23 into size 18 + 2 (`msg`, `prims`), with `ops` and `hvinit` leaving the control cycles (`harness/evidence/impctl-cycle173/`). Both roots' facades **done (cycle 174, w1-facades, B-OP8)**: the 22 + 3 `pub use x::*;` globs in `control.rs` / `lower.rs` replaced with explicit `pub use x::{...}` (with a `pub(in crate::<root>) use` line for each module's `pub(super)` items, which a `pub use` rejects, E0364), driven to zero new warnings vs master; compile-only, `verify_use_only.py master HEAD` PASS (`harness/evidence/facades-cycle174/`). Remaining non-test files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. Next: O13 |
+| O9 | Build `ControlPlan` before lowering and pass it in (D1b; R1.1 seam 2) | medium: a control-plan test no longer goes through `src/lower/build.rs`; prepares O11 | medium: the `dac~`-less error choice at `src/lower/build.rs:362` must stay; every builder signature changes (tests call them) | 1-2 | part-3 check | `src/lower/build.rs`, the builders' callers in `src/main.rs`, `src/driver/mod.rs`, tests | later (after O4, O5) |
 | O10 | `Display` of the passed `Patch` and of `ControlPlan`; stage tests that read them (R1.1, R1.2, R1.4) | medium-high for tests: 72 test files start from `.pd` text | none to output (new code); the text format is a new interface | 2 | the printers' own tests; `cargo test` count rises by the new tests only | `src/pdparse.rs`, `src/control.rs`, new test files | later (after O5, O9) |
-| O11 | One `Settings` value (mode, max sample rate, seeds, ABI, opt level) instead of argument lists (R1.3; 43 `too_many_arguments`) | medium; B111's block size becomes one more field | low for the builders; `emit_block_loop`'s 16 parameters are B111's code | 1 (builders), more with B111 | part-3 check | `src/slice0/build.rs`, `src/main.rs`, `src/driver/mod.rs`; `src/slice0/abi.rs` only with B111 | later (after O4; the `abi.rs` part with B111) |
-| O12 | A ctx-ABI "code container" (per-method parts filled once, emitted once) where the block loop picks scalar or block form (R1.2) | high for B111 | high: it is B111's block-loop code | (B111) | B111's own checks | `src/slice0/abi.rs`, `src/slice0/rt.rs`, `src/slice0/queue_init.rs` (D5 4/10) | later: part of B111, not a separate step |
+| O11 | One `Settings` value (mode, max sample rate, seeds, ABI, opt level) instead of argument lists (R1.3; 43 `too_many_arguments`) | medium; B111's block size becomes one more field | low for the builders; `emit_block_loop`'s 16 parameters are B111's code | 1 (builders), more with B111 | part-3 check | `src/lower/build.rs`, `src/main.rs`, `src/driver/mod.rs`; `src/lower/abi.rs` only with B111 | later (after O4; the `abi.rs` part with B111) |
+| O12 | A ctx-ABI "code container" (per-method parts filled once, emitted once) where the block loop picks scalar or block form (R1.2) | high for B111 | high: it is B111's block-loop code | (B111) | B111's own checks | `src/lower/abi.rs`, `src/lower/rt.rs`, `src/lower/queue_init.rs` (D5 4/10) | later: part of B111, not a separate step |
 | O13 | `pub(crate)` outside the chosen library API, then `unreachable_pub` (R2.2: 668 `pub`) | medium | none in output; needs the API the binary and `harness/` use first | 1 | `cargo build`, quick gate | `src/lib.rs`, every file with a `pub` item | **do** (operator, 2026-11-14: as O23's precondition): after O8 |
-| O14 | Typed diagnostics: a `Diag` (id, severity, node / edge, args) returned by `control` and `slice0`, rendered to today's exact text; warnings returned, not printed (1.6; R1.1, R2.3) | high: removes `from_lowering`'s text parsing and the 19 text tests | medium: every message is an interface; touches most of `control/` and `slice0/` | 4+ (incremental: one error family per step) | part-3 check; every corpus-errors / sweep-err row's text identical | `src/driver/diag.rs`, then `src/control/`, `src/slice0/` | later (after O5, O8) |
+| O14 | Typed diagnostics: a `Diag` (id, severity, node / edge, args) returned by `control` and `lower`, rendered to today's exact text; warnings returned, not printed (1.6; R1.1, R2.3) | high: removes `from_lowering`'s text parsing and the 19 text tests | medium: every message is an interface; touches most of `control/` and `lower/` | 4+ (incremental: one error family per step) | part-3 check; every corpus-errors / sweep-err row's text identical | `src/driver/diag.rs`, then `src/control/`, `src/lower/` | later (after O5, O8) |
 | O15 | `ModeRules`: named per-mode questions in one table in place of 98 `follows_pd()` tests (1.4; R2.5) | medium: makes "what differs by mode" greppable | low per question, but the sites are in D5's files | 0.5 (classify, docs) + 1 per question family | classification: every site listed with its question; then part-3 check per family | `src/pdparse.rs` (the table), then the 24 files of 1.4 | later: classify first (docs only), implement after O8 |
-| O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `src/pdparse.rs`, most of `control/` and `slice0/` | later (after O8, O13) |
+| O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `src/pdparse.rs`, most of `control/` and `lower/` | later (after O8, O13) |
 | O17 | Move `CompatMode` and shared types to a small base module (R1.1 Basic), `pdparse` re-exporting them so paths stay | low alone; the home of O14's `Diag` and O15's table | none | 0.3 | part-3 check | `src/pdparse.rs`, `src/lib.rs`, new `src/compat.rs` | later (with O14 or O15) |
-| O18 | Rename `slice0` (e.g. to `lower`), with `git mv` (1.8) | medium: the name says nothing about the layer | low in output; every slice0 file moves, `harness/sweep.py` and test names change | 1 | part-3 check; `cargo test` count; sweep rows unchanged | all of `src/slice0/`, `src/slice0.rs`, `src/lib.rs`, `src/main.rs`, `src/driver/mod.rs`, 10 harness and 2 ci files, docs | **do** (operator, 2026-11-14): after O8, in a cycle with no D5 worker in `slice0/` |
+| O18 | Rename `slice0` to `lower`, with `git mv` (1.8) | medium: the name says nothing about the layer | low in output; every lower file moves, `harness/sweep.py` and test names change | 1 | part-3 check; `cargo test` count; sweep rows unchanged | all of `src/lower/`, `src/lower.rs`, `src/lib.rs`, `src/main.rs`, `src/driver/mod.rs`, 10 harness and 2 ci files, docs | **done (cycle 175, w1-rename, B-OP8)**: `src/slice0.rs` / `src/slice0/` are `src/lower.rs` / `src/lower/`, the 144 `crate::slice0::` paths and the layering guard's KNOWN entries retargeted; output unchanged, the five gated baselines untouched because `harness/sweep.py` keeps the row-name prefix `slice0_` (`harness/evidence/rename-cycle175/`). Next: O13 |
 | O19 | Test files named by feature, not cycle (R2.6: 99 cycle-named) | low-medium | renames test paths that judges and evidence cite | 1-2 | `cargo test` count unchanged | the 99 files and their roots | later (with O18); new files may take feature names now |
-| O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if the operator accepts that | `src/slice0/kernels.rs`, `src/slice0/queue_gen.rs` (D5 0/10 both) | later: needs the operator to accept a value-name-only irdiff DIFF |
+| O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if the operator accepts that | `src/lower/kernels.rs`, `src/lower/queue_gen.rs` (D5 0/10 both) | later: needs the operator to accept a value-name-only irdiff DIFF |
 | O21 | A `[lints]` table in `Cargo.toml` (R2.7) and clippy `cognitive_complexity` / `too_many_lines` as a gate | low until counts fall | none | 0.2 | quick gate | `Cargo.toml` | later (after O7 brings 21 / 96 down; with O13's `unreachable_pub`) |
-| O22 | One name per function: `slice0::queue_census` (the chain + census) vs `control::queue_census` (D5) | low | none | (in O5) | as O5 | `src/slice0/signal.rs`, `src/main.rs` | **done** (with O5, cycle 158): slice0's is `queue_refusal_census` |
+| O22 | One name per function: `lower::queue_census` (the chain + census) vs `control::queue_census` (D5) | low | none | (in O5) | as O5 | `src/lower/signal.rs`, `src/main.rs` | **done** (with O5, cycle 158): lower's is `queue_refusal_census` |
 | O23 | A crate split (front end / control / codegen / driver) (R1.4, R2.1); this is where the `codegen` / `lower` module separation lands (operator, 2026-11-14) | low now: build time is seconds (R2.1) | medium: manifests, paths | 2+ | part-3 check | `Cargo.toml`, all | **do** (operator, 2026-11-14): after O1, O8, O13 hold (O1 done; needs O8 then O13) |
 | O24 | `ci/run.sh` split by tier (1.9) | low for M8's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, D5-D9) | medium for D5 | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for M8 |
@@ -436,20 +438,21 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 
 The "do" items in order: O1 + O2 + O3 (one step), O4, O5, then O7 (one function per step) and O8 (one family per
 step); O6 runs beside any of them, its files being ones D5 has not touched in ten cycles. After O8: O18 (rename
-`slice0` -> `lower`, in a cycle with no D5 worker in `slice0/`), then O13 (`pub(crate)` + the library API), then O23
+`slice0` -> `lower`, done in cycle 175, a cycle with no D5 worker in `lower/`), then O13 (`pub(crate)` + the library
+API, the next step), then O23
 (the crate split that carries the `codegen` / `lower` separation, operator 2026-11-14). The first three steps run
-beside D5 work with disjoint files except step 3, which needs `src/slice0/build.rs` and `src/slice0/signal.rs` for
-one cycle. None touches B111's `src/slice0/abi.rs` / `src/slice0/queue_init.rs`.
+beside D5 work with disjoint files except step 3, which needs `src/lower/build.rs` and `src/lower/signal.rs` for
+one cycle. None touches B111's `src/lower/abi.rs` / `src/lower/queue_init.rs`.
 
 1. **Step 1, guard rails** (O1, O2, O3; one session): `harness/check_layers.py` with its test and a quick-gate leg;
    `rustfmt.toml` (`style_edition = "2021"`, `cargo fmt --check` unchanged); remove `build_module_from_text`; one copy
    of `strip_width` / `split_records`. Files: `harness/check_layers.py`, `harness/test_check_layers.py`, `ci/run.sh`,
-   `rustfmt.toml`, `src/lib.rs`, `src/slice0/kernels.rs`, `src/pdparse.rs`, `src/pdtree.rs`. Check: part-3 check
+   `rustfmt.toml`, `src/lib.rs`, `src/lower/kernels.rs`, `src/pdparse.rs`, `src/pdtree.rs`. Check: part-3 check
    (release irdiff in three modes because `src/` changes), the guard's planted-import test. **Done in cycle 157**:
    `harness/check_layers.py` checks the 1.1 rules on non-test code (test files, `#[cfg(test)]` items, comments and
-   literals exempt) and allows, one by one, the 10 `control -> slice0` uses master already had (1.1); its test
+   literals exempt) and allows, one by one, the 10 `control -> lower` uses master already had (1.1); its test
    plants each forbidden use in a scratch tree. `rustfmt.toml` holds `style_edition = "2021"` (`cargo fmt --check`
-   clean, no source change). `build_module_from_text` is gone (with it `src/slice0.rs`'s `pub use kernels::*` became
+   clean, no source change). `build_module_from_text` is gone (with it `src/lower.rs`'s `pub use kernels::*` became
    `use kernels::*`: `kernels.rs` has no `pub` item left); `src/pdtree.rs`'s `legacy` calls `pdparse`'s
    `strip_width` / `split_records` (`pub(crate)`). The quick-gate leg ships as
    `harness/evidence/layers-cycle157/ci-run-quick.patch` (`ci/run.sh` was another worker's that cycle). Evidence:
@@ -461,20 +464,20 @@ one cycle. None touches B111's `src/slice0/abi.rs` / `src/slice0/queue_init.rs`.
    for load -> build -> verify with a caller check between load and build, `compile::emit_object` for the object);
    the driver's assembly / bitcode / `.ll` outputs keep their own `stamp` (1.5 D2 says why). Evidence:
    `harness/evidence/compile-cycle156/RESULTS.md`.
-3. **Step 3, the pass list once** (O5; one session): one function in `src/slice0/build.rs` returning the rewritten
+3. **Step 3, the pass list once** (O5; one session): one function in `src/lower/build.rs` returning the rewritten
    `Patch` and its warnings; `build_graph_module` prints the warnings as today, `queue_diag` / `queue_census` call
-   it. Files: `src/slice0/build.rs`, `src/slice0/signal.rs`. Check: part-3 check plus `pdlang dev queue-diag` and
+   it. Files: `src/lower/build.rs`, `src/lower/signal.rs`. Check: part-3 check plus `pdlang dev queue-diag` and
    `--all` identical on every corpus row (both pd modes and hvcc). Schedule it in a cycle whose D5 worker owns
    neither file, or make it the D5 worker's first commit. **Done in cycle 158** (O5 + O22): `front_end_passes(patch,
-   checks, warn) -> Result<Patch, String>` in `src/slice0/build.rs` is the one chain (`lower_switches` included);
+   checks, warn) -> Result<Patch, String>` in `src/lower/build.rs` is the one chain (`lower_switches` included);
    `build_graph_module` passes `graph_checks` (its three let / box checks, at the same point) and a `warn` that
-   `eprintln!`s (same texts, same order); `queue_diag` / `queue_refusal_census` (renamed from slice0's
+   `eprintln!`s (same texts, same order); `queue_diag` / `queue_refusal_census` (renamed from lower's
    `queue_census`, O22) pass `no_checks` and drop the warnings. A callback rather than returned warnings keeps one
    return type for all three callers (the passes after the warnings cannot fail, so either design prints at the same
    point); moving the print out of the library stays O14. Release irdiff
    identical in hvcc, libpd and pdlang mode; `pdlang dev queue-diag` / `--all` moved only on the cycle-155
    `switch~` probes in the pd modes (the queue reports now lower `switch~` as the graph walk does). Tests:
-   `src/slice0/passes_cycle158_tests.rs` (the old chains vs the pass list on every corpus row, three modes; the
+   `src/lower/passes_cycle158_tests.rs` (the old chains vs the pass list on every corpus row, three modes; the
    D1c measurement). Evidence: `harness/evidence/passes-cycle158/RESULTS.md`.
 
 Then O7, one function per step: `resolve_edge` **done in cycle 159** (1.3: a dispatcher and ten family functions),
@@ -488,17 +491,17 @@ six per-class functions, rca 86 / 116 / 396 -> 1 / 9 / 19; taken ahead of `Contr
 same reason), `ControlPlan::build_mode_core` **done in cycle 171** (1.3: its phases as 14 functions, rca
 270 / 296 / 855 -> 1 / 10 / 49, largest `bmc_classify_edge` 46). O7 is complete; O6 at any time.
 
-O8 (explicit imports) **complete**: `src/slice0/` **done in cycle 172** (the 17 non-test files, facades left; the
-slice0 SCC split from one of 18 into size 8 + 3 + 2, `harness/evidence/impslice-cycle172/`). `src/control/`
+O8 (explicit imports) **complete**: `src/lower/` **done in cycle 172** (the 17 non-test files, facades left; the
+lower SCC split from one of 18 into size 8 + 3 + 2, `harness/evidence/impslice-cycle172/`). `src/control/`
 **done in cycle 173** (the 24 non-test files, facades left; the control SCC split from one of 23 into size 18 + 2,
 with `ops` and `hvinit` leaving the control cycles, `harness/evidence/impctl-cycle173/`). Both roots' facades
 **done in cycle 174** (w1-facades, B-OP8): the 22 + 3 `pub use x::*;` re-export globs in `control.rs` and
-`slice0.rs` are now explicit `pub use x::{...}` naming only the symbols used outside each module, driven by the
+`lower.rs` are now explicit `pub use x::{...}` naming only the symbols used outside each module, driven by the
 compiler to zero warnings = master; a module's `pub(super)` / `pub(in crate::<root>)` items that the glob capped
 keep a `pub(in crate::<root>) use x::{...}` line (a `pub use` of them is rejected, E0364). Compile-only: output
 never changes (`harness/evidence/facades-cycle174/verify_use_only.py master HEAD` PASS, 2 files identical outside
 import statements). Both families' file-level globs and both roots' facades are now explicit. Remaining non-test
-files starting with `use super::*;`: `src/control/` 0, `src/slice0/` 0. Next step: O13.
+files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. O18 (rename `slice0` to `lower`) **done in cycle 175** (w1-rename). Next step: O13.
 
 ## 5. What part 2 did not measure
 

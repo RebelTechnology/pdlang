@@ -13,7 +13,7 @@ fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
 
 fn graph(pd: &str) -> Result<(), String> {
     let ctx = inkwell::context::Context::create();
-    crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", &parse_patch(pd).unwrap(), None)
+    crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &parse_patch(pd).unwrap(), None)
         .map(|_| ())
 }
 

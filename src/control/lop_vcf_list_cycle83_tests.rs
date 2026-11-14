@@ -82,7 +82,7 @@ fn lop_list_element_1_is_stored_as_the_hz2rad_k() {
     assert!(!s.iter().any(
         |x| matches!(x, QStmt::Let(_, QE::Bin(BinOp::Div, QV::K(a), _)) if a.to_bits() == two_pi.to_bits())
     ));
-    // the 4th cell exists (a placeholder: slice0's init writes 6.28319 / sr there)
+    // the 4th cell exists (a placeholder: lower's init writes 6.28319 / sr there)
     assert!(q.cells.len() > (c + 3) as usize);
 }
 

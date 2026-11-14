@@ -557,7 +557,7 @@ pub fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
 }
 
 impl TimedPlan {
-    /// Any print at all (the dac~-less rule, slice0).
+    /// Any print at all (the dac~-less rule, lower).
     pub fn has_print(&self) -> bool {
         self.leaves.iter().any(|l| !l.is_empty())
     }

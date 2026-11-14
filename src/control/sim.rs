@@ -108,7 +108,7 @@ pub(super) struct Sim<'a> {
 pub(super) const MAX_DEPTH: usize = 256;
 /// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
 /// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
-/// because src/slice0/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
+/// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
 /// harness/evidence/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
 pub(crate) const PD_LS_SEND_SYNC: bool = true;
 /// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows

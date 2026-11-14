@@ -61,7 +61,7 @@ fn jit(p: &Patch, n: usize) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let m = crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
@@ -231,8 +231,8 @@ fn written(more: &str, edges: &str) -> String {
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
     // Cycle 159 (w1-mtabrange): `array sum` / `get` over a written table are built (mtabrange_cycle159_tests.rs).
-    // Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` over a written table are built (slice0
-    // eval/mtabsig_cycle160_tests.rs). Cycle 161 (w1-mtabosc): `tabosc4~` is built too (slice0
+    // Cycle 160 (w1-mtabsig): `tabread~` / `tabread4~` over a written table are built (lower
+    // eval/mtabsig_cycle160_tests.rs). Cycle 161 (w1-mtabosc): `tabosc4~` is built too (lower
     // eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal. Cycle 162 (w1-ctltr4): the
     // control `tabread4` is built (ctltr4_cycle162_tests.rs).
     let cases: [(String, &str); 6] = [
