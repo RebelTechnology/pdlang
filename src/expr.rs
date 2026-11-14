@@ -299,6 +299,7 @@ impl Ex {
     }
 
     /// Fully parenthesised text (the tests' associativity probe).
+    #[cfg(test)]
     pub(crate) fn sexp(&self) -> String {
         match self {
             Ex::Num {

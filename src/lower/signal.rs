@@ -821,8 +821,10 @@ pub(super) fn cyclone_binop(name: &str) -> Option<(CmpOp, bool)> {
 
 // Cycle 177 (M8 O23): `is_cyclone_bitnot`, `is_cyclone_bitwise`, `is_cyclone_signal_class` and
 // `is_cyclone_comparison` moved to `crate::cyclone_classes` (control calls them too).
+pub(crate) use crate::cyclone_classes::is_cyclone_bitnot;
+#[cfg(test)]
 pub(crate) use crate::cyclone_classes::{
-    is_cyclone_bitnot, is_cyclone_bitwise, is_cyclone_comparison, is_cyclone_signal_class,
+    is_cyclone_bitwise, is_cyclone_comparison, is_cyclone_signal_class,
 };
 
 impl Signal {

@@ -11,10 +11,6 @@
 //! * this module: target setup and object emission for native, wasm32 and
 //!   thumbv7em (Cortex-M4F) through pdlang's own inkwell `TargetMachine`s.
 
-// M8 O13 (cycle 176): narrowing `pub` to `pub(crate)` makes every item that only the unit tests
-// use dead in a non-test build. They stay for the tests; a test build still checks them.
-#![cfg_attr(not(test), allow(dead_code, unused_imports))]
-
 use inkwell::module::Module;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,

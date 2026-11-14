@@ -253,6 +253,7 @@ pub(crate) fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
 /// shift count is taken mod 32. `fmaxf` / `fminf` and `copysignf` are computed as LLVM's `maxnum` / `minnum` /
 /// `copysign` (a +0 / -0 pair, a NaN sign source: the target's). The type errors stay errors (`ty` refuses them
 /// at plan time).
+#[cfg(test)]
 pub(crate) fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
     match ev(e, args, true) {
         Ok(v) => v.to_f32(),

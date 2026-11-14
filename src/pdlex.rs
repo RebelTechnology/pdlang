@@ -148,6 +148,7 @@ fn is_ws(c: u8) -> bool {
 
 /// Pd's float state machine (`binbuf_text`), run over a whole value. `true` iff it ends in
 /// an accepting state (2, 4, 5 or 8).
+#[cfg(test)]
 pub(crate) fn is_pd_float(s: &[u8]) -> bool {
     let mut st: i8 = 0;
     for &c in s {
@@ -375,6 +376,7 @@ pub(crate) struct Record {
 
 impl Record {
     /// The value of atom `i`, if any.
+    #[cfg(test)]
     pub(crate) fn text(&self, i: usize) -> Option<&str> {
         self.atoms.get(i).map(|t| t.text.as_str())
     }

@@ -1,9 +1,11 @@
 //! The TIMED static class: symbolic timestamps, the decision tree over sample rates (`TimedPlan`).
 
+#[cfg(test)]
+use super::ms2samples;
 use super::{
     c_float_literal, cerr, ctl_succ, del_arg_ms, del_is_stop, expr_connected_in, is_ctl_supported,
-    is_list_store, is_signal_obj, ms2samples, print_label, refused_reason, Arg, HashMap, HashSet,
-    MAtom, Node, NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
+    is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
+    NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
 
 // ===========================================================================
@@ -415,6 +417,7 @@ fn ts_push_sample(t: &TsExpr) -> TsExpr {
 }
 
 /// One term's samples: `ms2samples`, or 1 for [`TS_ONE_SAMPLE`].
+#[cfg(test)]
 pub(crate) fn term_samples(ms: f32, sr: f64) -> u32 {
     if is_one_sample(ms) {
         1
@@ -539,6 +542,7 @@ pub(crate) struct TimedPlan {
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum TVal {
     Bang,
@@ -547,6 +551,7 @@ pub(crate) enum TVal {
 }
 
 /// `(hv_uint32_t)(ms * sr / 1000.0)` summed with u32 wrap (hvcc's `ts + o->delay`).
+#[cfg(test)]
 pub(crate) fn ts_eval(t: &[f32], sr: f64) -> u32 {
     t.iter()
         .fold(0u32, |a, ms| a.wrapping_add(term_samples(*ms, sr)))
@@ -556,6 +561,7 @@ pub(crate) fn ts_eval(t: &[f32], sr: f64) -> u32 {
 /// HvControlBinop.c:27) divided (`[/]`, :29, `k != 0 ? f / k : 0`) by
 /// `(float) sr / 1000` (`system samplerate` = `(float) hv_getSampleRate`,
 /// HvControlSystem.c:24, then `[/ 1000]`), all f32.
+#[cfg(test)]
 pub(crate) fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
     let d = now as f32 - start.map(|s| s as f32).unwrap_or(0.0);
     let k = (sr as f32) / 1000.0f32;
@@ -573,11 +579,13 @@ impl TimedPlan {
     }
 
     /// Cycle 53: template `k`'s action (`Print` on every plan without a signal -> control class).
+    #[cfg(test)]
     pub(crate) fn act(&self, k: usize) -> TAct {
         self.acts.get(k).cloned().unwrap_or(TAct::Print)
     }
 
     /// The leaf `pdlang_init` selects for `sr` (the IR evaluates the same guards).
+    #[cfg(test)]
     pub(crate) fn leaf_at(&self, sr: f64) -> usize {
         let mut t = &self.tree;
         loop {
@@ -597,6 +605,7 @@ impl TimedPlan {
     /// Reference trace for `sr` when the host processes `horizon` samples: every
     /// event with `ts < horizon` (pdlang_process delivers `ts <= now` before sample
     /// `now`), in table order. Mirrors the IR.
+    #[cfg(test)]
     pub(crate) fn trace_at(&self, sr: f64, horizon: u64) -> Vec<(u32, String, Vec<TVal>)> {
         let mut out = Vec::new();
         for ev in &self.leaves[self.leaf_at(sr)] {

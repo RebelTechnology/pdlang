@@ -636,6 +636,7 @@ pub(crate) fn hvcc_class_source(class: &str) -> Option<String> {
 /// (connected, unconnected, unreachable). Called by `lower` ONLY after every
 /// other check accepted the patch, so no refused patch changes its diagnostic (B26).
 /// ONE diagnostic, for the first such node in file order.
+#[cfg(test)]
 pub(crate) fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
     check_lowered_classes_opts(patch, false)
 }

@@ -45,37 +45,32 @@
 //! more than one dispatch (its pending-bang bookkeeping would depend on the
 //! runtime order), message boxes with `,` / `;` or `$0`.
 
-// M8 O13 (cycle 176): this file re-exports each submodule's items for the whole crate; some are
-// used by no other module now that they are no longer `pub`.
-#![allow(unused_imports)]
-
 use crate::pdparse::{Arg, Edge, Node, NodeKind, Patch};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod ops;
+#[cfg(test)]
+pub(crate) use ops::is_pd_acoustic;
 pub(in crate::control) use ops::{
     binop_always_stateful, binop_eval_raw, binop_nan_insensitive, binop_nan_text, c_int,
     is_bang_obj,
 };
 pub(crate) use ops::{
     binop_arg, binop_arg_mode, binop_arg_warning, binop_eval, binop_of, exp_clamp, float_obj_value,
-    is_pd_acoustic, pd_acoustic, pd_acoustic_k, pd_binop, pd_intdiv_i, pd_logexp, pd_mod_i,
-    pd_pow_takes, pd_unop, unop_eval, unop_k_log10, unop_k_log2, unop_of, x86_cvtt, BinOp, UnOp,
-    PD_EXP_MAX_BITS, PD_MAXLOG_BITS,
+    pd_acoustic, pd_acoustic_k, pd_binop, pd_intdiv_i, pd_logexp, pd_mod_i, pd_pow_takes, pd_unop,
+    unop_eval, unop_k_log10, unop_k_log2, unop_of, x86_cvtt, BinOp, UnOp, PD_EXP_MAX_BITS,
+    PD_MAXLOG_BITS,
 };
 mod prims;
 pub(crate) use prims::{
     atom_hash, hv_hash_str, is_pd_array_box, is_value_obj, pd_array_count_dyn, pd_array_extreme,
-    pd_array_onset_dyn, pd_array_quantile, pd_array_random_boxes, pd_array_range, pd_array_refusal,
-    pd_array_shape_refusal, pd_array_spec, pd_array_sub_name, pd_array_sum, pd_ctl_writer_table,
-    pd_ctl_writes, pd_cvtt_i32, pd_mtab_cap_why, pd_mtab_init, pd_reader_refusal, pd_resize_len,
-    pd_resize_lens, pd_resizer_table, pd_resizer_tables, pd_sigset_box, pd_tab_set_names,
-    pd_table_contents, pd_table_defined, pd_table_list_written_only, pd_writer_label,
-    switchcase_key, table_defs, uses_control_tables, PdArrayOp, PdArraySpec, PdResize, TableDef,
-    DEL_LONE_SYMBOL_REFUSAL, MAX_TABLE_LEN, PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_KEEP_REFUSAL,
-    PD_ARRAY_NOT_LOWERED, PD_ARRAY_POINTER_REFUSAL, PD_ARRAY_RANGE_MAX_LEN,
-    PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_SET_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL, PD_MTAB_MAX_LEN,
-    PD_RESIZE_SIG_CLASSES, PD_RESIZE_SIG_WHY, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
+    pd_array_onset_dyn, pd_array_random_boxes, pd_array_range, pd_array_refusal,
+    pd_array_shape_refusal, pd_array_spec, pd_array_sum, pd_cvtt_i32, pd_mtab_init,
+    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_sigset_box, pd_tab_set_names,
+    pd_table_contents, pd_table_defined, pd_table_list_written_only, table_defs,
+    uses_control_tables, PdArrayOp, PdArraySpec, PdResize, TableDef, MAX_TABLE_LEN,
+    PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL,
+    PD_ARRAY_WALK_MSG_REFUSAL, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
     PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
 };
 pub(in crate::control) use prims::{
@@ -86,6 +81,11 @@ pub(in crate::control) use prims::{
     HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM,
     PD_LINE, PD_MTOF, PD_POWTODB, PD_RANDOM, PD_RMSTODB, PD_TIMER, TABLE_REFUSAL,
 };
+#[cfg(test)]
+pub(crate) use prims::{
+    pd_array_quantile, switchcase_key, DEL_LONE_SYMBOL_REFUSAL, PD_ARRAY_KEEP_REFUSAL,
+    PD_ARRAY_POINTER_REFUSAL, PD_ARRAY_SET_REFUSAL, PD_RESIZE_SIG_CLASSES, PD_RESIZE_SIG_WHY,
+};
 mod expand;
 use expand::*;
 mod desugar;
@@ -93,13 +93,13 @@ pub(crate) use desugar::{
     binop_arg_warnings, check_cyclone_bitwise_lets, check_pow_lets, desugar_gui,
     drop_cyclone_bitwise_messages, drop_plain_inlet_messages, else_knob_as_knob,
     expand_clip_controls, expand_lop_controls, iemgui_init_value, insert_binop_vars,
-    insert_cyclone_cmp_vars, is_bf5_binop, is_pd_value_box, lower_iemgui_init,
-    lower_midi_remote_sends, lower_pd_sends, lower_pd_values, pd_value_cell_node, pd_value_name,
-    pd_value_shape_refusal, symbol_led_msg, BF5_SIG_BINOPS, PD_VALUE_ARGS_REFUSAL,
-    PD_VALUE_INLET_REFUSAL, PD_VALUE_RENAME_REFUSAL, PD_VALUE_SEND_REFUSAL,
+    insert_cyclone_cmp_vars, is_pd_value_box, lower_midi_remote_sends, pd_value_cell_node,
+    pd_value_shape_refusal, PD_VALUE_ARGS_REFUSAL, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
     PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, VANILLA_SIG_BINOPS,
 };
 pub(in crate::control) use desugar::{expand_values, observable_values};
+#[cfg(test)]
+pub(crate) use desugar::{lower_pd_sends, symbol_led_msg, BF5_SIG_BINOPS, PD_VALUE_RENAME_REFUSAL};
 mod msg;
 pub(in crate::control) use msg::{
     augment_remote, bng_names_empty, cast_s, cerr, ctl_succ, del_arg_ms, is_list_store,
@@ -110,32 +110,33 @@ pub(in crate::control) use msg::{
 };
 pub(crate) use msg::{
     bus_name, c_float_literal, is_seq_msg, parse_msg_body_opts, phasor_phase_bits, print_label,
-    split_msg, MsgSplit, HV_TABREAD_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL,
-    SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
+    split_msg, HV_TABREAD_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL,
+    SYMBOLATOM_REFUSAL,
 };
 mod sim;
+pub(crate) use sim::MAX_DISPATCHES;
 #[cfg(test)]
 pub(crate) use sim::PD_LS_SEND_SYNC;
 pub(in crate::control) use sim::{
     list_fed_inlets, print_only_nodes, Sim, CTL_STACK_BYTES, MAX_DEPTH,
 };
-pub(crate) use sim::{MAX_DISPATCHES, MAX_SENDS};
 mod classes;
 pub(crate) use classes::{
-    check_hvcc_rejects, check_lowered_classes, check_lowered_classes_env,
-    check_lowered_classes_opts, check_sig_subpatch, hvcc_class_source, is_signal_only_outlet_class,
-    B50_NOT_LOWERED, HVCC_CLASSES_CYCLONE_BINOP, HVCC_CLASSES_LIBS, HVCC_CLASSES_PY, HVCC_REJECTS,
-    SIGSUB_DELAY_CLASSES, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,
-    SIGSUB_MESSAGE_REFUSAL, SIGSUB_SENDRECV_CLASSES, SIGSUB_ZERO_REFUSAL,
+    check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_sig_subpatch,
+    is_signal_only_outlet_class, HVCC_REJECTS, SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
+};
+#[cfg(test)]
+pub(crate) use classes::{
+    check_lowered_classes, hvcc_class_source, B50_NOT_LOWERED, HVCC_CLASSES_LIBS,
+    SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL, SIGSUB_MESSAGE_REFUSAL,
+    SIGSUB_ZERO_REFUSAL,
 };
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
+#[cfg(test)]
+pub(crate) use plan::{ms2samples, pd_effect, pd_print_ts, pd_tpt, PD_VALUE_COUPLING_REFUSAL};
 pub(crate) use plan::{
-    ms2samples, pd_effect, pd_print_ts, pd_time, pd_tpt, random_seed_of, random_step,
-    HV_TABW_COUPLING_REFUSAL, PD_ARRAY_COUPLING_REFUSAL, PD_CLOCK_UNIT_REFUSAL, PD_PRINT_EPS,
-    PD_SIGOBJ_COUPLING_REFUSAL, PD_TABO_COUPLING_REFUSAL, PD_TABP_COUPLING_REFUSAL,
-    PD_TABW_COUPLING_REFUSAL, PD_TEMPO_METHOD_REFUSAL, PD_TGL_INIT_NONZERO_REFUSAL,
-    PD_UNITS_PER_MS, PD_VALUE_COUPLING_REFUSAL,
+    pd_time, random_seed_of, random_step, PD_PRINT_EPS, PD_SIGOBJ_COUPLING_REFUSAL, PD_UNITS_PER_MS,
 };
 mod timed;
 pub(in crate::control) use timed::{
@@ -143,16 +144,18 @@ pub(in crate::control) use timed::{
     pipe_arg_ms, refused_reason_m, snapshot_signal_order, thr_args, timed_eligible, timed_ms_ok,
     RawAtom, RawEv, TState, NESTED_INDEX_BASE,
 };
+#[cfg(test)]
 pub(crate) use timed::{
-    term_samples, timer_value, ts_eval, SigCtl, TAct, TAtom, TEvent, TTree, TVal, ThrPlan,
-    TimedPlan, TsExpr, HV_DELAY_SLOTS, LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL,
-    MAX_TIMED_DISPATCHES, MAX_TIMED_EVENTS, MAX_TIMED_LEAVES, RANDOM_SEED_RANGE_REFUSAL,
-    RANDOM_SEED_REFUSAL, SIGCTL_ARGS_REFUSAL, SIGCTL_DEB_REFUSAL, SIGCTL_INLET_REFUSAL,
-    SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL, SIGCTL_SNAP_OUT_REFUSAL, SIGCTL_THR_OUT_REFUSAL,
-    SYMBOL_HASH_ARG_REFUSAL, TIMED_BOUND_REFUSAL, TIMED_FLUSH_REFUSAL, TIMED_INLET_REFUSAL,
-    TIMED_MAX_TOTAL_MS, TIMED_MS_REFUSAL, TIMED_PIPE_ARGS, TIMED_QUEUE_REFUSAL,
-    TIMED_SLOTS_REFUSAL, TIMED_SR_FLOOR_HZ, TIMED_TIMER_ARGS, TIMED_TIMER_OUT, TIMED_TS_REFUSAL,
-    TS_ONE_SAMPLE, VCF_Q_STATIC_REFUSAL,
+    timer_value, ts_eval, TEvent, TVal, TsExpr, MAX_TIMED_LEAVES, SIGCTL_DEB_REFUSAL,
+    SIGCTL_SNAP_OUT_REFUSAL, TIMED_PIPE_ARGS, TIMED_SLOTS_REFUSAL, TIMED_TIMER_OUT,
+    TIMED_TS_REFUSAL,
+};
+pub(crate) use timed::{
+    SigCtl, TAct, TAtom, TTree, ThrPlan, TimedPlan, HV_DELAY_SLOTS, LIB_LOADBANG_TIE_REFUSAL,
+    LOADBANG_1000_REFUSAL, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SIGCTL_ARGS_REFUSAL,
+    SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL, SIGCTL_THR_OUT_REFUSAL,
+    SYMBOL_HASH_ARG_REFUSAL, TIMED_INLET_REFUSAL, TIMED_MS_REFUSAL, TIMED_QUEUE_REFUSAL,
+    TIMED_SR_FLOOR_HZ, TIMED_TIMER_ARGS, TS_ONE_SAMPLE, VCF_Q_STATIC_REFUSAL,
 };
 mod libs;
 use libs::*;
@@ -161,17 +164,21 @@ mod host;
 pub(in crate::control) use host::plain_host_recvs;
 pub(crate) use host::{
     has_midi_out_send, is_midi_in_obj, is_midi_in_recv, is_midi_obj, is_midi_out_obj, recv_label,
-    HostEvent, HOST_MAX_FLOATS, HOST_NODES, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,
-    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_LABEL, HOST_SEND_SHAPE_REFUSAL, MIDI_IN_CLASSES,
-    MIDI_IN_RECEIVERS, MIDI_OUT_CLASSES, MIDI_OUT_SENDS, MIDI_OUT_SIGNAL_REFUSAL,
-    MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, QUEUE_ARGS_REFUSAL,
-    QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL,
-    QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL,
-    QUEUE_SLOTS_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, SENT_HOST_GLOBAL_CAUSE,
-    SENT_HOST_GLOBAL_MAX, SENT_HOST_LOCAL_CAUSE, SENT_HOST_LOCAL_MAX,
+    HOST_MAX_FLOATS, HOST_NODES, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,
+    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, MIDI_IN_RECEIVERS,
+    MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
+    MIDI_SIGNAL_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_UNOP_REFUSAL,
+    QUEUE_VALUE_REFUSAL,
 };
 pub(in crate::control) use host::{
     host_send_of, plain_host_recvs_all, runtime_named_sender, split_sent_host, QUEUE_REFUSES_IT,
+};
+#[cfg(test)]
+pub(crate) use host::{
+    HostEvent, HOST_SEND_LABEL, MIDI_OUT_CLASSES, MIDI_OUT_SENDS, SENT_HOST_GLOBAL_CAUSE,
+    SENT_HOST_GLOBAL_MAX, SENT_HOST_LOCAL_CAUSE,
 };
 mod params;
 pub(in crate::control) use params::{
@@ -183,39 +190,42 @@ pub(in crate::control) use params::{
     queue_plan_with_signal_cells, STATIC_RUNTIME_TIMED_REFUSAL,
 };
 pub(crate) use params::{
-    env_args, extern_decl, has_host_param, param_coupling_failures, pd_biquad_list,
-    pd_biquad_stable, pd_env_args, pd_thr_args, queue_census, random_boxes, random_seed_map,
-    vcf_q_values, ExternAttrs, ENV_MAX_WINDOW, FLAT_SUBPATCH_REFUSAL, IR_BOX_REFUSAL,
-    MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, MIXED_INLET_REFUSAL,
-    PARAM_SEND_SHAPE_REFUSAL, PARAM_SHAPE_REFUSAL, PARAM_SIGNAL_REFUSAL, PD_BIQUAD_SET_REFUSAL,
-    QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL,
-    QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_SNAP_ENV_REFUSAL,
+    env_args, extern_decl, has_host_param, param_coupling_failures, pd_biquad_list, queue_census,
+    random_seed_map, vcf_q_values, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
+    PARAM_SEND_SHAPE_REFUSAL, PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL,
+    QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
+    QUEUE_SNAP_ENV_REFUSAL,
 };
 pub use params::{host_params, param_info_lines, ExternKind, HostParam};
+#[cfg(test)]
+pub(crate) use params::{
+    pd_biquad_stable, pd_env_args, ExternAttrs, MIXED_INLET_REFUSAL, PARAM_SIGNAL_REFUSAL,
+};
 mod queue;
 pub(in crate::control) use queue::rt_binop_ok;
+#[cfg(test)]
 pub(crate) use queue::{
-    cell_range_bounds, cell_range_value, line_words, pd_ms, pd_tab_index, pd_tabread4, rt_binop,
-    rt_unop, samples_of, sclock_ms_unit, sclock_now, sclock_print_eps, sclock_rule, sclock_sample,
-    sclock_sample_end, sclock_tick, sclock_timer_ms, sclock_units, sclock_us, CellOp, QAtom, QCond,
-    QDelay, QEnv, QProc, QShape, QSnap, QStmt, QTabDone, QTarget, QThr, QueuePlan, SClock,
-    SClockTick, PD_UNITS_PER_SEC, QE, QV, THR_ACTIVE, THR_CELLS, THR_FIRED, THR_HI, THR_HIDEAD,
-    THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
+    cell_range_value, sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us,
+};
+pub(crate) use queue::{
+    line_words, pd_ms, pd_tab_index, pd_tabread4, rt_binop, rt_unop, samples_of, sclock_ms_unit,
+    sclock_rule, sclock_units, CellOp, QAtom, QCond, QDelay, QEnv, QProc, QShape, QSnap, QStmt,
+    QTabDone, QTarget, QThr, QueuePlan, SClock, PD_UNITS_PER_SEC, QE, QV, THR_ACTIVE, THR_CELLS,
+    THR_FIRED, THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
 };
 mod queue_libs;
 use queue_libs::*;
 mod qsim;
 pub(in crate::control) use qsim::{pend_walk_cap, QMemo, QSim};
-pub(crate) use qsim::{
-    PD_ARRAY_MSG_REFUSAL, PD_ARRAY_SET_MSG_REFUSAL, PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL,
-    PD_TAB_SET_REFUSAL, QUEUE_TABSET_REFUSAL,
-};
+pub(crate) use qsim::{PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_TABSET_REFUSAL};
 mod bounds;
 use bounds::*;
 mod range;
 #[cfg(test)]
+pub(crate) use range::ASSUME_PARAM_RANGE_ENV;
+#[cfg(test)]
 pub(in crate::control) use range::RANGE_SWITCH_TEST;
-pub(crate) use range::{assume_param_range, Iv, RangeFacts, ASSUME_PARAM_RANGE_ENV};
+pub(crate) use range::{assume_param_range, Iv, RangeFacts};
 pub(in crate::control) use range::{range_walk, range_wild_cells};
 mod rule_t;
 pub(crate) use rule_t::range_facts;
@@ -235,38 +245,44 @@ mod build_queue;
 #[cfg(test)]
 mod pipebound_cycle125_tests;
 pub(crate) use build_queue::{
-    build_queue, pd_ctl_edge, pd_ctl_outlet, q_hv_tabw_target, q_tabosc_target, q_tabplay_done,
-    q_tabplay_target, q_tabsel_target, q_tabw_target, tabw_ctl_src, HV_TABW_CELLS, HV_TABW_CMD,
-    HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL,
-    HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL,
-    PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
+    build_queue, pd_ctl_edge, pd_ctl_outlet, q_hv_tabw_target, q_tabosc_target, q_tabplay_target,
+    q_tabsel_target, q_tabw_target, tabw_ctl_src, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
+    HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL,
+    HV_TABW_VAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL,
+    PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
 };
 pub(in crate::control) use build_queue::{qsize, queue_tabread};
 mod hvinit;
 pub(in crate::control) use hvinit::{init_class, init_priority, order_init, InitRx};
+pub(crate) use hvinit::{is_hv_init_recv, lower_hv_init, recv_bound};
+#[cfg(test)]
 pub(crate) use hvinit::{
-    is_hv_init_recv, lower_hv_init, recv_bound, HV_INIT_BOUND_REFUSAL, HV_INIT_EXTERN_REFUSAL,
-    HV_INIT_GUI_REFUSAL, HV_INIT_PRIO_RANGE_REFUSAL, HV_INIT_PRIO_TEXT_REFUSAL, HV_INIT_RECV_MARK,
-    HV_INIT_SEND_REFUSAL,
+    HV_INIT_BOUND_REFUSAL, HV_INIT_EXTERN_REFUSAL, HV_INIT_GUI_REFUSAL, HV_INIT_PRIO_RANGE_REFUSAL,
+    HV_INIT_PRIO_TEXT_REFUSAL, HV_INIT_SEND_REFUSAL,
 };
 /// Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule.
 mod ctlexpr;
 pub(in crate::control) use ctlexpr::{check_expr_boxes, expr_connected_in, is_expr_obj};
-pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL, EXPR_STATIC_ONLY};
+pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL};
 /// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
-pub(crate) use pdline::{pd_bigorsmall, pd_line_dtm, pd_line_is_ramp, pd_line_nticks, PdLine};
+pub(crate) use pdline::pd_line_is_ramp;
+#[cfg(test)]
+pub(crate) use pdline::{pd_bigorsmall, pd_line_nticks, PdLine};
 /// Cycle 116 (w1-pdrandom, D2): Pd's `random` for `-fcompat=libpd` / `pdlang`.
 mod pdrandom;
+#[cfg(test)]
+pub(crate) use pdrandom::pd_array_random_step;
 pub(crate) use pdrandom::{
-    pd_array_random_init_state, pd_array_random_step, pd_atom_of, pd_random_init_state,
-    pd_random_msg, pd_random_range, pd_random_seed_of, pd_random_step, PdAtom, PdRandomMsg,
-    PD_ARRAY_RANDOM_SEED0, PD_RANDOM_SEED0,
+    pd_array_random_init_state, pd_atom_of, pd_random_init_state, pd_random_msg, pd_random_seed_of,
+    pd_random_step, PdAtom, PdRandomMsg,
 };
 /// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=libpd` / `pdlang`.
 mod pdmetro;
+#[cfg(test)]
+pub(crate) use pdmetro::pd_metro_period;
+pub(crate) use pdmetro::pd_timer_value;
 pub(in crate::control) use pdmetro::{pd_metro_creation_ms, pd_metro_text, PD_TIMER_TEXT};
-pub(crate) use pdmetro::{pd_metro_period, pd_timer_value};
 /// Cycle 137 (w1-pdline, D2): Pd's control `line` for `-fcompat=libpd` / `pdlang`.
 mod pdctlline;
 #[cfg(test)]
@@ -281,9 +297,11 @@ pub(in crate::control) use params::{
     q_snap_sig_target, queue_signal_phasors,
 };
 pub(in crate::control) use pdctlline::{pd_line_creation, pd_line_text};
+#[cfg(test)]
+pub(crate) use pdctlline::{pd_line_done, pd_line_go, pd_line_value};
 pub(crate) use pdctlline::{
-    pd_line_done, pd_line_go, pd_line_init, pd_line_value, PD_LINE_CELLS, PD_LINE_DONE_SINCE,
-    PL_GOT, PL_GRAIN, PL_IN1, PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME,
+    pd_line_init, PD_LINE_CELLS, PD_LINE_DONE_SINCE, PL_GOT, PL_GRAIN, PL_IN1, PL_INV, PL_PREV,
+    PL_SET, PL_TARGET, PL_TTIME,
 };
 #[cfg(test)]
 pub(in crate::control) use pipebound::{cmp_iv, pd_dispatches};
