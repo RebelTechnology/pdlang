@@ -69,8 +69,14 @@ fn writer_set_accepted_and_candidates() {
             .unwrap_or_else(|e| panic!("{mode:?}: {e}"))
             .expect("a plan");
         let w = p.node(WRITER).expect("the writer");
-        assert!(q_tabsel_target(&p, w), "{mode:?}: writer is a tabsel target");
-        assert!(q_tabw_target(&p, w), "{mode:?}: writer still takes commands");
+        assert!(
+            q_tabsel_target(&p, w),
+            "{mode:?}: writer is a tabsel target"
+        );
+        assert!(
+            q_tabw_target(&p, w),
+            "{mode:?}: writer still takes commands"
+        );
         assert_eq!(
             pd_tab_set_names(&p, w),
             Ok(vec!["ta".to_string(), "tb".to_string()]),

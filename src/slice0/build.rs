@@ -1287,10 +1287,9 @@ fn bgm_tabs(
             let mut alts = Vec::new();
             for (k, (cand, cd)) in tabsig::tabw_alts(patch, n)?.into_iter().enumerate() {
                 let disc = (k + 1) as f32;
-                let aslot = match lops_order
-                    .iter()
-                    .position(|(ni, d, kk)| *ni == n.index && *d == disc && *kk == FilterKind::PdTab)
-                {
+                let aslot = match lops_order.iter().position(|(ni, d, kk)| {
+                    *ni == n.index && *d == disc && *kk == FilterKind::PdTab
+                }) {
                     Some(i) => i,
                     None => {
                         lops_order.push((n.index, disc, FilterKind::PdTab));
