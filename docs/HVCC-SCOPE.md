@@ -54,9 +54,9 @@ K = methods hvcc does not skip).
 
 Of the 197 lowered rows, 194 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
 hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
-`slice0/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
+`lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
-`__tabwrite_stoppable~f` in the signal loop, `slice0/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
+`__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
 writes; gated in `tabsig-hv`, harness/evidence/hvtabwrite-cycle165/RESULTS.md). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
 none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse

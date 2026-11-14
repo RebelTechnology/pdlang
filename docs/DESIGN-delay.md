@@ -128,7 +128,7 @@ agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+
 ## 8. Cycle 96 (w2-delsr, B15): cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
 
 Quotes: `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
-all inf native + wasm). Tests: `slice0/delsr_cycle96_tests.rs`.
+all inf native + wasm). Tests: `lower/delsr_cycle96_tests.rs`.
 
 **Cascaded lines.** The cycle-95 fallback in `DelayPlan::build` (a cascade or cross-coupling the cycle-32 rules refuse is ordered by
 `hv_delay_seq`, hvcc's per-graph order) is no longer gated on a fan-in `delwrite~`; the two assertions that pinned plain cascades as
@@ -162,7 +162,7 @@ the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on ma
 
 Under `-fcompat=libpd` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
 `src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
-(`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/slice0/delay.rs` (`pd_*`,
+(`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/lower/delay.rs` (`pd_*`,
 `PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
 which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, libpd mode keeps hvcc's delay rules.
 

@@ -66,7 +66,7 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{init_all_targets, pdparse, slice0};
+    use crate::{init_all_targets, lower, pdparse};
     use inkwell::context::Context;
     use inkwell::targets::{CodeModel, RelocMode, Target, TargetTriple};
     use inkwell::OptimizationLevel;
@@ -105,7 +105,7 @@ mod tests {
 
     /// test-osc.pd (osc~ 440 / osc~ 880 -> dac~): the module `render-emit-mul` emits.
     fn osc_module<'c>(ctx: &'c Context) -> Module<'c> {
-        let patch = pdparse::parse_patch_hvcc(slice0::TEST_OSC_PD).unwrap();
+        let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).unwrap();
         crate::build_module_from_graph(ctx, "m", &patch).unwrap()
     }
 

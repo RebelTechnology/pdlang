@@ -131,7 +131,7 @@ time, offsets in `pdlang_init`, per-sample application in render + ctx on three 
 
 ## 8. Implemented (cycle 35, task 35.1) — what landed, what still hard-errors
 
-`src/control.rs` (compile-time schedule) + `src/slice0.rs` (`CtlRt`, `build_ctl_rt`,
+`src/control.rs` (compile-time schedule) + `src/lower.rs` (`CtlRt`, `build_ctl_rt`,
 `emit_rt_ops`, `Signal::Ctl`, `Signal::PhasorSig`); layout in `docs/STATE-ABI.md` (cycle 35).
 Evidence: `harness/evidence/line-cycle35.txt`.
 
@@ -180,7 +180,7 @@ Evidence: `harness/evidence/dacargs-cycle36.txt` (+ `dacargs-cycle36/`). Layout:
   `HLangDac.py:37` (one inlet per arg), `HLangDac.py:46-50` (inlet i → one `__add~f` into output buffer
   `args[i] - 1`, only for a connected inlet), `HeavyGraph.py:198-202,894` (`numOutputBuffers = max(channels)`).
   Generated C confirmed: `dac~ 2` → 2 buffers, `O0` only zeroed, inlet 0 added into `O1`; `dac~ 2 1` →
-  inlet 0 into `O1`, inlet 1 into `O0`. pdlang (`slice0::dac_channel_map`) feeds L / R from the inlet whose
+  inlet 0 into `O1`, inlet 1 into `O0`. pdlang (`lower::dac_channel_map`) feeds L / R from the inlet whose
   arg is 1 / 2, keeping the cycle-34 `s + 0.0f` accumulation and the cascade fan-in order of that inlet.
   The no-arg, `dac~ 1` and `dac~ 1 2` maps are the identity (IR byte-identical). Hard errors: a channel
   outside 1..2, a non-integer arg (`2.0`, `left`: hvcc's `int()` refuses them too), two inlets on one

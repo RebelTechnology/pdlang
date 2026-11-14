@@ -5,7 +5,7 @@
 //! scoped — it RECOGNISES and LOWERS only `osc~`/`dac~` (the `test-osc.pd`
 //! slice) — but as of cycle 9 its **node-index TOPOLOGY** is correct for the
 //! general Pd rule, not just the all-`#X obj` subset. The honest test of the
-//! slice remains that it DRIVES codegen: `slice0::build_graph_module` builds the
+//! slice remains that it DRIVES codegen: `lower::build_graph_module` builds the
 //! signal graph from THIS parse, not from hard-coded literals.
 //!
 //! ## Pd records: which create a node, which do not (cycle 9)
@@ -130,7 +130,7 @@ pub struct Edge {
 }
 
 /// The parsed patch: a typed node+edge graph. This is the graph the IR emitter
-/// (`slice0::build_graph_module`) consumes.
+/// (`lower::build_graph_module`) consumes.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Patch {
     pub nodes: Vec<Node>,
@@ -156,13 +156,13 @@ pub struct Patch {
     /// patch): per flattened sub-canvas id `k` — its nodes have indices in `[k * SUB_BASE, (k + 1) *
     /// SUB_BASE)`, the root canvas is id 0 — `(parent canvas id, the sub-canvas's ordinal in its parent)`.
     /// hvcc keeps every sub-canvas as ONE graph object of its parent at that ordinal and orders each
-    /// graph's signal objects separately (quotes fm2-cycle66 [O1]-[O6]); `slice0` reads this tree.
+    /// graph's signal objects separately (quotes fm2-cycle66 [O1]-[O6]); `lower` reads this tree.
     pub canvases: std::collections::BTreeMap<usize, (usize, usize)>,
     /// Cycle 70 (w1-fm6, B-OP5 step 6): filled ONLY by the Compat::Hvcc sub-patch flattening, S5 or historical (empty
     /// for a flat patch): per CONTROL `outlet` of a flattened sub-canvas -- dropped from `nodes` by the splice, its index still
     /// `canvas base + ordinal` -- the nodes connected into it inside its canvas (connection order). hvcc keeps every
     /// such outlet as a `__outlet` object of its graph, a LEAF there whether the parent connects it or not (quotes
-    /// fm6-cycle70 [O8] [O9] [O10]); `slice0::HvGraphs` models it for the run-time-queue snapshot~ order.
+    /// fm6-cycle70 [O8] [O9] [O10]); `lower::HvGraphs` models it for the run-time-queue snapshot~ order.
     pub hv_outlets: std::collections::BTreeMap<usize, Vec<usize>>,
     /// Cycle 70 (w1-fm6): the canvas tree of EITHER flattening (Compat::Hvcc front end only; empty for a flat patch):
     /// `canvases`' entries for S5, and the same `(parent id, ordinal)` for a sub-patch the historical (cycle 41 / 53)
@@ -185,13 +185,13 @@ pub struct Patch {
     /// the lowering as one value. `Pdlang` is the default since cycle 112 (D1); `Hvcc` is the output
     /// every cycle before 104 produced.
     pub compat: CompatMode,
-    /// Cycle 153 (w1-taboscmark, B88): the indices of the `sig~ 0` nodes `slice0::eval::tabsig::tabosc_scalar_inlets`
+    /// Cycle 153 (w1-taboscmark, B88): the indices of the `sig~ 0` nodes `lower::eval::tabsig::tabosc_scalar_inlets`
     /// inserted in front of a pd-mode `tabosc4~` (Pd's scalar frequency inlet); empty for every other patch. Pd's
     /// DSP-order model drops exactly these nodes (they are no Pd object), never a user's own `sig~ 0`. Every
     /// later rewrite clones the patch, so the list reaches the DSP-order walks.
     pub tabosc_scalar_sigs: Vec<usize>,
     /// Cycle 155 (w1-switch, D5): per switched canvas id (the root is 0), the index of the hidden `sig~` that
-    /// `slice0::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.
+    /// `lower::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.
     pub switched: std::collections::BTreeMap<usize, usize>,
 }
 

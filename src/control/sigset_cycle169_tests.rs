@@ -3,7 +3,7 @@
 //! `tabread_tilde_set` / `tabread4_tilde_set` look the table up at the `set`). The reader's tables are its own and each
 //! table such a `set` names (`pd_tab_set_names`); the queue gives it one selector cell (`q_tabsel_target`, in
 //! `QueuePlan::tabo_cells`) holding 0 (its own table) or the table's position in that list, and the sample loop picks the
-//! table by it (slice0 eval/tabsig.rs `tabsig_read_sel`). Here: the cell follows the `set`s on the queue's reference
+//! table by it (lower eval/tabsig.rs `tabsig_read_sel`). Here: the cell follows the `set`s on the queue's reference
 //! machine, the JIT of the ctx module reads the table the cell names sample for sample, and every shape not built is
 //! refused with a text naming the box. The renders against libpd: harness/evidence/sigset-cycle169/RESULTS.md.
 use super::*;
@@ -34,7 +34,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
         Ok(_) => {
             // Not refused by the control plan: the whole lowering, as the driver does it.
             let ctx = inkwell::context::Context::create();
-            crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
                 .err()
                 .unwrap_or_else(|| panic!("lowered: {text}"))
         }
@@ -115,7 +115,7 @@ fn run(p: &Patch, n: usize) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = inkwell::context::Context::create();
-    let m = crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)

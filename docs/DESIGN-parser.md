@@ -190,12 +190,12 @@ The parser records which step resolved each class so a diagnostic can say "`foo`
 **As built (cycle 47 S3):** the binary's only parse is `pdtree::parse_patch_file(path, text)` = `PdFile::parse` +
 `to_patch(PRODUCTION)`; a rejected file returns pdparse's `ParseError` (same record number and text), printed by `main.rs`
 as before (`PARSE FAILED: …`, rc 14). There are no `pdlang dev` subcommands; the
-control / slice0 / lib unit tests still call `pdparse::parse_patch` (test-only paths, not the binary; `slice0.rs` /
-`control.rs` are not w1's files; cycle 157 removed the dead `slice0::build_module_from_text`, M8 O2). `pdparse.rs` is
+control / lower / lib unit tests still call `pdparse::parse_patch` (test-only paths, not the binary; `lower.rs` /
+`control.rs` are not w1's files; cycle 157 removed the dead `lower::build_module_from_text`, M8 O2). `pdparse.rs` is
 untouched and stays the `Patch` data model; since cycle 157 (M8 O3) `pdtree`'s `legacy` lowering calls its
 `strip_width` / `split_records` (`pub(crate)`) in place of its own byte-identical copies.
 
-Every consumer (`main.rs:138`, `slice0`, `control`) reads `pdparse::Patch { nodes, edges, ignored_records, nonfinite_args,
+Every consumer (`main.rs:138`, `lower`, `control`) reads `pdparse::Patch { nodes, edges, ignored_records, nonfinite_args,
 nesting }`. The new front end produces the tree, then an adapter `PdFile::to_patch(Compat)` builds that same `Patch`:
 * `Compat::Pdparse` reproduces today's `Patch` bit for bit — including the three defects below, the cycle-41 control `pd`
   flattening (`SUB_BASE * k + local` indices, inlets / outlets x-sorted as [H18], edges re-routed through them), the
@@ -315,7 +315,7 @@ call stack. Per record (quotes `harness/evidence/abstractions-cycle48/hvcc_quote
   Message boxes and comments untouched (run-time dollars, [A23]).
 * The virtual text is parsed again (`PdFile::parse`) and lowered by `Compat::Hvcc`; when an instance was inlined, the
   control `pd` flattening (§2.5, unchanged) MUST apply (`legacy::flattened`), else the patch is refused at the first
-  instance — never the D3 flat fallback. So `control.rs` / `slice0.rs` see no abstraction: an instance's nodes get
+  instance — never the D3 flat fallback. So `control.rs` / `lower.rs` see no abstraction: an instance's nodes get
   `SUB_BASE · k + local` indices, its inlets / outlets are ranked by x ([A19]) and removed, edges re-routed, its nesting
   depth = parent + 1 (hvcc `get_depth`, so receiver / loadbang priority is hvcc's, [A21] [A22]).
 * A file with no user abstraction and no `$` to resolve returns the `parse_patch_file` Patch itself (byte-identical).
@@ -429,7 +429,7 @@ Quotes: `harness/evidence/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's g
 * **Splice** (`pdparse::splice_child_s5`): a plain `inlet` / `outlet` is the cycle-41 rule; a signal let is KEPT as an
   internal identity node `@let inlet~` / `@let outlet~` (a class no `#X obj` can spell): the parent's edges into / out of
   the box at that let are rewired IN PLACE, so the let's own inlet list is exactly hvcc's (and `InletOrder`'s reduce
-  moves stay per graph); `slice0::resolve_edge` passes the let's folded fan-in through (no arithmetic). fma fusion
+  moves stay per graph); `lower::resolve_edge` passes the let's folded fan-in through (no arithmetic). fma fusion
   across a let follows hvcc (a mul into a let fuses only where a cascade add sits there: s62b, 5 fmas = hvcc's). An
   unfed `inlet~` is dropped with its inner edges [V7]. Nested sub-patches flatten bottom-up. The same rule inlines a
   SIGNAL user abstraction (probe p62f MATCH).
@@ -493,7 +493,7 @@ Quotes: `harness/evidence/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 
   the previous sample there) [Y3]; delread~ has a 1-sample minimum [Y2].
 * **Built.** (1) `Patch::canvases` (pdparse, filled by the S5 branch of `pdtree::legacy::flatten_frame`): per flattened
   sub-canvas id (node index / `SUB_BASE`), its parent id and ordinal. Empty for every other patch (PartialEq-neutral
-  for the `pdtree_corpus` driver). (2) `slice0::HvGraphs::before(x, y)`: at the lowest common graph of two nodes, the
+  for the `pdtree_corpus` driver). (2) `lower::HvGraphs::before(x, y)`: at the lowest common graph of two nodes, the
   items holding them; ancestor -> first; else the first leaf (kept leaves by ordinal, then replaced ones) whose closure
   holds each decides; a tie (same first leaf, unrelated), a leaf of unclassified class on the path, an item sending a
   CONTROL message out of the graph on the path (a spliced `outlet`, whose ordinal is lost) or a never-reached item is
@@ -513,7 +513,7 @@ Quotes: `harness/evidence/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 
   in a sub-patch), p66d (two abstraction instances, `$0` tables), p66e (cross-coupled pingpong), p66f (delread~ in a
   sub-patch) + the retired row r62_04 PASS, aN / aW inf; n66 (wrong golden) rejected (`logs/probes_run3.log`).
   compare-bin vs debug `d34296d`: corpus 2436 / 0 differing, master's corpus-errors 1092 identical / 0 differing / 6
-  emits = r62_04 rc 15 -> 0 (predicted), negative 336 / 0; rc scan 0 of 293. Unit tests `slice0::fm2_cycle66_tests` (5).
+  emits = r62_04 rc 15 -> 0 (predicted), negative 336 / 0; rc scan 0 of 293. Unit tests `lower::fm2_cycle66_tests` (5).
   FascinationMachine (`ci/run.sh fm`): I, II, III move past `delwrite~` / `vd~` to a host-parameter receive in a patch
   with control <-> signal edges (B60 step 3); V stops at `s~` in `birds`; IV unchanged (tonic, arrays). Still 0 of 5.
 * **Left.** `s~` / `r~` (and throw~ / catch~ / tab*~) inside a signal sub-patch: the same `HvGraphs` model applies
@@ -852,7 +852,7 @@ table.
 
 ### 3.5 Built (cycle 137, D4 step 2): `expr~` in hvcc mode
 
-* **Lowering** (`src/slice0/sigexpr.rs`): `expr~` is a signal node of the per-sample walk, `Signal::Expr(key, the
+* **Lowering** (`src/lower/sigexpr.rs`): `expr~` is a signal node of the per-sample walk, `Signal::Expr(key, the
   outlet's expression, the box's inlet signals)`, evaluated by `eval_sig_expr` from the parsed tree (D26: pdlang's own
   parser and IR emitter). hvcc's semantics: pd2hv splits a `\;` box into one `__expr~` per expression NOT reversed
   (outlet j = expression j), each with the box's inlet count; every `$vN` / `$fN` is input buffer N-1, a SIGNAL (an
@@ -883,7 +883,7 @@ table.
   reaches the later split objects: `harness/evidence/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
   every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order; cycle
   139 replaces both in the pd modes with Pd's semantics, §3.7). The IR
-  (`emit_ctl_expr`, `src/slice0/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
+  (`emit_ctl_expr`, `src/lower/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
   doubles with the usual arithmetic conversions, comparisons / `!` / `&&` / `||` as ints, `if` in the common type, the
   libm float functions as `nobuiltin` calls to the target libm (the exact ones as LLVM intrinsics), `drem` as
   `remainder(double, double)`. Both arms of an `if`, `&&` or `||` are computed and one is selected (no arm has a side
@@ -911,7 +911,7 @@ The oracle is vanilla Pd 0.56-5 (pure-data f009fd8d: `x_vexp.c`, `x_vexp.h`, `x_
 image's `-ffast-math` x86-64 `/opt/libpd/lib/libpd.a` computes it; every rule is checked against that object code and a
 probe (`harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
 is unchanged; `src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
-`QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `src/slice0/sigexpr.rs`; `pdfold::eval_rt` on the
+`QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `src/lower/sigexpr.rs`; `pdfold::eval_rt` on the
 reference machine). hvcc mode is unchanged (§3.4, §3.6).
 
 * **Values and literals**: an `ET_INT` is a C `long` (64 bits on x86-64), an `ET_FLT` a `t_float`. A box's number atom

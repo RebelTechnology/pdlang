@@ -7,7 +7,7 @@
 use super::*;
 use crate::pdparse::CompatMode;
 
-/// The driver's parse (pdtree: sub-canvases, `#X array`, escapes) in `compat` mode, through `desugar_gui` as slice0
+/// The driver's parse (pdtree: sub-canvases, `#X array`, escapes) in `compat` mode, through `desugar_gui` as lower
 /// runs it (in libpd / pdlang mode that lowers `;` parts to Pd's synchronous sends, `lower_pd_sends`).
 fn patch(pd: &str, compat: CompatMode) -> crate::pdparse::Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", pd).expect("parses");

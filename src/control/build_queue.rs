@@ -1300,7 +1300,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
             },
         };
         // Cycle 120 (w1-pdvcf): under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
-        // unclamped, d_osc.c:308-321); slice0's PdVcf kernel derives qinv / ampcorrect from it.
+        // unclamped, d_osc.c:308-321); lower's PdVcf kernel derives qinv / ampcorrect from it.
         let v = if p.compat.follows_pd() {
             [q, 0.0, 0.0]
         } else {
@@ -1505,7 +1505,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
     let p = sim.p;
     // Cycle 67 (w1-fm3, Rule C): one target per queue-lowered snapshot~ ([S2]: its float leaves the outlet into
     // every receiver), in hvcc's signal order (snapshot_signal_order; equal-stamp FIFO [M1]). Nested patches: the
-    // order across sub-graphs is checked by slice0 (HvGraphs) or refused there.
+    // order across sub-graphs is checked by lower (HvGraphs) or refused there.
     let mut snaps: Vec<QSnap> = Vec::new();
     for node in snapshot_signal_order(p, snap_nodes) {
         if sim.targets.len() >= MAX_QUEUE_TARGETS {
@@ -2130,7 +2130,7 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
 /// (hvcc's libs/pd/tabwrite~.pd: an `inlet~ -~>` whose messages reach a `__switchcase start stop set`). The queue runs
 /// the abstraction's control part ([`QSim`]'s `send_hv_tabw`, with the synthetic loadbangs and `__delay` of
 /// [`bq_hv_tabw_nodes`]) and stores the write head's pending command in the writer's cells (`QueuePlan::tabw_cells`,
-/// [`HV_TABW_CELLS`] of them); the signal side applies it (slice0/eval/tabsig.rs `hv_tabw_sample`).
+/// [`HV_TABW_CELLS`] of them); the signal side applies it (lower/eval/tabsig.rs `hv_tabw_sample`).
 pub fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
     !p.compat.follows_pd()
         && n.kind == NodeKind::Object
@@ -2269,7 +2269,7 @@ pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
 /// Cycle 151 (w1-taboscphase, D5 step 2b): a libpd / pdlang-mode `tabosc4~` with at least one control edge into its
 /// phase inlet (inlet 1, Pd's float inlet `ft1`): the queue stores a float's phase and a pending flag in its two cells
 /// (`QueuePlan::tabo_cells`) and the signal side sets Pd's `x_phase` at the next 64-sample tick start
-/// (slice0/eval/tabsig.rs `tabosc_apply`). hvcc mode: never (`tabosc4~` keeps its refusal there).
+/// (lower/eval/tabsig.rs `tabosc_apply`). hvcc mode: never (`tabosc4~` keeps its refusal there).
 pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
@@ -2285,7 +2285,7 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
 /// reader takes nothing else into inlet 0); a writer also takes `bang` / `start` / `stop`, so it needs only one such
 /// box. The queue gives it one selector cell (0 its own table, `k + 1` its candidate `k`, [`pd_tab_set_names`]' order
 /// without its own table), stored with the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: no
-/// node has both); the signal side uses it every sample (slice0/eval/tabsig.rs `tabsig_read_sel` / `tabw_sample`).
+/// node has both); the signal side uses it every sample (lower/eval/tabsig.rs `tabsig_read_sel` / `tabw_sample`).
 /// hvcc mode: never.
 pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
     if !(p.compat.follows_pd() && n.kind == NodeKind::Object) {

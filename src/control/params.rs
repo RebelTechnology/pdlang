@@ -756,7 +756,7 @@ pub const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal an
 pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
     if n.kind != NodeKind::Object
         || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str())
-            || crate::slice0::is_cyclone_comparison(&n.name))
+            || crate::lower::is_cyclone_comparison(&n.name))
     {
         return false;
     }
@@ -1357,7 +1357,7 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
             .unwrap_or(false)
     };
     // Cycle 84 (B76 (e), quotes dac-cycle84 M26 M29-M32): an env~ with NO input reads hvcc's ZERO buffer (its
-    // window sums to 0, log(0) = -inf, sent as 0 every period), lowered as such (slice0's env~ input is 0.0).
+    // window sums to 0, log(0) = -inf, sent as 0 every period), lowered as such (lower's env~ input is 0.0).
     ins.iter().all(|e| e.dst_inlet == 0 && is_sig(e))
         && p.edges.iter().any(|e| e.src_node == n.index)
 }
@@ -1642,7 +1642,7 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
 
 /// Cycle 70 (w1-fm6, Rule H): on the run-time queue, every `phasor~` whose frequency inlet 0 takes only SIGNAL
 /// edges (>= 1) and whose phase inlet 1 takes nothing is hvcc's signal-rate `__phasor~f` (HLangPhasor.reduce,
-/// format `f_`, quotes fm6-cycle70 [H1]) -- the same `PhasorMode::Signal` slice0 has lowered on the static path since
+/// format `f_`, quotes fm6-cycle70 [H1]) -- the same `PhasorMode::Signal` lower has lowered on the static path since
 /// cycle 35 (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). Node order.
 pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
     patch

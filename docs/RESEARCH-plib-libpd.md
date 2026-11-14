@@ -41,7 +41,7 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    _LICH_Margot_Chorus 154.93 (trace: host-send times, cause 6), Granular_Delay 150.26, Cloud_Delay 0.01 and
    PD_Phaser 0.69 dB. The last two are a new cause, 8. Evidence: `harness/evidence/adcorder-cycle123/RESULTS.md`.
 2. **`lop~` keeps hvcc's arithmetic (2 pinned, 3 more use it).** pdlang computes `y = x*k - (k-1)*y1` with
-   `k = fc * 6.28319 / sr` (hvcc's lop~.pd, `src/slice0/build.rs` `FilterKind::Lop`) in every mode. Pd's
+   `k = fc * 6.28319 / sr` (hvcc's lop~.pd, `src/lower/build.rs` `FilterKind::Lop`) in every mode. Pd's
    `siglop_perf_scalar` (d_filter.c:170-196) computes `coef * in + (1 - coef) * last`, `coef = hz * (float)(2 * 3.14159 / sr)`
    clamped to [0, 1], `PD_BIGORSMALL` flush per block; the signal-cutoff path is `siglop_perf_vector` (d_filter.c:198-222).
    A few-ulp error per sample: 115.79 dB on noise (probe p5), but a slow `lop~` that sets an oscillator's frequency turns
@@ -88,7 +88,7 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    block in every pd mode. Cloud_Delay's `r~ dry` and PD_Phaser's `r~ output1` / `r~ output2` are created after
    their `adc~`: 0.01 / 0.69 dB; with every `r~` created first (Pd then reads the current block) 126.98 / 92.14 dB.
    Probe s1 -2.89 dB, s2 inf (`harness/evidence/adcorder-cycle123/`).
-   **Fixed in cycle 125** (`ReadKind::Block`, src/slice0/sendrecv.rs `pd_reads`, Pd's order by `pd_writer_first`; a
+   **Fixed in cycle 125** (`ReadKind::Block`, src/lower/sendrecv.rs `pd_reads`, Pd's order by `pd_writer_first`; a
    `catch~` the same way): probes s1-s4 and the throw~ / catch~ probes t1-t4 inf in libpd and pdlang mode; driven,
    both modes: Cloud_Delay 0.01 -> 128.51 dB, PD_Phaser 0.69 -> 93.04 dB (and Fascination_V 83.33 -> 129.13 dB in
    libpd mode, 83.31 -> 125.76 dB in pdlang mode). Evidence: `harness/evidence/pdsendrecv-cycle125/RESULTS.md`.
@@ -139,7 +139,7 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
    pdref covers the library patches, and give the render shim the host-send hook (the 2 link failures).
 7. Re-measure all 45 driven after 1-4 and pin what is left (cause 6), including the trace timing differences.
 8. Pd's `s~` / `r~` order in libpd / pdlang mode (cause 8): an `r~` that Pd's sort walks before its `s~` reads the
-   previous block (src/slice0/sendrecv.rs, the same sort as `pd_writer_first`). Gate: probe s1 inf; Cloud_Delay and
+   previous block (src/lower/sendrecv.rs, the same sort as `pd_writer_first`). Gate: probe s1 inf; Cloud_Delay and
    PD_Phaser driven >= 90 dB (their r~-first variants are 126.98 / 92.14 dB). Done in cycle 125: 128.51 / 93.04 dB.
 
 Order: 1, 2, 3, 4 are small and independent (different kernels; 1 moves the most patches), 6 can run beside them

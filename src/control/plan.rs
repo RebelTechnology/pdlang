@@ -122,7 +122,7 @@ impl ControlPlan {
     }
 
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
-        // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver (hvinit::lower_hv_init; slice0's
+        // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver (hvinit::lower_hv_init; lower's
         // build_graph_module applies it first, so this is a no-op there).
         let lowered = lower_hv_init(patch)?;
         let patch = &lowered;
@@ -309,7 +309,7 @@ impl ControlPlan {
             // a queue refusal reports the cycle-58 / 59 text unchanged (B26).
             if !param_coupling_ok_c62(patch) {
                 // Cycle 94 (B-OP7 (h)): `adc~` is lowered on the ctx ABI, the only ABI with host parameters, as in the plain-host
-                // receiver flow (cycle 93); slice0 runs the class check again with the ABI's own answer, so the render ABI
+                // receiver flow (cycle 93); lower runs the class check again with the ABI's own answer, so the render ABI
                 // still refuses an `adc~` with its text. It was `false` here: a host-parameter patch with an `adc~` was refused.
                 let q = match check_lowered_classes_opts(patch, true) {
                     Ok(()) => build_queue(patch),
@@ -398,7 +398,7 @@ impl ControlPlan {
         // Cycle 100 (w2-qin, B-OP7, quotes qin-cycle100 QI01-QI03): `adc~` is lowered on the ctx ABI, the only ABI with a run-time
         // queue input (as in the plain-host-receiver flow of cycle 93 and the host-parameter flow of cycle 94), and has no control side
         // at all, so the queue cannot change what it is. `adc_ok` was `false` here: jrp-encrypter and jrp-harm-reso (an `adc~` and a
-        // control `env~`) were refused for the `adc~`. slice0 runs the class check again with the ABI's own answer, so the render ABI
+        // control `env~`) were refused for the `adc~`. lower runs the class check again with the ABI's own answer, so the render ABI
         // still refuses an `adc~` with its text.
         if c64_queue_entry(patch) && check_lowered_classes_env(patch, true, true).is_ok() {
             if let Ok(q) = build_queue(patch) {
@@ -440,11 +440,11 @@ impl ControlPlan {
                         // cause of its own either; e.g. a `set` message's refusal is the queue's).
                         let vcf_only = c63_vcf_only_entry(patch)
                             || patch.nodes.iter().any(|n| q_biquad_target(patch, n));
-                        // A plan whose patch the class check (B50, run after the plan by slice0) would refuse is
+                        // A plan whose patch the class check (B50, run after the plan by lower) would refuse is
                         // not taken either: the static text stays (B26; an unconnected `env~` / `tabread` / named
                         // `bng` beside a queue-driven line~). Cycle 100 (w2-qin): `adc~` counts as LOWERED here, as at the
                         // other queue entries (it was conservative: the render ABI refuses it with its own text, because
-                        // slice0 runs the class check again with the ABI's answer; the ctx ABI lowers it, quotes QI01-QI03;
+                        // lower runs the class check again with the ABI's answer; the ctx ABI lowers it, quotes QI01-QI03;
                         // row q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff).
                         if let Err(ce) = check_lowered_classes_opts(patch, true) {
                             return Err(if vcf_only {
@@ -733,7 +733,7 @@ impl ControlPlan {
             return Ok(());
         }
         // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
-        // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
+        // lower lowers (or refuses with its cause, lower/eval/tabsig.rs); hvcc mode keeps its text.
         // Cycle 148 (w1-tabosc): `tabosc4~` too. Cycle 149 (w1-tabplay): `tabplay~` too.
         if patch.compat.follows_pd()
             && n.kind == NodeKind::Object
@@ -744,10 +744,10 @@ impl ControlPlan {
         {
             return Ok(());
         }
-        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in slice0 (or refuses them
-        // with their cause, slice0/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
+        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in lower (or refuses them
+        // with their cause, lower/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
         // Cycle 165 (w1-hvtabwrite): a `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
-        // stopped): slice0 checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
+        // stopped): lower checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
         // queue above.
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
             return Ok(());
@@ -984,7 +984,7 @@ impl ControlPlan {
                 s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
             ));
         } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
-            // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (a `set`)
+            // Cycle 148 (w1-tabosc): in libpd / pdlang mode lower names why a message into `tabosc4~` (a `set`)
             // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
             // `sig~` (`tabosc_scalar_inlets`; cycle 152: over a written table too, a queue signal target then).
             // Cycle 151 (w1-taboscphase): a message into its phase inlet makes
@@ -1500,7 +1500,7 @@ impl ControlPlan {
         // Cycle 105 (B105 step 3 part 1): pd mode delivers the static schedule on Pd's tick (only a plan
         // with no timed part: its prints and timers keep hvcc's timing, PLAN D110).
         // Cycle 107 (step 3 part 3): also a plan with no dispatch (loadbang only), whose line~ takes rule L;
-        // with no dispatch there is no table and no A / TPT (slice0/rt.rs `pd_tbl`).
+        // with no dispatch there is no table and no A / TPT (lower/rt.rs `pd_tbl`).
         // Cycle 124 (B115 part 2b-ii): in pdlang mode (`sample-clock`) on the sample clock. Cycle 129 (B122, K4): each
         // dispatch at the start of the tick that holds its time (it was its own sample).
         let pd_ticks = (patch.compat.follows_pd() && timed_plan.is_none()).then(|| PdTicks {
@@ -1638,7 +1638,7 @@ impl ControlPlan {
 
     /// Reference implementation of the runtime order for one sample rate
     /// (unit tests + docs): per dispatch its timestamp, then the dispatch
-    /// indices in delivery order. Mirrors the IR emitted by `slice0`.
+    /// indices in delivery order. Mirrors the IR emitted by `lower`.
     pub fn order_at(&self, sr: f64) -> (Vec<u32>, Vec<usize>) {
         let ts: Vec<u32> = {
             let mut ts = vec![0u32; self.dispatches.len()];
@@ -1833,7 +1833,7 @@ pub(super) fn midi_signal_plan(
     }
     if !param_coupling_ok_c62(patch) {
         // A coupling only the cycle-63..70 targets allow: the class check first, as the host-parameter path.
-        // Cycle 93: `adc_ok` is true for a plain host receiver (it only exists on the ctx ABI, which lowers `adc~`; slice0 runs
+        // Cycle 93: `adc_ok` is true for a plain host receiver (it only exists on the ctx ABI, which lowers `adc~`; lower runs
         // the class check again with the ABI's own answer, so the render ABI still refuses an `adc~` with its text).
         return match check_lowered_classes_opts(patch, adc_ok).and_then(|_| build_queue(patch)) {
             Ok(q) => Ok(Some(queue_plan_with_signal_cells(patch, q))),

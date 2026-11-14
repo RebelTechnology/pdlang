@@ -211,7 +211,7 @@ fn jit(pd: &str, mode: CompatMode, sr: f64, n: usize, part: usize) -> Vec<f32> {
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
-    let m = crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", &patch(pd, mode), None)
+    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &patch(pd, mode), None)
         .expect("lowers");
     m.verify().expect("verifies");
     let ee = m

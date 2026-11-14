@@ -195,7 +195,7 @@ quick () {
   cargo test || fail "cargo test failed"
   say "pdtree corpus driver (cycle 46, B-OP3 S2 / B47): to_patch(Compat::Pdparse) == parse_patch on every reachable .pd"
   cargo test --lib -- --ignored pdtree_corpus || fail "pdtree corpus driver: to_patch(Compat::Pdparse) != parse_patch"
-  say "layering guard (harness/check_layers.py: docs/ARCHITECTURE.md 1.1, front end / control/ use no slice0 / inkwell, cycle 157)"
+  say "layering guard (harness/check_layers.py: docs/ARCHITECTURE.md 1.1, front end / control/ use no lower / inkwell, cycle 157)"
   python3 "$HARNESS/check_layers.py" || fail "harness/check_layers.py: a layering violation"
   python3 "$HARNESS/test_check_layers.py" || fail "harness/test_check_layers.py failed"
   say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
@@ -1221,7 +1221,7 @@ ctlexpr () {
 # sigexpr (cycle 137, w2-sigexpr, D4 step 2): hvcc's tests/test_signal_expr.py vectors, GATED, a leg of `full` (after
 # ctlexpr). harness/control_vectors.py --suite signal_expr runs the 43 supported vectors (SIGNAL_EXPR_SUPPORTED; the 7
 # left out, SIGNAL_EXPR_LEFT_OUT, are named in harness/evidence/sigexpr-cycle137/RESULTS.md) through pdlang's own expr
-# parser and its per-sample lowering of hvcc's expr~ (src/slice0/sigexpr.rs), with the same 7-column + ARM contract as
+# parser and its per-sample lowering of hvcc's expr~ (src/lower/sigexpr.rs), with the same 7-column + ARM contract as
 # ctlexpr, plus w2-sigexpr's p137 probes and the negative p137_neg_reversed (control expr's reversed outlet order,
 # which expr~ must not give). 48 rows. Cycle 138 (w1-qexpr, D4 step 3): test_isnan joins the supported vectors (its
 # `expr log(-1)` fired from a `del` is lowered on the run-time control queue): 44 supported, 6 left out, 49 rows.

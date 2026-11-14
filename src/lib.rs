@@ -4,7 +4,7 @@
 //!   lowered to a [`pdparse::Patch`] by `pdtree::parse_patch_file`, cycle 47 B-OP3 S3);
 //! * [`pdparse`]: the `Patch` data model, and the legacy flat parser `parse_patch` the unit tests
 //!   still call;
-//! * [`slice0`]: the graph walk that lowers a parsed patch to LLVM IR
+//! * [`lower`]: the graph walk that lowers a parsed patch to LLVM IR
 //!   (`pdlang_render`, or the persistent-state ABI of docs/STATE-ABI.md);
 //! * [`control`]: the static control (message) schedule;
 //! * [`midend`]: the LLVM IR mid-end pipeline run before every emit (cycle 113, B114);
@@ -23,14 +23,14 @@ pub mod compile;
 pub mod control;
 /// Cycle 136 (w1-ctlexpr, D4 step 1): the `expr` / `expr~` parser and hvcc's control-expr C fold.
 pub mod expr;
+pub mod lower;
 pub mod midend;
 pub mod pdlex;
 pub mod pdparse;
 pub mod pdtree;
-pub mod slice0;
 /// Cycle 145 (B105 'Load order'): the box names vanilla Pd 0.56-5 creates as built-in classes.
 pub mod vanilla_classes;
-pub use slice0::{
+pub use lower::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
     hv_noise_init_state,
 };
@@ -176,7 +176,7 @@ mod tests {
     /// walk -- the module `render-emit-mul{,-wasm,-arm} test-osc.pd` emits (the
     /// committed `harness/evidence/pdlang_render*` refs).
     fn test_osc_module<'c>(ctx: &'c Context, name: &str) -> Module<'c> {
-        let patch = pdparse::parse_patch_hvcc(slice0::TEST_OSC_PD).expect("test-osc.pd parses");
+        let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).expect("test-osc.pd parses");
         build_module_from_graph(ctx, name, &patch).expect("test-osc.pd lowers")
     }
 
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn test_osc_module_verifies() {
         let ctx = Context::create();
-        let module = test_osc_module(&ctx, "test_slice0");
+        let module = test_osc_module(&ctx, "test_lower");
         assert!(
             module.verify().is_ok(),
             "test-osc.pd produced invalid IR: {:?}",
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn test_osc_defines_pdlang_render() {
         let ctx = Context::create();
-        let module = test_osc_module(&ctx, "test_slice0_sym");
+        let module = test_osc_module(&ctx, "test_lower_sym");
         let f = module
             .get_function("pdlang_render")
             .expect("pdlang_render must be defined");
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn test_osc_has_no_fast_math() {
         let ctx = Context::create();
-        let module = test_osc_module(&ctx, "test_slice0_c2");
+        let module = test_osc_module(&ctx, "test_lower_c2");
         let ir = module.print_to_string().to_string();
         for flag in ["fast", "reassoc", "contract", "afn", "nnan", "ninf"] {
             assert!(
@@ -380,11 +380,11 @@ mod tests {
     fn swapped_frequencies_change_ir() {
         let ctx = Context::create();
         let normal = test_osc_module(&ctx, "m").print_to_string().to_string();
-        let text = slice0::TEST_OSC_PD
+        let text = lower::TEST_OSC_PD
             .replace("osc~ 440", "osc~ @")
             .replace("osc~ 880", "osc~ 440")
             .replace("osc~ @", "osc~ 880");
-        assert_ne!(text, slice0::TEST_OSC_PD);
+        assert_ne!(text, lower::TEST_OSC_PD);
         let patch = pdparse::parse_patch_hvcc(&text).unwrap();
         let swapped = build_module_from_graph(&ctx, "m", &patch)
             .unwrap()

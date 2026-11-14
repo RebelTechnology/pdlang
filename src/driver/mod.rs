@@ -24,8 +24,8 @@ use inkwell::targets::{
 use inkwell::OptimizationLevel;
 use opts::{Action, Options, Parsed, Target};
 use pdlang::compile::{self, Failure};
+use pdlang::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang::pdtree::{self, LoadError, LoadInfo, PdFile};
-use pdlang::slice0::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang::{init_all_targets, midend};
 use std::io::Write;
 use std::path::{Path, PathBuf};

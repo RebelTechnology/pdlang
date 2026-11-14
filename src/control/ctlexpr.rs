@@ -22,7 +22,7 @@
 //!
 //! Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a `del` dispatch, on the timed schedule
 //! or in a patch the run-time control queue lowers is lowered THERE ([`QSim::expr_q`], `QE::Expr`,
-//! the IR in `src/slice0/sigexpr.rs` `emit_ctl_expr`), with the same inlet rules and outlet orders;
+//! the IR in `src/lower/sigexpr.rs` `emit_ctl_expr`), with the same inlet rules and outlet orders;
 //! what C leaves undefined at run time gets the defined results of [`cfold::eval_rt`]
 //! (docs/DESIGN-parser.md section 3.6), and a NaN computed at run time is the target's.
 

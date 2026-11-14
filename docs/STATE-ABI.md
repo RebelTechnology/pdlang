@@ -22,7 +22,7 @@ void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, con
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
 <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]]` (`main.rs`) via
-`slice0::build_ctx_module_from_graph_seeded`. The accepted graphs, the hard errors and
+`lower::build_ctx_module_from_graph_seeded`. The accepted graphs, the hard errors and
 their messages are exactly `render-emit-mul`'s (same `build_graph_module` front half).
 `--noise-seed` has the same meaning: hvcc's per-build `cRandom_init` seeds, baked
 into `pdlang_init` at compile time.
@@ -67,7 +67,7 @@ into `pdlang_init` at compile time.
 A flat array of 4-byte slots (every cell pdlang emits today is an `f32` or `i32`),
 slot `k` at byte offset `4*k`, addressed in IR as
 `bitcast (getelementptr inbounds i8, i8* %ctx, i32 4k) to T*`. Slots are assigned by
-the ONE state allocator (`StateAlloc::alloc`, slice0.rs) in the order the
+the ONE state allocator (`StateAlloc::alloc`, lower.rs) in the order the
 `pdlang_render` path allocates its allocas, then the k-rate constants:
 
 | order | slots | type | per |
@@ -383,12 +383,12 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   words; one over a table a control `tabwrite` writes is refused. In libpd / pdlang mode a read-only table
   (nothing in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` from a
   private constant copy of the
-  table as vanilla Pd sizes it (`slice0/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
+  table as vanilla Pd sizes it (`lower/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
   `hv_<name>_new` (before the loadbang), not after the compile-time writes. There is no host API (`hv_table_get` /
   `@hv_table` accessors) this cycle.
 * **Cycle 147 (w2-tabwrite, additive): a written table in libpd / pdlang mode.** A table a message-driven `tabwrite~`
   writes (one writer, every `tabread~` / `tabread4~` of it run before the writer in Pd's DSP order,
-  `slice0/eval/tabsig.rs` `tabw_writer`) gets a run-time copy of its own, in a filter slot (`FilterKind::PdTab`, keyed
+  `lower/eval/tabsig.rs` `tabw_writer`) gets a run-time copy of its own, in a filter slot (`FilterKind::PdTab`, keyed
   by the writer, allocated with the other filter slots, so it sits where they do, not after 4s): `130 + n` 4-byte words
   for a table of `n` points as vanilla Pd sizes it. Word 0: the writer's phase (f32, Pd's `d_phase`; >= `n` is
   MAX_PHASE, not recording; init 2^31); word 1: the sample's index in Pd's 64-sample tick (i32, init 0); words 2-65:
@@ -404,7 +404,7 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   message never records: its table stays read-only (the constant copy, no slot).
 * **Cycle 148 (w1-tabosc, additive): `tabosc4~` in libpd / pdlang mode.** Each `tabosc4~` gets one filter slot
   (`FilterKind::PdTabOsc`, keyed by its node, allocated with the other filter slots) of 6 4-byte words
-  (`slice0/eval/tabsig.rs` `TABOSC_*`): words 0-1 Pd's `x_phase` (f64, init 0: `pd_new` zeroes the object), words 2-3
+  (`lower/eval/tabsig.rs` `TABOSC_*`): words 0-1 Pd's `x_phase` (f64, init 0: `pd_new` zeroes the object), words 2-3
   the running `dphase` of the tick (f64, recomputed from `x_phase` at each tick start, init 0), word 4 the sample's
   index in Pd's 64-sample tick (i32, init 0), word 5 `x_conv` (f32, `1.0f / sr`, set by `pdlang_init` as
   `tabosc4_tilde_dsp` does). After a tick's last sample `x_phase` is renormalised as d_osc.c does. A read-only table is
@@ -423,7 +423,7 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   (K4) therefore takes effect at the next tick start. The filter slot is unchanged (6 words).
 * **Cycle 149 (w1-tabplay, additive): `tabplay~` in libpd / pdlang mode.** Each `tabplay~` a signal tree reaches gets
   one filter slot (`FilterKind::PdTabPlay`, keyed by its node, allocated with the other filter slots) of 2 4-byte words
-  (`slice0/eval/tabsig.rs` `TABPLAY_*`): word 0 Pd's `d_phase` (i32, init 0x7fffffff: not playing, as
+  (`lower/eval/tabsig.rs` `TABPLAY_*`): word 0 Pd's `d_phase` (i32, init 0x7fffffff: not playing, as
   `tabplay_tilde_new`), word 1 Pd's `x_limit` (i32, init 0). Each sample it outputs `table[phase]` and advances `phase`
   while `phase < min(n, limit)`, else 0. It reads a read-only table from its private constant copy, a table a
   message-driven `tabwrite~` writes (readers first) from words 130- of the writer's `PdTab` slot. Render ABI: the same
