@@ -32,10 +32,10 @@ use crate::control::{ControlPlan, CtlOp, PhasorMode};
 use crate::pdparse::{self, Patch};
 
 mod signal;
-pub use signal::{
-    adc_channels, adc_num_inputs, is_cyclone_bitwise, is_cyclone_comparison,
-    is_cyclone_signal_class, queue_diag, queue_refusal_census, ExprSem,
+pub(crate) use signal::{
+    adc_channels, is_cyclone_bitwise, is_cyclone_comparison, is_cyclone_signal_class, ExprSem,
 };
+pub use signal::{adc_num_inputs, queue_diag, queue_refusal_census};
 pub(in crate::lower) use signal::{
     adc_out_key, cfilt_out1_key, cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2,
     BiquadState, CmpOp, FilterInstance, FilterKind, GateSpec, OscInstance, Signal, UnOp,
@@ -58,10 +58,10 @@ use filters::*;
 mod eval;
 use eval::*;
 mod build;
-pub mod sigexpr;
+pub(crate) mod sigexpr;
+pub(crate) use build::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 pub use build::{
-    build_ctx_module_from_graph_opts, build_ctx_module_from_graph_seeded, build_module_from_graph,
-    build_module_from_graph_opts, build_module_from_graph_seeded,
+    build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
 };
 #[cfg(test)]
 pub(in crate::lower) use delay::{delay_args, delread_dropped_signal_edge, vd_name};
@@ -151,7 +151,7 @@ pub(crate) const PD_NOISE_MD: &str = "pdlang.pd_noise";
 
 /// Pd's initial `x_val` for the `k`-th `noise~` (0-based) a fresh Pd process creates:
 /// `307 * 1319^(k+1)` in wrapping 32-bit `int` arithmetic (d_osc.c:379-380).
-pub fn pd_noise_init_state(k: usize) -> i32 {
+pub(crate) fn pd_noise_init_state(k: usize) -> i32 {
     let mut init = PD_NOISE_SEED0;
     for _ in 0..=k {
         init = init.wrapping_mul(PD_NOISE_SEED_MUL);
@@ -160,7 +160,7 @@ pub fn pd_noise_init_state(k: usize) -> i32 {
 }
 
 /// One step of Pd's `noise_perform` (d_osc.c:392-396): the sample for state `val`, and the next state.
-pub fn pd_noise_step(val: i32) -> (f32, i32) {
+pub(crate) fn pd_noise_step(val: i32) -> (f32, i32) {
     let out = (((val & 0x7fff_ffff) - 0x4000_0000) as f32) * PD_NOISE_OUT_SCALE;
     let next = val
         .wrapping_mul(PD_NOISE_MUL as i32)
@@ -173,7 +173,7 @@ pub fn pd_noise_step(val: i32) -> (f32, i32) {
 /// what `ci/run.sh` and `harness/bench.sh` compile). Unit-test fixture, kept
 /// byte-faithful to the upstream patch.
 #[cfg(test)]
-pub const TEST_OSC_PD: &str = "#N canvas 643 316 211 81 10;\n\
+pub(crate) const TEST_OSC_PD: &str = "#N canvas 643 316 211 81 10;\n\
     #X obj 23 47 dac~;\n\
     #X obj 23 21 osc~ 440;\n\
     #X obj 78 21 osc~ 880;\n\

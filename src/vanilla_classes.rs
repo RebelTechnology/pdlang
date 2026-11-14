@@ -8,7 +8,7 @@
 //! mode ([`crate::pdtree::load_patch_file_mode`]); hvcc mode keeps hvcc's abstraction-first lookup.
 
 /// Byte-sorted (`LC_ALL=C sort -u`), so [`is_vanilla_class`] can binary-search it.
-pub const VANILLA_CLASSES: &[&str] = &[
+pub(crate) const VANILLA_CLASSES: &[&str] = &[
     "!=",
     "%",
     "&",
@@ -276,7 +276,7 @@ pub const VANILLA_CLASSES: &[&str] = &[
 ];
 
 /// True when vanilla Pd 0.56-5 creates a box named `name` as a built-in class.
-pub fn is_vanilla_class(name: &str) -> bool {
+pub(crate) fn is_vanilla_class(name: &str) -> bool {
     VANILLA_CLASSES.binary_search(&name).is_ok()
 }
 

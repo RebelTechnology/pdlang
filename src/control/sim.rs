@@ -121,10 +121,10 @@ const MAX_DEPTH_SIM: usize = 4096;
 pub(super) const CTL_STACK_BYTES: usize = 1 << 30;
 /// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
 /// a trigger tree exponentially).
-pub const MAX_SENDS: usize = 100_000;
+pub(crate) const MAX_SENDS: usize = 100_000;
 /// Upper bound on scheduled `del` dispatches (the init-time order selection is
 /// unrolled, O(D^2)).
-pub const MAX_DISPATCHES: usize = 64;
+pub(crate) const MAX_DISPATCHES: usize = 64;
 
 impl<'a> Sim<'a> {
     pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {

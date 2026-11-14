@@ -441,7 +441,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 
 /// Cycle 46: build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
-pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+pub(crate) fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` is lowered on the queue (QE::Expr; cycle 136 refused it here).
     // Cycle 94 (B102): the receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
@@ -2106,7 +2106,7 @@ pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
 }
 
 /// Cycle 147 (w2-tabwrite, D5 step 2b): is the edge source `s` a control outlet (a message, not a signal)?
-pub fn tabw_ctl_src(s: &Node) -> bool {
+pub(crate) fn tabw_ctl_src(s: &Node) -> bool {
     !is_signal_obj(s)
         || matches!(
             s.name.as_str(),
@@ -2117,7 +2117,7 @@ pub fn tabw_ctl_src(s: &Node) -> bool {
 /// Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode `tabwrite~` with at least one control edge into its
 /// inlet 0 (`bang` / `start` / `stop`): the queue stores each command in its two cells (`QueuePlan::tabw_cells`) and
 /// the signal side applies it to the writer's phase. hvcc mode: never (`tabwrite~` keeps its refusal there).
-pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
+pub(crate) fn q_tabw_target(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "tabwrite~"
@@ -2131,7 +2131,7 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
 /// the abstraction's control part ([`QSim`]'s `send_hv_tabw`, with the synthetic loadbangs and `__delay` of
 /// [`bq_hv_tabw_nodes`]) and stores the write head's pending command in the writer's cells (`QueuePlan::tabw_cells`,
 /// [`HV_TABW_CELLS`] of them); the signal side applies it (lower/eval/tabsig.rs `hv_tabw_sample`).
-pub fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
+pub(crate) fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
     !p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "tabwrite~"
@@ -2144,18 +2144,18 @@ pub fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
 /// into `__tabwrite_stoppable~f`'s inlet 1 sets the head from, the pending command (0 none, 1 set the head from the
 /// value, 2 stop), the abstraction's `-` right operand (the table's size, set by the size loadbang; 0 before it) and
 /// its `/` right operand (`samplerate / 1000`, set by the samplerate loadbang; 0 before it).
-pub const HV_TABW_VAL: u32 = 0;
-pub const HV_TABW_CMD: u32 = 1;
-pub const HV_TABW_SIZE: u32 = 2;
-pub const HV_TABW_MSPS: u32 = 3;
-pub const HV_TABW_CELLS: u32 = 4;
+pub(crate) const HV_TABW_VAL: u32 = 0;
+pub(crate) const HV_TABW_CMD: u32 = 1;
+pub(crate) const HV_TABW_SIZE: u32 = 2;
+pub(crate) const HV_TABW_MSPS: u32 = 3;
+pub(crate) const HV_TABW_CELLS: u32 = 4;
 
 /// Cycle 165: the inlets of the synthetic edges [`bq_hv_tabw_nodes`] adds into an hvcc-mode `tabwrite~` (the user's
 /// patch has only inlet 0): any message stops the head (the `stop` loadbang and the `__delay` both reach
 /// `[stop(`), a bang sets the size cell, a bang sets the `samplerate / 1000` cell.
-pub const HV_TABW_IN_STOP: usize = 11;
-pub const HV_TABW_IN_SIZE: usize = 12;
-pub const HV_TABW_IN_SR: usize = 13;
+pub(crate) const HV_TABW_IN_STOP: usize = 11;
+pub(crate) const HV_TABW_IN_SIZE: usize = 12;
+pub(crate) const HV_TABW_IN_SR: usize = 13;
 
 /// Cycle 165: the object numbers of libs/pd/tabwrite~.pd's three loadbangs (size, samplerate, stop) and its
 /// `__delay`, which give the synthetic nodes their place in hvcc's init order (the key a spliced abstraction's object
@@ -2167,13 +2167,13 @@ const HV_TABW_TMPL_DELAY: usize = 19;
 
 /// Cycle 165 (w1-hvtabwrite): an hvcc-mode `set` into `tabwrite~` (libs/pd/tabwrite~.pd's `set` case: a table hash
 /// into `__tabwrite_stoppable~f`'s inlet 2 and a new size query) is not lowered.
-pub const HV_TABW_SET_REFUSAL: &str =
+pub(crate) const HV_TABW_SET_REFUSAL: &str =
     "a `set` message into `tabwrite~` (hvcc re-targets `__tabwrite_stoppable~f` and re-reads the table's size at run \
      time) is not supported in hvcc mode";
 
 /// Cycle 165: a `start` whose argument is not a float (hvcc's `slice 1 1` passes it to `__tabwrite_stoppable~f` and
 /// to a control `-`) is not lowered.
-pub const HV_TABW_START_REFUSAL: &str =
+pub(crate) const HV_TABW_START_REFUSAL: &str =
     "a `start` message into `tabwrite~` whose argument is not a float is not supported in hvcc mode";
 
 /// Cycle 165 (w1-hvtabwrite): the synthetic nodes of each hvcc-mode queue-driven `tabwrite~` in the expanded patch:
@@ -2231,7 +2231,7 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
 
 /// Cycle 150 (w1-tabplaydone): is the edge `e` a control connection (a message)? Its source is a control outlet
 /// ([`tabw_ctl_src`]) or, in libpd / pdlang mode, a `tabplay~`'s right (done) outlet (Pd's `outlet_new(&s_bang)`).
-pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
+pub(crate) fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
     p.node(e.src_node)
         .map(|s| tabw_ctl_src(s) || (p.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet)))
         .unwrap_or(false)
@@ -2240,13 +2240,13 @@ pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` object `s` that carries messages in libpd / pdlang mode although
 /// the class has a signal outlet: `tabplay~`'s right (done) outlet. (Every outlet of `snapshot~` / `env~` /
 /// `threshold~` is a control outlet: [`tabw_ctl_src`].)
-pub fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
+pub(crate) fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
     s.kind == NodeKind::Object && s.name == "tabplay~" && o == 1
 }
 
 /// Cycle 150 (w1-tabplaydone): a libpd / pdlang-mode `tabplay~` that the queue drives ([`q_tabplay_target`]) and whose
 /// right (done) outlet is connected: the queue runs its done clock ([`crate::control::QTabDone`]).
-pub fn q_tabplay_done(p: &Patch, n: &Node) -> bool {
+pub(crate) fn q_tabplay_done(p: &Patch, n: &Node) -> bool {
     q_tabplay_target(p, n)
         && p.edges
             .iter()
@@ -2257,7 +2257,7 @@ pub fn q_tabplay_done(p: &Patch, n: &Node) -> bool {
 /// (`bang` / a float / a list `onset length` / `stop`): the queue stores each command in its three cells
 /// (`QueuePlan::tabp_cells`) and the signal side applies it to the player's phase and limit. hvcc mode: never
 /// (`tabplay~` keeps its refusal there). Cycle 150: its own done outlet is a control edge too (a loop).
-pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
+pub(crate) fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "tabplay~"
@@ -2270,7 +2270,7 @@ pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
 /// phase inlet (inlet 1, Pd's float inlet `ft1`): the queue stores a float's phase and a pending flag in its two cells
 /// (`QueuePlan::tabo_cells`) and the signal side sets Pd's `x_phase` at the next 64-sample tick start
 /// (lower/eval/tabsig.rs `tabosc_apply`). hvcc mode: never (`tabosc4~` keeps its refusal there).
-pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
+pub(crate) fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "tabosc4~"
@@ -2287,7 +2287,7 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
 /// without its own table), stored with the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: no
 /// node has both); the signal side uses it every sample (lower/eval/tabsig.rs `tabsig_read_sel` / `tabw_sample`).
 /// hvcc mode: never.
-pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
+pub(crate) fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
     if !(p.compat.follows_pd() && n.kind == NodeKind::Object) {
         return false;
     }
@@ -2326,32 +2326,32 @@ pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
 
 /// Cycle 151 (w1-taboscphase): a message whose first atom is a symbol into a pd-mode `tabosc4~`'s phase inlet (Pd's
 /// float inlet: "inlet: expected 'float'" / bad arguments for ft1).
-pub const PD_TABO_MSG_REFUSAL: &str =
+pub(crate) const PD_TABO_MSG_REFUSAL: &str =
     "`tabosc4~`'s phase inlet takes a float in libpd / pdlang mode (Pd's tabosc4_tilde_ft1; a symbol message is not \
      supported)";
 
 /// Cycle 149 (w1-tabplay): a `set` message into a pd-mode `tabplay~` (Pd's tabplay_tilde_set, a table named at run
 /// time) is not lowered.
-pub const PD_TABPLAY_SET_REFUSAL: &str =
+pub(crate) const PD_TABPLAY_SET_REFUSAL: &str =
     "a `set` message into `tabplay~` (Pd's tabplay_tilde_set, a table named at run time) is not supported in \
      libpd / pdlang mode";
 
 /// Cycle 149 (w1-tabplay): any other message into a pd-mode `tabplay~` (Pd answers "no method").
-pub const PD_TABPLAY_MSG_REFUSAL: &str =
+pub(crate) const PD_TABPLAY_MSG_REFUSAL: &str =
     "`tabplay~` takes `bang`, a float, a list `ONSET LENGTH` and `stop` in libpd / pdlang mode (other messages are \
      not supported)";
 
 /// Cycle 147 (w2-tabwrite): a `set` message into a pd-mode `tabwrite~` (Pd's `tabwrite_tilde_set`: a table named at
 /// run time) is not lowered.
-pub const PD_TABW_SET_REFUSAL: &str =
+pub(crate) const PD_TABW_SET_REFUSAL: &str =
     "a `set` message into `tabwrite~` (Pd's tabwrite_tilde_set, a table named at run time) is not supported in \
      libpd / pdlang mode";
 
 /// Cycle 147 (w2-tabwrite): a float into a pd-mode `tabwrite~`'s signal inlet (Pd's scalar input, `x_f`, which the
 /// writer records while no signal is connected) is not lowered.
-pub const PD_TABW_FLOAT_REFUSAL: &str =
+pub(crate) const PD_TABW_FLOAT_REFUSAL: &str =
     "a float into `tabwrite~`'s signal inlet (Pd's scalar input) is not supported in libpd / pdlang mode";
 
 /// Cycle 147 (w2-tabwrite): any other message into a pd-mode `tabwrite~` (Pd answers "no method").
-pub const PD_TABW_MSG_REFUSAL: &str =
+pub(crate) const PD_TABW_MSG_REFUSAL: &str =
     "`tabwrite~` takes `bang`, `start [ONSET]` and `stop` in libpd / pdlang mode (other messages are not supported)";

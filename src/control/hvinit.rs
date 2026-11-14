@@ -18,31 +18,31 @@ use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patc
 
 /// `body[0]` of a user `[r __hv_init ...]` rewritten into a `loadbang` node by [`lower_hv_init`] (the receive's
 /// own raw tokens follow it). A Pd token cannot contain an unescaped space, so no real body starts with it.
-pub const HV_INIT_RECV_MARK: &str = "r __hv_init";
+pub(crate) const HV_INIT_RECV_MARK: &str = "r __hv_init";
 
 /// A send to `__hv_init` re-fires every init receiver.
-pub const HV_INIT_SEND_REFUSAL: &str = "a send to `__hv_init` (an `s` / `send` fed by a message, or a `;` part of \
+pub(crate) const HV_INIT_SEND_REFUSAL: &str = "a send to `__hv_init` (an `s` / `send` fed by a message, or a `;` part of \
      a message box) makes every loadbang and every `r __hv_init` of the patch (and of hvcc's libs/pd abstractions) \
      fire again: hvcc's init receivers all share that name. This is not modelled, so it is not supported";
 /// An extern init receiver.
-pub const HV_INIT_EXTERN_REFUSAL: &str =
+pub(crate) const HV_INIT_EXTERN_REFUSAL: &str =
     "an extern `__hv_init` receiver (`@hv_param` / `@hv_event` / `@raw` / \
      `@owl`: the init receiver as a host parameter) is not supported";
 /// A GUI whose receive name is `__hv_init`.
-pub const HV_INIT_GUI_REFUSAL: &str = "a GUI object with the receive name `__hv_init`: pd2hv builds its \
+pub(crate) const HV_INIT_GUI_REFUSAL: &str = "a GUI object with the receive name `__hv_init`: pd2hv builds its \
      [receive] at the END of the canvas (its instance number is then not its place in the file), so its place \
      in hvcc's init order is not modelled; not supported";
 /// A priority argument whose text pdlang cannot read as hvcc does.
-pub const HV_INIT_PRIO_TEXT_REFUSAL: &str = "a loadbang / `r __hv_init` priority argument whose TEXT pdlang \
+pub(crate) const HV_INIT_PRIO_TEXT_REFUSAL: &str = "a loadbang / `r __hv_init` priority argument whose TEXT pdlang \
      cannot read as hvcc does (pd2hv's PdReceiveObject takes int() of the argument string: `5` sets priority 5, \
      `5.0`, `1e3`, `foo` set none), so it is not supported";
 /// An explicit priority inside the range of a computed one.
-pub const HV_INIT_PRIO_RANGE_REFUSAL: &str = "an explicit `__hv_init` receiver priority (a loadbang / \
+pub(crate) const HV_INIT_PRIO_RANGE_REFUSAL: &str = "an explicit `__hv_init` receiver priority (a loadbang / \
      `r __hv_init` creation arg) inside the range hvcc's computed priority `depth * 1000 - instance` of another \
      init receiver can take: their order then depends on pd2hv's global receive instance counter, which pdlang \
      does not reproduce exactly, so it is not supported";
 /// Too many receives for the depth-first order to hold.
-pub const HV_INIT_BOUND_REFUSAL: &str = "several `__hv_init` receivers (loadbangs / `r __hv_init`) in a patch \
+pub(crate) const HV_INIT_BOUND_REFUSAL: &str = "several `__hv_init` receivers (loadbangs / `r __hv_init`) in a patch \
      where hvcc may construct 1000 or more receive objects (counting those inside its libs/pd abstractions): its \
      priority `depth * 1000 - instance` may then order a shallower receiver first, which pdlang does not model, so \
      it is not supported";
@@ -98,7 +98,7 @@ const GUI_CLASSES: &[&str] = &[
 ];
 
 /// Is `n` a user `[r __hv_init]` rewritten by [`lower_hv_init`]?
-pub fn is_hv_init_recv(n: &Node) -> bool {
+pub(crate) fn is_hv_init_recv(n: &Node) -> bool {
     n.kind == NodeKind::Object
         && n.name == "loadbang"
         && n.body.first().map(|s| s.as_str()) == Some(HV_INIT_RECV_MARK)
@@ -123,7 +123,7 @@ fn is_gui_node(n: &Node) -> bool {
 /// An UPPER BOUND on pd2hv's global receive instance counter (J01) for `patch`: one per receive-family node
 /// (`r` `r~` `receive` `receive~` `catch~`), one per GUI node (its receive, J11), and per library class the
 /// receives one instance of it constructs (`HVCC_LIB_RECEIVES`, librecv85.py, which counts loadbang.pd's own one).
-pub fn recv_bound(patch: &Patch) -> usize {
+pub(crate) fn recv_bound(patch: &Patch) -> usize {
     patch
         .nodes
         .iter()
@@ -273,7 +273,7 @@ fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
 /// kept after the mark), so every control path fires it with the init bang; the order is [`order_init`]'s. A
 /// patch with none is returned unchanged. Refused first: a send to `__hv_init`, an extern init receiver, a GUI
 /// receive named `__hv_init`.
-pub fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
+pub(crate) fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
     let has_init = patch
         .nodes
         .iter()

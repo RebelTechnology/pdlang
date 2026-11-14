@@ -6,7 +6,7 @@
 
 /// What the driver is asked to produce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     /// `-c` (the default): an object file, or with `-emit-llvm` bitcode.
     Object,
     /// `-S`: assembly, or with `-emit-llvm` textual LLVM IR.
@@ -15,7 +15,7 @@ pub enum Action {
 
 /// The `--target` of a compile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
+pub(crate) enum Target {
     /// The host (the default).
     Native,
     /// `wasm32-unknown-unknown`.
@@ -26,40 +26,40 @@ pub enum Target {
 
 /// A parsed compile request.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Options {
-    pub input: String,
+pub(crate) struct Options {
+    pub(crate) input: String,
     /// `-o`; `None` = `<input stem>.<ext>` in the current directory.
-    pub output: Option<String>,
-    pub action: Action,
-    pub emit_llvm: bool,
-    pub target: Target,
+    pub(crate) output: Option<String>,
+    pub(crate) action: Action,
+    pub(crate) emit_llvm: bool,
+    pub(crate) target: Target,
     /// `-O<n>`: the mid-end level (`pdlang::midend`); `None` means -O2 (docs/CLI.md).
-    pub opt_level: Option<u8>,
+    pub(crate) opt_level: Option<u8>,
     /// `-g`: accepted and recorded; no debug information is emitted yet.
-    pub debug: bool,
-    pub verbose: bool,
+    pub(crate) debug: bool,
+    pub(crate) verbose: bool,
     /// `-MD`.
-    pub depfile: bool,
+    pub(crate) depfile: bool,
     /// `-MF <file>` (requires `-MD`).
-    pub depfile_path: Option<String>,
+    pub(crate) depfile_path: Option<String>,
     /// `-emit-header[=<file>]`: `Some(None)` = the default path.
-    pub emit_header: Option<Option<String>>,
+    pub(crate) emit_header: Option<Option<String>>,
     /// `-fdiagnostics-format=json`.
-    pub diag_json: bool,
+    pub(crate) diag_json: bool,
     /// `--max-sample-rate`: the compile-time capacity of every `delwrite~` table.
-    pub max_sample_rate: Option<u32>,
+    pub(crate) max_sample_rate: Option<u32>,
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
-    pub noise_seeds: Option<Vec<i64>>,
-    pub random_seeds: Option<Vec<i64>>,
+    pub(crate) noise_seeds: Option<Vec<i64>>,
+    pub(crate) random_seeds: Option<Vec<i64>>,
     /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
-    pub compat: pdlang::pdparse::CompatMode,
+    pub(crate) compat: pdlang::pdparse::CompatMode,
     /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
-    pub include: Vec<String>,
+    pub(crate) include: Vec<String>,
 }
 
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Parsed {
+pub(crate) enum Parsed {
     Help,
     Version,
     Compile(Box<Options>),
@@ -67,9 +67,9 @@ pub enum Parsed {
 
 /// A command-line error: `pdlang: error: <message>` plus optional `pdlang: note:` lines.
 #[derive(Debug, Clone, PartialEq)]
-pub struct UsageError {
-    pub message: String,
-    pub notes: Vec<String>,
+pub(crate) struct UsageError {
+    pub(crate) message: String,
+    pub(crate) notes: Vec<String>,
 }
 
 fn err(message: impl Into<String>) -> UsageError {
@@ -80,7 +80,7 @@ fn err(message: impl Into<String>) -> UsageError {
 }
 
 /// The text of `pdlang --help` (standard output, exit 0).
-pub const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 OVERVIEW: pdlang - a compiler for Pure Data patches
 
 USAGE: pdlang [options] <file.pd>
@@ -201,7 +201,7 @@ fn suggestion(arg: &str) -> Option<&'static str> {
 }
 
 /// The target a `--target` value names. `host_triple` is the host's default triple.
-pub fn parse_target(value: &str, host_triple: &str) -> Result<Target, UsageError> {
+pub(crate) fn parse_target(value: &str, host_triple: &str) -> Result<Target, UsageError> {
     match value {
         "wasm32" | "wasm32-unknown-unknown" => Ok(Target::Wasm),
         "thumbv7em-none-eabihf" | "thumbv7em-none-unknown-eabihf" => Ok(Target::Arm),
@@ -226,7 +226,7 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
 
 /// The value of `-fcompat=<v>` (B105): `hvcc`, `libpd` or `pdlang` (cycle 111). The internal render commands share it.
 /// Cycle 110 (D1 step 1): the old `pd` was renamed `libpd`; it is refused with a message that says so.
-pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
+pub(crate) fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
     pdlang::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
         message: compat_error(value),
         notes: vec![COMPAT_VALUES_NOTE.to_string()],
@@ -234,10 +234,10 @@ pub fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageErr
 }
 
 /// The note under a bad `-fcompat=` value.
-pub const COMPAT_VALUES_NOTE: &str = "the values are: hvcc, libpd and pdlang (the default)";
+pub(crate) const COMPAT_VALUES_NOTE: &str = "the values are: hvcc, libpd and pdlang (the default)";
 
 /// The message for a bad `-fcompat=<value>`: the old `pd` names its new spelling.
-pub fn compat_error(value: &str) -> String {
+pub(crate) fn compat_error(value: &str) -> String {
     if value == "pd" {
         "invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'".to_string()
     } else {
@@ -262,7 +262,7 @@ fn parse_hz(value: &str) -> Result<u32, UsageError> {
 }
 
 /// Parse `args` (argv without the program name). `host_triple` is the host's default triple.
-pub fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
+pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageError> {
     let mut o = Options {
         input: String::new(),
         output: None,

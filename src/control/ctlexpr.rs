@@ -47,13 +47,13 @@ mod ctlexpr_pd_cycle139_tests;
 /// The refusal of an `expr` the static loadbang fold does not reach. Cycle 138 (w1-qexpr, D4 step 3): it is raised
 /// with [`TIMED_QUEUE_REFUSAL`]'s text after it, so the timed path's caller takes the patch to the run-time control
 /// queue, which lowers `expr`.
-pub const EXPR_STATIC_ONLY: &str =
+pub(crate) const EXPR_STATIC_ONLY: &str =
     "a control `expr` is folded at compile time only at the loadbang instant of the static schedule; one reached from \
      a del dispatch or on the timed schedule is lowered on the run-time control queue";
 
 /// Cycle 138 (w1-qexpr): the prefix of the run-time control queue's refusal of an `expr` it cannot lower (a C
 /// undefined case on a constant operand, [`cfold::check_rt`]).
-pub const EXPR_QUEUE_REFUSAL: &str = "the run-time control queue refuses this `expr`";
+pub(crate) const EXPR_QUEUE_REFUSAL: &str = "the run-time control queue refuses this `expr`";
 
 pub(super) fn is_expr_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && n.name == "expr"
@@ -108,7 +108,7 @@ pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
 /// Cycle 139: parse and check a control `expr` box in its mode: hvcc's C typing ([`cfold::ty`]), or, in the pd
 /// modes (`pd`), vanilla Pd's ([`pdfold::check`]: the constructs it builds, one type per inlet). `Err` = the
 /// diagnostic. Cycle 140: the class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
-pub fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
+pub(crate) fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
     if pd {
         let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control)
             .map_err(|e| xerr(n, &pdfold::pd_parse_err(e)))?;
