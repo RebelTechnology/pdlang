@@ -238,11 +238,16 @@ fn each_unbuilt_shape_keeps_its_refusal() {
                 .to_string(),
         ),
         (
+            // Cycle 167 (w1-tabset): a constant `set` from a message box wired to the `tabwrite` is lowered (control
+            // tabset_cycle167_tests.rs); one relayed through a `t a` keeps the refusal.
             written(
-                "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 set uu;\n#X obj 0 0 table uu 8;\n",
-                "#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 5 0;\n",
+                "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 set uu;\n#X obj 0 0 table uu 8;\n\
+                 #X obj 0 0 t a;\n",
+                "#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 12 0;\n#X connect 12 0 5 0;\n",
             ),
-            "`tabwrite` a `set` naming another table (it re-targets the box at run time)".to_string(),
+            "`tabwrite` a `set` naming another table (it re-targets the box at run time) that does not come from a \
+             message box wired to its inlet 0"
+                .to_string(),
         ),
     ];
     let mut bad = Vec::new();

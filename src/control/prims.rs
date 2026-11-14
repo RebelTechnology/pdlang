@@ -1573,21 +1573,21 @@ pub fn pd_ctl_writer_table(n: &Node) -> Option<&str> {
 /// Cycle 167: is there a table (an `#X array`, a `table NAME` or an `array define NAME`) called `name` in the patch
 /// (one Pd's `pd_findbyclass(name, garray_class)` can find)?
 pub fn pd_table_defined(patch: &Patch, name: &str) -> bool {
-    patch.arrays.iter().any(|a| a.name == name)
-        || patch.nodes.iter().any(|t| {
-            t.kind == NodeKind::Object
-                && ((t.name == "table" && matches!(t.args.first(), Some(Arg::Sym(s)) if s == name))
-                    || (is_pd_array_box(t)
-                        && matches!(pd_array_args(t), Ok((PdArrayOp::Define, tn, _, _)) if tn == name)))
-        })
+    patch.arrays.iter().any(|a| a.name == name) || patch.nodes.iter().any(|t| {
+        t.kind == NodeKind::Object
+            && ((t.name == "table" && matches!(t.args.first(), Some(Arg::Sym(s)) if s == name))
+                || (is_pd_array_box(t)
+                    && matches!(pd_array_args(t), Ok((PdArrayOp::Define, tn, _, _)) if tn == name)))
+    })
 }
 
 /// Cycle 167: may message box `m` write table `name` (cycle 158's token rule: a body token is the name), other than
 /// as the argument of a local `set NAME` message (which re-targets a table box and writes nothing)?
 fn pd_msg_may_write(m: &Node, name: &str) -> bool {
-    let tok = m.body.iter().any(|t| {
-        t == name || t.trim_start_matches(';') == name || t.trim_end_matches(',') == name
-    });
+    let tok = m
+        .body
+        .iter()
+        .any(|t| t == name || t.trim_start_matches(';') == name || t.trim_end_matches(',') == name);
     if !tok {
         return false;
     }
@@ -2006,3 +2006,7 @@ pub fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>, String
 #[cfg(test)]
 #[path = "arrsize_cycle166_tests.rs"]
 mod arrsize_cycle166_tests;
+
+#[cfg(test)]
+#[path = "tabset_cycle167_tests.rs"]
+mod tabset_cycle167_tests;
