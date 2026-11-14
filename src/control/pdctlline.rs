@@ -63,17 +63,20 @@ pub(crate) fn pd_line_init(f: f32, grain: f32) -> [f32; PD_LINE_CELLS as usize] 
 
 /// A value at time `d = now - prevtime` (in the clock's units, `inv` in the same): `(float)((double)(float)(t - s) *
 /// inv * d + (double)s)` (`line_tick` `0x1ace-0x1aeb`; the same in `line_float` and `line_stop`).
+#[cfg(test)]
 pub(crate) fn pd_line_value(s: f32, t: f32, inv: f64, d: f64) -> f32 {
     (((t - s) as f64 * inv) * d + s as f64) as f32
 }
 
 /// `clock_gettimesince(targettime) > -1e-9` for `since` = `(now - targettime)` in ms.
+#[cfg(test)]
 pub(crate) fn pd_line_done(since: f64) -> bool {
     since > PD_LINE_DONE_SINCE
 }
 
 /// The re-arm ms of a tick that is not done, `msectogo = -since`, as the delay's f32: the f32 at or above it (see the
 /// module text; the next f32 is the bits + 1, as `since` is at most `-1e-9` here, so `msectogo` is positive).
+#[cfg(test)]
 pub(crate) fn pd_line_go(since: f64) -> f32 {
     let x = -since;
     let f = x as f32;

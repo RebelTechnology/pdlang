@@ -984,6 +984,7 @@ pub(crate) fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32
 /// `k - 1` points, each positive point subtracted, the walk stops at the first `i` where the sum is below 0 (a NaN
 /// sum never is). Returns `i` as the float Pd outputs: relative to the onset, `k - 1` when the walk does not stop, 0
 /// for `k <= 1`.
+#[cfg(test)]
 pub(crate) fn pd_array_quantile(d: &[f32], o: usize, k: usize, f: f32) -> f32 {
     let x = &d[o..o + k];
     let mut sum = 0.0f64;

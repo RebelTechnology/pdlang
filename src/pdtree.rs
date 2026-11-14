@@ -515,6 +515,7 @@ impl PdFile {
     }
 
     /// `Ok` iff the file has no error diagnostic; else every error, clang-rendered.
+    #[cfg(test)]
     pub(crate) fn check(&self) -> Result<(), Vec<String>> {
         let e: Vec<String> = self.errors().map(|d| d.render(&self.path)).collect();
         if e.is_empty() {
@@ -525,6 +526,7 @@ impl PdFile {
     }
 
     /// The item with `ordinal` in canvas `c`.
+    #[cfg(test)]
     pub(crate) fn item(&self, c: CanvasId, ordinal: usize) -> Option<&Item> {
         self.canvases.get(c).and_then(|c| c.items.get(ordinal))
     }
@@ -538,7 +540,9 @@ impl PdFile {
     /// Build a [`Patch`] from the tree under a compatibility profile.
     pub(crate) fn to_patch(&self, compat: Compat) -> Result<Patch, ParseError> {
         match compat {
-            Compat::Pdparse | Compat::Hvcc => legacy::to_patch(self, compat),
+            #[cfg(test)]
+            Compat::Pdparse => legacy::to_patch(self, compat),
+            Compat::Hvcc => legacy::to_patch(self, compat),
         }
     }
 }
@@ -547,6 +551,7 @@ impl PdFile {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compat {
     /// Exactly what `pdparse::parse_patch` returns today, D1–D3 included (DESIGN §2.5 / §2.6).
+    #[cfg(test)]
     Pdparse,
     /// hvcc's reading (cycle 47, B-OP3 S4): D1 fixed — `#X declare` / `#X f` take NO node
     /// ordinal (they count as ignored records, like `#X coords`); D2 fixed — an escaped space
@@ -902,11 +907,13 @@ const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 /// by `pd` / `graph`, an unknown `pd @hv_obj` box; cycle 101), recursion, a `@hv_arg` default, a `$` value that does not
 /// splice as one plain atom, an ambiguous `$1` / `$10` replacement, a user file shadowing a name
 /// an hvcc library abstraction looks up, a class whose `$0` cost depends on its args.
+#[cfg(test)]
 pub(crate) fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {
     load_patch_file_info(path, text).map(|(p, _)| p)
 }
 
 /// [`load_patch_file`] plus what it did.
+#[cfg(test)]
 pub(crate) fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo), LoadError> {
     load_with(path, text, false, Vec::new())
 }
@@ -918,6 +925,7 @@ pub(crate) fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, Loa
 /// name in the user's search paths is not refused; every other name follows hvcc's lookup above. hvcc mode
 /// is exactly [`load_patch_file_info`] (hvcc's abstraction-first rule, C3). The driver and the render
 /// commands load through this; every other caller keeps hvcc's rule.
+#[cfg(test)]
 pub(crate) fn load_patch_file_mode(
     path: &str,
     text: &str,
@@ -2256,6 +2264,7 @@ mod legacy {
     /// `hvcc_quotes.txt` [Q9]): also `#X declare` and `#X f`.
     fn is_non_node_x_record(selector: &str, compat: Compat) -> bool {
         match compat {
+            #[cfg(test)]
             Compat::Pdparse => matches!(selector, "coords" | "array"),
             Compat::Hvcc => matches!(selector, "coords" | "array" | "declare" | "f"),
         }
@@ -2267,6 +2276,7 @@ mod legacy {
     /// raw: `\$1`, `\,` stay as pdparse keeps them); only the escaped space is unescaped, as hvcc.
     fn split_atoms(seg: &str, compat: Compat) -> Vec<String> {
         match compat {
+            #[cfg(test)]
             Compat::Pdparse => seg.split_whitespace().map(str::to_string).collect(),
             Compat::Hvcc => {
                 let mut out = Vec::new();

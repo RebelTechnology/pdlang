@@ -75,6 +75,7 @@ pub(crate) fn pd_array_random_init_state(rank: usize) -> u32 {
 /// (unsigned, wrapping), then `(1./4294967296.0) * (double) x_state` (exact) passed as a `t_floatarg`: rounded to the
 /// nearest f32 (`cvtsd2ss`, so a state near 2^32 gives 1.0). Returns (new state, the quantile's f). `array_random_seed`
 /// sets the state as [`pd_random_seed_of`] (the same 64-bit `cvttss2si`, x_array.dis).
+#[cfg(test)]
 pub(crate) fn pd_array_random_step(state: u32) -> (u32, f32) {
     let s = state.wrapping_mul(472_940_017).wrapping_add(832_416_023);
     (s, ((1.0 / 4_294_967_296.0) * (s as f64)) as f32)

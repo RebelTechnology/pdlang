@@ -53,6 +53,7 @@ pub(crate) const QUEUE_ARGS_REFUSAL: &str =
 
 /// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a
 /// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples.
+#[cfg(test)]
 pub(crate) type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
 
 /// Cycle 54 (B60 step 1): hvcc's MIDI input objects (libs/pd/<x>in.pd, quotes [L1]-[L8]).
@@ -328,6 +329,7 @@ pub(crate) const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern M
      whatever its type, and a symbol's bits are a pointer, so hvcc's own output is build dependent)";
 /// Cycle 55: the reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
 /// this prefix + the send hash as 8 hex digits; never a `print` label (those are plain symbols).
+#[cfg(test)]
 pub(crate) const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
 
 /// Cycle 55: is `n` one of the MIDI output objects pdlang lowers?

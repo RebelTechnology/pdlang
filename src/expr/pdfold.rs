@@ -649,6 +649,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], cx: &mut PdCtx) -> Result<PVal
 /// Cycle 139: `e` at RUN TIME on the control queue's reference machine (pd modes): [`eval`]'s value as the
 /// `t_float` Pd outputs. The x86 `idiv` traps get the defined results the queue's IR computes (`LONG_MIN / -1` is
 /// `LONG_MIN`, `x % -1` is 0).
+#[cfg(test)]
 pub(crate) fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
     let mut cx = PdCtx {
         rt: true,

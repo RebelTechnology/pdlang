@@ -28,7 +28,9 @@ use super::{
 };
 pub(crate) use crate::expr::boxes::*;
 use crate::expr::cfold::{self, CTy};
-use crate::expr::{self, BinOp, Ex, Lit, Profile, UnOp as XUn, VarKind};
+#[cfg(test)]
+use crate::expr::Profile;
+use crate::expr::{self, BinOp, Ex, Lit, UnOp as XUn, VarKind};
 use inkwell::FloatPredicate as P;
 
 #[cfg(test)]

@@ -1,10 +1,14 @@
 //! The run-time queue program (`QueuePlan`, `QStmt` ...), its run-time arithmetic and the reference machine.
 
+#[cfg(test)]
 use super::{
-    ms2samples, pd_acoustic, pd_array_quantile, pd_array_random_step, pd_intdiv_i, pd_line_done,
-    pd_line_go, pd_line_value, pd_logexp, pd_mod_i, pd_pow_takes, pd_random_step, qsize,
-    random_step, unop_k_log10, unop_k_log2, x86_cvtt, BinOp, HostEvent, HostParam, TVal, UnOp,
-    HOST_SEND_LABEL, PL_IN1, PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME,
+    ms2samples, pd_array_quantile, pd_array_random_step, pd_line_done, pd_line_go, pd_line_value,
+    pd_random_step, random_step, HostEvent, TVal, HOST_SEND_LABEL, PL_IN1, PL_INV, PL_PREV, PL_SET,
+    PL_TARGET, PL_TTIME,
+};
+use super::{
+    pd_acoustic, pd_intdiv_i, pd_logexp, pd_mod_i, pd_pow_takes, qsize, unop_k_log10, unop_k_log2,
+    x86_cvtt, BinOp, HostParam, UnOp,
 };
 
 // ---- the queue path: the program ----------------------------------------------
@@ -119,6 +123,7 @@ pub(crate) enum CellOp {
 
 /// Cycle 159 (w1-mtabrange): the onset and count of a [`QE::CellRange`] over a table of `len` points, clamped as the
 /// IR clamps them (a value that is not an integer in range never reaches it: `pd_array_index` computes both).
+#[cfg(test)]
 pub(crate) fn cell_range_bounds(len: u32, o: f32, k: f32) -> (usize, usize) {
     let o = (o as u32).min(len);
     let k = (k as u32).min(len - o);
@@ -127,6 +132,7 @@ pub(crate) fn cell_range_bounds(len: u32, o: f32, k: f32) -> (usize, usize) {
 
 /// Cycle 159 (w1-mtabrange): the value of a [`QE::CellRange`] of operation `op` over the points `d` (a run-time-written
 /// table's cells), from `o`, `k` points.
+#[cfg(test)]
 pub(crate) fn cell_range_value(op: CellOp, d: &[f32], o: f32, k: f32) -> f32 {
     let (o, k) = cell_range_bounds(d.len() as u32, o, k);
     match op {
@@ -538,6 +544,7 @@ pub(crate) const fn sclock_ms_unit(c: SClock) -> i64 {
 /// Cycle 135: the clock units of one sample at `sr`, `(14112000 << k) / (u32) sr` (integer division, at init; exact at
 /// every rate dividing `14112000 << k`), clamped to `1..=u32::MAX` (it is stored in a 32-bit word): a host message's
 /// offset and a print's sample. (Pd's tick is not `64 * us`: [`sclock_tick`].)
+#[cfg(test)]
 pub(crate) fn sclock_us(sr: f64, c: SClock) -> i64 {
     let s = (sr as u32).max(1) as u64;
     ((PD_UNITS_PER_SEC << c.frac_bits) / s).clamp(1, u32::MAX as u64) as i64
@@ -548,6 +555,7 @@ pub(crate) fn sclock_us(sr: f64, c: SClock) -> i64 {
 /// times `2^k`, as an integer part and 32 more fraction bits. The tick end grows by it per tick with a carry
 /// ([`SClockTick::advance`]), so after `n` ticks it is `n * T` to 2^-32 units (Pd adds `TPT` in f64), with no f64 per
 /// tick. Computed once at init (f64 there, as libpd mode's `TPT`).
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SClockTick {
     /// `floor(T)`, clock units.
@@ -556,6 +564,7 @@ pub(crate) struct SClockTick {
     pub(crate) frac: u32,
 }
 
+#[cfg(test)]
 pub(crate) fn sclock_tick(sr: f64, c: SClock) -> SClockTick {
     let t = super::pd_tpt(sr) * (1u64 << c.frac_bits) as f64;
     let int = t as i64;
@@ -563,6 +572,7 @@ pub(crate) fn sclock_tick(sr: f64, c: SClock) -> SClockTick {
     SClockTick { int, frac }
 }
 
+#[cfg(test)]
 impl SClockTick {
     /// One tick: `(a, f) += (int, frac)` with the carry of the 32-bit fraction `f`.
     pub(crate) fn advance(self, a: i64, f: u32) -> (i64, u32) {
@@ -603,17 +613,20 @@ pub(crate) fn sclock_units(x: f32, c: SClock) -> i64 {
 
 /// Cycle 123: the slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
 /// [`super::PD_PRINT_EPS`] (1/128 sample): cycle 135, `us >> 7` clock units.
+#[cfg(test)]
 pub(crate) fn sclock_print_eps(us: i64) -> i64 {
     us >> 7
 }
 
 /// Cycle 135: the sample a `print` / host output reports for clock time `s`, `(u32)((s + eps) / us)` (rule P).
+#[cfg(test)]
 pub(crate) fn sclock_sample(s: i64, us: i64) -> u32 {
     ((s + sclock_print_eps(us)) / us) as u32
 }
 
 /// Cycle 135: `timer`'s reading of a clock difference `d`, `(float)d / (float)(14112 << k)` in f32 (Pd: `(float)(d /
 /// 14112)` in double; equal when `d` holds at most 24 significant bits, e.g. any whole or dyadic ms).
+#[cfg(test)]
 pub(crate) fn sclock_timer_ms(d: i64, c: SClock) -> f32 {
     d as f32 / sclock_ms_unit(c) as f32
 }
@@ -621,12 +634,14 @@ pub(crate) fn sclock_timer_ms(d: i64, c: SClock) -> f32 {
 /// Cycle 129 (B122, K4): the clock time of the start of sample `now` (the samples processed so far, between process
 /// calls) from the tick end `a`: `a - (-now & 63) * us`. At a tick start not yet opened `a` is `now`'s own time;
 /// inside a tick `a` is that tick's end. (`now` wraps at 2^32, a multiple of 64, so `now & 63` stays right.)
+#[cfg(test)]
 pub(crate) fn sclock_now(a: i64, now: u32, us: i64) -> i64 {
     a - ((now.wrapping_neg() & 63) as i64) * us
 }
 
 /// Cycle 129 (B122, K4): the clock time of the end of sample `now` during the tick whose end is `a` (the tick has
 /// been opened): `a - (63 - (now & 63)) * us`. A host message is due at `now` when `s + eps` is below it.
+#[cfg(test)]
 pub(crate) fn sclock_sample_end(a: i64, now: u32, us: i64) -> i64 {
     a - ((63 - (now & 63)) as i64) * us
 }
@@ -848,6 +863,7 @@ impl QueuePlan {
 
     /// Reference execution (mirrors the IR op for op): the print calls a host
     /// would receive when processing `samples` samples at `sr`.
+    #[cfg(test)]
     pub(crate) fn run(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
         let mut m = QMachine::new(self, sr);
         let mut n: u64 = 0;
@@ -859,6 +875,7 @@ impl QueuePlan {
     }
 
     /// Cycle 74 (w1-fm10): [`QueuePlan::run`] on the FLAT bodies (the cross-check of the shared form).
+    #[cfg(test)]
     pub(crate) fn run_flat(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
         let mut m = QMachine::new(self, sr);
         m.flat = true;
@@ -888,6 +905,7 @@ impl QueuePlan {
 
     /// Cycle 54: the reference run of a host event list (`Ok((hash, delay_ms, floats))` = a
     /// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples).
+    #[cfg(test)]
     #[allow(clippy::type_complexity)]
     pub(crate) fn run_host(
         &self,
@@ -913,6 +931,7 @@ impl QueuePlan {
 
     /// The same with the host processing `parts` block sizes in turn (the ctx
     /// ABI's partition independence: delivery is per sample).
+    #[cfg(test)]
     pub(crate) fn run_partitioned(&self, sr: f64, parts: &[u32]) -> Vec<(u32, String, Vec<TVal>)> {
         let mut m = QMachine::new(self, sr);
         let mut now: u32 = 0;
@@ -929,6 +948,7 @@ impl QueuePlan {
     /// samples (a unit-test probe of the capacity bound).
     /// Cycle 106: the value of state cell `cell` after each of the first `samples` samples' deliveries (the value the
     /// signal loop reads at that sample), and the prints. Both modes ([`QueuePlan::pd`] picks the machine).
+    #[cfg(test)]
     #[allow(clippy::type_complexity)]
     pub(crate) fn run_cell(
         &self,
@@ -946,6 +966,7 @@ impl QueuePlan {
 
     /// Cycle 124 (B115 part 2b-ii): [`QueuePlan::run_cell`] driven by a host event list ([`QueuePlan::run_host`]): the
     /// value of `cell` after each sample's deliveries, and the send results.
+    #[cfg(test)]
     pub(crate) fn run_host_cell(
         &self,
         sr: f64,
@@ -970,6 +991,7 @@ impl QueuePlan {
         (m.trace.take().map(|t| t.1).unwrap_or_default(), rcs)
     }
 
+    #[cfg(test)]
     pub(crate) fn max_in_use(&self, sr: f64, samples: u64) -> u32 {
         let mut m = QMachine::new(self, sr);
         for n in 0..samples {
@@ -980,6 +1002,7 @@ impl QueuePlan {
 }
 
 /// The reference machine: the ctx state of docs/STATE-ABI.md 4r as Rust values.
+#[cfg(test)]
 pub(super) struct QMachine<'a> {
     p: &'a QueuePlan,
     sr: f64,
@@ -1032,6 +1055,7 @@ pub(crate) fn pd_ms(ms: f32) -> f32 {
     }
 }
 
+#[cfg(test)]
 impl<'a> QMachine<'a> {
     /// Cycle 137 (w1-pdline): the 64-bit word in cells `c`, `c + 1` (low word first).
     fn pl_word(&self, c: usize) -> u64 {

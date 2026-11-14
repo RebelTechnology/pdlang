@@ -395,6 +395,7 @@ impl std::error::Error for ParseError {}
 /// an array declaration header)? These do NOT advance the node ordinal.
 /// (`#X connect` is handled separately as an edge.) Everything else under `#X`
 /// is node-creating (see module docs).
+#[cfg(test)]
 fn is_non_node_x_record(selector: &str) -> bool {
     matches!(selector, "coords" | "array")
 }
@@ -454,6 +455,7 @@ pub(crate) fn hvcc_mode(mut p: Patch) -> Patch {
     p
 }
 
+#[cfg(test)]
 pub(crate) fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     if let Some(p) = parse_nested(text)? {
         return Ok(p);
@@ -795,6 +797,7 @@ pub(crate) fn splice_child_s5(
 }
 
 /// One canvas while walking a nested patch.
+#[cfg(test)]
 struct Frame {
     /// Its raw records (the opening `#N canvas` first).
     recs: Vec<String>,
@@ -825,6 +828,7 @@ pub(crate) const HV_OBJ_COLLAPSED: &[&str] = &["log2", "log10"];
 /// sub-patches are flattened (no `~` object, no array / graph-on-parent record,
 /// a plain `pd` restore); `Ok(None)` for a flat patch or any other nesting, which
 /// keeps the historical flat parse (byte-identical for every existing patch).
+#[cfg(test)]
 fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
     let recs: Vec<&str> = split_records(text);
     let canvases = recs
@@ -933,6 +937,7 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
 
 /// Parse one canvas (its records as a standalone patch), recursively flatten its
 /// children, and return it with global node indices (`base` + local ordinal).
+#[cfg(test)]
 fn flatten_frame(
     frames: &[Frame],
     fi: usize,
@@ -1025,6 +1030,7 @@ fn flatten_frame(
     Ok(out)
 }
 
+#[cfg(test)]
 fn parse_flat(text: &str) -> Result<Patch, ParseError> {
     parse_flat_opts(text, false)
 }
@@ -1032,6 +1038,7 @@ fn parse_flat(text: &str) -> Result<Patch, ParseError> {
 /// `nested`: the canvas records of a flattened patch (cycle 42: a `#X restore x y
 /// pd @hv_obj <type>` record of [`HV_OBJ_COLLAPSED`] becomes the OBJECT node
 /// `@hv_obj <type>`; in a flat parse it stays a `restore` placeholder).
+#[cfg(test)]
 fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
     let mut patch = Patch::default();
     let mut node_index: usize = 0;

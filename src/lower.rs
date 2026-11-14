@@ -32,7 +32,9 @@ use crate::control::{ControlPlan, CtlOp, PhasorMode};
 use crate::pdparse::{self, Patch};
 
 mod signal;
-pub(crate) use signal::{adc_channels, is_cyclone_comparison, ExprSem};
+#[cfg(test)]
+pub(crate) use signal::is_cyclone_comparison;
+pub(crate) use signal::{adc_channels, ExprSem};
 pub use signal::{adc_num_inputs, queue_diag, queue_refusal_census};
 pub(in crate::lower) use signal::{
     adc_out_key, cfilt_out1_key, cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2,
@@ -158,6 +160,7 @@ pub(crate) fn pd_noise_init_state(k: usize) -> i32 {
 }
 
 /// One step of Pd's `noise_perform` (d_osc.c:392-396): the sample for state `val`, and the next state.
+#[cfg(test)]
 pub(crate) fn pd_noise_step(val: i32) -> (f32, i32) {
     let out = (((val & 0x7fff_ffff) - 0x4000_0000) as f32) * PD_NOISE_OUT_SCALE;
     let next = val
