@@ -15,6 +15,7 @@
 //!
 //! [`cfold`] evaluates a parsed control expression with hvcc's C semantics (C's typing).
 
+pub(crate) mod boxes;
 pub(crate) mod cfold;
 pub(crate) mod pdfold;
 #[cfg(test)]

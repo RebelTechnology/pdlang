@@ -53,7 +53,7 @@ pub(crate) fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     let into_bitwise = |e: &Edge| {
         patch
             .node(e.dst_node)
-            .map(|d| d.kind == NodeKind::Object && crate::lower::is_cyclone_bitwise(&d.name))
+            .map(|d| d.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&d.name))
             .unwrap_or(false)
             && !is_sig(e.src_node)
     };
@@ -106,7 +106,7 @@ pub(crate) fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
     let bitwise = |i: usize| {
         patch
             .node(i)
-            .filter(|n| n.kind == NodeKind::Object && crate::lower::is_cyclone_bitwise(&n.name))
+            .filter(|n| n.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&n.name))
     };
     for e in &patch.edges {
         if let Some(d) = bitwise(e.dst_node) {
@@ -635,7 +635,7 @@ pub(crate) fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     };
     let mut todo: Vec<(usize, usize)> = Vec::new();
     for n in &patch.nodes {
-        if n.kind != NodeKind::Object || !crate::lower::is_cyclone_comparison(&n.name) {
+        if n.kind != NodeKind::Object || !crate::cyclone_classes::is_cyclone_comparison(&n.name) {
             continue;
         }
         for inlet in 0..2 {
@@ -778,7 +778,7 @@ pub(crate) fn insert_binop_vars(patch: &Patch) -> Patch {
     for n in &patch.nodes {
         // Cycle 90: + the six cyclone comparisons (the same `PdBinopObject`, quotes90 CY01 CY02); their control-only
         // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars` (cycle 57).
-        let cmp = crate::lower::is_cyclone_comparison(&n.name);
+        let cmp = crate::cyclone_classes::is_cyclone_comparison(&n.name);
         if n.kind != NodeKind::Object || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp) {
             continue;
         }
@@ -1077,7 +1077,7 @@ pub(crate) const BF5_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "m
 /// its k = 0 default, its symbol-message drop and the `fc` form: the four of [`BF5_SIG_BINOPS`] and the six cyclone
 /// comparisons (`lessthan~` ... and their `<~` / `cyclone/` spellings), which are the same pd2hv `PdBinopObject`.
 pub(crate) fn is_bf5_binop(name: &str) -> bool {
-    BF5_SIG_BINOPS.contains(&name) || crate::lower::is_cyclone_comparison(name)
+    BF5_SIG_BINOPS.contains(&name) || crate::cyclone_classes::is_cyclone_comparison(name)
 }
 
 /// Cycle 83 (BF-2, quotes83 L11 L26): a message box with ONE message whose element 0 is a symbol word (`symbol x`,

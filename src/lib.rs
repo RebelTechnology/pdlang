@@ -25,6 +25,8 @@ use std::path::Path;
 /// Cycle 156 (M8 O4): the load -> build -> verify sequence and object emit both CLI halves call.
 pub mod compile;
 pub mod control;
+/// Cycle 177 (M8 O23): the cyclone signal-class name predicates both `control` and `lower` use.
+pub(crate) mod cyclone_classes;
 /// Cycle 136 (w1-ctlexpr, D4 step 1): the `expr` / `expr~` parser and hvcc's control-expr C fold.
 pub mod expr;
 pub mod lower;
