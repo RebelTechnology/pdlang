@@ -105,6 +105,10 @@ pub(super) struct QSim<'a> {
     pub(super) mtab_rsz: Option<HashMap<String, PdResize>>,
     pub(super) mtab_lc: HashMap<String, u32>,
     pub(super) mtab_ovr: HashMap<String, u32>,
+    /// Cycle 167 (w1-tabset, D5): each pd-mode control `tabread` / `tabread4` / `tabwrite` a constant `set` can
+    /// re-target -> its current-table cell (the index into its tables, 0 = its own at creation) and those tables
+    /// (`pd_tab_set_names`); a box with one table has none.
+    pub(super) tab_sel: HashMap<usize, (Option<u32>, Vec<String>)>,
     /// Cycle 163 (w1-arrq, D5): each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
     pub(super) arr_rand: HashMap<usize, u32>,
@@ -2939,10 +2943,12 @@ impl<'a> QSim<'a> {
 }
 
 /// Cycle 158 (w1-mtab, B88): a `set` into a libpd / pdlang-mode control `tabwrite` / `tabread` naming another table
-/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time).
+/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time). Cycle 167
+/// (w1-tabset): a constant `set` from a message box wired to the box's inlet 0 is lowered ([`QSim::pd_tab_set`]);
+/// this is the refusal of one that reaches it any other way (a relay, a `send`), or into `tabwrite`'s inlet 1.
 pub const PD_TAB_SET_REFUSAL: &str =
-    "a `set` naming another table (it re-targets the box at run time) is not \
-     lowered in libpd / pdlang mode";
+    "a `set` naming another table (it re-targets the box at run time) that does not come \
+     from a message box wired to its inlet 0 is not lowered in libpd / pdlang mode";
 
 /// Cycle 158: a message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
 /// its onset inlet 1.
@@ -3150,34 +3156,150 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 166 (w1-arrsize): over a table resized at run time, once per length it can take.
-        match n.args.first() {
-            Some(Arg::Sym(t)) => self.pd_by_len(n, t, out, |s, o| {
-                s.pd_tab_q_at(node, n, inlet, msg, o, depth)
-            }),
-            _ => self.pd_tab_q_at(node, n, inlet, msg, out, depth),
+        // Cycle 167 (w1-tabset, D5): a box a constant `set` can re-target holds its current table in a cell; a `set`
+        // into inlet 0 stores it, a float there dispatches on it (one branch per table, [`QSim::pd_tab_sel`]).
+        let (cell, names) = self.pd_tab_sel(node, n)?;
+        if let [QAtom::Sym(s), rest @ ..] = msg {
+            if s == "set" && inlet == 0 && !names.is_empty() {
+                return self.pd_tab_set(n, rest, cell, &names, out);
+            }
+        }
+        let cell = match cell {
+            Some(c) if inlet == 0 => c,
+            _ => {
+                let t = names.first().cloned();
+                return self.pd_tab_q_one(node, n, t, inlet, msg, out, depth);
+            }
+        };
+        let lv = self.let_(out, QE::Load(cell))?;
+        let mut tail: Vec<QStmt> = Vec::new();
+        for (i, t) in names.iter().enumerate().rev() {
+            let mut b = Vec::new();
+            self.pd_tab_q_one(node, n, Some(t.clone()), inlet, msg, &mut b, depth)?;
+            if i + 1 == names.len() {
+                tail = b;
+            } else {
+                self.nstmt += 1;
+                tail = vec![QStmt::If(
+                    QCond::BitsEq(lv.clone(), (i as f32).to_bits()),
+                    b,
+                    tail,
+                )];
+            }
+        }
+        out.extend(tail);
+        Ok(())
+    }
+
+    /// Cycle 167 (w1-tabset, D5): control table box `n`'s tables ([`pd_tab_set_names`]: its own first) and, when
+    /// there are more than one, its current-table cell (0, its own, at creation), made the first time it is reached.
+    fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<u32>, Vec<String>), String> {
+        if let Some(s) = self.tab_sel.get(&node) {
+            return Ok(s.clone());
+        }
+        let names = pd_tab_set_names(self.p, n)?;
+        let cell = if names.len() > 1 {
+            let c = self.cells.len() as u32;
+            self.cells.push(0.0);
+            Some(c)
+        } else {
+            None
+        };
+        self.tab_sel.insert(node, (cell, names.clone()));
+        Ok((cell, names))
+    }
+
+    /// Cycle 167 (w1-tabset, D5): a `set` (atoms `rest`) into inlet 0 of control table box `n`, whose tables are
+    /// `names` (current-table cell `cell` when more than one): `tabread_set` / `tabread4_set` / `tabwrite_set` store
+    /// the name (d_array.c:823, :891, :946). The box's own table with no cell is a no-op; a `set` that is not one
+    /// constant plain symbol, names no table of the patch, or names a table that is not one of `names` (it reached
+    /// the box other than from a message box wired to its inlet 0) is refused.
+    fn pd_tab_set(
+        &mut self,
+        n: &Node,
+        rest: &[QAtom],
+        cell: Option<u32>,
+        names: &[String],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let x = match rest {
+            [QAtom::Sym(x)] if plain_symbol(x) => x,
+            [] => {
+                return Err(cerr(
+                    n,
+                    &pd_reader_refusal(
+                        n,
+                        "with a `set` with no argument (Pd: bad arguments for message `set`)",
+                    ),
+                ))
+            }
+            _ => {
+                return Err(cerr(
+                    n,
+                    &pd_reader_refusal(
+                        n,
+                        "with a `set` whose argument is not one constant plain symbol",
+                    ),
+                ))
+            }
+        };
+        if !pd_table_defined(self.p, x) {
+            return Err(cerr(
+                n,
+                &pd_reader_refusal(
+                    n,
+                    &format!(
+                        "with a `set` naming `{}`, no table of the patch (Pd posts \"{}: no such array\" on its next \
+                         float)",
+                        x, x
+                    ),
+                ),
+            ));
+        }
+        match (names.iter().position(|t| t == x), cell) {
+            (Some(i), Some(c)) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
+            (Some(_), None) => Ok(()),
+            (None, _) => Err(cerr(n, &pd_reader_refusal(n, PD_TAB_SET_REFUSAL))),
         }
     }
 
-    /// Cycle 158: [`QSim::pd_tab_q`] at the table's current length.
-    fn pd_tab_q_at(
+    /// Cycle 158: [`QSim::pd_tab_q`] over table `t` (the box's current one; cycle 167: a parameter).
+    #[allow(clippy::too_many_arguments)]
+    fn pd_tab_q_one(
         &mut self,
         node: usize,
         n: &'a Node,
+        t: Option<String>,
         inlet: usize,
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let t = match n.args.first() {
-            Some(Arg::Sym(s)) => s.clone(),
-            _ => {
-                return Err(cerr(
-                    n,
-                    &pd_reader_refusal(n, "with no table name (Pd's box then finds no table)"),
-                ))
-            }
-        };
+        // Cycle 166 (w1-arrsize): over a table resized at run time, once per length it can take.
+        match t {
+            Some(t) => self.pd_by_len(n, &t.clone(), out, |s, o| {
+                s.pd_tab_q_at(node, n, &t, inlet, msg, o, depth)
+            }),
+            None => Err(cerr(
+                n,
+                &pd_reader_refusal(n, "with no table name (Pd's box then finds no table)"),
+            )),
+        }
+    }
+
+    /// Cycle 158: [`QSim::pd_tab_q`] at the table's current length.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_tab_q_at(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        t: &str,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let t = t.to_string();
         if let [QAtom::Sym(s), rest @ ..] = msg {
             if s == "set" {
                 return match rest {

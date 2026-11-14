@@ -151,6 +151,10 @@ ci/run.sh vanobj-pd
                     #   at least 8 rows per prefix p154 .. p166): a constant float into `array size` resizing its table
                     #   (grow, shrink then grow, a size below 1, fractions; the control readers and writers past the
                     #   old end; `#X array` / `table` / `array define`; loadbang, metro and host `[r pin]` resizes)
+                    # cycle 167 (w1-tabset, D5): also the p167 probes (harness/evidence/tabset-cycle167/probes,
+                    #   at least 8 rows per prefix p154 .. p167): a constant `set NAME` re-targeting a control
+                    #   `tabread` / `tabread4` / `tabwrite` between tables of different lengths and back (loadbang,
+                    #   metro and host `[r pin]` sets; the writes read back by `tabread` and `array sum` / `get`)
 ```
 
 Compat modes (cycle 112, D1; rule D112): pdlang's default is `-fcompat=pdlang`. Every leg that compares pdlang

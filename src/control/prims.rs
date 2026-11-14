@@ -1171,7 +1171,8 @@ fn pd_array_data(
 ) -> Result<Vec<f32>, String> {
     let tref = |why: String| pd_reader_refusal(reader, &format!("over table `{}`: {}", name, why));
     for m in &patch.nodes {
-        if pd_ctl_writer_table(m) == Some(name) {
+        // Cycle 167 (w1-tabset): a `tabwrite` a constant `set` points at the table writes it too.
+        if pd_ctl_writes(patch, m, name) {
             if writable {
                 continue;
             }
@@ -1192,14 +1193,8 @@ fn pd_array_data(
                     || (matches!(m.name.as_str(), "s" | "send")
                         && matches!(m.args.first(), Some(Arg::Sym(s)) if s == name))
             }
-            NodeKind::Placeholder => {
-                m.name == "msg"
-                    && m.body.iter().any(|t| {
-                        t == name
-                            || t.trim_start_matches(';') == name
-                            || t.trim_end_matches(',') == name
-                    })
-            }
+            // Cycle 167 (w1-tabset): a `set NAME` message re-targets a box; it writes nothing.
+            NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(m, name),
         };
         if writes {
             return Err(tref(format!(
@@ -1309,7 +1304,7 @@ pub fn pd_table_contents(patch: &Patch, reader: &Node, name: &str) -> Result<Vec
 pub fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
     !patch.nodes.iter().any(|m| {
         m.kind == NodeKind::Object
-            && (pd_ctl_writer_table(m) == Some(name)
+            && (pd_ctl_writes(patch, m, name)
                 || (matches!(
                     m.name.as_str(),
                     "tabwrite" | "tabwrite~" | "tabsend~" | "soundfiler"
@@ -1460,7 +1455,7 @@ pub fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
     let written = patch
         .nodes
         .iter()
-        .any(|m| pd_ctl_writer_table(m) == Some(table.as_str()))
+        .any(|m| pd_ctl_writes(patch, m, table.as_str()))
         || pd_resizer_tables(patch).contains(&table);
     if op == PdArrayOp::Set && data.len() > PD_MTAB_MAX_LEN {
         return Err(pd_array_refusal(n, &pd_mtab_cap_why(&table, data.len())));
@@ -1566,6 +1561,127 @@ pub fn pd_ctl_writer_table(n: &Node) -> Option<&str> {
     None
 }
 
+// ---- cycle 167 (w1-tabset, D5 / B-OP10 step 3d): a constant `set` re-targets a control table box ----
+//
+// Pd 0.56-5 (pure-data f009fd8d src/d_array.c): `tabread_set` (:823), `tabread4_set` (:891) and `tabwrite_set`
+// (:946) only store the new name (`A_SYMBOL`); `tabread_float` (:804), `tabread4_float` (:855) and `tabwrite_float`
+// (:924) look the table up by that name on every float (`pd_findbyclass`), posting "no such array" and doing nothing
+// when there is none. In libpd / pdlang mode the tables a box can be pointed at are its own and every table a `set`
+// in a message box wired to its inlet 0 names; a cell holds the current one and each float dispatches on it
+// (`QSim::pd_tab_q`). docs/DESIGN-control-runtime.md section 57.
+
+/// Cycle 167: is there a table (an `#X array`, a `table NAME` or an `array define NAME`) called `name` in the patch
+/// (one Pd's `pd_findbyclass(name, garray_class)` can find)?
+pub fn pd_table_defined(patch: &Patch, name: &str) -> bool {
+    patch.arrays.iter().any(|a| a.name == name) || patch.nodes.iter().any(|t| {
+        t.kind == NodeKind::Object
+            && ((t.name == "table" && matches!(t.args.first(), Some(Arg::Sym(s)) if s == name))
+                || (is_pd_array_box(t)
+                    && matches!(pd_array_args(t), Ok((PdArrayOp::Define, tn, _, _)) if tn == name)))
+    })
+}
+
+/// Cycle 167: may message box `m` write table `name` (cycle 158's token rule: a body token is the name), other than
+/// as the argument of a local `set NAME` message (which re-targets a table box and writes nothing)?
+fn pd_msg_may_write(m: &Node, name: &str) -> bool {
+    let tok = m
+        .body
+        .iter()
+        .any(|t| t == name || t.trim_start_matches(';') == name || t.trim_end_matches(',') == name);
+    if !tok {
+        return false;
+    }
+    match split_msg(m) {
+        Ok(sp) if sp.remote.is_empty() => sp
+            .local
+            .iter()
+            .any(|l| !(l.len() == 2 && l[0] == "set") && l.iter().any(|t| t == name)),
+        _ => true,
+    }
+}
+
+/// Cycle 167 (w1-tabset): the tables a libpd / pdlang-mode control `tabread` / `tabread4` / `tabwrite` box `n` can
+/// read or write: its own (first) and, in order, every other table a `set NAME` message in a message box wired to its
+/// inlet 0 names. Empty when `n` names no table. The refusal, naming the box, of a `set` there with no argument, with
+/// an argument that is not one constant plain symbol, naming no table of the patch (Pd posts "no such array" on the
+/// next float), or of a box with more than one table one of which `array size` resizes at run time (not built).
+pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+    let own = match n.args.first() {
+        Some(Arg::Sym(s)) => s.clone(),
+        _ => return Ok(Vec::new()),
+    };
+    let refuse = |why: String| Err(cerr(n, &pd_reader_refusal(n, &why)));
+    let mut out = vec![own];
+    for e in patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+    {
+        let Some(s) = patch.node(e.src_node) else {
+            continue;
+        };
+        if s.kind != NodeKind::Placeholder || s.name != "msg" {
+            continue;
+        }
+        let Ok(sp) = split_msg(s) else {
+            continue;
+        };
+        for l in &sp.local {
+            if l.first().map(|t| t.as_str()) != Some("set") {
+                continue;
+            }
+            match l.as_slice() {
+                [_] => {
+                    return refuse(format!(
+                        "with a `set` with no argument (message box node {}; Pd: bad arguments for message `set`)",
+                        s.index
+                    ))
+                }
+                [_, x] if plain_symbol(x) && x.parse::<f64>().is_err() => {
+                    if !pd_table_defined(patch, x) {
+                        return refuse(format!(
+                            "with a `set` naming `{}`, no table of the patch (message box node {}; Pd posts \"{}: no \
+                             such array\" on its next float)",
+                            x, s.index, x
+                        ));
+                    }
+                    if !out.contains(x) {
+                        out.push(x.clone());
+                    }
+                }
+                _ => {
+                    return refuse(format!(
+                        "with a `set` whose argument is not one constant plain symbol (message box node {})",
+                        s.index
+                    ))
+                }
+            }
+        }
+    }
+    if out.len() > 1 {
+        let rsz = pd_resizer_tables(patch);
+        if let Some(t) = out.iter().find(|t| rsz.contains(*t)) {
+            return refuse(format!(
+                "re-targeted by a `set` over table `{}`, which `array size` resizes at run time (a re-targeted box \
+                 over a resized table is not built)",
+                t
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// Cycle 167: does control box `m` write table `name` at run time: its own table ([`pd_ctl_writer_table`]) or, for a
+/// `tabwrite`, one a constant `set` points it at ([`pd_tab_set_names`])?
+pub fn pd_ctl_writes(patch: &Patch, m: &Node, name: &str) -> bool {
+    pd_ctl_writer_table(m) == Some(name)
+        || (m.kind == NodeKind::Object
+            && m.name == "tabwrite"
+            && pd_tab_set_names(patch, m)
+                .map(|v| v.iter().any(|t| t == name))
+                .unwrap_or(false))
+}
+
 /// Cycle 158: a writer's label for diagnostics (`tabwrite`, `array set`).
 pub fn pd_writer_label(n: &Node) -> String {
     if is_pd_array_box(n) {
@@ -1647,13 +1763,38 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
                 }
             }
         }
-        let name = match pd_ctl_writer_table(n) {
-            Some(t) => t.to_string(),
-            None => match pd_resizer_table(patch, n) {
-                Some(t) => t.to_string(),
-                None => continue,
-            },
+        // Cycle 167 (w1-tabset): a control `tabread` / `tabread4` / `tabwrite`'s `set` messages are checked here
+        // (`pd_tab_set_names`); a `tabwrite` writes every table a `set` points it at.
+        if matches!(n.name.as_str(), "tabread" | "tabread4") {
+            pd_tab_set_names(patch, n)?;
+        }
+        let names: Vec<String> = if is_tw {
+            pd_tab_set_names(patch, n)?
+        } else {
+            match pd_ctl_writer_table(n) {
+                Some(t) => vec![t.to_string()],
+                None => match pd_resizer_table(patch, n) {
+                    Some(t) => vec![t],
+                    None => continue,
+                },
+            }
         };
+        for name in names {
+            pd_mtab_add(patch, n, name, &rsz, &mut out)?;
+        }
+    }
+    Ok(out)
+}
+
+/// Cycle 158: [`pd_mtab_init`]'s entry for table `name`, written at run time by box `n` (cycle 167: split out).
+fn pd_mtab_add(
+    patch: &Patch,
+    n: &Node,
+    name: String,
+    rsz: &HashMap<String, PdResize>,
+    out: &mut HashMap<String, Vec<f32>>,
+) -> Result<(), String> {
+    {
         if pd_in_sig_subpatch(patch, n) {
             return Err(cerr(
                 n,
@@ -1664,7 +1805,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
             ));
         }
         if out.contains_key(&name) {
-            continue;
+            return Ok(());
         }
         let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr(n, &w))?;
         if data.len() > PD_MTAB_MAX_LEN {
@@ -1701,7 +1842,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         }
         out.insert(name, data);
     }
-    Ok(out)
+    Ok(())
 }
 
 // ---- cycle 166 (w1-arrsize, D5 / B-OP10 step 3c): `array size` with a float resizes its table ----
@@ -1865,3 +2006,7 @@ pub fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>, String
 #[cfg(test)]
 #[path = "arrsize_cycle166_tests.rs"]
 mod arrsize_cycle166_tests;
+
+#[cfg(test)]
+#[path = "tabset_cycle167_tests.rs"]
+mod tabset_cycle167_tests;

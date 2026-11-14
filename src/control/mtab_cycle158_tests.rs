@@ -244,11 +244,14 @@ fn each_unbuilt_shape_is_refused_by_name() {
             "`tabwrite~` (node 8) may write it (a second writer",
         ),
         (
+            // Cycle 167 (w1-tabset): a constant `set` from a message box wired to inlet 0 is lowered
+            // (tabset_cycle167_tests.rs); one relayed through another box (here a `t a`) keeps the refusal.
             written(
-                "#X msg 0 0 set uu;\n#X obj 0 0 table uu 4;\n",
-                "#X connect 1 0 8 0;\n#X connect 8 0 5 0;\n",
+                "#X msg 0 0 set uu;\n#X obj 0 0 table uu 4;\n#X obj 0 0 t a;\n",
+                "#X connect 1 0 8 0;\n#X connect 8 0 10 0;\n#X connect 10 0 5 0;\n",
             ),
-            "`tabwrite` a `set` naming another table (it re-targets the box at run time)",
+            "`tabwrite` a `set` naming another table (it re-targets the box at run time) that does not come from a \
+             message box wired to its inlet 0",
         ),
         (
             // Cycle 166 (w1-arrsize): a constant resize is lowered (arrsize_cycle166_tests.rs); a run-time one is not.
