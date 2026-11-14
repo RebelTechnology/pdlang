@@ -447,6 +447,7 @@ pub(super) fn resolve_edge(
 }
 
 /// The signal sources: `osc~`, `phasor~`, `line~`, `adc~`, `sig~` and `noise~` (`resolve_edge`'s arms).
+/// Cycle 167 (M8 O7): one function per source class, each arm's body moved verbatim.
 fn resolve_source(
     patch: &Patch,
     edge: &pdparse::Edge,
@@ -457,89 +458,211 @@ fn resolve_source(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     match src.name.as_str() {
-        "osc~" => {
-            // Cycle 42 (B38): with a signal frequency the arg is unused
-            // (`sPhasor_init` takes none), so a bare `osc~` is fine there.
-            let sig_freq = osc_signal_driven(patch, src.index);
-            // Cycle 59 (B67): a bare `osc~` driven by the run-time queue starts at frequency 0
-            // (hvcc's generated C, paramsig-cycle59/hvcc_gen_C.txt: `sPhasor_k_init(&.., 0.0f, ..)`).
-            // The static-schedule path keeps its refusal (no corpus row moves, B26).
-            let q_osc = srp
-                .ctl
-                .as_ref()
-                .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
-                .unwrap_or(false);
-            let freq = match src.args.first().and_then(|a| a.as_num()) {
-                Some(f) => f,
-                None if (sig_freq || q_osc) && src.args.is_empty() => 0.0,
-                None => return Err(format!("osc~ (node {}) has no numeric freq arg", src.index)),
-            };
-            // Cycle 37 (B27, docs/DESIGN-args.md row osc~): hvcc emits the freq as
-            // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
-            // increment `(hv_int32_t)(f*(2^32/r))` starts from that f32, promoted.
-            let freq = arg_f32(freq) as f64;
-            // Cycle 36: hvcc's osc~ (libs/pd/osc~.pd) is `@hv_obj phasor` + the
-            // cosine polynomial. A SIGNAL into either inlet (signal-rate
-            // `__phasor~f` frequency, or a signal phase) was silently ignored
-            // before cycle 36; it is now a hard error. A message edge is the
-            // static schedule's (`crate::control`), any other incoming edge too.
-            let msg_driven = srp
-                .ctl
-                .as_ref()
-                .map(|c| c.oscs.contains(&src.index))
-                .unwrap_or(false);
-            // Cycle 42 (B38): a SIGNAL on inlet 0 selects hvcc's signal-input
-            // `__phasor~f` (HLangPhasor.reduce, format f_ / fc). Message edges into
-            // inlet 1 (phase) stay the static loadbang schedule's (`CtlOp::PhasorPhase`,
-            // the same `phase = (uint32)(p * 2^32)` as `sPhasor_onMessage`).
-            if sig_freq {
-                if let Some(e) = patch.edges.iter().find(|e| {
-                    e.dst_node == src.index
-                        && e.dst_inlet == 0
-                        && !patch
-                            .node(e.src_node)
-                            .map(|n| n.name.ends_with('~'))
-                            .unwrap_or(false)
-                }) {
-                    return Err(format!(
-                        "osc~ (node {}) has a signal on its frequency inlet 0 and also a message \
+        "osc~" => resolve_osc(patch, src, oscs_order, lops_order, noises_order, srp),
+        "phasor~" => resolve_phasor(patch, src, oscs_order, lops_order, noises_order, srp),
+        "line~" => resolve_line(edge, src, srp),
+        "adc~" if srp.adc_ok => resolve_adc(patch, edge, src, srp),
+        "sig~" => resolve_sig(patch, src, srp),
+        "noise~" => resolve_noise(patch, src, noises_order),
+        _ => unreachable!("resolve_edge sends only source classes to resolve_source"),
+    }
+}
+
+/// `osc~` (`resolve_source`'s arm).
+fn resolve_osc(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // Cycle 42 (B38): with a signal frequency the arg is unused
+    // (`sPhasor_init` takes none), so a bare `osc~` is fine there.
+    let sig_freq = osc_signal_driven(patch, src.index);
+    // Cycle 59 (B67): a bare `osc~` driven by the run-time queue starts at frequency 0
+    // (hvcc's generated C, paramsig-cycle59/hvcc_gen_C.txt: `sPhasor_k_init(&.., 0.0f, ..)`).
+    // The static-schedule path keeps its refusal (no corpus row moves, B26).
+    let q_osc = srp
+        .ctl
+        .as_ref()
+        .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
+        .unwrap_or(false);
+    let freq = match src.args.first().and_then(|a| a.as_num()) {
+        Some(f) => f,
+        None if (sig_freq || q_osc) && src.args.is_empty() => 0.0,
+        None => return Err(format!("osc~ (node {}) has no numeric freq arg", src.index)),
+    };
+    // Cycle 37 (B27, docs/DESIGN-args.md row osc~): hvcc emits the freq as
+    // the C float literal `sPhasor_k_init(&o, 440.1f, sampleRate)`, so the
+    // increment `(hv_int32_t)(f*(2^32/r))` starts from that f32, promoted.
+    let freq = arg_f32(freq) as f64;
+    // Cycle 36: hvcc's osc~ (libs/pd/osc~.pd) is `@hv_obj phasor` + the
+    // cosine polynomial. A SIGNAL into either inlet (signal-rate
+    // `__phasor~f` frequency, or a signal phase) was silently ignored
+    // before cycle 36; it is now a hard error. A message edge is the
+    // static schedule's (`crate::control`), any other incoming edge too.
+    let msg_driven = srp
+        .ctl
+        .as_ref()
+        .map(|c| c.oscs.contains(&src.index))
+        .unwrap_or(false);
+    // Cycle 42 (B38): a SIGNAL on inlet 0 selects hvcc's signal-input
+    // `__phasor~f` (HLangPhasor.reduce, format f_ / fc). Message edges into
+    // inlet 1 (phase) stay the static loadbang schedule's (`CtlOp::PhasorPhase`,
+    // the same `phase = (uint32)(p * 2^32)` as `sPhasor_onMessage`).
+    if sig_freq {
+        if let Some(e) = patch.edges.iter().find(|e| {
+            e.dst_node == src.index
+                && e.dst_inlet == 0
+                && !patch
+                    .node(e.src_node)
+                    .map(|n| n.name.ends_with('~'))
+                    .unwrap_or(false)
+        }) {
+            return Err(format!(
+                "osc~ (node {}) has a signal on its frequency inlet 0 and also a message \
                          edge into inlet 0 (from node {}): hvcc's signal-rate __phasor~f ignores \
                          frequency messages, a mixed signal + message frequency inlet is not \
                          supported",
-                        src.index, e.src_node
-                    ));
-                }
-            }
-            // Cycle 68 (w1-fm4, Rule E): a control edge into the phase inlet of an osc~ whose phase the run-time
-            // queue sets (its plan holds the phase cells; quotes fm4-cycle68 [O4] [O5]).
-            let q_phase = q_phase_driven(srp, src.index);
-            if let Some(e) = patch.edges.iter().find(|e| {
-                e.dst_node == src.index
-                    && !(sig_freq && e.dst_inlet == 0)
-                    && !(q_phase
-                        && e.dst_inlet == 1
-                        && !patch
-                            .node(e.src_node)
-                            .map(|n| n.name.ends_with('~'))
-                            .unwrap_or(false))
-                    && (!msg_driven
-                        || patch
-                            .node(e.src_node)
-                            .map(|n| n.name.ends_with('~'))
-                            .unwrap_or(false))
-            }) {
-                return Err(format!(
-                    "osc~ (node {}) inlet {} is connected (from node {}): only a constant \
+                src.index, e.src_node
+            ));
+        }
+    }
+    // Cycle 68 (w1-fm4, Rule E): a control edge into the phase inlet of an osc~ whose phase the run-time
+    // queue sets (its plan holds the phase cells; quotes fm4-cycle68 [O4] [O5]).
+    let q_phase = q_phase_driven(srp, src.index);
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index
+            && !(sig_freq && e.dst_inlet == 0)
+            && !(q_phase
+                && e.dst_inlet == 1
+                && !patch
+                    .node(e.src_node)
+                    .map(|n| n.name.ends_with('~'))
+                    .unwrap_or(false))
+            && (!msg_driven
+                || patch
+                    .node(e.src_node)
+                    .map(|n| n.name.ends_with('~'))
+                    .unwrap_or(false))
+    }) {
+        return Err(format!(
+            "osc~ (node {}) inlet {} is connected (from node {}): only a constant \
                      osc~ <f> or loadbang-schedule messages into its frequency / phase inlets \
                      are supported (a signal-rate osc~ input is not)",
-                    src.index, e.dst_inlet, e.src_node
-                ));
+            src.index, e.dst_inlet, e.src_node
+        ));
+    }
+    // Intern this oscillator in first-encounter order (so phase slots
+    // are allocated L-first, matching the hand-built osc~/dac~ order).
+    if sig_freq {
+        // The frequency signal is resolved BEFORE the slot is interned,
+        // exactly like the signal-rate phasor~ (`PhasorMode::Signal`).
+        let input = resolve_signal(
+            patch,
+            src.index,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?;
+        let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+            Some(i) => i,
+            None => {
+                oscs_order.push((src.index, 0.0));
+                oscs_order.len() - 1
             }
-            // Intern this oscillator in first-encounter order (so phase slots
-            // are allocated L-first, matching the hand-built osc~/dac~ order).
-            if sig_freq {
-                // The frequency signal is resolved BEFORE the slot is interned,
-                // exactly like the signal-rate phasor~ (`PhasorMode::Signal`).
+        };
+        return Ok(Signal::OscSig(src.index, idx, Box::new(input)));
+    }
+    let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            oscs_order.push((src.index, freq));
+            oscs_order.len() - 1
+        }
+    };
+    if msg_driven {
+        // Pre-seeded each sample after the due control events, from the
+        // slot's phase and a mutable increment cell (emit_block_loop).
+        return Ok(Signal::Ctl(src.index));
+    }
+    Ok(Signal::Osc(src.index, idx))
+}
+
+/// `phasor~` (`resolve_source`'s arm).
+fn resolve_phasor(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // Standalone `phasor~ <f>` (cycle 17, D41): hvcc's k-rate
+    // `__phasor_k~f`. hvcc's abstraction (pd2hv/libs/pd/phasor~.pd) is
+    // `inlet -~> (0) -> @hv_obj phasor $1 (inlet 0)`, `inlet phase (1) ->
+    // @hv_obj (inlet 1)`, `@hv_arg $1 frequency float 0`. HLangPhasor.py
+    // picks the SIGNAL-rate `__phasor~f` when inlet 0 carries a signal
+    // connection, else `__phasor_k~f`. Only the k-rate, constant-frequency
+    // form is in scope, so ANY edge into this node is an honest hard error
+    // (C6): inlet 0 (signal-rate frequency `__phasor~f`, or a control-rate
+    // frequency message) and inlet 1 (phase reset). Never silently ignored.
+    //
+    // Cycle 35 (R26): a phasor~ driven by the static loadbang schedule
+    // (`crate::control`) or by a signal on inlet 0 takes the arms below.
+    let mode = srp.ctl.as_ref().and_then(|c| c.phasor_mode(src.index));
+    // Cycle 67 (w1-fm3): a run-time-queue-driven phasor~ (control into its frequency inlet only,
+    // control::q_phasor_target): its slot's inc is the creation arg's (sPhasor_k_init), the queue's cell
+    // holds the live increment; pre-seeded each sample after the due messages (emit_block_loop).
+    let queue_driven = mode.is_none()
+        && srp
+            .ctl
+            .as_ref()
+            .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
+            .unwrap_or(false);
+    if queue_driven {
+        let freq = match src.args.first() {
+            None => 0.0,
+            Some(a) => a.as_num().ok_or_else(|| {
+                format!("phasor~ (node {}) frequency arg is not a number", src.index)
+            })?,
+        };
+        if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
+            oscs_order.push((src.index, arg_f32(freq) as f64));
+        }
+        return Ok(Signal::Ctl(src.index));
+    }
+    if let Some(mode) = mode {
+        if let Some(e) = patch.edges.iter().find(|e| {
+            e.dst_node == src.index
+                && e.dst_inlet == 1
+                && patch
+                    .node(e.src_node)
+                    .map(|n| n.name.ends_with('~'))
+                    .unwrap_or(false)
+        }) {
+            return Err(format!(
+                        "phasor~ (node {}) inlet 1 (phase reset) is connected to a signal (from                          node {}): only control (message) phase resets are supported",
+                        src.index, e.src_node
+                    ));
+        }
+        let intern = |oscs_order: &mut Vec<(usize, f64)>, freq: f64| -> usize {
+            match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+                Some(i) => i,
+                None => {
+                    oscs_order.push((src.index, freq));
+                    oscs_order.len() - 1
+                }
+            }
+        };
+        return match mode {
+            PhasorMode::Signal => {
+                // hvcc's `__phasor~f` (HLangPhasor.py: a signal on inlet 0):
+                // phase zeroed, f2sc = (float)(2^32/sr) (`sPhasor_init`); the
+                // frequency arg is unused. The slot's `inc` is unused too.
                 let input = resolve_signal(
                     patch,
                     src.index,
@@ -549,299 +672,219 @@ fn resolve_source(
                     noises_order,
                     srp,
                 )?;
-                let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
-                    Some(i) => i,
-                    None => {
-                        oscs_order.push((src.index, 0.0));
-                        oscs_order.len() - 1
-                    }
-                };
-                return Ok(Signal::OscSig(src.index, idx, Box::new(input)));
+                let idx = intern(oscs_order, 0.0);
+                Ok(Signal::PhasorSig(src.index, idx, Box::new(input)))
             }
-            let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    oscs_order.push((src.index, freq));
-                    oscs_order.len() - 1
-                }
-            };
-            if msg_driven {
-                // Pre-seeded each sample after the due control events, from the
-                // slot's phase and a mutable increment cell (emit_block_loop).
-                return Ok(Signal::Ctl(src.index));
-            }
-            Ok(Signal::Osc(src.index, idx))
-        }
-        "phasor~" => {
-            // Standalone `phasor~ <f>` (cycle 17, D41): hvcc's k-rate
-            // `__phasor_k~f`. hvcc's abstraction (pd2hv/libs/pd/phasor~.pd) is
-            // `inlet -~> (0) -> @hv_obj phasor $1 (inlet 0)`, `inlet phase (1) ->
-            // @hv_obj (inlet 1)`, `@hv_arg $1 frequency float 0`. HLangPhasor.py
-            // picks the SIGNAL-rate `__phasor~f` when inlet 0 carries a signal
-            // connection, else `__phasor_k~f`. Only the k-rate, constant-frequency
-            // form is in scope, so ANY edge into this node is an honest hard error
-            // (C6): inlet 0 (signal-rate frequency `__phasor~f`, or a control-rate
-            // frequency message) and inlet 1 (phase reset). Never silently ignored.
-            //
-            // Cycle 35 (R26): a phasor~ driven by the static loadbang schedule
-            // (`crate::control`) or by a signal on inlet 0 takes the arms below.
-            let mode = srp.ctl.as_ref().and_then(|c| c.phasor_mode(src.index));
-            // Cycle 67 (w1-fm3): a run-time-queue-driven phasor~ (control into its frequency inlet only,
-            // control::q_phasor_target): its slot's inc is the creation arg's (sPhasor_k_init), the queue's cell
-            // holds the live increment; pre-seeded each sample after the due messages (emit_block_loop).
-            let queue_driven = mode.is_none()
-                && srp
-                    .ctl
-                    .as_ref()
-                    .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
-                    .unwrap_or(false);
-            if queue_driven {
+            PhasorMode::Control => {
+                // `__phasor_k~f` with message-driven frequency / phase: the
+                // slot's inc is the INITIAL increment (from the arg, exactly as
+                // the constant phasor~), copied into a mutable cell.
                 let freq = match src.args.first() {
                     None => 0.0,
                     Some(a) => a.as_num().ok_or_else(|| {
                         format!("phasor~ (node {}) frequency arg is not a number", src.index)
                     })?,
                 };
-                if !oscs_order.iter().any(|(ni, _)| *ni == src.index) {
-                    oscs_order.push((src.index, arg_f32(freq) as f64));
-                }
-                return Ok(Signal::Ctl(src.index));
+                intern(oscs_order, arg_f32(freq) as f64);
+                Ok(Signal::Ctl(src.index))
             }
-            if let Some(mode) = mode {
-                if let Some(e) = patch.edges.iter().find(|e| {
-                    e.dst_node == src.index
-                        && e.dst_inlet == 1
-                        && patch
-                            .node(e.src_node)
-                            .map(|n| n.name.ends_with('~'))
-                            .unwrap_or(false)
-                }) {
-                    return Err(format!(
-                        "phasor~ (node {}) inlet 1 (phase reset) is connected to a signal (from                          node {}): only control (message) phase resets are supported",
-                        src.index, e.src_node
-                    ));
-                }
-                let intern = |oscs_order: &mut Vec<(usize, f64)>, freq: f64| -> usize {
-                    match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
-                        Some(i) => i,
-                        None => {
-                            oscs_order.push((src.index, freq));
-                            oscs_order.len() - 1
-                        }
-                    }
-                };
-                return match mode {
-                    PhasorMode::Signal => {
-                        // hvcc's `__phasor~f` (HLangPhasor.py: a signal on inlet 0):
-                        // phase zeroed, f2sc = (float)(2^32/sr) (`sPhasor_init`); the
-                        // frequency arg is unused. The slot's `inc` is unused too.
-                        let input = resolve_signal(
-                            patch,
-                            src.index,
-                            0,
-                            oscs_order,
-                            lops_order,
-                            noises_order,
-                            srp,
-                        )?;
-                        let idx = intern(oscs_order, 0.0);
-                        Ok(Signal::PhasorSig(src.index, idx, Box::new(input)))
-                    }
-                    PhasorMode::Control => {
-                        // `__phasor_k~f` with message-driven frequency / phase: the
-                        // slot's inc is the INITIAL increment (from the arg, exactly as
-                        // the constant phasor~), copied into a mutable cell.
-                        let freq = match src.args.first() {
-                            None => 0.0,
-                            Some(a) => a.as_num().ok_or_else(|| {
-                                format!(
-                                    "phasor~ (node {}) frequency arg is not a number",
-                                    src.index
-                                )
-                            })?,
-                        };
-                        intern(oscs_order, arg_f32(freq) as f64);
-                        Ok(Signal::Ctl(src.index))
-                    }
-                };
-            }
-            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-                let what = if e.dst_inlet == 0 {
-                    "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
+        };
+    }
+    if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+        let what = if e.dst_inlet == 0 {
+            "inlet 0 (frequency) is connected: signal-rate __phasor~f / runtime \
                      frequency changes are out of scope (only constant phasor~ <f>)"
-                } else {
-                    "inlet 1 (phase reset) is connected: control-rate phase reset is out of \
+        } else {
+            "inlet 1 (phase reset) is connected: control-rate phase reset is out of \
                      scope"
-                };
-                return Err(format!(
-                    "phasor~ (node {}) {} (from node {}, edge into inlet {})",
-                    src.index, what, e.src_node, e.dst_inlet
-                ));
-            }
-            // Default frequency 0 (hvcc `@hv_arg $1 frequency float 0`); a
-            // non-numeric arg is a hard error. hvcc's frequency is a C `float`
-            // promoted to double in `f*(HV_PHASOR_2_32/r)`, so round the arg
-            // through f32 first (a no-op for exactly representable values such
-            // as 440/330/220/1).
-            let freq = match src.args.first() {
-                None => 0.0,
-                Some(a) => a.as_num().ok_or_else(|| {
-                    format!("phasor~ (node {}) frequency arg is not a number", src.index)
-                })?,
-            };
-            let freq = arg_f32(freq) as f64;
-            // One phase slot per phasor~ node, interned in the shared slot table
-            // (first-encounter order) exactly like osc~.
-            let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    oscs_order.push((src.index, freq));
-                    oscs_order.len() - 1
-                }
-            };
-            Ok(Signal::Phasor(src.index, idx))
+        };
+        return Err(format!(
+            "phasor~ (node {}) {} (from node {}, edge into inlet {})",
+            src.index, what, e.src_node, e.dst_inlet
+        ));
+    }
+    // Default frequency 0 (hvcc `@hv_arg $1 frequency float 0`); a
+    // non-numeric arg is a hard error. hvcc's frequency is a C `float`
+    // promoted to double in `f*(HV_PHASOR_2_32/r)`, so round the arg
+    // through f32 first (a no-op for exactly representable values such
+    // as 440/330/220/1).
+    let freq = match src.args.first() {
+        None => 0.0,
+        Some(a) => a
+            .as_num()
+            .ok_or_else(|| format!("phasor~ (node {}) frequency arg is not a number", src.index))?,
+    };
+    let freq = arg_f32(freq) as f64;
+    // One phase slot per phasor~ node, interned in the shared slot table
+    // (first-encounter order) exactly like osc~.
+    let idx = match oscs_order.iter().position(|(ni, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            oscs_order.push((src.index, freq));
+            oscs_order.len() - 1
         }
-        "line~" => {
-            // Cycle 35 (R26): `line~` driven by the static loadbang schedule
-            // (`crate::control`; its creation args / inputs were validated there).
-            // Its per-sample kernel runs after the sample's control events and is
-            // pre-seeded into the memo (`emit_block_loop`).
-            if srp.ctl.is_none() {
-                return Err(format!("line~ (node {}) without a control plan", src.index));
-            }
-            if edge.src_outlet != 0 {
-                return Err(format!(
-                    "line~ (node {}) has no outlet {}",
-                    src.index, edge.src_outlet
-                ));
-            }
-            Ok(Signal::Ctl(src.index))
-        }
-        "adc~" if srp.adc_ok => {
-            // Cycle 61 (B66): hvcc's HLangAdc (quotes adc-cycle61 [P2] [P3] [V1]): no inlet, outlet k
-            // reads input buffer `channels[k] - 1`. pd2hv refuses a control connection into adc~
-            // ([P2] validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
-            // incoming edge is refused here.
-            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-                return Err(format!(
-                    "adc~ (node {}) has an incoming connection (from node {}, inlet {}): hvcc's adc \
+    };
+    Ok(Signal::Phasor(src.index, idx))
+}
+
+/// `line~` (`resolve_source`'s arm).
+fn resolve_line(
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // Cycle 35 (R26): `line~` driven by the static loadbang schedule
+    // (`crate::control`; its creation args / inputs were validated there).
+    // Its per-sample kernel runs after the sample's control events and is
+    // pre-seeded into the memo (`emit_block_loop`).
+    if srp.ctl.is_none() {
+        return Err(format!("line~ (node {}) without a control plan", src.index));
+    }
+    if edge.src_outlet != 0 {
+        return Err(format!(
+            "line~ (node {}) has no outlet {}",
+            src.index, edge.src_outlet
+        ));
+    }
+    Ok(Signal::Ctl(src.index))
+}
+
+/// `adc~` (`resolve_source`'s arm, taken only when `srp.adc_ok`).
+fn resolve_adc(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    // Cycle 61 (B66): hvcc's HLangAdc (quotes adc-cycle61 [P2] [P3] [V1]): no inlet, outlet k
+    // reads input buffer `channels[k] - 1`. pd2hv refuses a control connection into adc~
+    // ([P2] validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
+    // incoming edge is refused here.
+    if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+        return Err(format!(
+            "adc~ (node {}) has an incoming connection (from node {}, inlet {}): hvcc's adc \
                      has no inlet",
-                    src.index, e.src_node, e.dst_inlet
-                ));
-            }
-            let chans = adc_channels(src)?;
-            let c = *chans.get(edge.src_outlet).ok_or_else(|| {
-                format!(
-                    "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
-                    src.index,
-                    chans.len(),
-                    edge.src_outlet
-                )
-            })?;
-            let key = adc_out_key(src.index, edge.src_outlet);
-            let mut used = srp.adc_used.borrow_mut();
-            if !used.iter().any(|(k, _)| *k == key) {
-                used.push((key, c - 1));
-            }
-            Ok(Signal::Adc(key, c - 1))
-        }
-        "sig~" => {
-            // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
-            // NO signal inlet, just a creation-arg constant it emits every
-            // sample. The no-arg default is 0.0, matching hvcc (`sig~` with no
-            // arg → heavy `var`/`__var_k~f` with k=0, which emits `__hv_zero_f`
-            // = all zeros). A present arg is the constant. It is NOT routed
-            // through `resolve_binop_right` (it has no left operand); it is a
-            // leaf like `osc~` but with no phase accumulator. Because it is a
-            // first-class source here, it resolves identically whether it feeds
-            // a `dac~` inlet or a binop's inlet (the binop's `resolve_binop_right`
-            // recurses into `resolve_signal` on inlet 1, reaching this arm).
-            //
-            // hvcc's sig~ (pd2hv/libs/pd/sig~.pd) has ONE CONTROL `inlet`
-            // (runtime value); any connection into it is out of scope and was
-            // silently ignored before cycle 25 — now an honest hard error (C6).
-            // Cycle 36: a sig~ driven by the static loadbang schedule
-            // (`crate::control`) is hvcc's `__var~f` + `__varread~f`
-            // (HLangVar.py:41-52): its value cell is pre-seeded each sample.
-            let msg_driven = srp
-                .ctl
-                .as_ref()
-                .map(|c| c.sigs.iter().any(|x| x.0 == src.index))
-                .unwrap_or(false);
-            // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER's `snapshot~ -> *~ right` var, quotes hpsig-cycle97 HP16 HP17): a
-            // queue-lowered `snapshot~` has a CONTROL outlet -- its float is a message scheduled for the next sample -- so
-            // an edge from one into a message-driven `sig~` is the message that sets the var, not a signal connection.
-            let q_snap_src = |i: usize| {
-                srp.ctl
-                    .as_ref()
-                    .and_then(|c| c.queue.as_ref())
-                    .map(|q| {
-                        q.snaps.iter().any(|s| s.node == i)
+            src.index, e.src_node, e.dst_inlet
+        ));
+    }
+    let chans = adc_channels(src)?;
+    let c = *chans.get(edge.src_outlet).ok_or_else(|| {
+        format!(
+            "adc~ (node {}) has {} outlet(s) but outlet {} is connected",
+            src.index,
+            chans.len(),
+            edge.src_outlet
+        )
+    })?;
+    let key = adc_out_key(src.index, edge.src_outlet);
+    let mut used = srp.adc_used.borrow_mut();
+    if !used.iter().any(|(k, _)| *k == key) {
+        used.push((key, c - 1));
+    }
+    Ok(Signal::Adc(key, c - 1))
+}
+
+/// `sig~` (`resolve_source`'s arm).
+fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result<Signal, String> {
+    // `sig~` is a constant SOURCE (a `SignalVar`), NOT a binop: it has
+    // NO signal inlet, just a creation-arg constant it emits every
+    // sample. The no-arg default is 0.0, matching hvcc (`sig~` with no
+    // arg → heavy `var`/`__var_k~f` with k=0, which emits `__hv_zero_f`
+    // = all zeros). A present arg is the constant. It is NOT routed
+    // through `resolve_binop_right` (it has no left operand); it is a
+    // leaf like `osc~` but with no phase accumulator. Because it is a
+    // first-class source here, it resolves identically whether it feeds
+    // a `dac~` inlet or a binop's inlet (the binop's `resolve_binop_right`
+    // recurses into `resolve_signal` on inlet 1, reaching this arm).
+    //
+    // hvcc's sig~ (pd2hv/libs/pd/sig~.pd) has ONE CONTROL `inlet`
+    // (runtime value); any connection into it is out of scope and was
+    // silently ignored before cycle 25 — now an honest hard error (C6).
+    // Cycle 36: a sig~ driven by the static loadbang schedule
+    // (`crate::control`) is hvcc's `__var~f` + `__varread~f`
+    // (HLangVar.py:41-52): its value cell is pre-seeded each sample.
+    let msg_driven = srp
+        .ctl
+        .as_ref()
+        .map(|c| c.sigs.iter().any(|x| x.0 == src.index))
+        .unwrap_or(false);
+    // Cycle 97 (w2-hpsig, _LICH_2LFO_GATER's `snapshot~ -> *~ right` var, quotes hpsig-cycle97 HP16 HP17): a
+    // queue-lowered `snapshot~` has a CONTROL outlet -- its float is a message scheduled for the next sample -- so
+    // an edge from one into a message-driven `sig~` is the message that sets the var, not a signal connection.
+    let q_snap_src = |i: usize| {
+        srp.ctl
+            .as_ref()
+            .and_then(|c| c.queue.as_ref())
+            .map(|q| {
+                q.snaps.iter().any(|s| s.node == i)
                             // Cycle 115 (w1-envthr, D2): in libpd / pdlang mode a queue-lowered `env~` / `threshold~`
                             // outlet is a message too (Pd's clock, run at the next tick start).
                             || (q.pd
                                 && (q.envs.iter().any(|e| e.node == i)
                                     || q.thrs.iter().any(|t| t.node == i)))
-                    })
+            })
+            .unwrap_or(false)
+    };
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index
+            && (!msg_driven
+                || (patch
+                    .node(e.src_node)
+                    .map(|n| n.name.ends_with('~'))
                     .unwrap_or(false)
-            };
-            if let Some(e) = patch.edges.iter().find(|e| {
-                e.dst_node == src.index
-                    && (!msg_driven
-                        || (patch
-                            .node(e.src_node)
-                            .map(|n| n.name.ends_with('~'))
-                            .unwrap_or(false)
-                            && !q_snap_src(e.src_node)))
-            }) {
-                return Err(format!(
-                    "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
+                    && !q_snap_src(e.src_node)))
+    }) {
+        return Err(format!(
+            "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
                      control inlet (runtime value), out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
-                ));
-            }
-            if msg_driven {
-                return Ok(Signal::Ctl(src.index));
-            }
-            let k = arg_f32(src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
-            Ok(Signal::Sig(src.index, k))
-        }
-        "noise~" => {
-            // `noise~` is hvcc's fifth COMPOSITE abstraction (cycle 21, D45) and the
-            // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
-            // VERIFIED incl. hvcc's generated C (C1, evidence section 1):
-            //   control: loadbang -> random 8.38861e+06 -> msg `$1 1` -> var x (int)
-            //            inlet ("set state") -> the same msg
-            //   signal:  var x -> __mul~i (16807) -> __cast~if -> __mul~f
-            //            (4.65661e-10) -> outlet~ ; __mul~i -> vario x (write-back)
-            // Lowered as the hardcoded source `Noise(node, slot)` — NO general
-            // abstraction loader, NO user-facing `random`: the loadbang chain is
-            // folded into an init-time int32 constant from the build's seed.
-            //
-            // The only inlet is the control "set state" inlet — out of scope, so
-            // ANY edge into noise~ is an honest hard error (C6).
-            if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
-                return Err(format!(
-                    "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
-                     control inlet is out of the signal-graph scope",
-                    src.index, e.dst_inlet, e.src_node
-                ));
-            }
-            // Creation args are IGNORED, matching hvcc (C1): noise~.pd declares no
-            // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
-            // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
-            // (cycle-21 evidence section 3). So `src.args` is not read.
-            let slot = match noises_order.iter().position(|ni| *ni == src.index) {
-                Some(i) => i,
-                None => {
-                    noises_order.push(src.index);
-                    noises_order.len() - 1
-                }
-            };
-            Ok(Signal::Noise(src.index, slot))
-        }
-        _ => unreachable!("resolve_edge sends only source classes to resolve_source"),
+            src.index, e.dst_inlet, e.src_node
+        ));
     }
+    if msg_driven {
+        return Ok(Signal::Ctl(src.index));
+    }
+    let k = arg_f32(src.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
+    Ok(Signal::Sig(src.index, k))
+}
+
+/// `noise~` (`resolve_source`'s arm).
+fn resolve_noise(
+    patch: &Patch,
+    src: &pdparse::Node,
+    noises_order: &mut Vec<usize>,
+) -> Result<Signal, String> {
+    // `noise~` is hvcc's fifth COMPOSITE abstraction (cycle 21, D45) and the
+    // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
+    // VERIFIED incl. hvcc's generated C (C1, evidence section 1):
+    //   control: loadbang -> random 8.38861e+06 -> msg `$1 1` -> var x (int)
+    //            inlet ("set state") -> the same msg
+    //   signal:  var x -> __mul~i (16807) -> __cast~if -> __mul~f
+    //            (4.65661e-10) -> outlet~ ; __mul~i -> vario x (write-back)
+    // Lowered as the hardcoded source `Noise(node, slot)` — NO general
+    // abstraction loader, NO user-facing `random`: the loadbang chain is
+    // folded into an init-time int32 constant from the build's seed.
+    //
+    // The only inlet is the control "set state" inlet — out of scope, so
+    // ANY edge into noise~ is an honest hard error (C6).
+    if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
+        return Err(format!(
+            "noise~ (node {}) inlet {} is connected (from node {}); the \"set state\" \
+                     control inlet is out of the signal-graph scope",
+            src.index, e.dst_inlet, e.src_node
+        ));
+    }
+    // Creation args are IGNORED, matching hvcc (C1): noise~.pd declares no
+    // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
+    // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
+    // (cycle-21 evidence section 3). So `src.args` is not read.
+    let slot = match noises_order.iter().position(|ni| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            noises_order.push(src.index);
+            noises_order.len() - 1
+        }
+    };
+    Ok(Signal::Noise(src.index, slot))
 }
 
 /// The vanilla signal binops: `*~`, `+~`, `-~`, `/~`, `max~`, `min~` and `pow~` (`resolve_edge`'s arms).

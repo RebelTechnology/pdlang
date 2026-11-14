@@ -17,7 +17,15 @@ pdlang: warning: p.pd:5:1: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet
 ```
 
 (inside a sub-patch or an abstraction too: the position is in that file; hvcc mode refuses such a patch, as hvcc does, with
-`error: ... hvcc refuses the patch` at the record, unless another diagnostic refuses it first). And the lowering prints `pdlang: warning: ...` lines for a few
+`error: ... hvcc refuses the patch` at the record, unless another diagnostic refuses it first). In the same modes a `#X connect`
+that repeats an earlier one of its canvas (same source, outlet, destination and inlet) is dropped, as vanilla Pd drops it ("io pair
+already connected"; Pd keeps one connection), with one line each:
+
+```
+pdlang: warning: p.pd:5:1: `#X connect 0 0 1 0` repeats the connection made at line 4 ("io pair already connected"); the repeat is dropped, as vanilla Pd drops it ("connection failed")
+```
+
+(hvcc mode keeps both connections and says nothing, as hvcc does). The warnings of a file come in parse order. And the lowering prints `pdlang: warning: ...` lines for a few
 constructs it accepts but cannot honour (a receive that no object sends to, a receive that hvcc would deliver host messages to in a
 patch that exports no host input). Those lines are the lowering's own, they do not name the file or a line, and they can be longer
 than 200 characters; turning them into positioned `file:line:col: warning:` diagnostics is not done yet. A failed compile writes no
