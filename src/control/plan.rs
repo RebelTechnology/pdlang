@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// Cycle 171 (w1-modecore): what `build_mode_core`'s prescan (the engagement gate, the class
+/// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
+/// the rest of the build reads (the original `patch` is not read after this).
+struct BmcPre {
+    exp: Patch,
+    origin: HashMap<usize, usize>,
+    syn_origin: HashMap<usize, (usize, String)>,
+    rand_init: HashMap<usize, u32>,
+    defs: Vec<TableDef>,
+    sigctl: bool,
+    init_bound0: usize,
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
@@ -502,6 +515,65 @@ impl ControlPlan {
         timed: bool,
         hl: &mut HostLess,
     ) -> Result<Option<ControlPlan>, String> {
+        // Cycle 171 (w1-modecore, M8 O7): a dispatcher over the phase functions below. The prescan
+        // works on the original `patch` and returns the expanded patch; every later phase reads it.
+        let pre = match Self::bmc_prescan(patch, timed, hl)? {
+            Some(pre) => pre,
+            None => return Ok(None),
+        };
+        let BmcPre {
+            exp,
+            origin,
+            syn_origin,
+            rand_init,
+            defs,
+            sigctl,
+            init_bound0,
+        } = pre;
+        let patch = &exp;
+        let (out, phasor_mode) = Self::bmc_edges(patch, timed, sigctl)?;
+        let loadbangs = Self::bmc_loadbangs(patch, &syn_origin, init_bound0)?;
+        Self::bmc_node_checks(patch, &out, timed, sigctl)?;
+        let (send_name, bus) = Self::bmc_buses(patch)?;
+        let (seq_origin, print_only) =
+            Self::bmc_seq_checks(patch, &out, &send_name, &bus, &origin, timed)?;
+        let (binop_stateful, list_fed, sigctl_plan) =
+            Self::bmc_binop_sigctl(patch, &out, &send_name, &bus, sigctl)?;
+        Self::bmc_assemble(
+            patch,
+            timed,
+            sigctl,
+            hl,
+            out,
+            send_name,
+            bus,
+            seq_origin,
+            binop_stateful,
+            list_fed,
+            rand_init,
+            phasor_mode,
+            print_only,
+            syn_origin,
+            sigctl_plan,
+            defs,
+            loadbangs,
+        )
+    }
+
+    // Cycle 171 (w1-modecore, M8 O7): `build_mode_core` split into the phase functions below, each
+    // moved verbatim, called by `build_mode_core` in the order it ran them. `BmcPre` carries the
+    // locals the expansion produces that the later phases read; the other phases pass their results
+    // on directly. The `node` closure (`patch.node(i).ok_or_else(..)`) is recreated in each phase
+    // that used it, unchanged.
+
+    /// The engagement gate, the class refusals and the value-object expansion: everything on the
+    /// ORIGINAL `patch`. `Ok(None)` means the patch is not engaged (`build_mode_core` returns it).
+    #[allow(clippy::type_complexity)]
+    fn bmc_prescan(
+        patch: &Patch,
+        timed: bool,
+        hl: &mut HostLess,
+    ) -> Result<Option<BmcPre>, String> {
         let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
             is_engaging(n)
@@ -541,112 +613,8 @@ impl ControlPlan {
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an
         // `r` / `receive` whose name has an internal sender is an internal control
         // bus (hvcc `group_control_receivers`); without one it stays host input.
-        let unconnected = |i: usize| {
-            !patch
-                .edges
-                .iter()
-                .any(|e| e.src_node == i || e.dst_node == i)
-        };
         for n in &patch.nodes {
-            if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index) {
-                continue;
-            }
-            // Cycle 50: a named, unconnected `table` is a declaration (table_defs).
-            if n.kind == NodeKind::Object
-                && n.name == "table"
-                && !n.args.is_empty()
-                && unconnected(n.index)
-            {
-                continue;
-            }
-            // Cycle 50: a `tabread` / `tabwrite` with no arg names hvcc's own verdict
-            // (hvcc's expect-error vector test_tabread_no_args).
-            if is_table_obj(n) && n.args.is_empty() {
-                return Err(cerr(
-                    n,
-                    &format!(
-                        "`{}` needs a table name (pd2hv: \"There is a missing required argument \
-                         named \\\"table\\\"\", ERROR_MISSING_REQUIRED_ARGUMENT); {}",
-                        n.name, HVCC_REJECTS
-                    ),
-                ));
-            }
-            // Cycle 47: a fed `tgl` without names, observed through `print`, is
-            // libs/pd/tgl.pd (an input-less one keeps the host-input refusal, B26).
-            if n.name == "tgl" && observable.contains(&n.index) {
-                continue;
-            }
-            if is_recv_obj(n) {
-                let name = bus_name(n)?;
-                if senders.contains(&name) {
-                    continue;
-                }
-                // A `;` remote part that could not be built may be its sender.
-                if let Err(e) = &aug_res {
-                    return Err(e.clone());
-                }
-                // Cycle 52 (D102): no in-patch `s` sender. hvcc keeps it as a receiver the host
-                // may address by hash (scheduleMessageForReceiver); the only run-time-named
-                // in-patch send is `list store`'s `send` (HvControlList.c cList_store_send),
-                // whose names the compile-time simulation knows exactly (static path: a `send`
-                // refuses; timed path: every name sent is recorded). So it never fires in any
-                // run pdlang can make (no host message input, B60). A receive whose output can
-                // reach a signal object keeps its refusal (not measured).
-                if !raw_reaches_signal(patch, n.index) {
-                    if hl.legacy.is_none() {
-                        if let Some(why) = refused_reason_m(n, timed) {
-                            hl.legacy = Some(cerr(n, why));
-                        }
-                    }
-                    if !hl.recv.iter().any(|(_, m)| *m == name) {
-                        hl.recv.push((n.index, name));
-                    }
-                    continue;
-                }
-            }
-            // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
-            // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
-            // Cycle 148 (w1-tabosc): `tabosc4~` too. Cycle 149 (w1-tabplay): `tabplay~` too.
-            if patch.compat.follows_pd()
-                && n.kind == NodeKind::Object
-                && matches!(
-                    n.name.as_str(),
-                    "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~"
-                )
-            {
-                continue;
-            }
-            // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in slice0 (or refuses them
-            // with their cause, slice0/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
-            // Cycle 165 (w1-hvtabwrite): a `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
-            // stopped): slice0 checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
-            // queue above.
-            if n.kind == NodeKind::Object && n.name == "tabwrite~" {
-                continue;
-            }
-            if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
-                // A table the control layer writes at run time is refused here, naming the reader (hvcc's reader
-                // takes the table's size once, at load; reading the written ctx table is a later step).
-                if let Some(Arg::Sym(t)) = n.args.first() {
-                    if let Some(w) = patch.nodes.iter().find(|w| {
-                        w.kind == NodeKind::Object
-                            && matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
-                            && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t))
-                    }) {
-                        return Err(cerr(
-                            n,
-                            &format!(
-                                "{}: table `{}`: a control `{}` writes it (node {})",
-                                HV_TABREAD_REFUSAL, t, w.name, w.index
-                            ),
-                        ));
-                    }
-                }
-                continue;
-            }
-            if let Some(why) = refused_reason_m(n, timed) {
-                return Err(cerr(n, why));
-            }
+            Self::bmc_class_refusal(patch, n, timed, &senders, &observable, &aug_res, hl)?;
         }
         let (aug, origin) = aug_res?;
         // Cycle 52: `symbol <word>` feeding only `list store` messages (the hash names a
@@ -671,7 +639,165 @@ impl ControlPlan {
         let (exp, syn_origin) = expand_values(&aug, &skip)?;
         // Cycle 63 (B54): the build seeds belong to the user `random` boxes, which the expansion replaces.
         let rand_init = random_seed_map(patch)?;
-        let patch = &exp;
+        Ok(Some(BmcPre {
+            exp,
+            origin,
+            syn_origin,
+            rand_init,
+            defs,
+            sigctl,
+            init_bound0,
+        }))
+    }
+
+    /// One node's class-refusal check (the body of `bmc_prescan`'s refusal scan; a `continue` in
+    /// the original is a `return Ok(())` here). `aug_res`'s error is reported for an unmatched
+    /// receive, and `hl` records the receives lowered as never-firing.
+    fn bmc_class_refusal(
+        patch: &Patch,
+        n: &Node,
+        timed: bool,
+        senders: &HashSet<String>,
+        observable: &HashSet<usize>,
+        aug_res: &Result<(Patch, HashMap<usize, usize>), String>,
+        hl: &mut HostLess,
+    ) -> Result<(), String> {
+        let unconnected = |i: usize| {
+            !patch
+                .edges
+                .iter()
+                .any(|e| e.src_node == i || e.dst_node == i)
+        };
+        if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index) {
+            return Ok(());
+        }
+        // Cycle 50: a named, unconnected `table` is a declaration (table_defs).
+        if n.kind == NodeKind::Object
+            && n.name == "table"
+            && !n.args.is_empty()
+            && unconnected(n.index)
+        {
+            return Ok(());
+        }
+        // Cycle 50: a `tabread` / `tabwrite` with no arg names hvcc's own verdict
+        // (hvcc's expect-error vector test_tabread_no_args).
+        if is_table_obj(n) && n.args.is_empty() {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`{}` needs a table name (pd2hv: \"There is a missing required argument \
+                     named \\\"table\\\"\", ERROR_MISSING_REQUIRED_ARGUMENT); {}",
+                    n.name, HVCC_REJECTS
+                ),
+            ));
+        }
+        // Cycle 47: a fed `tgl` without names, observed through `print`, is
+        // libs/pd/tgl.pd (an input-less one keeps the host-input refusal, B26).
+        if n.name == "tgl" && observable.contains(&n.index) {
+            return Ok(());
+        }
+        if is_recv_obj(n) && Self::bmc_recv_refusal(patch, n, timed, senders, aug_res, hl)? {
+            return Ok(());
+        }
+        // Cycle 146 (w2-tabsig, D5 step 2b): in libpd / pdlang mode a `tabread~` / `tabread4~` is a signal object
+        // slice0 lowers (or refuses with its cause, slice0/eval/tabsig.rs); hvcc mode keeps its text.
+        // Cycle 148 (w1-tabosc): `tabosc4~` too. Cycle 149 (w1-tabplay): `tabplay~` too.
+        if patch.compat.follows_pd()
+            && n.kind == NodeKind::Object
+            && matches!(
+                n.name.as_str(),
+                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~"
+            )
+        {
+            return Ok(());
+        }
+        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in slice0 (or refuses them
+        // with their cause, slice0/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
+        // Cycle 165 (w1-hvtabwrite): a `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
+        // stopped): slice0 checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
+        // queue above.
+        if n.kind == NodeKind::Object && n.name == "tabwrite~" {
+            return Ok(());
+        }
+        if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+            // A table the control layer writes at run time is refused here, naming the reader (hvcc's reader
+            // takes the table's size once, at load; reading the written ctx table is a later step).
+            if let Some(Arg::Sym(t)) = n.args.first() {
+                if let Some(w) = patch.nodes.iter().find(|w| {
+                    w.kind == NodeKind::Object
+                        && matches!(w.name.as_str(), "tabwrite" | "array" | "soundfiler")
+                        && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == t))
+                }) {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "{}: table `{}`: a control `{}` writes it (node {})",
+                            HV_TABREAD_REFUSAL, t, w.name, w.index
+                        ),
+                    ));
+                }
+            }
+            return Ok(());
+        }
+        if let Some(why) = refused_reason_m(n, timed) {
+            return Err(cerr(n, why));
+        }
+        Ok(())
+    }
+
+    /// The `receive` branch of `bmc_class_refusal`. `Ok(true)` means the node is handled (the
+    /// caller skips it): either an in-patch sender exists, or the receive is lowered as
+    /// never-firing (recorded in `hl`). `Ok(false)` falls through to the remaining checks.
+    fn bmc_recv_refusal(
+        patch: &Patch,
+        n: &Node,
+        timed: bool,
+        senders: &HashSet<String>,
+        aug_res: &Result<(Patch, HashMap<usize, usize>), String>,
+        hl: &mut HostLess,
+    ) -> Result<bool, String> {
+        let name = bus_name(n)?;
+        if senders.contains(&name) {
+            return Ok(true);
+        }
+        // A `;` remote part that could not be built may be its sender.
+        if let Err(e) = &aug_res {
+            return Err(e.clone());
+        }
+        // Cycle 52 (D102): no in-patch `s` sender. hvcc keeps it as a receiver the host
+        // may address by hash (scheduleMessageForReceiver); the only run-time-named
+        // in-patch send is `list store`'s `send` (HvControlList.c cList_store_send),
+        // whose names the compile-time simulation knows exactly (static path: a `send`
+        // refuses; timed path: every name sent is recorded). So it never fires in any
+        // run pdlang can make (no host message input, B60). A receive whose output can
+        // reach a signal object keeps its refusal (not measured).
+        if !raw_reaches_signal(patch, n.index) {
+            if hl.legacy.is_none() {
+                if let Some(why) = refused_reason_m(n, timed) {
+                    hl.legacy = Some(cerr(n, why));
+                }
+            }
+            if !hl.recv.iter().any(|(_, m)| *m == name) {
+                hl.recv.push((n.index, name));
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Edge classification + section-5 checks, then the `phasor~` modes.
+    #[allow(clippy::type_complexity)]
+    fn bmc_edges(
+        patch: &Patch,
+        timed: bool,
+        sigctl: bool,
+    ) -> Result<
+        (
+            HashMap<(usize, usize), Vec<(usize, usize)>>,
+            HashMap<usize, PhasorMode>,
+        ),
+        String,
+    > {
         let node = |i: usize| {
             patch
                 .node(i)
@@ -683,148 +809,7 @@ impl ControlPlan {
         for e in &patch.edges {
             let s = node(e.src_node)?;
             let d = node(e.dst_node)?;
-            // Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~` no message drives (none reaches this static schedule's
-            // patches otherwise: `tabw_queue_plan`) never plays, so its done outlet never sends (Pd: no clock is set
-            // while `npoints <= phase`): its connections are dropped.
-            if patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet) {
-                continue;
-            }
-            if !is_signal_obj(s)
-                && e.src_node == e.dst_node
-                && !(s.name == "del" || s.name == "delay")
-            {
-                // B37 (cycle 41): hvcc fails at generation on a control object
-                // connected to its own inlet (hv2ir `HeavyLangObject.py`
-                // `replace_connection`: ValueError ... is not in list). A `del`
-                // feeding itself keeps its pre-cycle-41 self-retrigger refusal
-                // (row herr35_h10_self_retrigger, B26).
-                return Err(cerr(
-                    s,
-                    &format!(
-                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
-                         generation on a control self-connection, so it is not supported",
-                        e.src_outlet, e.dst_inlet
-                    ),
-                ));
-            }
-            if is_send_obj(s) {
-                return Err(cerr(s, "a control send has no outlet"));
-            }
-            if is_recv_obj(d) {
-                return Err(cerr(
-                    d,
-                    "a connection into a control receive (setting its name) is not supported",
-                ));
-            }
-            if is_send_obj(d) && e.dst_inlet != 0 {
-                // pd2hv PdSendObject.validate_configuration: "Connections to the
-                // right inlet of a send object are not supported."
-                return Err(cerr(
-                    d,
-                    "a connection into the right inlet of a control send is not supported \
-                     (hvcc: a name should be given)",
-                ));
-            }
-            // Cycle 53: a signal -> control object's outlets are MESSAGE outlets; its left inlet
-            // takes a signal and messages, `threshold~`'s right inlet messages only.
-            let s_sigctl = sigctl && crate::pdparse::is_sigctl_class(&s.name);
-            let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
-            if is_signal_obj(s) && !s_sigctl {
-                if d_sigctl && e.dst_inlet != 0 {
-                    return Err(cerr(d, SIGCTL_INLET_REFUSAL));
-                }
-                if !is_signal_obj(d) {
-                    return Err(format!(
-                        "control: signal edge from `{}` (node {}) into the control object `{}` \
-                         (node {}) inlet {}: control that reads a signal is outside the static \
-                         loadbang schedule",
-                        s.name, s.index, d.name, d.index, e.dst_inlet
-                    ));
-                }
-                if d.name == "line~" {
-                    return Err(format!(
-                        "control: signal edge from `{}` (node {}) into `line~` (node {}) inlet \
-                         {}: line~ takes only control messages",
-                        s.name, s.index, d.index, e.dst_inlet
-                    ));
-                }
-                if d.name == "phasor~" && e.dst_inlet == 0 {
-                    phasor_mode.insert(d.index, PhasorMode::Signal);
-                }
-                continue;
-            }
-            // A control (message) edge.
-            if !is_ctl_supported_m(s, timed) {
-                return Err(cerr(
-                    s,
-                    "is not a supported control source (loadbang, msg, t, del, bng)",
-                ));
-            }
-            if s.name == "bng" {
-                // an input-less bng never fires: its edges carry nothing.
-                continue;
-            }
-            if d.name == "sig~" || d.name == "osc~" {
-                // Cycle 36: sig~ (`__var~f`, one inlet) and osc~ (inlet 0 =
-                // frequency, inlet 1 = phase of its `__phasor_k~f`).
-                let n_in = if d.name == "sig~" { 1 } else { 2 };
-                if e.dst_inlet >= n_in {
-                    return Err(format!(
-                        "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
-                         {} has {} inlet(s) in hvcc",
-                        s.name, s.index, d.name, d.index, e.dst_inlet, d.name, n_in
-                    ));
-                }
-            } else if d_sigctl {
-                let n_in = if d.name == "snapshot~" { 1 } else { 2 };
-                if e.dst_inlet >= n_in {
-                    return Err(cerr(d, TIMED_INLET_REFUSAL));
-                }
-            } else if d.name == "vcf~" && e.dst_inlet == 2 {
-                // Cycle 70 (w1-fm6): vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
-                // signal inlet: say so (the generic text below called vcf~ "signal-only", judge cycle 69).
-                return Err(format!(
-                    "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
-                    s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
-                ));
-            } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
-                // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (a `set`)
-                // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
-                // `sig~` (`tabosc_scalar_inlets`; cycle 152: over a written table too, a queue signal target then).
-                // Cycle 151 (w1-taboscphase): a message into its phase inlet makes
-                // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
-                continue;
-            } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
-                // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
-                // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
-                // inlet"); the generic text below ("signal-only object") named the wrong cause.
-                if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
-                    return Err(binop_mix_refusal(patch, d));
-                }
-                return Err(format!(
-                    "control: message edge from `{}` (node {}) into the signal-only object `{}` \
-                     (node {}) inlet {}: a message edge into a signal-only object is not \
-                     supported",
-                    s.name, s.index, d.name, d.index, e.dst_inlet
-                ));
-            }
-            if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) {
-                return Err(cerr(d, "is not a supported control target"));
-            }
-            if d.name == "loadbang" || d.name == "bng" {
-                return Err(cerr(
-                    d,
-                    "a loadbang / bng with an input (runtime input) is not supported",
-                ));
-            }
-            // Cycle 40: control fan-out in hvcc's order = `#X connect` file order
-            // (pd2hv `PdGraph` appends each connection; hv2ir
-            // `HeavyLangObject.add_connection` appends and `replace_connection`
-            // keeps the outlet order through every reduction; ir2c emits one call
-            // per outlet connection in that order — DESIGN-control-runtime sec. 6).
-            out.entry((e.src_node, e.src_outlet))
-                .or_default()
-                .push((e.dst_node, e.dst_inlet));
+            Self::bmc_classify_edge(patch, e, s, d, timed, sigctl, &mut out, &mut phasor_mode)?;
         }
         // phasor~ modes; message edges into a signal-rate phasor~'s inlet 0.
         for e in &patch.edges {
@@ -847,6 +832,171 @@ impl ControlPlan {
                 }
             }
         }
+        Ok((out, phasor_mode))
+    }
+
+    /// One edge's classification + section-5 checks (the body of `bmc_edges`'s first loop; a
+    /// `continue` in the original is a `return Ok(())` here, so the loop moves to the next edge).
+    #[allow(clippy::too_many_arguments)]
+    fn bmc_classify_edge(
+        patch: &Patch,
+        e: &Edge,
+        s: &Node,
+        d: &Node,
+        timed: bool,
+        sigctl: bool,
+        out: &mut HashMap<(usize, usize), Vec<(usize, usize)>>,
+        phasor_mode: &mut HashMap<usize, PhasorMode>,
+    ) -> Result<(), String> {
+        // Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~` no message drives (none reaches this static schedule's
+        // patches otherwise: `tabw_queue_plan`) never plays, so its done outlet never sends (Pd: no clock is set
+        // while `npoints <= phase`): its connections are dropped.
+        if patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet) {
+            return Ok(());
+        }
+        if !is_signal_obj(s) && e.src_node == e.dst_node && !(s.name == "del" || s.name == "delay")
+        {
+            // B37 (cycle 41): hvcc fails at generation on a control object
+            // connected to its own inlet (hv2ir `HeavyLangObject.py`
+            // `replace_connection`: ValueError ... is not in list). A `del`
+            // feeding itself keeps its pre-cycle-41 self-retrigger refusal
+            // (row herr35_h10_self_retrigger, B26).
+            return Err(cerr(
+                s,
+                &format!(
+                    "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
+                     generation on a control self-connection, so it is not supported",
+                    e.src_outlet, e.dst_inlet
+                ),
+            ));
+        }
+        if is_send_obj(s) {
+            return Err(cerr(s, "a control send has no outlet"));
+        }
+        if is_recv_obj(d) {
+            return Err(cerr(
+                d,
+                "a connection into a control receive (setting its name) is not supported",
+            ));
+        }
+        if is_send_obj(d) && e.dst_inlet != 0 {
+            // pd2hv PdSendObject.validate_configuration: "Connections to the
+            // right inlet of a send object are not supported."
+            return Err(cerr(
+                d,
+                "a connection into the right inlet of a control send is not supported \
+                 (hvcc: a name should be given)",
+            ));
+        }
+        // Cycle 53: a signal -> control object's outlets are MESSAGE outlets; its left inlet
+        // takes a signal and messages, `threshold~`'s right inlet messages only.
+        let s_sigctl = sigctl && crate::pdparse::is_sigctl_class(&s.name);
+        let d_sigctl = sigctl && crate::pdparse::is_sigctl_class(&d.name);
+        if is_signal_obj(s) && !s_sigctl {
+            if d_sigctl && e.dst_inlet != 0 {
+                return Err(cerr(d, SIGCTL_INLET_REFUSAL));
+            }
+            if !is_signal_obj(d) {
+                return Err(format!(
+                    "control: signal edge from `{}` (node {}) into the control object `{}` \
+                     (node {}) inlet {}: control that reads a signal is outside the static \
+                     loadbang schedule",
+                    s.name, s.index, d.name, d.index, e.dst_inlet
+                ));
+            }
+            if d.name == "line~" {
+                return Err(format!(
+                    "control: signal edge from `{}` (node {}) into `line~` (node {}) inlet \
+                     {}: line~ takes only control messages",
+                    s.name, s.index, d.index, e.dst_inlet
+                ));
+            }
+            if d.name == "phasor~" && e.dst_inlet == 0 {
+                phasor_mode.insert(d.index, PhasorMode::Signal);
+            }
+            return Ok(());
+        }
+        // A control (message) edge.
+        if !is_ctl_supported_m(s, timed) {
+            return Err(cerr(
+                s,
+                "is not a supported control source (loadbang, msg, t, del, bng)",
+            ));
+        }
+        if s.name == "bng" {
+            // an input-less bng never fires: its edges carry nothing.
+            return Ok(());
+        }
+        if d.name == "sig~" || d.name == "osc~" {
+            // Cycle 36: sig~ (`__var~f`, one inlet) and osc~ (inlet 0 =
+            // frequency, inlet 1 = phase of its `__phasor_k~f`).
+            let n_in = if d.name == "sig~" { 1 } else { 2 };
+            if e.dst_inlet >= n_in {
+                return Err(format!(
+                    "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: \
+                     {} has {} inlet(s) in hvcc",
+                    s.name, s.index, d.name, d.index, e.dst_inlet, d.name, n_in
+                ));
+            }
+        } else if d_sigctl {
+            let n_in = if d.name == "snapshot~" { 1 } else { 2 };
+            if e.dst_inlet >= n_in {
+                return Err(cerr(d, TIMED_INLET_REFUSAL));
+            }
+        } else if d.name == "vcf~" && e.dst_inlet == 2 {
+            // Cycle 70 (w1-fm6): vcf~ inlet 2 is libs/pd vcf~.pd's CONTROL `inlet q` ([C1]-[C3]), not a
+            // signal inlet: say so (the generic text below called vcf~ "signal-only", judge cycle 69).
+            return Err(format!(
+                "control: message edge from `{}` (node {}) into `vcf~` (node {}) inlet 2: {}",
+                s.name, s.index, d.index, VCF_Q_STATIC_REFUSAL
+            ));
+        } else if d.name == "tabosc4~" && patch.compat.follows_pd() {
+            // Cycle 148 (w1-tabosc): in libpd / pdlang mode slice0 names why a message into `tabosc4~` (a `set`)
+            // is not lowered (eval/tabsig.rs `pd_tabosc`); a float frequency arrives here through its inserted
+            // `sig~` (`tabosc_scalar_inlets`; cycle 152: over a written table too, a queue signal target then).
+            // Cycle 151 (w1-taboscphase): a message into its phase inlet makes
+            // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
+            return Ok(());
+        } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
+            // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
+            // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
+            // inlet"); the generic text below ("signal-only object") named the wrong cause.
+            if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
+                return Err(binop_mix_refusal(patch, d));
+            }
+            return Err(format!(
+                "control: message edge from `{}` (node {}) into the signal-only object `{}` \
+                 (node {}) inlet {}: a message edge into a signal-only object is not \
+                 supported",
+                s.name, s.index, d.name, d.index, e.dst_inlet
+            ));
+        }
+        if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) {
+            return Err(cerr(d, "is not a supported control target"));
+        }
+        if d.name == "loadbang" || d.name == "bng" {
+            return Err(cerr(
+                d,
+                "a loadbang / bng with an input (runtime input) is not supported",
+            ));
+        }
+        // Cycle 40: control fan-out in hvcc's order = `#X connect` file order
+        // (pd2hv `PdGraph` appends each connection; hv2ir
+        // `HeavyLangObject.add_connection` appends and `replace_connection`
+        // keeps the outlet order through every reduction; ir2c emits one call
+        // per outlet connection in that order — DESIGN-control-runtime sec. 6).
+        out.entry((e.src_node, e.src_outlet))
+            .or_default()
+            .push((e.dst_node, e.dst_inlet));
+        Ok(())
+    }
+
+    /// The `loadbang` ordering (hvcc's `__hv_init` priority).
+    fn bmc_loadbangs<'a>(
+        patch: &'a Patch,
+        syn_origin: &HashMap<usize, (usize, String)>,
+        init_bound0: usize,
+    ) -> Result<Vec<&'a Node>, String> {
         let loadbangs: Vec<&Node> = patch
             .nodes
             .iter()
@@ -948,6 +1098,16 @@ impl ControlPlan {
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
             loadbangs.sort_by_key(|n| at[&n.index]);
         }
+        Ok(loadbangs)
+    }
+
+    /// The per-node creation-argument checks (refusals only).
+    fn bmc_node_checks(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        timed: bool,
+        sigctl: bool,
+    ) -> Result<(), String> {
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
                 continue;
@@ -963,7 +1123,7 @@ impl ControlPlan {
                     return Err(cerr(n, "line~ creation arguments are not supported"))
                 }
                 "t" | "trigger" => {
-                    if trigger_s_to_print(patch, &out, n) {
+                    if trigger_s_to_print(patch, out, n) {
                         trigger_casts_s(n)?;
                     } else {
                         trigger_casts(n)?;
@@ -1003,13 +1163,14 @@ impl ControlPlan {
                 _ => {}
             }
         }
-        // Cycle 41: internal control buses. Every `s`/`send` name, and per name
-        // its receivers in hvcc's call order: `group_control_receivers` sorts the
-        // receivers by `priority` DESCENDING (`receivers.sort(key=lambda x:
-        // x.args["priority"], reverse=True)`), with pd2hv's default priority
-        // `(parent_graph.get_depth() * 1000) - instance` (PdReceiveObject.to_hv:
-        // "deeper receivers fire first. Receivers on the same level fire in the
-        // order of instantiation"). In one flat canvas that is FILE order.
+        Ok(())
+    }
+
+    /// The internal control buses: every `s`/`send` name and its receivers in hvcc's call order.
+    #[allow(clippy::type_complexity)]
+    fn bmc_buses(
+        patch: &Patch,
+    ) -> Result<(HashMap<usize, String>, HashMap<String, Vec<usize>>), String> {
         let mut send_name: HashMap<usize, String> = HashMap::new();
         let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
         for n in &patch.nodes {
@@ -1033,9 +1194,27 @@ impl ControlPlan {
                 v.sort_by_key(|i| rank(*i));
             }
         }
+        Ok((send_name, bus))
+    }
+
+    /// The self-rearming check, the `,` / `;` sequence origins and their signal-reach refusal, the
+    /// print-only set, and the message-box / print parse checks.
+    fn bmc_seq_checks(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        send_name: &HashMap<usize, String>,
+        bus: &HashMap<String, Vec<usize>>,
+        origin: &HashMap<usize, usize>,
+        timed: bool,
+    ) -> Result<(HashMap<usize, usize>, HashSet<usize>), String> {
+        let node = |i: usize| {
+            patch
+                .node(i)
+                .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+        };
         // Cycle 45: an unbounded (self-rearming) timed stream is refused first.
         if timed {
-            check_self_rearming(patch, &out, &send_name, &bus)?;
+            check_self_rearming(patch, out, send_name, bus)?;
         }
         // Message boxes with `,` / `;` (and the boxes their `;` parts became),
         // each mapped to the original box (named in diagnostics).
@@ -1051,12 +1230,12 @@ impl ControlPlan {
             let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
-                if reaches_signal(patch, &out, &send_name, &bus, start) {
+                if reaches_signal(patch, out, send_name, bus, start) {
                     return Err(cerr(node(org)?, SEQ_REFUSAL));
                 }
             }
         }
-        let print_only = print_only_nodes(patch, &out, &send_name, &bus, &seq_origin, timed);
+        let print_only = print_only_nodes(patch, out, send_name, bus, &seq_origin, timed);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
                 let allow = print_only.contains(&n.index);
@@ -1076,6 +1255,18 @@ impl ControlPlan {
                 print_label(n)?;
             }
         }
+        Ok((seq_origin, print_only))
+    }
+
+    /// The stateful-binop set, the list-fed inlets and the `snapshot~` / `threshold~` plan.
+    #[allow(clippy::type_complexity)]
+    fn bmc_binop_sigctl(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        send_name: &HashMap<usize, String>,
+        bus: &HashMap<String, Vec<usize>>,
+        sigctl: bool,
+    ) -> Result<(HashSet<usize>, HashSet<(usize, usize)>, Option<SigCtl>), String> {
         // hvcc's `HLangBinop.reduce`: `has_inlet_connection_format("cc")` (a
         // control connection on BOTH inlets) -> the stateful `__add`; `"c_"` ->
         // the constant `__add_k`. `div` is `libs/pd/div.pd`, whose `__intdiv` is
@@ -1094,85 +1285,118 @@ impl ControlPlan {
             })
             .map(|(n, _)| n.index)
             .collect();
-        let list_fed = list_fed_inlets(patch, &out, &send_name, &bus);
+        let list_fed = list_fed_inlets(patch, out, send_name, bus);
         // Cycle 53: at most one `snapshot~` and one `threshold~`; a `threshold~` bang reaches only
         // prints (directly or through bng's `__cast_b`), collected in hvcc's call order.
         let sigctl_plan = if sigctl {
-            let of = |c: &str| -> Vec<&Node> {
-                patch
-                    .nodes
-                    .iter()
-                    .filter(|n| n.kind == NodeKind::Object && n.name == c)
-                    .collect()
-            };
-            let (snaps, thrs) = (of("snapshot~"), of("threshold~"));
-            // Cycle 56: several `snapshot~`s on the root canvas are ordered as hvcc's signal
-            // functions (`snapshot_signal_order`); a nested one next to another, or a second
-            // `threshold~`, keeps the cycle-53 refusal (B26).
-            let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
-            if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
-                return Err(cerr(
-                    if thrs.len() > 1 {
-                        thrs[1]
-                    } else {
-                        snaps.iter().copied().find(nested).unwrap_or(snaps[1])
-                    },
-                    SIGCTL_MANY_REFUSAL,
-                ));
-            }
-            let snaps = snapshot_signal_order(patch, &snaps);
-            let thr = match thrs.first() {
-                None => None,
-                Some(t) => {
-                    let (t_val, t_deb, r_val, r_deb) = thr_args(t)?;
-                    let mut outs: [Vec<String>; 2] = [Vec::new(), Vec::new()];
-                    for (k, labels) in outs.iter_mut().enumerate() {
-                        fn walk(
-                            patch: &Patch,
-                            out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
-                            from: (usize, usize),
-                            t: &Node,
-                            labels: &mut Vec<String>,
-                            depth: usize,
-                        ) -> Result<(), String> {
-                            if depth > MAX_DEPTH {
-                                return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
-                            }
-                            for (d, di) in out.get(&from).cloned().unwrap_or_default() {
-                                let dn = patch
-                                    .node(d)
-                                    .ok_or_else(|| cerr(t, SIGCTL_THR_OUT_REFUSAL))?;
-                                if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
-                                    labels.push(print_label(dn)?);
-                                } else if dn.name == HV_CAST_B && di == 0 {
-                                    walk(patch, out, (d, 0), t, labels, depth + 1)?;
-                                } else {
-                                    return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
-                                }
-                            }
-                            Ok(())
-                        }
-                        walk(patch, &out, (t.index, k), t, labels, 0)?;
-                    }
-                    Some(ThrPlan {
-                        node: t.index,
-                        t_val,
-                        t_deb,
-                        r_val,
-                        r_deb,
-                        outs,
-                        pd: patch.compat.follows_pd(),
-                    })
-                }
-            };
-            Some(SigCtl {
-                snaps,
-                thr,
-                pd: patch.compat.follows_pd(),
-            })
+            Self::bmc_sigctl_plan(patch, out)?
         } else {
             None
         };
+        Ok((binop_stateful, list_fed, sigctl_plan))
+    }
+
+    /// The `snapshot~` / `threshold~` plan (the body of `bmc_binop_sigctl`'s `if sigctl` branch).
+    fn bmc_sigctl_plan(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    ) -> Result<Option<SigCtl>, String> {
+        let of = |c: &str| -> Vec<&Node> {
+            patch
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Object && n.name == c)
+                .collect()
+        };
+        let (snaps, thrs) = (of("snapshot~"), of("threshold~"));
+        // Cycle 56: several `snapshot~`s on the root canvas are ordered as hvcc's signal
+        // functions (`snapshot_signal_order`); a nested one next to another, or a second
+        // `threshold~`, keeps the cycle-53 refusal (B26).
+        let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
+        if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
+            return Err(cerr(
+                if thrs.len() > 1 {
+                    thrs[1]
+                } else {
+                    snaps.iter().copied().find(nested).unwrap_or(snaps[1])
+                },
+                SIGCTL_MANY_REFUSAL,
+            ));
+        }
+        let snaps = snapshot_signal_order(patch, &snaps);
+        let thr = match thrs.first() {
+            None => None,
+            Some(t) => {
+                let (t_val, t_deb, r_val, r_deb) = thr_args(t)?;
+                let mut outs: [Vec<String>; 2] = [Vec::new(), Vec::new()];
+                for (k, labels) in outs.iter_mut().enumerate() {
+                    fn walk(
+                        patch: &Patch,
+                        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+                        from: (usize, usize),
+                        t: &Node,
+                        labels: &mut Vec<String>,
+                        depth: usize,
+                    ) -> Result<(), String> {
+                        if depth > MAX_DEPTH {
+                            return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
+                        }
+                        for (d, di) in out.get(&from).cloned().unwrap_or_default() {
+                            let dn = patch
+                                .node(d)
+                                .ok_or_else(|| cerr(t, SIGCTL_THR_OUT_REFUSAL))?;
+                            if dn.kind == NodeKind::Object && dn.name == "print" && di == 0 {
+                                labels.push(print_label(dn)?);
+                            } else if dn.name == HV_CAST_B && di == 0 {
+                                walk(patch, out, (d, 0), t, labels, depth + 1)?;
+                            } else {
+                                return Err(cerr(t, SIGCTL_THR_OUT_REFUSAL));
+                            }
+                        }
+                        Ok(())
+                    }
+                    walk(patch, out, (t.index, k), t, labels, 0)?;
+                }
+                Some(ThrPlan {
+                    node: t.index,
+                    t_val,
+                    t_deb,
+                    r_val,
+                    r_deb,
+                    outs,
+                    pd: patch.compat.follows_pd(),
+                })
+            }
+        };
+        Ok(Some(SigCtl {
+            snaps,
+            thr,
+            pd: patch.compat.follows_pd(),
+        }))
+    }
+
+    /// The runtime simulation and the finished `ControlPlan` (the timed path, the dispatch
+    /// compaction, the line~ / phasor~ / osc~ / sig~ lists, the pd-mode ticks, the warnings).
+    #[allow(clippy::too_many_arguments)]
+    fn bmc_assemble(
+        patch: &Patch,
+        timed: bool,
+        sigctl: bool,
+        hl: &HostLess,
+        out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+        send_name: HashMap<usize, String>,
+        bus: HashMap<String, Vec<usize>>,
+        seq_origin: HashMap<usize, usize>,
+        binop_stateful: HashSet<usize>,
+        list_fed: HashSet<(usize, usize)>,
+        rand_init: HashMap<usize, u32>,
+        phasor_mode: HashMap<usize, PhasorMode>,
+        print_only: HashSet<usize>,
+        syn_origin: HashMap<usize, (usize, String)>,
+        sigctl_plan: Option<SigCtl>,
+        defs: Vec<TableDef>,
+        loadbangs: Vec<&Node>,
+    ) -> Result<Option<ControlPlan>, String> {
         let mut sim = Sim {
             patch,
             out,
@@ -1230,42 +1454,7 @@ impl ControlPlan {
         };
         // Every dispatch, in creation order (parents first). A del's state is
         // touched from one dispatch only, so this order cannot change any value.
-        let mut k = 0;
-        while k < sim.disp.len() {
-            if !sim.disp[k].1 {
-                let dn = sim.disp[k].0.del_node;
-                if let Some(st) = sim.dels.get_mut(&dn) {
-                    if st.pending == Some(k) {
-                        st.pending = None; // cDelay_clearExecutingMessage
-                    }
-                }
-                let mut ops = Vec::new();
-                sim.emit(dn, 0, &[MAtom::Bang], Some(k), &mut ops, 0)?;
-                sim.disp[k].0.ops = ops;
-            }
-            k += 1;
-        }
-        // Compact the cancelled entries away.
-        let mut remap: Vec<Option<usize>> = vec![None; sim.disp.len()];
-        let mut dispatches = Vec::new();
-        for (i, (d, cancelled)) in sim.disp.iter().enumerate() {
-            if *cancelled {
-                continue;
-            }
-            let mut d = d.clone();
-            d.parent = d
-                .parent
-                .map(|p| remap[p].expect("a live dispatch's parent is live"));
-            remap[i] = Some(dispatches.len());
-            dispatches.push(d);
-        }
-        if dispatches.len() > MAX_DISPATCHES {
-            return Err(format!(
-                "control: {} scheduled del bangs: more than the {} supported",
-                dispatches.len(),
-                MAX_DISPATCHES
-            ));
-        }
+        let dispatches = Self::bmc_dispatches(&mut sim)?;
         let lines: Vec<usize> = patch
             .nodes
             .iter()
@@ -1274,41 +1463,7 @@ impl ControlPlan {
             .collect();
         let mut phasors: Vec<(usize, PhasorMode)> = phasor_mode.into_iter().collect();
         phasors.sort_unstable_by_key(|p| p.0);
-        // Cycle 36: message-driven sig~ / osc~ (a message edge from a firing
-        // control source; an input-less bng carries nothing).
-        let msg_driven = |i: usize| {
-            patch.edges.iter().any(|e| {
-                e.dst_node == i
-                    && patch
-                        .node(e.src_node)
-                        .map(|s| !is_signal_obj(s) && s.name != "bng")
-                        .unwrap_or(false)
-            })
-        };
-        let mut oscs = Vec::new();
-        let mut sigs = Vec::new();
-        for n in &patch.nodes {
-            if n.kind != NodeKind::Object || !msg_driven(n.index) {
-                continue;
-            }
-            match n.name.as_str() {
-                "osc~" => oscs.push(n.index),
-                "sig~" => {
-                    let k = match n.args.as_slice() {
-                        [] => 0.0,
-                        [Arg::Num(v)] => c_float_literal(*v),
-                        _ => {
-                            return Err(cerr(
-                                n,
-                                "a message-driven sig~ needs no creation arg or one number",
-                            ))
-                        }
-                    };
-                    sigs.push((n.index, k));
-                }
-                _ => {}
-            }
-        }
+        let (oscs, sigs) = Self::bmc_osc_sigs(patch)?;
         // Cycle 105 (B105 step 3 part 1): pd mode delivers the static schedule on Pd's tick (only a plan
         // with no timed part: its prints and timers keep hvcc's timing, PLAN D110).
         // Cycle 107 (step 3 part 3): also a plan with no dispatch (loadbang only), whose line~ takes rule L;
@@ -1351,6 +1506,89 @@ impl ControlPlan {
                 })
                 .collect(),
         }))
+    }
+
+    /// Every dispatch in creation order (parents first), the cancelled ones compacted away (the
+    /// dispatch emit loop and compaction of `bmc_assemble`).
+    fn bmc_dispatches(sim: &mut Sim) -> Result<Vec<Dispatch>, String> {
+        let mut k = 0;
+        while k < sim.disp.len() {
+            if !sim.disp[k].1 {
+                let dn = sim.disp[k].0.del_node;
+                if let Some(st) = sim.dels.get_mut(&dn) {
+                    if st.pending == Some(k) {
+                        st.pending = None; // cDelay_clearExecutingMessage
+                    }
+                }
+                let mut ops = Vec::new();
+                sim.emit(dn, 0, &[MAtom::Bang], Some(k), &mut ops, 0)?;
+                sim.disp[k].0.ops = ops;
+            }
+            k += 1;
+        }
+        // Compact the cancelled entries away.
+        let mut remap: Vec<Option<usize>> = vec![None; sim.disp.len()];
+        let mut dispatches = Vec::new();
+        for (i, (d, cancelled)) in sim.disp.iter().enumerate() {
+            if *cancelled {
+                continue;
+            }
+            let mut d = d.clone();
+            d.parent = d
+                .parent
+                .map(|p| remap[p].expect("a live dispatch's parent is live"));
+            remap[i] = Some(dispatches.len());
+            dispatches.push(d);
+        }
+        if dispatches.len() > MAX_DISPATCHES {
+            return Err(format!(
+                "control: {} scheduled del bangs: more than the {} supported",
+                dispatches.len(),
+                MAX_DISPATCHES
+            ));
+        }
+        Ok(dispatches)
+    }
+
+    /// The message-driven `osc~` / `sig~` lists (the oscs / sigs loop of `bmc_assemble`).
+    #[allow(clippy::type_complexity)]
+    fn bmc_osc_sigs(patch: &Patch) -> Result<(Vec<usize>, Vec<(usize, f32)>), String> {
+        // Cycle 36: message-driven sig~ / osc~ (a message edge from a firing
+        // control source; an input-less bng carries nothing).
+        let msg_driven = |i: usize| {
+            patch.edges.iter().any(|e| {
+                e.dst_node == i
+                    && patch
+                        .node(e.src_node)
+                        .map(|s| !is_signal_obj(s) && s.name != "bng")
+                        .unwrap_or(false)
+            })
+        };
+        let mut oscs = Vec::new();
+        let mut sigs = Vec::new();
+        for n in &patch.nodes {
+            if n.kind != NodeKind::Object || !msg_driven(n.index) {
+                continue;
+            }
+            match n.name.as_str() {
+                "osc~" => oscs.push(n.index),
+                "sig~" => {
+                    let k = match n.args.as_slice() {
+                        [] => 0.0,
+                        [Arg::Num(v)] => c_float_literal(*v),
+                        _ => {
+                            return Err(cerr(
+                                n,
+                                "a message-driven sig~ needs no creation arg or one number",
+                            ))
+                        }
+                    };
+                    sigs.push((n.index, k));
+                }
+                _ => {}
+            }
+        }
+        Ok((oscs, sigs))
     }
 
     /// The drive mode of a `phasor~` node (`None`: no incoming edge).
