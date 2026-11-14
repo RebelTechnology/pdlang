@@ -53,7 +53,9 @@ pub(crate) fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     let into_bitwise = |e: &Edge| {
         patch
             .node(e.dst_node)
-            .map(|d| d.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&d.name))
+            .map(|d| {
+                d.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&d.name)
+            })
             .unwrap_or(false)
             && !is_sig(e.src_node)
     };
@@ -104,9 +106,9 @@ pub(crate) fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
 /// pdlang refuses it too. Run BEFORE [`drop_cyclone_bitwise_messages`] (which would drop a control edge silently).
 pub(crate) fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
     let bitwise = |i: usize| {
-        patch
-            .node(i)
-            .filter(|n| n.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&n.name))
+        patch.node(i).filter(|n| {
+            n.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&n.name)
+        })
     };
     for e in &patch.edges {
         if let Some(d) = bitwise(e.dst_node) {
