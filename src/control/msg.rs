@@ -195,14 +195,8 @@ pub(super) fn c_literal_label(t: &str) -> Option<String> {
     Some(out)
 }
 
-/// Parse a message-box body (the raw tokens after `#X msg x y`). Symbols other
-/// than `stop` are refused, exactly as before cycle 39.
-#[allow(dead_code)]
-pub(crate) fn parse_msg_body(n: &Node) -> Result<Vec<BoxAtom>, String> {
-    parse_msg_body_opts(n, false)
-}
-
-/// `parse_msg_body`, with `allow_sym` (cycle 39): accept any other plain symbol
+/// Parse a message-box body (the raw tokens after `#X msg x y`), with `allow_sym`
+/// (cycle 39): accept any other plain symbol
 /// token (`symbol`, `dog`) and a naked `$` as [`MAtom::Sym`] — for a message box
 /// whose every path reaches a `print` (hvcc: `msg_setSymbol(m, i, "<token>")`).
 /// Tokens with a backslash or an embedded `$` (other than `$N` / `\$N`) keep their

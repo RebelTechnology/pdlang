@@ -118,12 +118,6 @@ pub(crate) const PD_EXPR_ONE_TYPE: &str =
     "vanilla Pd's expr gives an inlet one type: `$f{n}` and `$i{n}` in one box is \
                                     Pd's syntax error \"inlets can only have one type\"";
 
-/// The text Pd posts on the first zero divisor of a box (`ex_dzdetect`, x_vexp.c).
-#[allow(dead_code)]
-pub(crate) fn dz_post(box_text: &str) -> String {
-    format!("expr divide by zero detected - '{}'", box_text)
-}
-
 fn err(e: &Ex, msg: impl Into<String>) -> ExprError {
     ExprError::at(e.loc(), msg)
 }
