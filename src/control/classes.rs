@@ -676,16 +676,16 @@ pub(crate) fn check_lowered_classes_env(
         // it with vanilla Pd's semantics when `sigexpr::pd_sig_expr_box` accepts it.
         if n.kind == NodeKind::Object && n.name == "expr~" {
             if patch.compat.follows_pd() {
-                crate::lower::sigexpr::pd_sig_expr_box(n)?;
+                crate::expr::boxes::pd_sig_expr_box(n)?;
             } else {
-                crate::lower::sigexpr::sig_expr_box(n)?;
+                crate::expr::boxes::sig_expr_box(n)?;
             }
             continue;
         }
         // Cycle 142 (w1-pdfexpr, D4 step 5): libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
         // `sigexpr::pd_fexpr_box` accepts it; hvcc mode keeps the class refused (hvcc has no fexpr~).
         if n.kind == NodeKind::Object && n.name == "fexpr~" && patch.compat.follows_pd() {
-            crate::lower::sigexpr::pd_fexpr_box(n)?;
+            crate::expr::boxes::pd_fexpr_box(n)?;
             continue;
         }
         // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode lower `tabread~` / `tabread4~` over a read-only
@@ -760,7 +760,7 @@ pub(crate) fn check_lowered_classes_env(
                     && (LOWERED_SIGNAL.contains(&c)
                         || LOWERED_CONTROL.contains(&c)
                         // Cycle 56: the cyclone comparison / bitwise signal classes.
-                        || crate::lower::is_cyclone_signal_class(c)
+                        || crate::cyclone_classes::is_cyclone_signal_class(c)
                         || float_obj_value(n).is_some())
                 {
                     continue;

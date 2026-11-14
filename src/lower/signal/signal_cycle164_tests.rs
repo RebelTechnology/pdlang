@@ -771,3 +771,57 @@ fn table_readers_from_a_patch() {
         assert!(r4.kids().is_empty());
     }
 }
+
+/// Cycle 177 (M8 O23 step 1): the predicates in `crate::cyclone_classes` (plain name tables, used by control)
+/// agree with this file's `cyclone_binop` / `cyclone_unop` (which carry the enums) on every name either side
+/// lists, in both spellings, and on names neither knows.
+#[test]
+fn predicates_agree_with_lowers_tables() {
+    use crate::cyclone_classes::{BITWISE_BINOPS, COMPARISONS, UNOPS};
+    let mut names: Vec<String> = Vec::new();
+    let known = COMPARISONS
+        .iter()
+        .chain(BITWISE_BINOPS)
+        .chain(UNOPS)
+        .copied()
+        .chain(CYC_UN.iter().map(|t| t.0))
+        .chain(CYC_BIN.iter().map(|t| t.0))
+        .chain(CYC_TRIG2)
+        .chain(NOT_CYC)
+        .chain(["bitnot~", "+~", "bitnot", "sinx", ""]);
+    for n in known {
+        names.push(n.to_string());
+        names.push(format!("cyclone/{}", n));
+    }
+    for n in &names {
+        let bin = cyclone_binop(n);
+        let un = cyclone_unop(n);
+        assert_eq!(
+            is_cyclone_comparison(n),
+            matches!(bin, Some((_, false))),
+            "{}",
+            n
+        );
+        assert_eq!(
+            is_cyclone_bitwise(n),
+            matches!(bin, Some((_, true))) || is_cyclone_bitnot(n),
+            "{}",
+            n
+        );
+        assert_eq!(
+            is_cyclone_signal_class(n),
+            bin.is_some() || un.is_some() || is_cyclone_bitnot(n) || is_cyclone_trig2(n),
+            "{}",
+            n
+        );
+    }
+    // Every name the `crate::cyclone_classes` tables list is one `lower` lowers, and the reverse.
+    for n in COMPARISONS.iter().chain(BITWISE_BINOPS) {
+        assert!(cyclone_binop(n).is_some(), "{}", n);
+    }
+    for n in UNOPS {
+        assert!(cyclone_unop(n).is_some(), "{}", n);
+    }
+    assert_eq!(COMPARISONS.len() + BITWISE_BINOPS.len(), CYC_BIN.len());
+    assert_eq!(UNOPS.len(), CYC_UN.len());
+}

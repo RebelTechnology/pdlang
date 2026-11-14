@@ -757,7 +757,7 @@ pub(crate) const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a si
 pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
     if n.kind != NodeKind::Object
         || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str())
-            || crate::lower::is_cyclone_comparison(&n.name))
+            || crate::cyclone_classes::is_cyclone_comparison(&n.name))
     {
         return false;
     }
