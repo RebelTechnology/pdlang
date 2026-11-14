@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// Cycle 171 (w1-modecore): what `build_mode_core`'s prescan (the engagement gate, the class
+/// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
+/// the rest of the build reads (the original `patch` is not read after this).
+struct BmcPre {
+    exp: Patch,
+    origin: HashMap<usize, usize>,
+    syn_origin: HashMap<usize, (usize, String)>,
+    rand_init: HashMap<usize, u32>,
+    defs: Vec<TableDef>,
+    sigctl: bool,
+    init_bound0: usize,
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
@@ -502,6 +515,65 @@ impl ControlPlan {
         timed: bool,
         hl: &mut HostLess,
     ) -> Result<Option<ControlPlan>, String> {
+        // Cycle 171 (w1-modecore, M8 O7): a dispatcher over the phase functions below. The prescan
+        // works on the original `patch` and returns the expanded patch; every later phase reads it.
+        let pre = match Self::bmc_prescan(patch, timed, hl)? {
+            Some(pre) => pre,
+            None => return Ok(None),
+        };
+        let BmcPre {
+            exp,
+            origin,
+            syn_origin,
+            rand_init,
+            defs,
+            sigctl,
+            init_bound0,
+        } = pre;
+        let patch = &exp;
+        let (out, phasor_mode) = Self::bmc_edges(patch, timed, sigctl)?;
+        let loadbangs = Self::bmc_loadbangs(patch, &syn_origin, init_bound0)?;
+        Self::bmc_node_checks(patch, &out, timed, sigctl)?;
+        let (send_name, bus) = Self::bmc_buses(patch)?;
+        let (seq_origin, print_only) =
+            Self::bmc_seq_checks(patch, &out, &send_name, &bus, &origin, timed)?;
+        let (binop_stateful, list_fed, sigctl_plan) =
+            Self::bmc_binop_sigctl(patch, &out, &send_name, &bus, sigctl)?;
+        Self::bmc_assemble(
+            patch,
+            timed,
+            sigctl,
+            hl,
+            out,
+            send_name,
+            bus,
+            seq_origin,
+            binop_stateful,
+            list_fed,
+            rand_init,
+            phasor_mode,
+            print_only,
+            syn_origin,
+            sigctl_plan,
+            defs,
+            loadbangs,
+        )
+    }
+
+    // Cycle 171 (w1-modecore, M8 O7): `build_mode_core` split into the phase functions below, each
+    // moved verbatim, called by `build_mode_core` in the order it ran them. `BmcPre` carries the
+    // locals the expansion produces that the later phases read; the other phases pass their results
+    // on directly. The `node` closure (`patch.node(i).ok_or_else(..)`) is recreated in each phase
+    // that used it, unchanged.
+
+    /// The engagement gate, the class refusals and the value-object expansion: everything on the
+    /// ORIGINAL `patch`. `Ok(None)` means the patch is not engaged (`build_mode_core` returns it).
+    #[allow(clippy::type_complexity)]
+    fn bmc_prescan(
+        patch: &Patch,
+        timed: bool,
+        hl: &mut HostLess,
+    ) -> Result<Option<BmcPre>, String> {
         let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
             is_engaging(n)
@@ -671,7 +743,30 @@ impl ControlPlan {
         let (exp, syn_origin) = expand_values(&aug, &skip)?;
         // Cycle 63 (B54): the build seeds belong to the user `random` boxes, which the expansion replaces.
         let rand_init = random_seed_map(patch)?;
-        let patch = &exp;
+        Ok(Some(BmcPre {
+            exp,
+            origin,
+            syn_origin,
+            rand_init,
+            defs,
+            sigctl,
+            init_bound0,
+        }))
+    }
+
+    /// Edge classification + section-5 checks, then the `phasor~` modes.
+    #[allow(clippy::type_complexity)]
+    fn bmc_edges(
+        patch: &Patch,
+        timed: bool,
+        sigctl: bool,
+    ) -> Result<
+        (
+            HashMap<(usize, usize), Vec<(usize, usize)>>,
+            HashMap<usize, PhasorMode>,
+        ),
+        String,
+    > {
         let node = |i: usize| {
             patch
                 .node(i)
@@ -847,6 +942,15 @@ impl ControlPlan {
                 }
             }
         }
+        Ok((out, phasor_mode))
+    }
+
+    /// The `loadbang` ordering (hvcc's `__hv_init` priority).
+    fn bmc_loadbangs<'a>(
+        patch: &'a Patch,
+        syn_origin: &HashMap<usize, (usize, String)>,
+        init_bound0: usize,
+    ) -> Result<Vec<&'a Node>, String> {
         let loadbangs: Vec<&Node> = patch
             .nodes
             .iter()
@@ -948,6 +1052,16 @@ impl ControlPlan {
                 order.iter().enumerate().map(|(k, i)| (*i, k)).collect();
             loadbangs.sort_by_key(|n| at[&n.index]);
         }
+        Ok(loadbangs)
+    }
+
+    /// The per-node creation-argument checks (refusals only).
+    fn bmc_node_checks(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        timed: bool,
+        sigctl: bool,
+    ) -> Result<(), String> {
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
                 continue;
@@ -963,7 +1077,7 @@ impl ControlPlan {
                     return Err(cerr(n, "line~ creation arguments are not supported"))
                 }
                 "t" | "trigger" => {
-                    if trigger_s_to_print(patch, &out, n) {
+                    if trigger_s_to_print(patch, out, n) {
                         trigger_casts_s(n)?;
                     } else {
                         trigger_casts(n)?;
@@ -1003,13 +1117,14 @@ impl ControlPlan {
                 _ => {}
             }
         }
-        // Cycle 41: internal control buses. Every `s`/`send` name, and per name
-        // its receivers in hvcc's call order: `group_control_receivers` sorts the
-        // receivers by `priority` DESCENDING (`receivers.sort(key=lambda x:
-        // x.args["priority"], reverse=True)`), with pd2hv's default priority
-        // `(parent_graph.get_depth() * 1000) - instance` (PdReceiveObject.to_hv:
-        // "deeper receivers fire first. Receivers on the same level fire in the
-        // order of instantiation"). In one flat canvas that is FILE order.
+        Ok(())
+    }
+
+    /// The internal control buses: every `s`/`send` name and its receivers in hvcc's call order.
+    #[allow(clippy::type_complexity)]
+    fn bmc_buses(
+        patch: &Patch,
+    ) -> Result<(HashMap<usize, String>, HashMap<String, Vec<usize>>), String> {
         let mut send_name: HashMap<usize, String> = HashMap::new();
         let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
         for n in &patch.nodes {
@@ -1033,9 +1148,27 @@ impl ControlPlan {
                 v.sort_by_key(|i| rank(*i));
             }
         }
+        Ok((send_name, bus))
+    }
+
+    /// The self-rearming check, the `,` / `;` sequence origins and their signal-reach refusal, the
+    /// print-only set, and the message-box / print parse checks.
+    fn bmc_seq_checks(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        send_name: &HashMap<usize, String>,
+        bus: &HashMap<String, Vec<usize>>,
+        origin: &HashMap<usize, usize>,
+        timed: bool,
+    ) -> Result<(HashMap<usize, usize>, HashSet<usize>), String> {
+        let node = |i: usize| {
+            patch
+                .node(i)
+                .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
+        };
         // Cycle 45: an unbounded (self-rearming) timed stream is refused first.
         if timed {
-            check_self_rearming(patch, &out, &send_name, &bus)?;
+            check_self_rearming(patch, out, send_name, bus)?;
         }
         // Message boxes with `,` / `;` (and the boxes their `;` parts became),
         // each mapped to the original box (named in diagnostics).
@@ -1051,12 +1184,12 @@ impl ControlPlan {
             let mut seqs: Vec<(usize, usize)> = seq_origin.iter().map(|(a, b)| (*b, *a)).collect();
             seqs.sort_unstable();
             for (org, start) in seqs {
-                if reaches_signal(patch, &out, &send_name, &bus, start) {
+                if reaches_signal(patch, out, send_name, bus, start) {
                     return Err(cerr(node(org)?, SEQ_REFUSAL));
                 }
             }
         }
-        let print_only = print_only_nodes(patch, &out, &send_name, &bus, &seq_origin, timed);
+        let print_only = print_only_nodes(patch, out, send_name, bus, &seq_origin, timed);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
                 let allow = print_only.contains(&n.index);
@@ -1076,6 +1209,18 @@ impl ControlPlan {
                 print_label(n)?;
             }
         }
+        Ok((seq_origin, print_only))
+    }
+
+    /// The stateful-binop set, the list-fed inlets and the `snapshot~` / `threshold~` plan.
+    #[allow(clippy::type_complexity)]
+    fn bmc_binop_sigctl(
+        patch: &Patch,
+        out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+        send_name: &HashMap<usize, String>,
+        bus: &HashMap<String, Vec<usize>>,
+        sigctl: bool,
+    ) -> Result<(HashSet<usize>, HashSet<(usize, usize)>, Option<SigCtl>), String> {
         // hvcc's `HLangBinop.reduce`: `has_inlet_connection_format("cc")` (a
         // control connection on BOTH inlets) -> the stateful `__add`; `"c_"` ->
         // the constant `__add_k`. `div` is `libs/pd/div.pd`, whose `__intdiv` is
@@ -1094,7 +1239,7 @@ impl ControlPlan {
             })
             .map(|(n, _)| n.index)
             .collect();
-        let list_fed = list_fed_inlets(patch, &out, &send_name, &bus);
+        let list_fed = list_fed_inlets(patch, out, send_name, bus);
         // Cycle 53: at most one `snapshot~` and one `threshold~`; a `threshold~` bang reaches only
         // prints (directly or through bng's `__cast_b`), collected in hvcc's call order.
         let sigctl_plan = if sigctl {
@@ -1152,7 +1297,7 @@ impl ControlPlan {
                             }
                             Ok(())
                         }
-                        walk(patch, &out, (t.index, k), t, labels, 0)?;
+                        walk(patch, out, (t.index, k), t, labels, 0)?;
                     }
                     Some(ThrPlan {
                         node: t.index,
@@ -1173,6 +1318,31 @@ impl ControlPlan {
         } else {
             None
         };
+        Ok((binop_stateful, list_fed, sigctl_plan))
+    }
+
+    /// The runtime simulation and the finished `ControlPlan` (the timed path, the dispatch
+    /// compaction, the line~ / phasor~ / osc~ / sig~ lists, the pd-mode ticks, the warnings).
+    #[allow(clippy::too_many_arguments)]
+    fn bmc_assemble(
+        patch: &Patch,
+        timed: bool,
+        sigctl: bool,
+        hl: &HostLess,
+        out: HashMap<(usize, usize), Vec<(usize, usize)>>,
+        send_name: HashMap<usize, String>,
+        bus: HashMap<String, Vec<usize>>,
+        seq_origin: HashMap<usize, usize>,
+        binop_stateful: HashSet<usize>,
+        list_fed: HashSet<(usize, usize)>,
+        rand_init: HashMap<usize, u32>,
+        phasor_mode: HashMap<usize, PhasorMode>,
+        print_only: HashSet<usize>,
+        syn_origin: HashMap<usize, (usize, String)>,
+        sigctl_plan: Option<SigCtl>,
+        defs: Vec<TableDef>,
+        loadbangs: Vec<&Node>,
+    ) -> Result<Option<ControlPlan>, String> {
         let mut sim = Sim {
             patch,
             out,
