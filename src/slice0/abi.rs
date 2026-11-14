@@ -1464,6 +1464,8 @@ pub(super) fn emit_block_loop<'ctx>(
         builder.build_store(pm, nv).unwrap();
     }
     // Cycle 147 (w2-tabwrite, pd modes): each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
+    // Cycle 170 (w1-tabwset): a writer a constant `set` re-targets records into the selected candidate's slot only
+    // (`tabw_sample_sel`); the command and input apply to that slot (Pd resolves the array at the `set`).
     for (i, tw) in g.tab_ws.iter().enumerate() {
         if tw.hv.is_some() {
             continue;
@@ -1478,16 +1480,41 @@ pub(super) fn emit_block_loop<'ctx>(
                 .find(|(n, _)| *n == tw.node)
                 .map(|(_, w)| qwc(builder, q.base, *w, &format!("tabw{}_cmd", i)))
         });
-        super::eval::tabsig::tabw_sample(
-            module,
-            builder,
-            func,
-            lops[tw.slot].ym_ptr,
-            tw.data.len() as u64,
-            x,
-            cmd,
-            &format!("tabw{}", i),
-        );
+        if tw.alts.is_empty() {
+            super::eval::tabsig::tabw_sample(
+                module,
+                builder,
+                func,
+                lops[tw.slot].ym_ptr,
+                tw.data.len() as u64,
+                x,
+                cmd,
+                &format!("tabw{}", i),
+            );
+        } else {
+            let sel = qrt
+                .expect("a re-targeted writer is lowered on the run-time queue")
+                .tabo_words
+                .iter()
+                .find(|(n, _)| *n == tw.node)
+                .map(|(_, w)| qwc(builder, qrt.unwrap().base, *w, &format!("tabw{}_sel", i)))
+                .expect("a re-targeted writer has a selector cell");
+            let mut slots: Vec<(inkwell::values::PointerValue<'ctx>, u64)> =
+                vec![(lops[tw.slot].ym_ptr, tw.data.len() as u64)];
+            for a in &tw.alts {
+                slots.push((lops[a.slot].ym_ptr, a.data.len() as u64));
+            }
+            super::eval::tabsig::tabw_sample_sel(
+                module,
+                builder,
+                func,
+                &slots,
+                sel,
+                x,
+                cmd,
+                &format!("tabw{}", i),
+            );
+        }
     }
     // Cycle 165 (w1-hvtabwrite, hvcc mode): each message-driven tabwrite~ whose readers run before it in hvcc's
     // signal order, after the sample's outputs: every input first (a reader in one is read before any of these
