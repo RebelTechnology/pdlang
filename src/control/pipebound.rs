@@ -30,15 +30,15 @@ use super::{
 };
 
 /// The largest pd-mode pool of one delay.
-pub const PD_DELAY_SLOTS_MAX: u32 = 64;
+pub(crate) const PD_DELAY_SLOTS_MAX: u32 = 64;
 
 /// The pd-mode counting walk's give-up point (`pend_walk_cap`): far above any accepted pool, so that a timed bound
 /// plus one body's schedules is counted, not given up on.
-pub const PEND_WALK_CAP_PD: u32 = 4096;
+pub(crate) const PEND_WALK_CAP_PD: u32 = 4096;
 
 /// The slots of a delay's pool: hvcc's 8 in hvcc mode; in pd modes `max(8, bound)` (so every pool that fitted in 8
 /// keeps its layout).
-pub fn delay_slot_count(bound: u32, pd: bool) -> usize {
+pub(crate) fn delay_slot_count(bound: u32, pd: bool) -> usize {
     if pd {
         (bound as usize).max(HV_DELAY_SLOTS)
     } else {
@@ -47,7 +47,7 @@ pub fn delay_slot_count(bound: u32, pd: bool) -> usize {
 }
 
 /// The first slot of delay `d`'s pool among all delays' slots (pools in delay order; `d == delays.len()` = the total).
-pub fn delay_slot_base(delays: &[QDelay], d: usize) -> usize {
+pub(crate) fn delay_slot_base(delays: &[QDelay], d: usize) -> usize {
     delays[..d].iter().map(|x| x.slots as usize).sum()
 }
 

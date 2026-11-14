@@ -547,18 +547,18 @@ pub(super) enum Signal {
 #[derive(Clone)]
 pub(super) struct GateSpec {
     /// The canvas id (root 0).
-    pub canvas: usize,
+    pub(crate) canvas: usize,
     /// The hidden `sig~` that was the canvas's `switch~`: on while non-zero.
-    pub flag: Signal,
+    pub(crate) flag: Signal,
     /// Every output of the canvas: (its gate memo key, the signal computed inside the canvas).
-    pub exits: Vec<(usize, Signal)>,
+    pub(crate) exits: Vec<(usize, Signal)>,
     /// The parent's signals into the canvas's `inlet~`s, evaluated before the branch.
-    pub inputs: Vec<Signal>,
+    pub(crate) inputs: Vec<Signal>,
 }
 
 /// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExprSem {
+pub(crate) enum ExprSem {
     /// hvcc's expr~ (hvcc mode).
     Hvcc,
     /// Vanilla Pd 0.56-5's expr~ (`x_vexp`, libpd / pdlang mode).
@@ -576,7 +576,7 @@ pub(super) fn adc_out_key(node: usize, outlet: usize) -> usize {
 /// [P2]): no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
 /// `channels[k]` (one-indexed). Hard errors (C6): a non-integer arg (hvcc's int() raises), a
 /// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
-pub fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
+pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
     if n.body.is_empty() {
         return Ok(vec![1, 2]);
     }
@@ -831,12 +831,12 @@ pub(super) fn is_cyclone_bitnot(name: &str) -> bool {
 /// Cycle 56: a cyclone bitwise abstraction (`bitand~` `bitor~` `bitxor~` `bitnot~`): its
 /// `inlet~`s feed the heavy signal op only, so hvcc's generated C builds a message sent into
 /// one and sends it NOWHERE (test-bit-and's `mode $1`, `hvcc_gen_C.txt`).
-pub fn is_cyclone_bitwise(name: &str) -> bool {
+pub(crate) fn is_cyclone_bitwise(name: &str) -> bool {
     matches!(cyclone_binop(name), Some((_, true))) || is_cyclone_bitnot(name)
 }
 
 /// Cycle 56: every cyclone signal class pdlang's signal walk lowers.
-pub fn is_cyclone_signal_class(name: &str) -> bool {
+pub(crate) fn is_cyclone_signal_class(name: &str) -> bool {
     cyclone_binop(name).is_some()
         || is_cyclone_bitnot(name)
         || cyclone_unop(name).is_some()
@@ -845,7 +845,7 @@ pub fn is_cyclone_signal_class(name: &str) -> bool {
 
 /// Cycle 57 (B65 a): a cyclone COMPARISON binop (pd2hv `PdBinopObject`, quotes [P1] [P2]);
 /// NOT the bitwise abstractions (their `inlet~`s are plain abstraction inlets).
-pub fn is_cyclone_comparison(name: &str) -> bool {
+pub(crate) fn is_cyclone_comparison(name: &str) -> bool {
     matches!(cyclone_binop(name), Some((_, false)))
 }
 

@@ -49,7 +49,7 @@ mod fexpr_pd_cycle144_tests;
 #[cfg(test)]
 mod sigexpr_cycle157_tests;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
-pub const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
+pub(crate) const EXPR_SIG_MESSAGE_REFUSAL: &str = "hvcc's expr~ has no message inlet (every `$v` / `$f` inlet is a signal \
      buffer; hvcc's C generator fails: SignalExpr has no get_C_onMessage); feed the value through `sig~`";
 
 /// The memo key of `expr~` node `node`'s outlet `outlet` >= 1 (outlet 0 keeps the node's own index). A region
@@ -74,7 +74,7 @@ fn atoms(n: &pdparse::Node) -> Vec<String> {
 
 /// Parse an `expr~` box with hvcc's expr~ grammar and check what hvcc's expr~ build accepts. `Err` = the message
 /// (an `[expr-at A:O]` marker where the parser has a position).
-pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+pub(crate) fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     let at = |e: &expr::ExprError| format!("`expr~` (node {}): {}", n.index, e.render());
     let b = expr::parse_box(&atoms(n), Profile::HvccSignal).map_err(|e| at(&e))?;
     fn gate(e: &Ex) -> Result<(), expr::ExprError> {
@@ -134,7 +134,7 @@ fn is_message_source(patch: &Patch, src: usize) -> bool {
 /// The checks of every `expr~` box, before any lowering (so they name their cause whatever path takes the patch):
 /// the box parses and the mode's lowering accepts it (hvcc's expr~ build in hvcc mode, [`pd_sig_expr_box`] in the
 /// pd modes), every connection uses one of its inlets / outlets, and no message reaches an inlet.
-pub fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
+pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch
         .nodes
         .iter()
@@ -1549,12 +1549,12 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
 // has several (expr_perform, x_vexp_if.c:459-479): no input is overwritten before it is read.
 
 /// Cycle 141: the refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
-pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
+pub(crate) const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each block); feed the value through `sig~` and \
      read it as `$v`";
 
 /// Cycle 141: the refusal of a message connection into an `expr~` inlet in libpd / pdlang mode.
-pub const EXPR_SIG_PD_MESSAGE_REFUSAL: &str =
+pub(crate) const EXPR_SIG_PD_MESSAGE_REFUSAL: &str =
     "a message into an `expr~` inlet is not built in libpd / pdlang mode \
      (vanilla Pd turns a float into a `$v` inlet's scalar signal); feed the value through `sig~`";
 
@@ -1688,7 +1688,7 @@ pub(super) fn pd_top_scalar(e: &Ex) -> f32 {
 
 /// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets and constants).
 /// `Err` = the message (an `[expr-at A:O]` marker where the parser has a position).
-pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+pub(crate) fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     use crate::expr::pdfold;
     let at = |e: &expr::ExprError| {
         format!(
@@ -1936,31 +1936,31 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // connections, a non-constant / fractional / out-of-range index, `$yN` above the expression count.
 
 /// Cycle 142: the refusal of a `$f` / `$i` (control) inlet of an `fexpr~` in libpd / pdlang mode.
-pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
+pub(crate) const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each sample); feed the value through `sig~` and \
      read it as `$x`";
 
 /// Cycle 142: the refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode.
-pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
+pub(crate) const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
      `stop` methods, or a float into an inlet) is not built in libpd / pdlang mode; feed values through `sig~`";
 
 /// Cycle 142: the refusal of a history index that does not fold to a constant.
-pub const FEXPR_PD_INDEX_NOT_CONST: &str =
+pub(crate) const FEXPR_PD_INDEX_NOT_CONST: &str =
     "an `fexpr~` history index that is not a constant (vanilla Pd evaluates \
      it at every sample) is not built in libpd / pdlang mode; use a constant integer index";
 
 /// Cycle 142: the refusal of a fractional history index.
-pub const FEXPR_PD_INDEX_FRACTION: &str =
+pub(crate) const FEXPR_PD_INDEX_FRACTION: &str =
     "a fractional `fexpr~` history index (vanilla Pd interpolates linearly \
      between two samples) is not built in libpd / pdlang mode; use an integer index";
 
 /// Cycle 142: the refusal of a history index outside the range this lowering builds.
-pub const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
+pub(crate) const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
      (vanilla Pd posts to its console and reads index 0 for a later `$x`, -1 for a later `$y`, the oldest sample \
      for an earlier one) is not built in libpd / pdlang mode";
 
 /// Cycle 142: the refusal of `$yN` with N above the box's expression count.
-pub const FEXPR_PD_Y_RANGE: &str =
+pub(crate) const FEXPR_PD_Y_RANGE: &str =
     "`$yN` above the `fexpr~`'s expression count (vanilla Pd reads 0 and posts \
      \"not that many expr's\") is not built in libpd / pdlang mode";
 
@@ -1969,7 +1969,7 @@ pub(super) const FEXPR_VSIZE: i64 = 64;
 
 /// Cycle 142: a pd-mode `fexpr~` box as this lowering builds it.
 #[derive(Clone, Debug)]
-pub struct FexprBox {
+pub(crate) struct FexprBox {
     /// The expressions in box order, every history leaf replaced by `$f(L+1)`, `L` its index in `leaves`.
     pub(super) exprs: Vec<Ex>,
     /// The distinct history leaves: (`X` | `Y`, N >= 1, m = samples back: `$x` 0..=64, `$y` 1..=64).
@@ -2093,7 +2093,7 @@ fn fexpr_rewrite(
 
 /// Cycle 142: parse an `fexpr~` box with vanilla Pd's grammar and check what this lowering builds. `Err` = the
 /// message (an `[expr-at A:O]` marker where the parser has a position).
-pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
+pub(crate) fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
     use crate::expr::pdfold;
     let at = |e: &expr::ExprError| {
         format!(

@@ -184,13 +184,13 @@ fn q_table_list_atoms(msg: &[QAtom]) -> Option<Vec<Option<f32>>> {
 
 /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
 /// floats, `flush` or `clear`.
-pub const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=libpd or pdlang, a message into `pipe`'s left inlet other than a bang, a \
+pub(crate) const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=libpd or pdlang, a message into `pipe`'s left inlet other than a bang, a \
      float, a list of floats, `flush` or `clear` (Pd stores a symbol as 0 and refuses any other selector) is not \
      lowered";
 
 /// Cycle 108 (w2-pipebang): a pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
 /// `pipe_flush` sends the newest first, `x_time.c:618-621`; the queue flushes in hvcc's slot order).
-pub const PD_PIPE_FLUSH_REFUSAL: &str =
+pub(crate) const PD_PIPE_FLUSH_REFUSAL: &str =
     "under -fcompat=libpd or pdlang, a `flush` into a `pipe` that may hold more than one \
      pending message (Pd sends the newest first, hvcc's queue in slot order) is not lowered";
 
@@ -214,7 +214,7 @@ pub(super) struct QMemo {
 
 /// Cycle 73 (w1-fm9, B-OP5 step 9): a `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
 /// run-time queue: the read-only table lowering does not re-target a table at run time.
-pub const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
+pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
      queue (it re-targets the table at run time) is not lowered (cycle 73 lowers `tabread` of its own read-only \
      table only)";
 
@@ -2753,7 +2753,7 @@ pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
 
 /// Cycle 157 (w1-arrayread): a message into a built `array` box that is neither a bang nor a float (inlet 0), nor a
 /// float (a range operation's count inlet 1): a symbol, another selector, or a list Pd spreads over the inlets.
-pub const PD_ARRAY_MSG_REFUSAL: &str =
+pub(crate) const PD_ARRAY_MSG_REFUSAL: &str =
     "a message other than a bang or a float into inlet 0, or a float into the count inlet 1 (a symbol, another \
      selector, or a list of several atoms that Pd spreads over the inlets)";
 
@@ -3021,13 +3021,13 @@ impl<'a> QSim<'a> {
 /// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time). Cycle 167
 /// (w1-tabset): a constant `set` from a message box wired to the box's inlet 0 is lowered ([`QSim::pd_tab_set`]);
 /// this is the refusal of one that reaches it any other way (a relay, a `send`), or into `tabwrite`'s inlet 1.
-pub const PD_TAB_SET_REFUSAL: &str =
+pub(crate) const PD_TAB_SET_REFUSAL: &str =
     "a `set` naming another table (it re-targets the box at run time) that does not come \
      from a message box wired to its inlet 0 is not lowered in libpd / pdlang mode";
 
 /// Cycle 158: a message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
 /// its onset inlet 1.
-pub const PD_ARRAY_SET_MSG_REFUSAL: &str =
+pub(crate) const PD_ARRAY_SET_MSG_REFUSAL: &str =
     "a message other than a bang, a float or a list into inlet 0, or a float \
      into the onset inlet 1";
 

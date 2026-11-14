@@ -69,7 +69,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
 /// `build_module_from_graph_seeded` with an explicit compile-time maximum sample
 /// rate (cycle 32, Plan D62 Option A): the capacity of every `delwrite~` table
 /// is its size at `max_sr`. No effect on patches without delay lines.
-pub fn build_module_from_graph_opts<'ctx>(
+pub(crate) fn build_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,
@@ -81,7 +81,7 @@ pub fn build_module_from_graph_opts<'ctx>(
 
 /// `build_ctx_module_from_graph_seeded` with an explicit compile-time maximum
 /// sample rate (cycle 32, see `build_module_from_graph_opts`).
-pub fn build_ctx_module_from_graph_opts<'ctx>(
+pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,

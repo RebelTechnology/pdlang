@@ -13,7 +13,7 @@ use super::{
 /// `HLangBinop.__HEAVY_DICT`, docs/DESIGN-control-runtime.md section 10), and
 /// `atan2` (`libs/pd/atan2.pd` -> `@hv_obj __atan2`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BinOp {
+pub(crate) enum BinOp {
     Add,
     Sub,
     Mul,
@@ -75,7 +75,7 @@ pub enum BinOp {
 /// too). `/` is kept as hvcc's: Pd's `binop1_div_bang` (`f2 == 0 or NaN ? f2 : f1 / f2`) differs only in giving
 /// -0 for a -0 divisor (hvcc +0), left as is so the range / bounds rules on `/` still apply. hvcc mode is
 /// unchanged (C3).
-pub fn pd_binop(op: BinOp, pd: bool) -> BinOp {
+pub(crate) fn pd_binop(op: BinOp, pd: bool) -> BinOp {
     if !pd {
         return op;
     }
@@ -95,7 +95,7 @@ pub fn pd_binop(op: BinOp, pd: bool) -> BinOp {
 /// Cycle 133 (w1-pdbinop): the unop a unop evaluates with in libpd / pdlang mode: Pd's `log` (-1000 for f <= 0)
 /// and `exp` (a constant above 87.3365, no clamp operand); the others agree with hvcc's (`sqrt abs wrap sin cos
 /// atan` are the same expression in x_arithmetic.o; `tan`'s `cosf(f) == 0` guard is never true for a float).
-pub fn pd_unop(op: UnOp, pd: bool) -> UnOp {
+pub(crate) fn pd_unop(op: UnOp, pd: bool) -> UnOp {
     match op {
         UnOp::Log if pd => UnOp::PdLog,
         UnOp::Exp if pd => UnOp::PdExp,
@@ -106,7 +106,7 @@ pub fn pd_unop(op: UnOp, pd: bool) -> UnOp {
 /// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (libpd.a's `(int) f`): truncation, `INT_MIN` for NaN or outside the
 /// int range. The pd-mode run-time ops use it so they match the x86 libpd reference everywhere (C leaves it
 /// undefined; the compile-time path refuses those operands instead, [`c_int`]).
-pub fn x86_cvtt(x: f32) -> i32 {
+pub(crate) fn x86_cvtt(x: f32) -> i32 {
     if (-2147483648.0..2147483648.0).contains(&x) {
         x as i32
     } else {
@@ -115,7 +115,7 @@ pub fn x86_cvtt(x: f32) -> i32 {
 }
 
 /// Cycle 133 (w1-pdbinop): `binop3_div_bang` on two ints (wrapping where x86 wraps; `n2` is never 0 or -1).
-pub fn pd_intdiv_i(n1: i32, n2: i32) -> i32 {
+pub(crate) fn pd_intdiv_i(n1: i32, n2: i32) -> i32 {
     let n2 = if n2 < 0 {
         n2.wrapping_neg()
     } else if n2 == 0 {
@@ -132,7 +132,7 @@ pub fn pd_intdiv_i(n1: i32, n2: i32) -> i32 {
 }
 
 /// Cycle 133 (w1-pdbinop): `binop3_mod_bang` on two ints.
-pub fn pd_mod_i(n1: i32, n2: i32) -> i32 {
+pub(crate) fn pd_mod_i(n1: i32, n2: i32) -> i32 {
     let n2 = if n2 < 0 {
         n2.wrapping_neg()
     } else if n2 == 0 {
@@ -150,7 +150,7 @@ pub fn pd_mod_i(n1: i32, n2: i32) -> i32 {
 
 /// Cycle 133 (w1-pdbinop): `binop1_pow_bang`'s test (with `fi` = `(int) f2`): is `powf(f1, f2)` taken? The
 /// comparisons are `comiss` (`je` is true for equal or unordered).
-pub fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
+pub(crate) fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
     if f1 == 0.0 || f1.is_nan() {
         f2 >= 0.0
     } else if f1 > 0.0 {
@@ -163,11 +163,11 @@ pub fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
 
 /// Cycle 133 (w1-pdbinop): `exp_float`'s constant above `MAXLOG` (`.LC3` of x_arithmetic.o, `expf(87.3365)` as
 /// Pd's float literal) and the `MAXLOG` it compares against in double (`.LC4`).
-pub const PD_EXP_MAX_BITS: u32 = 0x7e7f_fd34;
-pub const PD_MAXLOG_BITS: u64 = 0x4055_d589_374b_c6a8;
+pub(crate) const PD_EXP_MAX_BITS: u32 = 0x7e7f_fd34;
+pub(crate) const PD_MAXLOG_BITS: u64 = 0x4055_d589_374b_c6a8;
 
 /// The binop of a class name, if lowered.
-pub fn binop_of(name: &str) -> Option<BinOp> {
+pub(crate) fn binop_of(name: &str) -> Option<BinOp> {
     Some(match name {
         "+" => BinOp::Add,
         "-" => BinOp::Sub,
@@ -287,7 +287,7 @@ fn binop_bf5_arg(n: &Node, op: BinOp) -> Option<&str> {
 
 /// Cycle 81 (B78 BF-5): hvcc's compile-time WARNING for a non-number binop arg
 /// (K03, K05: a warning, the build goes on), as a pdlang warning on stderr.
-pub fn binop_arg_warning(n: &Node) -> Option<String> {
+pub(crate) fn binop_arg_warning(n: &Node) -> Option<String> {
     if n.kind != NodeKind::Object {
         return None;
     }
@@ -308,7 +308,7 @@ pub fn binop_arg_warning(n: &Node) -> Option<String> {
 
 /// The cold-inlet initial value: `cBinop_init(&o, {float(k)}f)` /
 /// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
-pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
+pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
     if op == BinOp::Atan2 {
         // Cycle 81 (B78 BF-20): libs/pd/atan2.pd has no `\$1` (quotes81 K14): every
         // creation arg is dropped, unread and unconverted (no warning); k = the
@@ -334,7 +334,7 @@ pub fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
 /// Cycle 133 (w1-pdbinop): [`binop_arg`] in the mode `pd` (`compat.follows_pd()`): Pd's `atan2_new` takes no
 /// creation arg and starts with f2 = 0 (`movq $0, 0x30(%rbx)` zeroes f1 and f2), not hvcc's 1. Every other binop's
 /// creation arg is the same (`div` / `mod`'s 0 means 1 in both).
-pub fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, String> {
+pub(crate) fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, String> {
     if pd && op == BinOp::Atan2 {
         return Ok(0.0);
     }
@@ -400,7 +400,7 @@ fn max_min(f: f32, k: f32, max: bool) -> Result<f32, String> {
 /// wasm a positive one). `<<` of a negative / overflowing int is computed as
 /// two's complement (gcc documents that semantics; clang / emcc emit the same
 /// `shl`); `>>` of a negative int is arithmetic (gcc / clang).
-pub fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
+pub(crate) fn binop_eval(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
     let r = binop_eval_raw(op, f, k)?;
     if r.is_nan() {
         return Err(binop_nan_text(op, f, k));
@@ -598,7 +598,7 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
 /// only as a `pd @hv_obj log2` / `log10` sub-patch (HLangUnop `__log2` /
 /// `__log10`; pdparse names that node `@hv_obj log2`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnOp {
+pub(crate) enum UnOp {
     Abs,
     Sin,
     Cos,
@@ -635,7 +635,7 @@ pub enum UnOp {
 
 /// Cycle 133 (w1-pdbinop): Pd's `[log]` / `[exp]` on a float (x_arithmetic.o's `binop1_log_bang` with no base,
 /// `exp_float`).
-pub fn pd_logexp(op: UnOp, f: f32) -> f32 {
+pub(crate) fn pd_logexp(op: UnOp, f: f32) -> f32 {
     match op {
         UnOp::PdLog => {
             // `comiss f, 0; jae`: 0 >= f gives -1000 (`.LC5`); a NaN takes logf.
@@ -657,7 +657,7 @@ pub fn pd_logexp(op: UnOp, f: f32) -> f32 {
 }
 
 /// Cycle 127 (w1-pdmtof): is `op` one of Pd's x_acoustics unops ([`pd_acoustic`])?
-pub fn is_pd_acoustic(op: UnOp) -> bool {
+pub(crate) fn is_pd_acoustic(op: UnOp) -> bool {
     matches!(
         op,
         UnOp::PdMtof
@@ -673,16 +673,16 @@ pub fn is_pd_acoustic(op: UnOp) -> bool {
 /// build; `harness/evidence/pdmtof-cycle127/RESULTS.md` section 1), as their bit patterns: mtof `0.0577622650`,
 /// `8.17579891564`; ftom `0.12231220585`, `17.3123405046`; powtodb / rmstodb `10/LOGTEN`, `20/LOGTEN`, the
 /// shared `100.0`; dbtopow / dbtorms `LOGTEN*0.1`, `LOGTEN*0.05`.
-pub mod pd_acoustic_k {
-    pub const MTOF_A: u64 = 0x3fad_9303_fe3c_5b7b;
-    pub const MTOF_B: u64 = 0x4020_5a02_50c2_b12f;
-    pub const FTOM_A: u64 = 0x3fbf_4fda_4c07_01b6;
-    pub const FTOM_B: u64 = 0x4031_4ff5_8c1c_7920;
-    pub const POWTODB_K: u64 = 0x4011_5f2c_ed38_4f28;
-    pub const RMSTODB_K: u64 = 0x4021_5f2c_ed38_4f28;
-    pub const HUNDRED: u64 = 0x4059_0000_0000_0000;
-    pub const DBTOPOW_K: u64 = 0x3fcd_791c_5f88_8824;
-    pub const DBTORMS_K: u64 = 0x3fbd_791c_5f88_8824;
+pub(crate) mod pd_acoustic_k {
+    pub(crate) const MTOF_A: u64 = 0x3fad_9303_fe3c_5b7b;
+    pub(crate) const MTOF_B: u64 = 0x4020_5a02_50c2_b12f;
+    pub(crate) const FTOM_A: u64 = 0x3fbf_4fda_4c07_01b6;
+    pub(crate) const FTOM_B: u64 = 0x4031_4ff5_8c1c_7920;
+    pub(crate) const POWTODB_K: u64 = 0x4011_5f2c_ed38_4f28;
+    pub(crate) const RMSTODB_K: u64 = 0x4021_5f2c_ed38_4f28;
+    pub(crate) const HUNDRED: u64 = 0x4059_0000_0000_0000;
+    pub(crate) const DBTOPOW_K: u64 = 0x3fcd_791c_5f88_8824;
+    pub(crate) const DBTORMS_K: u64 = 0x3fbd_791c_5f88_8824;
 }
 
 /// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics on a float, as libpd.a's `x_acoustics.o` computes it
@@ -695,7 +695,7 @@ pub mod pd_acoustic_k {
 ///
 /// A NaN input takes the branches `comiss` gives it (mtof / dbtopow / dbtorms clamp it to M, ftom gives -1500,
 /// powtodb / rmstodb give 0). Any other op is returned unchanged (never called with one).
-pub fn pd_acoustic(op: UnOp, f: f32) -> f32 {
+pub(crate) fn pd_acoustic(op: UnOp, f: f32) -> f32 {
     use pd_acoustic_k as K;
     let k = f64::from_bits;
     let clamp = |m: f32| if f < m { f } else { m };
@@ -748,7 +748,7 @@ pub fn pd_acoustic(op: UnOp, f: f32) -> f32 {
 }
 
 /// The unop of a class name, if lowered.
-pub fn unop_of(name: &str) -> Option<UnOp> {
+pub(crate) fn unop_of(name: &str) -> Option<UnOp> {
     Some(match name {
         "abs" => UnOp::Abs,
         "sin" => UnOp::Sin,
@@ -774,16 +774,16 @@ pub fn unop_of(name: &str) -> Option<UnOp> {
 }
 
 /// `libs/pd/exp.pd`'s `[min 87.3365]`: `{float("87.3365")}f`.
-pub fn exp_clamp() -> f32 {
+pub(crate) fn exp_clamp() -> f32 {
     c_float_literal(87.3365)
 }
 
 /// `1.442695040888963f` / `0.434294481903252f` (HvControlUnop.c:36-37): C float
 /// literals, rounded once from the decimal.
-pub fn unop_k_log2() -> f32 {
+pub(crate) fn unop_k_log2() -> f32 {
     "1.442695040888963".parse::<f32>().expect("literal")
 }
-pub fn unop_k_log10() -> f32 {
+pub(crate) fn unop_k_log10() -> f32 {
     "0.434294481903252".parse::<f32>().expect("literal")
 }
 
@@ -795,7 +795,7 @@ pub fn unop_k_log10() -> f32 {
 /// `__exp` / `x - floorf(x)`; the exp clamp is applied by the caller (it reads
 /// the message's 2nd element). `Err` on a NaN result (sign / payload is
 /// target-defined).
-pub fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
+pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
     let r = match op {
         UnOp::Abs => f.abs(),
         UnOp::Sin => f.sin(),
@@ -855,7 +855,7 @@ pub fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
 /// `PdParser` `elif self.__is_float(obj_type)` -> `HeavyObject("__var",
 /// [float(obj_type)])` (`cVar_init_f(&o, {k}f)`, HvControlVar.c). `None` for any
 /// other class name (and for `inf` / `nan` text, B34).
-pub fn float_obj_value(n: &Node) -> Option<f32> {
+pub(crate) fn float_obj_value(n: &Node) -> Option<f32> {
     if n.kind != NodeKind::Object || crate::pdparse::is_nonfinite_text(&n.name) {
         return None;
     }

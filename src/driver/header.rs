@@ -115,7 +115,7 @@ const TABLE: &[Entry] = &[
 ];
 
 /// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
-pub fn guard(stem: &str) -> String {
+pub(crate) fn guard(stem: &str) -> String {
     let body: String = stem
         .chars()
         .map(|c| {
@@ -135,7 +135,7 @@ pub fn guard(stem: &str) -> String {
 }
 
 /// The header for `module`, compiled from the patch `patch_name`.
-pub fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
+pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
     for f in module.get_functions() {

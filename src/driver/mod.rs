@@ -9,9 +9,9 @@
 //! beside them and shares the load -> build -> verify sequence and the object emit with them
 //! (`pdlang::compile`, cycle 156).
 
-pub mod diag;
+pub(crate) mod diag;
 mod header;
-pub mod opts;
+pub(crate) mod opts;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -31,17 +31,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Exit status of every failure of the driver (clang's).
-pub const EXIT_ERROR: u8 = 1;
+pub(crate) const EXIT_ERROR: u8 = 1;
 
 /// Run the driver on `args` (argv without the program name); returns the exit status.
-pub fn run(args: &[String]) -> u8 {
+pub(crate) fn run(args: &[String]) -> u8 {
     let so = std::io::stdout();
     let se = std::io::stderr();
     run_io(args, &mut so.lock(), &mut se.lock())
 }
 
 /// [`run`] with the two streams given (the unit tests read them).
-pub fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     init_all_targets();
     let host = TargetMachine::get_default_triple()
         .as_str()

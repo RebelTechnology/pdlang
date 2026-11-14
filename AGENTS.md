@@ -47,7 +47,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `ci/` — the gates and tools, all run in the pinned container (`ci/Dockerfile`, `ci/container.sh`): `gate.sh` (summary
   wrapper), `run.sh` (every tier), `test.sh`, `probe.sh`, `where.sh`. Tiers: `ci/README.md`.
 - `src/` — the compiler (one crate; `Cargo.toml`, `rust-toolchain.toml` at the root). Start with `docs/DESIGN-modules.md`:
-  `pdlex` / `pdtree` / `pdparse` (front end), `slice0/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
+  `pdlex` / `pdtree` / `pdparse` (front end), `lower/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
   `compile.rs` (load -> build -> verify and the object emit, shared by `main.rs`'s `render-emit-*` and the driver), `driver/` (the CLI).
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
@@ -122,8 +122,8 @@ Tests, probes and evidence:
 - "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,
   `git worktree remove` afterwards), never by editing and reverting in place. When the test touches a struct field the change
   adds, apply only the test-side diff there, with the new field removed by hand (`harness/evidence/vdfloat-cycle139/parent-tests.diff`).
-- Unit-test modules are declared in `src/slice0.rs` / `src/control.rs` (shared files): a change that does not own them declares
-  its test module from a file it owns (e.g. `src/slice0/delay.rs` declares the tests in `src/slice0/delay/`).
+- Unit-test modules are declared in `src/lower.rs` / `src/control.rs` (shared files): a change that does not own them declares
+  its test module from a file it owns (e.g. `src/lower/delay.rs` declares the tests in `src/lower/delay/`).
 - An evidence runner that writes into its own evidence dir is not re-run by a later change: call the underlying runner with
   output in your own dirs.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path, so `pow.pd`
@@ -136,5 +136,5 @@ Tests, probes and evidence:
   `.events.txt` must cover that length or the run fails with "length mismatch".
 - A `docs/STATUS.md` row fits 160 characters.
 - A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's own
-  `f32` / `f64` maths (e.g. `cbrt`) is not glibc's and can differ by an ulp (`src/slice0/fexpr_pd_cycle142_tests.rs`,
+  `f32` / `f64` maths (e.g. `cbrt`) is not glibc's and can differ by an ulp (`src/lower/fexpr_pd_cycle142_tests.rs`,
   `each_sample_is_typed_as_pds_control_expr`).

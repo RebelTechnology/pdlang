@@ -21,7 +21,7 @@ use super::{
 // unchanged for every patch that compiled before; the 8 kHz sample-rate floor (QueuePlan::sr_floor, B62) is unchanged.
 
 /// The INTERNAL opt-out of the range contract (measurement only; not a public flag, not part of the ABI).
-pub const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
+pub(crate) const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
 
 #[cfg(test)]
 thread_local! {
@@ -31,7 +31,7 @@ thread_local! {
 
 /// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Cycle 79: yes unless the internal
 /// opt-out `PDLANG_ASSUME_PARAM_RANGE=0` is set.
-pub fn assume_param_range() -> bool {
+pub(crate) fn assume_param_range() -> bool {
     #[cfg(test)]
     if let Some(v) = RANGE_SWITCH_TEST.with(|c| c.get()) {
         return v;
@@ -48,14 +48,14 @@ pub(super) fn range_switch_from(v: Option<&str>) -> bool {
 /// or an infinity; a value may BE an infinity when the bound is infinite); `nan`: the value may be NaN. lo > hi = no
 /// non-NaN value.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Iv {
-    pub lo: f64,
-    pub hi: f64,
-    pub nan: bool,
+pub(crate) struct Iv {
+    pub(crate) lo: f64,
+    pub(crate) hi: f64,
+    pub(crate) nan: bool,
 }
 
 impl Iv {
-    pub const TOP: Iv = Iv {
+    pub(crate) const TOP: Iv = Iv {
         lo: f64::NEG_INFINITY,
         hi: f64::INFINITY,
         nan: true,
@@ -65,7 +65,7 @@ impl Iv {
         hi: f64::NEG_INFINITY,
         nan: false,
     };
-    pub fn k(v: f32) -> Iv {
+    pub(crate) fn k(v: f32) -> Iv {
         if v.is_nan() {
             Iv {
                 nan: true,
@@ -85,7 +85,7 @@ impl Iv {
     pub(super) fn empty(&self) -> bool {
         self.lo > self.hi
     }
-    pub fn join(&self, o: &Iv) -> Iv {
+    pub(crate) fn join(&self, o: &Iv) -> Iv {
         Iv {
             lo: self.lo.min(o.lo),
             hi: self.hi.max(o.hi),
@@ -118,7 +118,7 @@ impl Iv {
         }
     }
     /// rt_binop over intervals (sound: the result covers rt_binop of every pair of covered values).
-    pub fn bin(op: BinOp, a: &Iv, b: &Iv) -> Iv {
+    pub(crate) fn bin(op: BinOp, a: &Iv, b: &Iv) -> Iv {
         match op {
             BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte | BinOp::Eq | BinOp::Neq => {
                 Iv::range(0.0, 1.0)
@@ -196,8 +196,8 @@ impl Iv {
 }
 
 /// The intervals Rule I reads: per target, every local's interval (locals are defined once per target).
-pub struct RangeFacts {
-    pub loc: Vec<HashMap<u32, Iv>>,
+pub(crate) struct RangeFacts {
+    pub(crate) loc: Vec<HashMap<u32, Iv>>,
 }
 
 /// Cells whose `cells` value is not what a load reads (signal-side cells) or that something other than `Store`

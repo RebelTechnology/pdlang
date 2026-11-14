@@ -37,7 +37,7 @@ const PIPELINE_O3: &str = "memprof-remove-attributes,annotation2metadata,forceat
 // END GENERATED PIPELINES
 
 /// The new-pass-manager pipeline text for `level` (above 3 means 3), or `None` for `0` (no pipeline).
-pub fn pipeline(level: u8) -> Option<&'static str> {
+pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
     match level {
         0 => None,
         1 => Some(PIPELINE_O1),

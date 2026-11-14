@@ -37,14 +37,14 @@ mod pdfold_tests;
 
 /// A Pd expr value: `ET_INT` (a `long`) or `ET_FLT` (a `t_float`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PVal {
+pub(crate) enum PVal {
     I(i64),
     F(f32),
 }
 
 impl PVal {
     /// The `t_float` `expr_bang` outputs (`(t_float) ex_int`, round to nearest).
-    pub fn to_f32(self) -> f32 {
+    pub(crate) fn to_f32(self) -> f32 {
         match self {
             PVal::I(i) => i as f32,
             PVal::F(f) => f,
@@ -57,7 +57,7 @@ impl PVal {
         }
     }
     /// A condition (`if`, `!`): `x != 0`; a NaN compares equal to 0 in the fast-math build, so it is false.
-    pub fn truth(self) -> bool {
+    pub(crate) fn truth(self) -> bool {
         match self {
             PVal::I(i) => i != 0,
             PVal::F(f) => !(f == 0.0 || f.is_nan()),
@@ -66,13 +66,13 @@ impl PVal {
 }
 
 /// The text of every pd-mode refusal of a construct this fold does not build.
-pub const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control expr in this mode";
+pub(crate) const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control expr in this mode";
 
 /// Cycle 139: a parser diagnostic as the pd modes give it. The parser's refusals of what hvcc lacks (`$s`, tables,
 /// strings, stores, fexpr~'s variables, a bare symbol) name hvcc as their cause; in the pd modes they are constructs
 /// this fold does not build. Pd's own limits are its own (`EX_MAX_INLETS` is 100, as hvcc's; Pd: "Empty expression"
 /// is refused too).
-pub fn pd_parse_err(e: ExprError) -> ExprError {
+pub(crate) fn pd_parse_err(e: ExprError) -> ExprError {
     if !e.msg.contains("hvcc") {
         return e;
     }
@@ -102,23 +102,25 @@ pub fn pd_parse_err(e: ExprError) -> ExprError {
 }
 
 /// `$sN` / a table / a string / a store: Pd's symbol side of expr.
-pub const PD_EXPR_SYMBOL_REFUSAL: &str =
+pub(crate) const PD_EXPR_SYMBOL_REFUSAL: &str =
     "a symbol inlet `$s`, a table `name[...]`, a string or a `=` store is not built for vanilla Pd's control expr";
 
 /// `drem` is in hvcc's function set, not in Pd 0.56's (`ex_funcs` has no "drem": the box fails to create).
-pub const PD_EXPR_NO_DREM: &str =
+pub(crate) const PD_EXPR_NO_DREM: &str =
     "vanilla Pd 0.56's expr has no function `drem` (the box fails to create in Pd); use `remainder`";
 
 /// Pd's lexer turns only `-` into a unary operator: a leading `+` is a syntax error in Pd.
-pub const PD_EXPR_NO_UNARY_PLUS: &str = "vanilla Pd's expr has no unary `+` (a syntax error in Pd)";
+pub(crate) const PD_EXPR_NO_UNARY_PLUS: &str =
+    "vanilla Pd's expr has no unary `+` (a syntax error in Pd)";
 
 /// `$fN` and `$iN` of one inlet (Pd: "inlets can only have one type").
-pub const PD_EXPR_ONE_TYPE: &str =
+pub(crate) const PD_EXPR_ONE_TYPE: &str =
     "vanilla Pd's expr gives an inlet one type: `$f{n}` and `$i{n}` in one box is \
                                     Pd's syntax error \"inlets can only have one type\"";
 
 /// The text Pd posts on the first zero divisor of a box (`ex_dzdetect`, x_vexp.c).
-pub fn dz_post(box_text: &str) -> String {
+#[allow(dead_code)]
+pub(crate) fn dz_post(box_text: &str) -> String {
     format!("expr divide by zero detected - '{}'", box_text)
 }
 
@@ -127,7 +129,7 @@ fn err(e: &Ex, msg: impl Into<String>) -> ExprError {
 }
 
 /// x86-64 `cvttss2si` to a 64-bit register: C's `(long) f` (`LONG_MIN` for a NaN or out of range).
-pub fn f2l(f: f32) -> i64 {
+pub(crate) fn f2l(f: f32) -> i64 {
     if f.is_nan() || f >= 9.223_372e18 || f < -9.223_372e18 {
         i64::MIN
     } else {
@@ -136,7 +138,7 @@ pub fn f2l(f: f32) -> i64 {
 }
 
 /// x86 `cvttss2si` to a 32-bit register: C's `(int) f` (`INT_MIN` for a NaN or out of range).
-pub fn f2i(f: f32) -> i32 {
+pub(crate) fn f2i(f: f32) -> i32 {
     if f.is_nan() || f >= 2_147_483_648.0 || f < -2_147_483_648.0 {
         i32::MIN
     } else {
@@ -145,7 +147,7 @@ pub fn f2i(f: f32) -> i32 {
 }
 
 /// x86 `cvttsd2si` to a 32-bit register: C's `(int) d`.
-pub fn d2i(d: f64) -> i32 {
+pub(crate) fn d2i(d: f64) -> i32 {
     if d.is_nan() || d >= 2_147_483_648.0 || d <= -2_147_483_649.0 {
         i32::MIN
     } else {
@@ -154,7 +156,7 @@ pub fn d2i(d: f64) -> i32 {
 }
 
 /// Pd's type of a literal: `atoif` keeps an integer literal an int only when `(int) strtof(s) == strtod(s)`.
-pub fn lit(l: Lit) -> PVal {
+pub(crate) fn lit(l: Lit) -> PVal {
     match l {
         Lit::Int(i) => {
             let f = i as f32;
@@ -170,7 +172,7 @@ pub fn lit(l: Lit) -> PVal {
 
 /// Whether a file token is a Pd float atom (m_binbuf.c `binbuf_text`'s float state machine: `-?` then digits with
 /// an optional `.` and digits, or `.` and digits, then an optional exponent `e[+-]?digits`), and its value (`atof`).
-pub fn pd_float_atom(s: &str) -> Option<f64> {
+pub(crate) fn pd_float_atom(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     let mut i = 0;
     if b.first() == Some(&b'-') {
@@ -213,7 +215,7 @@ pub fn pd_float_atom(s: &str) -> Option<f64> {
 }
 
 /// C's `%g` (precision 6) of a float, as Pd's `atom_string` writes a number atom into expr's text.
-pub fn fmt_g(x: f32) -> String {
+pub(crate) fn fmt_g(x: f32) -> String {
     let x = x as f64;
     if x == 0.0 {
         return if x.is_sign_negative() {
@@ -256,10 +258,10 @@ pub fn fmt_g(x: f32) -> String {
 
 /// One evaluation's side effects: whether a zero divisor was met (Pd's `ex_dzdetect`).
 #[derive(Default, Debug)]
-pub struct PdCtx {
-    pub dz: bool,
+pub(crate) struct PdCtx {
+    pub(crate) dz: bool,
     /// At run time (the queue's reference machine): the `idiv` traps get defined results instead of an `Err`.
-    pub rt: bool,
+    pub(crate) rt: bool,
 }
 
 // The host libm in double (glibc in the pinned container, the libm the plibpd driver links libpd.a with).
@@ -301,7 +303,7 @@ extern "C" {
 }
 
 /// The plan-time check of a box in the pd modes: every construct is one this fold builds, and an inlet has one type.
-pub fn check(exprs: &[Ex]) -> Result<(), ExprError> {
+pub(crate) fn check(exprs: &[Ex]) -> Result<(), ExprError> {
     let mut seen: Vec<(u32, VarKind)> = Vec::new();
     for e in exprs {
         let mut vs = Vec::new();
@@ -350,7 +352,7 @@ fn check_nodes(e: &Ex) -> Result<(), ExprError> {
 }
 
 /// Evaluate `e` as Pd does, `args[N-1]` the float last stored into inlet N (`$iN` is its `long`).
-pub fn eval(e: &Ex, args: &[f32], cx: &mut PdCtx) -> Result<PVal, ExprError> {
+pub(crate) fn eval(e: &Ex, args: &[f32], cx: &mut PdCtx) -> Result<PVal, ExprError> {
     Ok(match e {
         Ex::Num { lit: l, .. } => lit(*l),
         Ex::Var { kind, n, .. } => {
@@ -502,7 +504,7 @@ fn bin(e: &Ex, op: BinOp, a: PVal, b: PVal, cx: &mut PdCtx) -> Result<PVal, Expr
 /// (x_vexp_fun.o `ex_fact`, disassembly in the evidence): n <= 5 in sequence; n > 5 in four lanes {n, n-1, n-2, n-3}
 /// (`mulps`, each lane a sequential product, lanes stepping by 4) for n / 4 rounds, the lanes reduced as
 /// `(l0 * l2) * (l1 * l3)`, then the n % 4 values left multiplied in descending order.
-pub fn dofact(i: i32) -> f32 {
+pub(crate) fn dofact(i: i32) -> f32 {
     if i <= 0 {
         return 1.0;
     }
@@ -653,7 +655,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], cx: &mut PdCtx) -> Result<PVal
 /// Cycle 139: `e` at RUN TIME on the control queue's reference machine (pd modes): [`eval`]'s value as the
 /// `t_float` Pd outputs. The x86 `idiv` traps get the defined results the queue's IR computes (`LONG_MIN / -1` is
 /// `LONG_MIN`, `x % -1` is 0).
-pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
+pub(crate) fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
     let mut cx = PdCtx {
         rt: true,
         ..PdCtx::default()
@@ -666,13 +668,13 @@ pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
 
 /// A Pd expr value's type, where it is static.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PTy {
+pub(crate) enum PTy {
     I,
     F,
 }
 
 /// The static Pd type of `e`; `None` for an `if` whose branches differ (its type is the chosen branch's).
-pub fn pty(e: &Ex) -> Option<PTy> {
+pub(crate) fn pty(e: &Ex) -> Option<PTy> {
     let both = |a: Option<PTy>, b: Option<PTy>| match (a?, b?) {
         (PTy::I, PTy::I) => Some(PTy::I),
         _ => Some(PTy::F),
@@ -702,12 +704,12 @@ pub fn pty(e: &Ex) -> Option<PTy> {
 }
 
 /// The text of the queue's refusal of an `if` whose branches have different Pd types below the top of an expression.
-pub const PD_EXPR_IF_MIXED: &str = "an `if` whose branches have different types (an int and a float) inside an \
+pub(crate) const PD_EXPR_IF_MIXED: &str = "an `if` whose branches have different types (an int and a float) inside an \
      expression is not built on the run-time control queue for vanilla Pd's expr (its type is the chosen branch's)";
 
 /// Cycle 139: the plan-time check of a pd-mode expression the run-time control queue lowers: every `if` below the
 /// top (or below a top-level `if`'s branches) has one static type.
-pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
+pub(crate) fn check_rt(e: &Ex) -> Result<(), ExprError> {
     fn inner(e: &Ex, top: bool) -> Result<(), ExprError> {
         match e {
             Ex::Num { .. } | Ex::Var { .. } => Ok(()),
