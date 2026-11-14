@@ -33,18 +33,23 @@ CLI module `src/driver/` (cargo-modules reports `src/driver/mod.rs` as a library
 Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'uses' edges between top-level modules".
 
 - **The top-level graph is acyclic**: 0 cycles between top-level modules
-  (`P2/s3_modules.txt`). The front end uses only itself. `control` is not clean of `lower`, although
-  `P2/s3_modules.txt` counted no such edge: cycle 157's `harness/check_layers.py` found 10 non-test uses by full
-  path, `crate::lower::sigexpr::{pd_sig_expr_box, sig_expr_box, pd_fexpr_box}` and
+  (`P2/s3_modules.txt`). The front end uses only itself. `control` named `lower` through cycle 176: cycle
+  157's `harness/check_layers.py` found 10 non-test uses by full path,
+  `crate::lower::sigexpr::{pd_sig_expr_box, sig_expr_box, pd_fexpr_box}` and
   `crate::lower::is_cyclone_signal_class` in `src/control/classes.rs`, `crate::lower::is_cyclone_bitwise` /
-  `is_cyclone_comparison` in `src/control/desugar.rs` and `src/control/params.rs` (the guard's `KNOWN` list,
-  `harness/evidence/layers-cycle157/check_layers.txt`). Moving those predicates below `control` is open.
+  `is_cyclone_comparison` in `src/control/desugar.rs` and `src/control/params.rs`. Cycle 177 (O23 step 1)
+  moved those predicates below `control`: the cyclone box-name predicates to `src/cyclone_classes.rs` (plain
+  name tables, no `lower` enum) and the `expr~` / `fexpr~` box checks to `src/expr/boxes.rs`, retargeted the
+  10 uses and emptied the guard's `KNOWN` list. **`src/control.rs` + `src/control/` now name no `lower` in
+  non-test code** (`harness/check_layers.py` exits 0 with `KNOWN` empty; the remaining `crate::lower` hits are
+  all in `*_tests.rs`). The crate split (O23 proper) can now put `control` below codegen.
 - **`inkwell` stays below the line**: in non-test code only `src/lib.rs`, `src/main.rs`, `src/midend.rs`,
   `src/driver/mod.rs`, `src/driver/header.rs` and `src/lower/` name it (since cycle 156 also `src/compile.rs`,
   step 2); `src/control/` has it in 4 test files only
   (`P2/measure.txt` section 2). This is the R1.4 / R2.1 invariant "the front end and the control planner know
   nothing of LLVM", checked since cycle 157 by `harness/check_layers.py` (front end: no `lower`, `inkwell` or
-  `crate::control`; non-test `control/`: no `lower` beyond the 10 known uses, no `inkwell`), a quick-gate leg once
+  `crate::control`; non-test `control/`: no `lower`, no `inkwell`; cycle 177 (O23 step 1) emptied the guard's
+  `KNOWN` list), a quick-gate leg once
   `harness/evidence/layers-cycle157/ci-run-quick.patch` is applied.
 - **Inside `control/` and `lower/` there is no layering to see.** cargo-modules finds one strongly connected
   component per family (26 and 17 modules; 23 and 15 without the re-exporting roots) and 358 two-way module pairs
@@ -429,7 +434,7 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 | O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if the operator accepts that | `src/lower/kernels.rs`, `src/lower/queue_gen.rs` (D5 0/10 both) | later: needs the operator to accept a value-name-only irdiff DIFF |
 | O21 | A `[lints]` table in `Cargo.toml` (R2.7) and clippy `cognitive_complexity` / `too_many_lines` as a gate | low until counts fall | none | 0.2 | quick gate | `Cargo.toml` | later (after O7 brings 21 / 96 down; with O13's `unreachable_pub`) |
 | O22 | One name per function: `lower::queue_census` (the chain + census) vs `control::queue_census` (D5) | low | none | (in O5) | as O5 | `src/lower/signal.rs`, `src/main.rs` | **done** (with O5, cycle 158): lower's is `queue_refusal_census` |
-| O23 | A crate split (front end / control / codegen / driver) (R1.4, R2.1); this is where the `codegen` / `lower` module separation lands (operator, 2026-11-14) | low now: build time is seconds (R2.1) | medium: manifests, paths | 2+ | part-3 check | `Cargo.toml`, all | **do** (operator, 2026-11-14): after O1, O8, O13 hold (O1 done; needs O8 then O13) |
+| O23 | A crate split (front end / control / codegen / driver) (R1.4, R2.1); this is where the `codegen` / `lower` module separation lands (operator, 2026-11-14) | low now: build time is seconds (R2.1) | medium: manifests, paths | 2+ | part-3 check | `Cargo.toml`, all | **do** (operator, 2026-11-14): step 1 done (cycle 177, w1-unlayer): control now names no `lower` in non-test code (cyclone predicates moved to `src/cyclone_classes.rs`, `expr~` / `fexpr~` box checks to `src/expr/boxes.rs`, `KNOWN` empty). After O1, O8, O13 hold (O1, O13 done; needs O8), the split proper is next |
 | O24 | `ci/run.sh` split by tier (1.9) | low for M8's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, D5-D9) | medium for D5 | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for M8 |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |

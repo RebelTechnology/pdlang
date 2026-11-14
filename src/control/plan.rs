@@ -122,8 +122,13 @@ impl ControlPlan {
     }
 
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
-        // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver (hvinit::lower_hv_init; lower's
-        // build_graph_module applies it first, so this is a no-op there).
+        // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver. This rewrite into a marked
+        // loadbang node (hvinit::lower_hv_init) is load-bearing here, NOT a no-op: `ControlPlan::build`
+        // is also called on a raw parsed patch (control::tests, driver::diag), which has not been
+        // through lower's `front_end_passes`; without this the receiver never fires (cycle 177
+        // experiment: 5 hvinit_cycle85_tests fail, a `[r __hv_init]` gives [] instead of its bang).
+        // On the graph path the patch has had it applied once already, and lower_hv_init is
+        // idempotent (lower_hv_init_is_idempotent_on_corpus), so the re-run is a safe second pass.
         let lowered = lower_hv_init(patch)?;
         let patch = &lowered;
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error

@@ -780,13 +780,9 @@ pub(super) fn cyclone_unop(name: &str) -> Option<(UnOp, bool)> {
     })
 }
 
-/// Cycle 57: the multi-inlet cyclone transcendental abstractions ([L13]-[L15]).
-pub(super) fn is_cyclone_trig2(name: &str) -> bool {
-    matches!(
-        name.strip_prefix("cyclone/").unwrap_or(name),
-        "atan2~" | "poltocar~" | "cartopol~"
-    )
-}
+// Cycle 57: the multi-inlet cyclone transcendental abstractions ([L13]-[L15]): `is_cyclone_trig2`,
+// moved to `crate::cyclone_classes` in cycle 177.
+pub(crate) use crate::cyclone_classes::is_cyclone_trig2;
 
 /// Cycle 56 (w1-cyclone): the cyclone comparison / bitwise signal ops (`Signal::Cmp`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -823,31 +819,11 @@ pub(super) fn cyclone_binop(name: &str) -> Option<(CmpOp, bool)> {
     })
 }
 
-/// Cycle 56: `bitnot~` / `cyclone/bitnot~` (`libs/cyclone/bitnot~.pd` = `__bit_not~f`).
-pub(super) fn is_cyclone_bitnot(name: &str) -> bool {
-    name.strip_prefix("cyclone/").unwrap_or(name) == "bitnot~"
-}
-
-/// Cycle 56: a cyclone bitwise abstraction (`bitand~` `bitor~` `bitxor~` `bitnot~`): its
-/// `inlet~`s feed the heavy signal op only, so hvcc's generated C builds a message sent into
-/// one and sends it NOWHERE (test-bit-and's `mode $1`, `hvcc_gen_C.txt`).
-pub(crate) fn is_cyclone_bitwise(name: &str) -> bool {
-    matches!(cyclone_binop(name), Some((_, true))) || is_cyclone_bitnot(name)
-}
-
-/// Cycle 56: every cyclone signal class pdlang's signal walk lowers.
-pub(crate) fn is_cyclone_signal_class(name: &str) -> bool {
-    cyclone_binop(name).is_some()
-        || is_cyclone_bitnot(name)
-        || cyclone_unop(name).is_some()
-        || is_cyclone_trig2(name)
-}
-
-/// Cycle 57 (B65 a): a cyclone COMPARISON binop (pd2hv `PdBinopObject`, quotes [P1] [P2]);
-/// NOT the bitwise abstractions (their `inlet~`s are plain abstraction inlets).
-pub(crate) fn is_cyclone_comparison(name: &str) -> bool {
-    matches!(cyclone_binop(name), Some((_, false)))
-}
+// Cycle 177 (M8 O23): `is_cyclone_bitnot`, `is_cyclone_bitwise`, `is_cyclone_signal_class` and
+// `is_cyclone_comparison` moved to `crate::cyclone_classes` (control calls them too).
+pub(crate) use crate::cyclone_classes::{
+    is_cyclone_bitnot, is_cyclone_bitwise, is_cyclone_comparison, is_cyclone_signal_class,
+};
 
 impl Signal {
     /// Cycle 66: the direct sub-trees of this node (every operand, in no particular order).
