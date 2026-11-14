@@ -771,7 +771,7 @@ corpus-errors row: the `pdtree_corpus` driver counts its trailing `\ ` as a D2 c
 ## 17. Several loadbangs, the `symbol` value object, `$` print labels (cycle 49)
 
 Quotes: `harness/evidence/abstractions2-cycle49/hvcc_quotes.txt` (`quotes.py`, 14 blocks, stale 0). Code:
-`src/control.rs` (the loadbang block of `ControlPlan::build_mode`, `LOADBANG_PRIORITY_ARG_REFUSAL`,
+`src/control.rs` (the loadbang block of `ControlPlan::build_mode`,
 `LOADBANG_1000_REFUSAL`; `expansion` `"symbol"`, `SYMBOL_HASH_ARG_REFUSAL`, `is_value_obj`, `LOWERED_CONTROL`),
 `src/pdtree.rs` (`DOLLAR_HELD`). No ctx field: `docs/STATE-ABI.md` is unchanged.
 

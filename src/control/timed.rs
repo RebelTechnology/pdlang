@@ -103,12 +103,6 @@ pub(crate) const SYMBOL_HASH_ARG_REFUSAL: &str =
     "a `symbol` whose creation arg is a symbol: hvcc's \
      `__var` stores it as a hash (cVar_init_s, HV_MSG_HASH) and outputs that hash, which pdlang \
      does not lower, so it is not supported (a numeric arg is lowered)";
-/// Cycle 49: a loadbang creation arg sets its `__hv_init` receiver's priority.
-#[allow(dead_code)]
-pub(crate) const LOADBANG_PRIORITY_ARG_REFUSAL: &str =
-    "a loadbang with a creation arg (libs/pd/loadbang.pd \
-     passes it to `r __hv_init` as the receiver's PRIORITY) next to another loadbang: the order it \
-     sets is not modelled, so it is not supported";
 /// Cycle 49: hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
 pub(crate) const LOADBANG_1000_REFUSAL: &str =
     "several loadbangs in a patch of 1000 or more objects: \

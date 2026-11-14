@@ -556,12 +556,6 @@ pub(crate) enum Compat {
     Hvcc,
 }
 
-/// Free-function form of [`PdFile::to_patch`].
-#[allow(dead_code)]
-pub(crate) fn to_patch(f: &PdFile, compat: Compat) -> Result<Patch, ParseError> {
-    f.to_patch(compat)
-}
-
 /// The compatibility profile the `pdlang` binary ships with: hvcc's reading (cycle 47, S4 — D1 and
 /// D2 fixed; S3 shipped `Compat::Pdparse`).
 pub(crate) const PRODUCTION: Compat = Compat::Hvcc;
