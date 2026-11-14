@@ -131,3 +131,33 @@ fn refuse_set_nonconst() {
         );
     }
 }
+
+/// Lower the full graph (control plan then the signal module); `Ok(())` when it lowers, `Err(reason)` when a stage
+/// refuses. Used for the reader-over-a-re-targeted-table regression below.
+fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+    build(&pp(text, mode))?;
+    let ctx = inkwell::context::Context::create();
+    crate::slice0::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
+}
+
+/// Regression (cycle 170): a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
+/// reader's table walks back to the writer's own candidate list. Before the fix `tabw_set_writer` called `tabw_alts`,
+/// which called `table_of` -> `tabw_writer` -> `tabw_set_writer` for the same candidate and overflowed the stack. The
+/// reader is created after the writer (its own `phasor~` source), so Pd runs it before the writer in the DSP chain;
+/// the patch must now LOWER, in both pd modes.
+#[test]
+fn reader_over_retargeted_table_lowers_no_recursion() {
+    // node 0 sig~ -> 1 tabwrite~ ta (the writer); 2 loadbang -> 3 "set tb" and 4 "bang" into the writer;
+    // 5 phasor~ -> 6 tabread~ tb -> 7 dac~ (the reader of the re-targeted table, created last so Pd runs it first).
+    let text = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 tabwrite~ ta;\n#X obj 0 0 loadbang;\n\
+         #X msg 0 0 set tb;\n#X msg 0 0 bang;\n#X obj 0 0 phasor~ 1;\n#X obj 0 0 tabread~ tb;\n#X obj 0 0 dac~;\n\
+         {ARRAYS}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n#X connect 2 0 4 0;\n\
+         #X connect 4 0 1 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n"
+    );
+    for mode in PD_MODES {
+        lower(&text, mode).unwrap_or_else(|e| {
+            panic!("{mode:?}: reader over a re-targeted table must lower: {e}")
+        });
+    }
+}
