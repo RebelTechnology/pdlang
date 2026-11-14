@@ -1078,9 +1078,7 @@ pub(super) fn eval_node<'ctx>(
             );
             let s = unary_f32(module, builder, f32t, "llvm.sqrt.f32", x);
             let one = f32t.const_float(1.0);
-            builder
-                .build_float_div(one, s, "rsqrt_raw")
-                .unwrap()
+            builder.build_float_div(one, s, "rsqrt_raw").unwrap()
         }
         Signal::RSqrtPos(_, input) => {
             // hvcc masked rsqrt~ and Pd's rsqrt~ / q8_rsqrt~ in the pd modes:

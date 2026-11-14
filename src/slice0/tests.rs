@@ -5364,7 +5364,12 @@ fn rsqrt_raw_ref(x: f32) -> f32 {
 }
 
 /// A one-object signal patch in a chosen compat mode: `sig~ K -> <obj> -> dac~`.
-fn rsqrt_mode_module<'c>(ctx: &'c Context, k: f32, obj: &str, m: pdparse::CompatMode) -> Module<'c> {
+fn rsqrt_mode_module<'c>(
+    ctx: &'c Context,
+    k: f32,
+    obj: &str,
+    m: pdparse::CompatMode,
+) -> Module<'c> {
     let pd = format!(
         "#N canvas 0 0 300 200 10;\n\
              #X obj 23 21 sig~ {:e};\n\
@@ -5394,7 +5399,11 @@ fn rsqrt_hvcc_mode_ir_shapes_no_fast_math() {
     assert!(ir.contains("call float @llvm.sqrt.f32("), "{}", ir);
     assert!(ir.contains("= fdiv float 1.000000e+00,"), "{}", ir);
     assert!(!ir.contains("%rsqrt_keep"), "q8_rsqrt~ is unmasked: {}", ir);
-    assert!(!ir.contains("fcmp ogt float"), "q8_rsqrt~ is unmasked: {}", ir);
+    assert!(
+        !ir.contains("fcmp ogt float"),
+        "q8_rsqrt~ is unmasked: {}",
+        ir
+    );
     assert_no_fast_math(&ir, "q8_rsqrt~");
 
     // rsqrt~: masked like sqrt~ but over 1/sqrt.
@@ -5406,7 +5415,11 @@ fn rsqrt_hvcc_mode_ir_shapes_no_fast_math() {
     assert!(ir.contains("call float @llvm.sqrt.f32("), "{}", ir);
     assert!(ir.contains("= fdiv float 1.000000e+00,"), "{}", ir);
     assert!(ir.contains("select i1 %rsqrt_keep"), "{}", ir);
-    assert!(!ir.contains("bitcast float"), "NONE path is a select: {}", ir);
+    assert!(
+        !ir.contains("bitcast float"),
+        "NONE path is a select: {}",
+        ir
+    );
     // osc~ 440 alone carries hvcc's 2 fmas; rsqrt~ adds none.
     assert_eq!(ir.matches("call float @llvm.fma.f32(").count(), 2, "{}", ir);
     assert_no_fast_math(&ir, "rsqrt~");
@@ -5421,23 +5434,49 @@ fn rsqrt_hvcc_mode_jit_bit_exact() {
     for k in ks {
         // q8_rsqrt~ raw.
         let ctx = Context::create();
-        let v = jit_render(&rsqrt_mode_module(&ctx, k, "q8_rsqrt~", pdparse::CompatMode::Hvcc), 2);
+        let v = jit_render(
+            &rsqrt_mode_module(&ctx, k, "q8_rsqrt~", pdparse::CompatMode::Hvcc),
+            2,
+        );
         for x in &v {
-            assert_eq!(x.to_bits(), rsqrt_raw_ref(k).to_bits(), "q8_rsqrt~ hvcc of {:e}", k);
+            assert_eq!(
+                x.to_bits(),
+                rsqrt_raw_ref(k).to_bits(),
+                "q8_rsqrt~ hvcc of {:e}",
+                k
+            );
         }
         // rsqrt~ masked.
         let ctx = Context::create();
-        let v = jit_render(&rsqrt_mode_module(&ctx, k, "rsqrt~", pdparse::CompatMode::Hvcc), 2);
+        let v = jit_render(
+            &rsqrt_mode_module(&ctx, k, "rsqrt~", pdparse::CompatMode::Hvcc),
+            2,
+        );
         for x in &v {
-            assert_eq!(x.to_bits(), rsqrt_masked_ref(k).to_bits(), "rsqrt~ hvcc of {:e}", k);
+            assert_eq!(
+                x.to_bits(),
+                rsqrt_masked_ref(k).to_bits(),
+                "rsqrt~ hvcc of {:e}",
+                k
+            );
         }
     }
     // 0 -> +inf (raw), -2 -> NaN (raw).
     let ctx = Context::create();
-    let z = jit_render(&rsqrt_mode_module(&ctx, 0.0, "q8_rsqrt~", pdparse::CompatMode::Hvcc), 1)[0];
-    assert_eq!(z.to_bits(), f32::INFINITY.to_bits(), "q8_rsqrt~ of 0 is +inf");
+    let z = jit_render(
+        &rsqrt_mode_module(&ctx, 0.0, "q8_rsqrt~", pdparse::CompatMode::Hvcc),
+        1,
+    )[0];
+    assert_eq!(
+        z.to_bits(),
+        f32::INFINITY.to_bits(),
+        "q8_rsqrt~ of 0 is +inf"
+    );
     let ctx = Context::create();
-    let n = jit_render(&rsqrt_mode_module(&ctx, -2.0, "q8_rsqrt~", pdparse::CompatMode::Hvcc), 1)[0];
+    let n = jit_render(
+        &rsqrt_mode_module(&ctx, -2.0, "q8_rsqrt~", pdparse::CompatMode::Hvcc),
+        1,
+    )[0];
     assert!(n.is_nan(), "q8_rsqrt~ of a negative is NaN");
 }
 
@@ -5460,8 +5499,20 @@ fn rsqrt_pd_modes_masked_both_names() {
                 .print_to_string()
                 .to_string();
             assert!(ir.contains("fcmp ogt float"), "{} {:?}: {}", obj, m, ir);
-            assert!(ir.contains("= fdiv float 1.000000e+00,"), "{} {:?}: {}", obj, m, ir);
-            assert!(ir.contains("select i1 %rsqrt_keep"), "{} {:?}: {}", obj, m, ir);
+            assert!(
+                ir.contains("= fdiv float 1.000000e+00,"),
+                "{} {:?}: {}",
+                obj,
+                m,
+                ir
+            );
+            assert!(
+                ir.contains("select i1 %rsqrt_keep"),
+                "{} {:?}: {}",
+                obj,
+                m,
+                ir
+            );
             assert_no_fast_math(&ir, obj);
             // JIT: every edge finite, bit-exact vs the Pd-masked reference.
             for k in ks {
