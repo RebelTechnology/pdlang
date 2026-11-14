@@ -128,7 +128,7 @@ fn pd_int(f: f32) -> Option<i64> {
 /// Cycle 160 (w1-mtabsig, B88): `mtabs` is the queue plan's run-time-written tables (`QueuePlan::mtabs`, empty
 /// without a queue): a table a control `tabwrite` / `array set` writes is read from its queue cells.
 /// Cycle 169: a resolved reader table: its points, its message-driven `tabwrite~`'s node, the `set` candidates.
-pub(in crate::slice0) type ReaderTable = (Rc<[f32]>, Option<usize>, Vec<TabSig>);
+pub(in crate::slice0) type ReaderTable = (Rc<[f32]>, Option<(usize, f32)>, Vec<TabSig>);
 
 pub(in crate::slice0) fn pd_table_w(
     patch: &Patch,
@@ -245,7 +245,7 @@ fn table_by_name(
     reader: &pdparse::Node,
     name: &str,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| t == name) {
         return mtab_table(patch, reader, name, *len as usize);
     }
@@ -261,7 +261,7 @@ fn mtab_table(
     reader: &pdparse::Node,
     name: &str,
     len: usize,
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
     if let Some((n, why)) = writer_of(patch, name, None, true) {
         return Err(refuse(
             reader,
@@ -868,7 +868,7 @@ pub(in crate::slice0) fn tabw_table(
         }
     };
     let (data, w) = table_of(patch, writer, &name)?;
-    if w != Some(writer.index) {
+    if w != Some((writer.index, 0.0)) {
         return Err(refuse_w(
             writer,
             "its table is not the one it writes (internal)",
@@ -936,7 +936,7 @@ pub(in crate::slice0) fn tabw_alts(
 /// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
 /// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
 /// writer that takes no message never records: the table stays as loaded).
-fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<usize>, String> {
+fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<(usize, f32)>, String> {
     let tw: Vec<&pdparse::Node> = patch
         .nodes
         .iter()
@@ -959,7 +959,9 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<
         ));
     }
     let Some(w) = tw.first().copied() else {
-        return Ok(None);
+        // Cycle 170 (w1-tabwset): no `tabwrite~` names `name` directly, but a writer may `set`-re-target it. Find the
+        // unique such writer and return its candidate slot discriminator; the reader then reads that slot.
+        return tabw_set_writer(patch, src, name);
     };
     if !crate::control::q_tabw_target(patch, w) {
         return Ok(None);
@@ -1055,7 +1057,79 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Option<
             }
         }
     }
-    Ok(Some(w.index))
+    Ok(Some((w.index, 0.0)))
+}
+
+/// Cycle 170 (w1-tabwset): a reader reads table `name` that no `tabwrite~` names directly; find the unique writer a
+/// constant `set` re-targets at `name` (so the reader must read that writer's candidate slot), its slot discriminator
+/// `k + 1` (its index in [`tabw_alts`]), or `None` when no writer `set`-targets `name`. Requires the reader to run
+/// before the writer in Pd's DSP order (the reader sees the write only from the next tick), the writer to be lowered
+/// (`q_tabw_target`), and at most one such writer.
+fn tabw_set_writer(
+    patch: &Patch,
+    src: &pdparse::Node,
+    name: &str,
+) -> Result<Option<(usize, f32)>, String> {
+    let mut hit: Option<(usize, f32)> = None;
+    for w in &patch.nodes {
+        if w.kind != NodeKind::Object || w.name != "tabwrite~" {
+            continue;
+        }
+        if !crate::control::q_tabw_target(patch, w) {
+            continue;
+        }
+        let alts = tabw_alts(patch, w)?;
+        let Some(k) = alts.iter().position(|(c, _)| c == name) else {
+            continue;
+        };
+        if hit.is_some() {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is `set`-re-targeted by more than one `tabwrite~` (two writers of one table are not \
+                     lowered)",
+                    name
+                ),
+            ));
+        }
+        // The reader must run before the writer in Pd's DSP order (a per-sample body cannot show the whole tick's
+        // writes to a reader Pd runs after the writer).
+        let Some(ord) = crate::slice0::delay::pd_dsp_order_tab(patch) else {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}`: Pd's DSP order of this patch is not modelled, so whether the reader runs before \
+                     its `set`-writer (node {}) is not known",
+                    name, w.index
+                ),
+            ));
+        };
+        let pos = |n: usize| ord.iter().position(|x| *x == n);
+        match (pos(src.index), pos(w.index)) {
+            (Some(rp), Some(wp)) if rp < wp => {}
+            (Some(_), Some(_)) => {
+                return Err(refuse(
+                    src,
+                    &format!(
+                        "table `{}`: Pd runs the `set`-writer (node {}) before this reader in the DSP chain, so the \
+                         reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (B112)",
+                        name, w.index
+                    ),
+                ))
+            }
+            _ => {
+                return Err(refuse(
+                    src,
+                    &format!(
+                        "table `{}`: the reader or its `set`-writer (node {}) is not in Pd's modelled DSP order",
+                        name, w.index
+                    ),
+                ))
+            }
+        }
+        hit = Some((w.index, (k + 1) as f32));
+    }
+    Ok(hit)
 }
 
 /// The table `name` that `src` (a pd-mode reader or writer) uses, as Pd sizes and fills it at load, and its
@@ -1064,7 +1138,7 @@ fn table_of(
     patch: &Patch,
     reader: &pdparse::Node,
     name: &str,
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
     let name = name.to_string();
     let writer = tabw_writer(patch, reader, &name)?;
     let skip = patch
@@ -2120,7 +2194,7 @@ pub(in crate::slice0) fn pd_tabosc(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -2592,7 +2666,7 @@ pub(in crate::slice0) fn pd_tabplay(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Rc<[f32]>, Option<usize>), String> {
+) -> Result<(Rc<[f32]>, Option<(usize, f32)>), String> {
     let name = match src.args.as_slice() {
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => s.clone(),
         [] => {
@@ -2919,18 +2993,18 @@ pub(in crate::slice0) fn tabplay_signal(
     mtabs: &[(String, u32, u32)],
 ) -> Result<(Signal, usize, usize), String> {
     let (data, writer) = pd_tabplay(patch, n, mtabs)?;
-    let mut slot_of = |ni: usize, k: FilterKind| match lops_order
+    let mut slot_of = |ni: usize, disc: f32, k: FilterKind| match lops_order
         .iter()
-        .position(|(m, _, kk)| *m == ni && *kk == k)
+        .position(|(m, d, kk)| *m == ni && *d == disc && *kk == k)
     {
         Some(i) => i,
         None => {
-            lops_order.push((ni, 0.0, k));
+            lops_order.push((ni, disc, k));
             lops_order.len() - 1
         }
     };
-    let tslot = writer.map(|w| slot_of(w, FilterKind::PdTab));
-    let slot = slot_of(n.index, FilterKind::PdTabPlay);
+    let tslot = writer.map(|(w, disc)| slot_of(w, disc, FilterKind::PdTab));
+    let slot = slot_of(n.index, 0.0, FilterKind::PdTabPlay);
     let npts = data.len();
     Ok((
         Signal::TabPlay(
