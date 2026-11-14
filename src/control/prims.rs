@@ -1600,6 +1600,38 @@ fn pd_msg_may_write(m: &Node, name: &str) -> bool {
     }
 }
 
+/// Cycle 169 (w1-sigset): is message box `m` a box of constant `set` messages (every local message starts with `set`,
+/// no remote part) whose every connection goes into inlet 0 of a `tabread~` / `tabread4~`? Such a box re-targets
+/// those signal readers ([`pd_tab_set_names`] reads its names) and sends them nothing else.
+pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
+    if m.kind != NodeKind::Placeholder || m.name != "msg" {
+        return false;
+    }
+    let Ok(sp) = split_msg(m) else {
+        return false;
+    };
+    if !sp.remote.is_empty()
+        || sp.local.is_empty()
+        || !sp
+            .local
+            .iter()
+            .all(|l| l.first().map(|t| t.as_str()) == Some("set"))
+    {
+        return false;
+    }
+    let mut outs = patch.edges.iter().filter(|e| e.src_node == m.index).peekable();
+    outs.peek().is_some()
+        && outs.all(|e| {
+            e.dst_inlet == 0
+                && patch
+                    .node(e.dst_node)
+                    .map(|d| {
+                        d.kind == NodeKind::Object && matches!(d.name.as_str(), "tabread~" | "tabread4~")
+                    })
+                    .unwrap_or(false)
+        })
+}
+
 /// Cycle 167 (w1-tabset): the tables a libpd / pdlang-mode control `tabread` / `tabread4` / `tabwrite` box `n` can
 /// read or write: its own (first) and, in order, every other table a `set NAME` message in a message box wired to its
 /// inlet 0 names. Empty when `n` names no table. The refusal, naming the box, of a `set` there with no argument, with

@@ -134,7 +134,10 @@ impl ControlPlan {
         // Cycle 151 (w1-taboscphase): and a `tabosc4~` whose phase inlet takes messages.
         if patch.compat.follows_pd()
             && patch.nodes.iter().any(|n| {
-                q_tabw_target(patch, n) || q_tabplay_target(patch, n) || q_tabosc_target(patch, n)
+                q_tabw_target(patch, n)
+                    || q_tabplay_target(patch, n)
+                    || q_tabosc_target(patch, n)
+                    || q_tabsel_target(patch, n)
             })
         {
             return tabw_queue_plan(patch);
@@ -1833,6 +1836,7 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         let ok = (q_tabw_target(patch, d) && e.dst_inlet == 0)
             || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
             || (q_tabosc_target(patch, d) && e.dst_inlet == 1)
+            || (q_tabsel_target(patch, d) && e.dst_inlet == 0)
             || q_sig_target(patch, d)
             || q_snap_node(patch, d);
         if !ok {
