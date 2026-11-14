@@ -6,7 +6,6 @@
 //! machine. Every shape not built is refused with a text naming the box; hvcc mode is unchanged. The renders against
 //! libpd: harness/evidence/tabset-cycle167/RESULTS.md.
 use super::*;
-use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
