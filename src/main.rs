@@ -331,8 +331,12 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         include: &include,
     };
     let ctx = Context::create();
-    // Between the load and the build: the parse dump.
-    let dump = |patch: &pdparse::Patch, _: &pdtree::LoadInfo| -> Result<(), Infallible> {
+    // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
+    // `#X connect`, on stderr as the driver prints them), then the parse dump.
+    let dump = |patch: &pdparse::Patch, info: &pdtree::LoadInfo| -> Result<(), Infallible> {
+        for w in &info.warnings {
+            eprintln!("{}", w);
+        }
         println!("== parsed {} ==", pd);
         print!("{}", pdparse::dump(patch));
         init_all_targets();

@@ -685,6 +685,45 @@ fn a_bad_connection_is_dropped_with_a_warning_in_the_pd_modes() {
     }
 }
 
+/// Cycle 167 (B57): in the pd modes a `#X connect` repeating an earlier one is dropped, as vanilla Pd drops it,
+/// with one `pdlang: warning:` line naming the file, the record and the first record; the object is the one of
+/// the patch with one connect. hvcc mode keeps both (hvcc does), silently.
+#[test]
+fn a_repeated_connection_is_dropped_with_a_warning_in_the_pd_modes() {
+    let d = Dir::new("dupwarn");
+    let one = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n";
+    let two = format!("{}#X connect 0 0 1 0;\n", one);
+    d.write("c07_one.pd", one);
+    d.write("c07_two.pd", &two);
+    let run = |pd: &str, o: &str, mode: Option<&str>| {
+        let mut a = vec![pd, "-o", o];
+        a.extend(mode);
+        drive_in(&d, &a)
+    };
+    let rd = |n: &str| std::fs::read(d.0.join(n)).unwrap();
+    for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+        let (rc, out, err) = run("c07_two.pd", "two.o", mode);
+        assert_eq!((rc, out.as_str()), (0, ""), "{:?}: {}", mode, err);
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            vec![
+                "pdlang: warning: c07_two.pd:5:1: `#X connect 0 0 1 0` repeats the connection made at line 4 (\"io \
+                 pair already connected\"); the repeat is dropped, as vanilla Pd drops it (\"connection failed\")"
+            ],
+            "{:?}",
+            mode
+        );
+        let (rc, _, err) = run("c07_one.pd", "one.o", mode);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert_eq!(rd("two.o"), rd("one.o"), "{:?}: same object", mode);
+    }
+    let (rc, _, err) = run("c07_two.pd", "two.o", Some("-fcompat=hvcc"));
+    assert_eq!((rc, err.as_str()), (0, ""), "hvcc mode: no warning");
+    let (rc, _, _) = run("c07_one.pd", "one.o", Some("-fcompat=hvcc"));
+    assert_eq!(rc, 0);
+    assert_ne!(rd("two.o"), rd("one.o"), "hvcc mode keeps both connects");
+}
+
 #[test]
 fn a_bad_argument_points_at_its_box() {
     let d = Dir::new("arg");
