@@ -121,29 +121,3 @@ fn snapshot_messages_are_messages() {
     assert_eq!(q.edges.len(), p.edges.len());
     assert!(w.is_empty());
 }
-
-/// End to end (lower, F19 F21 F22 / Q23): after the drop, an unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~
-/// lowers (the ZERO buffer); an unconnected cpole~ inlet keeps its BF-25 refusal.
-#[test]
-fn an_unconnected_inlet_0_lowers_for_the_real_filters() {
-    let ctx = inkwell::context::Context::create();
-    for o in ["rpole~", "rzero~", "rzero_rev~", "bp~ 1000 5"] {
-        let mut t = format!("{}{}", H, body(o, 0));
-        if o != "bp~ 1000 5" {
-            t.push_str("#X obj 0 0 sig~ 0.5;\n#X connect 6 0 0 1;\n");
-        }
-        let p = parse_patch(&t).unwrap();
-        assert!(
-            crate::lower::build_module_from_graph(&ctx, "m", &p).is_ok(),
-            "{} with a control-only inlet 0 lowers",
-            o
-        );
-    }
-    let t = format!("{}{}", H, body("cpole~", 0));
-    let p = parse_patch(&t).unwrap();
-    let e = match crate::lower::build_module_from_graph(&ctx, "m", &p) {
-        Ok(_) => panic!("cpole~ with an unconnected inlet must stay refused (BF-25)"),
-        Err(e) => e,
-    };
-    assert!(e.contains("is unconnected"), "{}", e);
-}

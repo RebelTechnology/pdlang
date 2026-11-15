@@ -165,6 +165,11 @@ pub fn emit_native_object_opt(module: &Module, out: &Path, opt: u8) -> Result<St
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
+/// Cycle 184 (w1-ctltestmove): the control-layer tests that lower a patch, moved out of `src/control/` so the control
+/// layer's test code names neither `lower` nor `inkwell`.
+#[cfg(test)]
+mod control_lowering_cycle184_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

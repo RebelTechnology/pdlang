@@ -8,7 +8,6 @@ use crate::control::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
-const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
     let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
@@ -18,58 +17,6 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 
 fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&desugar_gui(p))
-}
-
-fn queue(p: &Patch) -> QueuePlan {
-    build(p)
-        .expect("lowers")
-        .expect("engaged")
-        .queue
-        .expect("a run-time queue plan")
-}
-
-/// dac~ channel 0 of the JIT'd ctx module of `p` over `n` samples (48 kHz, host blocks of 64).
-fn jit(p: &Patch, n: usize) -> Vec<f32> {
-    use inkwell::context::Context;
-    use inkwell::targets::{InitializationConfig, Target};
-    use inkwell::OptimizationLevel;
-    Target::initialize_native(&InitializationConfig::default()).expect("native target");
-    let ctx = Context::create();
-    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
-    m.verify().expect("verifies");
-    let ee = m
-        .create_jit_execution_engine(OptimizationLevel::None)
-        .expect("jit");
-    type SizeFn = unsafe extern "C" fn() -> i32;
-    type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
-    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
-    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
-    let sz = unsafe { size.call() } as usize;
-    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
-    let cp = ctxbuf.as_mut_ptr() as *mut u8;
-    let mut out = vec![0f32; 2 * 64];
-    let mut l = Vec::with_capacity(n);
-    unsafe { init.call(cp, 48000.0) };
-    while l.len() < n {
-        unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
-        l.extend_from_slice(&out[..64]);
-    }
-    l.truncate(n);
-    l
-}
-
-/// The reference machine's per-sample value of the cell the `sig~` at `node` reads.
-fn ref_sig(p: &Patch, node: usize, n: usize) -> Vec<f32> {
-    let q = queue(p);
-    let c = q
-        .sig_cells
-        .iter()
-        .find(|(m, _)| *m == node)
-        .map(|(_, c)| *c)
-        .expect("a queue-driven sig~");
-    q.run_cell(48000.0, n as u64, c).0
 }
 
 /// The C of `tabread4_float` as written, with no fast-math (the minus outside, `1.` double): the order the
@@ -183,60 +130,6 @@ const ARR8: &str = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tt 8 float 1;\
 /// The counter's index at tick `c`, as the patch's f32 binops compute it.
 fn idx(c: u32, m: f32, k: f32, o: f32) -> f32 {
     (c as f32 % m) * k - o
-}
-
-/// DoD 1-2: a read-only table at a run-time index: the reference machine and the JIT both hold Pd's value
-/// ([`pd_tabread4`]) after every metro tick, indices below 1, inside and past `n - 2`.
-#[test]
-fn a_read_only_table_at_a_run_time_index() {
-    let (m, k, o) = (23.0, 0.37, 1.3);
-    for mode in PD_MODES {
-        let p = pt(&metro_r4(ARR8, false, m, k, o), mode);
-        let n = 480 * 22 + 1;
-        let r = ref_sig(&p, 9, n);
-        let j = jit(&p, n);
-        for c in 0..22u32 {
-            let s = (c * 480) as usize + 240;
-            let want = pd_tabread4(&T8, idx(c, m, k, o));
-            assert_eq!(r[s].to_bits(), want.to_bits(), "{mode:?} ref tick {c}");
-            assert_eq!(j[s].to_bits(), want.to_bits(), "{mode:?} jit tick {c}");
-        }
-    }
-}
-
-/// DoD 1-2: a table a control `tabwrite` writes at run time (its queue cells): after each write the reader sees the
-/// new points, in the reference machine and the JIT.
-#[test]
-fn a_written_table_at_a_run_time_index() {
-    let (m, k, o) = (17.0, 0.43, 0.7);
-    for mode in PD_MODES {
-        let p = pt(&metro_r4(ARR8, true, m, k, o), mode);
-        let n = 480 * 20 + 1;
-        let r = ref_sig(&p, 9, n);
-        let j = jit(&p, n);
-        let mut d = T8;
-        for c in 0..20u32 {
-            // `t f f f`: the right outlet first (the index), then the value, then the reader.
-            d[(c % 8) as usize] = c as f32 * 0.75 - 1.5;
-            let s = (c * 480) as usize + 240;
-            let want = pd_tabread4(&d, idx(c, m, k, o));
-            assert_eq!(r[s].to_bits(), want.to_bits(), "{mode:?} ref tick {c}");
-            assert_eq!(j[s].to_bits(), want.to_bits(), "{mode:?} jit tick {c}");
-        }
-    }
-}
-
-/// DoD 2: a table under 4 points outputs 0, read-only or written; a reader of a 3-point `table` builds.
-#[test]
-fn a_table_under_four_points_outputs_zero() {
-    let t3 = "#X obj 0 0 table tt 3;";
-    for mode in PD_MODES {
-        for write in [false, true] {
-            let p = pt(&metro_r4(t3, write, 5.0, 0.7, 0.2), mode);
-            let j = jit(&p, 480 * 6);
-            assert!(j.iter().all(|v| v.to_bits() == 0), "{mode:?} write={write}");
-        }
-    }
 }
 
 /// DoD 2: hvcc mode keeps its refusal of the control `tabread4` (hvcc has none), with its old text (the same on
