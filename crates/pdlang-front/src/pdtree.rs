@@ -5,7 +5,7 @@
 //! (`Compat::Hvcc` since S4: hvcc's ordinal rule and escaped spaces; S3 shipped `Compat::Pdparse`).
 //! S2 (cycle 46) proved `to_patch(Compat::Pdparse) == pdparse::parse_patch` on every reachable
 //! file before anything depended on it; the proof is the test `pdtree::tests::pdtree_corpus`
-//! (`cargo test --lib -- --ignored pdtree_corpus`, in `ci/run.sh quick`).
+//! (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`, in `ci/run.sh quick`).
 //! [`crate::pdparse::parse_patch`] stays: the control / lower unit tests call it.
 //!
 //! ## What it builds
@@ -3777,7 +3777,7 @@ mod tests {
 
     // ------------------------------------------------------------------------------------------
     // The PORTABLE corpus driver (B47). Run in the container, from ANY worktree root:
-    //   cargo test --lib -- --ignored pdtree_corpus --nocapture
+    //   cargo test -p pdlang-front --lib -- --ignored pdtree_corpus --nocapture
     // It needs no manifest: hvcc `tests/pd/**` + `pd2hv/libs/**` under PDLANG_HVCC_SRC (default:
     // the path ci/container.sh mounts), the 3 corpora resolved against the worktree root, and the
     // `@anchors` patches extracted from the working-tree `const TEST_*_PD` strings exactly as

@@ -1,7 +1,7 @@
 # pdlang — DESIGN: the Pd front end (tokenizer, canvas-tree parser, `expr` grammar, migration)
 
 > **Status:** design, cycle 45 (`w2-parser`, BACKLOG B-OP3 first half, Plan D90); cycle 46 (`w2-parsetree`, S2, D92): Part 2's
-> tree parser and its `Compat::Pdparse` adapter IMPLEMENTED and proven (`src/pdtree.rs`, §2.7). **Cycle 47
+> tree parser and its `Compat::Pdparse` adapter IMPLEMENTED and proven (`crates/pdlang-front/src/pdtree.rs`, §2.7). **Cycle 47
 > (`w1-parsefront`, S3 + S4, D94): the tree IS the shipping front end** — `main.rs` reads every `.pd` through
 > `pdtree::parse_patch_file` (S3, `Compat::Pdparse`, compare-bin 0), then `Compat::Hvcc` (D1 + D2 fixed) became the
 > production profile (S4); a user-abstraction guard keeps patches hvcc would resolve to a `CLASS.pd` refused (§2.8).
@@ -44,7 +44,7 @@ reads these too) and the OwlProgram / owl-patches `.pd` files (3, from a scratch
 | CRLF files / tabs / non-ASCII / 2 records on one line / double spaces | 2 / 0 / 0 / 0 / 0 | | CRLF: `guerilla/016-osc.pd`, `guerilla/016_delay.pd` |
 | `expr` / `expr~` / `fexpr~` boxes | 76 / 79 / 0 | | `expr_inventory.txt`; no `$s`, tables, `$x`/`$y`, `?:`, exponent or hex literals |
 
-## 1. The tokenizer (PROTOTYPED: `src/pdlex.rs`)
+## 1. The tokenizer (PROTOTYPED: `crates/pdlang-front/src/pdlex.rs`)
 
 ### 1.1 Rules — Pd's, not hvcc's
 
@@ -249,7 +249,7 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
 * **Not reproduced, by design, both measured 0 carriers:** an even backslash run before `;` (`\\;`: pdparse keeps the
   record open, Pd ends it), and a record whose `#N canvas` / `#X restore` keyword the two views read differently (an
   escaped keyword byte) — the adapter returns a positioned `ParseError` naming the disagreement instead of guessing.
-* **Proof** (`cargo test --lib -- --ignored pdtree_corpus`, in the container; portable: no manifest, files found under
+* **Proof** (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`, in the container; portable: no manifest, files found under
   the mounted hvcc root, the worktree's 3 corpora and the working-tree `const TEST_*_PD` anchors — cross-checked against
   `sweep.parse_corpus`: same 342 corpus files, the 40 anchor texts byte-identical): 765 distinct files (hvcc tests 293,
   hvcc libs 142, corpus 199 / corpus-errors 126 / corpus-negative 56 entries), 17 978 records, **0 panics**,
@@ -262,7 +262,7 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   `declare` treated as a non-node) is caught: different = 5. OwlProgram: NOT RUN (not mounted).
 * **Cycle 47:** the same driver also lowers every file under `Compat::Hvcc` and asserts it differs from `Compat::Pdparse` on
   exactly the driver's own D1 + D2 carrier set with no accept / reject change (769 files: 8, as predicted — §2.8); it is
-  the `quick`-tier fold (`ci/run.sh` runs `cargo test --lib -- --ignored pdtree_corpus`), so S4's carrier set is now gated.
+  the `quick`-tier fold (`ci/run.sh` runs `cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`), so S4's carrier set is now gated.
 
 ### 2.8 S3 + S4 as built and measured (cycle 47)
 
@@ -815,7 +815,7 @@ table.
 
 ### 3.4 Built (cycle 136, D4 step 1): the parser and control `expr` on the static schedule
 
-* **Parser** (`src/expr.rs`): §3.2's grammar by precedence climbing, the two profiles as the `level()` table
+* **Parser** (crates/pdlang-front/src/expr.rs): §3.2's grammar by precedence climbing, the two profiles as the `level()` table
   (`Profile::HvccSignal` for `expr~`, `Profile::Control` for control `expr` / Pd). The lexer runs over the box's raw atoms
   (pdtree keeps an `expr` box's atoms in `Node::body`, escapes included) joined by single spaces; every token keeps its
   (atom, byte offset), and a diagnostic carries it as an `[expr-at A:O]` marker that the driver turns into file:line:col
@@ -827,7 +827,7 @@ table.
   Unit tests (`expr::tests`): every adjacent level pair of both profiles, associativity, `a < b <= c` per profile, every
   function and its arity error, every error class with its position, and all 155 corpus boxes
   (`harness/evidence/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
-* **Control `expr`, hvcc mode** (`src/expr/cfold.rs`, `src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
+* **Control `expr`, hvcc mode** (`crates/pdlang-front/src/expr/cfold.rs`, `src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
   expression returning `float` [H24], so the compile-time fold reproduces C's typing: `int` / `float` / `double` values,
   the usual arithmetic conversions, integer `/` and `%`, `int`-valued comparisons and logic, short-circuit `&&` / `||`,
   `if()` as `?:` (common type, one branch evaluated), `hv_*_f` as libm `float` calls on the host libm, `trunc` /
@@ -910,7 +910,7 @@ table.
 The oracle is vanilla Pd 0.56-5 (pure-data f009fd8d: `x_vexp.c`, `x_vexp.h`, `x_vexp_fun.c`, `x_vexp_if.c`) as the
 image's `-ffast-math` x86-64 `/opt/libpd/lib/libpd.a` computes it; every rule is checked against that object code and a
 probe (`harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
-is unchanged; `src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
+is unchanged; `crates/pdlang-front/src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
 `QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `src/lower/sigexpr.rs`; `pdfold::eval_rt` on the
 reference machine). hvcc mode is unchanged (§3.4, §3.6).
 

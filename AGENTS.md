@@ -46,7 +46,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 
 - `ci/` — the gates and tools, all run in the pinned container (`ci/Dockerfile`, `ci/container.sh`): `gate.sh` (summary
   wrapper), `run.sh` (every tier), `test.sh`, `probe.sh`, `where.sh`. Tiers: `ci/README.md`.
-- `src/` — the compiler (one crate; `Cargo.toml`, `rust-toolchain.toml` at the root). Start with `docs/DESIGN-modules.md`:
+- `src/` — the compiler (the root crate `pdlang`; `Cargo.toml`, `rust-toolchain.toml` at the root; since cycle 182 the front end
+  `pdlex` / `pdtree` / `pdparse` / `expr` is the workspace crate `crates/pdlang-front/`, re-exported by the root crate). Start with `docs/DESIGN-modules.md`:
   `pdlex` / `pdtree` / `pdparse` (front end), `lower/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
   `compile.rs` (load -> build -> verify and the object emit, shared by `main.rs`'s `render-emit-*` and the driver), `driver/` (the CLI).
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
