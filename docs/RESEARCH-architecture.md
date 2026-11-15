@@ -22,8 +22,8 @@ It comes in with or after B111's block processing.
 Brief: for clang / LLVM (from the AOSA chapter), Faust, Cmajor and the Rust compilers, how each is structured, which
 ideas fit pdlang's size and which do not, and the pdlang stage each fitting idea maps to.
 
-pdlang's stages today (`docs/DESIGN-modules.md`, `AGENTS.md` section 4): `src/pdlex.rs` (tokens) -> `src/pdtree.rs`
-(canvas tree `PdFile`, abstraction loading, `to_patch`) -> `src/pdparse.rs` (`Patch`, `CompatMode`) -> `src/control/`
+pdlang's stages today (`docs/DESIGN-modules.md`, `AGENTS.md` section 4): `crates/pdlang-front/src/pdlex.rs` (tokens) -> `crates/pdlang-front/src/pdtree.rs`
+(canvas tree `PdFile`, abstraction loading, `to_patch`) -> `crates/pdlang-front/src/pdparse.rs` (`Patch`, `CompatMode`) -> `src/control/`
 (`ControlPlan::build` in `src/control/plan.rs`: static / timed / queue schedules) -> `src/lower/` (graph walk and IR
 emission; `src/lower/build.rs` is the entry) -> `src/midend.rs` (LLVM pass pipeline) -> `src/lib.rs` (target
 machines, object emission); `src/driver/` is the public CLI, `src/main.rs` adds the internal `render-emit-*` and `dev`
@@ -57,7 +57,7 @@ fetched; Driver design, [clang.llvm.org/docs/DriverInternals.html](https://clang
 - **Layered libraries.** The manual is organised by library, each described "in order of their dependencies": Support,
   Basic, Driver, Frontend, Lex, Parse, AST, Sema, CodeGen. *Fits*, as module layers inside one crate first (a crate
   split later, 2.1): Basic -> a small shared module (source positions, `CompatMode`, diagnostics types; today
-  `CompatMode` sits in `src/pdparse.rs`), Lex -> `src/pdlex.rs`, Parse/AST -> `src/pdtree.rs` + `src/pdparse.rs`,
+  `CompatMode` sits in `crates/pdlang-front/src/pdparse.rs`), Lex -> `crates/pdlang-front/src/pdlex.rs`, Parse/AST -> `crates/pdlang-front/src/pdtree.rs` + `crates/pdlang-front/src/pdparse.rs`,
   Sema -> the checks and rewrites now in `src/control/classes.rs`, `src/control/desugar.rs` and `src/lower/build.rs`'s
   front half, CodeGen -> `src/lower/`, Driver -> `src/driver/`. *Does not fit*: clang's size of split (dozens of
   libraries); pdlang's 111k lines (38 % tests) want a handful.
@@ -172,16 +172,16 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
   crates behind them are explicitly not. Kladov recommends the flat layout for projects between 10k and 1M lines.
   Cranelift is split into `codegen`, `frontend`, `entity`, `reader` (the `.clif` parser), `filetests`, `isle`,
   `module`, `object`, `jit`, ... (GitHub listing of `cranelift/`). *Fits pdlang:* the invariants, written down, more
-  than the crates themselves; measured, pdlang's front end (`src/pdlex.rs`, `src/pdtree.rs`, `src/pdparse.rs`,
-  `src/expr/`) and `src/control/` already have no `inkwell` in non-test code (2.1), so "the front end and the control
+  than the crates themselves; measured, pdlang's front end (`crates/pdlang-front/src/pdlex.rs`, `crates/pdlang-front/src/pdtree.rs`, `crates/pdlang-front/src/pdparse.rs`,
+  `crates/pdlang-front/src/expr/`) and `src/control/` already have no `inkwell` in non-test code (2.1), so "the front end and the control
   planner know nothing about LLVM" is an invariant pdlang already keeps and could check. *Does not fit yet:* 30 crates;
   see 2.1 for the build-time numbers.
 - **ID / arena IRs.** rustc interns values in arenas and passes references (overview, "interned"); rust-analyzer's
   `hir-*` crates work with raw IDs into a database; Cranelift's `cranelift-entity` indexes arrays by "entity
   references which are integers wrapped in new-types" for type safety and smaller indices (`PrimaryMap`,
   `SecondaryMap`, `EntitySet`). *Fits pdlang directly*: `Patch` nodes and edges are `Vec`s indexed by `usize`
-  (`src/pdparse.rs`), with 145 index-named `usize` parameters in non-test signatures and no newtype index (2.4).
-  `NodeId(u32)` / `InletId` / `OutletId` and a `SecondaryMap`-style per-node table map to `src/pdparse.rs` and every
+  (`crates/pdlang-front/src/pdparse.rs`), with 145 index-named `usize` parameters in non-test signatures and no newtype index (2.4).
+  `NodeId(u32)` / `InletId` / `OutletId` and a `SecondaryMap`-style per-node table map to `crates/pdlang-front/src/pdparse.rs` and every
   `src/control/` and `src/lower/` signature that takes `node: usize`. *Does not fit:* interning and a global context
   type (`TyCtxt`): pdlang has one patch per run and no type system.
 - **Pass structure.** rustc is "not organized as a series of passes" but as queries, and the overview says the query
@@ -212,12 +212,12 @@ comments stripped; an estimate is labelled as one.
   are in test files. By top-level module: `lower` 80 files / 54,003 lines, `control` 84 / 41,552, `pdtree` 5,269,
   `driver` 2,890, `expr` 2,893, `pdparse` 1,727, `pdlex` 1,266, `main` 674, `lib` 396, `vanilla_classes` 323, `midend`
   206. `inkwell` is named in 75 of 182 files (208 `use` statements); in non-test code only in `src/lib.rs`,
-  `src/main.rs`, `src/midend.rs`, `src/driver/mod.rs`, `src/driver/header.rs` and 12 `src/lower/` files. `src/pdlex.rs`,
-  `src/pdtree.rs`, `src/pdparse.rs`, `src/expr/` and all non-test `src/control/` code have none; `src/control/` has it in
+  `src/main.rs`, `src/midend.rs`, `src/driver/mod.rs`, `src/driver/header.rs` and 12 `src/lower/` files. `crates/pdlang-front/src/pdlex.rs`,
+  `crates/pdlang-front/src/pdtree.rs`, `crates/pdlang-front/src/pdparse.rs`, `crates/pdlang-front/src/expr/` and all non-test `src/control/` code have none; `src/control/` has it in
   4 test files only (they JIT a lowered module).
 - **Build time** (build_times.txt, two runs, pinned container, wall clock incl. ~2 s container start): cold
-  `cargo build --lib` 13-20 s (19 crates incl. inkwell / llvm-sys); after touching `src/pdlex.rs` 7-8 s, after touching
-  `src/lower/eval.rs` 3-4 s, no-op 2 s; cold `cargo test --no-run` 22-23 s, after touching `src/pdlex.rs` 7-9 s.
+  `cargo build --lib` 13-20 s (19 crates incl. inkwell / llvm-sys); after touching `crates/pdlang-front/src/pdlex.rs` 7-8 s, after touching
+  `src/lower/eval.rs` 3-4 s, no-op 2 s; cold `cargo test --no-run` 22-23 s, after touching `crates/pdlang-front/src/pdlex.rs` 7-9 s.
   Limit: `touch` changes no content, so rustc's incremental cache reuses most work; a real edit costs more and was not
   measured.
 - **Practice:** a crate is Rust's unit of compilation and parallelism, and "the most important property of a crate is
@@ -253,8 +253,8 @@ comments stripped; an estimate is labelled as one.
 
 - **Measured** (section 4): 196 non-test fn signatures return `Result<_, String>` (`control` 122, `lower` 54, `driver`
   6, `lib` 6, `main` 4, `midend`, `pdparse`, `pdtree` 1 each) and 37 more in tests: 233 in all, against the brief's
-  "about 250". Typed errors already exist at the edges: `ParseError` (`src/pdparse.rs`, 11 + 3 signatures), `LoadError`
-  (`src/pdtree.rs`), `ExprError` (`src/expr.rs`; 32 signatures), `UsageError` (`src/driver/opts.rs`), `Vec<Diagnostic>`
+  "about 250". Typed errors already exist at the edges: `ParseError` (`crates/pdlang-front/src/pdparse.rs`, 11 + 3 signatures), `LoadError`
+  (`crates/pdlang-front/src/pdtree.rs`), `ExprError` (`src/expr.rs`; 32 signatures), `UsageError` (`src/driver/opts.rs`), `Vec<Diagnostic>`
   (`src/driver/`); a few use `()` or `&'static str` as the error (section 4 list). 19 non-test sites test an error's
   text (`e.contains(` / `.starts_with(`, section 8), e.g. `src/lower/build.rs` `e.contains(crate::control::HVCC_REJECTS)`;
   the driver parses lowering errors back into a code and a position (`src/driver/diag.rs` `from_lowering`).
@@ -286,11 +286,11 @@ comments stripped; an estimate is labelled as one.
 #### 2.5 Mode handling
 
 - **Measured** (section 5, non-test code): 127 mode checks in 24 files: `.follows_pd()` 95, `CompatMode::` variants 13,
-  `.deviates(` 6, `compat ==` / `!=` 7 (6 of them in `src/pdtree.rs`, on the parser's own `pdtree::Compat` axis), a
+  `.deviates(` 6, `compat ==` / `!=` 7 (6 of them in `crates/pdlang-front/src/pdtree.rs`, on the parser's own `pdtree::Compat` axis), a
   `match` on a `compat` value 6. By module: `control` 70, `lower` 36, `pdtree` 10, `pdparse` 7. Top files:
-  `src/control/build_queue.rs` 17, `src/lower/resolve.rs` 16, `src/control/plan.rs` 12, `src/pdtree.rs` 10,
+  `src/control/build_queue.rs` 17, `src/lower/resolve.rs` 16, `src/control/plan.rs` 12, `crates/pdlang-front/src/pdtree.rs` 10,
   `src/control/params.rs` 8, `src/control/qsim.rs` 7. Tests hold another 608.
-- **Already in place:** the pdlang-mode deviations are one table (`PDLANG_DEVIATIONS` in `src/pdparse.rs`, queried by
+- **Already in place:** the pdlang-mode deviations are one table (`PDLANG_DEVIATIONS` in `crates/pdlang-front/src/pdparse.rs`, queried by
   `CompatMode::deviates`): that half is already table-driven.
 - **Practice / precedent:** Faust keeps precision, loop form and delay form as separate options of one IR (1.2);
   C-CUSTOM-TYPE (2.4) argues for a named property over a bare boolean test.
@@ -357,7 +357,7 @@ One line each, not ranked; part 2 scores them.
 - `ModeRules`: named per-mode questions in one table, in place of 95 `follows_pd()` tests (2.5).
 - Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (1.4 cranelift-entity, 2.4: 145 index-named `usize`).
 - `pub(crate)` for everything outside the chosen library API, then `unreachable_pub` (2.2: 656 `pub`, 8 `pub(crate)`).
-- Move `CompatMode` and shared types into a small base module (1.1 clang Basic; `CompatMode` is in `src/pdparse.rs`).
+- Move `CompatMode` and shared types into a small base module (1.1 clang Basic; `CompatMode` is in `crates/pdlang-front/src/pdparse.rs`).
 - Write the dependency invariants down (front end and control know nothing of LLVM) and check them; a crate split
   only after the module boundaries hold (1.4 rust-analyzer invariants, 2.1 measured `inkwell` sites).
 - Test files named by feature, not cycle (2.6: 97 cycle-named files).
@@ -380,8 +380,8 @@ One line each, not ranked; part 2 scores them.
   - Split the largest functions, in this order of complexity (3.2, 3.3): `build_queue_with`, `emit_block_loop` (with
     B111), `resolve_edge`, `QSim::send_inner`, `build_graph_module_inner` (2,351 lines), `ControlPlan::build_mode_core`,
     `DelayPlan::build_in`.
-  - Tests before moving the low-coverage files (3.5): `src/pdlex.rs` 57.8 % of lines, `src/control/t4.rs` 69.3 %,
-    `src/lower/signal.rs` 73.9 %, `src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
+  - Tests before moving the low-coverage files (3.5): `crates/pdlang-front/src/pdlex.rs` 57.8 % of lines, `src/control/t4.rs` 69.3 %,
+    `src/lower/signal.rs` 73.9 %, `crates/pdlang-front/src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
     `src/control/range.rs`'s interval arithmetic, where 42 of 89 viable mutants survive the tests (3.6).
 - Not candidates: a query system / salsa (1.4), a second IR with several backends (1.2, 1.3), clang-sized library
   splits (1.1).
@@ -446,7 +446,7 @@ the same numbers, only the timing lines differ; cargo-mutants the same counts an
   `build_ctl_rt`).
 - **Per module** (functions, cognitive > 25, lines > 100): `control` 1,591 / 58 / 41, `lower` 1,421 / 31 / 54,
   `pdtree` 323 / 8 / 7, others at most 4. Files with most functions over 25: `src/control/desugar.rs` 11 (worst 69),
-  `src/control/bounds.rs` 8, `src/pdtree.rs` 8, `src/control/sim.rs` 6, `src/lower/rt.rs` 5.
+  `src/control/bounds.rs` 8, `crates/pdlang-front/src/pdtree.rs` 8, `src/control/sim.rs` 6, `src/lower/rt.rs` 5.
 - **Verdict: keep, for part 2 (the hot-spot table) and part 3** (a split function's before / after numbers). It reads
   source only, takes seconds, and its JSON has per-function spans, so a step can show that it split
   `build_graph_module_inner` and not just moved it. Not a gate: 111 functions are over clippy's threshold today.
@@ -472,8 +472,8 @@ lint allowed (`-A clippy::all -W clippy::cognitive_complexity -W clippy::too_man
 `s3_tokei.sh`, `s3_tokei.txt`.
 - `src/`: 183 Rust files, 101,915 lines of which 93,250 code, 4,844 comments, 3,821 blank, plus 8,918 lines of
   doc comments (tokei counts `///` and `//!` as embedded Markdown). Per module (code lines): `lower` 44,973, `control`
-  34,116, `pdtree` (`src/pdtree.rs` + `src/pdtree/`) 4,697, `driver` 2,558, `expr` 1,630, `pdparse` 1,211, `pdlex` 1,098.
-  Largest by code: `src/lower/tests.rs` 6,442, `src/pdtree.rs` 4,447, `src/lower/queue_init.rs` 2,756,
+  34,116, `pdtree` (`crates/pdlang-front/src/pdtree.rs` + `crates/pdlang-front/src/pdtree/`) 4,697, `driver` 2,558, `expr` 1,630, `pdparse` 1,211, `pdlex` 1,098.
+  Largest by code: `src/lower/tests.rs` 6,442, `crates/pdlang-front/src/pdtree.rs` 4,447, `src/lower/queue_init.rs` 2,756,
   `src/lower/build.rs` 2,222, `src/lower/queue_gen.rs` 2,216.
 - **Verdict: one-off.** `measure.py` (section 2) already gives files, lines and bytes per module and lists files over
   45 KiB; tokei adds only the code / comment split. Not worth an image change.
@@ -559,7 +559,7 @@ Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`harness/ev
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
-  - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `src/pdtree.rs`
+  - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `crates/pdlang-front/src/pdtree.rs`
     221 KiB, 111,276 lines in 183 files of one crate, 38 % of them in test files);
   - complexity hot spots and mode branching per file (section 3.2 / 3.3 tables; 127 mode checks in 24 files);
   - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`, the rewrite chain
