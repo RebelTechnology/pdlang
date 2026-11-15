@@ -1053,3 +1053,562 @@ mod pdfiltcoef_cycle134 {
         }
     }
 }
+
+/// Cycle 135 (w2-sclk441, operator decision K4): pdlang mode's sample clock follows Pd's tick rule at every rate; the
+/// IR check, the JIT of the ctx module against the reference machine at every rate (the reference-machine checks stay
+/// in `src/control/sclk441_cycle135_tests.rs`).
+mod sclk441_cycle135 {
+    use crate::control::*;
+    use crate::pdparse::{parse_patch, CompatMode};
+
+    const RATES: [f64; 5] = [22050.0, 44100.0, 48000.0, 88200.0, 96000.0];
+
+    fn patch(pd: &str, mode: CompatMode) -> crate::pdparse::Patch {
+        let mut p = parse_patch(pd).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    fn queue(pd: &str, mode: CompatMode) -> QueuePlan {
+        let q = ControlPlan::build(&patch(pd, mode))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan");
+        assert!(q.pd);
+        assert_eq!(q.sclock, mode == CompatMode::Pdlang);
+        q
+    }
+
+    /// The state cell of the message-driven `sig~` at user node `node`.
+    fn sig_cell(q: &QueuePlan, node: usize) -> u32 {
+        q.sig_cells
+            .iter()
+            .find(|(n, _)| *n == node)
+            .map(|(_, c)| *c)
+            .expect("a queue-driven sig~")
+    }
+
+    fn first_diff(v: &[f32], w: &[f32]) -> Option<(usize, f32, f32)> {
+        v.iter()
+            .zip(w)
+            .enumerate()
+            .find(|(_, (a, b))| a.to_bits() != b.to_bits())
+            .map(|(i, (a, b))| (i, *a, *b))
+    }
+
+    /// A counter (`[f]` x `[+ 1]`) bumped by `metro MS` from loadbang into `sig~` (node 4).
+    const METRO: &str = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro MS;\n#X obj 30 90 f;\n\
+#X obj 30 120 + 1;\n#X obj 30 150 sig~;\n#X obj 30 180 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
+
+    /// At most this many samples per run (keeps the debug-build test short); at least 1000 periods.
+    const CAP: f64 = 400_000.0;
+
+    /// FascinationMachineII's tie (phoreo.pd): `metro M` restarts `del D` (a bang into its left inlet), and the del
+    /// re-arms itself through `[t b b]` and bumps a counter into `sig~` (node 6). Every M / D-th del time equals a metro
+    /// time; Pd runs the metro first (it was set earlier), which restarts the del, so the del does not fire at the tie.
+    /// pdlang mode must count the same fires at the same samples as libpd mode.
+    fn tie_patch(metro: f32, del: f32) -> String {
+        format!(
+            "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {metro};\n#X obj 30 90 del {del};\n\
+         #X obj 30 120 t b b;\n#X obj 30 150 f;\n#X obj 90 150 + 1;\n#X obj 30 180 sig~;\n#X obj 30 210 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 3 0 2 0;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 4 1;\n#X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 0 7 1;\n"
+        )
+    }
+
+    const TIES: [(f32, f32); 4] = [(3.0, 0.75), (1.0, 0.25), (5.0, 1.25), (8.0, 0.5)];
+
+    /// Two metros from loadbang write 1 (`metro A`) and 2 (`metro B`) into one `sig~` (node 5). At a common time `T` Pd runs
+    /// them FIFO: B (set at `T - B`, earlier) then A, so the tick shows A's 1 (no later message in that tick: both periods
+    /// exceed the 2.9 ms tick of 22.05 kHz). The old clock put A a few units before B at 44.1 kHz for these pairs
+    /// (`harness/evidence/sclk441-cycle135/tie_pairs.py`).
+    fn two_metro_patch(a: f32, b: f32) -> String {
+        format!(
+            "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {a};\n#X obj 130 60 metro {b};\n\
+         #X msg 30 90 1;\n#X msg 130 90 2;\n#X obj 30 120 sig~;\n#X obj 30 150 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 6 0;\n#X connect 5 0 6 1;\n"
+        )
+    }
+
+    const PAIRS: [(f32, f32); 5] = [(3.0, 4.0), (3.0, 7.5), (4.0, 10.0), (6.0, 8.0), (7.0, 10.0)];
+
+    /// dac~ channel 0 of the JIT'd ctx module of `pd` in `mode` at `sr` over `n` samples, in host blocks of `part`.
+    fn jit(pd: &str, mode: CompatMode, sr: f64, n: usize, part: usize) -> Vec<f32> {
+        use inkwell::context::Context;
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m =
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &patch(pd, mode), None)
+                .expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * part];
+        let mut l = Vec::with_capacity(n);
+        unsafe { init.call(cp, sr) };
+        let mut left = n;
+        while left > 0 {
+            let c = left.min(part);
+            unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+            l.extend_from_slice(&out[..c]);
+            left -= c;
+        }
+        l
+    }
+
+    /// The IR: pdlang mode's JIT output equals libpd mode's (and the reference machine's), bit for bit, at every rate,
+    /// for the metros that land on tick starts at 44.1 kHz and for the ties above; host blocks of 256 and 37 samples.
+    #[test]
+    fn sclk441_ir_as_libpd() {
+        let cases: Vec<(String, usize, f32)> = [1.0f32, 10.0, 0.75]
+            .iter()
+            .map(|ms| (METRO.replace("MS", &ms.to_string()), 4usize, *ms * 1000.0))
+            .chain(
+                TIES.iter()
+                    .map(|(m, d)| (tie_patch(*m, *d), 6usize, *m * 700.0)),
+            )
+            .chain(
+                PAIRS
+                    .iter()
+                    .map(|(a, b)| (two_metro_patch(*a, *b), 5usize, *a * 1000.0)),
+            )
+            .collect();
+        for sr in RATES {
+            for (pd, node, len_ms) in &cases {
+                let n = ((*len_ms as f64 * sr / 1000.0) as usize).min(CAP as usize);
+                let ql = queue(pd, CompatMode::Libpd);
+                let (want, _) = ql.run_cell(sr, n as u64, sig_cell(&ql, *node));
+                for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                    let qp = queue(pd, mode);
+                    let (r, _) = qp.run_cell(sr, n as u64, sig_cell(&qp, *node));
+                    assert_eq!(
+                        first_diff(&r, &want),
+                        None,
+                        "{mode:?} reference @{sr}: {pd}"
+                    );
+                    for part in [256usize, 37] {
+                        let got = jit(pd, mode, sr, n, part);
+                        if let Some((i, a, b)) = first_diff(&got, &want) {
+                            panic!(
+                                "{mode:?} JIT @{sr} part {part}: sample {i} got {a} libpd {b}: {pd}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Cycle 169 (w1-sigset, D5 / B-OP10 step 3d, second part): a constant `set NAME` from a message box wired to a signal
+/// `tabread~` / `tabread4~`'s inlet 0 re-targets it in libpd / pdlang mode. The JIT of the ctx module reads the table
+/// the selector cell names sample for sample, and every shape not built is refused with a text naming the box (the
+/// refusal falls through to the whole lowering). The selector-cell and candidate-list checks stay in
+/// `src/control/sigset_cycle169_tests.rs`.
+mod sigset_cycle169 {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+    /// Two arrays, `ta` (4 points) and `tb` (7 points), as graph sub-patches (two nodes, after the objects).
+    const ARRAYS: &str = "#N canvas 0 0 450 250 (subpatch) 0;\n#X array ta 4 float 3;\n#A 0 0.5 -0.25 0.75 0.1;\n\
+     #X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n#N canvas 0 0 450 250 (subpatch) 0;\n\
+     #X array tb 7 float 3;\n#A 0 -0.8 0.2 0.7 -0.1 0.4 -0.6 0.3;\n#X coords 0 1 7 -1 200 140 1 0 0;\n\
+     #X restore 0 0 graph;\n";
+
+    fn pp(text: &str, mode: CompatMode) -> Patch {
+        let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&desugar_gui(p))
+    }
+
+    fn refusal(text: &str, mode: CompatMode) -> String {
+        match build(&pp(text, mode)) {
+            Err(e) => e,
+            Ok(_) => {
+                // Not refused by the control plan: the whole lowering, as the driver does it.
+                let ctx = inkwell::context::Context::create();
+                crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
+                    .err()
+                    .unwrap_or_else(|| panic!("lowered: {text}"))
+            }
+        }
+    }
+
+    /// `sig~ 5 -> READER ta -> dac~` (nodes 0-2); a loadbang (3) and a metro (4) counter (5-7) alternating `set tb` (9) and
+    /// `set ta` (10) into the reader (`sel 0 1`, 8); then `extra` objects from node 11 on, and the two arrays.
+    fn patch(reader: &str, extra: &str, edges: &str) -> String {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 5;\n#X obj 0 0 {reader} ta;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
+         #X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 2;\n#X obj 0 0 sel 0 1;\n\
+         #X msg 0 0 set tb;\n#X msg 0 0 set ta;\n{extra}{ARRAYS}\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 6 0;\n#X connect 6 0 5 1;\n#X connect 5 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n\
+         #X connect 8 1 10 0;\n#X connect 9 0 1 0;\n#X connect 10 0 1 0;\n{edges}"
+        )
+    }
+
+    /// Four objects that put a patch on the run-time queue (a message-driven `tabwrite~` over an unread table `zz`): a
+    /// `sig~` and the `tabwrite~` it records, a `bang` message box and the table; `qon(b)` wires them for a first node `b`
+    /// (the loadbang, node 3, sends the bang).
+    const QON: &str =
+        "#X obj 0 0 sig~ 1;\n#X obj 0 0 tabwrite~ zz;\n#X msg 0 0 bang;\n#X obj 0 0 table zz 4;\n";
+
+    fn qon(b: usize) -> String {
+        format!(
+            "#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n#X connect 3 0 {} 0;\n",
+            b,
+            b + 1,
+            b + 2,
+            b + 1,
+            b + 2
+        )
+    }
+
+    /// The reader's selector cell value after each of the first `n` samples, on the queue's reference machine.
+    fn cell_trace(p: &Patch, n: u64) -> Vec<f32> {
+        let plan = build(p).expect("lowers").expect("engaged");
+        let q = plan.queue.expect("a run-time queue plan");
+        let rd = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "tabread~" || n.name == "tabread4~")
+            .expect("reader")
+            .index;
+        let (_, c) = *q
+            .tabo_cells
+            .iter()
+            .find(|(node, _)| *node == rd)
+            .expect("the reader has a selector cell");
+        q.run_cell(48000.0, n, c).0
+    }
+
+    /// The ctx module over `n` samples: both dac~ channels' left.
+    fn run(p: &Patch, n: usize) -> Vec<f32> {
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = inkwell::context::Context::create();
+        let m =
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * 64];
+        let mut l = Vec::with_capacity(n);
+        unsafe { init.call(cp, 48000.0) };
+        while l.len() < n {
+            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            l.extend_from_slice(&out[..64]);
+        }
+        l.truncate(n);
+        l
+    }
+
+    /// The JIT reads the table the cell names, every sample: index 5 clamps to point 3 of `ta` (0.1) and reads point 5 of `tb`
+    /// (-0.6) for `tabread~`; the two readings differ for `tabread4~` too, and each sample equals the reading of the table
+    /// its cell holds.
+    #[test]
+    fn the_jit_reads_the_table_the_cell_names() {
+        const N: usize = 6 * 64;
+        for mode in PD_MODES {
+            let p = pp(&patch("tabread~", "", ""), mode);
+            let cell = cell_trace(&p, N as u64);
+            let out = run(&p, N);
+            for s in 0..N {
+                let want = if cell[s] == 0.0 { 0.1f32 } else { -0.6f32 };
+                assert_eq!(
+                    out[s].to_bits(),
+                    want.to_bits(),
+                    "{mode:?} tabread~ @{s}: cell {}",
+                    cell[s]
+                );
+            }
+            assert!(cell.contains(&1.0) && cell.contains(&0.0));
+            let p = pp(&patch("tabread4~", "", ""), mode);
+            let cell = cell_trace(&p, N as u64);
+            let out = run(&p, N);
+            let (mut a, mut b) = (None, None);
+            for s in 0..N {
+                let slot = if cell[s] == 0.0 { &mut a } else { &mut b };
+                match slot {
+                    None => *slot = Some(out[s].to_bits()),
+                    Some(v) => assert_eq!(*v, out[s].to_bits(), "{mode:?} tabread4~ @{s}"),
+                }
+            }
+            assert_ne!(
+                a.expect("own table read"),
+                b.expect("`tb` read"),
+                "{mode:?}: two tables, two readings"
+            );
+        }
+    }
+
+    /// Every shape not built is refused, its text naming the box (the reader or the message box).
+    #[test]
+    fn each_unbuilt_shape_is_refused_naming_the_box() {
+        let cases: Vec<(String, &str)> = vec![
+            // A `set` with no argument.
+            (
+                patch("tabread~", "#X msg 0 0 set;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
+                "with a `set` with no argument (message box node 11",
+            ),
+            // A `set` whose argument is not one constant plain symbol: a `$1`, then two atoms.
+            (
+                patch("tabread~", "#X msg 0 0 set \\$1;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
+                "with a `set` whose argument is not one constant plain symbol (message box node 11",
+            ),
+            (
+                patch("tabread~", "#X msg 0 0 set ta tb;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
+                "with a `set` whose argument is not one constant plain symbol (message box node 11",
+            ),
+            // A `set` naming no table of the patch.
+            (
+                patch("tabread4~", "#X msg 0 0 set nosuch;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
+                "with a `set` naming `nosuch`, no table of the patch (message box node 11",
+            ),
+            // A candidate table that `array size` resizes.
+            (
+                patch(
+                    "tabread~",
+                    "#X msg 0 0 2;\n#X obj 0 0 array size tb;\n",
+                    "#X connect 3 0 11 0;\n#X connect 11 0 12 0;\n",
+                ),
+                "re-targeted by a `set` over table `tb`, which `array size` resizes at run time",
+            ),
+            // A candidate table a `tabwrite~` writes.
+            (
+                patch(
+                    "tabread~",
+                    "#X obj 0 0 sig~ 1;\n#X obj 0 0 tabwrite~ tb;\n#X msg 0 0 bang;\n",
+                    "#X connect 11 0 12 0;\n#X connect 3 0 13 0;\n#X connect 13 0 12 0;\n",
+                ),
+                "which a `tabwrite~` writes (a re-targeted reader over a `tabwrite~` table is not built)",
+            ),
+            // A float into the reader, from a message box (the cycle-168 coupling text), and a `set` relayed by a `t a`.
+            (
+                patch(
+                    "tabread~",
+                    &format!("#X msg 0 0 3;\n{QON}"),
+                    &format!("#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n{}", qon(12)),
+                ),
+                "`tabread~` (node 1): a patch with a message-driven `tabwrite~` is lowered on the run-time queue",
+            ),
+            (
+                patch(
+                    "tabread~",
+                    &format!("#X obj 0 0 t a;\n{QON}"),
+                    &format!("#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n{}", qon(12)),
+                ),
+                "`tabread~` (node 1): a patch with a message-driven `tabwrite~` is lowered on the run-time queue",
+            ),
+            // A `set` box that also feeds a control box is not a re-targeting box.
+            (
+                patch(
+                    "tabread~",
+                    &format!("#X obj 0 0 tabread ta;\n{QON}"),
+                    &format!("#X connect 9 0 11 0;\n{}", qon(12)),
+                ),
+                "`tabread~` (node 1): a patch with a message-driven `tabwrite~` is lowered on the run-time queue",
+            ),
+        ];
+        for mode in PD_MODES {
+            for (text, want) in &cases {
+                let e = refusal(text, mode);
+                assert!(e.contains(want), "{mode:?}: want `{want}` in `{e}`");
+            }
+        }
+    }
+}
+
+/// Cycle 170 (w1-tabwset, D5 / B-OP10 step 3d, writer half): a constant `set NAME` into inlet 0 of a `tabwrite~`
+/// re-targets the writer in libpd / pdlang mode. The two checks that fall through to the whole lowering (the
+/// informative refusal of a `set` naming no table, and the reader over a re-targeted table, which must lower with no
+/// recursion) moved here; the control-plan checks stay in `src/control/tabwset_cycle170_tests.rs`.
+mod tabwset_cycle170 {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+    /// Two arrays, `ta` (5 points) and `tb` (9 points), as graph sub-patches (two nodes, after the objects).
+    const ARRAYS: &str = "#N canvas 0 0 450 250 (subpatch) 0;\n#X array ta 5 float 3;\n#A 0 0 0 0 0 0;\n\
+     #X coords 0 1 5 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n#N canvas 0 0 450 250 (subpatch) 0;\n\
+     #X array tb 9 float 3;\n#A 0 0 0 0 0 0 0 0 0 0;\n#X coords 0 1 9 -1 200 140 1 0 0;\n\
+     #X restore 0 0 graph;\n";
+
+    fn pp(text: &str, mode: CompatMode) -> Patch {
+        let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+        ControlPlan::build(&desugar_gui(p))
+    }
+
+    fn refusal(text: &str, mode: CompatMode) -> String {
+        match build(&pp(text, mode)) {
+            Err(e) => e,
+            Ok(_) => {
+                let ctx = inkwell::context::Context::create();
+                crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
+                    .err()
+                    .unwrap_or_else(|| panic!("lowered: {text}"))
+            }
+        }
+    }
+
+    /// `sig~ 1 -> WRITER ta` (nodes 0-1); a loadbang (2) and a metro (3) counter (4-6) alternating `set tb` (8) and
+    /// `set ta` (9) into the writer's inlet 0 (`sel 0 1`, 7); then `extra` objects from node 10 on, and the two arrays.
+    /// The writer is driven by the loadbang's `bang` (node ... see `bang` below). A `bang` box (node 10) fired by the
+    /// loadbang starts the writer.
+    fn patch(writer: &str, extra: &str, edges: &str) -> String {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 {writer} ta;\n#X obj 0 0 loadbang;\n\
+         #X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 2;\n#X obj 0 0 sel 0 1;\n\
+         #X msg 0 0 set tb;\n#X msg 0 0 set ta;\n#X msg 0 0 bang;\n{extra}{ARRAYS}\
+         #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 4 1;\n#X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n\
+         #X connect 7 1 9 0;\n#X connect 8 0 1 0;\n#X connect 9 0 1 0;\n#X connect 2 0 10 0;\n\
+         #X connect 10 0 1 0;\n{edges}"
+        )
+    }
+
+    /// The writer node of the `patch` above (node 1).
+    const WRITER: usize = 1;
+
+    /// `pd_tab_set_names` refuses a `set` naming a table no `#X array` / `table` defines, naming the box (Pd posts
+    /// "no such array"). At the control-plan level such a writer falls back to the generic `set`-into-`tabwrite~` refusal
+    /// (`q_tabsel_target` is then false), so the message box is still not silently accepted.
+    #[test]
+    fn refuse_set_unknown_table() {
+        let extra = "#X msg 0 0 set zz;\n";
+        let edges = "#X connect 11 0 1 0;\n";
+        for mode in PD_MODES {
+            // The informative refusal comes from pd_tab_set_names (the candidate rule).
+            let p = desugar_gui(&pp(&patch("tabwrite~", extra, edges), mode));
+            let w = p.node(WRITER).expect("the writer");
+            let e = pd_tab_set_names(&p, w).unwrap_err();
+            assert!(
+                e.contains("no table of the patch") && e.contains("zz"),
+                "{mode:?}: {e}"
+            );
+            // q_tabsel_target is false (no valid alternative), so the control plan still refuses the box.
+            assert!(!q_tabsel_target(&p, w), "{mode:?}");
+            let r = refusal(&patch("tabwrite~", extra, edges), mode);
+            assert!(r.contains("tabwrite~"), "{mode:?}: {r}");
+        }
+    }
+
+    /// Lower the full graph (control plan then the signal module); `Ok(())` when it lowers, `Err(reason)` when a stage
+    /// refuses. Used for the reader-over-a-re-targeted-table regression below.
+    fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+        build(&pp(text, mode))?;
+        let ctx = inkwell::context::Context::create();
+        crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
+            .map(|_| ())
+    }
+
+    /// Regression (cycle 170): a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
+    /// reader's table walks back to the writer's own candidate list. Before the fix `tabw_set_writer` called `tabw_alts`,
+    /// which called `table_of` -> `tabw_writer` -> `tabw_set_writer` for the same candidate and overflowed the stack. The
+    /// reader is created after the writer (its own `phasor~` source), so Pd runs it before the writer in the DSP chain;
+    /// the patch must now LOWER, in both pd modes.
+    #[test]
+    fn reader_over_retargeted_table_lowers_no_recursion() {
+        // node 0 sig~ -> 1 tabwrite~ ta (the writer); 2 loadbang -> 3 "set tb" and 4 "bang" into the writer;
+        // 5 phasor~ -> 6 tabread~ tb -> 7 dac~ (the reader of the re-targeted table, created last so Pd runs it first).
+        let text = format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 tabwrite~ ta;\n#X obj 0 0 loadbang;\n\
+         #X msg 0 0 set tb;\n#X msg 0 0 bang;\n#X obj 0 0 phasor~ 1;\n#X obj 0 0 tabread~ tb;\n#X obj 0 0 dac~;\n\
+         {ARRAYS}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n#X connect 2 0 4 0;\n\
+         #X connect 4 0 1 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n"
+        );
+        for mode in PD_MODES {
+            lower(&text, mode).unwrap_or_else(|e| {
+                panic!("{mode:?}: reader over a re-targeted table must lower: {e}")
+            });
+        }
+    }
+}
+
+/// Cycle 82 (w1-bp, B78 BF-24): the end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
+/// is checked in `src/control/bf24_cycle82_tests.rs`).
+mod bf24_cycle82 {
+    use crate::pdparse::parse_patch_hvcc as parse_patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+    /// [loadbang] -> [delay 50] -> [msg 0.9( -> `<obj>` inlet `inlet`; [osc~ 300] -> inlet 0 unless `inlet` is 0.
+    fn body(obj: &str, inlet: usize) -> String {
+        let osc = if inlet == 0 {
+            String::new()
+        } else {
+            "#X connect 1 0 0 0;\n".to_string()
+        };
+        format!(
+            "#X obj 0 0 {};\n#X obj 0 0 osc~ 300;\n#X obj 0 0 loadbang;\n#X obj 0 0 delay 50;\n#X msg 0 0 0.9;\n\
+         #X obj 0 0 dac~;\n{}#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 0 {};\n#X connect 0 0 5 0;\n",
+            obj, osc, inlet
+        )
+    }
+
+    /// End to end (lower, F19 F21 F22 / Q23): after the drop, an unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~
+    /// lowers (the ZERO buffer); an unconnected cpole~ inlet keeps its BF-25 refusal.
+    #[test]
+    fn an_unconnected_inlet_0_lowers_for_the_real_filters() {
+        let ctx = inkwell::context::Context::create();
+        for o in ["rpole~", "rzero~", "rzero_rev~", "bp~ 1000 5"] {
+            let mut t = format!("{}{}", H, body(o, 0));
+            if o != "bp~ 1000 5" {
+                t.push_str("#X obj 0 0 sig~ 0.5;\n#X connect 6 0 0 1;\n");
+            }
+            let p = parse_patch(&t).unwrap();
+            assert!(
+                crate::lower::build_module_from_graph(&ctx, "m", &p).is_ok(),
+                "{} with a control-only inlet 0 lowers",
+                o
+            );
+        }
+        let t = format!("{}{}", H, body("cpole~", 0));
+        let p = parse_patch(&t).unwrap();
+        let e = match crate::lower::build_module_from_graph(&ctx, "m", &p) {
+            Ok(_) => panic!("cpole~ with an unconnected inlet must stay refused (BF-25)"),
+            Err(e) => e,
+        };
+        assert!(e.contains("is unconnected"), "{}", e);
+    }
+}
