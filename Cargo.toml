@@ -9,8 +9,8 @@ license = "GPL-3.0-or-later"
 # `clippy` covers both. Cycle 185 (M8 O23 step 2): the control layer is the member crate
 # `crates/pdlang-control`, re-exported by the root crate.
 [workspace]
-members = ["crates/pdlang-front", "crates/pdlang-control"]
-default-members = [".", "crates/pdlang-front", "crates/pdlang-control"]
+members = ["crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen"]
+default-members = [".", "crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen"]
 
 [[bin]]
 name = "pdlang"
@@ -23,6 +23,7 @@ path = "src/lib.rs"
 [dependencies]
 pdlang-front = { path = "crates/pdlang-front" }
 pdlang-control = { path = "crates/pdlang-control" }
+pdlang-codegen = { path = "crates/pdlang-codegen" }
 # inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
 # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
 # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.

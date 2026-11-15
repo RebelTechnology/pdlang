@@ -1,0 +1,332 @@
+use super::*;
+use std::cell::RefCell;
+
+#[repr(C)]
+struct Atom {
+    ty: u32,
+    f: f32,
+    s: *const std::os::raw::c_char,
+}
+
+/// `pdlang_param_info_t` (docs/STATE-ABI.md "Host parameters").
+#[repr(C)]
+struct Info {
+    name: *const std::os::raw::c_char,
+    hash: u32,
+    ty: i32,
+    min: f32,
+    max: f32,
+    def: f32,
+    raw: *const std::os::raw::c_char,
+    vtype: *const std::os::raw::c_char,
+}
+
+thread_local! {
+    static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+extern "C" fn print_hook(
+    _c: *mut u8,
+    label: *const std::os::raw::c_char,
+    ts: u32,
+    a: *const Atom,
+    n: i32,
+) {
+    let l = unsafe { std::ffi::CStr::from_ptr(label) }
+        .to_string_lossy()
+        .into_owned();
+    let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+    let t: Vec<String> = atoms
+        .iter()
+        .map(|x| match x.ty {
+            0 => "bang".to_string(),
+            1 => format!("{:?}", x.f),
+            _ => unsafe { std::ffi::CStr::from_ptr(x.s) }
+                .to_string_lossy()
+                .into_owned(),
+        })
+        .collect();
+    SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
+}
+
+extern "C" fn send_hook(_c: *mut u8, hash: u32, ts: u32, f: *const f32, n: i32) {
+    let v: Vec<String> = unsafe { std::slice::from_raw_parts(f, n as usize) }
+        .iter()
+        .map(|x| format!("{:?}", x))
+        .collect();
+    let l = format!("{}{:08x}", pdlang_control::control::HOST_SEND_LABEL, hash);
+    SEEN.with(|s| s.borrow_mut().push((ts, l, v.join(" "))));
+}
+
+type Ev = pdlang_control::control::HostEvent;
+
+/// A param_vectors.py event list: a receiver NAME is hashed with hvcc's hash (pdlang's
+/// `hv_hash_str`, unit-tested against hvcc's constants since cycle 54).
+fn events(text: &str) -> Vec<Ev> {
+    let mut v = Vec::new();
+    for l in text.lines() {
+        let t: Vec<&str> = l.split_whitespace().collect();
+        match t.first() {
+            Some(&"send") => v.push(Ok((
+                match t[1].strip_prefix("0x") {
+                    Some(h) => u32::from_str_radix(h, 16).unwrap(),
+                    None => pdlang_control::control::hv_hash_str(t[1]),
+                },
+                t[2].parse().unwrap(),
+                t[3..].iter().map(|x| x.parse().unwrap()).collect(),
+            ))),
+            Some(&"process") => v.push(Err(t[1].parse().unwrap())),
+            _ => {}
+        }
+    }
+    v
+}
+
+fn engine<'c>(
+    ctx: &'c Context,
+    pd: &str,
+) -> (Module<'c>, inkwell::execution_engine::ExecutionEngine<'c>) {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let patch = pdparse::parse_patch(pd).unwrap();
+    let m = build_ctx_module_from_graph_seeded(ctx, "t", &patch, None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    if let Some(f) = m.get_function("pdlang_host_print") {
+        ee.add_global_mapping(&f, print_hook as *const () as usize);
+    }
+    if let Some(f) = m.get_function("pdlang_host_send") {
+        ee.add_global_mapping(&f, send_hook as *const () as usize);
+    }
+    (m, ee)
+}
+
+/// JIT run: prints and host sends in one trace (their order matters); `process n` split
+/// into `parts`. Returns (trace, pdlang_send_message results).
+fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+    let ctx = Context::create();
+    let (_m, ee) = engine(&ctx, pd);
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * 4096];
+    SEEN.with(|s| s.borrow_mut().clear());
+    unsafe { init.call(cp, 48000.0) };
+    let mut rcs = Vec::new();
+    let mut k = 0usize;
+    for e in ev {
+        match e {
+            Ok((h, ms, f)) => {
+                if let Some(s) = &send {
+                    rcs.push(unsafe { s.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) });
+                }
+            }
+            Err(n) => {
+                let mut left = *n;
+                while left > 0 {
+                    let c = parts[k % parts.len()].min(left);
+                    k += 1;
+                    unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+                    left -= c;
+                }
+            }
+        }
+    }
+    (SEEN.with(|s| s.borrow().clone()), rcs)
+}
+
+fn plan(pd: &str) -> pdlang_control::control::QueuePlan {
+    pdlang_control::control::ControlPlan::build(&pdparse::parse_patch(pd).unwrap())
+        .unwrap()
+        .unwrap()
+        .queue
+        .expect("a queue plan")
+}
+
+fn reference(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+    let (p, rc) = plan(pd).run_host(48000.0, ev);
+    let p = p
+        .into_iter()
+        .map(|(ts, l, v)| {
+            let a: Vec<String> = v
+                .iter()
+                .map(|x| match x {
+                    pdlang_control::control::TVal::Bang => "bang".to_string(),
+                    pdlang_control::control::TVal::F(f) => format!("{:?}", f),
+                    pdlang_control::control::TVal::S(s) => s.clone(),
+                })
+                .collect();
+            (ts, l, a.join(" "))
+        })
+        .collect();
+    (p, rc)
+}
+
+const PROBES: [&str; 6] = [
+    "p58a_two_params_one_instant",
+    "p58b_del_to_param_send",
+    "p58c_owl_default_quirk",
+    "p58d_digit_name_event_out",
+    "p58e_heavytest_ctl",
+    "p58f_unconnected_externs",
+];
+
+fn probe(p: &str) -> (String, String) {
+    let b = format!(
+        "{}/harness/evidence/hvparam-cycle58/probes/{}",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        p
+    );
+    (
+        std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
+        std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),
+    )
+}
+
+/// Every cycle-58 probe: the JIT's prints + host sends (and send results) equal the reference
+/// machine, for block partitions 1024 and 1,7,64,480,13; a bang (n = 0) reaches an @hv_event
+/// receiver; n = 0 to a float-only receiver and 5 floats are refused (0), an unknown hash is 1.
+#[test]
+fn jit_equals_reference_host_params() {
+    for p in PROBES {
+        let (pd, evs) = probe(p);
+        let mut ev = events(&evs);
+        ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
+        ev.push(Err(64));
+        let want = reference(&pd, &ev);
+        assert!(!want.0.is_empty(), "{}", p);
+        assert_eq!(jit(&pd, &ev, &[1024]), want, "{}", p);
+        assert_eq!(jit(&pd, &ev, &[1, 7, 64, 480, 13]), want, "{}", p);
+    }
+    let (pd, _) = probe("p58a_two_params_one_instant");
+    let a = pdlang_control::control::hv_hash_str("A");
+    let b = pdlang_control::control::hv_hash_str("B");
+    let ev = vec![
+        Ok((a, 0.0, vec![])),
+        Ok((a, 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])),
+        Ok((b, 0.0, vec![])),
+        Ok((0x0BAD_F00D, 0.0, vec![])),
+        Err(16),
+    ];
+    let (p, rc) = jit(&pd, &ev, &[16]);
+    assert_eq!(rc, vec![0, 0, 1, 1]);
+    assert_eq!(p, vec![(0, "B".to_string(), "bang".to_string())]);
+    assert_eq!((p, rc), reference(&pd, &ev));
+}
+
+/// The JIT's `pdlang_param_info` returns the plan's descriptor field by field (and the count
+/// for a NULL info, hvcc's "invalid parameter index" entry past the end).
+#[test]
+fn param_info_reads_back_the_plan() {
+    type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
+    let s = |p: *const std::os::raw::c_char| {
+        unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    for p in PROBES {
+        let (pd, _) = probe(p);
+        let want = plan(&pd).params;
+        assert!(!want.is_empty(), "{}", p);
+        let ctx = Context::create();
+        let (_m, ee) = engine(&ctx, &pd);
+        let f = unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }.expect("exported");
+        let n = unsafe { f.call(0, std::ptr::null_mut()) };
+        assert_eq!(n as usize, want.len(), "{}", p);
+        for (i, w) in want.iter().enumerate() {
+            let mut x = Info {
+                name: std::ptr::null(),
+                hash: 0,
+                ty: -1,
+                min: f32::NAN,
+                max: f32::NAN,
+                def: f32::NAN,
+                raw: std::ptr::null(),
+                vtype: std::ptr::null(),
+            };
+            assert_eq!(unsafe { f.call(i as i32, &mut x) }, n);
+            assert_eq!(
+                (
+                    s(x.name),
+                    x.hash,
+                    x.ty as u32,
+                    x.min.to_bits(),
+                    x.max.to_bits(),
+                    x.def.to_bits(),
+                    s(x.raw),
+                    s(x.vtype)
+                ),
+                (
+                    w.name.clone(),
+                    w.hash,
+                    w.ptype,
+                    w.min.to_bits(),
+                    w.max.to_bits(),
+                    w.def.to_bits(),
+                    w.raw.clone(),
+                    w.vtype.clone()
+                ),
+                "{} entry {}",
+                p,
+                i
+            );
+        }
+        let mut x = Info {
+            name: std::ptr::null(),
+            hash: 7,
+            ty: 7,
+            min: 1.0,
+            max: 1.0,
+            def: 1.0,
+            raw: std::ptr::null(),
+            vtype: std::ptr::null(),
+        };
+        assert_eq!(unsafe { f.call(n, &mut x) }, n);
+        assert_eq!(
+            (s(x.name), x.hash, x.ty, x.min, s(x.raw)),
+            (
+                "invalid parameter index".to_string(),
+                0,
+                0,
+                0.0,
+                String::new()
+            )
+        );
+    }
+}
+
+/// `pdlang_param_info` exists ONLY in a module with an extern receive / send; a MIDI module
+/// (cycles 54 / 55: its libs' extern sends are not parameters) and a plain queue patch have none.
+#[test]
+fn param_info_only_when_needed() {
+    let ctx = Context::create();
+    let build = |pd: &str| {
+        build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
+            .unwrap()
+    };
+    let (pd, _) = probe("p58b_del_to_param_send");
+    let m = build(&pd);
+    assert!(m.get_function("pdlang_param_info").is_some());
+    assert!(m.get_function("pdlang_host_send").is_some());
+    let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
+    assert!(m.get_function("pdlang_param_info").is_none());
+    let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 5;\n#X obj 0 60 pgmout;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");
+    assert!(m.get_function("pdlang_param_info").is_none());
+    let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n");
+    assert!(m.get_function("pdlang_param_info").is_none());
+    // the render ABI never exports it
+    let r = build_module_from_graph(&ctx, "r", &pdparse::parse_patch(&pd).unwrap())
+        .expect("the render ABI lowers it");
+    assert!(r.get_function("pdlang_param_info").is_none());
+}

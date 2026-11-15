@@ -1,0 +1,207 @@
+//! The LLVM IR mid-end (cycle 113, backlog B114): one new-pass-manager pipeline, run in-process
+//! on a module just before it is emitted (object, assembly, bitcode or textual IR) for any target.
+//!
+//! Levels follow clang: `0` runs nothing, `1`..`3` run LLVM's `default<O1>`..`default<O3>`, with loop
+//! vectorisation at `2` and `3` only, as clang sets it. Unlike clang, no level runs the SLP vectoriser
+//! (cycle 142, B126): in a per-sample body with feedback it packs unrelated scalars into vector lanes
+//! that wait on their slowest lane across samples (FascinationMachineIV in pdlang mode, x86-64: 60.55
+//! vs 57.86 ns/sample, harness/evidence/fmivprof/ and noslp-cycle142/); Faust's LLVM backend leaves it
+//! off too. No fast-math flag is added (charter C4): without one LLVM keeps every float result
+//! IEEE-exact, so the output does not move.
+//!
+//! The pipelines are LLVM 23.1.4's `default<On>` written out (`opt -print-pipeline-passes`, the same
+//! text for x86-64, wasm32 and thumbv7em) with `slp-vectorizer` removed from `O2` / `O3` (by hand
+//! after a regeneration; the test below fails if it comes back) and two changes to every
+//! `simplifycfg`, both measured on the run-time control queue's scan loop (`pdlang_q_run`,
+//! harness/evidence/midend-cycle113/):
+//! `keep-loops` (LLVM's late `no-keep-loops` merged the scan's outer loop header into its inner one:
+//! FascinationMachineI 64 -> 95 ns/sample) and `no-speculate-blocks` (it turned the scan's rarely
+//! taken "earliest event so far" branch into selects, a loop-carried compare + cmov chain:
+//! FascinationMachineIII in libpd mode 106 -> 212 ns/sample). Regenerate them with
+//! `gen_pipelines.sh` + `splice_pipelines.py` there when LLVM changes.
+//!
+//! The `TargetMachine` passed in must be the one the module is then emitted with, so the pipeline
+//! sees the target's data layout and cost model (the module is stamped for it first).
+
+use inkwell::module::Module;
+use inkwell::passes::PassBuilderOptions;
+use inkwell::targets::TargetMachine;
+
+/// The optimisation level the `render-emit-*` commands use, and the driver's level without `-O`.
+pub const DEFAULT_LEVEL: u8 = 2;
+
+// BEGIN GENERATED PIPELINES (harness/evidence/midend-cycle113/gen_pipelines.sh)
+const PIPELINE_O1: &str = "memprof-remove-attributes,annotation2metadata,forceattrs,inferattrs,coro-early,function<eager-inv>(ee-instrument<>,lower-expect,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;no-switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,sroa<modify-cfg>,early-cse<>),openmp-opt,ipsccp,called-value-propagation,globalopt,function<eager-inv>(mem2reg,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>),always-inline,require<globals-aa>,function(invalidate<aa>),require<profile-summary>,cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,function<eager-inv;no-rerun>(sroa<modify-cfg>,early-cse<memssa>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,libcalls-shrinkwrap,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,reassociate,loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate<header-duplication;no-prepare-for-lto;no-check-exit-count>,licm<allowspeculation>,simple-loop-unswitch<no-nontrivial;trivial>),simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,loop(loop-idiom,indvars,loop-deletion,loop-unroll-full),sroa<modify-cfg>,memcpyopt,sccp,bdce,instcombine<max-iterations=1;no-verify-fixpoint>,coro-elide,adce,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>),function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide)),deadargelim,coro-cleanup,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,recompute-globalsaa,function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics,loop(loop-rotate<header-duplication;no-prepare-for-lto;check-exit-count>,loop-deletion,loop-interchange),loop-distribute,inject-tli-mappings,loop-vectorize<no-interleave-forced-only;vectorize-forced-only;>,drop-unnecessary-assumes,infer-alignment,loop-load-elim,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,vector-combine,instcombine<max-iterations=1;no-verify-fixpoint>,loop-unroll<O1>,transform-warning,sroa<preserve-cfg;aggregate-to-vector>,infer-alignment,instcombine<max-iterations=1;no-verify-fixpoint>,loop-mssa(licm<allowspeculation>),alignment-from-assumptions,loop-sink,instsimplify,div-rem-pairs,mergeicmps,expand-memcmp,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;speculate-unpredictables>),alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter,lower-comment-string,function(annotation-remarks)";
+const PIPELINE_O2: &str = "memprof-remove-attributes,annotation2metadata,forceattrs,inferattrs,coro-early,function<eager-inv>(ee-instrument<>,lower-expect,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;no-switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,sroa<modify-cfg>,early-cse<>),openmp-opt,ipsccp,called-value-propagation,globalopt,function<eager-inv>(mem2reg,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>),always-inline,require<globals-aa>,function(invalidate<aa>),require<profile-summary>,cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,openmp-opt-cgscc,function<eager-inv;no-rerun>(sroa<modify-cfg>,early-cse<memssa>,speculative-execution<only-if-divergent-target>,jump-threading,correlated-propagation,jump-table-to-switch,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,aggressive-instcombine,libcalls-shrinkwrap,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,reassociate,constraint-elimination,loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate<header-duplication;no-prepare-for-lto;no-check-exit-count>,licm<allowspeculation>,simple-loop-unswitch<no-nontrivial;trivial>),simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,loop(loop-idiom,indvars,extra-simple-loop-unswitch-passes,loop-deletion,loop-unroll-full),sroa<modify-cfg>,vector-combine,mldst-motion<no-split-footer-bb>,gvn<>,sccp,bdce,instcombine<max-iterations=1;no-verify-fixpoint>,dfa-jump-threading,jump-threading,correlated-propagation,adce,memcpyopt,dse,move-auto-init,loop-mssa(licm<allowspeculation>),coro-elide,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>),function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide)),deadargelim,coro-cleanup,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,recompute-globalsaa,function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics,loop(loop-rotate<header-duplication;no-prepare-for-lto;check-exit-count>,loop-deletion,loop-interchange),loop-distribute,inject-tli-mappings,loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>,drop-unnecessary-assumes,infer-alignment,loop-load-elim,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,vector-combine,instcombine<max-iterations=1;no-verify-fixpoint>,loop-unroll<O2>,transform-warning,sroa<preserve-cfg;aggregate-to-vector>,infer-alignment,instcombine<max-iterations=1;no-verify-fixpoint>,loop-mssa(licm<allowspeculation>),alignment-from-assumptions,loop-sink,instsimplify,div-rem-pairs,mergeicmps,expand-memcmp,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;speculate-unpredictables>),alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter,lower-comment-string,function(annotation-remarks)";
+const PIPELINE_O3: &str = "memprof-remove-attributes,annotation2metadata,forceattrs,inferattrs,coro-early,function<eager-inv>(ee-instrument<>,lower-expect,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;no-switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,sroa<modify-cfg>,early-cse<>,callsite-splitting),openmp-opt,ipsccp,called-value-propagation,globalopt,function<eager-inv>(mem2reg,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>),always-inline,require<globals-aa>,function(invalidate<aa>),require<profile-summary>,cgscc(devirt<4>(inline,function-attrs<skip-non-recursive-function-attrs>,argpromotion,openmp-opt-cgscc,function<eager-inv;no-rerun>(sroa<modify-cfg>,early-cse<memssa>,speculative-execution<only-if-divergent-target>,jump-threading,correlated-propagation,jump-table-to-switch,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,aggressive-instcombine,libcalls-shrinkwrap,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,reassociate,constraint-elimination,loop-mssa(loop-instsimplify,loop-simplifycfg,licm<no-allowspeculation>,loop-rotate<header-duplication;no-prepare-for-lto;no-check-exit-count>,licm<allowspeculation>,simple-loop-unswitch<nontrivial;trivial>),simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;no-switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>,loop(loop-idiom,indvars,extra-simple-loop-unswitch-passes,loop-deletion,loop-unroll-full),sroa<modify-cfg>,vector-combine,mldst-motion<no-split-footer-bb>,gvn<>,sccp,bdce,instcombine<max-iterations=1;no-verify-fixpoint>,dfa-jump-threading,jump-threading,correlated-propagation,adce,memcpyopt,dse,move-auto-init,loop-mssa(licm<allowspeculation>),coro-elide,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,instcombine<max-iterations=1;no-verify-fixpoint>),function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide)),deadargelim,coro-cleanup,globalopt,globaldce,elim-avail-extern,rpo-function-attrs,recompute-globalsaa,function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics,chr,loop(loop-rotate<header-duplication;no-prepare-for-lto;check-exit-count>,loop-deletion,loop-interchange),loop-distribute,inject-tli-mappings,loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>,drop-unnecessary-assumes,infer-alignment,loop-load-elim,instcombine<max-iterations=1;no-verify-fixpoint>,simplifycfg<bonus-inst-threshold=1;forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;switch-to-lookup;keep-loops;hoist-common-insts;no-hoist-loads-stores-with-cond-faulting;sink-common-insts;no-speculate-blocks;simplify-cond-branch;no-speculate-unpredictables>,vector-combine,instcombine<max-iterations=1;no-verify-fixpoint>,loop-unroll<O3>,transform-warning,sroa<preserve-cfg;aggregate-to-vector>,infer-alignment,instcombine<max-iterations=1;no-verify-fixpoint>,loop-mssa(licm<allowspeculation>),alignment-from-assumptions,loop-sink,instsimplify,div-rem-pairs,mergeicmps,expand-memcmp,tailcallelim,simplifycfg<bonus-inst-threshold=1;no-forward-switch-cond;switch-range-to-icmp;switch-to-arithmetic;no-switch-to-lookup;keep-loops;no-hoist-common-insts;hoist-loads-stores-with-cond-faulting;no-sink-common-insts;no-speculate-blocks;simplify-cond-branch;speculate-unpredictables>),alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter,lower-comment-string,function(annotation-remarks)";
+// END GENERATED PIPELINES
+
+/// The new-pass-manager pipeline text for `level` (above 3 means 3), or `None` for `0` (no pipeline).
+pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
+    match level {
+        0 => None,
+        1 => Some(PIPELINE_O1),
+        2 => Some(PIPELINE_O2),
+        _ => Some(PIPELINE_O3),
+    }
+}
+
+/// Run the mid-end on `module` for `tm` at `level` (`0` leaves the module untouched). Every target
+/// gets the same pipeline ([`pipeline`]).
+///
+/// Cycle 122 (B115 part 2a): the 32-bit Arm search re-roll of cycle 116 (`reroll_searches`, which
+/// turned the run-time queue's straight-line first-free node searches into a loop) is gone: since
+/// cycle 121 (hvcc mode) and 122 (libpd / pdlang mode) every mode takes a node from a free list, so no
+/// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
+/// skipped stay straight-line.
+pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
+    let Some(passes) = pipeline(level) else {
+        return Ok(());
+    };
+    module
+        .run_passes(passes, tm, PassBuilderOptions::create())
+        .map_err(|e| format!("could not run the optimisation pipeline: {}", e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{init_all_targets, lower};
+    use inkwell::context::Context;
+    use inkwell::targets::{CodeModel, RelocMode, Target, TargetTriple};
+    use inkwell::OptimizationLevel;
+    use pdlang_front::pdparse;
+
+    fn host_tm() -> TargetMachine {
+        init_all_targets();
+        let triple = TargetMachine::get_default_triple();
+        Target::from_triple(&triple)
+            .unwrap()
+            .create_target_machine(
+                &triple,
+                &TargetMachine::get_host_cpu_name().to_string(),
+                &TargetMachine::get_host_cpu_features().to_string(),
+                OptimizationLevel::Aggressive,
+                RelocMode::PIC,
+                CodeModel::Default,
+            )
+            .unwrap()
+    }
+
+    fn tm_for(triple: &str, cpu: &str, features: &str) -> TargetMachine {
+        init_all_targets();
+        let t = TargetMachine::normalize_triple(&TargetTriple::create(triple));
+        Target::from_triple(&t)
+            .unwrap()
+            .create_target_machine(
+                &t,
+                cpu,
+                features,
+                OptimizationLevel::Default,
+                RelocMode::Static,
+                CodeModel::Default,
+            )
+            .unwrap()
+    }
+
+    /// test-osc.pd (osc~ 440 / osc~ 880 -> dac~): the module `render-emit-mul` emits.
+    fn osc_module<'c>(ctx: &'c Context) -> Module<'c> {
+        let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).unwrap();
+        crate::build_module_from_graph(ctx, "m", &patch).unwrap()
+    }
+
+    fn allocas_in(module: &Module, name: &str) -> usize {
+        let f = module.get_function(name).expect("function defined");
+        f.get_basic_blocks()
+            .iter()
+            .flat_map(|b| b.get_instructions())
+            .filter(|i| i.get_opcode() == inkwell::values::InstructionOpcode::Alloca)
+            .count()
+    }
+
+    /// -O0 has no pipeline; O1 has no vectoriser, O2 / O3 loop vectorisation (clang's levels); no
+    /// level has the SLP vectoriser (B126); every simplifycfg keeps loops and does not speculate
+    /// blocks (the module doc).
+    #[test]
+    fn pipeline_text_follows_clang_levels() {
+        assert_eq!(pipeline(0), None);
+        let p: Vec<&str> = (1..=3).map(|n| pipeline(n).unwrap()).collect();
+        assert_eq!(pipeline(4), Some(p[2]));
+        assert!(p[0].contains("loop-vectorize<no-interleave-forced-only;vectorize-forced-only;>"));
+        for t in &p[1..] {
+            assert!(
+                t.contains("loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>")
+            );
+        }
+        for t in &p {
+            assert!(!t.contains("slp-vectorizer"), "B126: no level runs SLP");
+            assert!(t.contains("simplifycfg<"));
+            assert!(!t.contains("no-keep-loops"));
+            assert!(!t.contains(";speculate-blocks;"));
+        }
+    }
+
+    /// Every level's pipeline text parses and runs on every target.
+    #[test]
+    fn every_level_runs_on_every_target() {
+        let ctx = Context::create();
+        for tm in [
+            host_tm(),
+            tm_for("wasm32-unknown-unknown", "generic", ""),
+            tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+        ] {
+            for n in 1..=3 {
+                let m = osc_module(&ctx);
+                m.set_triple(&tm.get_triple());
+                m.set_data_layout(&tm.get_target_data().get_data_layout());
+                run(&m, &tm, n).unwrap();
+                assert!(m.verify().is_ok());
+            }
+        }
+    }
+    /// -O0 runs no pass: the IR is the IR master emits.
+    #[test]
+    fn o0_leaves_ir_unchanged() {
+        let ctx = Context::create();
+        let m = osc_module(&ctx);
+        let before = m.print_to_string().to_string();
+        run(&m, &host_tm(), 0).unwrap();
+        assert_eq!(m.print_to_string().to_string(), before);
+    }
+
+    /// -O2 promotes every alloca of the render loop (mem2reg / SROA), on all three targets, keeps the
+    /// module valid, keeps the entry point and adds no fast-math flag (C4).
+    #[test]
+    fn o2_removes_allocas_from_the_render_loop() {
+        let ctx = Context::create();
+        let raw = osc_module(&ctx);
+        assert!(
+            allocas_in(&raw, "pdlang_render") > 0,
+            "the unoptimised render loop has allocas (else this test proves nothing)"
+        );
+        let tms = [
+            host_tm(),
+            tm_for("wasm32-unknown-unknown", "generic", ""),
+            tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+        ];
+        for tm in &tms {
+            let m = osc_module(&ctx);
+            m.set_triple(&tm.get_triple());
+            m.set_data_layout(&tm.get_target_data().get_data_layout());
+            run(&m, tm, 2).unwrap();
+            assert!(m.verify().is_ok());
+            assert_eq!(allocas_in(&m, "pdlang_render"), 0, "{:?}", tm.get_triple());
+            let ir = m.print_to_string().to_string();
+            for flag in [
+                " fast ",
+                " reassoc ",
+                " contract ",
+                " afn ",
+                " nnan ",
+                " ninf ",
+            ] {
+                assert!(!ir.contains(flag), "C4: `{}` after -O2", flag);
+            }
+        }
+    }
+}
