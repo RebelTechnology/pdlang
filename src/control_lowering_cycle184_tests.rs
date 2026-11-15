@@ -1142,9 +1142,8 @@ mod sclk441_cycle135 {
         use inkwell::OptimizationLevel;
         Target::initialize_native(&InitializationConfig::default()).expect("native target");
         let ctx = Context::create();
-        let m =
-            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &patch(pd, mode), None)
-                .expect("lowers");
+        let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &patch(pd, mode), None)
+            .expect("lowers");
         m.verify().expect("verifies");
         let ee = m
             .create_jit_execution_engine(OptimizationLevel::None)
@@ -1633,13 +1632,8 @@ mod strict_tests {
 
     fn graph(pd: &str) -> Result<(), String> {
         let ctx = inkwell::context::Context::create();
-        crate::lower::build_ctx_module_from_graph_seeded(
-            &ctx,
-            "t",
-            &parse_patch(pd).unwrap(),
-            None,
-        )
-        .map(|_| ())
+        crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &parse_patch(pd).unwrap(), None)
+            .map(|_| ())
     }
 
     #[test]
