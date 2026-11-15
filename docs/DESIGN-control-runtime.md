@@ -773,7 +773,7 @@ corpus-errors row: the `pdtree_corpus` driver counts its trailing `\ ` as a D2 c
 Quotes: `harness/evidence/abstractions2-cycle49/hvcc_quotes.txt` (`quotes.py`, 14 blocks, stale 0). Code:
 `src/control.rs` (the loadbang block of `ControlPlan::build_mode`,
 `LOADBANG_1000_REFUSAL`; `expansion` `"symbol"`, `SYMBOL_HASH_ARG_REFUSAL`, `is_value_obj`, `LOWERED_CONTROL`),
-`src/pdtree.rs` (`DOLLAR_HELD`). No ctx field: `docs/STATE-ABI.md` is unchanged.
+`crates/pdlang-front/src/pdtree.rs` (`DOLLAR_HELD`). No ctx field: `docs/STATE-ABI.md` is unchanged.
 
 **Loadbang order.** A loadbang is `libs/pd/loadbang.pd` = `r __hv_init \$1` one canvas below its box [L1]. pd2hv gives
 every receive-family object a CLASS-level construction counter `instance` [L2] and, with no explicit priority, the
@@ -812,7 +812,7 @@ New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc 
 Quotes: `harness/evidence/tables-cycle50/hvcc_quotes.txt` (`quotes.py`, 25 blocks, stale 0) and the GENERATED C of the
 8 table vectors `hvcc_gen_C.txt` (`gen_c.py`, runs hvcc). Code: `src/control.rs` (`TableDef`, `table_defs`,
 `table_ref`, `table_resolves`, `expansion` `"tabread"` / `"tabwrite"`, `Sim::table_prim`, `HV_TABREAD` / `HV_TABWRITE`
-/ `HV_TABLEN`, `MAX_DEPTH_SIM`, `ControlPlan::build`'s stack thread), `src/pdtree.rs` (`array_decls`,
+/ `HV_TABLEN`, `MAX_DEPTH_SIM`, `ControlPlan::build`'s stack thread), `crates/pdlang-front/src/pdtree.rs` (`array_decls`,
 `Patch::arrays`), `src/lower.rs` (the ctx table slots, docs/STATE-ABI.md 4s).
 
 **Declarations** (`table_defs`, run first in `ControlPlan::build` for a patch that uses control tables). An `#X array NAME SIZE TYPE FLAG`

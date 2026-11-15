@@ -284,7 +284,7 @@ fn multi_expression_boxes_split_at_escaped_semicolons() {
 fn corpus_boxes_parse() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/harness/evidence/ctlexpr-cycle136/expr_boxes.txt"
+        "/../../harness/evidence/ctlexpr-cycle136/expr_boxes.txt"
     );
     let text = std::fs::read_to_string(path).expect("expr_boxes.txt");
     let mut n = [0usize; 2];

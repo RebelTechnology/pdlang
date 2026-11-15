@@ -1,5 +1,5 @@
 //! Cycle 181 (w1-fecrate, O23 crate-split prerequisite; M8 B-OP8 / G5): the two S5 signal-subpatch refusal tests
-//! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They lived in `src/pdtree.rs`'s
+//! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They lived in `crates/pdlang-front/src/pdtree.rs`'s
 //! test module, the last front-end code to name `crate::control`; moving them here lets the front end
 //! (`pdlex` / `pdtree` / `pdparse` / `expr`) name no control/lower item even in test code, so it can split into
 //! its own crate. The tests are unchanged except for dropping the `crate::control::` prefixes (now direct `use`);

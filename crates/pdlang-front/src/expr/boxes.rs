@@ -21,7 +21,7 @@ fn atoms(n: &pdparse::Node) -> Vec<String> {
 
 /// Parse an `expr~` box with hvcc's expr~ grammar and check what hvcc's expr~ build accepts. `Err` = the message
 /// (an `[expr-at A:O]` marker where the parser has a position).
-pub(crate) fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     let at = |e: &expr::ExprError| format!("`expr~` (node {}): {}", n.index, e.render());
     let b = expr::parse_box(&atoms(n), Profile::HvccSignal).map_err(|e| at(&e))?;
     fn gate(e: &Ex) -> Result<(), expr::ExprError> {
@@ -66,7 +66,7 @@ pub(crate) fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
 }
 
 /// Cycle 141: the refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
-pub(crate) const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
+pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each block); feed the value through `sig~` and \
      read it as `$v`";
 
@@ -94,7 +94,7 @@ fn pd_atoms(n: &pdparse::Node) -> Vec<String> {
 }
 
 /// Whether `e` reads a `$v` inlet (a vector subtree).
-pub(crate) fn has_vec(e: &Ex) -> bool {
+pub fn has_vec(e: &Ex) -> bool {
     match e {
         Ex::Var { kind, .. } => *kind == VarKind::V,
         Ex::Num { .. } => false,
@@ -105,13 +105,13 @@ pub(crate) fn has_vec(e: &Ex) -> bool {
 }
 
 /// A scalar (no `$v`) subtree's value, as Pd's control evaluation computes it (`pdfold::eval`).
-pub(crate) fn pd_scalar(e: &Ex) -> Result<expr::pdfold::PVal, expr::ExprError> {
+pub fn pd_scalar(e: &Ex) -> Result<expr::pdfold::PVal, expr::ExprError> {
     expr::pdfold::eval(e, &[], &mut expr::pdfold::PdCtx::default())
 }
 
 /// `e` with every `if` whose condition is a scalar replaced by the branch Pd evaluates (`ex_if`: one branch, its
 /// type kept); `Err` when a scalar subtree does not fold (an x86 `idiv` trap in Pd).
-pub(crate) fn pd_simplify(e: &Ex) -> Result<Ex, expr::ExprError> {
+pub fn pd_simplify(e: &Ex) -> Result<Ex, expr::ExprError> {
     Ok(match e {
         Ex::Num { .. } | Ex::Var { .. } => e.clone(),
         Ex::Un { op, e: x, loc } => Ex::Un {
@@ -157,7 +157,7 @@ fn pd_check_folds(e: &Ex) -> Result<(), expr::ExprError> {
 
 /// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets and constants).
 /// `Err` = the message (an `[expr-at A:O]` marker where the parser has a position).
-pub(crate) fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
+pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     use crate::expr::pdfold;
     let at = |e: &expr::ExprError| {
         format!(
@@ -212,66 +212,66 @@ pub(crate) fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
 }
 
 /// Cycle 142: the refusal of a `$f` / `$i` (control) inlet of an `fexpr~` in libpd / pdlang mode.
-pub(crate) const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
+pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each sample); feed the value through `sig~` and \
      read it as `$x`";
 
 /// Cycle 142: the refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode.
-pub(crate) const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
+pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
      `stop` methods, or a float into an inlet) is not built in libpd / pdlang mode; feed values through `sig~`";
 
 /// Cycle 142: the refusal of a history index that does not fold to a constant.
-pub(crate) const FEXPR_PD_INDEX_NOT_CONST: &str =
+pub const FEXPR_PD_INDEX_NOT_CONST: &str =
     "an `fexpr~` history index that is not a constant (vanilla Pd evaluates \
      it at every sample) is not built in libpd / pdlang mode; use a constant integer index";
 
 /// Cycle 142: the refusal of a fractional history index.
-pub(crate) const FEXPR_PD_INDEX_FRACTION: &str =
+pub const FEXPR_PD_INDEX_FRACTION: &str =
     "a fractional `fexpr~` history index (vanilla Pd interpolates linearly \
      between two samples) is not built in libpd / pdlang mode; use an integer index";
 
 /// Cycle 142: the refusal of a history index outside the range this lowering builds.
-pub(crate) const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
+pub const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
      (vanilla Pd posts to its console and reads index 0 for a later `$x`, -1 for a later `$y`, the oldest sample \
      for an earlier one) is not built in libpd / pdlang mode";
 
 /// Cycle 142: the refusal of `$yN` with N above the box's expression count.
-pub(crate) const FEXPR_PD_Y_RANGE: &str =
+pub const FEXPR_PD_Y_RANGE: &str =
     "`$yN` above the `fexpr~`'s expression count (vanilla Pd reads 0 and posts \
      \"not that many expr's\") is not built in libpd / pdlang mode";
 
 /// Cycle 142: the vector size whose history Pd's fexpr~ keeps (`exp_vsize`, Pd's 64-sample block).
-pub(crate) const FEXPR_VSIZE: i64 = 64;
+pub const FEXPR_VSIZE: i64 = 64;
 
 /// Cycle 142: a pd-mode `fexpr~` box as this lowering builds it.
 #[derive(Clone, Debug)]
-pub(crate) struct FexprBox {
+pub struct FexprBox {
     /// The expressions in box order, every history leaf replaced by `$f(L+1)`, `L` its index in `leaves`.
-    pub(crate) exprs: Vec<Ex>,
+    pub exprs: Vec<Ex>,
     /// The distinct history leaves: (`X` | `Y`, N >= 1, m = samples back: `$x` 0..=64, `$y` 1..=64).
-    pub(crate) leaves: Vec<(VarKind, u32, u32)>,
+    pub leaves: Vec<(VarKind, u32, u32)>,
     /// The box's inlets: its largest `$xN`, at least one.
-    pub(crate) inlets: usize,
+    pub inlets: usize,
     /// Words per ring: the largest m the box reads (0: no ring).
-    pub(crate) depth: usize,
+    pub depth: usize,
     /// The inlets (1-based) read with m >= 1, in ring order.
-    pub(crate) xr: Vec<u32>,
+    pub xr: Vec<u32>,
     /// The expressions (1-based) read as `$y`, in ring order after `xr`.
-    pub(crate) yr: Vec<u32>,
+    pub yr: Vec<u32>,
     /// Cycle 144: inlet 1 ends typed by a bare `$y` (Pd's ET_YO, [`expr::ExprBox::inlet1_y`]) and the box reads
     /// `$x1` back: Pd never saves inlet 1's block, so a `$x1[-m]` before the block start reads 0. The slot then
     /// has one more word after the rings, the sample's position in Pd's 64-sample block (i32, 0..63).
-    pub(crate) x1_zero: bool,
+    pub x1_zero: bool,
 }
 
 impl FexprBox {
     /// The words of the box's state slot: 0 = the ring position (i32, 0..depth-1), then each ring's `depth` f32s,
     /// then (cycle 144, [`FexprBox::x1_zero`]) the block position.
-    pub(crate) fn words(&self) -> usize {
+    pub fn words(&self) -> usize {
         1 + self.depth * (self.xr.len() + self.yr.len()) + self.x1_zero as usize
     }
 
-    pub(crate) fn ring(&self, kind: VarKind, n: u32) -> usize {
+    pub fn ring(&self, kind: VarKind, n: u32) -> usize {
         if kind == VarKind::X {
             self.xr.iter().position(|&k| k == n).expect("x ring")
         } else {
@@ -369,7 +369,7 @@ fn fexpr_rewrite(
 
 /// Cycle 142: parse an `fexpr~` box with vanilla Pd's grammar and check what this lowering builds. `Err` = the
 /// message (an `[expr-at A:O]` marker where the parser has a position).
-pub(crate) fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
+pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
     use crate::expr::pdfold;
     let at = |e: &expr::ExprError| {
         format!(

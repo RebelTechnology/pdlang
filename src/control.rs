@@ -586,7 +586,7 @@ mod hvcc_test {
 mod tests;
 
 /// Cycle 181 (w1-fecrate, O23 crate-split prerequisite): the two S5 signal-subpatch refusal tests, moved here
-/// from `src/pdtree.rs` so the front end names no `crate::control` item even in test code.
+/// from `crates/pdlang-front/src/pdtree.rs` so the front end names no `crate::control` item even in test code.
 #[cfg(test)]
 mod sigsub_cycle181_tests;
 

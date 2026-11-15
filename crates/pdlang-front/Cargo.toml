@@ -1,0 +1,14 @@
+[package]
+name = "pdlang-front"
+version = "0.0.1"
+edition = "2021"
+description = "pdlang front end: the Pd tokenizer, canvas tree, patch model and expr parser (no LLVM)."
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "pdlang_front"
+path = "src/lib.rs"
+
+[lints.rust]
+# Same as the root crate (docs/ARCHITECTURE.md section 3.2).
+unreachable_pub = "warn"
