@@ -1611,7 +1611,7 @@ audio parity and the optimisation study: `docs/OWL-PROFILING.md` section 8.
 - Cycle 159's tabread4~ f32 split (B125) measured: MonoLooper 1085 -> 700 cycles/sample, GlitchyMonoLooper
   1155 -> 735 (pdlang mode).
 - The library column is server builds with an older hvcc, not G4's reference. Local hvcc 0.17.3 builds of
-  `r Channel-X` patches need the c2owl default fix (`docs/OWL-PROFILING.md` section 8.3).
+  `r Channel-X` patches need the c2owl default fix (`harness/owl/README.md`, `docs/OWL-PROFILING.md` section 8.3).
 - On-device audio parity (USB capture): every generator probe sits at the 16-bit transport floor (84-93 dB) in both
   modes, equal to the native render and libpd (`docs/OWL-PROFILING.md` section 8.2). These are the first measured
   Cortex-M4 cycle counts; where other sections of this file say "no hardware / llvm-mca estimate", this run is the
