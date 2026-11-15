@@ -4,7 +4,7 @@ use crate::pdparse::parse_patch_hvcc as parse_patch;
 fn load(rel: &str) -> Patch {
     let path = format!(
         "{}/harness/evidence/fm8-cycle72/{}",
-        env!("CARGO_MANIFEST_DIR"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");

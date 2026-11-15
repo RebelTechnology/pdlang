@@ -83,7 +83,7 @@ fn midi_receiver_hashes_are_hvccs() {
 fn reference_matches_notein_ctlin_goldens() {
     let ev = std::fs::read_to_string(format!(
         "{}/harness/midi_test_events.txt",
-        env!("CARGO_MANIFEST_DIR")
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     ))
     .unwrap();
     for f in [
@@ -131,7 +131,7 @@ fn host_send_results_and_bound() {
 fn int_and_pack_on_host_floats() {
     let pd = std::fs::read_to_string(format!(
         "{}/harness/evidence/midiin-cycle54/probes/p54d_touch_int.pd",
-        env!("CARGO_MANIFEST_DIR")
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     ))
     .unwrap();
     let q = plan(&pd);

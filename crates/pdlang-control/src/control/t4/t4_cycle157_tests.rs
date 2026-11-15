@@ -8,7 +8,7 @@ use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
-const EV: &str = env!("CARGO_MANIFEST_DIR");
+const EV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 // ---- the abstract walk (T4.1) --------------------------------------------------------------------------------------
 

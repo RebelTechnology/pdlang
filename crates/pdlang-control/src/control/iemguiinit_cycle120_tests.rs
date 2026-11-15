@@ -6,7 +6,7 @@ use crate::pdparse::{parse_patch, CompatMode};
 
 const H: &str = "#N canvas 0 0 100 100 10;\n";
 const PROBES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
     "/harness/evidence/iemguiinit-cycle120/probes"
 );
 
@@ -184,7 +184,7 @@ fn h1_order() {
 #[test]
 fn float_gui_sends_current_value() {
     let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         "/harness/evidence/pdtglinit-cycle131/probes/h2_float_init.pd"
     );
     let body = format!(
@@ -217,11 +217,11 @@ fn file(path: &str, mode: CompatMode) -> Patch {
 }
 
 const T1: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
     "/harness/evidence/plibpin-cycle130/probes/t1_tgl_init.pd"
 );
 const T2: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
     "/harness/evidence/pdtglinit-cycle131/probes/t2_tgl_on.pd"
 );
 

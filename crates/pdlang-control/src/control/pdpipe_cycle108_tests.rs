@@ -80,7 +80,7 @@ fn assert_cell(q: &QueuePlan, node: usize, sr: f64, n: usize, want: &[f32]) {
 fn ev(name: &str) -> String {
     std::fs::read_to_string(format!(
         "{}/harness/evidence/{}",
-        env!("CARGO_MANIFEST_DIR"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         name
     ))
     .expect("evidence patch")

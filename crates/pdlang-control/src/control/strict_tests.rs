@@ -144,7 +144,7 @@ fn hvcc_class_list_matches_checkout() {
     }
 }
 
-const EV: &str = env!("CARGO_MANIFEST_DIR");
+const EV: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 fn metro_pipe(period: &str, pipe: &str) -> String {
     format!(

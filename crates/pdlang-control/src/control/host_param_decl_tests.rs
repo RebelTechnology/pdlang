@@ -173,7 +173,7 @@ fn descriptor_rules() {
 /// HeavyTest's 3 inputs + 2 outputs, and the float values hvcc's C carries.
 #[test]
 fn owl_target_descriptors() {
-    let root = env!("CARGO_MANIFEST_DIR");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let rd = |f: &str| {
         std::fs::read_to_string(format!(
             "{}/harness/evidence/hvparam-cycle58/owl/{}",

@@ -22,7 +22,7 @@ fn up(name: &str) -> String {
 fn ev(name: &str) -> String {
     std::fs::read_to_string(format!(
         "{}/harness/evidence/{}",
-        env!("CARGO_MANIFEST_DIR"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         name
     ))
     .expect("evidence patch")

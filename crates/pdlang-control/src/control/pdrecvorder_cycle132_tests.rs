@@ -9,7 +9,7 @@ use crate::pdparse::{parse_patch, CompatMode};
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 fn load(rel: &str, mode: CompatMode) -> Patch {
-    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
+    let path = format!("{}/{}", concat!(env!("CARGO_MANIFEST_DIR"), "/../.."), rel);
     let text = std::fs::read_to_string(&path).expect("probe");
     let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
     p.compat = mode;

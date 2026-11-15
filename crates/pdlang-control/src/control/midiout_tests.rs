@@ -79,7 +79,7 @@ fn midi_out_send_hashes_are_hvccs() {
 fn reference_matches_all_midi_out_goldens() {
     let ev = std::fs::read_to_string(format!(
         "{}/harness/midi_test_events.txt",
-        env!("CARGO_MANIFEST_DIR")
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     ))
     .unwrap();
     let mut n = 0;
