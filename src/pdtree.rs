@@ -4667,7 +4667,7 @@ mod tests {
 #[cfg(test)]
 mod s5_cycle62_tests {
     use super::*;
-    use crate::pdparse::{SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
+    use crate::pdparse::{SIG_LET_IN, SIG_LET_OUT};
 
     /// j48 (judge, cycle 61): `adc~ 2 1` inside `pd in`, two outlet~, fan-in with a root adc~.
     const J48: &str =
