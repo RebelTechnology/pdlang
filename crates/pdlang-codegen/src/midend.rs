@@ -66,10 +66,11 @@ pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{init_all_targets, lower, pdparse};
+    use crate::{init_all_targets, lower};
     use inkwell::context::Context;
     use inkwell::targets::{CodeModel, RelocMode, Target, TargetTriple};
     use inkwell::OptimizationLevel;
+    use pdlang_front::pdparse;
 
     fn host_tm() -> TargetMachine {
         init_all_targets();
