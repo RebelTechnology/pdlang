@@ -17,7 +17,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 ## 2. Goals and constraints (a summary; the loop repo's `GOALS.md` is authoritative)
 
 - G1 parity: hvcc mode matches hvcc (>= 90 dB SNR cluster; libm bar for libm maths).
-- G2 three targets from one IR: native, wasm32, Cortex-M (ARM emit + link only for now).
+- G2 three targets from one IR: native, wasm32, Cortex-M (ARM: engineers emit and link; the operator runs the pedal, D6).
 - G3 a real compiler: LLVM IR hot path, Rust parser; no Python or generated C in the shipping path.
 - G4 hvcc mode no slower and no larger (`.text`) than hvcc; libpd / pdlang speed is tracked, not a bar.
 - G5 maintainable and verifiable: gated, reproducible (pinned container), documented.
