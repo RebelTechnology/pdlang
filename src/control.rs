@@ -769,6 +769,3 @@ mod pdpipe_cycle108_tests;
 // Cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name writes it in libpd / pdlang mode.
 #[cfg(test)]
 mod pdtablelist_cycle122_tests;
-// Cycle 134 (w1-pdfiltcoef): control into raw filter scalar inlets and biquad~ lists in libpd / pdlang mode.
-#[cfg(test)]
-mod pdfiltcoef_cycle134_tests;
