@@ -516,7 +516,7 @@ impl PdFile {
 
     /// `Ok` iff the file has no error diagnostic; else every error, clang-rendered.
     #[cfg(test)]
-    pub(crate) fn check(&self) -> Result<(), Vec<String>> {
+    pub fn check(&self) -> Result<(), Vec<String>> {
         let e: Vec<String> = self.errors().map(|d| d.render(&self.path)).collect();
         if e.is_empty() {
             Ok(())
@@ -872,7 +872,7 @@ pub struct LoadInfo {
     /// Cycle 166 (B57): hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
     /// reported only when nothing else refuses the patch first (`compile::build` checks them after the lowering), so
     /// every diagnostic hvcc mode gave before for such a patch is unchanged.
-    pub(crate) hvcc_refusals: Vec<String>,
+    pub hvcc_refusals: Vec<String>,
 }
 
 /// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays): a signal delay-line name

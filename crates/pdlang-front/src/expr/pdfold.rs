@@ -37,14 +37,14 @@ mod pdfold_tests;
 
 /// A Pd expr value: `ET_INT` (a `long`) or `ET_FLT` (a `t_float`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum PVal {
+pub enum PVal {
     I(i64),
     F(f32),
 }
 
 impl PVal {
     /// The `t_float` `expr_bang` outputs (`(t_float) ex_int`, round to nearest).
-    pub(crate) fn to_f32(self) -> f32 {
+    pub fn to_f32(self) -> f32 {
         match self {
             PVal::I(i) => i as f32,
             PVal::F(f) => f,
@@ -72,7 +72,7 @@ pub(crate) const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control e
 /// strings, stores, fexpr~'s variables, a bare symbol) name hvcc as their cause; in the pd modes they are constructs
 /// this fold does not build. Pd's own limits are its own (`EX_MAX_INLETS` is 100, as hvcc's; Pd: "Empty expression"
 /// is refused too).
-pub(crate) fn pd_parse_err(e: ExprError) -> ExprError {
+pub fn pd_parse_err(e: ExprError) -> ExprError {
     if !e.msg.contains("hvcc") {
         return e;
     }
@@ -149,7 +149,7 @@ pub(crate) fn d2i(d: f64) -> i32 {
 }
 
 /// Pd's type of a literal: `atoif` keeps an integer literal an int only when `(int) strtof(s) == strtod(s)`.
-pub(crate) fn lit(l: Lit) -> PVal {
+pub fn lit(l: Lit) -> PVal {
     match l {
         Lit::Int(i) => {
             let f = i as f32;
@@ -165,7 +165,7 @@ pub(crate) fn lit(l: Lit) -> PVal {
 
 /// Whether a file token is a Pd float atom (m_binbuf.c `binbuf_text`'s float state machine: `-?` then digits with
 /// an optional `.` and digits, or `.` and digits, then an optional exponent `e[+-]?digits`), and its value (`atof`).
-pub(crate) fn pd_float_atom(s: &str) -> Option<f64> {
+pub fn pd_float_atom(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     let mut i = 0;
     if b.first() == Some(&b'-') {
@@ -208,7 +208,7 @@ pub(crate) fn pd_float_atom(s: &str) -> Option<f64> {
 }
 
 /// C's `%g` (precision 6) of a float, as Pd's `atom_string` writes a number atom into expr's text.
-pub(crate) fn fmt_g(x: f32) -> String {
+pub fn fmt_g(x: f32) -> String {
     let x = x as f64;
     if x == 0.0 {
         return if x.is_sign_negative() {
@@ -251,7 +251,7 @@ pub(crate) fn fmt_g(x: f32) -> String {
 
 /// One evaluation's side effects: whether a zero divisor was met (Pd's `ex_dzdetect`).
 #[derive(Default, Debug)]
-pub(crate) struct PdCtx {
+pub struct PdCtx {
     pub(crate) dz: bool,
     /// At run time (the queue's reference machine): the `idiv` traps get defined results instead of an `Err`.
     pub(crate) rt: bool,
@@ -296,7 +296,7 @@ extern "C" {
 }
 
 /// The plan-time check of a box in the pd modes: every construct is one this fold builds, and an inlet has one type.
-pub(crate) fn check(exprs: &[Ex]) -> Result<(), ExprError> {
+pub fn check(exprs: &[Ex]) -> Result<(), ExprError> {
     let mut seen: Vec<(u32, VarKind)> = Vec::new();
     for e in exprs {
         let mut vs = Vec::new();
@@ -345,7 +345,7 @@ fn check_nodes(e: &Ex) -> Result<(), ExprError> {
 }
 
 /// Evaluate `e` as Pd does, `args[N-1]` the float last stored into inlet N (`$iN` is its `long`).
-pub(crate) fn eval(e: &Ex, args: &[f32], cx: &mut PdCtx) -> Result<PVal, ExprError> {
+pub fn eval(e: &Ex, args: &[f32], cx: &mut PdCtx) -> Result<PVal, ExprError> {
     Ok(match e {
         Ex::Num { lit: l, .. } => lit(*l),
         Ex::Var { kind, n, .. } => {
@@ -497,7 +497,7 @@ fn bin(e: &Ex, op: BinOp, a: PVal, b: PVal, cx: &mut PdCtx) -> Result<PVal, Expr
 /// (x_vexp_fun.o `ex_fact`, disassembly in the evidence): n <= 5 in sequence; n > 5 in four lanes {n, n-1, n-2, n-3}
 /// (`mulps`, each lane a sequential product, lanes stepping by 4) for n / 4 rounds, the lanes reduced as
 /// `(l0 * l2) * (l1 * l3)`, then the n % 4 values left multiplied in descending order.
-pub(crate) fn dofact(i: i32) -> f32 {
+pub fn dofact(i: i32) -> f32 {
     if i <= 0 {
         return 1.0;
     }
@@ -702,7 +702,7 @@ pub(crate) const PD_EXPR_IF_MIXED: &str = "an `if` whose branches have different
 
 /// Cycle 139: the plan-time check of a pd-mode expression the run-time control queue lowers: every `if` below the
 /// top (or below a top-level `if`'s branches) has one static type.
-pub(crate) fn check_rt(e: &Ex) -> Result<(), ExprError> {
+pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
     fn inner(e: &Ex, top: bool) -> Result<(), ExprError> {
         match e {
             Ex::Num { .. } | Ex::Var { .. } => Ok(()),

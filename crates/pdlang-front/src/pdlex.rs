@@ -117,7 +117,7 @@ pub struct Diag {
 
 impl Diag {
     /// clang's form: `file:line:col: error: message`.
-    pub(crate) fn render(&self, file: &str) -> String {
+    pub fn render(&self, file: &str) -> String {
         let sev = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
@@ -377,7 +377,7 @@ pub(crate) struct Record {
 impl Record {
     /// The value of atom `i`, if any.
     #[cfg(test)]
-    pub(crate) fn text(&self, i: usize) -> Option<&str> {
+    pub fn text(&self, i: usize) -> Option<&str> {
         self.atoms.get(i).map(|t| t.text.as_str())
     }
 }

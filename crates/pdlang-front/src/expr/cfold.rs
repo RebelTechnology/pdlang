@@ -41,14 +41,14 @@ pub(crate) enum CVal {
 
 /// A C arithmetic type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum CTy {
+pub enum CTy {
     I,
     F,
     D,
 }
 
 impl CVal {
-    pub(crate) fn ty(self) -> CTy {
+    pub fn ty(self) -> CTy {
         match self {
             CVal::I(_) => CTy::I,
             CVal::F(_) => CTy::F,
@@ -136,7 +136,7 @@ fn err(e: &Ex, msg: impl Into<String>) -> ExprError {
 
 /// The C type of `e` (static: it does not depend on any value). `Err` where hvcc's C build fails
 /// (an int-only operator on a float operand).
-pub(crate) fn ty(e: &Ex) -> Result<CTy, ExprError> {
+pub fn ty(e: &Ex) -> Result<CTy, ExprError> {
     Ok(match e {
         Ex::Num {
             lit: Lit::Int(_), ..
@@ -242,7 +242,7 @@ fn overflow(e: &Ex, op: &str, a: i32, b: i32) -> ExprError {
 
 /// Evaluate `e` with the inlet values `args` (`args[N-1]` is `$fN` / `$iN`, as hvcc's
 /// `ControlExpr::args`).
-pub(crate) fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
+pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
     ev(e, args, false)
 }
 
@@ -539,7 +539,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], rt: bool) -> Result<CVal, Expr
 }
 
 /// One control expression's result as hvcc's `evaluate` returns it (`float`).
-pub(crate) fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
+pub fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
     ty(e)?;
     Ok(eval(e, args)?.to_f32())
 }
@@ -547,7 +547,7 @@ pub(crate) fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
 /// Cycle 138 (w1-qexpr): the plan-time check of an expression evaluated at run time. What C leaves undefined is
 /// refused where its operand is a CONSTANT: a variable-free subexpression must fold ([`eval`], strict), and an int
 /// `/` / `%` by a constant 0 or a shift by a constant count outside 0..31 is refused whatever the other operand.
-pub(crate) fn check_rt(e: &Ex) -> Result<(), ExprError> {
+pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
     ty(e)?;
     let free = |x: &Ex| {
         let mut v = Vec::new();
