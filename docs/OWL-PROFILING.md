@@ -47,7 +47,7 @@ Without the change, this path gives the same CPU and object size as pdlang's own
   arm64 host.
 - Use LLVM's tools: `perf` or the Cortex-M cycle counter, `llvm-mca`, optimisation remarks, `llvm-objdump` /
   `llvm-size`.
-- Record the commands so the operator can repeat them on OWL: CI cannot run on the device (D16). `perf` is not
+- Record the commands so the operator can repeat them on OWL: CI cannot run on the device, the operator runs the pedal (D6). `perf` is not
   in the image yet (B8).
 
 ## 2. ACID_Groovebox (`acidmachine-osm.pd`, 2 `vcf~`, 5 parameters)
@@ -239,7 +239,7 @@ rows.
    (D-OP5, estimated only).
 7. **`tabread4~`'s float split (cycle 159, B125).** The operator's hand-edited float split (reported 2026-11-12) took
    MonoLooper from 30-31% to 20% and GlitchyMonoLooper from 33% to 23% on the pedal. Cycle 159's compiler change
-   (section 5's row: 7 -> 0 soft-double calls in each per-sample loop) has not been measured on the pedal yet (D16).
+   (section 5's row: 7 -> 0 soft-double calls in each per-sample loop) was measured on the pedal in the cycle-171 run (section 8.3, Q7).
    Outside that loop, `pdlang_process_in` keeps its 2 soft-double call sites in MonoLooper and goes from 8 to 4 in
    GlitchyMonoLooper (2 `ddiv` and 2 `d2f` fewer); which of those run per sample was not measured.
 
@@ -298,9 +298,11 @@ in every build.
   GlitchyMonoLooper 33% -> 21-22% in pdlang mode). Q6 (`-ffast-math` simulated on the pedal: full fast-math is safe
   only in hvcc mode; the `nnan`-on-`maxnum`/`minnum` subset gives the same gain in hvcc mode and is bit-identical --
   see 8.4). Q5 partly (per-change numbers for three changes, in `docs/BENCH.md` section 4).
-- **Still open:** Q4 (device G4 vs hvcc 0.17.3) is blocked by a c2owl `Channel-X` default bug (`None` instead of 0 in
-  `HeavyOwlConstants.h`), which fails local hvcc 0.17.3 builds of every `r Channel-X` patch; a one-line default fix
-  unblocks it. Q1-Q3 and the Kick_Drum/messydelay and Granular_Delay soft-float questions are unchanged.
+- **Still open:** Q4 (device G4 vs hvcc 0.17.3). A c2owl `Channel-X` default bug (`None` instead of 0 in
+  `HeavyOwlConstants.h`) fails local hvcc 0.17.3 builds of every `r Channel-X` patch. From the repo side the block is
+  lifted (cycle 183): `harness/owl/c2owl-channel-default.patch` fixes the default and `harness/owl/hvcc_owl_ref.sh`
+  builds a patched hvcc's OWL sources without touching the hvcc checkout (`harness/owl/README.md`). The device
+  comparison itself is still the operator's (D6): build with OwlProgram, upload, compare per 8.2. Q1-Q3 and the Kick_Drum/messydelay and Granular_Delay soft-float questions are unchanged.
 - **Not yet tested on the device:** effect-patch input (needs the pre-FX firmware option `USE_USBD_AUDIO_RX_PRE_FX`,
   compile-time, only `XibecaDevKit` defines it), `vline~`, tables, the message queue at sample accuracy, and the
   host-parameter paths. Each can be added as a timecoded test like 8.2.
@@ -323,7 +325,7 @@ the lines below `<pdlang>` is a release pdlang, `M4` is `-mtriple=thumbv7em-none
 `$PIPE` is `PIPELINE_O2` from `src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
 `docs/JUDGING.md` section 8.
 
-**On OWL (needs the pedal, D16): the DWT cycle counter.** In the OwlProgram wrapper, once:
+**On OWL (the operator runs the pedal, D6; hvcc reference: `harness/owl/README.md`): the DWT cycle counter.** In the OwlProgram wrapper, once:
 `CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; DWT->CYCCNT = 0; DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;`; around the
 wrapper's `pdlang_process(ctx, out, n)`: `t0 = DWT->CYCCNT; ...; c = DWT->CYCCNT - t0;` and keep the minimum and mean of
 `c / n` (cycles per sample; 3,500 = 100%). One object's cost, by difference (everything is inlined into

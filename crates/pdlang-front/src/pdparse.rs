@@ -139,7 +139,7 @@ pub struct Patch {
     /// nodes (`#X coords`, `#X array`, `#A` rows) — for the honest coverage
     /// line. A node-creating record is NEVER "ignored"; it always becomes a
     /// node (object or placeholder). A silent ignore is not acceptable (C6).
-    pub ignored_records: usize,
+    pub(crate) ignored_records: usize,
     /// Cycle 40 (B34): every `#X obj` creation-arg token that Rust's `f64` parse
     /// accepts but that is `inf` / `infinity` / `nan` TEXT (any case, signed):
     /// (node index, arg position, token). hvcc's pd2hv cannot convert such text
@@ -218,11 +218,11 @@ pub enum CompatMode {
 /// indistinguishable from libpd. `name` is the deviation name used in docs/DESIGN-compat.md and in the
 /// pdref gate's deviations file (`<row> <deviation-name> <reason>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Deviation {
+pub(crate) struct Deviation {
     /// The deviation name (e.g. `osc-1word`).
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// The kernel it changes (e.g. `osc~`).
-    pub kernel: &'static str,
+    pub(crate) kernel: &'static str,
 }
 
 /// Cycle 111 (D1 step 2): the one table of pdlang-mode deviations from libpd. A deviation is added
@@ -242,7 +242,7 @@ pub struct Deviation {
 /// harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
 /// Cycle 139 (B125): `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
 /// term (docs/DESIGN-compat.md; harness/evidence/vdfloat-cycle139/RESULTS.md).
-pub const PDLANG_DEVIATIONS: &[Deviation] = &[
+pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "osc-1word",
         kernel: "osc~",
@@ -312,7 +312,7 @@ impl Patch {
 /// (libs/pd/loadbang.pd passes its argument TEXT to `r __hv_init \$1`) and a control
 /// `r` / `receive` of the name `__hv_init` (pd2hv's PdReceiveObject takes int() of the
 /// argument string as the receiver's priority; quotes init-cycle85 J02, J06).
-pub fn keeps_hv_init_raw(name: &str, first_arg: Option<&str>) -> bool {
+pub(crate) fn keeps_hv_init_raw(name: &str, first_arg: Option<&str>) -> bool {
     name == "loadbang" || (matches!(name, "r" | "receive") && first_arg == Some("__hv_init"))
 }
 
@@ -411,7 +411,7 @@ fn is_non_node_x_record(selector: &str) -> bool {
 /// `split_line:129` to every record before tokenising): Pd's box-width suffix
 /// (`#X obj 15 10 loadbang, f 13`, `#X msg 15 33 hello, f 9`) is dropped.
 /// Cycle 39 (test-width.pd). A record without the suffix is returned unchanged.
-pub fn strip_width(seg: &str) -> &str {
+pub(crate) fn strip_width(seg: &str) -> &str {
     if let Some(pos) = seg.rfind(", f ") {
         let tail = &seg[pos + 4..];
         if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
@@ -426,7 +426,7 @@ pub fn strip_width(seg: &str) -> &str {
 /// not `\;`, so a message box `hi hello \; param 1;` is ONE record whose body
 /// carries the `\;` token (`PdMessageObject` splits it into local / remote parts).
 /// A text without `\;` splits exactly as `text.split(';')` did before.
-pub fn split_records(text: &str) -> Vec<&str> {
+pub(crate) fn split_records(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let b = text.as_bytes();
     let mut start = 0;
@@ -472,7 +472,7 @@ pub fn is_sigctl_class(c: &str) -> bool {
 }
 
 /// Cycle 53: does any `#X obj` record of `segs` (raw record texts) name a [`is_sigctl_class`]?
-pub fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
+pub(crate) fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
     segs.into_iter().any(|r| {
         let t: Vec<&str> = r.split_whitespace().collect();
         t.first() == Some(&"#X")
@@ -498,7 +498,7 @@ pub fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
 /// message into such an `inlet~` whose outlet 0 is wired is NOT expanded; the edge goes into the
 /// `inlet~` object, which is kept (returned in the second list) so the control layer refuses it.
 #[allow(clippy::too_many_arguments)]
-pub fn splice_child(
+pub(crate) fn splice_child(
     edges: &[Edge],
     cp_edges: &[Edge],
     r_node: usize,
@@ -683,7 +683,7 @@ pub const SIG_LET_INNER_INLET: usize = 1;
 ///   canvas moves to [`SIG_LET_INNER_INLET`] (refused by the lowering).
 /// * An `inlet~` with NO parent connection: hvcc removes its inner connections
 ///   (`_remove_unused_inlet_connections`, [V7]); it is dropped with them.
-pub fn splice_child_s5(
+pub(crate) fn splice_child_s5(
     edges: &[Edge],
     cp_edges: &[Edge],
     r_node: usize,
@@ -812,7 +812,7 @@ struct Frame {
 /// (named `@hv_obj <type>`, a class no `#X obj` record can spell because a Pd
 /// token has no space): hvcc's `HLangUnop` control `log2` / `log10` (test-log2,
 /// test-log10). Any other `@hv_obj` keeps the historical flat parse.
-pub const HV_OBJ_COLLAPSED: &[&str] = &["log2", "log10"];
+pub(crate) const HV_OBJ_COLLAPSED: &[&str] = &["log2", "log10"];
 
 /// Cycle 41: flatten `pd <name>` sub-patches (`#N canvas` ... `#X restore x y pd
 /// <name>`) into one graph the way hvcc's message dispatch sees them: an edge

@@ -57,7 +57,7 @@ impl PVal {
         }
     }
     /// A condition (`if`, `!`): `x != 0`; a NaN compares equal to 0 in the fast-math build, so it is false.
-    pub fn truth(self) -> bool {
+    pub(crate) fn truth(self) -> bool {
         match self {
             PVal::I(i) => i != 0,
             PVal::F(f) => !(f == 0.0 || f.is_nan()),
@@ -66,7 +66,7 @@ impl PVal {
 }
 
 /// The text of every pd-mode refusal of a construct this fold does not build.
-pub const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control expr in this mode";
+pub(crate) const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control expr in this mode";
 
 /// Cycle 139: a parser diagnostic as the pd modes give it. The parser's refusals of what hvcc lacks (`$s`, tables,
 /// strings, stores, fexpr~'s variables, a bare symbol) name hvcc as their cause; in the pd modes they are constructs
@@ -102,7 +102,7 @@ pub fn pd_parse_err(e: ExprError) -> ExprError {
 }
 
 /// `$sN` / a table / a string / a store: Pd's symbol side of expr.
-pub const PD_EXPR_SYMBOL_REFUSAL: &str =
+pub(crate) const PD_EXPR_SYMBOL_REFUSAL: &str =
     "a symbol inlet `$s`, a table `name[...]`, a string or a `=` store is not built for vanilla Pd's control expr";
 
 /// `drem` is in hvcc's function set, not in Pd 0.56's (`ex_funcs` has no "drem": the box fails to create).
@@ -113,7 +113,7 @@ pub const PD_EXPR_NO_DREM: &str =
 pub const PD_EXPR_NO_UNARY_PLUS: &str = "vanilla Pd's expr has no unary `+` (a syntax error in Pd)";
 
 /// `$fN` and `$iN` of one inlet (Pd: "inlets can only have one type").
-pub const PD_EXPR_ONE_TYPE: &str =
+pub(crate) const PD_EXPR_ONE_TYPE: &str =
     "vanilla Pd's expr gives an inlet one type: `$f{n}` and `$i{n}` in one box is \
                                     Pd's syntax error \"inlets can only have one type\"";
 
@@ -122,7 +122,7 @@ fn err(e: &Ex, msg: impl Into<String>) -> ExprError {
 }
 
 /// x86-64 `cvttss2si` to a 64-bit register: C's `(long) f` (`LONG_MIN` for a NaN or out of range).
-pub fn f2l(f: f32) -> i64 {
+pub(crate) fn f2l(f: f32) -> i64 {
     if f.is_nan() || f >= 9.223_372e18 || f < -9.223_372e18 {
         i64::MIN
     } else {
@@ -131,7 +131,7 @@ pub fn f2l(f: f32) -> i64 {
 }
 
 /// x86 `cvttss2si` to a 32-bit register: C's `(int) f` (`INT_MIN` for a NaN or out of range).
-pub fn f2i(f: f32) -> i32 {
+pub(crate) fn f2i(f: f32) -> i32 {
     if f.is_nan() || f >= 2_147_483_648.0 || f < -2_147_483_648.0 {
         i32::MIN
     } else {
@@ -140,7 +140,7 @@ pub fn f2i(f: f32) -> i32 {
 }
 
 /// x86 `cvttsd2si` to a 32-bit register: C's `(int) d`.
-pub fn d2i(d: f64) -> i32 {
+pub(crate) fn d2i(d: f64) -> i32 {
     if d.is_nan() || d >= 2_147_483_648.0 || d <= -2_147_483_649.0 {
         i32::MIN
     } else {
@@ -252,9 +252,9 @@ pub fn fmt_g(x: f32) -> String {
 /// One evaluation's side effects: whether a zero divisor was met (Pd's `ex_dzdetect`).
 #[derive(Default, Debug)]
 pub struct PdCtx {
-    pub dz: bool,
+    pub(crate) dz: bool,
     /// At run time (the queue's reference machine): the `idiv` traps get defined results instead of an `Err`.
-    pub rt: bool,
+    pub(crate) rt: bool,
 }
 
 // The host libm in double (glibc in the pinned container, the libm the plibpd driver links libpd.a with).
@@ -661,13 +661,13 @@ pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
 
 /// A Pd expr value's type, where it is static.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PTy {
+pub(crate) enum PTy {
     I,
     F,
 }
 
 /// The static Pd type of `e`; `None` for an `if` whose branches differ (its type is the chosen branch's).
-pub fn pty(e: &Ex) -> Option<PTy> {
+pub(crate) fn pty(e: &Ex) -> Option<PTy> {
     let both = |a: Option<PTy>, b: Option<PTy>| match (a?, b?) {
         (PTy::I, PTy::I) => Some(PTy::I),
         _ => Some(PTy::F),
@@ -697,7 +697,7 @@ pub fn pty(e: &Ex) -> Option<PTy> {
 }
 
 /// The text of the queue's refusal of an `if` whose branches have different Pd types below the top of an expression.
-pub const PD_EXPR_IF_MIXED: &str = "an `if` whose branches have different types (an int and a float) inside an \
+pub(crate) const PD_EXPR_IF_MIXED: &str = "an `if` whose branches have different types (an int and a float) inside an \
      expression is not built on the run-time control queue for vanilla Pd's expr (its type is the chosen branch's)";
 
 /// Cycle 139: the plan-time check of a pd-mode expression the run-time control queue lowers: every `if` below the

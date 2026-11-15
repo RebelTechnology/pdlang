@@ -55,18 +55,18 @@ pub struct Loc {
 /// A parse (or fold) diagnostic and where it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExprError {
-    pub loc: Option<Loc>,
+    pub(crate) loc: Option<Loc>,
     pub msg: String,
 }
 
 impl ExprError {
-    pub fn at(loc: Loc, msg: impl Into<String>) -> ExprError {
+    pub(crate) fn at(loc: Loc, msg: impl Into<String>) -> ExprError {
         ExprError {
             loc: Some(loc),
             msg: msg.into(),
         }
     }
-    pub fn nowhere(msg: impl Into<String>) -> ExprError {
+    pub(crate) fn nowhere(msg: impl Into<String>) -> ExprError {
         ExprError {
             loc: None,
             msg: msg.into(),
@@ -82,7 +82,7 @@ impl ExprError {
 }
 
 /// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
-pub const EXPR_AT: &str = "[expr-at ";
+pub(crate) const EXPR_AT: &str = "[expr-at ";
 
 /// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1972-1980).
 pub const FEXPR_NO_V: &str =
@@ -91,7 +91,7 @@ pub const FEXPR_NO_V: &str =
 
 /// Cycle 143: `$x1` after a bare `$y` in an `fexpr~`. Vanilla Pd's lexer gives inlet 1 the type of a bare `$y`
 /// (ET_YO, x_vexp.c:1996-2007) and refuses a later `$x1` (ET_XI) for it (x_vexp.c:2074-2084).
-pub const FEXPR_ONE_TYPE: &str = "`$x1` after a bare `$y` (no number): vanilla Pd gives inlet 1 the type of the \
+pub(crate) const FEXPR_ONE_TYPE: &str = "`$x1` after a bare `$y` (no number): vanilla Pd gives inlet 1 the type of the \
      bare `$y` and refuses the box (\"expr: syntax error: inlets can only have one type\"); write `$y1` for the \
      bare `$y`";
 
@@ -130,7 +130,7 @@ pub enum VarKind {
 }
 
 impl VarKind {
-    pub fn letter(self) -> char {
+    pub(crate) fn letter(self) -> char {
         match self {
             VarKind::F => 'f',
             VarKind::I => 'i',
@@ -216,7 +216,7 @@ impl BinOp {
 }
 
 /// The precedence level of `op` in `profile` (1 = loosest), DESIGN-parser.md section 3.2's table.
-pub fn level(profile: Profile, op: BinOp) -> u8 {
+pub(crate) fn level(profile: Profile, op: BinOp) -> u8 {
     use BinOp::*;
     match (profile, op) {
         (_, LOr) => 1,
@@ -300,7 +300,7 @@ impl Ex {
 
     /// Fully parenthesised text (the tests' associativity probe).
     #[cfg(test)]
-    pub fn sexp(&self) -> String {
+    pub(crate) fn sexp(&self) -> String {
         match self {
             Ex::Num {
                 lit: Lit::Int(i), ..
@@ -331,7 +331,7 @@ impl Ex {
     }
 
     /// Visit every variable (kind, index).
-    pub fn vars(&self, out: &mut Vec<(VarKind, u32, Loc)>) {
+    pub(crate) fn vars(&self, out: &mut Vec<(VarKind, u32, Loc)>) {
         match self {
             Ex::Var { kind, n, idx, loc } => {
                 out.push((*kind, *n, *loc));
@@ -352,7 +352,7 @@ impl Ex {
 
 /// The 47 function names of hvcc's expr grammar (`f_name`, `size` / `sum` commented out there) and
 /// their arity.
-pub const FUNCS: &[(&str, usize)] = &[
+pub(crate) const FUNCS: &[(&str, usize)] = &[
     ("abs", 1),
     ("acos", 1),
     ("acosh", 1),
@@ -412,7 +412,7 @@ pub struct ExprBox {
     /// last bare `$x` / bare `$y` / `$x1` is a bare `$y` (x_vexp.c:1981-2007, 2074-2084). `expr_perform` then never
     /// saves inlet 1's block (x_vexp_if.c:540-542 copy only ET_XI inlets), so a `$x1[-k]` reaching before the
     /// block start reads the calloc'ed buffer: 0 (x_vexp_if.c:428-433, x_vexp.c:1811-1824).
-    pub inlet1_y: bool,
+    pub(crate) inlet1_y: bool,
 }
 
 /// hvcc's `MAX_EXPR_ARGS` (HvControlExpr.h; PdParser: "Heavy expr supports up to 100 variables").

@@ -35,7 +35,7 @@ use std::fmt;
 
 /// Pd's `MAXPDSTRING`: `binbuf_text` silently ENDS an atom after this many bytes (the rest
 /// becomes the next atom). pdlang keeps the atom whole and warns instead.
-pub const MAXPDSTRING: usize = 1000;
+pub(crate) const MAXPDSTRING: usize = 1000;
 
 /// A source position: byte offset, 1-based line, 1-based byte column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -68,13 +68,13 @@ pub enum Kind {
 }
 
 /// Escape flags: which escapes a token's source text used.
-pub const ESC_COMMA: u8 = 1;
-pub const ESC_SEMI: u8 = 2;
-pub const ESC_DOLLAR: u8 = 4;
-pub const ESC_BACKSLASH: u8 = 8;
+pub(crate) const ESC_COMMA: u8 = 1;
+pub(crate) const ESC_SEMI: u8 = 2;
+pub(crate) const ESC_DOLLAR: u8 = 4;
+pub(crate) const ESC_BACKSLASH: u8 = 8;
 /// An escaped space, tab, CR or LF (`test\ ing`).
-pub const ESC_SPACE: u8 = 16;
-pub const ESC_OTHER: u8 = 32;
+pub(crate) const ESC_SPACE: u8 = 16;
+pub(crate) const ESC_OTHER: u8 = 32;
 
 /// One atom.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,16 +85,16 @@ pub struct Token {
     /// Where the atom's first source byte is.
     pub start: Pos,
     /// Byte offset one past its last source byte (`src[start.offset..end]` is the raw text).
-    pub end: usize,
+    pub(crate) end: usize,
     /// `ESC_*` flags.
-    pub esc: u8,
+    pub(crate) esc: u8,
     /// A `$`+digit in this atom was NOT escaped in the source.
-    pub unescaped_dollar: bool,
+    pub(crate) unescaped_dollar: bool,
 }
 
 impl Token {
     /// The raw source text of this token (lossy for non-UTF-8 bytes).
-    pub fn raw<'a>(&self, src: &'a [u8]) -> std::borrow::Cow<'a, str> {
+    pub(crate) fn raw<'a>(&self, src: &'a [u8]) -> std::borrow::Cow<'a, str> {
         String::from_utf8_lossy(&src[self.start.offset..self.end])
     }
 }
@@ -137,9 +137,9 @@ impl fmt::Display for Diag {
 
 /// The tokens of one source plus everything the lexer had to say about it.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Lexed {
-    pub tokens: Vec<Token>,
-    pub diags: Vec<Diag>,
+pub(crate) struct Lexed {
+    pub(crate) tokens: Vec<Token>,
+    pub(crate) diags: Vec<Diag>,
 }
 
 fn is_ws(c: u8) -> bool {
@@ -149,7 +149,7 @@ fn is_ws(c: u8) -> bool {
 /// Pd's float state machine (`binbuf_text`), run over a whole value. `true` iff it ends in
 /// an accepting state (2, 4, 5 or 8).
 #[cfg(test)]
-pub fn is_pd_float(s: &[u8]) -> bool {
+pub(crate) fn is_pd_float(s: &[u8]) -> bool {
     let mut st: i8 = 0;
     for &c in s {
         st = float_step(st, c);
@@ -238,7 +238,7 @@ fn dollar_kind(v: &[u8]) -> Option<Kind> {
 
 /// Tokenize a whole `.pd` source (Pd's `binbuf_text`, plus `binbuf_restore`'s dollar /
 /// separator view). Never panics; never fails.
-pub fn lex(src: &[u8]) -> Lexed {
+pub(crate) fn lex(src: &[u8]) -> Lexed {
     let lines = Lines::new(src);
     let mut out = Lexed::default();
     let n = src.len();
@@ -359,25 +359,25 @@ pub fn lex(src: &[u8]) -> Lexed {
 
 /// One `;`-terminated record (a Pd message), width suffix stripped.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Record {
+pub(crate) struct Record {
     /// The atoms, without the terminating `;` and without a `, f N` width suffix.
-    pub atoms: Vec<Token>,
+    pub(crate) atoms: Vec<Token>,
     /// `Some(N)` iff the record ended in `, f N` (Pd's box width).
-    pub width: Option<u32>,
+    pub(crate) width: Option<u32>,
     /// Position of the first atom (or of the `;` for an empty record).
-    pub start: Pos,
+    pub(crate) start: Pos,
     /// `false` only for a trailing record with no `;` (an error; see [`lex_records`]).
-    pub terminated: bool,
+    pub(crate) terminated: bool,
     /// Byte offset of the terminating `;` (the source length for an unterminated record), so
     /// `src[start.offset..end]` is the record's raw text (cycle 46: `pdtree`'s `Compat::Pdparse`
     /// view needs it).
-    pub end: usize,
+    pub(crate) end: usize,
 }
 
 impl Record {
     /// The value of atom `i`, if any.
     #[cfg(test)]
-    pub fn text(&self, i: usize) -> Option<&str> {
+    pub(crate) fn text(&self, i: usize) -> Option<&str> {
         self.atoms.get(i).map(|t| t.text.as_str())
     }
 }
@@ -401,7 +401,7 @@ fn strip_width(atoms: &mut Vec<Token>, src: &[u8]) -> Option<u32> {
 }
 
 /// Group tokens into records at every [`Kind::Semi`]; strip `, f N` width suffixes.
-pub fn split_records(tokens: Vec<Token>, src: &[u8]) -> Vec<Record> {
+pub(crate) fn split_records(tokens: Vec<Token>, src: &[u8]) -> Vec<Record> {
     let mut recs = Vec::new();
     let mut cur: Vec<Token> = Vec::new();
     for t in tokens {
@@ -438,7 +438,7 @@ pub fn split_records(tokens: Vec<Token>, src: &[u8]) -> Vec<Record> {
 /// Lex + split. Adds an error for an unterminated trailing record (hvcc's `get_pd_line`
 /// silently drops it; Pd would still evaluate it), and a warning for an empty record and for
 /// any unescaped `,` left inside a record (Pd sends what follows as a second message).
-pub fn lex_records(src: &[u8]) -> (Vec<Record>, Vec<Diag>) {
+pub(crate) fn lex_records(src: &[u8]) -> (Vec<Record>, Vec<Diag>) {
     let Lexed { tokens, mut diags } = lex(src);
     let recs = split_records(tokens, src);
     for r in &recs {

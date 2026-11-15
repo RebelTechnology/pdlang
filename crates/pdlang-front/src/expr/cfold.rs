@@ -56,7 +56,7 @@ impl CVal {
         }
     }
     /// C's conversion to float (round to nearest).
-    pub fn to_f32(self) -> f32 {
+    pub(crate) fn to_f32(self) -> f32 {
         match self {
             CVal::I(i) => i as f32,
             CVal::F(f) => f,
