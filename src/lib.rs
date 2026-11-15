@@ -20,15 +20,16 @@ use std::path::Path;
 
 /// Cycle 156 (M8 O4): the load -> build -> verify sequence and object emit both CLI halves call.
 pub mod compile;
-pub mod control;
-/// Cycle 177 (M8 O23): the cyclone signal-class name predicates both `control` and `lower` use.
-pub(crate) mod cyclone_classes;
 pub mod lower;
 pub mod midend;
 pub use lower::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
     hv_noise_init_state,
 };
+/// Cycle 185 (M8 O23 step 2): the control layer is the workspace crate `crates/pdlang-control`
+/// (the static control schedule and run-time queue, no LLVM). Its `control` and `cyclone_classes`
+/// modules keep their old `crate::control::` / `crate::cyclone_classes::` paths here.
+pub use pdlang_control::{control, cyclone_classes};
 /// Cycle 182 (M8 O23 step 1): the front end is the workspace crate `crates/pdlang-front`; its
 /// modules keep their old paths here.
 pub use pdlang_front::{expr, pdlex, pdparse, pdtree};
