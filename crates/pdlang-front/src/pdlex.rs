@@ -377,7 +377,7 @@ pub(crate) struct Record {
 impl Record {
     /// The value of atom `i`, if any.
     #[cfg(test)]
-    pub fn text(&self, i: usize) -> Option<&str> {
+    pub(crate) fn text(&self, i: usize) -> Option<&str> {
         self.atoms.get(i).map(|t| t.text.as_str())
     }
 }

@@ -66,7 +66,7 @@ pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
 }
 
 /// Cycle 141: the refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
-pub(crate) const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
+pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each block); feed the value through `sig~` and \
      read it as `$v`";
 
@@ -212,7 +212,7 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
 }
 
 /// Cycle 142: the refusal of a `$f` / `$i` (control) inlet of an `fexpr~` in libpd / pdlang mode.
-pub(crate) const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
+pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each sample); feed the value through `sig~` and \
      read it as `$x`";
 
@@ -221,22 +221,22 @@ pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (it
      `stop` methods, or a float into an inlet) is not built in libpd / pdlang mode; feed values through `sig~`";
 
 /// Cycle 142: the refusal of a history index that does not fold to a constant.
-pub(crate) const FEXPR_PD_INDEX_NOT_CONST: &str =
+pub const FEXPR_PD_INDEX_NOT_CONST: &str =
     "an `fexpr~` history index that is not a constant (vanilla Pd evaluates \
      it at every sample) is not built in libpd / pdlang mode; use a constant integer index";
 
 /// Cycle 142: the refusal of a fractional history index.
-pub(crate) const FEXPR_PD_INDEX_FRACTION: &str =
+pub const FEXPR_PD_INDEX_FRACTION: &str =
     "a fractional `fexpr~` history index (vanilla Pd interpolates linearly \
      between two samples) is not built in libpd / pdlang mode; use an integer index";
 
 /// Cycle 142: the refusal of a history index outside the range this lowering builds.
-pub(crate) const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
+pub const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
      (vanilla Pd posts to its console and reads index 0 for a later `$x`, -1 for a later `$y`, the oldest sample \
      for an earlier one) is not built in libpd / pdlang mode";
 
 /// Cycle 142: the refusal of `$yN` with N above the box's expression count.
-pub(crate) const FEXPR_PD_Y_RANGE: &str =
+pub const FEXPR_PD_Y_RANGE: &str =
     "`$yN` above the `fexpr~`'s expression count (vanilla Pd reads 0 and posts \
      \"not that many expr's\") is not built in libpd / pdlang mode";
 

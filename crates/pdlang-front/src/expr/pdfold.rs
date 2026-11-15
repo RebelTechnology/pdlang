@@ -106,7 +106,7 @@ pub(crate) const PD_EXPR_SYMBOL_REFUSAL: &str =
     "a symbol inlet `$s`, a table `name[...]`, a string or a `=` store is not built for vanilla Pd's control expr";
 
 /// `drem` is in hvcc's function set, not in Pd 0.56's (`ex_funcs` has no "drem": the box fails to create).
-pub(crate) const PD_EXPR_NO_DREM: &str =
+pub const PD_EXPR_NO_DREM: &str =
     "vanilla Pd 0.56's expr has no function `drem` (the box fails to create in Pd); use `remainder`";
 
 /// Pd's lexer turns only `-` into a unary operator: a leading `+` is a syntax error in Pd.
@@ -648,7 +648,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], cx: &mut PdCtx) -> Result<PVal
 /// Cycle 139: `e` at RUN TIME on the control queue's reference machine (pd modes): [`eval`]'s value as the
 /// `t_float` Pd outputs. The x86 `idiv` traps get the defined results the queue's IR computes (`LONG_MIN / -1` is
 /// `LONG_MIN`, `x % -1` is 0).
-pub(crate) fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
+pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
     let mut cx = PdCtx {
         rt: true,
         ..PdCtx::default()

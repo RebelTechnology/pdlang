@@ -907,12 +907,12 @@ const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 /// by `pd` / `graph`, an unknown `pd @hv_obj` box; cycle 101), recursion, a `@hv_arg` default, a `$` value that does not
 /// splice as one plain atom, an ambiguous `$1` / `$10` replacement, a user file shadowing a name
 /// an hvcc library abstraction looks up, a class whose `$0` cost depends on its args.
-pub(crate) fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {
+pub fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {
     load_patch_file_info(path, text).map(|(p, _)| p)
 }
 
 /// [`load_patch_file`] plus what it did.
-pub(crate) fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo), LoadError> {
+pub fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, LoadInfo), LoadError> {
     load_with(path, text, false, Vec::new())
 }
 
@@ -923,7 +923,7 @@ pub(crate) fn load_patch_file_info(path: &str, text: &str) -> Result<(Patch, Loa
 /// name in the user's search paths is not refused; every other name follows hvcc's lookup above. hvcc mode
 /// is exactly [`load_patch_file_info`] (hvcc's abstraction-first rule, C3). The driver and the render
 /// commands load through this; every other caller keeps hvcc's rule.
-pub(crate) fn load_patch_file_mode(
+pub fn load_patch_file_mode(
     path: &str,
     text: &str,
     compat: crate::pdparse::CompatMode,

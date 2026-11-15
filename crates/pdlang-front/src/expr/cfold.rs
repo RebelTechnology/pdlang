@@ -33,7 +33,7 @@ use super::{BinOp, Ex, ExprError, Lit, UnOp, VarKind};
 
 /// A C value of one of the three arithmetic types a control expr computes in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum CVal {
+pub enum CVal {
     I(i32),
     F(f32),
     D(f64),
@@ -253,7 +253,7 @@ pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
 /// shift count is taken mod 32. `fmaxf` / `fminf` and `copysignf` are computed as LLVM's `maxnum` / `minnum` /
 /// `copysign` (a +0 / -0 pair, a NaN sign source: the target's). The type errors stay errors (`ty` refuses them
 /// at plan time).
-pub(crate) fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
+pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
     match ev(e, args, true) {
         Ok(v) => v.to_f32(),
         Err(_) => f32::NAN,

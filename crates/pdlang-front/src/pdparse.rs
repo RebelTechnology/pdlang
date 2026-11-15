@@ -283,7 +283,7 @@ impl CompatMode {
 
 /// Cycle 50: one `#X array NAME SIZE TYPE FLAG` record + its `#A` rows, as pd2hv reads it.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct ArrayDecl {
+pub struct ArrayDecl {
     /// The `$`-resolved name atom, unescaped (`array1 @hv_table` from `array1\ @hv_table`).
     /// hvcc splits it on ' ': the first part is the table name, `@hv_table` second = extern.
     pub name: String,
@@ -442,17 +442,17 @@ pub(crate) fn split_records(text: &str) -> Vec<&str> {
 
 /// Cycle 112 (D1, rule D112): [`parse_patch`] pinned to hvcc mode, for the unit tests that check hvcc's
 /// output (the default is pdlang since D1, so an hvcc-parity test names hvcc explicitly).
-pub(crate) fn parse_patch_hvcc(text: &str) -> Result<Patch, ParseError> {
+pub fn parse_patch_hvcc(text: &str) -> Result<Patch, ParseError> {
     parse_patch(text).map(hvcc_mode)
 }
 
 /// Cycle 112 (D1, rule D112): `p` in hvcc mode, for the unit tests that load a patch file and check hvcc's output.
-pub(crate) fn hvcc_mode(mut p: Patch) -> Patch {
+pub fn hvcc_mode(mut p: Patch) -> Patch {
     p.compat = CompatMode::Hvcc;
     p
 }
 
-pub(crate) fn parse_patch(text: &str) -> Result<Patch, ParseError> {
+pub fn parse_patch(text: &str) -> Result<Patch, ParseError> {
     if let Some(p) = parse_nested(text)? {
         return Ok(p);
     }

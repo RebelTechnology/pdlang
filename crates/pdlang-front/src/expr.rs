@@ -56,7 +56,7 @@ pub struct Loc {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExprError {
     pub(crate) loc: Option<Loc>,
-    pub(crate) msg: String,
+    pub msg: String,
 }
 
 impl ExprError {
@@ -85,7 +85,7 @@ impl ExprError {
 pub(crate) const EXPR_AT: &str = "[expr-at ";
 
 /// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1972-1980).
-pub(crate) const FEXPR_NO_V: &str =
+pub const FEXPR_NO_V: &str =
     "`$v` (signal) variables work only in an `expr~` (vanilla Pd: \"$v? works only for \
      expr~\", a syntax error); an `fexpr~` reads its signal inlets as `$x`";
 
