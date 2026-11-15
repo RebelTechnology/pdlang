@@ -5,6 +5,12 @@ edition = "2021"
 description = "pdlang -- a native, LLVM-backed compiler for Pure Data patches (Phase 0 skeleton)."
 license = "GPL-3.0-or-later"
 
+# Cycle 182 (M8 O23 step 1): the front end is a member crate; a plain `cargo build` / `test` /
+# `clippy` covers both.
+[workspace]
+members = ["crates/pdlang-front"]
+default-members = [".", "crates/pdlang-front"]
+
 [[bin]]
 name = "pdlang"
 path = "src/main.rs"
@@ -14,6 +20,7 @@ name = "pdlang"
 path = "src/lib.rs"
 
 [dependencies]
+pdlang-front = { path = "crates/pdlang-front" }
 # inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
 # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
 # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.

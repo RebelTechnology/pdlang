@@ -290,7 +290,7 @@ mod tests {
     fn list_matches_the_vanilla_inventory_tsv() {
         let p = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/harness/forms/vanilla-0.56-5.tsv"
+            "/../../harness/forms/vanilla-0.56-5.tsv"
         );
         let text = std::fs::read_to_string(p).expect("read vanilla-0.56-5.tsv");
         let mut lines = text.lines();

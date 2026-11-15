@@ -85,7 +85,12 @@ name = "pdlang"
 version = "0.0.1"
 dependencies = [
  "inkwell",
+ "pdlang-front",
 ]
+
+[[package]]
+name = "pdlang-front"
+version = "0.0.1"
 
 [[package]]
 name = "proc-macro2"
