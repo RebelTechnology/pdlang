@@ -1,0 +1,19 @@
+[package]
+name = "pdlang-control"
+version = "0.0.1"
+edition = "2021"
+description = "pdlang control layer: the static control schedule and run-time control queue (no LLVM)."
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "pdlang_control"
+path = "src/lib.rs"
+
+[dependencies]
+pdlang-front = { path = "../pdlang-front" }
+
+[lints.rust]
+# Same as the root crate (docs/ARCHITECTURE.md section 3.2): a `pub` item must be
+# reachable from outside the crate, so the `pub` surface is the boundary the root
+# crate names through `crate::control::` / `crate::cyclone_classes::`.
+unreachable_pub = "warn"

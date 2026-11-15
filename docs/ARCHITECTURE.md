@@ -45,6 +45,10 @@ Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'use
   all in `*_tests.rs`). The crate split (O23 proper) can now put `control` below codegen. **Cycle 182 (O23 proper, step 1, w1-frontcrate):** the front end is the workspace crate `crates/pdlang-front` (no dependency, no LLVM);
   the root crate re-exports `expr`, `pdlex`, `pdparse` and `pdtree` under their old paths, and
   `harness/check_layers.py` scans the front end's files under `crates/pdlang-front/src/`.
+  **Cycle 185 (O23 proper, step 2, w1-ctlcrate):** the control layer is the workspace crate
+  `crates/pdlang-control` (depends on `pdlang-front`, no `lower` / LLVM); the root crate re-exports
+  `control` and `cyclone_classes` under their old paths, and the guard's control rule scans
+  `crates/pdlang-control/src/control.rs` + `control/`. Output is byte-identical in all three modes.
 - **`inkwell` stays below the line**: in non-test code only `src/lib.rs`, `src/main.rs`, `src/midend.rs`,
   `src/driver/mod.rs`, `src/driver/header.rs` and `src/lower/` name it (since cycle 156 also `src/compile.rs`,
   step 2); `src/control/` has it in 4 test files only

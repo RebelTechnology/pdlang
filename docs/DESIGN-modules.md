@@ -8,7 +8,8 @@ that module, not the whole tree. The map and the move's proofs are in `harness/e
 ## How the modules fit together
 
 - `control.rs` and `lower.rs` are still the module roots (Rust 2018 `foo.rs` + `foo/`). Each root holds its module
-  doc, its imports, a few core types, and the `mod` declarations.
+  doc, its imports, a few core types, and the `mod` declarations. (Since cycle 185, O23 step 2, `control.rs` + `control/`
+  live in the workspace crate `crates/pdlang-control`, re-exported by the root crate as `crate::control`.)
 - Each child file starts with `use super::*;`, so it sees everything its root sees. The root re-imports each child
   with `pub use child::*;` (or `use child::*;` when the child has no `pub` item). Every old path still works:
   `crate::control::ControlPlan`, `pdlang::lower::build_module_from_graph`, and so on. (Exception since cycle 172,
