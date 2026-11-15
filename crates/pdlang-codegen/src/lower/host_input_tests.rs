@@ -1,0 +1,476 @@
+use super::*;
+use std::cell::RefCell;
+
+#[repr(C)]
+struct Atom {
+    ty: u32,
+    f: f32,
+    s: *const std::os::raw::c_char,
+}
+
+thread_local! {
+    static SEEN: RefCell<Vec<(u32, String, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+extern "C" fn hook(
+    _c: *mut u8,
+    label: *const std::os::raw::c_char,
+    ts: u32,
+    a: *const Atom,
+    n: i32,
+) {
+    let l = unsafe { std::ffi::CStr::from_ptr(label) }
+        .to_string_lossy()
+        .into_owned();
+    let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+    let t: Vec<String> = atoms
+        .iter()
+        .map(|x| match x.ty {
+            0 => "bang".to_string(),
+            1 => format!("{:?}", x.f),
+            _ => unsafe { std::ffi::CStr::from_ptr(x.s) }
+                .to_string_lossy()
+                .into_owned(),
+        })
+        .collect();
+    SEEN.with(|s| s.borrow_mut().push((ts, l, t.join(" "))));
+}
+
+type Ev = pdlang_control::control::HostEvent;
+
+fn events(text: &str) -> Vec<Ev> {
+    let mut v = Vec::new();
+    for l in text.lines() {
+        let t: Vec<&str> = l.split_whitespace().collect();
+        match t.first() {
+            Some(&"send") => v.push(Ok((
+                u32::from_str_radix(t[1], 16).unwrap(),
+                t[2].parse().unwrap(),
+                t[3..]
+                    .iter()
+                    .map(|x| if *x == "?" { 0.0 } else { x.parse().unwrap() })
+                    .collect(),
+            ))),
+            Some(&"process") => v.push(Err(t[1].parse().unwrap())),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// JIT run: a `process n` is split into `parts` block sizes; returns (prints, send results).
+fn jit(pd: &str, ev: &[Ev], parts: &[u32]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let patch = pdparse::parse_patch_hvcc(pd).unwrap();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    let f = m.get_function("pdlang_host_print").expect("print hook");
+    ee.add_global_mapping(&f, hook as *const () as usize);
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("exported");
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * 4096];
+    SEEN.with(|s| s.borrow_mut().clear());
+    unsafe { init.call(cp, 48000.0) };
+    let mut rcs = Vec::new();
+    let mut k = 0usize;
+    for e in ev {
+        match e {
+            Ok((h, ms, f)) => {
+                rcs.push(unsafe { send.call(cp, *h, *ms, f.as_ptr(), f.len() as i32) })
+            }
+            Err(n) => {
+                let mut left = *n;
+                while left > 0 {
+                    let c = parts[k % parts.len()].min(left);
+                    k += 1;
+                    unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+                    left -= c;
+                }
+            }
+        }
+    }
+    (SEEN.with(|s| s.borrow().clone()), rcs)
+}
+
+fn reference(pd: &str, ev: &[Ev]) -> (Vec<(u32, String, String)>, Vec<i32>) {
+    let q = pdlang_control::control::ControlPlan::build(&pdparse::parse_patch_hvcc(pd).unwrap())
+        .unwrap()
+        .unwrap()
+        .queue
+        .expect("a queue plan");
+    let (p, rc) = q.run_host(48000.0, ev);
+    let p = p
+        .into_iter()
+        .map(|(ts, l, v)| {
+            let a: Vec<String> = v
+                .iter()
+                .map(|x| match x {
+                    pdlang_control::control::TVal::Bang => "bang".to_string(),
+                    pdlang_control::control::TVal::F(f) => format!("{:?}", f),
+                    pdlang_control::control::TVal::S(s) => s.clone(),
+                })
+                .collect();
+            (ts, l, a.join(" "))
+        })
+        .collect();
+    (p, rc)
+}
+
+const MIDI: &str =
+    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi";
+
+/// Every test_midi vector + probes p54a-d: the JIT (prints AND send results) equals the
+/// reference, for block partitions 1024 and 1,7,64,480,13; the result codes 1 / 0 / full.
+#[test]
+fn jit_equals_reference_host_input() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let tm = std::fs::read_to_string(format!("{}/harness/midi_test_events.txt", root)).unwrap();
+    let mut cases: Vec<(String, String)> = std::fs::read_dir(MIDI)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().map(|x| x == "pd").unwrap_or(false))
+        .map(|p| (std::fs::read_to_string(&p).unwrap(), tm.clone()))
+        .collect();
+    assert_eq!(cases.len(), 14);
+    for p in [
+        "p54a_two_notein",
+        "p54b_chan_filter_chain",
+        "p54c_host_vs_del",
+        "p54d_touch_int",
+    ] {
+        let b = format!("{}/harness/evidence/midiin-cycle54/probes/{}", root, p);
+        cases.push((
+            std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
+            std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),
+        ));
+    }
+    for (pd, evs) in &cases {
+        let mut ev = events(evs);
+        // result codes: an unknown hash (1), 5 floats (0)
+        ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
+        ev.insert(0, Ok((0x67E3_7CA3, 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])));
+        ev.push(Err(64));
+        let want = reference(pd, &ev);
+        assert_eq!(jit(pd, &ev, &[1024]), want);
+        assert_eq!(jit(pd, &ev, &[1, 7, 64, 480, 13]), want);
+    }
+    // more than HOST_NODES pending: the 257th send returns 0, in IR as in the reference
+    let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", MIDI)).unwrap();
+    let mut ev: Vec<Ev> = (0..pdlang_control::control::HOST_NODES + 1)
+        .map(|i| Ok((0x5539_25BD, 0.0, vec![i as f32, 0.0])))
+        .collect();
+    ev.push(Err(2));
+    let (p, rc) = jit(&pd, &ev, &[1024]);
+    assert_eq!((p.clone(), rc.clone()), reference(&pd, &ev));
+    assert_eq!(rc.iter().filter(|r| **r == 0).count(), 1);
+    assert_eq!(p.len(), pdlang_control::control::HOST_NODES as usize); // one `pack` print per message
+}
+
+/// The entry point exists ONLY in a patch with a host receiver.
+#[test]
+fn send_entry_only_with_host_receivers() {
+    let ctx = Context::create();
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 metro 10;\n#X obj 0 30 print m;\n#X obj 0 60 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
+    let m = build_ctx_module_from_graph_seeded(
+        &ctx,
+        "t",
+        &pdparse::parse_patch_hvcc(pd).unwrap(),
+        None,
+    )
+    .unwrap();
+    assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_q_send").is_none());
+}
+
+/// Cycle 93 (B-OP7 (c), quotes harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
+/// sends to is a host receiver. The JIT equals the reference machine on the three trace probes (p93a-c, the goldens hvcc's own
+/// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 1 for a hash with no receiver
+/// (hvcc queues and drops it), 0 for five floats.
+#[test]
+fn jit_equals_reference_plain_host_receivers() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let h = |n: &str| pdlang_control::control::hv_hash_str(n);
+    let probe = |n: &str| {
+        std::fs::read_to_string(format!(
+            "{}/harness/evidence/hostr-cycle93/probes/{}.pd",
+            root, n
+        ))
+        .unwrap()
+    };
+    let strs = |v: &[(u32, &str, &str)]| -> Vec<(u32, String, String)> {
+        v.iter()
+            .map(|(t, l, x)| (*t, l.to_string(), x.to_string()))
+            .collect()
+    };
+    type Prints = Vec<(u32, String, String)>;
+    type Case = (&'static str, Vec<Ev>, Prints, Vec<i32>);
+    let cases: Vec<Case> = vec![
+        (
+            "p93a_unsent_print",
+            vec![
+                Ok((h("hostA"), 0.0, vec![3.0])),
+                Ok((h("hostA"), 0.0, vec![])),
+                Ok((h("hostA"), 0.0, vec![1.0, 2.0])),
+                Ok((h("Channel-B"), 0.0, vec![0.5])),
+                Err(64),
+                Ok((h("hostA"), 1.5, vec![7.0])),
+                Ok((h("Channel-B"), 0.0, vec![-2.0])),
+                Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+                Ok((h("hostA"), 0.0, vec![1.0, 2.0, 3.0, 4.0, 5.0])),
+                Err(128),
+            ],
+            strs(&[
+                (0, "A", "3.0"),
+                (0, "A", "bang"),
+                (0, "A", "1.0 2.0"),
+                (0, "B", "0.5"),
+                (64, "B", "-2.0"),
+                (136, "A", "7.0"),
+            ]),
+            vec![1, 1, 1, 1, 1, 1, 1, 0],
+        ),
+        (
+            "p93b_beside_pair",
+            vec![
+                Ok((h("hostC"), 0.0, vec![9.0])),
+                Ok((h("hostC"), 0.5, vec![4.0])),
+                // cycle 94 (B102): the in-patch pair IS a host receiver (hvcc's switch ignores senders, quotes HR13): its
+                // `P: 1` comes in send order at ts 0, between hostC's two messages (ts 0 and 24)
+                Ok((h("pair"), 0.0, vec![1.0])),
+                Err(64),
+            ],
+            strs(&[
+                (0, "P", "5.0"),
+                (0, "C1", "9.0"),
+                (0, "C2", "9.0"),
+                (0, "P", "1.0"),
+                (24, "C1", "4.0"),
+                (24, "C2", "4.0"),
+            ]),
+            vec![1, 1, 1],
+        ),
+        (
+            "p93c_bang_counter",
+            vec![
+                Ok((h("hostD"), 0.0, vec![])),
+                Ok((h("hostD"), 0.0, vec![])),
+                Ok((h("hostD"), 0.0, vec![10.0])),
+                Ok((h("hostD"), 0.0, vec![])),
+                Err(64),
+            ],
+            strs(&[
+                (0, "N", "0.0"),
+                (0, "N", "1.0"),
+                (0, "N", "10.0"),
+                (0, "N", "11.0"),
+            ]),
+            vec![1, 1, 1, 1],
+        ),
+    ];
+    for (name, ev, prints, rcs) in &cases {
+        let pd = probe(name);
+        let want = reference(&pd, ev);
+        assert_eq!(want, (prints.clone(), rcs.clone()), "reference {}", name);
+        assert_eq!(jit(&pd, ev, &[1024]), want, "jit 1024 {}", name);
+        assert_eq!(
+            jit(&pd, ev, &[1, 7, 64, 480, 13]),
+            want,
+            "jit parts {}",
+            name
+        );
+    }
+}
+
+/// Cycle 93: a receive with NO outgoing connection is no host receiver (hvcc removes it, quotes HR03): the entry point exists
+/// only for a connected one, and a render-ABI module never has it.
+#[test]
+fn plain_host_receiver_entry_point_only_when_connected() {
+    let ctx = Context::create();
+    let pd = |conn: &str| {
+        format!(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 print m;\n#X obj 0 60 r foo;\n\
+             #X obj 0 90 print f;\n#X connect 0 0 1 0;\n{}",
+            conn
+        )
+    };
+    let with = pdparse::parse_patch_hvcc(&pd("#X connect 2 0 3 0;\n")).unwrap();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
+    assert!(m.get_function("pdlang_send_message").is_some());
+    assert!(m.get_function("pdlang_param_info").is_none());
+    let without = pdparse::parse_patch_hvcc(&pd("")).unwrap();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &without, None).unwrap();
+    assert!(m.get_function("pdlang_send_message").is_none());
+    let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
+    assert!(m.get_function("pdlang_send_message").is_none());
+}
+
+// ---- cycle 94 (w1-hostall, BACKLOG B102) ----------------------------------------------------------------------------------
+
+/// Events of a probe's `.events.txt` (`send NAME delay_ms f...` / `process N`; `#` comments), the name hashed as hvcc does.
+fn events_by_name(text: &str) -> Vec<Ev> {
+    let mut v = Vec::new();
+    for l in text.lines() {
+        let t: Vec<&str> = l.split_whitespace().collect();
+        match t.first() {
+            Some(&"send") => v.push(Ok((
+                pdlang_control::control::hv_hash_str(t[1]),
+                t[2].parse().unwrap(),
+                t[3..].iter().map(|x| x.parse().unwrap()).collect(),
+            ))),
+            Some(&"process") => v.push(Err(t[1].parse().unwrap())),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// "4.0" and "4" are the same atom: floats print through `{}`.
+fn atoms_norm(s: &str) -> String {
+    s.split_whitespace()
+        .map(|w| match w.parse::<f32>() {
+            Ok(f) => format!("{}", f),
+            Err(_) => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A probe's golden (`[@ 1.333] P: 8`): (sample at 48 kHz, label, atoms).
+fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
+    text.lines()
+        .filter(|l| l.starts_with("[@"))
+        .map(|l| {
+            let (ts, rest) = l[3..].split_once("] ").unwrap();
+            let (label, atoms) = rest.split_once(": ").unwrap();
+            (
+                (ts.parse::<f64>().unwrap() * 48.0).round() as u32,
+                label.to_string(),
+                atoms_norm(atoms),
+            )
+        })
+        .collect()
+}
+
+/// The B102 probes (goldens hvcc's own native and emcc builds agree with: `harness/forms/paramvec-rows-hostall.txt`): a host message
+/// to a receive that HAS an in-patch sender (a: j93e's shape with a float, a list, a bang and two later floats; b: two senders and
+/// two receives of the name; e / f: the order against an in-patch `del` output of the same timestamp, both ways; the `$0`
+/// (abstraction), signal, `;` and GUI probes c / d / g / h run in the rows file only). The JIT equals the reference
+/// machine for two block partitions AND the golden, with the result codes of any host receiver: 1 queued, 1 for a hash with no
+/// receiver (hvcc queues it and drops it, quote HA08), 0 for five floats.
+#[test]
+fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = format!("{}/harness/evidence/hostall-cycle94/probes", root);
+    for (stem, name) in [
+        ("h94a_sent_name", "hostM"),
+        ("h94b_two_senders", "q"),
+        ("h94e_host_after_del", "tick"),
+        ("h94f_del_then_host", "tick"),
+    ] {
+        let pd = std::fs::read_to_string(format!("{}/{}.pd", dir, stem)).unwrap();
+        let mut ev = events_by_name(
+            &std::fs::read_to_string(format!("{}/{}.events.txt", dir, stem)).unwrap(),
+        );
+        let golden =
+            golden_lines(&std::fs::read_to_string(format!("{}/{}.golden.txt", dir, stem)).unwrap());
+        // result codes: an unknown hash (1), five floats (0)
+        ev.insert(0, Ok((0x0BAD_F00D, 0.0, vec![1.0])));
+        ev.insert(
+            0,
+            Ok((
+                pdlang_control::control::hv_hash_str(name),
+                0.0,
+                vec![1.0, 2.0, 3.0, 4.0, 5.0],
+            )),
+        );
+        let want = reference(&pd, &ev);
+        let got: Vec<(u32, String, String)> = want
+            .0
+            .iter()
+            .map(|(t, l, a)| (*t, l.clone(), atoms_norm(a)))
+            .collect();
+        assert_eq!(got, golden, "reference vs hvcc golden {}", stem);
+        assert_eq!(&want.1[..2], &[0, 1], "result codes {}", stem);
+        assert_eq!(jit(&pd, &ev, &[1024]), want, "jit 1024 {}", stem);
+        assert_eq!(
+            jit(&pd, &ev, &[1, 7, 64, 480, 13]),
+            want,
+            "jit parts {}",
+            stem
+        );
+    }
+}
+
+/// `unsent` receives nothing sends to (`u0..`, host receivers printing `uK`) and `pairs` sender / receiver pairs `n0..` (a loadbang's
+/// `1` goes to every `s nK`, `r nK` prints `nK`).
+fn pairs_pd(unsent: usize, pairs: usize) -> String {
+    let mut t = String::from("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n");
+    let mut c = String::from("#X connect 0 0 1 0;\n");
+    for k in 0..unsent {
+        t.push_str(&format!("#X obj 0 0 r u{k};\n#X obj 0 0 print u{k};\n"));
+        c.push_str(&format!("#X connect {} 0 {} 0;\n", 2 + 2 * k, 3 + 2 * k));
+    }
+    let base = 2 + 2 * unsent;
+    for k in 0..pairs {
+        t.push_str(&format!(
+            "#X obj 0 0 s n{k};\n#X obj 0 0 r n{k};\n#X obj 0 0 print n{k};\n"
+        ));
+        c.push_str(&format!(
+            "#X connect 1 0 {} 0;\n#X connect {} 0 {} 0;\n",
+            base + 3 * k,
+            base + 3 * k + 1,
+            base + 3 * k + 2
+        ));
+    }
+    t.push_str(&c);
+    t
+}
+
+/// A receive hvcc addresses by hash (it has an in-patch sender) that this plan did not make a host target answers 0 -- never the 1
+/// of a hash nothing receives -- whether it was left out because of the per-patch limit on such receives (10 pairs: `n8` and
+/// `n9` are over SENT_HOST_GLOBAL_MAX = 8) or because the queue broke a bound with them (51 unsent names fill the 256 targets: no
+/// pair fits). Admitted names are delivered (they print); the unsent ones and an unknown hash answer 1.
+#[test]
+fn a_dropped_sent_receive_answers_zero() {
+    let h = |n: &str| pdlang_control::control::hv_hash_str(n);
+    // (1) the limit
+    let ev: Vec<Ev> = vec![
+        Ok((h("n9"), 0.0, vec![1.0])),
+        Ok((h("n8"), 0.0, vec![])),
+        Ok((h("n2"), 0.0, vec![3.0])),
+        Ok((h("u0"), 0.0, vec![4.0])),
+        Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+        Err(64),
+    ];
+    let (prints, rcs) = jit(&pairs_pd(1, 10), &ev, &[1024]);
+    assert_eq!(rcs, vec![0, 0, 1, 1, 1]);
+    // n2 printed twice (the loadbang's 1 and the host's 3), n9 once (the loadbang's only), u0 once (the host's 4)
+    let count = |l: &str| prints.iter().filter(|p| p.1 == l).count();
+    assert_eq!((count("n2"), count("n9"), count("u0")), (2, 1, 1));
+    // (2) a queue bound: the pairs are out, the patch still builds as before cycle 94
+    let ev: Vec<Ev> = vec![
+        Ok((h("n1"), 0.0, vec![1.0])),
+        Ok((h("u50"), 0.0, vec![3.0])),
+        Ok((0x0BAD_F00D, 0.0, vec![1.0])),
+        Err(64),
+    ];
+    let (prints, rcs) = jit(&pairs_pd(51, 3), &ev, &[1024]);
+    assert_eq!(rcs, vec![0, 1, 1]);
+    assert_eq!(prints.iter().filter(|p| p.1 == "u50").count(), 1);
+    assert_eq!(prints.iter().filter(|p| p.1 == "n1").count(), 1);
+}

@@ -1,0 +1,445 @@
+//! Filter / unop creation args, inner state keys, `cos~` expansion and the binop right operand.
+
+use super::pdparse;
+use super::{
+    arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
+    Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
+};
+
+/// `bp~`'s creation args (cycle 22): `$1` = fc (default 22050, hvcc `@hv_arg $1
+/// fc float 22050`), `$2` = q (default 1, `@hv_arg $2 q float 1`). hvcc's values
+/// are C `float`s (`cVar_init_f(.., 440.0f)`), so both round through f32. A
+/// non-numeric arg is an honest hard error (C6). Extra args are ignored, as
+/// hvcc's abstraction declares only `$1`/`$2`.
+pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
+    let arg = |i: usize, name: &str, default: f32| -> Result<f32, String> {
+        match node.args.get(i) {
+            None => Ok(default),
+            Some(a) => a
+                .as_num()
+                .map(arg_f32)
+                .ok_or_else(|| format!("bp~ (node {}) {} arg is not a number", node.index, name)),
+        }
+    };
+    Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
+}
+
+/// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args (cycle 31) folded to
+/// hvcc's `SignalBiquad_k` coefficients `(b0, b1, b2, a1, a2)`, each an f32:
+/// `b0 = $3` (default 1, `@hv_arg $3 x0 float 1`), `b1 = $4`, `b2 = $5`
+/// (default 0), and the loadbang chain's `a1 = $1 * -1.0f`, `a2 = $2 * -1.0f`
+/// (`__var $N` default 0, `cBinop_k_onMessage(.., HV_BINOP_MULTIPLY, -1.0f, ..)`,
+/// so a missing `$1` gives a1 = -0.0). A non-numeric arg, or more than five
+/// args (unverified), is a hard error (C6).
+// `fb * -1.0` deliberately mirrors hvcc's control `* -1` (f32 multiply).
+#[allow(clippy::neg_multiply)]
+pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String> {
+    biquad_args_mode(node, false)
+}
+
+/// [`biquad_args`] for a compatibility mode (cycle 132, pdref cause D). In hvcc
+/// mode (`follows_pd == false`) a missing ff1 (`$3`) is hvcc's `@hv_arg`
+/// default 1. In libpd / pdlang mode it is 0: Pd's `sigbiquad_list` reads every
+/// coefficient with `atom_getfloatarg`, which gives 0 for a missing atom. The
+/// other defaults are 0 in every mode, and validation is the same.
+#[allow(clippy::neg_multiply)]
+pub(super) fn biquad_args_mode(
+    node: &pdparse::Node,
+    follows_pd: bool,
+) -> Result<(f32, f32, f32, f32, f32), String> {
+    if node.args.len() > 5 {
+        return Err(format!(
+            "biquad~ (node {}) has {} creation args; hvcc's biquad~ takes five (fb1 fb2 ff1 ff2 \
+             ff3) and more is not verified",
+            node.index,
+            node.args.len()
+        ));
+    }
+    let arg = |i: usize, default: f32| -> Result<f32, String> {
+        match node.args.get(i) {
+            None => Ok(default),
+            Some(a) => a.as_num().map(arg_f32).ok_or_else(|| {
+                format!(
+                    "biquad~ (node {}) arg {} is not a number (runtime coefficient lists are out \
+                     of scope)",
+                    node.index,
+                    i + 1
+                )
+            }),
+        }
+    };
+    let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
+    let ff1_default = if follows_pd { 0.0 } else { 1.0 };
+    let (ff1, ff2, ff3) = (arg(2, ff1_default)?, arg(3, 0.0)?, arg(4, 0.0)?);
+    // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
+    // five coefficients of an unstable pole pair (libpd.a d_filter.o; harness/evidence/pdfiltcoef-cycle134).
+    let [fb1, fb2, ff1, ff2, ff3] = if follows_pd {
+        pdlang_control::control::pd_biquad_list([fb1, fb2, ff1, ff2, ff3])
+    } else {
+        [fb1, fb2, ff1, ff2, ff3]
+    };
+    Ok((ff1, ff2, ff3, fb1 * -1.0, fb2 * -1.0))
+}
+
+/// hvcc's `bp~` loadbang control chain, emitted at init in hvcc's f32 order from
+/// the RUNTIME sample rate (cycle 22, D46). Transcribed from hvcc's generated C
+/// for verbatim test-bp.pd (evidence section 1); every op is a C `float`
+/// control binop/unop (`HvControlBinop.c` `cBinop_perform_op`,
+/// `HvControlUnop.c`, `HvUtils.h`):
+///   qq    = fmaxf(q, 0.001f)                    f $2 -> max 0.001
+///   fcx   = fc * 6.28319f                       f $1 -> * 6.28319
+///   omega = (sr_f != 0) ? fcx / sr_f : 0        `/` (right = samplerate~)
+///   c2    = cosf(omega) * 2.0f                  cos -> * 2 (coef1 right inlet)
+///   onemr = fminf(omega / qq, 1.0f)             `/` (qq >= 0.001f, never 0) -> min 1
+///   r     = (onemr * -1.0f) + 1.0f              * -1 -> + 1
+///   a2    = ((r > 0 ? powf(r, 2) : 0) * -1) * -1   pow 2 -> * -1 -> * -1 -> inlet 5
+///   a1    = (r * c2) * -1.0f                    * (coef1) -> * -1 -> inlet 4
+///   b0    = (onemr * 2.0f) * (onemr + r*omega)  gain chain -> inlet 1
+/// `cosf` is `llvm.cos.f32` (a libm `cosf` call; native = the same glibc cosf
+/// hvcc's C calls). `powf(r, 2.0f)` is emitted as the f32 product `r * r`:
+/// MEASURED bit-equal to this host's glibc `powf(r, 2.0f)` for EVERY positive
+/// float r <= 1 (exhaustive, 1065353216 values, evidence section 2), and r is
+/// always in [0, 1] here; the hvcc `f > 0 ? .. : 0` guard is kept as a select.
+/// The `/ qq` divide-by-zero guard is omitted: qq >= 0.001f by construction.
+/// Returns `(b0, a1, a2)`; b1 = b2 = 0 (biquad inlets 2/3 unconnected).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn bp_coeffs_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    sr_f: FloatValue<'ctx>,
+    sr_nz: inkwell::values::IntValue<'ctx>,
+    fc: f32,
+    q: f32,
+    i: usize,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>) {
+    let zero = f32t.const_float(0.0);
+    let one = f32t.const_float(1.0);
+    let two = f32t.const_float(2.0);
+    let neg1 = f32t.const_float(-1.0);
+    let n = |s: &str| format!("bp{}_{}", i, s);
+    let qq = build_fp_binop_intrinsic(
+        module,
+        builder,
+        f32t,
+        "llvm.maxnum.f32",
+        f32t.const_float(q as f64),
+        f32t.const_float(HV_BP_Q_MIN as f64),
+        &n("qq"),
+    );
+    let fcx = builder
+        .build_float_mul(
+            f32t.const_float(fc as f64),
+            f32t.const_float(HV_LOP_TWO_PI),
+            &n("fcx"),
+        )
+        .unwrap();
+    let wdiv = builder.build_float_div(fcx, sr_f, &n("wdiv")).unwrap();
+    let omega = builder
+        .build_select(sr_nz, wdiv, zero, &n("w"))
+        .unwrap()
+        .into_float_value();
+    let cos_fn = module.get_function("llvm.cos.f32").unwrap_or_else(|| {
+        let ty = f32t.fn_type(&[f32t.into()], false);
+        module.add_function("llvm.cos.f32", ty, None)
+    });
+    let c = builder
+        .build_call(cos_fn, &[omega.into()], &n("cos"))
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_float_value();
+    let c2 = builder.build_float_mul(c, two, &n("c2")).unwrap();
+    let odiv = builder.build_float_div(omega, qq, &n("odiv")).unwrap();
+    let onemr = build_fp_binop_intrinsic(
+        module,
+        builder,
+        f32t,
+        "llvm.minnum.f32",
+        odiv,
+        one,
+        &n("onemr"),
+    );
+    let rneg = builder.build_float_mul(onemr, neg1, &n("rneg")).unwrap();
+    let r = builder.build_float_add(rneg, one, &n("r")).unwrap();
+    // pow 2 (guarded exactly like hvcc's HV_BINOP_POW: f > 0 ? powf(f, k) : 0).
+    let rsq = builder.build_float_mul(r, r, &n("rsq")).unwrap();
+    let rpos = builder
+        .build_float_compare(inkwell::FloatPredicate::OGT, r, zero, &n("rpos"))
+        .unwrap();
+    let pw = builder
+        .build_select(rpos, rsq, zero, &n("pow"))
+        .unwrap()
+        .into_float_value();
+    let coef2 = builder.build_float_mul(pw, neg1, &n("coef2")).unwrap();
+    let a2 = builder.build_float_mul(coef2, neg1, &n("a2")).unwrap();
+    let coef1 = builder.build_float_mul(r, c2, &n("coef1")).unwrap();
+    let a1 = builder.build_float_mul(coef1, neg1, &n("a1")).unwrap();
+    let rw = builder.build_float_mul(r, omega, &n("rw")).unwrap();
+    let s = builder.build_float_add(onemr, rw, &n("s")).unwrap();
+    let g2 = builder.build_float_mul(onemr, two, &n("g2")).unwrap();
+    let b0 = builder.build_float_mul(g2, s, &n("b0")).unwrap();
+    (b0, a1, a2)
+}
+
+/// Memo keys for the two INNER nodes of a `hip~` composite expansion (cycle 20):
+/// `j = 0` the fused `rzero~`, `j = 1` the `__rpole~f` (the outer gain keeps the
+/// hip~ node's own index). Drawn from a region (`usize::MAX / 2` downward) that
+/// cannot meet `clip_inner_key`/`wrap_inner_key` (`usize::MAX` downward) for any
+/// realistic node index, and distinct per (hip~, j).
+/// Cycle 82 (B78 BF-24): the memo key of the ZERO buffer an unconnected signal inlet 0 of `rpole~` / `rzero~` /
+/// `rzero_rev~` / `bp~` reads (a `Signal::Sig` of 0). `usize::MAX / 2048` is below every other synthetic key range.
+pub(super) fn zero_inlet_key(node: usize) -> usize {
+    usize::MAX / 2048 - node
+}
+
+pub(super) fn hip_inner_key(hip_index: usize, j: usize) -> usize {
+    usize::MAX / 2 - 2 * hip_index - j
+}
+
+/// Memo key for the INNER `min~ $2` of a `clip~` composite expansion. The outer
+/// `max~ $1` keeps the clip~ node's own parsed index (it IS the clip~ output, so
+/// any consumer of the clip~ node shares it); the inner node is not a parsed node,
+/// so it needs a key that can never collide with a real node index. Real indices
+/// are small (line positions in a .pd file), so counting down from `usize::MAX`
+/// is collision-free in practice and deterministic.
+pub(super) fn clip_inner_key(clip_index: usize) -> usize {
+    usize::MAX - clip_index
+}
+
+/// Memo key for the INNER `__floor~f` of a `wrap~` composite expansion (the outer
+/// `-~` keeps the wrap~ node's own index). Same synthetic key space as
+/// `clip_inner_key`: a parsed node is exactly ONE object class, so a given
+/// index is never both a clip~ and a wrap~ — the keys cannot collide.
+pub(super) fn wrap_inner_key(wrap_index: usize) -> usize {
+    clip_inner_key(wrap_index)
+}
+
+/// Memo key of the `j`-th INNER node of a `cos~` composite expansion (cycle 27;
+/// the final `+~`, here an fma, keeps the cos~ node's own index). A region
+/// (`usize::MAX / 8` downward) disjoint from `fanin_add_key` (`usize::MAX / 4`
+/// downward), `hip_inner_key` and `clip_inner_key` for any realistic node
+/// index; distinct per (cos~, j) for j < 16.
+fn cos_inner_key(cos_index: usize, j: usize) -> usize {
+    usize::MAX / 8 - 16 * cos_index - j
+}
+
+/// Memo key of the `j`-th internal op of a `mtof~` / `dbtopow~` / `dbtorms~`
+/// expansion (cycle 38; the last op keeps the node's own index). A region
+/// (`usize::MAX / 64` downward) below `catch_elem_key` (`usize::MAX / 32`
+/// downward, < 2^36 wide for any realistic node) and above every small node
+/// index; distinct per (node, j) for j < 8.
+pub(super) fn unop_abs_key(node: usize, j: usize) -> usize {
+    usize::MAX / 64 - 8 * node - j
+}
+
+/// Shapes of `ftom~` / `powtodb~` / `rmstodb~` (cycle 41) that pdlang still
+/// refuses, each under its own diagnostic (B26: sweep-err matches this text).
+/// The three bodies have ONE `inlet~` and read no `$N`; pdlang lowers only the
+/// bare object with a connected signal inlet 0:
+///   * an edge into an inlet other than 0;
+///   * creation arguments (hvcc's body ignores them; pdlang does not verify that);
+///   * nothing connected to inlet 0 (hvcc feeds its zero buffer, `max~ 0` of
+///     which is +0 and `logf(+0)` = -inf; that path is not verified in pdlang).
+pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+    {
+        return Err(format!(
+            "{} (node {}) inlet {} is connected (from node {}): hvcc's libs/pd/{}.pd has one \
+             `inlet~` (the `__log2~f` chain's input) and no inlet {}",
+            src.name, src.index, e.dst_inlet, e.src_node, src.name, e.dst_inlet
+        ));
+    }
+    if !src.args.is_empty() {
+        return Err(format!(
+            "{} (node {}) has {} creation argument(s): hvcc's libs/pd/{}.pd reads no `$N`; \
+             pdlang lowers only the bare `{}` (argument handling not verified)",
+            src.name,
+            src.index,
+            src.args.len(),
+            src.name,
+            src.name
+        ));
+    }
+    if !patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+    {
+        return Err(format!(
+            "{} (node {}) has no signal into inlet 0: hvcc's zero-buffer input to its \
+             `__log2~f` chain (logf(+0) = -inf) is not verified in pdlang",
+            src.name, src.index
+        ));
+    }
+    Ok(())
+}
+
+/// abs~ / exp~ / q8_sqrt~ / cos~ have exactly ONE signal inlet (`inlet~`); an
+/// edge into any other inlet is a hard error (C6).
+pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet != 0)
+    {
+        return Err(format!(
+            "{} (node {}) inlet {} is connected (from node {}); hvcc's {} has a single \
+             signal inlet (0)",
+            src.name, src.index, e.dst_inlet, e.src_node, src.name
+        ));
+    }
+    Ok(())
+}
+
+/// hvcc's `cos~` (pd2hv `libs/pd/cos~.pd`, cycle 27), VERIFIED against the .pd
+/// AND hvcc's generated `process()` (evidence section 1). Body (object index:
+/// class): 6 `wrap~` -> 4 `-~ 0.5` -> 5 `abs~` -> 3 `-~ 0.25` -> 0 `*~ 6.28319`
+/// = x; 9 `*~` x*x = x2; 7 x*x2 = x3; 8 x3*x2 = x5; 17 x5*x2 = x7; 20 x7*x2 = x9;
+/// 15 `*~ 0.166667` (x3); 14 `-~` x - that; 16 `*~ 0.00833333` (x5) -> 13 `+~`;
+/// 18 `*~ 0.000198413` (x7) -> 19 `-~`; 22 `*~ 2.75573e-06` (x9) -> 21 `+~` ->
+/// outlet. hvcc's `fma_replacement` (HeavyGraph.py:693-741, recursing into the
+/// abstraction's subgraph) fuses exactly the two muls whose single outlet edge
+/// lands on an `__add~f` (16 -> 13, 22 -> 21): the generated C has exactly two
+/// `__hv_fma_f`; 15 and 18 feed a `-~` RIGHT inlet (no fms), 0/7/8/9/17 fan out.
+/// The body is fixed and internal, so the fusion is independent of the outer
+/// patch and emitted directly here (the outer `FmaPlan` still governs a `*~`
+/// feeding cos~'s inlet: only a fan-in cascade add there fuses). Constants are
+/// hvcc's C `float` literals, parsed as f32 (`6.28319f`, ..) - exact in f64.
+// 6.28319 is hvcc's literal (cos~.pd:2), deliberately NOT f32::consts::TAU.
+#[allow(clippy::approx_constant)]
+pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
+    let k = |j: usize| cos_inner_key(cos_index, j);
+    let b = Box::new;
+    let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));
+    let sc = |v: f32| BinRight::Scalar(v as f64);
+    // wrap~ (wrap~.pd): x - floor(x).
+    let floor = Signal::Floor(k(0), b(input.clone()));
+    let w = Signal::Sub(k(1), b(input), sig(&floor));
+    let a = Signal::Sub(k(2), b(w), sc(0.5));
+    let ab = Signal::Unary(k(3), UnOp::Abs, b(a));
+    let c = Signal::Sub(k(4), b(ab), sc(0.25));
+    let x = Signal::Mul(k(5), b(c), sc(6.28319_f32));
+    let x2 = Signal::Mul(k(6), b(x.clone()), sig(&x));
+    let x3 = Signal::Mul(k(7), b(x.clone()), sig(&x2));
+    let x5 = Signal::Mul(k(8), b(x3.clone()), sig(&x2));
+    let x7 = Signal::Mul(k(9), b(x5.clone()), sig(&x2));
+    let x9 = Signal::Mul(k(10), b(x7.clone()), sig(&x2));
+    let t3 = Signal::Mul(k(11), b(x3), sc(0.166667_f32));
+    let s1 = Signal::Sub(k(12), b(x), sig(&t3));
+    let s2 = Signal::Fma(k(13), b(x5), sc(0.00833333_f32), sig(&s1));
+    let t7 = Signal::Mul(k(14), b(x7), sc(0.000198413_f32));
+    let s3 = Signal::Sub(k(15), b(s2), sig(&t7));
+    Signal::Fma(cos_index, b(x9), sc(2.75573e-06_f32), sig(&s3))
+}
+
+/// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
+/// the cos~ node, whose `x9` operand carries that cos~'s inner key), the cos~'s own input: the
+/// left operand of the `wrap~` subtraction. `None` for every other node. `-fcompat=libpd` lowers
+/// such a root as Pd's table lookup of that input (`eval.rs`); the series nodes are not emitted.
+pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
+    let Signal::Fma(ci, x9, _, _) = sig else {
+        return None;
+    };
+    let ci = *ci;
+    // Judge 105: an Fma keyed by a synthetic key (fan-in adds, unop expansions, near usize::MAX) is
+    // never a cos~ root, and `cos_inner_key` of such a key overflows (pd-mode panic on 10 corpus
+    // patches). A cos~ root keeps the cos~ node's own (small) parse index.
+    if ci >= usize::MAX / 256 {
+        return None;
+    }
+    if x9.node_index() != cos_inner_key(ci, 10) {
+        return None;
+    }
+    // x9 = x7 * x2, x7 = x5 * x2, x5 = x3 * x2, x3 = x * x2, x = c * 6.28319,
+    // c = |a| - 0.25, |a| = abs(a), a = w - 0.5, w = input - floor(input).
+    fn left(s: &Signal, key: usize) -> Option<&Signal> {
+        if s.node_index() != key {
+            return None;
+        }
+        match s {
+            Signal::Mul(_, l, _) | Signal::Sub(_, l, _) | Signal::Unary(_, _, l) => Some(&**l),
+            _ => None,
+        }
+    }
+    let left = |s: &'a Signal, j: usize| left(s, cos_inner_key(ci, j));
+    let walk = || -> Option<&Signal> {
+        let x7 = left(x9, 10)?;
+        let x5 = left(x7, 9)?;
+        let x3 = left(x5, 8)?;
+        let x = left(x3, 7)?;
+        let c = left(x, 5)?;
+        let ab = left(c, 4)?;
+        let a = left(ab, 3)?;
+        let w = left(a, 2)?;
+        left(w, 1)
+    };
+    // The keys are cos_expansion's own: a root whose body no longer has this shape is a
+    // lowering bug, never a silent fall-back to the series (C6).
+    Some(walk().unwrap_or_else(|| panic!("cos~ node {}: cos_expansion shape changed", ci)))
+}
+
+/// Resolve the right operand of a signal binop (`*~` / `+~` / `-~` / `/~` /
+/// `max~` / `min~`) from the parse: a scalar creation-arg if the node carries
+/// one (`*~ 0.5`, `-~ 0.5`, `/~ 2.0`, `max~ 0`), else a second signal on inlet 1
+/// (the two-signal form). A binop with neither is a hard error, never a silent
+/// guess (C6). `class` names the object for the error message. Shared by all six
+/// binops — their operand resolution is identical; only the emitted LLVM op
+/// differs.
+pub(super) fn resolve_binop_right(
+    patch: &Patch,
+    src: &pdparse::Node,
+    class: &str,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<BinRight, String> {
+    match src.args.first().and_then(|a| a.as_num()) {
+        Some(scalar) => {
+            // A signal into the RIGHT inlet of a scalar-arg binop (`*~ 0.5`):
+            // Pd makes that inlet control-rate, while hvcc's HLangBinop (`ff`
+            // format) silently drops the arg and multiplies two signals. Before
+            // cycle 25 pdlang silently dropped the EDGE. Unverified against Pd
+            // semantics -> honest hard error (C6), never a silent drop.
+            if let Some(e) = patch
+                .edges
+                .iter()
+                .find(|e| e.dst_node == src.index && e.dst_inlet == 1)
+            {
+                return Err(format!(
+                    "{} (node {}) has a scalar arg {} AND a connection into inlet 1 (from node \
+                     {}): a signal into the right inlet of a scalar-arg binop is not supported \
+                     (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a \
+                     non-number argument counts as 0)",
+                    class, src.index, scalar, e.src_node
+                ));
+            }
+            // B27: the value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the
+            // identity reductions above stay on the f64 (HLangBinop.py:102-135).
+            Ok(BinRight::Scalar(arg_f32(scalar) as f64))
+        }
+        None => {
+            let sig = resolve_signal(
+                patch,
+                src.index,
+                1,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )
+            .map_err(|e| {
+                format!(
+                    "{} (node {}) has no scalar arg and no signal on inlet 1: {}",
+                    class, src.index, e
+                )
+            })?;
+            Ok(BinRight::Signal(Box::new(sig)))
+        }
+    }
+}

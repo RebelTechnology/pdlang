@@ -4151,7 +4151,7 @@ mod tests {
         }
         let mut anchors: Vec<(String, String)> = Vec::new();
         for (stem, rel) in [
-            ("lower", "src/lower.rs"),
+            ("lower", "crates/pdlang-codegen/src/lower.rs"),
             ("pdparse", "crates/pdlang-front/src/pdparse.rs"),
         ] {
             let s = std::fs::read_to_string(root.join(rel)).expect("anchor source");
