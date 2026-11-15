@@ -3,8 +3,9 @@
 All the performance data we have for the OWL target, in one place. It has two kinds of numbers, and they are kept
 apart:
 
-- **Pedal measurements** (sections 2 to 4), taken by the operator on real hardware. These are the only Cortex-M4
-  numbers that count as measured.
+- **Pedal measurements** (sections 2 to 4 and section 8), taken by the operator on real hardware. These are the
+  only Cortex-M4 numbers that count as measured. Section 8 is the latest full run (cycle 171): on-device
+  cycles/sample and, for the first time, on-device audio parity (USB capture).
 - **Static estimates** (section 5), produced in the build image without hardware: `llvm-mca -mcpu=cortex-m4`,
   soft-float call counts and thumbv7em `.text`. They are upper or lower bounds and never a cycle count.
 
@@ -241,6 +242,77 @@ rows.
    (section 5's row: 7 -> 0 soft-double calls in each per-sample loop) has not been measured on the pedal yet (D16).
    Outside that loop, `pdlang_process_in` keeps its 2 soft-double call sites in MonoLooper and goes from 8 to 4 in
    GlitchyMonoLooper (2 `ddiv` and 2 `d2f` fewer); which of those run per sample was not measured.
+
+## 8. Latest full pedal run (pdlang `5fe23344`, cycle 171, 2026-11-14/15)
+
+OWL-PEDAL (OWL2: STM32F4, Cortex-M4F, 168 MHz, FPv4-SP-D16), OpenWare `OWL Modular v22.2.0`, 48 kHz. Build:
+`pdlang -c --target=thumbv7em-none-eabihf -O2 -fcompat=<mode>`, linked with OwlProgram (arm-none-eabi-gcc 14.3.1,
+`PLATFORM=OWL2`), via the operator's generic `PdlangPatch.hpp` wrapper and the OwlProgram `fix/ld-data-align` linker
+script. Tools in `~/scratch/pdlang/tools/` (`owlsend.py`, `owlrec.py`, `tc_compare.py`); the operator's two raw
+write-ups are committed at `harness/evidence/owl-device-cycle171/` (`OWL-PEDAL-RESULTS.md`, `OWL-AUDIO-RESULTS.md`).
+This run supersedes the `docs/BENCH.md` "no hardware" caveats for the patches it covers. The numbers below are
+measured on real hardware, not llvm-mca estimates.
+
+### 8.1 Cycles/sample (CPU % x 35; resolution 35 cycles, run-to-run spread about 3 points)
+
+The full 14-patch table (library sysex vs hvcc mode vs pdlang mode) is in `docs/BENCH.md` under "OWL pedal
+(Cortex-M4F)". Every row is unchanged from cycle 142 within the spread (cycles 143-171 target no performance). The
+library column is server builds with an hvcc older than 0.17.3, so it is not G4's reference.
+
+### 8.2 On-device audio parity (USB capture, stock firmware)
+
+The pedal is a 48 kHz USB audio device; its USB TX is post-FX, so the Mac records the patch's output buffer
+digitally (16-bit transport: max difference 2^-15, so SNR is capped at about 84-93 dB depending on level). A seeded
+`noise~ x 0.5` timecode on one channel gives a single alignment; the test signal is compared on the other by median
+SNR over 50 ms windows (the whole-overlap SNR is pulled down by a USB packet glitch every 5-8 s and is not the
+figure to use). Method, tools and caveats: `harness/evidence/owl-device-cycle171/OWL-AUDIO-RESULTS.md`.
+
+Median 50 ms-window SNR vs the native pdlang render and vs libpd, both modes:
+
+| test | hvcc vs native | pdlang vs native | pdlang vs libpd | note |
+|---|---|---|---|---|
+| `osc~ 331.5` x 0.5 | 86.1 | 86.0 | 86.0 | floor |
+| `osc~ 331.5` -> `lop~ 1200` | 91.8 | 91.8 | 91.8 | floor |
+| `osc~ 331.5` -> `vcf~ 4` (centre swept) | 77.4 | 77.3 | 77.3 | floor at level |
+| `osc~ 220` x 1.5 -> `clip~ -0.9 0.9` | 92.8 | 92.8 | 92.8 | floor |
+| `noise~` -> `delwrite~`/`delread~ 125` | 84.3 | 84.3 | 84.3 | floor; delay = 6000 samples (125.000 ms) |
+| `noise~` -> `hip~ 40` | 84.3 | 84.3 | 84.3 | floor |
+| `phasor~ 0.7` x 0.5 | 82.1 | 81.9 | 81.9 | floor |
+| `phasor~ 0.7` -> `hip~ 40` x 0.5 | 38.9 (60.7 all) | 38.9 (60.7 all) | 38.6 | level effect, not a difference (error uniform 1.6e-5 RMS, gain 1.00006) |
+| combined (8 objects + sums) | 78.8 | 78.8 | 78.8 | floor |
+
+**Every generator row sits at the 16-bit transport floor for its signal level: the pedal's output equals the native
+render and libpd in both modes, at 32-frame device blocks against 64-frame renders.** The one low median
+(`phasor~`->`hip~`) is a level artefact (little signal per window between wraps), confirmed by the uniform error and
+the 60.7 dB whole-overlap figure.
+
+Library patches cannot be sample-aligned (random seeds, sequencer phase), so they are compared as averaged log
+spectra (8192-point Hann, 30 Hz-16 kHz) with parameters A-E at 0.5 via MIDI CC: ACID_Groovebox correlation 0.972
+(hvcc) / 0.955 (pdlang), mean difference about 1 dB; Jet_Engine 0.882 / 0.696, 3.2 / 5.6 dB (mostly noise, so the
+pdlang-mode spread is likely Pd's `noise~`/`random` sequence differing from hvcc's, unconfirmed). Levels and DC agree
+in every build.
+
+### 8.3 What this run answers from section 6, and what it leaves
+
+- **Answered:** Q7 (the cycle-159 `tabread4~` f32 split matches the hand-edited split: MonoLooper 30-31% -> 20%,
+  GlitchyMonoLooper 33% -> 21-22% in pdlang mode). Q6 (`-ffast-math` simulated on the pedal: full fast-math is safe
+  only in hvcc mode; the `nnan`-on-`maxnum`/`minnum` subset gives the same gain in hvcc mode and is bit-identical --
+  see 8.4). Q5 partly (per-change numbers for three changes, in `docs/BENCH.md` section 4).
+- **Still open:** Q4 (device G4 vs hvcc 0.17.3) is blocked by a c2owl `Channel-X` default bug (`None` instead of 0 in
+  `HeavyOwlConstants.h`), which fails local hvcc 0.17.3 builds of every `r Channel-X` patch; a one-line default fix
+  unblocks it. Q1-Q3 and the Kick_Drum/messydelay and Granular_Delay soft-float questions are unchanged.
+- **Not yet tested on the device:** effect-patch input (needs the pre-FX firmware option `USE_USBD_AUDIO_RX_PRE_FX`,
+  compile-time, only `XibecaDevKit` defines it), `vline~`, tables, the message queue at sample accuracy, and the
+  host-parameter paths. Each can be added as a timecoded test like 8.2.
+
+### 8.4 Measured optimisation candidate: `nnan` on `llvm.maxnum`/`minnum` (hvcc mode)
+
+FPv4-SP has no `vmaxnm`, so each `maxnum`/`minnum` lowers to a newlib `fmaxf`/`fminf` call. With `nnan`, LLVM emits
+`vcmp`+`vsel` instead. Measured on the pedal (built from pdlang's -O2 IR via LLVM 23 `opt`/`llc`): ACID 39% -> 27%,
+Jet_Engine 43% -> 27%, Margot 57% -> 35% in hvcc mode -- 11-22 points (385-770 cycles/sample) -- with
+**bit-identical output** except when a NaN reaches `max`/`min`/`clip`. Full fast-math saves more but breaks 5 of 6
+pdlang-mode patches; the `minmax` subset is the only strategy from the study worth carrying into the compiler. Study:
+`~/scratch/pdlang/optstudy/`.
 
 ## 7. Recorded LLVM tool commands (B-OP9)
 
