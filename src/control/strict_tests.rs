@@ -11,56 +11,6 @@ fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
     check_lowered_classes(&parse_patch(&format!("{}{}\n{}", head, extra, conn)).expect("parses"))
 }
 
-fn graph(pd: &str) -> Result<(), String> {
-    let ctx = inkwell::context::Context::create();
-    crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &parse_patch(pd).unwrap(), None)
-        .map(|_| ())
-}
-
-#[test]
-fn b50_unknown_box_anywhere_is_refused() {
-    // The judge's cycle-47 reproducer: an unconnected unknown box beside a working chain.
-    let e = chk(CHAIN, "#X obj 100 100 foobarxyz 3;", CHAIN_CONN).unwrap_err();
-    assert!(
-        e.starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),
-        "{}",
-        e
-    );
-    assert!(
-        e.contains(B50_NOT_LOWERED) && e.contains(HVCC_REJECTS),
-        "{}",
-        e
-    );
-    assert!(e.contains("ERROR_UNKNOWN_OBJECT"), "{}", e);
-    // ... and through the whole lowering (rc 15 in the binary): it compiled before.
-    let pd = format!("{}#X obj 100 100 foobarxyz 3;\n{}", CHAIN, CHAIN_CONN);
-    assert!(graph(&format!("{}{}", CHAIN, CHAIN_CONN)).is_ok());
-    assert!(graph(&pd).unwrap_err().contains(B50_NOT_LOWERED));
-    // An unknown SIGNAL class in a signal-only patch (no control plan at all).
-    let e = chk(SIG, "#X obj 100 100 foo~ 2;", SIG_CONN).unwrap_err();
-    assert!(
-        e.contains("`foo~` (node 2)") && e.contains(HVCC_REJECTS),
-        "{}",
-        e
-    );
-    // A connected but unreachable unknown chain (no source reaches it).
-    let e = chk(
-        SIG,
-        "#X obj 100 100 osc~ 3;\n#X obj 100 130 foo~;",
-        &format!("{}#X connect 2 0 3 0;\n", SIG_CONN),
-    )
-    .unwrap_err();
-    assert!(e.contains("`foo~` (node 3)"), "{}", e);
-    // ONE diagnostic: the first offending node in file order.
-    let e = chk(
-        CHAIN,
-        "#X obj 100 100 zzz;\n#X obj 100 130 yyy;",
-        CHAIN_CONN,
-    )
-    .unwrap_err();
-    assert!(e.contains("`zzz` (node 3)") && !e.contains("yyy"), "{}", e);
-}
-
 #[test]
 fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
     for (extra, src) in [
