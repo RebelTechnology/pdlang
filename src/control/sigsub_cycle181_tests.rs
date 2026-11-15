@@ -5,8 +5,8 @@
 //! its own crate. The tests are unchanged except for dropping the `crate::control::` prefixes (now direct `use`);
 //! the `hv` / `named` helpers are re-created locally with the same bodies.
 use crate::control::{
-    check_hvcc_rejects, check_sig_subpatch, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,
-    SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,
+    check_hvcc_rejects, check_sig_subpatch, SIGSUB_EMPTY_OUTLET_REFUSAL,
+    SIGSUB_INNER_INLET_REFUSAL, SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,
 };
 use crate::pdparse::{Node, Patch, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_ZERO};
 use crate::pdtree::parse_patch_file;
