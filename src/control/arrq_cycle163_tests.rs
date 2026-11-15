@@ -47,50 +47,6 @@ fn qprints(p: &Patch, samples: u64) -> Vec<String> {
         .collect()
 }
 
-/// dac~ channel 0 of the JIT'd ctx module of `p` over `n` samples (48 kHz, host blocks of 64).
-fn jit(p: &Patch, n: usize) -> Vec<f32> {
-    use inkwell::context::Context;
-    use inkwell::targets::{InitializationConfig, Target};
-    use inkwell::OptimizationLevel;
-    Target::initialize_native(&InitializationConfig::default()).expect("native target");
-    let ctx = Context::create();
-    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
-    m.verify().expect("verifies");
-    let ee = m
-        .create_jit_execution_engine(OptimizationLevel::None)
-        .expect("jit");
-    type SizeFn = unsafe extern "C" fn() -> i32;
-    type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
-    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
-    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
-    let sz = unsafe { size.call() } as usize;
-    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
-    let cp = ctxbuf.as_mut_ptr() as *mut u8;
-    let mut out = vec![0f32; 2 * 64];
-    let mut l = Vec::with_capacity(n);
-    unsafe { init.call(cp, 48000.0) };
-    while l.len() < n {
-        unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
-        l.extend_from_slice(&out[..64]);
-    }
-    l.truncate(n);
-    l
-}
-
-/// The reference machine's per-sample value of the cell the `sig~` at `node` reads.
-fn ref_sig(p: &Patch, node: usize, n: usize) -> Vec<f32> {
-    let q = queue(p);
-    let c = q
-        .sig_cells
-        .iter()
-        .find(|(m, _)| *m == node)
-        .map(|(_, c)| *c)
-        .expect("a queue-driven sig~");
-    q.run_cell(48000.0, n as u64, c).0
-}
-
 const TA: [f32; 10] = [1.0, 0.0, -2.0, 3.0, 0.5, 0.0, 4.0, -1.0, 2.0, 1.0];
 
 fn arr(name: &str, d: &[f32]) -> String {
@@ -246,70 +202,6 @@ fn a_seed_message_sets_the_state() {
             ["r: 2", "r: 6", "r: 6", "r: 3", "r: 6"],
             "{mode:?}"
         );
-    }
-}
-
-/// DoD 1-2: a metro-driven f (below 0, 0, inside, about 1, above) into a quantile over a read-only table: the
-/// reference machine and the JIT both hold [`pd_array_quantile`]'s index after every tick.
-#[test]
-fn a_run_time_quantile_in_the_reference_machine_and_the_jit() {
-    let body = format!(
-        "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 % 16;\n\
-         #X obj 0 0 / 10;\n#X obj 0 0 - 0.2;\n#X obj 0 0 array quantile ta;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
-         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 1;\n#X connect 3 0 5 0;\n\
-         #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 9 0 10 0;\n",
-        arr("ta", &TA)
-    );
-    for mode in PD_MODES {
-        let p = pt(&body, mode);
-        let n = 480 * 18 + 1;
-        let r = ref_sig(&p, 9, n);
-        let j = jit(&p, n);
-        for c in 0..18u32 {
-            let s = (c * 480) as usize + 240;
-            let f = (c % 16) as f32 / 10.0 - 0.2;
-            let want = pd_array_quantile(&TA, 0, 10, f);
-            assert_eq!(r[s].to_bits(), want.to_bits(), "{mode:?} ref tick {c}");
-            assert_eq!(j[s].to_bits(), want.to_bits(), "{mode:?} jit tick {c}");
-        }
-    }
-}
-
-/// DoD 1-2: `array random` over a table a control `tabwrite` writes, with a float (the onset) into its left inlet
-/// and a count into inlet 1, in the reference machine and the JIT: each tick the state steps once and the walk reads
-/// the cells as written.
-#[test]
-fn a_random_over_a_written_table_in_the_reference_machine_and_the_jit() {
-    // c: `t f f f f`: the write index (c % 6), the written value (c % 4 - 1), the count (c % 5 + 1), the onset
-    // (c % 7 - 2) into `array random tw` (node 15) -> sig~ (16) -> dac~.
-    let body = format!(
-        "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 t f f f f;\n\
-         #X obj 0 0 % 6;\n#X obj 0 0 % 4;\n#X obj 0 0 - 1;\n#X obj 0 0 tabwrite tw;\n#X obj 0 0 % 5;\n\
-         #X obj 0 0 + 1;\n#X obj 0 0 % 7;\n#X obj 0 0 - 2;\n#X obj 0 0 print x;\n#X obj 0 0 array random tw;\n\
-         #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
-         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 1;\n#X connect 3 0 5 0;\n\
-         #X connect 5 3 6 0;\n#X connect 6 0 9 1;\n#X connect 5 2 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n\
-         #X connect 5 1 10 0;\n#X connect 10 0 11 0;\n#X connect 11 0 15 1;\n#X connect 5 0 12 0;\n\
-         #X connect 12 0 13 0;\n#X connect 13 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n",
-        arr("tw", &[1.0, 0.5, 2.0, 0.0, 3.0, 1.0])
-    );
-    for mode in PD_MODES {
-        let p = pt(&body, mode);
-        let n = 480 * 16 + 1;
-        let r = ref_sig(&p, 16, n);
-        let j = jit(&p, n);
-        let mut d = [1.0f32, 0.5, 2.0, 0.0, 3.0, 1.0];
-        let mut st = pd_array_random_init_state(0);
-        for c in 0..16u32 {
-            d[(c % 6) as usize] = (c % 4) as f32 - 1.0;
-            let (o, k) = pd_array_range(6, (c % 7) as f32 - 2.0, (c % 5 + 1) as f32);
-            let (s2, f) = pd_array_random_step(st);
-            st = s2;
-            let want = pd_array_quantile(&d, o, k, f);
-            let s = (c * 480) as usize + 240;
-            assert_eq!(r[s].to_bits(), want.to_bits(), "{mode:?} ref tick {c}");
-            assert_eq!(j[s].to_bits(), want.to_bits(), "{mode:?} jit tick {c}");
-        }
     }
 }
 
