@@ -33,7 +33,7 @@ pub(crate) struct Options {
     pub(crate) action: Action,
     pub(crate) emit_llvm: bool,
     pub(crate) target: Target,
-    /// `-O<n>`: the mid-end level (`pdlang::midend`); `None` means -O2 (docs/CLI.md).
+    /// `-O<n>`: the mid-end level (`pdlang_codegen::midend`); `None` means -O2 (docs/CLI.md).
     pub(crate) opt_level: Option<u8>,
     /// `-g`: accepted and recorded; no debug information is emitted yet.
     pub(crate) debug: bool,
@@ -52,7 +52,7 @@ pub(crate) struct Options {
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
     /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
-    pub(crate) compat: pdlang::pdparse::CompatMode,
+    pub(crate) compat: pdlang_front::pdparse::CompatMode,
     /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
     pub(crate) include: Vec<String>,
 }
@@ -226,8 +226,8 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
 
 /// The value of `-fcompat=<v>` (B105): `hvcc`, `libpd` or `pdlang` (cycle 111). The internal render commands share it.
 /// Cycle 110 (D1 step 1): the old `pd` was renamed `libpd`; it is refused with a message that says so.
-pub(crate) fn parse_compat(value: &str) -> Result<pdlang::pdparse::CompatMode, UsageError> {
-    pdlang::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
+pub(crate) fn parse_compat(value: &str) -> Result<pdlang_front::pdparse::CompatMode, UsageError> {
+    pdlang_front::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
         message: compat_error(value),
         notes: vec![COMPAT_VALUES_NOTE.to_string()],
     })
@@ -279,7 +279,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         max_sample_rate: None,
         noise_seeds: None,
         random_seeds: None,
-        compat: pdlang::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
+        compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
         include: Vec::new(),
     };
     let mut inputs: Vec<String> = Vec::new();
@@ -447,7 +447,7 @@ mod tests {
     /// a bad value named.
     #[test]
     fn fcompat_is_parsed() {
-        use pdlang::pdparse::CompatMode;
+        use pdlang_front::pdparse::CompatMode;
         assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // cycle 112 (D1)
         assert_eq!(opts(&["-fcompat=libpd", "x.pd"]).compat, CompatMode::Libpd);
         // Cycle 111 (D1 step 2): pdlang, a third mode; the default since cycle 112.

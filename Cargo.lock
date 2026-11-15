@@ -87,6 +87,7 @@ dependencies = [
  "inkwell",
  "pdlang-codegen",
  "pdlang-control",
+ "pdlang-driver",
  "pdlang-front",
 ]
 
@@ -103,6 +104,16 @@ dependencies = [
 name = "pdlang-control"
 version = "0.0.1"
 dependencies = [
+ "pdlang-front",
+]
+
+[[package]]
+name = "pdlang-driver"
+version = "0.0.1"
+dependencies = [
+ "inkwell",
+ "pdlang-codegen",
+ "pdlang-control",
  "pdlang-front",
 ]
 
