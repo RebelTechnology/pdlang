@@ -4150,9 +4150,11 @@ mod tests {
             add(p.to_string_lossy().into_owned(), "hvcc-libs", d);
         }
         let mut anchors: Vec<(String, String)> = Vec::new();
-        for stem in ["lower", "pdparse"] {
-            let s = std::fs::read_to_string(root.join("src").join(format!("{}.rs", stem)))
-                .expect("anchor source");
+        for (stem, rel) in [
+            ("lower", "src/lower.rs"),
+            ("pdparse", "crates/pdlang-front/src/pdparse.rs"),
+        ] {
+            let s = std::fs::read_to_string(root.join(rel)).expect("anchor source");
             extract_anchors(&s, stem, &mut anchors);
         }
         if let Ok(dir) = std::env::var("PDTREE_ANCHOR_DIR") {
