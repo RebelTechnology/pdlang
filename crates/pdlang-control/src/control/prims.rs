@@ -156,7 +156,7 @@ pub(super) const HV_TABREAD: &str = "@hv __tabread";
 pub(super) const HV_TABWRITE: &str = "@hv __tabwrite";
 pub(super) const HV_TABLEN: &str = "@hv __tablen";
 /// Cycle 50: the largest control table pdlang lowers (floats); hvcc has no bound.
-pub(crate) const MAX_TABLE_LEN: u64 = 1 << 20;
+pub const MAX_TABLE_LEN: u64 = 1 << 20;
 
 /// Cycle 50 (B19 step 13): one control table as hvcc builds it (quotes
 /// `harness/evidence/tables-cycle50/hvcc_quotes.txt` [P1]-[P8] [R1]-[R6] [C1]-[C5]): a `table NAME
@@ -165,12 +165,12 @@ pub(crate) const MAX_TABLE_LEN: u64 = 1 << 20;
 /// `hTable_init` / `hTable_initWithData` zero the buffer first). Under HV_SIMD_NONE (every oracle
 /// column) `hTable_getSize` == `hTable_getLength` == `len`.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TableDef {
-    pub(crate) name: String,
-    pub(crate) len: u32,
-    pub(crate) init: Vec<f32>,
+pub struct TableDef {
+    pub name: String,
+    pub len: u32,
+    pub init: Vec<f32>,
     /// `@hv_table` (hvcc's host API exposes it; pdlang does not, this cycle).
-    pub(crate) is_extern: bool,
+    pub is_extern: bool,
 }
 
 /// Cycle 50: the diagnostic prefix of a table shape pdlang refuses (hvcc's own verdict is named
@@ -179,7 +179,7 @@ pub(super) const TABLE_REFUSAL: &str = "control table";
 
 /// Cycle 50: does `patch` use control tables (a `tabread` / `tabwrite` box or an `#X array`
 /// record)? Only such a patch has its table declarations checked and stored (docs/STATE-ABI.md 4s).
-pub(crate) fn uses_control_tables(patch: &Patch) -> bool {
+pub fn uses_control_tables(patch: &Patch) -> bool {
     !patch.arrays.is_empty() || patch.nodes.iter().any(is_table_obj)
 }
 
@@ -217,7 +217,7 @@ fn array_size(text: &str) -> Option<u64> {
 /// Cycle 50: every control table of `patch` (the `#X array` records first, in file order, then
 /// the `table` objects in node order), as hvcc builds them; a shape hvcc rejects, or one whose
 /// hvcc reading is not verified, is refused (positioned, naming the cause).
-pub(crate) fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
+pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
     let mut defs: Vec<TableDef> = Vec::new();
     let mut add = |d: TableDef, at: &str| -> Result<(), String> {
         if d.is_extern
@@ -655,7 +655,7 @@ pub(crate) fn is_value_obj(n: &Node) -> bool {
 /// `hv_string_to_hash` (static/HvUtils.c:19-50, MurmurHash2, seed 0 ^ len) for
 /// the ASCII strings pdlang passes (`plain_symbol`): `msg_getHash` of a symbol
 /// element and `HeavyObject.get_hash` of a string case (the same algorithm).
-pub(crate) fn hv_hash_str(s: &str) -> u32 {
+pub fn hv_hash_str(s: &str) -> u32 {
     const N: u32 = 0x5bd1_e995;
     let b = s.as_bytes();
     let mut x: u32 = b.len() as u32;
@@ -911,7 +911,7 @@ pub(crate) fn pd_cvtt_i32(f: f32) -> i32 {
 /// clamped to 0 .. len) and the item count (`x_n < 0`: the rest; else `(int) x_n`, cut at the end; a negative count
 /// runs no item). Pd adds `nitem + arrayonset` in `int`; pdlang adds without overflow (a count within `len` of 2^31
 /// would wrap there and read past the table, undefined in Pd), so such a count reads to the end.
-pub(crate) fn pd_array_range(len: usize, onset: f32, count: f32) -> (usize, usize) {
+pub fn pd_array_range(len: usize, onset: f32, count: f32) -> (usize, usize) {
     let n = len as i64;
     let o = (pd_cvtt_i32(onset) as i64).clamp(0, n);
     let k = if count < 0.0 {
@@ -932,7 +932,7 @@ pub(crate) fn pd_array_range(len: usize, onset: f32, count: f32) -> (usize, usiz
 /// points: in order from 0.0. More: gcc's vector loop keeps two double lanes over groups of 4 points (lane 0 adds
 /// points 0 + 2 of each group, lane 1 points 1 + 3; the first group's sum is added to 0.0, except when the group count
 /// is 3 mod 4, where it is taken as it is), then lane 1 + lane 0, then the remaining 0-3 points in order.
-pub(crate) fn pd_array_sum(d: &[f32], o: usize, k: usize) -> f32 {
+pub fn pd_array_sum(d: &[f32], o: usize, k: usize) -> f32 {
     let x = &d[o..o + k];
     if k <= 6 {
         let mut s = 0.0f64;
@@ -958,7 +958,7 @@ pub(crate) fn pd_array_sum(d: &[f32], o: usize, k: usize) -> f32 {
 /// Cycle 157: `array_max_bang` / `array_min_bang` (x_array.c:778-840) as libpd's x_array.o computes them: from
 /// -1e30 (max) / 1e30 (min) and index -1, in order; the index moves on a strictly greater (smaller) point, the value
 /// is `maxss` / `minss` of it. Returns (value, index) as the floats Pd outputs.
-pub(crate) fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) {
+pub fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32, f32) {
     let mut best: f32 = if max { -1e30 } else { 1e30 };
     let mut besti: i64 = -1;
     for (i, v) in d[o..o + k].iter().enumerate() {
@@ -984,8 +984,7 @@ pub(crate) fn pd_array_extreme(d: &[f32], o: usize, k: usize, max: bool) -> (f32
 /// `k - 1` points, each positive point subtracted, the walk stops at the first `i` where the sum is below 0 (a NaN
 /// sum never is). Returns `i` as the float Pd outputs: relative to the onset, `k - 1` when the walk does not stop, 0
 /// for `k <= 1`.
-#[cfg(test)]
-pub(crate) fn pd_array_quantile(d: &[f32], o: usize, k: usize, f: f32) -> f32 {
+pub fn pd_array_quantile(d: &[f32], o: usize, k: usize, f: f32) -> f32 {
     let x = &d[o..o + k];
     let mut sum = 0.0f64;
     for v in x {
@@ -1613,7 +1612,7 @@ fn pd_msg_may_write(m: &Node, name: &str) -> bool {
 /// a `set` re-targets — a `tabread~` / `tabread4~` reader (cycle 169) or a `tabwrite~` writer (cycle 170)? Such a box
 /// re-targets those objects ([`pd_tab_set_names`] reads its names) and sends them nothing else. A box may target a
 /// mix (each edge checked), but every edge must reach a `set`-re-targeted signal object's inlet 0.
-pub(crate) fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
+pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
     if m.kind != NodeKind::Placeholder || m.name != "msg" {
         return false;
     }
@@ -1652,7 +1651,7 @@ pub(crate) fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
 /// inlet 0 names. Empty when `n` names no table. The refusal, naming the box, of a `set` there with no argument, with
 /// an argument that is not one constant plain symbol, naming no table of the patch (Pd posts "no such array" on the
 /// next float), or of a box with more than one table one of which `array size` resizes at run time (not built).
-pub(crate) fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
     let own = match n.args.first() {
         Some(Arg::Sym(s)) => s.clone(),
         _ => return Ok(Vec::new()),
@@ -1776,7 +1775,7 @@ fn pd_in_sig_subpatch(patch: &Patch, n: &Node) -> bool {
 /// writer (`tabwrite~` / `tabsend~` / `soundfiler`) also writes (cycle 160: `tabread~` / `tabread4~` are built; cycle
 /// 161: `tabosc4~` / `tabplay~`; cycle 162: the control `tabread4`), or a message / `send` addresses. (`array set`'s
 /// own shape is `pd_array_spec`'s, checked before the queue is built.)
-pub(crate) fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
     // Cycle 166 (w1-arrsize): the tables `array size` resizes at run time, their constant sizes checked first.
     let rsz = pd_resize_lens(patch)?;

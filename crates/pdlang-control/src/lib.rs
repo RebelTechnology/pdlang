@@ -4,9 +4,12 @@
 //! crate `pdlang` re-exports these modules under their old `crate::control::` / `crate::cyclone_classes::`
 //! paths.
 
+/// `crate::pdtree` is named only by the control unit tests (the front end parses the patch text).
+#[cfg(test)]
+pub(crate) use pdlang_front::pdtree;
 /// Re-export the front end under the old `crate::` paths so the control tree's `crate::pdparse` /
 /// `crate::pdtree` / `crate::expr` resolve unchanged inside this crate.
-pub(crate) use pdlang_front::{expr, pdparse, pdtree};
+pub(crate) use pdlang_front::{expr, pdparse};
 
 pub mod control;
 /// Cycle 177 (M8 O23): the cyclone signal-class name predicates both `control` and `lower` use.

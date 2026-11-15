@@ -57,21 +57,23 @@ pub(in crate::control) use ops::{
 };
 pub(crate) use ops::{
     binop_arg, binop_arg_mode, binop_arg_warning, binop_eval, binop_of, exp_clamp, float_obj_value,
-    pd_acoustic, pd_acoustic_k, pd_binop, pd_intdiv_i, pd_logexp, pd_mod_i, pd_pow_takes, pd_unop,
-    unop_eval, unop_k_log10, unop_k_log2, unop_of, x86_cvtt, BinOp, UnOp, PD_EXP_MAX_BITS,
-    PD_MAXLOG_BITS,
+    pd_acoustic, pd_binop, pd_intdiv_i, pd_logexp, pd_mod_i, pd_pow_takes, pd_unop, unop_eval,
+    unop_of, x86_cvtt,
+};
+pub use ops::{
+    pd_acoustic_k, unop_k_log10, unop_k_log2, BinOp, UnOp, PD_EXP_MAX_BITS, PD_MAXLOG_BITS,
 };
 mod prims;
+pub use prims::pd_array_quantile;
+pub use prims::TableDef;
 pub(crate) use prims::{
-    atom_hash, hv_hash_str, is_pd_array_box, is_value_obj, pd_array_count_dyn, pd_array_extreme,
-    pd_array_onset_dyn, pd_array_random_boxes, pd_array_range, pd_array_refusal,
-    pd_array_shape_refusal, pd_array_spec, pd_array_sum, pd_cvtt_i32, pd_mtab_init,
-    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_sigset_box, pd_tab_set_names,
-    pd_table_contents, pd_table_defined, pd_table_list_written_only, table_defs,
-    uses_control_tables, PdArrayOp, PdArraySpec, PdResize, TableDef, MAX_TABLE_LEN,
-    PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL,
-    PD_ARRAY_WALK_MSG_REFUSAL, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
-    PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
+    atom_hash, is_pd_array_box, is_value_obj, pd_array_count_dyn, pd_array_onset_dyn,
+    pd_array_random_boxes, pd_array_refusal, pd_array_shape_refusal, pd_array_spec, pd_cvtt_i32,
+    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_table_contents, pd_table_defined,
+    pd_table_list_written_only, PdArrayOp, PdArraySpec, PdResize, PD_ARRAY_DEFINE_MSG_REFUSAL,
+    PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,
+    PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL,
+    PD_TABLIST_RUNTIME_REFUSAL,
 };
 pub(in crate::control) use prims::{
     case_hash, del_is_stop, hash_atom, hash_refusal, is_hv_prim, is_table_obj, list_combine,
@@ -81,23 +83,30 @@ pub(in crate::control) use prims::{
     HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM,
     PD_LINE, PD_MTOF, PD_POWTODB, PD_RANDOM, PD_RMSTODB, PD_TIMER, TABLE_REFUSAL,
 };
+pub use prims::{
+    hv_hash_str, pd_mtab_init, pd_sigset_box, pd_tab_set_names, table_defs, uses_control_tables,
+    MAX_TABLE_LEN,
+};
+pub use prims::{pd_array_extreme, pd_array_range, pd_array_sum};
 #[cfg(test)]
 pub(crate) use prims::{
-    pd_array_quantile, switchcase_key, DEL_LONE_SYMBOL_REFUSAL, PD_ARRAY_KEEP_REFUSAL,
-    PD_ARRAY_POINTER_REFUSAL, PD_ARRAY_SET_REFUSAL, PD_RESIZE_SIG_CLASSES, PD_RESIZE_SIG_WHY,
+    switchcase_key, DEL_LONE_SYMBOL_REFUSAL, PD_ARRAY_KEEP_REFUSAL, PD_ARRAY_POINTER_REFUSAL,
+    PD_ARRAY_SET_REFUSAL, PD_RESIZE_SIG_CLASSES, PD_RESIZE_SIG_WHY,
 };
 mod expand;
 use expand::*;
 mod desugar;
-pub(crate) use desugar::{
+pub use desugar::{
     binop_arg_warnings, check_cyclone_bitwise_lets, check_pow_lets, desugar_gui,
     drop_cyclone_bitwise_messages, drop_plain_inlet_messages, else_knob_as_knob,
-    expand_clip_controls, expand_lop_controls, iemgui_init_value, insert_binop_vars,
-    insert_cyclone_cmp_vars, is_pd_value_box, lower_midi_remote_sends, pd_value_cell_node,
+    expand_clip_controls, expand_lop_controls, insert_binop_vars, insert_cyclone_cmp_vars,
+};
+pub(in crate::control) use desugar::{expand_values, observable_values};
+pub(crate) use desugar::{
+    iemgui_init_value, is_pd_value_box, lower_midi_remote_sends, pd_value_cell_node,
     pd_value_shape_refusal, PD_VALUE_ARGS_REFUSAL, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
     PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, VANILLA_SIG_BINOPS,
 };
-pub(in crate::control) use desugar::{expand_values, observable_values};
 #[cfg(test)]
 pub(crate) use desugar::{lower_pd_sends, symbol_led_msg, BF5_SIG_BINOPS, PD_VALUE_RENAME_REFUSAL};
 mod msg;
@@ -109,62 +118,70 @@ pub(in crate::control) use msg::{
     TRIGGER_S_REFUSAL, VALUE_DEL_REFUSAL,
 };
 pub(crate) use msg::{
-    bus_name, c_float_literal, is_seq_msg, parse_msg_body_opts, phasor_phase_bits, print_label,
-    split_msg, HV_TABREAD_REFUSAL, LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL,
-    SYMBOLATOM_REFUSAL,
+    bus_name, is_seq_msg, parse_msg_body_opts, phasor_phase_bits, print_label, split_msg,
+    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
 };
+pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
 mod sim;
 pub(crate) use sim::MAX_DISPATCHES;
-#[cfg(test)]
-pub(crate) use sim::PD_LS_SEND_SYNC;
+pub use sim::PD_LS_SEND_SYNC;
 pub(in crate::control) use sim::{
     list_fed_inlets, print_only_nodes, Sim, CTL_STACK_BYTES, MAX_DEPTH,
 };
 mod classes;
-pub(crate) use classes::{
-    check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_sig_subpatch,
-    is_signal_only_outlet_class, HVCC_REJECTS, SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
+pub use classes::check_lowered_classes;
+pub use classes::B50_NOT_LOWERED;
+pub(crate) use classes::{check_hvcc_rejects, check_lowered_classes_opts};
+pub use classes::{
+    check_lowered_classes_env, check_sig_subpatch, is_signal_only_outlet_class, HVCC_REJECTS,
+    SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
 };
 #[cfg(test)]
 pub(crate) use classes::{
-    check_lowered_classes, hvcc_class_source, B50_NOT_LOWERED, HVCC_CLASSES_LIBS,
-    SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL, SIGSUB_MESSAGE_REFUSAL,
-    SIGSUB_ZERO_REFUSAL,
+    hvcc_class_source, HVCC_CLASSES_LIBS, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,
+    SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,
 };
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
+pub use plan::random_step;
 #[cfg(test)]
-pub(crate) use plan::{ms2samples, pd_effect, pd_print_ts, pd_tpt, PD_VALUE_COUPLING_REFUSAL};
-pub(crate) use plan::{
-    pd_time, random_seed_of, random_step, PD_PRINT_EPS, PD_SIGOBJ_COUPLING_REFUSAL, PD_UNITS_PER_MS,
-};
+pub(crate) use plan::PD_VALUE_COUPLING_REFUSAL;
+pub use plan::{ms2samples, pd_effect, pd_print_ts, pd_tpt};
+pub use plan::{pd_time, PD_PRINT_EPS, PD_UNITS_PER_MS};
+pub(crate) use plan::{random_seed_of, PD_SIGOBJ_COUPLING_REFUSAL};
 mod timed;
+pub use timed::TEvent;
+pub use timed::TVal;
+pub use timed::ThrPlan;
 pub(in crate::control) use timed::{
     check_self_rearming, explore_timed, has_sigctl, is_ctl_supported_m, is_new_timed_refusal,
     pipe_arg_ms, refused_reason_m, snapshot_signal_order, thr_args, timed_eligible, timed_ms_ok,
     RawAtom, RawEv, TState, NESTED_INDEX_BASE,
 };
+pub use timed::{timer_value, ts_eval};
+pub use timed::{SigCtl, TAct, TAtom, TTree, TimedPlan, SIGCTL_THR_OUT_REFUSAL, TS_ONE_SAMPLE};
 #[cfg(test)]
 pub(crate) use timed::{
-    timer_value, ts_eval, TEvent, TVal, TsExpr, MAX_TIMED_LEAVES, SIGCTL_DEB_REFUSAL,
-    SIGCTL_SNAP_OUT_REFUSAL, TIMED_PIPE_ARGS, TIMED_SLOTS_REFUSAL, TIMED_TIMER_OUT,
-    TIMED_TS_REFUSAL,
+    TsExpr, MAX_TIMED_LEAVES, SIGCTL_DEB_REFUSAL, SIGCTL_SNAP_OUT_REFUSAL, TIMED_PIPE_ARGS,
+    TIMED_SLOTS_REFUSAL, TIMED_TIMER_OUT, TIMED_TS_REFUSAL,
 };
 pub(crate) use timed::{
-    SigCtl, TAct, TAtom, TTree, ThrPlan, TimedPlan, HV_DELAY_SLOTS, LIB_LOADBANG_TIE_REFUSAL,
-    LOADBANG_1000_REFUSAL, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SIGCTL_ARGS_REFUSAL,
-    SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL, SIGCTL_THR_OUT_REFUSAL,
-    SYMBOL_HASH_ARG_REFUSAL, TIMED_INLET_REFUSAL, TIMED_MS_REFUSAL, TIMED_QUEUE_REFUSAL,
-    TIMED_SR_FLOOR_HZ, TIMED_TIMER_ARGS, TS_ONE_SAMPLE, VCF_Q_STATIC_REFUSAL,
+    HV_DELAY_SLOTS, LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, RANDOM_SEED_RANGE_REFUSAL,
+    RANDOM_SEED_REFUSAL, SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL,
+    SIGCTL_MANY_REFUSAL, SYMBOL_HASH_ARG_REFUSAL, TIMED_INLET_REFUSAL, TIMED_MS_REFUSAL,
+    TIMED_QUEUE_REFUSAL, TIMED_SR_FLOOR_HZ, TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
 mod libs;
 use libs::*;
 mod host;
 #[cfg(test)]
 pub(in crate::control) use host::plain_host_recvs;
+pub use host::{has_midi_out_send, is_midi_obj, recv_label, HOST_MAX_FLOATS, HOST_NODES};
+pub(in crate::control) use host::{
+    host_send_of, plain_host_recvs_all, runtime_named_sender, split_sent_host, QUEUE_REFUSES_IT,
+};
 pub(crate) use host::{
-    has_midi_out_send, is_midi_in_obj, is_midi_in_recv, is_midi_obj, is_midi_out_obj, recv_label,
-    HOST_MAX_FLOATS, HOST_NODES, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,
+    is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, HOST_RECV_SIGNAL_REFUSAL, HOST_SEND_ANY,
     HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, MIDI_IN_RECEIVERS,
     MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
@@ -172,15 +189,15 @@ pub(crate) use host::{
     QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_UNOP_REFUSAL,
     QUEUE_VALUE_REFUSAL,
 };
-pub(in crate::control) use host::{
-    host_send_of, plain_host_recvs_all, runtime_named_sender, split_sent_host, QUEUE_REFUSES_IT,
-};
+pub use host::{HostEvent, HOST_SEND_LABEL};
 #[cfg(test)]
 pub(crate) use host::{
-    HostEvent, HOST_SEND_LABEL, MIDI_OUT_CLASSES, MIDI_OUT_SENDS, SENT_HOST_GLOBAL_CAUSE,
-    SENT_HOST_GLOBAL_MAX, SENT_HOST_LOCAL_CAUSE,
+    MIDI_OUT_CLASSES, MIDI_OUT_SENDS, SENT_HOST_GLOBAL_CAUSE, SENT_HOST_GLOBAL_MAX,
+    SENT_HOST_LOCAL_CAUSE,
 };
 mod params;
+pub use params::pd_biquad_stable;
+pub use params::pd_env_args;
 pub(in crate::control) use params::{
     binop_inlet_is_mixed, binop_mix_refusal, c63_queue_entry, c63_vcf_only_entry, c64_queue_entry,
     coupled_queue_eligible_c62, is_new_queue_refusal, midi_decoupled, midi_lib, mixed_binop_inlet,
@@ -189,30 +206,28 @@ pub(in crate::control) use params::{
     q_phasor_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
     queue_plan_with_signal_cells, STATIC_RUNTIME_TIMED_REFUSAL,
 };
+pub use params::{env_args, has_host_param, pd_biquad_list, queue_census, vcf_q_values};
 pub(crate) use params::{
-    env_args, extern_decl, has_host_param, param_coupling_failures, pd_biquad_list, queue_census,
-    random_seed_map, vcf_q_values, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
-    PARAM_SEND_SHAPE_REFUSAL, PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL,
+    extern_decl, param_coupling_failures, random_seed_map, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
+    MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_BIQUAD_SET_REFUSAL, QUEUE_OSC_PHASE_REFUSAL,
     QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
     QUEUE_SNAP_ENV_REFUSAL,
 };
 pub use params::{host_params, param_info_lines, ExternKind, HostParam};
 #[cfg(test)]
-pub(crate) use params::{
-    pd_biquad_stable, pd_env_args, ExternAttrs, MIXED_INLET_REFUSAL, PARAM_SIGNAL_REFUSAL,
-};
+pub(crate) use params::{ExternAttrs, MIXED_INLET_REFUSAL, PARAM_SIGNAL_REFUSAL};
 mod queue;
+pub use queue::cell_range_value;
+pub use queue::pd_tabread4;
 pub(in crate::control) use queue::rt_binop_ok;
-#[cfg(test)]
-pub(crate) use queue::{
-    cell_range_value, sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us,
+pub(crate) use queue::{line_words, pd_tab_index, rt_binop, rt_unop, QShape, THR_CELLS};
+pub use queue::{
+    pd_ms, samples_of, sclock_ms_unit, sclock_rule, sclock_units, CellOp, QAtom, QCond, QEnv,
+    QStmt, QueuePlan, SClock, PD_UNITS_PER_SEC, QE, QV, THR_ACTIVE, THR_FIRED, THR_HI, THR_HIDEAD,
+    THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
 };
-pub(crate) use queue::{
-    line_words, pd_ms, pd_tab_index, pd_tabread4, rt_binop, rt_unop, samples_of, sclock_ms_unit,
-    sclock_rule, sclock_units, CellOp, QAtom, QCond, QDelay, QEnv, QProc, QShape, QSnap, QStmt,
-    QTabDone, QTarget, QThr, QueuePlan, SClock, PD_UNITS_PER_SEC, QE, QV, THR_ACTIVE, THR_CELLS,
-    THR_FIRED, THR_HI, THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
-};
+pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
+pub use queue::{QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 mod queue_libs;
 use queue_libs::*;
 mod qsim;
@@ -237,24 +252,27 @@ mod t4;
 use t4::*;
 // Cycle 125 (w2-pipebound, B77): the pd-mode pending bound and pool size.
 mod pipebound;
+pub use pipebound::delay_slot_base;
 pub(in crate::control) use pipebound::pd_windows;
-pub(crate) use pipebound::{
-    delay_slot_base, delay_slot_count, PD_DELAY_SLOTS_MAX, PEND_WALK_CAP_PD,
-};
-mod build_queue;
+pub(crate) use pipebound::{delay_slot_count, PD_DELAY_SLOTS_MAX, PEND_WALK_CAP_PD};
+pub mod build_queue;
 #[cfg(test)]
 mod pipebound_cycle125_tests;
+pub use build_queue::q_tabsel_target;
+pub use build_queue::{
+    build_queue, pd_ctl_edge, q_hv_tabw_target, q_tabosc_target, q_tabplay_target, q_tabw_target,
+    tabw_ctl_src, HV_TABW_CMD, HV_TABW_SET_REFUSAL, HV_TABW_START_REFUSAL, HV_TABW_VAL,
+    PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL,
+};
 pub(crate) use build_queue::{
-    build_queue, pd_ctl_edge, pd_ctl_outlet, q_hv_tabw_target, q_tabosc_target, q_tabplay_target,
-    q_tabsel_target, q_tabw_target, tabw_ctl_src, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
-    HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL,
-    HV_TABW_VAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL,
+    pd_ctl_outlet, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SIZE,
     PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
 };
 pub(in crate::control) use build_queue::{qsize, queue_tabread};
 mod hvinit;
+pub use hvinit::lower_hv_init;
 pub(in crate::control) use hvinit::{init_class, init_priority, order_init, InitRx};
-pub(crate) use hvinit::{is_hv_init_recv, lower_hv_init, recv_bound};
+pub(crate) use hvinit::{is_hv_init_recv, recv_bound};
 #[cfg(test)]
 pub(crate) use hvinit::{
     HV_INIT_BOUND_REFUSAL, HV_INIT_EXTERN_REFUSAL, HV_INIT_GUI_REFUSAL, HV_INIT_PRIO_RANGE_REFUSAL,
@@ -266,16 +284,15 @@ pub(in crate::control) use ctlexpr::{check_expr_boxes, expr_connected_in, is_exp
 pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL};
 /// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
-pub(crate) use pdline::pd_line_is_ramp;
-#[cfg(test)]
-pub(crate) use pdline::{pd_bigorsmall, pd_line_nticks, PdLine};
+pub use pdline::pd_line_is_ramp;
+pub use pdline::{pd_bigorsmall, pd_line_nticks, PdLine};
 /// Cycle 116 (w1-pdrandom, D2): Pd's `random` for `-fcompat=libpd` / `pdlang`.
 mod pdrandom;
-#[cfg(test)]
-pub(crate) use pdrandom::pd_array_random_step;
+pub use pdrandom::pd_array_random_init_state;
+pub use pdrandom::pd_array_random_step;
+pub use pdrandom::pd_random_step;
 pub(crate) use pdrandom::{
-    pd_array_random_init_state, pd_atom_of, pd_random_init_state, pd_random_msg, pd_random_seed_of,
-    pd_random_step, PdAtom, PdRandomMsg,
+    pd_atom_of, pd_random_init_state, pd_random_msg, pd_random_seed_of, PdAtom, PdRandomMsg,
 };
 /// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=libpd` / `pdlang`.
 mod pdmetro;
@@ -297,12 +314,9 @@ pub(in crate::control) use params::{
     q_snap_sig_target, queue_signal_phasors,
 };
 pub(in crate::control) use pdctlline::{pd_line_creation, pd_line_text};
-#[cfg(test)]
-pub(crate) use pdctlline::{pd_line_done, pd_line_go, pd_line_value};
-pub(crate) use pdctlline::{
-    pd_line_init, PD_LINE_CELLS, PD_LINE_DONE_SINCE, PL_GOT, PL_GRAIN, PL_IN1, PL_INV, PL_PREV,
-    PL_SET, PL_TARGET, PL_TTIME,
-};
+pub use pdctlline::{pd_line_done, pd_line_go, pd_line_value};
+pub(crate) use pdctlline::{pd_line_init, PD_LINE_CELLS, PL_GOT, PL_GRAIN};
+pub use pdctlline::{PD_LINE_DONE_SINCE, PL_IN1, PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
 #[cfg(test)]
 pub(in crate::control) use pipebound::{cmp_iv, pd_dispatches};
 #[cfg(test)]
@@ -333,7 +347,7 @@ mod pdrecvorder_cycle132_tests;
 
 /// One compile-time message atom.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum MAtom {
+pub enum MAtom {
     /// A float (already rounded to binary32 the way hvcc's C literal is).
     F(f32),
     /// `bang`.
@@ -357,7 +371,7 @@ pub(crate) enum BoxAtom {
 /// A state update applied to a `line~` / `phasor~` cell (DESIGN-control 4.4-4.5),
 /// or (cycle 39) a `print` call.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum CtlOp {
+pub enum CtlOp {
     /// `line~` `<v> <ms>`: x = (n > 0) ? x + m : t; n = (int) ms2samples(ms);
     /// m = (v - x) / (float) n; t = v. `node` is the line~ node index.
     LineRamp { node: usize, v: f32, ms: f32 },
@@ -382,24 +396,24 @@ pub(crate) enum CtlOp {
 
 /// One scheduled `del` bang (a queue entry that is not cancelled).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Dispatch {
+pub struct Dispatch {
     /// The dispatch whose propagation scheduled this one (`None` = the root
     /// loadbang dispatch).
-    pub(crate) parent: Option<usize>,
+    pub parent: Option<usize>,
     /// Insertion rank within the parent's propagation (0, 1, ...; gaps where a
     /// scheduled bang was cancelled again in the same propagation).
-    pub(crate) dfs: u32,
+    pub dfs: u32,
     /// The `del` node that fires.
     pub(crate) del_node: usize,
     /// The del time (ms, f32) in effect when it was scheduled.
-    pub(crate) ms: f32,
+    pub ms: f32,
     /// The updates its propagation applies, in order.
-    pub(crate) ops: Vec<CtlOp>,
+    pub ops: Vec<CtlOp>,
 }
 
 /// How a `phasor~` node is driven.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PhasorMode {
+pub enum PhasorMode {
     /// A signal on inlet 0: hvcc's `__phasor~f` (control only on inlet 1).
     Signal,
     /// No signal on inlet 0 but message edges: `__phasor_k~f` with a mutable
@@ -411,64 +425,64 @@ pub(crate) enum PhasorMode {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct ControlPlan {
     /// Updates of the loadbang instant (ts 0), applied by init.
-    pub(crate) root_ops: Vec<CtlOp>,
+    pub root_ops: Vec<CtlOp>,
     /// Every `del` dispatch (parents precede children).
-    pub(crate) dispatches: Vec<Dispatch>,
+    pub dispatches: Vec<Dispatch>,
     /// Every `line~` node index, file order (one cell group each).
-    pub(crate) lines: Vec<usize>,
+    pub lines: Vec<usize>,
     /// Every `phasor~` node with an incoming edge, and how it is driven.
-    pub(crate) phasors: Vec<(usize, PhasorMode)>,
+    pub phasors: Vec<(usize, PhasorMode)>,
     /// Cycle 36: every `osc~` with an incoming message edge (file order). Its
     /// inner phasor is `__phasor_k~f` (`libs/pd/osc~.pd`), driven by
     /// [`CtlOp::PhasorFreq`] / [`CtlOp::PhasorPhase`] exactly like a
     /// message-driven `phasor~`.
-    pub(crate) oscs: Vec<usize>,
+    pub oscs: Vec<usize>,
     /// Cycle 36: every `sig~` with an incoming message edge (file order) and
     /// its initial value (the creation arg, default 0), driven by
     /// [`CtlOp::SigSet`].
-    pub(crate) sigs: Vec<(usize, f32)>,
+    pub sigs: Vec<(usize, f32)>,
     /// Cycle 45: the timed class (`del` / `pipe` / `timer` dispatches reaching
     /// `print`), docs/DESIGN-control-timed.md section 6 step 1. `None` on every
     /// patch the static schedule lowers (their plan, IR and bytes are unchanged).
-    pub(crate) timed: Option<TimedPlan>,
+    pub timed: Option<TimedPlan>,
     /// Cycle 46: the run-time control queue (self-rearming delays: `metro`, control
     /// `line`), docs/DESIGN-control-timed.md section 6 step 2. `None` on every patch
     /// an earlier path lowers (their plan, IR and bytes are unchanged).
-    pub(crate) queue: Option<QueuePlan>,
+    pub queue: Option<QueuePlan>,
     /// Cycle 52 (D102): one clang-style `pdlang: warning:` line per receive name with no
     /// in-patch sender (lowered as never firing). Printed on stderr by the lowering; never part
     /// of the emitted module.
-    pub(crate) warnings: Vec<String>,
+    pub warnings: Vec<String>,
     /// Cycle 94 (B102): the connected plain receives that HAVE an in-patch sender in a plan WITHOUT host input (the static or
     /// timed schedule: the run-time queue refused the patch): (first receive node of the name, name, the queue's cause). hvcc
     /// delivers a host message to such a receive; this plan exports no `pdlang_send_message`. One `warning:` per entry on the
     /// ctx ABI (printed by the lowering, stderr only; the emitted module is unaffected). Empty on every queue plan.
-    pub(crate) no_host_input: Vec<(usize, String, String)>,
+    pub no_host_input: Vec<(usize, String, String)>,
     /// Cycle 53 (w1-sigctl): the signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
-    pub(crate) sigctl: Option<SigCtl>,
+    pub sigctl: Option<SigCtl>,
     /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md section 3 item 1): under `-fcompat=libpd`, the
     /// static schedule's dispatches in Pd's delivery order with their Pd times (rules X + O), delivered at
     /// 64-sample tick starts (rule T). `None` in hvcc mode and on every plan with a timed or queue part
     /// (unchanged IR). Cycle 107: `Some` (empty) on a pd-mode plan with no dispatch too; its `line~`s
     /// take rule L (Pd's block ramp) whenever this is `Some`.
-    pub(crate) pd_ticks: Option<PdTicks>,
+    pub pd_ticks: Option<PdTicks>,
 }
 
 /// Cycle 105: the pd-mode static schedule (docs/DESIGN-pd-ticks.md section 3 item 1). Per delivery rank:
 /// the dispatch's Pd time `s` (Pd units, 14112 per ms; sample-rate independent) and the dispatch index.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub(crate) struct PdTicks {
+pub struct PdTicks {
     /// Per rank: Pd time `s` (ascending; ties in set order).
-    pub(crate) s: Vec<f64>,
+    pub s: Vec<f64>,
     /// Per rank: the dispatch index into [`ControlPlan::dispatches`].
-    pub(crate) ord: Vec<usize>,
+    pub ord: Vec<usize>,
     /// Cycle 124 (B115 part 2b-ii, the `sample-clock` deviation, `-fcompat=pdlang`): the times are the sample clock's
     /// ([`SClock`]: each child `s(parent) + units(max((float)ms, 0) * per)`, computed at init from the run-time sr),
     /// sorted at init by `(s, parent rank, dfs)` as `s` / `ord` above sort Pd's times, and each dispatch is delivered at
     /// the start of the tick that holds its time (cycle 129, B122, operator decision K4: Pd's tick rule; cycle 124
     /// delivered it at its own sample). `s` / `ord` then only fix the plan's Pd order for the tests.
-    pub(crate) sclock: bool,
+    pub sclock: bool,
 }
 
 /// Classes that make a patch "have control" (engage this module).
@@ -522,7 +536,7 @@ fn is_ctl_supported(n: &Node) -> bool {
 /// Cycle 40: a patch made only of lowered control objects (and comments): no
 /// signal object, no `dac~`, nothing hvcc would compute audio for. Such a patch
 /// (hvcc's test-empty_patch, test-hanging_binop) renders silent stereo.
-pub(crate) fn is_control_only(patch: &Patch) -> bool {
+pub fn is_control_only(patch: &Patch) -> bool {
     let defs = table_defs(patch).unwrap_or_default();
     patch.nodes.iter().all(|n| match n.kind {
         NodeKind::Placeholder => {

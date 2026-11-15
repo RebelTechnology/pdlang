@@ -13,7 +13,7 @@ use super::{
 /// `HLangBinop.__HEAVY_DICT`, docs/DESIGN-control-runtime.md section 10), and
 /// `atan2` (`libs/pd/atan2.pd` -> `@hv_obj __atan2`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BinOp {
+pub enum BinOp {
     Add,
     Sub,
     Mul,
@@ -163,8 +163,8 @@ pub(crate) fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
 
 /// Cycle 133 (w1-pdbinop): `exp_float`'s constant above `MAXLOG` (`.LC3` of x_arithmetic.o, `expf(87.3365)` as
 /// Pd's float literal) and the `MAXLOG` it compares against in double (`.LC4`).
-pub(crate) const PD_EXP_MAX_BITS: u32 = 0x7e7f_fd34;
-pub(crate) const PD_MAXLOG_BITS: u64 = 0x4055_d589_374b_c6a8;
+pub const PD_EXP_MAX_BITS: u32 = 0x7e7f_fd34;
+pub const PD_MAXLOG_BITS: u64 = 0x4055_d589_374b_c6a8;
 
 /// The binop of a class name, if lowered.
 pub(crate) fn binop_of(name: &str) -> Option<BinOp> {
@@ -598,7 +598,7 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
 /// only as a `pd @hv_obj log2` / `log10` sub-patch (HLangUnop `__log2` /
 /// `__log10`; pdparse names that node `@hv_obj log2`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UnOp {
+pub enum UnOp {
     Abs,
     Sin,
     Cos,
@@ -674,16 +674,16 @@ pub(crate) fn is_pd_acoustic(op: UnOp) -> bool {
 /// build; `harness/evidence/pdmtof-cycle127/RESULTS.md` section 1), as their bit patterns: mtof `0.0577622650`,
 /// `8.17579891564`; ftom `0.12231220585`, `17.3123405046`; powtodb / rmstodb `10/LOGTEN`, `20/LOGTEN`, the
 /// shared `100.0`; dbtopow / dbtorms `LOGTEN*0.1`, `LOGTEN*0.05`.
-pub(crate) mod pd_acoustic_k {
-    pub(crate) const MTOF_A: u64 = 0x3fad_9303_fe3c_5b7b;
-    pub(crate) const MTOF_B: u64 = 0x4020_5a02_50c2_b12f;
-    pub(crate) const FTOM_A: u64 = 0x3fbf_4fda_4c07_01b6;
-    pub(crate) const FTOM_B: u64 = 0x4031_4ff5_8c1c_7920;
-    pub(crate) const POWTODB_K: u64 = 0x4011_5f2c_ed38_4f28;
-    pub(crate) const RMSTODB_K: u64 = 0x4021_5f2c_ed38_4f28;
-    pub(crate) const HUNDRED: u64 = 0x4059_0000_0000_0000;
-    pub(crate) const DBTOPOW_K: u64 = 0x3fcd_791c_5f88_8824;
-    pub(crate) const DBTORMS_K: u64 = 0x3fbd_791c_5f88_8824;
+pub mod pd_acoustic_k {
+    pub const MTOF_A: u64 = 0x3fad_9303_fe3c_5b7b;
+    pub const MTOF_B: u64 = 0x4020_5a02_50c2_b12f;
+    pub const FTOM_A: u64 = 0x3fbf_4fda_4c07_01b6;
+    pub const FTOM_B: u64 = 0x4031_4ff5_8c1c_7920;
+    pub const POWTODB_K: u64 = 0x4011_5f2c_ed38_4f28;
+    pub const RMSTODB_K: u64 = 0x4021_5f2c_ed38_4f28;
+    pub const HUNDRED: u64 = 0x4059_0000_0000_0000;
+    pub const DBTOPOW_K: u64 = 0x3fcd_791c_5f88_8824;
+    pub const DBTORMS_K: u64 = 0x3fbd_791c_5f88_8824;
 }
 
 /// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics on a float, as libpd.a's `x_acoustics.o` computes it
@@ -781,10 +781,10 @@ pub(crate) fn exp_clamp() -> f32 {
 
 /// `1.442695040888963f` / `0.434294481903252f` (HvControlUnop.c:36-37): C float
 /// literals, rounded once from the decimal.
-pub(crate) fn unop_k_log2() -> f32 {
+pub fn unop_k_log2() -> f32 {
     "1.442695040888963".parse::<f32>().expect("literal")
 }
-pub(crate) fn unop_k_log10() -> f32 {
+pub fn unop_k_log10() -> f32 {
     "0.434294481903252".parse::<f32>().expect("literal")
 }
 

@@ -110,7 +110,7 @@ pub(super) const MAX_DEPTH: usize = 256;
 /// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
 /// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
 /// harness/evidence/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
-pub(crate) const PD_LS_SEND_SYNC: bool = true;
+pub const PD_LS_SEND_SYNC: bool = true;
 /// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
 /// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].

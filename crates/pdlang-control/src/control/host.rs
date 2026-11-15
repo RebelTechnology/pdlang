@@ -53,8 +53,7 @@ pub(crate) const QUEUE_ARGS_REFUSAL: &str =
 
 /// Cycle 54: one step of a host event list: `Ok((hash, delay_ms, floats))` = a
 /// `pdlang_send_message` call between blocks, `Err(n)` = a `pdlang_process` of n samples.
-#[cfg(test)]
-pub(crate) type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
+pub type HostEvent = Result<(u32, f64, Vec<f32>), u32>;
 
 /// Cycle 54 (B60 step 1): hvcc's MIDI input objects (libs/pd/<x>in.pd, quotes [L1]-[L8]).
 pub(crate) const MIDI_IN_CLASSES: [&str; 8] = [
@@ -81,10 +80,10 @@ pub(crate) const MIDI_IN_RECEIVERS: [&str; 8] = [
 ];
 /// Cycle 54: host messages of 1..=HOST_MAX_FLOATS floats are delivered (one compiled dispatch
 /// target per receiver and float count); any other count is refused by `pdlang_send_message`.
-pub(crate) const HOST_MAX_FLOATS: u32 = 4;
+pub const HOST_MAX_FLOATS: u32 = 4;
 /// Cycle 54: queue nodes for pending host messages (hvcc: an 11 KB input ring buffer, test_midi.cpp's
 /// `hv_heavy_new_with_options(48000.0, 10, 11, 0)`); a send beyond them returns 0 (hvcc: false).
-pub(crate) const HOST_NODES: u32 = 256;
+pub const HOST_NODES: u32 = 256;
 /// Cycle 54: a MIDI input object whose patch couples control and signal objects.
 /// Cycle 88 (B99 (b)): such a patch is lowered when every coupling is one the host-parameter path lowers
 /// (`control::plan::midi_signal_plan`); the text names the rest, and the failing coupling is appended.
@@ -274,7 +273,7 @@ pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses 
 
 /// Cycle 93 (B-OP7 (c)): how a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
 /// box (desugar_gui's body tag), every other receive its own class and index.
-pub(crate) fn recv_label(patch: &Patch, i: usize) -> (String, String) {
+pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
     match patch.node(i) {
         Some(n) if n.body.len() == 3 && n.body[0] == GUI_GEN_TAG => {
             (n.body[1].clone(), n.body[2].clone())
@@ -329,8 +328,7 @@ pub(crate) const HOST_SEND_ANY_SHAPE_REFUSAL: &str = "a message into an extern M
      whatever its type, and a symbol's bits are a pointer, so hvcc's own output is build dependent)";
 /// Cycle 55: the reference trace's label for a host-output call (`QMachine` / `QueuePlan::run_host`):
 /// this prefix + the send hash as 8 hex digits; never a `print` label (those are plain symbols).
-#[cfg(test)]
-pub(crate) const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
+pub const HOST_SEND_LABEL: &str = "\u{1}pdlang_host_send:";
 
 /// Cycle 55: is `n` one of the MIDI output objects pdlang lowers?
 pub(crate) fn is_midi_out_obj(n: &Node) -> bool {
@@ -339,12 +337,12 @@ pub(crate) fn is_midi_out_obj(n: &Node) -> bool {
 
 /// Cycle 89 (B99 (c)): does `patch` hold a user `s __hv_<x>out @hv_param` (a host output call, with or without a MIDI
 /// output object)? A dac~-less patch with one reports the control diagnostic, not "patch has no dac~ node".
-pub(crate) fn has_midi_out_send(patch: &Patch) -> bool {
+pub fn has_midi_out_send(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| host_send_of(n).is_some())
 }
 
 /// Cycle 55: a MIDI input or output object (a patch with one goes to the run-time queue path).
-pub(crate) fn is_midi_obj(n: &Node) -> bool {
+pub fn is_midi_obj(n: &Node) -> bool {
     is_midi_in_obj(n) || is_midi_out_obj(n)
 }
 

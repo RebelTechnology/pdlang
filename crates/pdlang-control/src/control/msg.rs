@@ -38,7 +38,7 @@ pub(super) const SIGNAL_TABLE_REFUSAL: &str = "signal-rate table objects are not
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
 /// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`).
-pub(crate) const HV_TABREAD_REFUSAL: &str =
+pub const HV_TABREAD_REFUSAL: &str =
     "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table \
      nothing writes, with no message into the reader";
 
@@ -99,7 +99,7 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
 /// f64)` is the shortest round-trip decimal (the same value as Python's repr),
 /// and `str::parse::<f32>` rounds a decimal correctly (nearest-even) — no double
 /// rounding through the f64.
-pub(crate) fn c_float_literal(v: f64) -> f32 {
+pub fn c_float_literal(v: f64) -> f32 {
     let s = format!("{:?}", v);
     s.parse::<f32>().unwrap_or(v as f32)
 }

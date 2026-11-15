@@ -47,7 +47,7 @@ pub(crate) fn delay_slot_count(bound: u32, pd: bool) -> usize {
 }
 
 /// The first slot of delay `d`'s pool among all delays' slots (pools in delay order; `d == delays.len()` = the total).
-pub(crate) fn delay_slot_base(delays: &[QDelay], d: usize) -> usize {
+pub fn delay_slot_base(delays: &[QDelay], d: usize) -> usize {
     delays[..d].iter().map(|x| x.slots as usize).sum()
 }
 

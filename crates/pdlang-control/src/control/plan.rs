@@ -1630,12 +1630,12 @@ impl ControlPlan {
     }
 
     /// The drive mode of a `phasor~` node (`None`: no incoming edge).
-    pub(crate) fn phasor_mode(&self, node: usize) -> Option<PhasorMode> {
+    pub fn phasor_mode(&self, node: usize) -> Option<PhasorMode> {
         self.phasors.iter().find(|p| p.0 == node).map(|p| p.1)
     }
 
     /// Every op of the plan (root first, then dispatches in order).
-    pub(crate) fn all_ops(&self) -> impl Iterator<Item = &CtlOp> {
+    pub fn all_ops(&self) -> impl Iterator<Item = &CtlOp> {
         self.root_ops
             .iter()
             .chain(self.dispatches.iter().flat_map(|d| d.ops.iter()))
@@ -1689,7 +1689,7 @@ impl ControlPlan {
 /// `state = (hv_uint32_t)(((unsigned long long) state * 279470273UL) % 4294967291UL)`,
 /// output `((float)(state >> 9)) * 0.00000011920929f` (the C literal rounded to
 /// binary32, one f32 multiply). Returns (new state, output).
-pub(crate) fn random_step(state: u32) -> (u32, f32) {
+pub fn random_step(state: u32) -> (u32, f32) {
     let s = ((state as u64 * 279_470_273u64) % 4_294_967_291u64) as u32;
     let f = ((s >> 9) as f32) * c_float_literal(0.000_000_119_209_29);
     (s, f)
@@ -1706,34 +1706,32 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
 
 /// hvcc's `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0)`
 /// (HeavyContext.hpp:39) — the reference for the IR's init arithmetic.
-#[cfg(test)]
-pub(crate) fn ms2samples(ms: f32, sr: f64) -> u32 {
+pub fn ms2samples(ms: f32, sr: f64) -> u32 {
     let m = if ms > 0.0 { ms } else { 0.0 }; // fmaxf(0, ms): NaN -> 0
     (m as f64 * sr / 1000.0) as u32
 }
 
 /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md rule X): Pd's `TIMEUNITPERMSEC`
 /// (`m_sched.c:21`: 32 * 441 Pd time units per ms).
-pub(crate) const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
+pub const PD_UNITS_PER_MS: f64 = 32.0 * 441.0;
 
 /// Cycle 105 (rule T): Pd's `SYSTIMEPERTICK` at sample rate `sr`, as `m_sched.c:21-24` computes it:
 /// `(double)((float)64 / (float)sr) * 14112000` (the tick length is rounded to binary32 first).
-#[cfg(test)]
-pub(crate) fn pd_tpt(sr: f64) -> f64 {
+pub fn pd_tpt(sr: f64) -> f64 {
     (64.0f32 / sr as f32) as f64 * (PD_UNITS_PER_MS * 1000.0)
 }
 
 /// Cycle 105 (rule X): the Pd time of a `clock_delay(ms)` set at Pd time `parent`:
 /// `parent + 14112 * (double) ms` (`m_sched.c:113-119`), with a negative / NaN delay as 0 (`x_time.c`
 /// `delay_ft` clamps at 0; pdlang's `ms2samples` maps NaN to 0 alike).
-pub(crate) fn pd_time(parent: f64, ms: f32) -> f64 {
+pub fn pd_time(parent: f64, ms: f32) -> f64 {
     let m = if ms > 0.0 { ms } else { 0.0 };
     parent + PD_UNITS_PER_MS * m as f64
 }
 
 /// Cycle 109 (rule P, docs/DESIGN-pd-ticks.md "`print` time as built"): the slack added before the floor of
 /// [`pd_print_ts`], in samples (2^-7, below the `%.3f` ms rounding of the print shims, 0.024 samples at 48 kHz).
-pub(crate) const PD_PRINT_EPS: f64 = 1.0 / 128.0;
+pub const PD_PRINT_EPS: f64 = 1.0 / 128.0;
 
 /// Cycle 109 (rule P): the sample a pd-mode `print` reports for a message of Pd time `s` at sample rate `sr`:
 /// `floor(s * 64 / TPT + PD_PRINT_EPS)`, saturated to u32. Pd's logical time while the print runs
@@ -1741,8 +1739,7 @@ pub(crate) const PD_PRINT_EPS: f64 = 1.0 / 128.0;
 /// for a host message); Pd computes 64 samples per `TPT` ([`pd_tpt`]), so `s * 64 / TPT` is the sample index that
 /// time falls on in Pd's own audio stream. The slack absorbs the f64 rounding of `A`'s accumulation and of the
 /// binary32 tick: a tick start reports `64 k`, not `64 k - 1`. The IR computes the same expression.
-#[cfg(test)]
-pub(crate) fn pd_print_ts(s: f64, sr: f64) -> u32 {
+pub fn pd_print_ts(s: f64, sr: f64) -> u32 {
     let x = s * 64.0 / pd_tpt(sr) + PD_PRINT_EPS;
     // `as` saturates (NaN -> 0), as the IR's `fptoui.sat`.
     x.floor() as u32
@@ -1752,8 +1749,7 @@ pub(crate) fn pd_print_ts(s: f64, sr: f64) -> u32 {
 /// `64 * k` for the tick k with `A_k <= s < A_(k+1)`, `A_0 = 0`, `A_(k+1) = A_k + TPT` accumulated in
 /// f64 exactly as `sched_tick` does (`m_sched.c:365-390`). A reference model (unit tests); the IR does
 /// the same accumulation at run time. Panics past 2^26 ticks (a test bound, never reached by a case).
-#[cfg(test)]
-pub(crate) fn pd_effect(s: f64, sr: f64) -> u32 {
+pub fn pd_effect(s: f64, sr: f64) -> u32 {
     let p = pd_tpt(sr);
     let mut a = 0.0f64;
     for k in 0..(1u32 << 26) {

@@ -273,7 +273,7 @@ fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
 /// kept after the mark), so every control path fires it with the init bang; the order is [`order_init`]'s. A
 /// patch with none is returned unchanged. Refused first: a send to `__hv_init`, an extern init receiver, a GUI
 /// receive named `__hv_init`.
-pub(crate) fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
+pub fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
     let has_init = patch
         .nodes
         .iter()

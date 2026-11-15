@@ -1,6 +1,5 @@
 //! The TIMED static class: symbolic timestamps, the decision tree over sample rates (`TimedPlan`).
 
-#[cfg(test)]
 use super::ms2samples;
 use super::{
     c_float_literal, cerr, ctl_succ, del_arg_ms, del_is_stop, expr_connected_in, is_ctl_supported,
@@ -281,8 +280,7 @@ pub(crate) const SIGCTL_MANY_REFUSAL: &str =
 pub(crate) const SIGCTL_SNAP_OUT_REFUSAL: &str =
     "a `snapshot~` output that reaches anything but a \
      `print` inlet directly: its value is a run-time signal sample (cycle 53, like `timer`)";
-pub(crate) const SIGCTL_THR_OUT_REFUSAL: &str =
-    "a `threshold~` output that reaches anything but `print` \
+pub const SIGCTL_THR_OUT_REFUSAL: &str = "a `threshold~` output that reaches anything but `print` \
      (directly or through a `bng`): its bangs are run-time signal events (cycle 53)";
 pub(crate) const SIGCTL_ARGS_REFUSAL: &str =
     "creation args of a signal -> control object that hvcc's \
@@ -395,7 +393,7 @@ pub(crate) type TsExpr = Vec<f32>;
 /// Cycle 53: the term of a [`TsExpr`] that is exactly ONE SAMPLE at every sample rate (hvcc's
 /// `snapshot~` output, `(i + HV_N_SIMD) & ~mask` = i + 1 under HV_SIMD_NONE [N2]). Every real ms
 /// term is > 0, so this negative value is never a delay; it sorts first.
-pub(crate) const TS_ONE_SAMPLE: f32 = -1.0;
+pub const TS_ONE_SAMPLE: f32 = -1.0;
 
 fn is_one_sample(ms: f32) -> bool {
     ms.to_bits() == TS_ONE_SAMPLE.to_bits()
@@ -417,7 +415,6 @@ fn ts_push_sample(t: &TsExpr) -> TsExpr {
 }
 
 /// One term's samples: `ms2samples`, or 1 for [`TS_ONE_SAMPLE`].
-#[cfg(test)]
 pub(crate) fn term_samples(ms: f32, sr: f64) -> u32 {
     if is_one_sample(ms) {
         1
@@ -438,7 +435,7 @@ fn ts_push(t: &TsExpr, ms: f32) -> TsExpr {
 /// One atom of a timed print: a compile-time constant, or (`timer`) a value the
 /// init code computes in f32 from two timestamps (index into the event's timers).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum TAtom {
+pub enum TAtom {
     C(MAtom),
     Timer(usize),
     /// Cycle 53: the value `snapshot~` read (its ctx cell, written at the end of the read sample).
@@ -449,7 +446,7 @@ pub(crate) enum TAtom {
 /// Cycle 53 (w1-sigctl): what a timed template DOES when its event is delivered (before the
 /// sample, like a print). `Print` for every template of a plan without a signal -> control class.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum TAct {
+pub enum TAct {
     /// `pdlang_host_print` (the template's label + atoms).
     Print,
     /// A float into a message-driven `sig~` (`sVarf_onMessage`, [O2]): its value cell := v.
@@ -470,47 +467,47 @@ pub(crate) enum TAct {
 /// args as sSchmitt_init stores them [T3] and, per outlet (0 trigger, 1 rest), the print labels a
 /// bang out of it reaches (through bng's `__cast_b`), in hvcc's call order.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ThrPlan {
-    pub(crate) node: usize,
-    pub(crate) t_val: f32,
-    pub(crate) t_deb: f32,
-    pub(crate) r_val: f32,
-    pub(crate) r_deb: f32,
-    pub(crate) outs: [Vec<String>; 2],
+pub struct ThrPlan {
+    pub node: usize,
+    pub t_val: f32,
+    pub t_deb: f32,
+    pub r_val: f32,
+    pub r_deb: f32,
+    pub outs: [Vec<String>; 2],
     /// Cycle 109 (rule P, `patch.compat`): under -fcompat=libpd a bang's print reports Pd's logical time, the end of
     /// the tick that computed the crossing (`threshold_tilde_tick` runs from a 0-delay clock set during
     /// `dsp_tick`, `d_ctl.c:797-840`, `m_sched.c:386-389`).
-    pub(crate) pd: bool,
+    pub pd: bool,
 }
 
 /// Cycle 53: the signal -> control objects of a timed plan (at most one of each).
 #[derive(Clone, Debug, PartialEq, Default)]
-pub(crate) struct SigCtl {
+pub struct SigCtl {
     /// The `snapshot~` nodes, in hvcc's signal-function order (their values feed
     /// `TAtom::Snap(k)` print atoms only). Cycle 53: at most one; cycle 56: several, all on the
     /// root canvas.
-    pub(crate) snaps: Vec<usize>,
-    pub(crate) thr: Option<ThrPlan>,
+    pub snaps: Vec<usize>,
+    pub thr: Option<ThrPlan>,
     /// Cycle 113 (w2-snapshot, D2): under -fcompat=libpd / pdlang (`patch.compat`), each snapshot~'s value cell
     /// holds the last sample of the last computed tick (Pd's `snapshot_tilde_perform`) and a bang reads it at once.
-    pub(crate) pd: bool,
+    pub pd: bool,
 }
 
 /// One print event of a trace: its timestamp, its (label, atoms) template, and per
 /// `TAtom::Timer` the (now, start) timestamps (`None` start = the `-`'s k = 0).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TEvent {
-    pub(crate) ts: TsExpr,
+pub struct TEvent {
+    pub ts: TsExpr,
     /// Cycle 109 (rule P): under `-fcompat=libpd`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
     /// in delivery order from 0), whose sample [`super::pd_print_ts`] a print reports. `None` in hvcc mode.
-    pub(crate) pd: Option<f64>,
-    pub(crate) tpl: usize,
-    pub(crate) timers: Vec<(TsExpr, Option<TsExpr>)>,
+    pub pd: Option<f64>,
+    pub tpl: usize,
+    pub timers: Vec<(TsExpr, Option<TsExpr>)>,
 }
 
 /// The decision tree: `Le` tests `sum(x) <= sum(y)` (u32 sums of truncated terms).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum TTree {
+pub enum TTree {
     Leaf(usize),
     Le {
         x: TsExpr,
@@ -522,19 +519,19 @@ pub(crate) enum TTree {
 
 /// The timed plan: templates, one event list per leaf, and the tree.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TimedPlan {
-    pub(crate) templates: Vec<(String, Vec<TAtom>)>,
-    pub(crate) leaves: Vec<Vec<TEvent>>,
+pub struct TimedPlan {
+    pub templates: Vec<(String, Vec<TAtom>)>,
+    pub leaves: Vec<Vec<TEvent>>,
     /// Cycle 52: per leaf, the DEFERRED print events (a `list store` `send` reaching a
     /// receive -> `print`), in send order: hvcc delivers each at the start of the process()
     /// call AFTER the one its `ts` falls in, stamped with the start of that earlier call
     /// (docs/DESIGN-control-runtime.md section 20). EMPTY (no leaf at all) on every plan
     /// without one, so their IR is unchanged.
-    pub(crate) deferred: Vec<Vec<TEvent>>,
-    pub(crate) tree: TTree,
+    pub deferred: Vec<Vec<TEvent>>,
+    pub tree: TTree,
     /// Cycle 53: per template, its action (aligned with `templates`); EMPTY on every plan without a
     /// signal -> control class (all prints, unchanged IR).
-    pub(crate) acts: Vec<TAct>,
+    pub acts: Vec<TAct>,
     /// Cycle 56 (B62): `Some(hz)` when the tree was built under the sample-rate floor
     /// [`TIMED_SR_FLOOR_HZ`] (the unrestricted tree exceeded [`MAX_TIMED_LEAVES`]); `None` on every
     /// plan the unrestricted exploration tabulates (unchanged trees and IR).
@@ -542,17 +539,15 @@ pub(crate) struct TimedPlan {
 }
 
 /// A value of the reference trace (`TimedPlan::trace_at`).
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum TVal {
+pub enum TVal {
     Bang,
     F(f32),
     S(String),
 }
 
 /// `(hv_uint32_t)(ms * sr / 1000.0)` summed with u32 wrap (hvcc's `ts + o->delay`).
-#[cfg(test)]
-pub(crate) fn ts_eval(t: &[f32], sr: f64) -> u32 {
+pub fn ts_eval(t: &[f32], sr: f64) -> u32 {
     t.iter()
         .fold(0u32, |a, ms| a.wrapping_add(term_samples(*ms, sr)))
 }
@@ -561,8 +556,7 @@ pub(crate) fn ts_eval(t: &[f32], sr: f64) -> u32 {
 /// HvControlBinop.c:27) divided (`[/]`, :29, `k != 0 ? f / k : 0`) by
 /// `(float) sr / 1000` (`system samplerate` = `(float) hv_getSampleRate`,
 /// HvControlSystem.c:24, then `[/ 1000]`), all f32.
-#[cfg(test)]
-pub(crate) fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
+pub fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
     let d = now as f32 - start.map(|s| s as f32).unwrap_or(0.0);
     let k = (sr as f32) / 1000.0f32;
     if k != 0.0 {
@@ -574,19 +568,17 @@ pub(crate) fn timer_value(now: u32, start: Option<u32>, sr: f64) -> f32 {
 
 impl TimedPlan {
     /// Any print at all (the dac~-less rule, lower).
-    pub(crate) fn has_print(&self) -> bool {
+    pub fn has_print(&self) -> bool {
         self.leaves.iter().any(|l| !l.is_empty())
     }
 
     /// Cycle 53: template `k`'s action (`Print` on every plan without a signal -> control class).
-    #[cfg(test)]
-    pub(crate) fn act(&self, k: usize) -> TAct {
+    pub fn act(&self, k: usize) -> TAct {
         self.acts.get(k).cloned().unwrap_or(TAct::Print)
     }
 
     /// The leaf `pdlang_init` selects for `sr` (the IR evaluates the same guards).
-    #[cfg(test)]
-    pub(crate) fn leaf_at(&self, sr: f64) -> usize {
+    pub fn leaf_at(&self, sr: f64) -> usize {
         let mut t = &self.tree;
         loop {
             match t {
@@ -605,8 +597,7 @@ impl TimedPlan {
     /// Reference trace for `sr` when the host processes `horizon` samples: every
     /// event with `ts < horizon` (pdlang_process delivers `ts <= now` before sample
     /// `now`), in table order. Mirrors the IR.
-    #[cfg(test)]
-    pub(crate) fn trace_at(&self, sr: f64, horizon: u64) -> Vec<(u32, String, Vec<TVal>)> {
+    pub fn trace_at(&self, sr: f64, horizon: u64) -> Vec<(u32, String, Vec<TVal>)> {
         let mut out = Vec::new();
         for ev in &self.leaves[self.leaf_at(sr)] {
             let ts = ts_eval(&ev.ts, sr);
@@ -644,12 +635,12 @@ impl TimedPlan {
     }
 
     /// The most events of any leaf (the ctx table capacity).
-    pub(crate) fn capacity(&self) -> usize {
+    pub fn capacity(&self) -> usize {
         self.leaves.iter().map(|l| l.len()).max().unwrap_or(0)
     }
 
     /// The most `timer` floats of any template (ctx floats per event).
-    pub(crate) fn floats_per_event(&self) -> usize {
+    pub fn floats_per_event(&self) -> usize {
         self.templates
             .iter()
             .map(|(_, a)| a.iter().filter(|x| matches!(x, TAtom::Timer(_))).count())

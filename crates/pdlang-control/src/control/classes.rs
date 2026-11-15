@@ -8,7 +8,7 @@ use super::{
 
 /// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
-pub(crate) const HVCC_REJECTS: &str = "hvcc rejects it too";
+pub const HVCC_REJECTS: &str = "hvcc rejects it too";
 
 /// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]).
 pub(crate) const SIGSUB_ZERO_REFUSAL: &str =
@@ -57,12 +57,12 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
 /// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
 /// signal sub-patch: `lower` emits their reads and writes in hvcc's per-graph signal order
 /// (`lower::DelayPlan`, quotes fm2-cycle66) or refuses the shape with its cause.
-pub(crate) const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
+pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
 /// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
 /// lowered inside a signal sub-patch: `lower::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
 /// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
-pub(crate) const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
+pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 
 /// The Pd spelling of an S5 kept let (for diagnostics).
 fn sig_let_pd_name(name: &str) -> &'static str {
@@ -76,7 +76,7 @@ fn sig_let_pd_name(name: &str) -> &'static str {
 /// Cycle 62 (B72 = B-OP3 S5): refuse, with its cause, every signal sub-patch shape the S5
 /// flattening keeps but pdlang does not lower. A patch with no S5 let (every patch the historical
 /// front end parses) returns `Ok` at once, so no earlier diagnostic moves.
-pub(crate) fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
+pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
     use crate::pdparse::{is_sig_let, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_OUT, SIG_LET_ZERO};
     if !patch.nodes.iter().any(|n| is_sig_let(&n.name)) {
         return Ok(());
@@ -238,8 +238,7 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
 // not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
 
 /// The class marker of the B50 diagnostic.
-pub(crate) const B50_NOT_LOWERED: &str =
-    "is not lowered by pdlang (an unconnected or unreachable box is \
+pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
      not dropped silently)";
 
 /// pdlang's signal classes (the `lower::resolve_edge` arms + its sinks).
@@ -306,7 +305,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
-pub(crate) fn is_signal_only_outlet_class(c: &str) -> bool {
+pub fn is_signal_only_outlet_class(c: &str) -> bool {
     LOWERED_SIGNAL.contains(&c)
         && !matches!(
             c,
@@ -636,8 +635,7 @@ pub(crate) fn hvcc_class_source(class: &str) -> Option<String> {
 /// (connected, unconnected, unreachable). Called by `lower` ONLY after every
 /// other check accepted the patch, so no refused patch changes its diagnostic (B26).
 /// ONE diagnostic, for the first such node in file order.
-#[cfg(test)]
-pub(crate) fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
+pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
     check_lowered_classes_opts(patch, false)
 }
 
@@ -648,11 +646,7 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 }
 
 /// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
-pub(crate) fn check_lowered_classes_env(
-    patch: &Patch,
-    adc_ok: bool,
-    env_ok: bool,
-) -> Result<(), String> {
+pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
     let touched = |i: usize| {
         patch
             .edges

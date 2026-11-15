@@ -664,7 +664,7 @@ pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
 }
 
 /// Cycle 58: does `patch` hold an extern receive / send of the parameter path?
-pub(crate) fn has_host_param(patch: &Patch) -> bool {
+pub fn has_host_param(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| {
         (is_recv_obj(n) || (is_send_obj(n) && host_send_of(n).is_none()))
             && !matches!(extern_decl(n), Ok(None))
@@ -888,7 +888,7 @@ pub(super) fn q_vcf_target(p: &Patch, n: &Node) -> bool {
 /// f32 ops in hvcc's order: `[moses 1e-05]` right (q >= 1e-05f): min~ right = q, invq = 1 / q, ampcorrect = 2 -
 /// 2 / (q + 2); left (q < 1e-05f, or NaN: `>=` is false): min~ right = -1, invq = -1, ampcorrect = 2 - 2 / (0 + 2)
 /// = 1 (msg 0 -> `+ 2` -> msg `2 $1` -> `/` -> msg `2 $1` -> `-`). Returns [min~ right, invq, ampcorrect].
-pub(crate) fn vcf_q_values(q: f32) -> [f32; 3] {
+pub fn vcf_q_values(q: f32) -> [f32; 3] {
     let thr = c_float_literal(1e-05);
     if rt_binop(BinOp::Gte, q, thr) != 0.0 {
         let invq = rt_binop(BinOp::Div, 1.0, q);
@@ -906,7 +906,7 @@ pub(crate) fn vcf_q_values(q: f32) -> [f32; 3] {
 /// RESULTS.md section 1) on `[fb1 fb2 ff1 ff2 ff3]` (each `atom_getfloatarg`: a missing or symbol atom is 0), in f32:
 /// `d = fb1 * fb1 + 4 * fb2`; stable when `d < 0` and `fb2 >= -1`, or (`d` not below 0) `fb1 <= 2`, `fb1 >= -2`, `fb1 + fb2 <= 1` and `fb1 - fb2 >= -1`; an unstable list sets ALL FIVE coefficients to 0.
 /// Returns the stored `[fb1 fb2 ff1 ff2 ff3]`.
-pub(crate) fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
+pub fn pd_biquad_list(v: [f32; 5]) -> [f32; 5] {
     if pd_biquad_stable(v[0], v[1]) {
         v
     } else {
@@ -921,7 +921,7 @@ pub(crate) const PD_BIQUAD_SET_REFUSAL: &str =
      filter's state) is not supported in libpd / pdlang mode";
 
 /// Cycle 134 (w1-pdfiltcoef): [`pd_biquad_list`]'s stability test, as libpd.a's `comiss` branches.
-pub(crate) fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
+pub fn pd_biquad_stable(fb1: f32, fb2: f32) -> bool {
     let d = fb1 * fb1 + 4.0 * fb2;
     if d < 0.0 {
         fb2 >= -1.0
@@ -1190,7 +1190,7 @@ pub(super) fn param_signal_refusal_with(n: &Node, cause: &str) -> String {
 /// refusal recorded and its node removed (with its edges) before the next run, until both pass or 400 rounds.
 /// Removing a node is a CENSUS approximation (a later refusal may only exist because of the removal, or be hidden
 /// by it); it is never used to compile anything.
-pub(crate) fn queue_census(patch: &Patch) -> Vec<String> {
+pub fn queue_census(patch: &Patch) -> Vec<String> {
     let mut out: Vec<String> = param_coupling_failures(patch)
         .into_iter()
         .map(|s| format!("coupling: {}", s))
@@ -1366,7 +1366,7 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
 /// Cycle 64 (B70): `env~`'s window / period as hvcc builds them: libs/pd/env~.pd's `@hv_arg $1 windowSize float
 /// 1024` / `$2 period float 512` ([E1]), ir2c's `int(...)` (Python truncation, [E3]), then sEnv_init's
 /// HV_SIMD_NONE clamps ([E5]: window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
-pub(crate) fn env_args(n: &Node) -> Result<(u32, u32), String> {
+pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
     let arg = |k: usize, d: f64| -> Result<f64, String> {
         match n.args.get(k) {
             None => Ok(d),
@@ -1413,7 +1413,7 @@ pub(crate) fn pd_float_to_int(v: f64) -> i32 {
 /// `d_ctl.c:621-632`): `npoints = (int) arg 1`, below 1 -> 1024; `period = (int) arg 2`, below 1 -> `npoints / 2`,
 /// then at least `npoints / MAXOVERLAP + 1` (MAXOVERLAP 32). A period above the window is kept (Pd allows it).
 /// Used in libpd and pdlang mode; hvcc mode keeps [`env_args`].
-pub(crate) fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
+pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
     let arg = |k: usize| -> Result<i32, String> {
         match n.args.get(k) {
             None => Ok(0),

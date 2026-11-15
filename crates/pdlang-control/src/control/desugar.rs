@@ -48,7 +48,7 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 /// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
 /// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
 /// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
-pub(crate) fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
+pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     let is_sig = |i: usize| patch.node(i).map(is_signal_obj).unwrap_or(false);
     let into_bitwise = |e: &Edge| {
         patch
@@ -104,7 +104,7 @@ pub(crate) fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
 /// one (BN17 BN18), all one outlet. hv2ir's `add_connection` raises `connects to out-of-range let` on any connection beyond
 /// them, a signal or a control one, whether or not the object reaches the `dac~` (BN21 BN22), so hvcc rejects the patch;
 /// pdlang refuses it too. Run BEFORE [`drop_cyclone_bitwise_messages`] (which would drop a control edge silently).
-pub(crate) fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
+pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
     let bitwise = |i: usize| {
         patch.node(i).filter(|n| {
             n.kind == NodeKind::Object && crate::cyclone_classes::is_cyclone_bitwise(&n.name)
@@ -154,7 +154,7 @@ pub(crate) fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
 /// inlets and one outlet; quotes92 BN22 for the check itself), so hvcc rejects the patch; pdlang refuses it too. Only
 /// `pow~` is checked here: master compiles the same connection on the other vanilla binops (`+~` ... `min~`, probe pw34), a
 /// parity gap the judge may widen by passing more names.
-pub(crate) fn check_pow_lets(patch: &Patch) -> Result<(), String> {
+pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
     let pow = |i: usize| {
         patch
             .node(i)
@@ -186,7 +186,7 @@ pub(crate) fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 /// Cycle 86 (B78, batch 16 kn17 kn18; quotes86 DL31-DL35): pd2hv resolves `else/knob` through its sub-directory
 /// rule to libs/else/knob.pd, the SAME file a plain `knob` resolves to, with the same GUI send / receive argument
 /// indices: the box is a `knob`. Renamed before every other rewrite; a patch without one is returned unchanged.
-pub(crate) fn else_knob_as_knob(patch: &Patch) -> Patch {
+pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     let is_ek = |n: &Node| n.kind == NodeKind::Object && n.name == "else/knob";
     if !patch.nodes.iter().any(is_ek) {
         return patch.clone();
@@ -341,7 +341,7 @@ fn zero_buffer_inlet(n: &Node) -> bool {
 /// prints none) the same cause in pdlang's words. A source with a control outlet (`snapshot~` `threshold~` `env~`)
 /// sends messages too. An edge into an inlet the object does not have is kept (its refusal is unchanged). A patch
 /// without such an edge is returned unchanged, with no warning.
-pub(crate) fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
+pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
     // Cycle 134 (w1-pdfiltcoef): in libpd / pdlang mode the six raw filters' control edges are Pd's scalar
     // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
     if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
@@ -622,7 +622,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
 /// `sig~` takes the next free node index (pd2hv `add_object` appends it) and its binop's nesting.
 /// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
 /// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
-pub(crate) fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
+pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv). Cycle 150 (w1-tabplaydone):
     // so is a pd-mode `tabplay~`'s right (done) outlet.
     let sig_src = |e: &Edge| {
@@ -742,7 +742,7 @@ pub(crate) const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~"
 ///
 /// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
 /// earlier diagnostics stand). A patch with no such inlet is returned unchanged (byte-identical).
-pub(crate) fn insert_binop_vars(patch: &Patch) -> Patch {
+pub fn insert_binop_vars(patch: &Patch) -> Patch {
     // Cycle 83 (B78 BF-5, quotes83 L22): for `-~` `/~` `max~` `min~`, pd2hv's k is 0.0 when the first argument
     // is not a number (with its warning, [`binop_arg_warnings`]) and when there is no argument; with nothing on
     // the right inlet that is hv2ir's `f_` with `__var_k~f` 0 (L25): exactly `<op> 0`.
@@ -902,7 +902,7 @@ pub(crate) fn insert_binop_vars(patch: &Patch) -> Patch {
 /// signal edges only into inlet 0 (at least one), control edges only into inlets 1 / 2, numeric or absent creation arguments;
 /// anything else (a `clip~` with no control edge, a signal into inlet 1 / 2, a control edge into inlet 0, a symbol argument) is
 /// returned unchanged and keeps its diagnostics (B26). A patch with no such `clip~` is returned unchanged.
-pub(crate) fn expand_clip_controls(patch: &Patch) -> Patch {
+pub fn expand_clip_controls(patch: &Patch) -> Patch {
     let sig_src = |i: usize| {
         patch
             .node(i)
@@ -1001,7 +1001,7 @@ pub(crate) fn expand_clip_controls(patch: &Patch) -> Patch {
 /// lop~` replaces them. Only `lop~` is rewritten (its creation cutoff and inlet 1 are untouched; `hip~` and the other
 /// `PdLibSignalGraph`s keep their earlier diagnostics until a row proves them); an inlet 0 with any signal edge, or none, is
 /// left as it was. A patch with no such `lop~` is returned unchanged.
-pub(crate) fn expand_lop_controls(patch: &Patch) -> Patch {
+pub fn expand_lop_controls(patch: &Patch) -> Patch {
     let sig_src = |i: usize| {
         patch
             .node(i)
@@ -1140,7 +1140,7 @@ fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
 
 /// Cycle 83 (B78 BF-5, quotes83 L22): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~`
 /// (`"<arg>" cannot be resolved to a number. Defaulting to zero.`), one per object, as `pdlang: warning:` lines.
-pub(crate) fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
+pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
     patch
         .nodes
         .iter()
@@ -1189,7 +1189,7 @@ pub(crate) fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 ///
 /// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
-pub(crate) fn desugar_gui(patch: &Patch) -> Patch {
+pub fn desugar_gui(patch: &Patch) -> Patch {
     let p = desugar_gui_hvcc(patch);
     if p.compat == crate::pdparse::CompatMode::Hvcc {
         return p;

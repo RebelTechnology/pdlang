@@ -85,6 +85,14 @@ name = "pdlang"
 version = "0.0.1"
 dependencies = [
  "inkwell",
+ "pdlang-control",
+ "pdlang-front",
+]
+
+[[package]]
+name = "pdlang-control"
+version = "0.0.1"
+dependencies = [
  "pdlang-front",
 ]
 

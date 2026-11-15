@@ -35,7 +35,7 @@ pub(crate) fn pd_random_range(f: f32) -> i32 {
 /// `random_bang` (`x_misc.c:67-77`): `x_state = x_state * 472940017 + 832416023` (unsigned, wrapping); `nval =
 /// (double) range * (double) x_state * (1./4294967296.)` truncated to int, clamped to `range - 1`; output
 /// `(t_float) nval`. Returns (new state, output).
-pub(crate) fn pd_random_step(state: u32, f: f32) -> (u32, f32) {
+pub fn pd_random_step(state: u32, f: f32) -> (u32, f32) {
     let range = pd_random_range(f);
     let s = state.wrapping_mul(472_940_017).wrapping_add(832_416_023);
     let mut nval = ((range as f64) * (s as f64) * (1.0 / 4_294_967_296.0)) as i32;
@@ -63,7 +63,7 @@ pub(crate) const PD_ARRAY_RANDOM_SEED0: u32 = 584_926_371;
 /// Cycle 163: `array_random_new` (`x_array.c:725-734`): `random_nextseed = random_nextseed * 435898247 + 938284287`
 /// per `array random` created, and `x_state` is that value (no mask). The k-th `array random` created (0-based, Pd
 /// creation order) in a fresh process starts at the (k+1)-th value.
-pub(crate) fn pd_array_random_init_state(rank: usize) -> u32 {
+pub fn pd_array_random_init_state(rank: usize) -> u32 {
     let mut s = PD_ARRAY_RANDOM_SEED0;
     for _ in 0..=rank {
         s = s.wrapping_mul(435_898_247).wrapping_add(938_284_287);
@@ -75,8 +75,7 @@ pub(crate) fn pd_array_random_init_state(rank: usize) -> u32 {
 /// (unsigned, wrapping), then `(1./4294967296.0) * (double) x_state` (exact) passed as a `t_floatarg`: rounded to the
 /// nearest f32 (`cvtsd2ss`, so a state near 2^32 gives 1.0). Returns (new state, the quantile's f). `array_random_seed`
 /// sets the state as [`pd_random_seed_of`] (the same 64-bit `cvttss2si`, x_array.dis).
-#[cfg(test)]
-pub(crate) fn pd_array_random_step(state: u32) -> (u32, f32) {
+pub fn pd_array_random_step(state: u32) -> (u32, f32) {
     let s = state.wrapping_mul(472_940_017).wrapping_add(832_416_023);
     (s, ((1.0 / 4_294_967_296.0) * (s as f64)) as f32)
 }
