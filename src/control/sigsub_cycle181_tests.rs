@@ -1,0 +1,83 @@
+//! Cycle 181 (w1-fecrate, O23 crate-split prerequisite; M8 B-OP8 / G5): the two S5 signal-subpatch refusal tests
+//! that exercise the control layer's `check_sig_subpatch` / `check_hvcc_rejects`. They lived in `src/pdtree.rs`'s
+//! test module, the last front-end code to name `crate::control`; moving them here lets the front end
+//! (`pdlex` / `pdtree` / `pdparse` / `expr`) name no control/lower item even in test code, so it can split into
+//! its own crate. The tests are unchanged except for dropping the `crate::control::` prefixes (now direct `use`);
+//! the `hv` / `named` helpers are re-created locally with the same bodies.
+use crate::control::{
+    check_hvcc_rejects, check_sig_subpatch, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,
+    SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,
+};
+use crate::pdparse::{Node, Patch, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_ZERO};
+use crate::pdtree::parse_patch_file;
+
+fn hv(text: &str) -> Patch {
+    parse_patch_file("t.pd", text).expect("parses")
+}
+fn named<'a>(p: &'a Patch, name: &str) -> Vec<&'a Node> {
+    p.nodes.iter().filter(|n| n.name == name).collect()
+}
+
+#[test]
+fn s5_zero_buffer_shapes_refused_with_cause() {
+    // [V14]: a sub-patch with no signal object -> hvcc's ZERO buffer: refused, never silence.
+    let t = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#N canvas 0 0 300 200 mix 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 100 pd mix;\n\
+            #X obj 10 160 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let p = hv(t);
+    assert_eq!(named(&p, SIG_LET_ZERO).len(), 1);
+    let e = check_sig_subpatch(&p).unwrap_err();
+    assert!(e.contains(SIGSUB_ZERO_REFUSAL), "{}", e);
+    // An outlet~ with nothing inside (another object makes the sub-graph run).
+    let t2 = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
+            #X obj 10 60 outlet~;\n#X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 10 pd g;\n\
+            #X obj 10 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n";
+    let e2 = check_sig_subpatch(&hv(t2)).unwrap_err();
+    assert!(e2.contains(SIGSUB_EMPTY_OUTLET_REFUSAL), "{}", e2);
+}
+
+#[test]
+fn s5_messages_order_classes_and_root_lets_refused() {
+    // A message into a sub-patch inlet~ from the parent.
+    let m = "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#N canvas 0 0 300 200 g 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 30 *~ 2;\n#X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n#X restore 10 50 pd g;\n#X obj 10 90 dac~;\n#X connect 0 0 1 0;\n\
+            #X connect 1 0 2 0;\n";
+    let e = check_sig_subpatch(&hv(m)).unwrap_err();
+    assert!(e.contains(SIGSUB_MESSAGE_REFUSAL), "{}", e);
+    // An order-dependent class inside a signal sub-patch.
+    let d = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 30 delwrite~ dl 10;\n#X obj 80 30 delread~ dl 1;\n\
+            #X obj 80 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 10 50 pd g;\n\
+            #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    // Cycle 66 (B74 (b)): the delay family is lowered in hvcc's per-graph order (lower hv mode);
+    // a signal send inside the sub-patch keeps the S5 order-class refusal.
+    assert!(check_sig_subpatch(&hv(d)).is_ok());
+    // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (lower orders them per graph or refuses);
+    // `throw~` keeps the S5 order-class refusal.
+    let s = d.replace("delwrite~ dl 10", "s~ dl");
+    assert!(check_sig_subpatch(&hv(&s)).is_ok());
+    let t = d.replace("delwrite~ dl 10", "throw~ dl");
+    let e = check_sig_subpatch(&hv(&t)).unwrap_err();
+    assert!(e.contains("order-dependent class"), "{}", e);
+    // A ROOT-canvas outlet~ in a flattened (S5) file keeps hvcc's top-level text.
+    let r = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
+            #X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 10 pd g;\n#X obj 10 60 outlet~;\n\
+            #X connect 0 0 1 0;\n";
+    let p = hv(r);
+    assert!(!p.nesting.is_empty());
+    let e = check_hvcc_rejects(&p).unwrap_err();
+    assert!(e.contains("ERROR_NO_TOPLEVEL_SIGNAL_LETS"), "{}", e);
+    // An edge into an inlet~ object from inside its own canvas moves to the internal inlet.
+    let i = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n\
+            #X obj 10 10 inlet~;\n#X obj 10 30 *~ 2;\n#X obj 10 60 outlet~;\n#X obj 80 5 sig~ 1;\n\
+            #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 0 0;\n#X restore 10 50 pd g;\n\
+            #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let p = hv(i);
+    assert!(p.edges.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET
+        && p.node(e.dst_node)
+            .map(|n| n.name == SIG_LET_IN)
+            .unwrap_or(false)));
+    let e = check_sig_subpatch(&p).unwrap_err();
+    assert!(e.contains(SIGSUB_INNER_INLET_REFUSAL), "{}", e);
+}
