@@ -1571,3 +1571,48 @@ three times (`lop.txt`): ratio master 1.0012 / 1.0000 / 0.9981, branch 1.0017 / 
 1.0011-1.0014 on both; branch / master ns 53.54 / 53.49, 53.51 / 53.53, 53.47 / 53.46, every pair inside the ~1%
 spread. The change does not move the row measurably. Neither tree shows <= 1.00x in every run, so it stays where it
 was before the change: at parity, as noisy as the measurement.
+
+## OWL pedal (Cortex-M4F, 168 MHz), on-device cycles/sample (operator, 2026-11-14/15, pdlang 5fe23344, cycle 171)
+
+First real Cortex-M4 hardware numbers (D16 lifted 2026-11-15). Measured on an OWL-PEDAL (OWL2, STM32F4) with
+OpenWare `OWL Modular v22.2.0`, 48 kHz. The firmware reports CPU % = `cycles_per_block / blocksize /
+ARM_CYCLES_PER_SAMPLE` (DWT `CYCCNT` across the patch's block call, `ARM_CYCLES_PER_SAMPLE = 168000000 / 48000 =
+3500`), so cycles/sample = CPU % x 35 (resolution 35 cycles, spread about 3 points). The figure includes the
+operator's OwlProgram wrapper (sends every declared input parameter every block, copies the buffers). Full write-up,
+audio parity and the optimisation study: `docs/OWL-PROFILING.md` section 8.
+
+### Commands
+
+    pdlang -c --target=thumbv7em-none-eabihf -O2 -fcompat=<hvcc|pdlang> <patch.pd> -o patch.o
+    make -C OwlProgram PATCHNAME=<n> PATCHCLASS=PdlangPatch PATCHFILE=PdlangPatch.hpp \
+         PATCHSOURCE=<wrapper dir> LDSCRIPT=<fix/ld-data-align owl2.ld> LDLIBS="patch.o -lm" clean patch
+    owlsend.py Build/patch.bin --listen 5     # upload, run, poll SYSEX_PROGRAM_STATS
+
+### cycles/sample (CPU %), steady value
+
+| patch | library sysex (hvcc < 0.17.3) | hvcc mode | pdlang mode |
+|---|---|---|---|
+| ACID_Groovebox | 1610 (46%) | 1365 (39%) | 1435 (41%) |
+| Cloud_Delay | 2555 (73%) | 2065 (59%) | 1330 (38%) |
+| Flanjoe | 1365 (39%) | 1120 (32%) | 1155 (33%) |
+| Granular_Delay | 2870 (82%) | 2905 (83%) | 1995 (57%) |
+| Jet_Engine | 1855 (53%) | 1505 (43%) | 1645 (47%) |
+| Kick_Drum | 805 (23%) | 700 (20%) | 1015 (29%) |
+| messydelay | - | 1295 (37%) | 1540 (44%) |
+| PD_Phaser | 1470 (42%) | 1470 (42%) | 1050 (30%) |
+| Wavefolder | 3220 (92%) | 2380 (68%) | 2100 (60%) |
+| Lich_Margot_Chorus | 2660 (76%) | 1890 (54%) | 1785 (51%) |
+| MonoLooper | 595 (17%) | 840 (24%) | 700 (20%) |
+| GlitchyMonoLooper | 700 (20%) | 945 (27%) | 735 (21%) |
+| PD_Sampler_Looper_tutorial | 560 (16%) | 700 (20%) | 525 (15%) |
+| Desktop_Sampler | 455 (13%) | 525 (15%) | 455 (13%) |
+
+- Unchanged from cycle 142 within the spread (cycles 143-171 target no performance).
+- Cycle 159's tabread4~ f32 split (B125) measured: MonoLooper 1085 -> 700 cycles/sample, GlitchyMonoLooper
+  1155 -> 735 (pdlang mode).
+- The library column is server builds with an older hvcc, not G4's reference. Local hvcc 0.17.3 builds of
+  `r Channel-X` patches need the c2owl default fix (`docs/OWL-PROFILING.md` section 8.3).
+- On-device audio parity (USB capture): every generator probe sits at the 16-bit transport floor (84-93 dB) in both
+  modes, equal to the native render and libpd (`docs/OWL-PROFILING.md` section 8.2). These are the first measured
+  Cortex-M4 cycle counts; where other sections of this file say "no hardware / llvm-mca estimate", this run is the
+  hardware check for the patches it covers.
