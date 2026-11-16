@@ -305,7 +305,8 @@ in every build.
   comparison itself is still the operator's (D6): build with OwlProgram, upload, compare per 8.2. Q1-Q3 and the Kick_Drum/messydelay and Granular_Delay soft-float questions are unchanged.
 - **Not yet tested on the device:** effect-patch input (needs the pre-FX firmware option `USE_USBD_AUDIO_RX_PRE_FX`,
   compile-time, only `XibecaDevKit` defines it), `vline~`, tables, the message queue at sample accuracy, and the
-  host-parameter paths. Each can be added as a timecoded test like 8.2.
+  host-parameter paths. The device test kit (8.5) has a timecoded probe for each of these except `vline~`,
+  which pdlang does not lower.
 
 ### 8.4 Measured optimisation candidate: `nnan` on `llvm.maxnum`/`minnum` (hvcc mode)
 
@@ -315,6 +316,21 @@ Jet_Engine 43% -> 27%, Margot 57% -> 35% in hvcc mode -- 11-22 points (385-770 c
 **bit-identical output** except when a NaN reaches `max`/`min`/`clip`. Full fast-math saves more but breaks 5 of 6
 pdlang-mode patches; the `minmax` subset is the only strategy from the study worth carrying into the compiler. Study:
 `~/scratch/pdlang/optstudy/`.
+
+### 8.5 The device test kit for the next pedal run
+
+`harness/owl/README.md` section 1 is the operator's runbook: build, link, upload, record, compare. It repeats 8.2's
+method without hand work on the loop side, and is not a gate leg.
+
+- **Probes:** 15 timecoded probes in `harness/testdata/owl-devtest/probes/`. They are 8.2's nine tests, plus seeded
+  `noise~` and `random`, `metro`-driven `line~` and phase resets, `tabwrite~` / `tabread4~`, and the `Channel-A` /
+  `Channel-B` parameters.
+- **Build:** `harness/owl/devtest/build.sh` builds, in both modes, the pedal objects and the native references, plus
+  the libpd references in pdlang mode, with a sha256 manifest.
+- **Compare:** `harness/owl/devtest/tc_compare.py` and `compare_all.sh` align each recording on the timecode and judge
+  its median 50 ms-window SNR against the 16-bit floor.
+
+Before any pedal run, every probe's native pdlang-mode render is bit-identical to libpd's on both channels.
 
 ## 7. Recorded LLVM tool commands (B-OP9)
 
