@@ -1191,7 +1191,7 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 /// `;` and `list store` sends); hvcc mode is unchanged.
 pub fn desugar_gui(patch: &Patch) -> Patch {
     let p = desugar_gui_hvcc(patch);
-    if p.compat == crate::pdparse::CompatMode::Hvcc {
+    if p.compat.follows_hvcc() {
         return p;
     }
     lower_pd_values(&lower_iemgui_init(patch, &lower_pd_sends(&p)))

@@ -951,7 +951,7 @@ pub fn load_patch_file_include(
         .map(std::path::PathBuf::from)
         .filter(|d| d.is_dir())
         .collect();
-    load_with(path, text, compat != crate::pdparse::CompatMode::Hvcc, dirs)
+    load_with(path, text, !compat.follows_hvcc(), dirs)
 }
 
 fn load_with(

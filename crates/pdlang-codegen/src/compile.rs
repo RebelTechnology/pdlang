@@ -61,8 +61,9 @@ pub struct Request<'a> {
     pub abi: Abi,
     /// Cycle 165 (B132): the `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
     pub include: &'a [String],
-    /// The user's `-ffast-math` / `-ffinite-math-only` (C4): in hvcc mode every `llvm.maxnum.f32` /
-    /// `llvm.minnum.f32` call gets the `nnan` flag ([`mark_minmax_nnan`]); the pd modes ignore it.
+    /// The fast-math state (C4: the user's `-ffast-math` / `-ffinite-math-only`, or owl mode's
+    /// default): in hvcc and owl mode every `llvm.maxnum.f32` / `llvm.minnum.f32` call gets the
+    /// `nnan` flag ([`mark_minmax_nnan`]); the pd modes ignore it.
     pub finite_math_only: bool,
 }
 
@@ -143,7 +144,7 @@ pub fn build<'ctx, E>(
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
     };
-    if req.finite_math_only && req.compat == CompatMode::Hvcc {
+    if req.finite_math_only && req.compat.follows_hvcc() {
         mark_minmax_nnan(&module);
     }
     if let Err(e) = module.verify() {
@@ -208,7 +209,8 @@ mod tests {
     }
 
     /// `finite_math_only` in hvcc mode: `nnan` on every maxnum / minnum call and nothing else
-    /// (the texts are equal with the flag removed); the pd modes ignore it.
+    /// (the texts are equal with the flag removed); the pd modes ignore it; owl mode's IR is hvcc
+    /// mode's, with the flag and without.
     #[test]
     fn finite_math_only_marks_minmax_nnan_in_hvcc_mode_only() {
         let off = ir(CompatMode::Hvcc, false);
@@ -222,6 +224,8 @@ mod tests {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             assert_eq!(ir(mode, true), ir(mode, false), "{:?}", mode);
         }
+        assert_eq!(ir(CompatMode::Owl, true), on);
+        assert_eq!(ir(CompatMode::Owl, false), off);
     }
 
     /// Both ABIs build and verify; the check sees the patch with the request's seeds and mode.
