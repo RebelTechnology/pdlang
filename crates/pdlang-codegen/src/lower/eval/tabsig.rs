@@ -2516,9 +2516,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     let xph = load_f64(builder, xphp, "to_xph");
     let dph_run = load_f64(builder, dphp, "to_dphr");
     // The tick start: `dphase = fnpoints * x_phase + UNITBIT32` (mulsd, addsd).
-    let d0 = builder
-        .build_float_mul(xph, fnp_d, "to_d0m")
-        .unwrap();
+    let d0 = builder.build_float_mul(xph, fnp_d, "to_d0m").unwrap();
     let d0 = builder
         .build_float_add(d0, f64t.const_float(UNITBIT32), "to_d0")
         .unwrap();
@@ -2535,9 +2533,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
         .build_right_shift(bits, i64t.const_int(32, false), false, "to_hi64")
         .unwrap();
     let hi = builder.build_int_truncate(hi, i32t, "to_hi").unwrap();
-    let idx = builder
-        .build_and(hi, mask, "to_idx")
-        .unwrap();
+    let idx = builder.build_and(hi, mask, "to_idx").unwrap();
     let lo = builder
         .build_and(bits, i64t.const_int(0xffff_ffff, false), "to_lo")
         .unwrap();
@@ -2557,9 +2553,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
         .build_load(f32t, convp, "to_xconv")
         .unwrap()
         .into_float_value();
-    let conv = builder
-        .build_float_mul(fnp_f, xconv, "to_conv")
-        .unwrap();
+    let conv = builder.build_float_mul(fnp_f, xconv, "to_conv").unwrap();
     let inc = builder.build_float_mul(freq, conv, "to_inc").unwrap();
     let inc = builder.build_float_ext(inc, f64t, "to_incd").unwrap();
     let dph1 = builder.build_float_add(dph, inc, "to_dph1").unwrap();
@@ -3231,3 +3225,7 @@ pub(in crate::lower) fn tabplay_sample<'ctx>(
     builder.build_store(php, ph2).unwrap();
     out
 }
+
+#[cfg(test)]
+#[path = "arrsizesig_tests.rs"]
+mod arrsizesig_tests;

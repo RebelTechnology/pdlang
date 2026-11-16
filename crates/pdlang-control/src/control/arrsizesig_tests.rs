@@ -61,7 +61,13 @@ fn tabosc4_at_a_length_pd_rejects_is_refused() {
     for len in ["8", "2"] {
         for mode in PD_MODES {
             let e = build(&pt(&body(len, "tabosc4~", ""), mode)).expect_err("refused");
-            assert!(e.contains(PD_RESIZE_TABOSC_LEN_WHY), "{} {:?}: {}", len, mode, e);
+            assert!(
+                e.contains(PD_RESIZE_TABOSC_LEN_WHY),
+                "{} {:?}: {}",
+                len,
+                mode,
+                e
+            );
             assert!(
                 e.contains(&format!(
                     "`tabosc4~` (node 4) over table `ta`, which `array size` (node 1) resizes to {} points",
@@ -89,7 +95,13 @@ fn tabosc4_beside_a_dsp_restart_observer_is_refused() {
     for (more, name) in cases {
         for mode in PD_MODES {
             let e = build(&pt(&body("11", "tabosc4~", more), mode)).expect_err("refused");
-            assert!(e.contains(PD_RESIZE_TABOSC_DSP_WHY), "{} {:?}: {}", name, mode, e);
+            assert!(
+                e.contains(PD_RESIZE_TABOSC_DSP_WHY),
+                "{} {:?}: {}",
+                name,
+                mode,
+                e
+            );
             assert!(
                 e.contains(&format!(
                     "`tabosc4~` (node 4) over table `ta`, which `array size` (node 1) resizes at run time, in a \
@@ -103,7 +115,10 @@ fn tabosc4_beside_a_dsp_restart_observer_is_refused() {
     }
     // `tabread~` does not make Pd restart its DSP (`garray_usedindsp` is `tabosc4~`'s alone): no refusal.
     for mode in PD_MODES {
-        let e = build(&pt(&body("11", "tabread~", "#X obj 0 0 r pd-dsp-started;\n"), mode));
+        let e = build(&pt(
+            &body("11", "tabread~", "#X obj 0 0 r pd-dsp-started;\n"),
+            mode,
+        ));
         assert!(
             e.as_ref()
                 .err()

@@ -84,8 +84,8 @@ pub(in crate::control) use prims::{
     PD_LINE, PD_MTOF, PD_POWTODB, PD_RANDOM, PD_RMSTODB, PD_TIMER, TABLE_REFUSAL,
 };
 pub use prims::{
-    hv_hash_str, pd_mtab_init, pd_mtab_len_key, pd_sigset_box, pd_tab_set_names, table_defs, uses_control_tables,
-    MAX_TABLE_LEN,
+    hv_hash_str, pd_mtab_init, pd_mtab_len_key, pd_sigset_box, pd_tab_set_names, table_defs,
+    uses_control_tables, MAX_TABLE_LEN,
 };
 pub use prims::{pd_array_extreme, pd_array_range, pd_array_sum};
 #[cfg(test)]
