@@ -118,8 +118,9 @@
 # wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3, Python 3.12 hvcc venv, emcc 6.0.13, libpd 0.16.1).
 # Invoked on the host, this script re-execs itself through ci/container.sh (which builds the image on
 # first use); inside the image (PDLANG_CONTAINER=1) it runs the gate. So `ci/run.sh full` stays THE
-# entry point and `env -i HOME=... SCRATCH_DIR=... PATH=/usr/bin:/bin bash ci/run.sh full`
-# reproduces it from a fresh shell (the host needs only docker + bash).
+# entry point and `env -i HOME=... SCRATCH_DIR=... PDLANG_HVCC_SRC=... PDLANG_REFCACHE_DIR=... PDLANG_FM_SRC=...
+# PDLANG_PLIB_SRC=... PATH=/usr/bin:/bin bash ci/run.sh full` reproduces it from a fresh shell (the host needs
+# only docker + bash; the host paths of the inputs have no default, ci/container.sh top).
 #
 # Exit 0 iff the selected tier passes. Any failure exits non-zero.
 set -uo pipefail
@@ -150,7 +151,8 @@ ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=no
 SRC="$ROOT"
 HARNESS="$ROOT/harness"
 REFS="$HARNESS/testdata"
-PATCH="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}/tests/pd/signal/test-osc.pd"
+HVCC_ROOT="${PDLANG_HVCC_SRC:?PDLANG_HVCC_SRC must be set (ci/container.sh passes it)}"
+PATCH="$HVCC_ROOT/tests/pd/signal/test-osc.pd"
 BUILD="$SCRATCH_DIR/pdlang_ci_build"
 mkdir -p "$BUILD"
 
@@ -791,7 +793,7 @@ sweep_err () {
 # on a non-zero exit, a missing `MODEL EXACT` line, or any non-zero diff_native /
 # diff_emcc / schedule_vs_model count (diff_emcc_vs_native and mutant_* counts are
 # reported, not gated: mutants are SUPPOSED to differ). No pdlang build needed.
-HVCC_SIGNAL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal"
+HVCC_SIGNAL="$HVCC_ROOT/tests/pd/signal"
 model_check () {  # $1 = label, $2 = log file, $3 = rc
   local label="$1" log="$2" rc="$3" bad
   [ "$rc" -eq 0 ] || fail "model ($label): exit $rc"
@@ -939,7 +941,7 @@ CTLVEC_FM74="$HARNESS/testdata/fm10-cycle74/probes"             # shared run-tim
 CTLVEC_JUDGE74="$HARNESS/testdata/judge-probes-cycle74/probes"  # j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
 CTLVEC_FM75="$HARNESS/testdata/fm11-cycle75/probes"             # the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
 CTLVEC_JUDGE75="$HARNESS/testdata/judge-probes-cycle75/probes"  # j75b (Rule R with a `* 0.75` scale, two messages per tick, the period changed at run time)
-HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
+HVCC_CONTROL="$HVCC_ROOT/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)

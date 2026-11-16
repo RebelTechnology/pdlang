@@ -11,18 +11,20 @@
 #     target dir and builds), each at the same absolute path as on the host
 #   * the hvcc oracle checkout $PDLANG_HVCC_SRC (read-only)
 #   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; `ci/run.sh fm` and the FascinationMachine
-#     legs; skipped with a note when absent)
+#     legs; skipped with a note when unset or absent)
 #   * the OWL patch library $PDLANG_PLIB_SRC (read-only; `ci/run.sh plib` and the library legs; skipped
-#     with a note when absent)
+#     with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
 # These four inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_REFCACHE below),
-# which the harness assumes; each env var defaults to the same path on the host.
+# which the harness assumes; the env vars say where they are on the host and have no default:
+# PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
+# PDLANG_FM_SRC / PDLANG_PLIB_SRC is not mounted (with the note above).
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
-# SCRATCH_DIR (default $SCRATCH_DIR, else /tmp/pdlang_ci_scratch, like ci/run.sh),
+# SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target),
 # SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (passed in when set: the audio list `ci/run.sh sigexpr-pd` /
@@ -36,19 +38,25 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c31}"
-# Inside the container the inputs are always at these paths, which the harness assumes; on the host
-# PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC and PDLANG_REFCACHE_DIR say where they are.
+# Inside the container the inputs are always at these paths, which the harness assumes (and the image's
+# HVCC_SRC build arg bakes in); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC and
+# PDLANG_REFCACHE_DIR say where they are.
 WS=/work/crew/workspace
 C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
 C_FM="$WS/owl-patch-repos/FascinationMachine"
 C_PLIB="$WS/owl-patch-repos/PatchLibrary"
 C_REFCACHE="$WS/pdlang-cache/hvcc-refs"
-HVCC_SRC="${PDLANG_HVCC_SRC:-$C_HVCC}"
-FM_SRC="${PDLANG_FM_SRC:-$C_FM}"
-PLIB_SRC="${PDLANG_PLIB_SRC:-$C_PLIB}"
+: "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
-REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-$C_REFCACHE}"
-: "${SCRATCH_DIR:=${SCRATCH_DIR:-/tmp/pdlang_ci_scratch}}"
+case "${1:-}" in
+  run|shell)
+    HVCC_SRC="${PDLANG_HVCC_SRC:?set PDLANG_HVCC_SRC (the host path of the hvcc checkout)}"
+    case "$REFCACHE_MODE" in
+      on|verify) REFCACHE_DIR="${PDLANG_REFCACHE_DIR:?set PDLANG_REFCACHE_DIR (the host path of the hvcc reference store), or PDLANG_REFCACHE=off}" ;;
+    esac ;;
+esac
+FM_SRC="${PDLANG_FM_SRC:-}"
+PLIB_SRC="${PDLANG_PLIB_SRC:-}"
 mkdir -p "$SCRATCH_DIR/home" "$SCRATCH_DIR/cargo_home"
 # A default cap on cargo's parallel jobs, so several gate runs at once (up to 4 on a 16-core host) do not
 # exhaust the machine. Written only when missing: an existing config.toml (e.g. hand-edited) is never
@@ -105,22 +113,22 @@ run () {
     *) echo "ci/container.sh: PDLANG_REFCACHE must be on|off|verify, not '$REFCACHE_MODE'" >&2; exit 2 ;;
   esac
   # The FascinationMachine corpus, READ-ONLY (used in place, never copied); skipped with a note
-  # when the directory is absent.
+  # when PDLANG_FM_SRC is unset or the directory is absent.
   local fm=()
-  if [ -d "$FM_SRC" ]; then
+  if [ -n "$FM_SRC" ] && [ -d "$FM_SRC" ]; then
     fm=(-v "$FM_SRC:$C_FM:ro")
     envs+=(-e "PDLANG_FM_SRC=$C_FM")
   else
-    echo "ci/container.sh: note: FascinationMachine corpus $FM_SRC absent, not mounted" >&2
+    echo "ci/container.sh: note: FascinationMachine corpus PDLANG_FM_SRC=${FM_SRC:-(unset)} absent, not mounted" >&2
   fi
   # The OWL patch library, READ-ONLY (used in place, never copied: its authors' licences are
-  # unstated); skipped with a note when absent (`ci/run.sh plib` then stops).
+  # unstated); skipped with a note when PDLANG_PLIB_SRC is unset or absent (`ci/run.sh plib` then stops).
   local plib=()
-  if [ -d "$PLIB_SRC" ]; then
+  if [ -n "$PLIB_SRC" ] && [ -d "$PLIB_SRC" ]; then
     plib=(-v "$PLIB_SRC:$C_PLIB:ro")
     envs+=(-e "PDLANG_PLIB_SRC=$C_PLIB")
   else
-    echo "ci/container.sh: note: OWL patch library $PLIB_SRC absent, not mounted" >&2
+    echo "ci/container.sh: note: OWL patch library PDLANG_PLIB_SRC=${PLIB_SRC:-(unset)} absent, not mounted" >&2
   fi
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
   # (harness/test_pdcheck.py in `quick` fails on one).

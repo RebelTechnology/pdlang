@@ -11,7 +11,7 @@
 # something: `grep -n <pattern> <log> | head` or `sed -n A,Bp <log>`, never `cat`.
 set -u
 # 10km's gate sets SCRATCH_DIR, the session's scratch directory.
-: "${SCRATCH_DIR:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
+: "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 export SCRATCH_DIR
 [ $# -ge 1 ] || { sed -n 2,11p "$0"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"

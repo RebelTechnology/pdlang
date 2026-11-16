@@ -11,7 +11,7 @@
 # sweep's output dir are under $SCRATCH_DIR/probe-<time>.
 set -u
 # 10km's gate sets SCRATCH_DIR, the session's scratch directory.
-: "${SCRATCH_DIR:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
+: "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 export SCRATCH_DIR
 [ $# -ge 1 ] || { sed -n 2,12p "$0"; exit 2; }
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SCRATCH_DIR/pdlang_cargo_target}"
