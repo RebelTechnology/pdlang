@@ -5,7 +5,7 @@ use super::{
     float_obj_value, hv_hash_str, is_bang_obj, is_expr_obj, is_hv_prim, is_pd_array_box,
     is_pd_value_box, parse_msg_tokens, pd_array_count_dyn, pd_array_extreme, pd_array_onset_dyn,
     pd_array_random_boxes, pd_array_random_init_state, pd_array_range, pd_array_refusal,
-    pd_array_spec, pd_array_sum, pd_binop, pd_biquad_list, pd_cvtt_i32, pd_garray_list,
+    pd_array_name_inlet, pd_array_specs, pd_array_sum, pd_binop, pd_biquad_list, pd_cvtt_i32, pd_garray_list,
     pd_line_init, pd_random_msg, pd_random_seed_of, pd_reader_refusal, pd_resize_len,
     pd_resize_lens, pd_tab_index, pd_tab_set_names, pd_table_contents, pd_table_defined,
     pd_table_list_written_only, pd_tabread4, pd_unop, pd_value_cell_node, pd_value_shape_refusal,
@@ -117,8 +117,9 @@ pub(super) struct QSim<'a> {
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
     pub(super) arr_cell: HashMap<usize, u32>,
     /// Cycle 157: each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
-    /// whether a float may reach its onset (inlet 0) and its count (inlet 1).
-    pub(super) arr_spec: HashMap<usize, (PdArraySpec, bool, bool)>,
+    /// whether a float may reach its onset (inlet 0) and its count (inlet 1): one spec per table a constant `symbol`
+    /// into its name inlet can point it at (`pd_array_specs`, its own first).
+    pub(super) arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
     /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
@@ -145,6 +146,9 @@ pub(super) struct QSim<'a> {
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
     pub(super) arr_rand: HashMap<usize, u32>,
     pub(super) arr_copy: HashMap<String, (u32, u32)>,
+    /// Each pd-mode `array` box with more than one table (a constant `symbol` into its name inlet re-targets it) ->
+    /// its current-table cell (the index into its specs, 0 = its own at creation).
+    pub(super) arr_sel: HashMap<usize, u32>,
     /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,
@@ -2809,6 +2813,8 @@ impl<'a> QSim<'a> {
     /// The table is read-only, so each result is a constant: folded when the onset and count are compile-time ones,
     /// else read from a constant table of the plan indexed by the clamped onset and / or count class (computed into
     /// the box's scratch cells). `array max` / `min` output the index (outlet 1) before the value (outlet 0).
+    /// A box a constant `symbol` into its table-name inlet can re-target ([`pd_array_specs`]) dispatches on its
+    /// current-table cell ([`QSim::pd_array_name_q`] stores it).
     pub(super) fn pd_array_q(
         &mut self,
         node: usize,
@@ -2818,44 +2824,141 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 166 (w1-arrsize): a reader or writer over a table resized at run time runs once per length it can
-        // take; `array size` itself reads (a bang) or sets (a float) the length cell.
-        let (op, table) = match self.arr_spec.get(&node) {
-            Some(s) => (s.0.op, s.0.table.clone()),
-            None => {
-                let s = pd_array_spec(self.p, n).map_err(|w| cerr(n, &w))?;
-                (s.op, s.table)
+        let (specs, odyn, cdyn) = match self.arr_spec.get(&node) {
+            Some(s) => s.clone(),
+            None => (
+                pd_array_specs(self.p, n).map_err(|w| cerr(n, &w))?,
+                pd_array_onset_dyn(self.p, n),
+                pd_array_count_dyn(self.p, n),
+            ),
+        };
+        let Some(own) = specs.first() else {
+            return Err(cerr(n, "an `array` box with no table (internal)"));
+        };
+        // A box a constant `symbol` can re-target holds its current table in a cell; a `symbol` into its name inlet
+        // stores it, a message into inlet 0 dispatches on it (one branch per table). The other inlets store the
+        // box's own onset / count, which no table changes.
+        let cell = if specs.len() > 1 {
+            Some(match self.arr_sel.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells.push(0.0);
+                    self.arr_sel.insert(node, c);
+                    c
+                }
+            })
+        } else {
+            None
+        };
+        if pd_array_name_inlet(own.op) == Some(inlet) {
+            return self.pd_array_name_q(n, inlet, msg, cell, &specs, out);
+        }
+        let cell = match cell {
+            Some(c) if inlet == 0 => c,
+            _ => return self.pd_array_q_on(node, n, inlet, msg, own, odyn, cdyn, out, depth),
+        };
+        let lv = self.let_(out, QE::Load(cell))?;
+        let mut tail: Vec<QStmt> = Vec::new();
+        for (i, spec) in specs.iter().enumerate().rev() {
+            let mut b = Vec::new();
+            self.pd_array_q_on(node, n, inlet, msg, spec, odyn, cdyn, &mut b, depth)?;
+            if i + 1 == specs.len() {
+                tail = b;
+            } else {
+                self.nstmt += 1;
+                tail = vec![QStmt::If(
+                    QCond::BitsEq(lv.clone(), (i as f32).to_bits()),
+                    b,
+                    tail,
+                )];
+            }
+        }
+        out.extend(tail);
+        Ok(())
+    }
+
+    /// A message into the table-name inlet of `array` box `n` (`symbolinlet_symbol`: a `symbol NAME` stores the
+    /// name), whose tables are `specs`' (current-table cell `cell` when more than one). The box's own table with no
+    /// cell is a no-op; anything but a `symbol` of one constant plain symbol, one naming no table of the patch, or one
+    /// naming a table that is not among `specs` (it reached the box other than from a message box wired to its name
+    /// inlet) is refused.
+    fn pd_array_name_q(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        cell: Option<u32>,
+        specs: &[PdArraySpec],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let refuse = |why: String| Err(cerr(n, &pd_array_refusal(n, &why)));
+        let x = match msg {
+            [QAtom::Sym(s), QAtom::Sym(x)] if s == "symbol" && plain_symbol(x) => x,
+            _ => {
+                return refuse(format!(
+                    "with a message other than a constant `symbol NAME` into its table-name inlet {}",
+                    inlet
+                ))
             }
         };
-        if matches!(op, PdArrayOp::Size | PdArrayOp::Define) {
-            return self.pd_array_q_at(node, n, inlet, msg, out, depth);
+        if !pd_table_defined(self.p, x) {
+            return refuse(format!(
+                "with a `symbol` naming `{}`, no table of the patch, into its table-name inlet {} (Pd posts \
+                 \"array: couldn't find named array '{}'\" on its next operation)",
+                x, inlet, x
+            ));
         }
+        match (specs.iter().position(|s| s.table == *x), cell) {
+            (Some(i), Some(c)) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
+            (Some(_), None) => Ok(()),
+            (None, _) => refuse(format!(
+                "with a `symbol` naming another table (it re-targets the box at run time) that does not come from a \
+                 message box wired to its table-name inlet {}",
+                inlet
+            )),
+        }
+    }
+
+    /// [`QSim::pd_array_q`] over one of the box's tables, `spec`'s. A reader or writer over a table resized at run
+    /// time runs once per length it can take; `array size` itself reads (a bang) or sets (a float) the length cell.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_q_on(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[QAtom],
+        spec: &PdArraySpec,
+        odyn: bool,
+        cdyn: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if matches!(spec.op, PdArrayOp::Size | PdArrayOp::Define) {
+            return self.pd_array_q_at(node, n, inlet, msg, spec, odyn, cdyn, out, depth);
+        }
+        let table = spec.table.clone();
         self.pd_by_len(n, &table, out, |s, o| {
-            s.pd_array_q_at(node, n, inlet, msg, o, depth)
+            s.pd_array_q_at(node, n, inlet, msg, spec, odyn, cdyn, o, depth)
         })
     }
 
     /// Cycle 157: [`QSim::pd_array_q`] at the table's current length.
+    #[allow(clippy::too_many_arguments)]
     fn pd_array_q_at(
         &mut self,
         node: usize,
         n: &'a Node,
         inlet: usize,
         msg: &[QAtom],
+        spec: &PdArraySpec,
+        odyn: bool,
+        cdyn: bool,
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let (spec, odyn, cdyn) = match self.arr_spec.get(&node) {
-            Some(s) => s.clone(),
-            None => {
-                let s = pd_array_spec(self.p, n).map_err(|w| cerr(n, &w))?;
-                (
-                    s,
-                    pd_array_onset_dyn(self.p, n),
-                    pd_array_count_dyn(self.p, n),
-                )
-            }
-        };
+        let spec = spec.clone();
         // Cycle 163 (w1-arrq): `array quantile` / `array random` walk the table's cells.
         if spec.op.is_walk() {
             return self.pd_array_walk_q(node, n, inlet, msg, &spec, odyn, cdyn, out, depth);
@@ -2989,8 +3092,9 @@ impl<'a> QSim<'a> {
         for j in 0..cols.first().map(|c| c.len()).unwrap_or(0) {
             let outlet = cols[0][j].0;
             let data: Vec<f32> = cols.iter().map(|c| c[j].1).collect();
+            // A re-targeted box has one table per candidate: its key names the table.
             let key = format!(
-                "@array {} {} {}{}",
+                "@array {} {} {}{}{}",
                 node,
                 op.name(),
                 outlet,
@@ -3002,6 +3106,11 @@ impl<'a> QSim<'a> {
                     }
                 } else {
                     " k"
+                },
+                if self.arr_sel.contains_key(&node) {
+                    format!(" {}", spec.table)
+                } else {
+                    String::new()
                 }
             );
             let ti = self.pd_array_table(key, data);

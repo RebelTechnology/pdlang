@@ -68,7 +68,8 @@ pub use prims::pd_array_quantile;
 pub use prims::TableDef;
 pub(crate) use prims::{
     atom_hash, is_pd_array_box, is_value_obj, pd_array_count_dyn, pd_array_onset_dyn,
-    pd_array_random_boxes, pd_array_refusal, pd_array_shape_refusal, pd_array_spec, pd_cvtt_i32,
+    pd_array_name_inlet, pd_array_random_boxes, pd_array_refusal, pd_array_shape_refusal,
+    pd_array_specs, pd_cvtt_i32,
     pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_table_contents, pd_table_defined,
     pd_table_list_written_only, PdArrayOp, PdArraySpec, PdResize, PD_ARRAY_DEFINE_MSG_REFUSAL,
     PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,

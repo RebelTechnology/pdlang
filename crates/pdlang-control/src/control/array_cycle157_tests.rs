@@ -215,14 +215,22 @@ fn each_unbuilt_shape_is_refused_by_name() {
         ARR
     );
     assert!(refusal(&pt(&body, CompatMode::Libpd)).contains(PD_ARRAY_RESIZE_REFUSAL));
-    // A message into the table-name inlet re-targets the box at run time.
+    // A constant `symbol` into the table-name inlet re-targets the box at run time (arrname_tests.rs): naming its
+    // own table it is lowered (and outputs nothing); from anything but a message box it is refused.
     let body = format!(
         "{}#X obj 0 0 loadbang;\n#X msg 0 0 symbol ta;\n#X obj 0 0 array sum ta;\n#X obj 0 0 print p;\n\
          #X connect 1 0 2 0;\n#X connect 2 0 3 2;\n#X connect 3 0 4 0;\n",
         ARR
     );
-    assert!(refusal(&pt(&body, CompatMode::Pdlang))
-        .contains("`array sum` with a connection into its table-name inlet 2"));
+    assert!(qprints(&pt(&body, CompatMode::Pdlang), 64).is_empty());
+    let body = format!(
+        "{}#X obj 0 0 loadbang;\n#X obj 0 0 symbol ta;\n#X obj 0 0 array sum ta;\n#X obj 0 0 print p;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 2;\n#X connect 3 0 4 0;\n",
+        ARR
+    );
+    assert!(refusal(&pt(&body, CompatMode::Pdlang)).contains(
+        "`array sum` with a connection from node 2 into its table-name inlet 2, which is not a message box"
+    ));
     // A run-time onset into `array get` (its list length would vary).
     let body = format!(
         "{}#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 array get ta 0 2;\n#X obj 0 0 print p;\n\

@@ -1197,7 +1197,7 @@ fn pd_array_data(
                         && matches!(m.args.first(), Some(Arg::Sym(s)) if s == name))
             }
             // Cycle 167 (w1-tabset): a `set NAME` message re-targets a box; it writes nothing.
-            NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(m, name),
+            NodeKind::Placeholder => m.name == "msg" && pd_msg_may_write(patch, m, name),
         };
         if writes {
             return Err(tref(format!(
@@ -1389,34 +1389,47 @@ pub(crate) fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
 pub(crate) const PD_ARRAY_RANGE_MAX_LEN: usize = 255;
 
 /// Cycle 157 (w1-arrayread): `array` box `n` resolved for libpd / pdlang mode, or the refusal naming its subcommand:
-/// its arguments, its table (`pd_array_data`), its connections (into the name inlet, a run-time re-target; from
-/// `array define`'s pointer outlet; out of range), `array get` with a run-time onset or count (its list length would
-/// vary), a run-time count over a table of more than [`PD_ARRAY_RANGE_MAX_LEN`] points, a box inside a signal
-/// sub-patch.
+/// its arguments, its table (`pd_array_data`), its connections (into the name inlet other than the constant `symbol
+/// NAME` re-targets [`pd_array_names`] builds; from `array define`'s pointer outlet; out of range), `array get` with a
+/// run-time onset or count (its list length would vary), a run-time count over a table of more than
+/// [`PD_ARRAY_RANGE_MAX_LEN`] points, a box inside a signal sub-patch. The spec is over the box's own table; every
+/// table a re-target can point it at is checked the same way ([`pd_array_specs`]).
 pub(crate) fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, String> {
-    let (op, table, onset, count) = pd_array_args(n)?;
-    let (n_in, n_out) = match op {
+    let mut specs = pd_array_specs(patch, n)?;
+    Ok(specs.swap_remove(0))
+}
+
+/// The inlet and outlet counts of an `array` subcommand's box (x_array.c's constructors).
+fn pd_array_io(op: PdArrayOp) -> (usize, usize) {
+    match op {
         PdArrayOp::Define => (1, 1),
         PdArrayOp::Size => (2, 1),
         PdArrayOp::Max | PdArrayOp::Min => (3, 2),
         PdArrayOp::Set => (3, 0),
-        // Cycle 163 (w1-arrq): `array quantile`: f, onset, count, name; `array random`: draw, count, name.
+        // `array quantile`: f, onset, count, name; `array random`: draw, count, name.
         PdArrayOp::Quantile => (4, 1),
         _ => (3, 1),
-    };
-    let name_inlet = n_in - 1;
+    }
+}
+
+/// The table-name inlet of an `array` subcommand: its last inlet, Pd's `symbolinlet_new` on the box's name
+/// (x_array.c:412, :547); `array define` has none.
+pub(crate) fn pd_array_name_inlet(op: PdArrayOp) -> Option<usize> {
+    match op {
+        PdArrayOp::Define => None,
+        _ => Some(pd_array_io(op).0 - 1),
+    }
+}
+
+/// `array` box `n` resolved for libpd / pdlang mode over each table it can be pointed at ([`pd_array_names`]: its
+/// own first), or the first refusal naming its subcommand (as [`pd_array_spec`]; each candidate table is checked as
+/// the box's own would be).
+pub(crate) fn pd_array_specs(patch: &Patch, n: &Node) -> Result<Vec<PdArraySpec>, String> {
+    let (op, _, onset, count) = pd_array_args(n)?;
+    let (n_in, n_out) = pd_array_io(op);
     for e in &patch.edges {
         if op == PdArrayOp::Set && e.src_node == n.index {
             return Err(PD_ARRAY_SET_REFUSAL.to_string());
-        }
-        if e.dst_node == n.index && op != PdArrayOp::Define && e.dst_inlet == name_inlet {
-            return Err(pd_array_refusal(
-                n,
-                &format!(
-                    "with a connection into its table-name inlet {} (a symbol or pointer re-targets it at run time)",
-                    name_inlet
-                ),
-            ));
         }
         if (e.dst_node == n.index && e.dst_inlet >= n_in)
             || (e.src_node == n.index && e.src_outlet >= n_out)
@@ -1449,6 +1462,21 @@ pub(crate) fn pd_array_spec(patch: &Patch, n: &Node) -> Result<PdArraySpec, Stri
             "inside a signal sub-patch (its queue lowering is not built there)",
         ));
     }
+    pd_array_names(patch, n)?
+        .into_iter()
+        .map(|t| pd_array_spec_on(patch, n, op, t, onset, count))
+        .collect()
+}
+
+/// [`pd_array_specs`] over one table, `table`: the box's own or one a `symbol` into its name inlet points it at.
+fn pd_array_spec_on(
+    patch: &Patch,
+    n: &Node,
+    op: PdArrayOp,
+    table: String,
+    onset: f32,
+    count: f32,
+) -> Result<PdArraySpec, String> {
     // Cycle 159 (w1-mtabrange, B88): the range operations read a table written at run time from its cells too.
     let writable = true;
     // Cycle 166 (w1-arrsize): a resizing `array size` names a signal object over its table first.
@@ -1529,6 +1557,133 @@ pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
         .find_map(|n| pd_array_spec(patch, n).err().map(|w| (n, w)))
 }
 
+// ---- a constant `symbol NAME` re-targets an `array` subcommand box ----
+//
+// Pd 0.56-5 (pure-data f009fd8d src/x_array.c): a named `array size` / `sum` / `get` / `set` / `quantile` / `random`
+// / `max` / `min` box makes its last inlet a symbol inlet on its table name (`symbolinlet_new(&x->x_tc.tc_obj,
+// &x->x_tc.tc_sym)`, :412 and :547; m_obj.c `symbolinlet_symbol` only stores the name, anything else is "inlet:
+// expected 'symbol' but got ..."). Every operation looks the table up by that name (`array_client_getbuf`,
+// :285-300) and, with no such table, posts "array: couldn't find named array" and does nothing. In libpd / pdlang mode
+// the tables a box can be pointed at are its own and every table a `symbol NAME` in a message box wired to its name
+// inlet names; a cell holds the current one and each operation dispatches on it (`QSim::pd_array_q`).
+// docs/DESIGN-control-runtime.md section 60.
+
+/// The tables libpd / pdlang-mode `array` box `n` can read or write: its own (first) and, in order, every other
+/// table a `symbol NAME` message in a message box wired to its table-name inlet names (`array define`: its own only).
+/// The refusal, naming the box, of a connection into that inlet from anything but a message box, of a message there
+/// other than `symbol NAME`, of a `symbol` with no argument or with an argument that is not one constant plain
+/// symbol, of one naming no table of the patch, or of a box with more than one table one of which `array size`
+/// resizes at run time (not built).
+pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+    let (op, own, _, _) = pd_array_args(n)?;
+    let mut out = vec![own];
+    let Some(ni) = pd_array_name_inlet(op) else {
+        return Ok(out);
+    };
+    let refuse = |why: String| Err(pd_array_refusal(n, &why));
+    for e in patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == ni)
+    {
+        let sp = match patch.node(e.src_node) {
+            Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg" => split_msg(s).ok(),
+            _ => None,
+        };
+        let Some(sp) = sp else {
+            return refuse(format!(
+                "with a connection from node {} into its table-name inlet {}, which is not a message box of \
+                 constant `symbol NAME` messages (a name that reaches the box at run time is not lowered)",
+                e.src_node, ni
+            ));
+        };
+        for l in &sp.local {
+            match l.as_slice() {
+                [s, x] if s == "symbol" && plain_symbol(x) && x.parse::<f64>().is_err() => {
+                    if !pd_table_defined(patch, x) {
+                        return refuse(format!(
+                            "with a `symbol` naming `{}`, no table of the patch, into its table-name inlet {} \
+                             (message box node {}; Pd posts \"array: couldn't find named array '{}'\" on its next \
+                             operation)",
+                            x, ni, e.src_node, x
+                        ));
+                    }
+                    if !out.contains(x) {
+                        out.push(x.clone());
+                    }
+                }
+                [s] if s == "symbol" => {
+                    return refuse(format!(
+                        "with a `symbol` with no argument into its table-name inlet {} (message box node {}; Pd \
+                         then looks for a table of the empty name)",
+                        ni, e.src_node
+                    ))
+                }
+                [s, ..] if s == "symbol" => {
+                    return refuse(format!(
+                        "with a `symbol` whose argument is not one constant plain symbol into its table-name inlet \
+                         {} (message box node {})",
+                        ni, e.src_node
+                    ))
+                }
+                _ => {
+                    return refuse(format!(
+                        "with a message other than `symbol NAME` into its table-name inlet {} (message box node {}; \
+                         Pd: \"inlet: expected 'symbol' but got ...\")",
+                        ni, e.src_node
+                    ))
+                }
+            }
+        }
+    }
+    if out.len() > 1 {
+        let rsz = pd_resizer_tables(patch);
+        if let Some(t) = out.iter().find(|t| rsz.contains(*t)) {
+            return refuse(format!(
+                "re-targeted by a `symbol` over table `{}`, which `array size` resizes at run time (a re-targeted box \
+                 over a resized table is not built)",
+                t
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// Is message box `m` a box of constant `symbol` messages (every local message starts with `symbol`, no remote part)
+/// whose every connection goes into the table-name inlet of an `array` box? Such a box only re-targets those boxes
+/// ([`pd_array_names`] reads its names) and writes no table.
+fn pd_arrname_box(patch: &Patch, m: &Node) -> bool {
+    if m.kind != NodeKind::Placeholder || m.name != "msg" {
+        return false;
+    }
+    let Ok(sp) = split_msg(m) else {
+        return false;
+    };
+    if !sp.remote.is_empty()
+        || sp.local.is_empty()
+        || !sp
+            .local
+            .iter()
+            .all(|l| l.first().map(|t| t.as_str()) == Some("symbol"))
+    {
+        return false;
+    }
+    let mut outs = patch
+        .edges
+        .iter()
+        .filter(|e| e.src_node == m.index)
+        .peekable();
+    outs.peek().is_some()
+        && outs.all(|e| {
+            patch
+                .node(e.dst_node)
+                .filter(|d| is_pd_array_box(d))
+                .and_then(|d| pd_array_sub(d).ok())
+                .and_then(|(op, _)| pd_array_name_inlet(op))
+                == Some(e.dst_inlet)
+        })
+}
+
 // ---- cycle 158 (w1-mtab, D5 / B-OP10 step 3, B88): tables control objects write at run time ----
 //
 // In libpd / pdlang mode a table that a control `tabwrite NAME` (pure-data f009fd8d src/d_array.c:912-967) or `array
@@ -1589,8 +1744,12 @@ pub(crate) fn pd_table_defined(patch: &Patch, name: &str) -> bool {
 }
 
 /// Cycle 167: may message box `m` write table `name` (cycle 158's token rule: a body token is the name), other than
-/// as the argument of a local `set NAME` message (which re-targets a table box and writes nothing)?
-fn pd_msg_may_write(m: &Node, name: &str) -> bool {
+/// as the argument of a local `set NAME` message (which re-targets a table box and writes nothing) or of a box of
+/// `symbol` messages into `array` name inlets ([`pd_arrname_box`], which re-target those boxes)?
+fn pd_msg_may_write(patch: &Patch, m: &Node, name: &str) -> bool {
+    if pd_arrname_box(patch, m) {
+        return false;
+    }
     let tok = m
         .body
         .iter()
@@ -1718,12 +1877,18 @@ pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> 
 }
 
 /// Cycle 167: does control box `m` write table `name` at run time: its own table ([`pd_ctl_writer_table`]) or, for a
-/// `tabwrite`, one a constant `set` points it at ([`pd_tab_set_names`])?
+/// `tabwrite`, one a constant `set` points it at ([`pd_tab_set_names`]); for an `array set`, one a constant `symbol`
+/// into its name inlet points it at ([`pd_array_names`])?
 pub(crate) fn pd_ctl_writes(patch: &Patch, m: &Node, name: &str) -> bool {
     pd_ctl_writer_table(m) == Some(name)
         || (m.kind == NodeKind::Object
             && m.name == "tabwrite"
             && pd_tab_set_names(patch, m)
+                .map(|v| v.iter().any(|t| t == name))
+                .unwrap_or(false))
+        || (pd_ctl_writer_table(m).is_some()
+            && is_pd_array_box(m)
+            && pd_array_names(patch, m)
                 .map(|v| v.iter().any(|t| t == name))
                 .unwrap_or(false))
 }
@@ -1814,8 +1979,11 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         if matches!(n.name.as_str(), "tabread" | "tabread4") {
             pd_tab_set_names(patch, n)?;
         }
+        // An `array set` writes every table a constant `symbol` into its name inlet points it at.
         let names: Vec<String> = if is_tw {
             pd_tab_set_names(patch, n)?
+        } else if is_pd_array_box(n) && pd_ctl_writer_table(n).is_some() {
+            pd_array_names(patch, n).map_err(|w| cerr(n, &w))?
         } else {
             match pd_ctl_writer_table(n) {
                 Some(t) => vec![t.to_string()],
@@ -2049,6 +2217,9 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
     Ok(out)
 }
 
+#[cfg(test)]
+#[path = "arrname_tests.rs"]
+mod arrname_tests;
 #[cfg(test)]
 #[path = "arrsize_cycle166_tests.rs"]
 mod arrsize_cycle166_tests;
