@@ -521,7 +521,15 @@ never changes (`35ea9b65:harness/evidence/facades-cycle174/verify_use_only.py ma
 import statements). Both families' file-level globs and both roots' facades are now explicit. Remaining non-test
 files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. O18 (rename `slice0` to `lower`) **done in cycle 175** (w1-rename). O13 (`pub(crate)` outside the library API, `unreachable_pub` on) **done in cycle 176** (w1-pubcrate). O23 (the crate split) **done**: the front end, control, codegen and driver are the workspace crates
 `crates/pdlang-front`, `crates/pdlang-control`, `crates/pdlang-codegen` and `crates/pdlang-driver` (1.1); the root crate
-keeps the lib re-exports and the thin `pdlang` binary.
+keeps the lib re-exports and the thin `pdlang` binary. The control crate's `pub` surface is narrowed to what the
+other crates use: every `pub` in `crates/pdlang-control/src` was lowered to `pub(crate)` and the all-targets workspace
+build and clippy raised back only what another crate names (its test code included), the type of a kept `pub` field
+or signature (`private_interfaces`), the declaration behind a kept `pub use` (E0364) and three `pub use` members that
+would be unused imports (`timer_value`, `ts_eval`, `cell_range_value`, later dead-code candidates). `pub` lines
+(items, fields, methods, `pub use`) 353 -> 342, `pub(crate)` lines 346 -> 357: the eleven narrowed are `random_step`,
+`pd_random_step`, `pd_line_value` / `pd_line_done` / `pd_line_go` (definitions and re-exports), the `build_queue`
+module and `TimedPlan::act` / `leaf_at`; the rest of the surface the crate split raised is named by codegen, the
+driver or the root crate's tests. Visibility only: release IR identical in all three modes.
 
 ## 5. What part 2 did not measure
 
