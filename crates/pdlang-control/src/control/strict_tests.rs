@@ -20,8 +20,6 @@ fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         // Cycle 136 (w1-ctlexpr): control `expr` is lowered now. Cycle 137 (w2-sigexpr): hvcc-mode `expr~` too;
         // `adc~` outside the ctx ABI is still hvcc-known only.
         ("#X obj 100 100 adc~;", "PdParser.__PD_CLASSES"),
-        // Cycle 57: `cyclone/sinh~` is lowered now; `cyclone/bitsafe~` is still hvcc-known only.
-        ("#X obj 100 100 cyclone/bitsafe~;", "libs/cyclone/bitsafe~"),
         ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
         ("#X obj 100 100 samplerate~;", "libs/pd/samplerate~"),
     ] {
@@ -62,6 +60,48 @@ fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
     )
     .unwrap_err();
     assert!(e.contains("a `tgl` with a send / receive name"), "{}", e);
+}
+
+/// hvcc mode lowers cyclone's `bitsafe~` in both spellings, connected or not; libpd and pdlang mode keep it refused with
+/// the hvcc-known text (vanilla Pd has no `bitsafe~`).
+#[test]
+fn bitsafe_lowered_in_hvcc_mode_only() {
+    for name in ["bitsafe~", "cyclone/bitsafe~"] {
+        let box_ = format!("#X obj 100 100 {};", name);
+        assert_eq!(chk(SIG, &box_, SIG_CONN), Ok(()), "{}", name);
+        // Connected between the oscillator and the dac (nodes 0 -> 2 -> 1).
+        let conn = "#X connect 0 0 2 0;\n#X connect 2 0 1 0;\n#X connect 2 0 1 1;\n";
+        assert_eq!(chk(SIG, &box_, conn), Ok(()), "{}", name);
+        for mode in [
+            crate::pdparse::CompatMode::Libpd,
+            crate::pdparse::CompatMode::Pdlang,
+        ] {
+            let mut p =
+                crate::pdparse::parse_patch(&format!("{}{}\n{}", SIG, box_, conn)).expect("parses");
+            p.compat = mode;
+            let e = check_lowered_classes(&p).unwrap_err();
+            assert!(
+                e.contains("hvcc knows the class (libs/cyclone/bitsafe~.pd)"),
+                "{:?} {} -> {}",
+                mode,
+                name,
+                e
+            );
+        }
+    }
+    assert!(
+        super::classes::is_hv_bitsafe_class("bitsafe~")
+            && super::classes::is_hv_bitsafe_class("cyclone/bitsafe~")
+    );
+    for other in [
+        "bitsafe",
+        "else/bitsafe~",
+        "cyclone/cyclone/bitsafe~",
+        "Bitsafe~",
+        "sinx~",
+    ] {
+        assert!(!super::classes::is_hv_bitsafe_class(other), "{}", other);
+    }
 }
 
 #[test]

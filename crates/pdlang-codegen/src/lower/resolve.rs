@@ -452,7 +452,7 @@ pub(super) fn resolve_edge(
             noises_order,
             srp,
         ),
-        name if cyclone_unop(name).is_some() || is_cyclone_trig2(name) => resolve_cyclone(
+        name if cyclone_un(patch, name).is_some() || is_cyclone_trig2(name) => resolve_cyclone(
             patch,
             edge,
             src,
@@ -2614,6 +2614,15 @@ fn resolve_receive_delay(
 
 /// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
 /// (`resolve_edge`'s arms, matched by the same predicates in the same order).
+/// The one-inlet cyclone unary op of `name` (`cyclone_unop`: the heavy op and whether `__bitsafe~f` follows it), and
+/// in hvcc mode `bitsafe~` / `cyclone/bitsafe~`, whose `libs/cyclone/bitsafe~.pd` body is the `__bitsafe~f` op alone.
+fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
+    cyclone_unop(name).or_else(|| {
+        (!patch.compat.follows_pd() && super::signal::is_cyclone_bitsafe(name))
+            .then_some((UnOp::Bitsafe, false))
+    })
+}
+
 fn resolve_cyclone(
     patch: &Patch,
     edge: &pdparse::Edge,
@@ -2697,10 +2706,11 @@ fn resolve_cyclone(
         }
         // Cycle 57 (w1-cyclone2): the cyclone transcendental abstractions (quotes [L1]-[L15]):
         // `inlet~ -> pd @hv_obj __<op>~f [-> pd @hv_obj __bitsafe~f] -> outlet~`, `atan2~`,
-        // `poltocar~` and `cartopol~` as their bodies (generated C, hvcc_gen_C.txt). Their bodies
+        // `poltocar~` and `cartopol~` as their bodies (generated C, hvcc_gen_C.txt); in hvcc mode `bitsafe~`
+        // (`inlet~ -> pd @hv_obj __bitsafe~f -> outlet~`, `cyclone_un`). Their bodies
         // read no `$N`, so an arg is refused rather than guessed (as the bitwise objects);
         // an unconnected signal inlet (hvcc's zero buffer) is refused by resolve_signal.
-        name if cyclone_unop(name).is_some() || is_cyclone_trig2(name) => {
+        name if cyclone_un(patch, name).is_some() || is_cyclone_trig2(name) => {
             let base = name.strip_prefix("cyclone/").unwrap_or(name);
             if !src.args.is_empty() {
                 return Err(format!(
@@ -2721,7 +2731,11 @@ fn resolve_cyclone(
                     if two_out { 2 } else { 1 }
                 ));
             }
-            let n_in = if cyclone_unop(name).is_some() { 1 } else { 2 };
+            let n_in = if cyclone_un(patch, name).is_some() {
+                1
+            } else {
+                2
+            };
             if let Some(e) = patch
                 .edges
                 .iter()
@@ -2748,7 +2762,7 @@ fn resolve_cyclone(
                     ));
                 }
             }
-            if let Some((op, safe)) = cyclone_unop(name) {
+            if let Some((op, safe)) = cyclone_un(patch, name) {
                 let x = resolve_signal(
                     patch,
                     src.index,

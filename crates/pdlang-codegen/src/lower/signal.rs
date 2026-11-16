@@ -780,6 +780,13 @@ pub(super) fn cyclone_unop(name: &str) -> Option<(UnOp, bool)> {
     })
 }
 
+/// cyclone's `bitsafe~` / `cyclone/bitsafe~` (hvcc's `libs/cyclone/bitsafe~.pd` = `inlet~ -> pd @hv_obj
+/// __bitsafe~f -> outlet~`): the `__bitsafe~f` op alone. hvcc mode only; libpd / pdlang mode keep the class
+/// refused (vanilla Pd has no `bitsafe~`).
+pub(super) fn is_cyclone_bitsafe(name: &str) -> bool {
+    name.strip_prefix("cyclone/").unwrap_or(name) == "bitsafe~"
+}
+
 // Cycle 57: the multi-inlet cyclone transcendental abstractions ([L13]-[L15]): `is_cyclone_trig2`,
 // moved to `pdlang_control::cyclone_classes` in cycle 177.
 pub(crate) use pdlang_control::cyclone_classes::is_cyclone_trig2;
@@ -943,3 +950,6 @@ impl Signal {
 
 #[cfg(test)]
 mod signal_cycle164_tests;
+
+#[cfg(test)]
+mod hv_bitsafe_tests;
