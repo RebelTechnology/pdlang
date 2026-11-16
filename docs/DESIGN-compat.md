@@ -1,4 +1,4 @@
-# pdlang design: the compatibility switch `-fcompat=hvcc|libpd|pdlang` (B105, D1)
+# pdlang design: the compatibility switch `-fcompat=hvcc|libpd|pdlang|owl` (B105, D1)
 
 Status: cycle 104 (B105 step 1), cycle 105 (step 2), cycle 110 (D1 step 1: `pd` renamed `libpd`), cycle 111 (D1 step 2: `pdlang` added), cycle 119 (B121: the second mode gets its present name `libpd`). Operator item B105
 (2026-11-05) asks for ONE compiler switch for every place where vanilla Pd and hvcc behave differently. Planner decision D110
@@ -16,6 +16,7 @@ fixed its shape; operator decision K2 (2026-11-06) sets three modes, `hvcc|libpd
   (cycle 124). Cycle 128's interim `fma-fuse` was removed in cycle 129 (E3 answered): pdlang mode rounds `*~` -> `+~` as Pd.
   Since cycle 112 (D1) it is the default: no `-fcompat=` means `pdlang`, and every hvcc gate passes `-fcompat=hvcc`
   explicitly (rule D112; the call sites are listed in 35ea9b65:harness/evidence/defaultflip-cycle112/).
+* `owl` is `hvcc` mode for the OWL pedal, with `-ffast-math` on by default ("The `owl` mode" below).
 * The `pipe` refusals in `control/qsim.rs` and the `delread~` refusals in `lower/delay.rs` say `under -fcompat=libpd or
   pdlang` (cycle 111; until then `under -fcompat=pd`).
 
@@ -29,7 +30,7 @@ One value, never per-object flags:
 1. The driver (`crates/pdlang-driver/src/driver/opts.rs`, `parse_compat`) and the render commands
    (`crates/pdlang-driver/src/lib.rs`, `split_compat`,
    stripped from anywhere in the argv like `--noise-seed=`) parse `-fcompat=<v>` into `pdparse::CompatMode`
-   (`Hvcc`, `Libpd`, `Pdlang`; `Pdlang` is the `#[default]` since cycle 112, D1, also for a `Patch` built without the
+   (`Hvcc`, `Libpd`, `Pdlang`, `Owl`; `Pdlang` is the `#[default]` since cycle 112, D1, also for a `Patch` built without the
    driver, so a unit test that checks hvcc's output parses with `pdparse::parse_patch_hvcc` or sets `Hvcc`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.
 2. It is stored on the patch, `Patch::compat` (like `Patch::random_seeds`), so every lowering entry point sees it without a new
    parameter.
@@ -255,3 +256,25 @@ Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate r
   112.03 / 112.04 dB in `libpd` mode, fm~'s carrier `osc~` at a constant 7.717 Hz. Evidence: `35ea9b65:harness/evidence/fm3dev-cycle118/`.
 - FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s). Evidence:
   `35ea9b65:harness/evidence/fmpdgate-cycle130/`.
+
+## The `owl` mode
+
+`-fcompat=owl` (deliverable DEL6, on-device OWL; operator decision D119) is `hvcc` mode for the OWL pedal: it follows every
+rule `hvcc` mode follows, plus the OWL differences listed in `OWL_KERNELS`, with the fast-math state on by default. The
+design, the reference it is measured against (the OWL fork of hvcc, built natively) and the build steps are in
+[DESIGN-owl-mode.md](DESIGN-owl-mode.md).
+
+* `CompatMode::follows_hvcc()` is true in `hvcc` and `owl` mode, and `follows_pd()` false in both, so every site that
+  tests the mode takes hvcc's rule in `owl` mode: the class lookup (`pdtree.rs` `load_patch_file_include`), the GUI and
+  send desugaring (`control/desugar.rs` `desugar_gui`), the block loop (`lower/abi.rs` `block_loop_kind`: none) and
+  every `follows_pd()` branch.
+* `OWL_KERNELS` (`crates/pdlang-front/src/pdparse.rs`, as `PDLANG_DEVIATIONS`) is the one table of `owl`-mode differences
+  from `hvcc` mode; a lowering site asks `compat.owl("<name>")`, true only in `owl` mode for a listed name. An entry is one
+  row of DESIGN-owl-mode.md section 4's O-table that has an `OWL_KERNELS` name (e.g. `owl-sin`). The table is empty: no
+  OWL kernel is built yet, so `owl` mode's IR is exactly `-fcompat=hvcc -ffast-math`'s (checked on every default row
+  of `harness/irdiff_mode.sh`, driver and thumbv7em).
+* Fast maths: the driver's `-ffast-math` / `-ffinite-math-only` state is on by default in `owl` mode, off when the last of
+  the four flags is `-fno-fast-math` / `-fno-finite-math-only`; the `render-emit-*` commands use the mode's default. Its
+  one effect today is the `nnan` flag on every `llvm.maxnum.f32` / `llvm.minnum.f32` call (`compile.rs`
+  `mark_minmax_nnan`, run when the state is on and `follows_hvcc()`). Fast-math flags on every float operation (O5 in
+  DESIGN-owl-mode.md) are a later step; fast maths is not turned on in the pd modes, which `owl` is not.
