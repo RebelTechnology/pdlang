@@ -1,4 +1,12 @@
-# pdlang — source module map (`src/`)
+# pdlang — source module map
+
+The compiler is a Cargo workspace. `crates/pdlang-front/src/` is the front end (`pdlex.rs`, `pdtree.rs`, `pdparse.rs`,
+`expr/`); `crates/pdlang-control/src/` the control layer (`control.rs` + `control/`, no LLVM);
+`crates/pdlang-codegen/src/` the lowering, mid-end and object emit (`lower.rs` + `lower/`, `midend.rs`, `compile.rs`);
+`crates/pdlang-driver/src/` the command-line driver (`lib.rs`, `driver/`). The root crate's `src/` holds only
+`lib.rs` (which re-exports the member crates' modules under their old paths, e.g. `pdlang::control`,
+`pdlang::lower`), the thin `pdlang` binary `main.rs`, and one test module. The tables below map the two large
+modules, `control` and `lower`.
 
 Cycle 80 (BACKLOG B-AUD1) split the two largest files, `control.rs` (990 KB) and `lower.rs` (1016 KB), into
 modules. It was a pure move: same items, same names, same paths, same output (compare-bin 0 against master on the
@@ -8,8 +16,9 @@ that module, not the whole tree. The map and the move's proofs are in `35ea9b65:
 ## How the modules fit together
 
 - `control.rs` and `lower.rs` are still the module roots (Rust 2018 `foo.rs` + `foo/`). Each root holds its module
-  doc, its imports, a few core types, and the `mod` declarations. (Since cycle 185, O23 step 2, `control.rs` + `control/`
-  live in the workspace crate `crates/pdlang-control`, re-exported by the root crate as `crate::control`.)
+  doc, its imports, a few core types, and the `mod` declarations. `control.rs` + `control/` live in the crate
+  `crates/pdlang-control`, `lower.rs` + `lower/` in `crates/pdlang-codegen`; the root crate re-exports both
+  (`pdlang::control`, `pdlang::lower`).
 - Each child file starts with `use super::*;`, so it sees everything its root sees. The root re-imports each child
   with `pub use child::*;` (or `use child::*;` when the child has no `pub` item). Every old path still works:
   `crate::control::ControlPlan`, `pdlang::lower::build_module_from_graph`, and so on. (Exception since cycle 172,
@@ -23,7 +32,7 @@ that module, not the whole tree. The map and the move's proofs are in `35ea9b65:
   (`control::queue_tests::...`). Add a test to the test module of its topic. Add a new test module in the root, in
   the same way.
 - **Sweep anchors stay in `lower.rs`.** `harness/sweep.py` reads every `const TEST_*_PD: &str = "...";` from
-  `src/lower.rs` (and `pdparse.rs`) BY FILE NAME. Each anchor is a `#[cfg(test)] const` in the lower
+  `crates/pdlang-codegen/src/lower.rs` (and `crates/pdlang-front/src/pdparse.rs`) BY FILE NAME. Each anchor is a `#[cfg(test)] const` in the lower
   root, and `lower::tests` reaches it through `use super::*;`. A new anchor goes there, never in `lower/tests.rs`.
   An anchor in `lower/tests.rs` would silently drop its sweep row.
 
@@ -71,7 +80,7 @@ that module, not the whole tree. The map and the move's proofs are in `35ea9b65:
 | `build.rs` | The pub builders (`build_module_from_graph*`, `build_ctx_module_from_graph*`) and the graph walk `build_graph_module_inner`. Cycle 97 (w2-hpsig): `expand_lop_controls` runs with the other front-end rewrites; a queue-lowered `snapshot~` sums its SIGNAL connections as hvcc's `cascade_expansion` does for any inlet (a left fold of `__add~f` in the inlet's connection order, quotes HP40; _LICH_Margot_Chorus), every other signal -> control object keeps the cycle-53 single-source rule. |
 | `rt.rs` | `StateAbi`, ctx slots (`StateAlloc`), and the control run time: the static / timed / deferred / sig->ctl delivery IR. |
 | `abi.rs` | The two ABIs' process loops: `emit_block_loop` (`pdlang_render`) and `emit_ctx_process` (ctx `pdlang_process`). |
-| `kernels.rs` | Parameter info, the `osc~` / `phasor~` kernels, scalar maths helpers (`log2_f32`, `libm_call_f32`, ...). Cycle 157 (M8 O2): the dead `build_module_from_text` is gone; `src/lower.rs` imports `kernels::*` privately (no `pub` item is left in it). |
+| `kernels.rs` | Parameter info, the `osc~` / `phasor~` kernels, scalar maths helpers (`log2_f32`, `libm_call_f32`, ...). Cycle 157 (M8 O2): the dead `build_module_from_text` is gone; `lower.rs` imports `kernels::*` privately (no `pub` item is left in it). |
 | `queue_init.rs` | The run-time queue: ctx layout (`QLayout`), init, the `env~` / `snapshot~` kernels, the host send. |
 | `queue_gen.rs` | The run-time queue's dispatch functions: `build_queue_fns` and `QGen` (a `QueuePlan` lowered to IR). |
 | `*tests.rs` | 13 unit-test modules at cycle 80, plus one per later cycle's topic (e.g. `binop_cycle92_tests`: `+~` `*~` unconnected-left / `foo` / non-float-message forms, the deleted `*~`, the cyclone bitwise out-of-range lets, 8 tests over batch 1 / batch 19 probes and `harness/testdata/binop-cycle92/probes/`; `cycbit_cycle91_tests`: the four cyclone bitwise objects' unused creation arguments and zero-buffer inlets, 7 tests over batch 19's probes and `harness/testdata/cycbit-cycle91/probes/`; `qin_cycle100_tests` (cycle 100, w2-qin): the ctx ABI lowers an `adc~` beside a control `env~` / a `metro`-driven `lop~` while the render ABI keeps its refusal, and a value GUI's receive into the signal graph lowers on both ABIs; the probes are `harness/testdata/qin-cycle100/probes/`). `tests.rs` is about 289 KB, the one file over the ~250 KB guideline. It is a single test module, and splitting it would rename its tests. |

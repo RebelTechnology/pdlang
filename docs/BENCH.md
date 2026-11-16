@@ -335,7 +335,7 @@ These are refusals that already exist (control that the static schedule does not
 ### Cycle 108: call-free rounding of libpd mode's phase grids (task 108.3, B105 (d) follow-up)
 
 `llvm.rint.f32` + `fptosi` in libpd mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
-for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `src/lower/kernels.rs`), proven equal on every f32
+for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `crates/pdlang-codegen/src/lower/kernels.rs`), proven equal on every f32
 and byte-identical on 180 libpd-mode renders (141 rows). Details, commands and the per-row table: `35ea9b65:harness/evidence/pdcost-cycle108/RESULTS.md`.
 
 ```
@@ -468,7 +468,7 @@ The 3 FAIL rows are the refusals listed in the cycle-107 section, in all three p
 
 ## IR mid-end (cycle 113)
 
-Backlog B114: every emit now runs an in-process LLVM new-pass-manager pipeline first (`src/midend.rs`), on all three
+Backlog B114: every emit now runs an in-process LLVM new-pass-manager pipeline first (`crates/pdlang-codegen/src/midend.rs`), on all three
 targets. The driver's `-O1..-O3` and its default (`-O2`, also the `render-emit-*` default) run LLVM 23.1.4's
 `default<O1..O3>`, written out, with two changes to every `simplifycfg`: `keep-loops` and `no-speculate-blocks`.
 Stock `default<O2>` made the FascinationMachine patches 1.5-2x slower. Bisection (`opt -opt-bisect-limit`) found
@@ -777,7 +777,7 @@ runs; hvcc's `j2_cos_hip` build varied by 4 bytes (13352 / 1944 in run 1, 13356 
   of `r` node 2. Pd seeds `random` itself, so the bench gives libpd / pdlang mode no seed. Given hvcc's seeds anyway
   (a probe, not a bench column), the next refusal is `delread~` (node 5242914): in libpd / pdlang mode its minimum
   delay follows Pd's DSP sort order, which is modelled only for a patch without sub-patches or abstractions (backlog
-  B105 step 4). Both causes are in the compiler's control and lowering code (`src/control/`, `src/lower/`), not the
+  B105 step 4). Both causes are in the compiler's control and lowering code (`crates/pdlang-control/src/control/`, `crates/pdlang-codegen/src/lower/`), not the
   driver, so this cycle does not change them. Probe output: `35ea9b65:harness/evidence/bench-cycle115/fmv-pdmode-probe.txt`.
 
 ### Readings (measurements only)
@@ -800,11 +800,11 @@ runs; hvcc's `j2_cos_hip` build varied by 4 bytes (13352 / 1944 in run 1, 13356 
 
 Deliverable D3 (G4). FascinationMachine I-IV were the only rows whose hvcc-mode thumbv7em `.text` was above hvcc's
 patch part (cycle 115, above). About half of each object was the run-time control queue's "first free node"
-search: `QStmt::Sched` (src/lower/queue_gen.rs) writes it as a straight-line chain of load / compare / select, one
+search: `QStmt::Sched` (crates/pdlang-codegen/src/lower/queue_gen.rs) writes it as a straight-line chain of load / compare / select, one
 per queue node, and these patches have 8-10 such chains of 323-324 nodes (about 10 Thumb-2 bytes each). Pipeline
 settings do not reach the bar: no late unrolling, no vectoriser, lower inline thresholds, `optsize` / `minsize` on
 every function, `mergefunc`, LLVM's IR outliner and the machine outliner move FM `.text` by at most 9%. The change:
-on 32-bit Arm only, at -O1 and above, the mid-end (src/midend.rs, `midend::plan` / `reroll_searches`) replaces every
+on 32-bit Arm only, at -O1 and above, the mid-end (crates/pdlang-codegen/src/midend.rs, `midend::plan` / `reroll_searches`) replaces every
 such chain of 16 or more elements with a call of a small loop with the same result, and keeps `pdlang_q_run` out of
 line, before the unchanged -O2 pipeline. Native and wasm32 run exactly master's mid-end: their `-S -emit-llvm` output
 is byte-identical to master's on all 23 rows in all three modes. Analysis, every option tried and the commands:
@@ -1152,7 +1152,7 @@ This section measures a prototype; the compiler on master is unchanged. The prot
 `35ea9b65:harness/evidence/blockeval-cycle134/prototype.patch` (applies on 7dd2348b). Full evidence, every row and the
 readings are in `35ea9b65:harness/evidence/blockeval-cycle134/RESULTS.md`.
 
-In `src/lower/abi.rs` `emit_block_loop` (render and ctx ABI), the prototype adds an outer loop over absolute blocks
+In `crates/pdlang-codegen/src/lower/abi.rs` `emit_block_loop` (render and ctx ABI), the prototype adds an outer loop over absolute blocks
 of B = 64 samples. At a block start the outer loop delivers every due message (hvcc mode: `ts <= now + 63`; the pd
 modes: their tick rule, unchanged) and loads the message-written cells once. An inner loop runs the per-sample body
 without the delivery code, up to `min(block end, call end)`. hvcc and libpd mode are covered; pdlang mode (the K4
@@ -1422,7 +1422,7 @@ branch: 459 instructions, 464 cycles per sample, no calls.
 
 libpd mode only: a patch with a libpd run-time queue or static tick schedule (no timed plan) runs an outer loop over
 Pd's 64-sample ticks, delivers control at the tick start only and loads the message-written values once per tick
-(`src/lower/abi.rs` `emit_block_loop`, `libpd_block_loop`). hvcc and pdlang mode are unchanged (IR identical on the
+(`crates/pdlang-codegen/src/lower/abi.rs` `emit_block_loop`, `libpd_block_loop`). hvcc and pdlang mode are unchanged (IR identical on the
 default irdiff rows, 6840/6840 each). Master 665a85fb vs branch cycle140/w2-libpdblock, shared 16-core x86-64 dev box,
 image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 numbers are static (llvm-mca, `.text`).
 
@@ -1464,8 +1464,8 @@ cycle counter before anyone relies on them. Full output: `35ea9b65:harness/evide
 pdlang mode (the default) now takes the 64-sample block loop libpd mode got in cycle 140: a plan with a sample-clock
 run-time queue or static schedule (no timed plan) delivers at each run start what the per-sample loop delivers at that
 sample, loads the message-written values once per run, and ends a run at the tick end, the buffer end or the sample
-where a waiting host message is due (`src/lower/abi.rs` `emit_block_loop`, `block_loop_kind`;
-`src/lower/queue_init.rs` `emit_pdlang_host_run`). The loop is picked by the mode passed in (`CtlRt::mode`). hvcc and
+where a waiting host message is due (`crates/pdlang-codegen/src/lower/abi.rs` `emit_block_loop`, `block_loop_kind`;
+`crates/pdlang-codegen/src/lower/queue_init.rs` `emit_pdlang_host_run`). The loop is picked by the mode passed in (`CtlRt::mode`). hvcc and
 libpd mode are unchanged (IR identical on the default irdiff rows, 6844/6844 each); pdlang mode's output is unchanged
 (pdref 250/250, plibpd 45/45, fmpd 7/7 rows the same as master). Master 15f41a3b vs branch cycle141/w2-pdlangblock,
 shared 16-core x86-64 dev box, image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 numbers are static (llvm-mca,
@@ -1511,7 +1511,7 @@ while a host message waits) runs once per run, not counted here. Full output:
 
 ## No SLP vectoriser at `-O2` / `-O3` (cycle 142, B126, operator decision K7)
 
-`src/midend.rs`'s `PIPELINE_O2` / `PIPELINE_O3` no longer run `slp-vectorizer`, in every mode; `loop-vectorize` and
+`crates/pdlang-codegen/src/midend.rs`'s `PIPELINE_O2` / `PIPELINE_O3` no longer run `slp-vectorizer`, in every mode; `loop-vectorize` and
 every other pass stay. In a per-sample body with feedback SLP packs unrelated scalars into vector lanes that wait on
 their slowest lane across samples (35ea9b65:harness/evidence/fmivprof/); K7 plans the block loop for loop fission and pdlang's
 own vector IR, not SLP. Without fast-math every float result stays IEEE-exact, so output does not move: pdref 250/250,

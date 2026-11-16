@@ -7,7 +7,7 @@ worktree you are gating.
 | Script | What it does |
 |---|---|
 | `ci/run.sh <tier> [args]` | The entry point: runs one tier (below). On the host it re-execs itself through `ci/container.sh run`, which builds the image on first use; inside the image (`PDLANG_CONTAINER=1`) it runs the tier. Exit 0 iff the tier passes. |
-| `ci/gate.sh <tier> [args]` | Runs `ci/run.sh <tier> [args]` with its full log in `$KIROCREW_SCRATCH/logs/` and prints only `ci/logsum.py`'s summary (verdict lines, failing rows and tests, error blocks, every line starting `RESULT `). Exit code = `run.sh`'s. Prefer it to `run.sh`. |
+| `ci/gate.sh <tier> [args]` | Runs `ci/run.sh <tier> [args]` with its full log in `$SCRATCH_DIR/logs/` and prints only `ci/logsum.py`'s summary (verdict lines, failing rows and tests, error blocks, every line starting `RESULT `). Exit code = `run.sh`'s. Prefer it to `run.sh`. |
 | `ci/test.sh [cargo test args]` | `cargo test` in the container, printing only compile errors, failing tests (panic message + location) and the `test result:` lines. A filter that matches no test prints `error: no test matched` and exits 4. |
 | `ci/probe.sh <rows-file \| patch.pd>... [-- sweep.py args]` | Builds the debug `pdlang` and runs `harness/sweep.py` on just those rows (pdlang vs hvcc, native + wasm, N=1 / emcc N=1). Exit 3 on a build failure. |
 | `ci/where.sh <object>...` | Where a Pd object lives in pdlang: its status row, source lines, tests, form inventory, corpus rows, docs (`ci/where.py`). Reads only. |
@@ -25,20 +25,20 @@ dir, never the project tree.
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `SCRATCH_DIR` / `KIROCREW_SCRATCH` | all | Your own scratch directory: cargo home, target dir, builds, logs. `gate.sh`, `test.sh` and `probe.sh` take `KIROCREW_SCRATCH`, else `SCRATCH_DIR`, and stop when neither is set. `ci/run.sh` called directly reads only `KIROCREW_SCRATCH` (default `/tmp/pdlang_ci_scratch`); `container.sh` falls back to `SCRATCH_DIR`, then the same default. Parallel runs in one scratch collide. |
-| `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. |
-| `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only; not mounted (with a note) when absent, and those legs then fail. |
+| `SCRATCH_DIR` | all | Your own scratch directory: cargo home, target dir, builds, logs (10km's `gate` sets it to the session's scratch). `gate.sh`, `test.sh` and `probe.sh` stop when it is not set; `ci/run.sh` called directly and `container.sh` default it to `/tmp/pdlang_ci_scratch`. Parallel runs in one scratch collide. |
+| `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. Required: there is no default. |
+| `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only. Unset (or absent) means not mounted, with a note, and those legs then fail saying so. |
 | `PDLANG_PLIB_SRC` | `plib`, `plib-gate`, `plibpd`, `plibpd-gate`, `full` | The OWL patch library, mounted read-only; same rule. |
-| `PDLANG_REFCACHE_DIR` | all | The hvcc reference store (`harness/refcache.py`, `docs/TOOLCHAIN.md`), mounted read-write and created when missing; an unusable store makes the harness behave as `off` with one warning. One summary line per run. |
+| `PDLANG_REFCACHE_DIR` | all | The hvcc reference store (`harness/refcache.py`, `docs/TOOLCHAIN.md`), mounted read-write and created when missing; an unusable store makes the harness behave as `off` with one warning. One summary line per run. Required unless `PDLANG_REFCACHE=off`. `harness/pd_src.sh` keeps Pd's source beside it (`PDLANG_PD_SRC`, default `pure-data-f009fd8d` in the store's parent directory). |
 | `PDLANG_REFCACHE` | all | `on` (default), `verify` or `off` (nothing mounted). |
 | `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c31`. |
 | `PDLANG_CARGO_JOBS` | all | `[build] jobs = N` for the scratch's `cargo_home/config.toml`, written only when that file is missing (default 4, so several gate runs on one host do not exhaust it). |
-| `CARGO_TARGET_DIR` | all | Default `$KIROCREW_SCRATCH/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`). `ci/container.sh shell` leaves cargo's `./target`. |
+| `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`). `ci/container.sh shell` leaves cargo's `./target`. |
 | `DOCKER` | `container.sh` | The docker command, default `docker`. |
 
-The four inputs above default to the maintainer's paths (the top of `ci/container.sh`). Inside the
-container they are always mounted at those same fixed paths, which the harness assumes; the
-repo root and the scratch are mounted at their host paths. The container runs as the host
+The four inputs above have no host defaults. Inside the container they are always mounted at
+fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harness, the corpus files
+and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:
 `CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`,
 `SIGEXPR_PD_AUDIO`, `CTLEXPR_PD_AUDIO`. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
@@ -51,7 +51,9 @@ worktree: take commit SHAs on the host.
 Reproducing a run from a fresh shell (nothing exported):
 
 ```bash
-env -i HOME="$HOME" PATH=/usr/bin:/bin KIROCREW_SCRATCH="$KIROCREW_SCRATCH/ci" bash ci/run.sh full
+env -i HOME="$HOME" PATH=/usr/bin:/bin SCRATCH_DIR="$SCRATCH_DIR/ci" \
+  PDLANG_HVCC_SRC="$PDLANG_HVCC_SRC" PDLANG_FM_SRC="$PDLANG_FM_SRC" PDLANG_PLIB_SRC="$PDLANG_PLIB_SRC" \
+  PDLANG_REFCACHE_DIR="$PDLANG_REFCACHE_DIR" bash ci/run.sh full
 ```
 
 ## The image

@@ -131,7 +131,7 @@ time, offsets in `pdlang_init`, per-sample application in render + ctx on three 
 
 ## 8. Implemented (cycle 35, task 35.1) — what landed, what still hard-errors
 
-`src/control.rs` (compile-time schedule) + `src/lower.rs` (`CtlRt`, `build_ctl_rt`,
+`crates/pdlang-control/src/control/` (compile-time schedule) + `crates/pdlang-codegen/src/lower/` (`CtlRt`, `build_ctl_rt`,
 `emit_rt_ops`, `Signal::Ctl`, `Signal::PhasorSig`); layout in `docs/STATE-ABI.md` (cycle 35).
 Evidence: `35ea9b65:harness/evidence/line-cycle35.txt`.
 
