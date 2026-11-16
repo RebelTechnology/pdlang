@@ -45,7 +45,7 @@ use std::process::ExitCode;
 /// Exit status for a usage error (no / unknown command, missing argument).
 const EXIT_USAGE: u8 = 2;
 
-/// The `pdlang` binary's entry point (cycle 187, M8 O23 step 4): the whole CLI
+/// The `pdlang` binary's entry point: the whole CLI
 /// lives in this crate; the root crate's `src/main.rs` only forwards here.
 pub fn main_entry() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();

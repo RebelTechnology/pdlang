@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 
 # Cycle 182 (M8 O23 step 1): the front end is a member crate; a plain `cargo build` / `test` /
 # `clippy` covers both. Cycle 185 (M8 O23 step 2): the control layer is the member crate
-# `crates/pdlang-control`, re-exported by the root crate. Cycle 187 (M8 O23 step 4): the
+# `crates/pdlang-control`, re-exported by the root crate. The
 # command-line driver is the member crate `crates/pdlang-driver`; the root crate keeps only the
 # thin `pdlang` binary (`src/main.rs`) and the lib re-exports.
 [workspace]

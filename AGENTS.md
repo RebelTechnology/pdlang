@@ -51,7 +51,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   `pdlex` / `pdtree` / `pdparse` (front end), `lower/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
   `compile.rs` (load -> build -> verify and the object emit, shared by the driver's `render-emit-*` commands and the public driver),
   and the command-line driver `crates/pdlang-driver/` (lib `pdlang_driver`: the clang-style CLI, the `render-emit-*` / `dev` commands
-  and `main_entry`, since cycle 187; the root crate's `src/main.rs` is only the thin `pdlang` binary that forwards to it).
+  and `main_entry`; the root crate's `src/main.rs` is only the thin `pdlang` binary that forwards to it).
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,

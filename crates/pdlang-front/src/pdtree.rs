@@ -1043,7 +1043,7 @@ pub(crate) fn hvcc_lib_cost(class: &str) -> Option<(u32, bool, &'static [&'stati
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cycle 97 (w1-cli0, PLAN D108 / D57): what the public driver (`src/driver/`) asks the
+// Cycle 97 (w1-cli0, PLAN D108 / D57): what the public driver (`crates/pdlang-driver/src/driver/`) asks the
 // front end BEFORE it lowers: which object classes does the file use that pdlang has never heard
 // of, and where is the object / connection a lowering message talks about. Nothing here is called
 // by `load_patch_file` or by the `render-emit-*` commands, so their output is unchanged.
