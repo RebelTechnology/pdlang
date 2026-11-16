@@ -25,7 +25,7 @@ dir, never the project tree.
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `SCRATCH_DIR` | all | Your own scratch directory: cargo home, target dir, builds, logs (10km's `gate` sets it to the session's scratch). `gate.sh`, `test.sh` and `probe.sh` stop when it is not set; `ci/run.sh` called directly and `container.sh` default it to `/tmp/pdlang_ci_scratch`. Parallel runs in one scratch collide. |
+| `SCRATCH_DIR` | all | Your own scratch directory: cargo home, target dir, builds, logs (10km's `gate` sets it to the session's scratch). `gate.sh`, `test.sh`, `probe.sh` and `container.sh` stop when it is not set; `ci/run.sh` called directly on the host defaults it to `/tmp/pdlang_ci_scratch`. Parallel runs in one scratch collide. |
 | `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. Required: there is no default. |
 | `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only. Unset (or absent) means not mounted, with a note, and those legs then fail saying so. |
 | `PDLANG_PLIB_SRC` | `plib`, `plib-gate`, `plibpd`, `plibpd-gate`, `full` | The OWL patch library, mounted read-only; same rule. |

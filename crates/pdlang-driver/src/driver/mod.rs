@@ -405,6 +405,24 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             }
         );
     }
+    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on IEEE
+    // semantics); elsewhere the flag is reported unused, in clang's words.
+    if let (Some(flag), false) = (
+        &o.finite_math,
+        o.compat == pdlang_front::pdparse::CompatMode::Hvcc,
+    ) {
+        for l in render_plain(
+            "warning",
+            &format!("argument unused during compilation: '{}'", flag),
+        ) {
+            let _ = writeln!(err, "{}", l);
+        }
+        let _ = writeln!(
+            err,
+            "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
+            flag
+        );
+    }
     if o.input == "-" {
         plain_error(
             err,
@@ -439,6 +457,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         max_sr,
         abi: compile::Abi::Ctx,
         include: &o.include,
+        finite_math_only: o.finite_math.is_some(),
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.

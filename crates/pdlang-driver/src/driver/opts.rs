@@ -55,6 +55,10 @@ pub(crate) struct Options {
     pub(crate) compat: pdlang_front::pdparse::CompatMode,
     /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
     pub(crate) include: Vec<String>,
+    /// `-ffast-math` / `-ffinite-math-only`, the last of them and their `-fno-*` forms winning: the
+    /// flag that turned it on, `None` = off (the default). Its one effect: in hvcc mode the
+    /// maxnum / minnum calls get `nnan` (C4, `pdlang_codegen::compile::mark_minmax_nnan`).
+    pub(crate) finite_math: Option<String>,
 }
 
 /// What the command line asks for.
@@ -124,6 +128,13 @@ OPTIONS:
                           (the default: libpd mode with faster kernels that stay virtually
                           indistinguishable from vanilla Pd; none yet), libpd (vanilla Pd
                           0.56-5's kernels and rules) or hvcc (hvcc's output).
+  -ffast-math, -ffinite-math-only
+                          With -fcompat=hvcc: assume max~, min~ and clip~ never see a NaN
+                          (LLVM's nnan on their maxnum / minnum), so a Cortex-M4F computes
+                          them inline instead of calling fmaxf / fminf. The output differs
+                          only where a NaN reaches them. Nothing else changes; the pd modes
+                          ignore it with a warning. Off by default; -fno-fast-math and
+                          -fno-finite-math-only turn it off (the last flag wins).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -178,6 +189,10 @@ const KNOWN: &[&str] = &[
     "-emit-header",
     "-fdiagnostics-format=",
     "-fcompat=",
+    "-ffast-math",
+    "-fno-fast-math",
+    "-ffinite-math-only",
+    "-fno-finite-math-only",
     "--max-sample-rate",
     "--noise-seed",
     "--random-seed",
@@ -281,6 +296,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         random_seeds: None,
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
         include: Vec::new(),
+        finite_math: None,
     };
     let mut inputs: Vec<String> = Vec::new();
     let mut i = 0;
@@ -305,6 +321,8 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-g" => o.debug = true,
             "-v" => o.verbose = true,
             "-MD" => o.depfile = true,
+            "-ffast-math" | "-ffinite-math-only" => o.finite_math = Some(a.to_string()),
+            "-fno-fast-math" | "-fno-finite-math-only" => o.finite_math = None,
             "-emit-header" | "--emit-header" => o.emit_header = Some(None),
             "-O0" | "-O1" | "-O2" | "-O3" => o.opt_level = Some(a.as_bytes()[2] - b'0'),
             "-o" => o.output = Some(sep_value("-o")?),
@@ -494,6 +512,44 @@ mod tests {
         );
     }
 
+    /// `-ffast-math` / `-ffinite-math-only` are off by default, the last flag wins and a `-fno-*` form of
+    /// either turns them off; the option records the flag that turned it on (for the pd modes' warning).
+    #[test]
+    fn fast_math_flags_last_wins() {
+        let fm = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).finite_math
+        };
+        assert_eq!(fm(&[]), None);
+        assert_eq!(fm(&["-ffast-math"]).as_deref(), Some("-ffast-math"));
+        assert_eq!(
+            fm(&["-ffinite-math-only"]).as_deref(),
+            Some("-ffinite-math-only")
+        );
+        assert_eq!(
+            fm(&["-ffast-math", "-ffinite-math-only"]).as_deref(),
+            Some("-ffinite-math-only")
+        );
+        assert_eq!(fm(&["-ffast-math", "-fno-fast-math"]), None);
+        assert_eq!(fm(&["-ffast-math", "-fno-finite-math-only"]), None);
+        assert_eq!(fm(&["-ffinite-math-only", "-fno-fast-math"]), None);
+        assert_eq!(
+            fm(&["-fno-fast-math", "-ffast-math"]).as_deref(),
+            Some("-ffast-math")
+        );
+        assert_eq!(
+            fm(&["-ffinite-math-only", "-fno-finite-math-only", "-ffast-math"]).as_deref(),
+            Some("-ffast-math")
+        );
+        let e = p(&["-ffast-maths", "x.pd"]).unwrap_err();
+        assert_eq!(e.message, "unknown argument: '-ffast-maths'");
+        assert_eq!(
+            p(&["-fast-math", "x.pd"]).unwrap_err().notes,
+            vec!["did you mean '-ffast-math'?"]
+        );
+    }
+
     #[test]
     fn help_and_version_win() {
         assert_eq!(p(&["--help"]), Ok(Parsed::Help));
@@ -647,6 +703,10 @@ mod tests {
             "-MF",
             "-emit-header",
             "-fdiagnostics-format=",
+            "-ffast-math",
+            "-ffinite-math-only",
+            "-fno-fast-math",
+            "-fno-finite-math-only",
             "--max-sample-rate",
             "--noise-seed",
             "--random-seed",

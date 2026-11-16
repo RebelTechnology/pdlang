@@ -331,6 +331,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         max_sr,
         abi: if ctx_abi { Abi::Ctx } else { Abi::Render },
         include: &include,
+        finite_math_only: false,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
