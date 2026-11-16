@@ -1135,8 +1135,8 @@ midivec () {
 }
 
 # cyclone: hvcc's tests/test_signal_cyclone.py vectors, GATED, a leg of `full` (after ctlvec-pdlang).
-# harness/control_vectors.py --suite signal_cyclone runs the 12 supported vectors (CYCLONE_SUPPORTED:
-# comparison, bitwise and transcendental objects) with the same 7-column + ARM contract as
+# harness/control_vectors.py --suite signal_cyclone runs the 13 supported vectors (CYCLONE_SUPPORTED:
+# comparison, bitwise, transcendental objects and bitsafe~) with the same 7-column + ARM contract as
 # ctlvec-pdlang, plus the probes and negatives of CYCLONE_LISTS. ~26 s.
 CYCLONE_LISTS=("$HARNESS/testdata/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/testdata/judge-probes-cycle56/ctlvec-probes.txt"
                "$HARNESS/testdata/cyclone2-cycle57/ctlvec-probes.txt" "$HARNESS/testdata/judge-probes-cycle57/ctlvec-probes.txt")
@@ -1150,7 +1150,7 @@ cyclone_run () {
     # shellcheck disable=SC2207
     probes+=($(cat "$f"))
   done
-  say "cyclone: harness/control_vectors.py --suite signal_cyclone --pdlang (12 hvcc test_signal_cyclone vectors + 13 probes + 2 negatives)"
+  say "cyclone: harness/control_vectors.py --suite signal_cyclone --pdlang (13 hvcc test_signal_cyclone vectors + 13 probes + 2 negatives)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_ctlvec_cyclone" "${probes[@]}" "$@"
   rc=$?
   echo "cyclone wall time: $(( $(date +%s) - t0 )) s"

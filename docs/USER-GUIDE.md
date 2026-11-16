@@ -417,7 +417,7 @@ What you cannot do yet, or that differs from what you may expect:
   `tabplay~` is lowered in libpd / pdlang mode only, over such a table, driven by `bang`, a float, a list `onset length`
   and `stop`; its right (done) outlet bangs at the next tick start after a play ends, as in Pd; `set` is not
   supported yet.
-  Not supported: `tabhead`, `bang~`, `bitsafe~`, `lorenz~`. For many other objects only the
+  cyclone's `bitsafe~` is lowered in hvcc mode only. Not supported: `tabhead`, `bang~`, `lorenz~`. For many other objects only the
   tested forms compile ([OBJECTS.md](OBJECTS.md)). Patches built on features outside what hvcc supports are out of scope.
 * **Libraries.** Of the 69 patches of the OWL patch library that hvcc compiles, 45 match hvcc's output under pdlang's tests
   today ([STATUS.md](STATUS.md)); the others stop at an error that names the cause.

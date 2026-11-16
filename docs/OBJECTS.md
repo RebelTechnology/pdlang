@@ -35,7 +35,6 @@ An object is fully compliant when it compiles in `full` and matches on both targ
 
 These objects are known and not supported yet.
 
-* `bitsafe~`: cyclone NaN / inf guard
 * `lorenz~`: Lorenz attractor (OWL fork)
 * `tabhead`: table I/O
 * `bang~`: bang per process() call
@@ -83,7 +82,7 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `bitand~` `bitor~` `bitxor~` `bitnot~` | cyclone bitwise | `full` | identical to hvcc, sample for sample (native and wasm) |
 | `sinx~` `cosx~` `tanx~` `asin~` `acos~` `atan~` `atan2~` `sinh~` `cosh~` `tanh~` | cyclone trigonometric | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` | cyclone math (other) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `bitsafe~` | cyclone NaN / inf guard | `none` | not supported |
+| `bitsafe~` | cyclone NaN / inf guard | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `env~` | envelope follower | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `tabread~` `tabread4~` | table read | `subset` | identical to hvcc, sample for sample (native and wasm) |
 | `tabwrite~` | table write (message-driven, one writer per table) | `subset` | identical to hvcc, sample for sample (native and wasm) |
@@ -157,10 +156,10 @@ Object names counted in the tables above (a row with several names counts each n
 
 | | Signal | Control | Together |
 |---|---|---|---|
-| `full` | 24 | 25 | 49 |
+| `full` | 25 | 25 | 50 |
 | `subset` | 63 | 76 | 139 |
 | `static` | 0 | 18 | 18 |
-| `none` | 2 | 2 | 4 |
+| `none` | 1 | 2 | 3 |
 | all | 89 | 121 | 210 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

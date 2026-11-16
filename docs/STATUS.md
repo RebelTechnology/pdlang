@@ -69,7 +69,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bitand~` `bitor~` `bitxor~` `bitnot~` | cyclone bitwise | full | inf | inf |
 | `sinx~` `cosx~` `tanx~` `asin~` `acos~` `atan~` `atan2~` `sinh~` `cosh~` `tanh~` | cyclone trigonometric | subset | trace | trace |
 | `asinh~` `acosh~` `atanh~` `poltocar~` `cartopol~` | cyclone math (other) | subset | trace | trace |
-| `bitsafe~` | cyclone NaN / inf guard | none | — | — |
+| `bitsafe~` | cyclone NaN / inf guard | full | trace | trace |
 | `env~` | envelope follower | full | trace | trace |
 | `tabread~` `tabread4~` | table read | subset | inf | inf |
 | `tabwrite~` | table write (message-driven, one writer per table) | subset | inf | inf |
@@ -337,14 +337,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Metric | Count |
 |---|---|
-| Signal objects whose Parser cell is not `none` | 85 of 87 listed |
+| Signal objects whose Parser cell is not `none` | 86 of 87 listed |
 | Signal objects `inf` on native and wasm | 61 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects whose Parser cell is not `none` | 115 of 117 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
-| hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 12 of 13 |
+| hvcc verbatim `tests/test_signal_cyclone.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
 | hvcc verbatim `tests/test_control_expr.py` vectors passing native + wasm (trace) | 47 of 48 (47 run) |
 | hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 48 of 50 (48 run) |
 | hvcc `tests/pd/control_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 47 of 48 (47 run) |
@@ -356,8 +356,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | FascinationMachine patches passing native + wasm | 5 of 5 |
 | OWL patch library patches matching hvcc native + wasm (`ci/run.sh plib`, silent ones included) | 50 of 69 |
-| Objects with Parser `full` | 47 |
-| Objects fully compliant | 47 |
+| Objects with Parser `full` | 48 |
+| Objects fully compliant | 48 |
 
 ## Maintenance protocol
 

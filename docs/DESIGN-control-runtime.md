@@ -722,7 +722,9 @@ wasmH MATCH), but hvcc itself does not match the golden (hvN=G DIFF at line 8; u
 does not support right inlet")`), so it can never pass the 7-column rule. test_poly: `libs/pd/poly.pd` needs
 `table` / `tabread` / `tabwrite` (`$0-pitches`, `$0-used`, `$0-ids`), `$0`-named internal buses, and five nested
 non-`@hv_obj` sub-canvases (`pd count` x 4 inside `pd NoteOn` / `NoteOff` / `Stop` / `Clear`), which `lib_template`
-does not expand; refused with its old text ("`poly` (node 5): is not a supported control source").
+does not expand. In hvcc mode `poly` is refused with those inner shapes named (`control::classes::POLY_HV_REFUSAL`): spliced
+into test-poly.pd as a user abstraction, poly.pd's body is refused by the run-time queue for its control `tabwrite` /
+`tabread` (hvcc mode) and for the `pd count` loop, a synchronous message loop through a `spigot`.
 
 ## 16. Strictness: no silent drop (B50), a timing bound for metro-fed delays (B48), print labels (B51) (cycle 48)
 
@@ -1207,8 +1209,8 @@ in LLVM (not probed, not modelled). Bitwise objects with creation args are refus
 hvcc prints `X: 5`: the smallest next step). Several `snapshot~`s only on the root canvas. Below 8 kHz a floor plan may
 order tie-only events differently from hvcc (documented). HV_SIMD_NONE only (hvcc's SSE / AVX legs, which the upstream test
 also asserts on x86, return all-ones masks and round the `snapshot~` time to 4 samples: not reproduced, as every control
-row). The transcendental cyclone vectors (atan2, sinx / cosx / tanx families, poltocar_cartopol) and test_bitsafe (`expr~`)
-stay refused with the class named. ARM: link only.
+row). The transcendental cyclone vectors (atan2, sinx / cosx / tanx families, poltocar_cartopol) and test_bitsafe were
+refused with the class named here; both are lowered now (§25). ARM: link only.
 
 ## 25. The cyclone transcendental signal objects and B65 (a) (cycle 57)
 
@@ -1261,7 +1263,9 @@ and the rc scan = `predicted.txt` (10 rc changes: the 5 targets x 2). Unit tests
 **Honest limits.** HV_SIMD_NONE only (hvcc's SSE / AVX / NEON forms of every op but `__cos~f` / `__sqrt~f` are
 `hv_assert(0)` stubs [H2-H13 H15]; those legs are not reproduced, as for every control row). The libm agreement is measured only at `%g` precision on the probed values; a 1-ulp libm difference
 between targets would be invisible to these rows (not characterised: none was observed). ARM: link only (newlib's libm is not
-executed, R15). test_bitsafe (`expr~`) stays refused.
+executed, R15). test_bitsafe (`expr~ log(-1)` and `expr~ atanh(1)` into `cyclone/bitsafe~`) passes: hvcc mode lowers `bitsafe~` /
+`cyclone/bitsafe~` as libs/cyclone/bitsafe~.pd's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`); libpd / pdlang mode
+keep it refused.
 
 ## 26. Host parameters: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends, the descriptor (cycle 58, B60 step 3)
 

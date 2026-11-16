@@ -481,8 +481,9 @@ pub struct QueuePlan {
     pub tables: Vec<Vec<f32>>,
     /// Cycle 158 (w1-mtab, libpd / pdlang mode, B88): the tables control objects write at run time (`tabwrite`, `array
     /// set`), as (name, first cell, points): each is the run of [`QueuePlan::cells`] from its first cell, initialised
-    /// to Pd's load-time contents, read by [`QE::CellAt`] and written by [`QStmt::StoreAt`]. Empty on every earlier
-    /// plan and in hvcc mode (unchanged layout and IR). Only the docs and tests read it.
+    /// to Pd's load-time contents, read by [`QE::CellAt`] and written by [`QStmt::StoreAt`]. A table `array size`
+    /// resizes at run time is followed by its length cell, `(pd_mtab_len_key(name), cell, 1)`. Empty on every earlier
+    /// plan and in hvcc mode (unchanged layout and IR). The pd-mode signal table readers find their cells here.
     pub mtabs: Vec<(String, u32, u32)>,
     /// Cycle 74 (w1-fm10, B77 (b)): the shared dispatch bodies the targets' `sbody` call. Empty (and every `sbody`
     /// None) when no (node, inlet, message) send is reached from two places: the plan is then the flat one.
