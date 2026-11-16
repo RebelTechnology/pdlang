@@ -20,19 +20,19 @@ import sys
 
 VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^test result: |"
                      r"RESULT\s*: (PASS|FAIL)|^EXIT=|"
-                     r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: |"  # pdcheck's tallies (cycle 106)
-                     # a finished report-only pdref run (cycle 111): its band counts, wall time and end line
+                     r"^pdcheck compat=|^refused only in |^pdcheck (leg )?wall time: |"  # pdcheck's tallies
+                     # a finished report-only pdref run: its band counts, wall time and end line
                      r"^pdref summary: |^  banded by worst-channel |^  not banded: |^pdref tier wall time: |"
                      r"pdref tier: done|"
-                     # the gated pdref leg of `full` (cycle 111): per mode held / fell / still-low, its rows, time
+                     # the gated pdref leg of `full`: per mode held / fell / still-low, its rows, time
                      r"^pdref-baseline mode=|^pdref gate wall time |"
-                     # the driven OWL library leg (cycle 122, harness/plibpd.py): tallies, failure count, time
+                     # the driven OWL library leg (harness/plibpd.py): tallies, failure count, time
                      r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time |"
-                     # the FascinationMachine vs libpd leg (cycle 130, harness/fmpd.py): failure count, time
+                     # the FascinationMachine vs libpd leg (harness/fmpd.py): failure count, time
                      r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time )")
-# a pdcheck crash line (cycle 106): `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
+# a pdcheck crash line: `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
-# a row the gated pdref leg failed on (harness/pdref_baseline.py, cycle 111)
+# a row a gated pdref / plibpd / fmpd leg failed on (harness/pdref_baseline.py, plibpd.py, fmpd.py)
 PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR) |"
                        r"^fmpd gate \(\S+\): (FELL|BELOW90|BELOW80|ERROR|MISSING|NEW) ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
@@ -54,7 +54,7 @@ def summarise(lines, cap=60):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
         elif VERDICT.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln):
             out.append(ln[:200])
-        elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # cycle 133: any tier's `RESULT ...` line
+        elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # any tier's `RESULT ...` line
             out.append(ln[:300])
         elif ln.startswith("---- ") and ln.endswith(" ----"):  # a failed test's captured output
             block = [ln[:200]] + [x[:200] for x in lines[i + 1:i + 8] if x.strip()][:5]
@@ -70,7 +70,7 @@ def summarise(lines, cap=60):
             uniq.append(x)
     if len(uniq) > cap:
         uniq = uniq[:cap // 2] + [f"... {len(uniq) - cap} lines cut (grep the log) ..."] + uniq[-cap // 2:]
-    if not uniq:  # cycle 157: show why the run stopped (e.g. docker's last words), cut like every other line
+    if not uniq:  # show why the run stopped (e.g. docker's last words), cut like every other line
         tail = [x[:200] for x in lines if x.strip()][-TAIL:]
         return ["(no verdict lines found: the run probably stopped early; tail the log)",
                 f"--- the log's last {len(tail)} non-empty line(s) ---"] + tail
@@ -81,7 +81,7 @@ TAIL = 15  # non-empty lines shown from a log with no verdict line
 
 
 def self_test():
-    """`python3 ci/logsum.py --self-test` (run by ci/run.sh quick; cycle 111). Exit 1 on a failed check."""
+    """`python3 ci/logsum.py --self-test` (run by ci/run.sh quick). Exit 1 on a failed check."""
     report_only = ["=== pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only) ===",
                    "verbatim_test-osc                             2              inf  ...",
                    "pdref summary: 250 renders (row x geometry, the sweep's set; report-only, no verdict)",

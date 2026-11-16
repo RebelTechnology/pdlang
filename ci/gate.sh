@@ -17,8 +17,8 @@ export KIROCREW_SCRATCH
 here="$(cd "$(dirname "$0")" && pwd)"
 tier="$1"
 mkdir -p "$KIROCREW_SCRATCH/logs"
-# Cycle 157: the worktree's name and this shell's PID make the name unique per run, as in ci/test.sh
-# (two runs of one tier started in the same second in one scratch overwrote each other's log).
+# The worktree's name and this shell's PID make the log name unique per run, as in ci/test.sh,
+# so two runs of one tier started in the same second in one scratch do not share a log.
 log="$KIROCREW_SCRATCH/logs/gate-$tier-$(date -u +%Y%m%dT%H%M%S)-$(basename "$(cd "$here/.." && pwd)")-$$.log"
 bash "$here/run.sh" "$@" > "$log" 2>&1
 rc=$?

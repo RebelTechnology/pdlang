@@ -1,21 +1,20 @@
-# pdlang pinned build container (cycle 29, BACKLOG B6 part 1, Plan D55/D56).
+# pdlang pinned build container.
 #
-# WHY: the AL2 dev host has glibc 2.26, which is what pinned pdlang to LLVM 11.1 /
-# inkwell 0.4 / wasi-sdk-12 / ARM GNU 10.3 / wasmtime 13. This image carries the
-# whole toolchain at recent, EXACT versions; every download is sha256-verified
-# (each digest below was checked against the digest GitHub / static.rust-lang.org
-# publish for the asset), apt packages are exact-version pinned (apt verifies
-# them against the signed archive index), and the base image is pinned BY DIGEST.
+# WHY: the gate must not depend on the host's toolchain (the dev host's glibc 2.26 cannot run
+# recent LLVM / wasi-sdk / ARM GNU / wasmtime releases). This image carries the whole toolchain at
+# recent, EXACT versions; every download is sha256-verified (each digest below was checked against
+# the digest GitHub / static.rust-lang.org publish for the asset), apt packages are exact-version
+# pinned (apt verifies them against the signed archive index), and the base image is pinned BY DIGEST.
 #
 # Build + enter: see ci/container.sh and ci/README.md. Do not build by hand with a
 # different tag; container.sh records the resulting image ID in its output.
 #
-# hvcc itself is NOT baked in: the oracle checkout
-# (../owl-hvcc-migration/upstream/hvcc, v0.17.3) is bind-mounted at the SAME
-# absolute path at run time and put on the venv's sys.path by a .pth file --
-# exactly how the host venv does it (hvcc.pth), so the oracle source is the
-# host's, unchanged. Only hvcc's Python dependencies are installed here, pinned
-# with --require-hashes to the versions in the host venv.
+# hvcc itself is NOT baked in: the oracle checkout (upstream hvcc, v0.17.3) is
+# bind-mounted read-only at run time at the fixed path HVCC_SRC (ci/container.sh
+# passes the same path as the build arg) and put on the venv's sys.path by a .pth
+# file, as a host venv does it (hvcc.pth), so the oracle source is the checkout's,
+# unchanged. Only hvcc's Python dependencies are installed here, pinned with
+# --require-hashes to the versions in the host venv.
 
 FROM ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
 
@@ -110,7 +109,7 @@ RUN curl -sSfL -o arm.tar.gz \
  && mkdir /opt/arm-gnu && tar xzf arm.tar.gz -C /opt/arm-gnu --strip-components=1 \
  && rm arm.tar.gz
 
-# ---- emscripten / emcc 6.0.13 (the D54 wasm oracle compiler; cycle 30, B6 p2) --
+# ---- emscripten / emcc 6.0.13 (the compiler of the wasm oracle) ---------------
 # Pinned exactly like owlprogram:develop's /opt/emsdk (emsdk commit 3565996, which
 # maps 6.0.13 -> emscripten-releases eb13275), but WITHOUT `emsdk install` doing
 # unchecked downloads: the emsdk checkout (GitHub archive of that commit), the
@@ -156,14 +155,15 @@ RUN curl -sSfL -o emsdk.tar.gz \
  && rm emsdk.tar.gz em.tar.xz node.tar.xz \
  && EM_CONFIG=/opt/emsdk/.emscripten /opt/emsdk/upstream/emscripten/emcc --version | head -1
 
-# ---- libpd 0.16.1 = vanilla Pure Data 0.56-5 (the Phase 4b reference; cycle 102) --
+# ---- libpd 0.16.1 = vanilla Pure Data 0.56-5 (the libpd / pdlang-mode reference) --
 # libpd vendors pure-data as a git submodule, which GitHub's archive of a commit does
 # not include, so the two pinned commits are fetched as separate archives and
 # sha256-checked: libpd tag 0.16.1 and the pure-data commit its `pure-data` submodule
 # points at (= pure-data tag 0.56-5). Built with libpd's own Makefile at its defaults
 # (float32, Pd's -O3 -ffast-math flags, the `extra` objects), STATIC=true for
-# /opt/libpd/lib/libpd.a; headers in /opt/libpd/include/libpd. Used only by the
-# report-only harness/pdref.py (harness/pd_render_driver.c), not by any gate.
+# /opt/libpd/lib/libpd.a; headers in /opt/libpd/include/libpd. The reference of every
+# libpd / pdlang-mode leg (harness/pdref.py, plibpd.py, fmpd.py, forms/vanilla.py, through
+# harness/pd_render_driver.c / pd_io_driver.c).
 ARG LIBPD_VER=0.16.1
 ARG LIBPD_COMMIT=ba0dc63262901d658af8bbda5e619a60fa975e78
 ARG LIBPD_SHA256=7432b9108d6741f8ca5fd786ce83ed391d92b5197e93fd3762a5e81ae663095d

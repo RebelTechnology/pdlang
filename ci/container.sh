@@ -1,35 +1,36 @@
 #!/usr/bin/env bash
-# pdlang build container driver (cycle 29, BACKLOG B6 part 1).
+# pdlang build container driver.
 #
 #   ci/container.sh build            # build/tag the pinned image (ci/Dockerfile), print its ID
 #   ci/container.sh run <cmd> [...]  # build if needed, then run <cmd> inside the image
 #   ci/container.sh shell            # interactive shell inside the image
 #   ci/container.sh image-id         # print the image ID (sha256) of the current tag
 #
-# Bind mounts (each at the SAME absolute path as on the host, so every path the
-# harness/tests already use resolves unchanged):
-#   * the repo / worktree root (read-write)
-#   * the hvcc oracle checkout   $PDLANG_HVCC_SRC (read-only)
-#   * $KIROCREW_SCRATCH          (read-write; cargo home, target dir, builds)
-#   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; cycle 65, `ci/run.sh fm`;
-#     skipped with a note when absent)
-#   * the OWL patch library $PDLANG_PLIB_SRC (read-only; cycle 92, `ci/run.sh plib`; skipped with a note when
-#     absent)
-#   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; cycle 89, BACKLOG B-OP1; default
-#     /work/crew/workspace/pdlang-cache/hvcc-refs, created when missing; not mounted
+# Bind mounts:
+#   * the repo / worktree root and $KIROCREW_SCRATCH (both read-write; scratch holds the cargo home,
+#     target dir and builds), each at the same absolute path as on the host
+#   * the hvcc oracle checkout $PDLANG_HVCC_SRC (read-only)
+#   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; `ci/run.sh fm` and the FascinationMachine
+#     legs; skipped with a note when absent)
+#   * the OWL patch library $PDLANG_PLIB_SRC (read-only; `ci/run.sh plib` and the library legs; skipped
+#     with a note when absent)
+#   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
+# These four inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_REFCACHE below),
+# which the harness assumes; each env var defaults to the same path on the host.
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
-# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC,
-# PDLANG_PLIB_SRC (cycle 92, the OWL patch library), KIROCREW_SCRATCH (default /tmp/pdlang_ci_scratch, like ci/run.sh),
-# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (cycle 89, see above),
-# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $KIROCREW_SCRATCH/pdlang_cargo_target, cycle 133),
-# SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (cycle 146; passed in when set: the audio list `ci/run.sh sigexpr-pd` /
+# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
+# KIROCREW_SCRATCH (default $SCRATCH_DIR, else /tmp/pdlang_ci_scratch, like ci/run.sh),
+# PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
+# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $KIROCREW_SCRATCH/pdlang_cargo_target),
+# SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (passed in when set: the audio list `ci/run.sh sigexpr-pd` /
 # `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
 # in the worktree or $KIROCREW_SCRATCH, the container's read-write mounts),
-# PDLANG_CARGO_JOBS (cycle 163; N in the $KIROCREW_SCRATCH/cargo_home/config.toml `[build] jobs = N` written when that
-# file is missing, default 4; an existing file is never changed).
+# BENCH_WARMUP, BENCH_REPS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
+# PDLANG_CARGO_JOBS (N in the $KIROCREW_SCRATCH/cargo_home/config.toml `[build] jobs = N` written when that
+# file is missing, default 4; an existing file is never changed), DOCKER (the docker command, default docker).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,8 +50,9 @@ REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
 REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-$C_REFCACHE}"
 : "${KIROCREW_SCRATCH:=${SCRATCH_DIR:-/tmp/pdlang_ci_scratch}}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
-# Cycle 163: a default cap on cargo's parallel jobs (16-core host, up to 4 engineers at once). Written only when
-# missing: an existing config.toml (e.g. hand-edited) is never changed. PDLANG_CARGO_JOBS sets N (default 4).
+# A default cap on cargo's parallel jobs, so several gate runs at once (up to 4 on a 16-core host) do not
+# exhaust the machine. Written only when missing: an existing config.toml (e.g. hand-edited) is never
+# changed. PDLANG_CARGO_JOBS sets N (default 4).
 CARGO_CFG="$KIROCREW_SCRATCH/cargo_home/config.toml"
 if [ ! -e "$CARGO_CFG" ]; then
   CARGO_JOBS="${PDLANG_CARGO_JOBS:-4}"
@@ -86,9 +88,9 @@ run () {
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
-  # Cycle 89 (B-OP1 step 1): the hvcc reference store, READ-WRITE at the same absolute path, plus the
-  # image ID (part of every cache key). PDLANG_REFCACHE=off mounts nothing. An unusable store is not an
-  # error: the harness behaves as `off` with one warning line (harness/refcache.py).
+  # The hvcc reference store, READ-WRITE, plus the image ID (part of every cache key).
+  # PDLANG_REFCACHE=off mounts nothing. An unusable store is not an error: the harness behaves as
+  # `off` with one warning line (harness/refcache.py).
   local rc=()
   case "$REFCACHE_MODE" in
     off) envs+=(-e "PDLANG_REFCACHE=off") ;;
@@ -102,8 +104,8 @@ run () {
       fi ;;
     *) echo "ci/container.sh: PDLANG_REFCACHE must be on|off|verify, not '$REFCACHE_MODE'" >&2; exit 2 ;;
   esac
-  # Cycle 65 (B-OP5 step 1): the FascinationMachine corpus, READ-ONLY, at the same absolute path (used in
-  # place, never copied); skipped with a note when the directory is absent.
+  # The FascinationMachine corpus, READ-ONLY (used in place, never copied); skipped with a note
+  # when the directory is absent.
   local fm=()
   if [ -d "$FM_SRC" ]; then
     fm=(-v "$FM_SRC:$C_FM:ro")
@@ -111,8 +113,8 @@ run () {
   else
     echo "ci/container.sh: note: FascinationMachine corpus $FM_SRC absent, not mounted" >&2
   fi
-  # Cycle 92 (B-OP7 step 1): the OWL patch library, READ-ONLY, at the same absolute path (used in place, never
-  # copied: its authors' licences are unstated); skipped with a note when absent (`ci/run.sh plib` then stops).
+  # The OWL patch library, READ-ONLY (used in place, never copied: its authors' licences are
+  # unstated); skipped with a note when absent (`ci/run.sh plib` then stops).
   local plib=()
   if [ -d "$PLIB_SRC" ]; then
     plib=(-v "$PLIB_SRC:$C_PLIB:ro")
@@ -120,7 +122,7 @@ run () {
   else
     echo "ci/container.sh: note: OWL patch library $PLIB_SRC absent, not mounted" >&2
   fi
-  # Cycle 144: core dumps off in every container, so a driver that aborts leaves no core file in the worktree
+  # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
   # (harness/test_pdcheck.py in `quick` fails on one).
   exec "$DOCKER" run --rm ${tty[@]+"${tty[@]}"} \
     --ulimit core=0 \
@@ -139,7 +141,7 @@ run () {
 case "${1:-}" in
   build)    build ;;
   image-id) "$DOCKER" image inspect --format '{{.Id}}' "$IMAGE" ;;
-  # Cycle 133: `run` defaults CARGO_TARGET_DIR to the gates' target dir (ci/run.sh, ci/test.sh, ci/probe.sh), so
+  # `run` defaults CARGO_TARGET_DIR to the gates' target dir (ci/run.sh, ci/test.sh, ci/probe.sh), so
   # `ci/container.sh run cargo build --release` builds the binary the gates and docs name; a caller's own value
   # wins. `shell` keeps cargo's default ./target (the CONTRIBUTING.md / USER-GUIDE.md build steps).
   run)      shift; [ $# -gt 0 ] || { echo "usage: ci/container.sh run <cmd> [...]" >&2; exit 2; }
