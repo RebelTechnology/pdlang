@@ -16,14 +16,14 @@ Two halves:
 
 ## Run it
 
-Needs docker and `KIROCREW_SCRATCH`; everything runs in the pinned container (`ci/container.sh`, not modified here).
+Needs docker and `SCRATCH_DIR`; everything runs in the pinned container (`ci/container.sh`, not modified here).
 
 ```bash
-export KIROCREW_SCRATCH=<your scratch>
+export SCRATCH_DIR=<your scratch>
 python3 devx/run_devx.py run                    # builds pdlang (cargo build into scratch), runs all scenarios
 python3 devx/run_devx.py run --only C02 D01     # scenario ids or prefixes
 python3 devx/run_devx.py run --tools pdlang,hvcc --no-build
-# output: $KIROCREW_SCRATCH/devx-run/<run-id>/<scenario>/<tool>/{transcript.json,transcript.txt,work/}, run.json, report.{json,md}
+# output: $SCRATCH_DIR/devx-run/<run-id>/<scenario>/<tool>/{transcript.json,transcript.txt,work/}, run.json, report.{json,md}
 python3 devx/run_devx.py report <run-dir> devx/reports/DEVX-<name> [--observed <md>] [--publish devx/reports/<dir>]
 python3 devx/run_devx.py judge-packet <run-dir> <out-dir> [--seed S]      # blinded packets + LABEL-KEY.json
 python3 devx/run_devx.py aggregate <samples-dir> [--packets <out-dir>]    # median, spread flag, calibration flag

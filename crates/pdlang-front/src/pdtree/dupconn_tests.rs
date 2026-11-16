@@ -34,7 +34,7 @@ fn dups(s: &str) -> Vec<DupConnect> {
 
 /// A fresh directory for one test (scratch).
 fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-    let base = std::env::var_os("KIROCREW_SCRATCH")
+    let base = std::env::var_os("SCRATCH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let d = base.join(format!("pdtree_dupconn_{}_{}", tag, std::process::id()));

@@ -30,7 +30,7 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Dir {
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let d = base.join(format!("pdlang_driver_{}_{}", tag, std::process::id()));

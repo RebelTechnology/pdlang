@@ -560,7 +560,7 @@ mod tests {
         let _g = crate::driver::tests::CWD
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let dir = base.join(format!("pdlang_cli_usage_{}", std::process::id()));
@@ -676,7 +676,7 @@ mod tests {
     /// writes no output.
     #[test]
     fn missing_patch_is_rc_13() {
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let dir = base.join(format!("pdlang_cli_missing_{}", std::process::id()));
@@ -696,7 +696,7 @@ mod tests {
     /// S3: a patch the front end rejects is still rc 14 (`PARSE FAILED`) and writes no output.
     #[test]
     fn rejected_patch_is_rc_14() {
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let dir = base.join(format!("pdlang_cli_reject_{}", std::process::id()));

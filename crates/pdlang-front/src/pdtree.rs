@@ -3151,7 +3151,7 @@ mod tests {
 
     /// A fresh directory for one loader test (scratch, removed by the test).
     fn absdir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let dir = base.join(format!("pdtree_s6_{}_{}", tag, std::process::id()));
@@ -5039,7 +5039,7 @@ mod d3_cycle100_tests {
     }
 
     fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let d = base.join(format!("pdtree_d3c100_{}_{}", tag, std::process::id()));
@@ -5088,7 +5088,7 @@ mod fm9_tests {
                          #X coords 0 1 4 -1 200 140 1;\n#X restore 200 10 graph;\n";
 
     fn dir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        let base = std::env::var_os("KIROCREW_SCRATCH")
+        let base = std::env::var_os("SCRATCH_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let d = base.join(format!("pdtree_fm9_{}_{}", tag, std::process::id()));

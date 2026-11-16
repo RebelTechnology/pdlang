@@ -591,7 +591,7 @@ def probe_versions(bin_dir: Path) -> dict:
 
 
 def cmd_run(args) -> int:
-    scratch = Path(os.environ.get("KIROCREW_SCRATCH", "/tmp/pdlang_ci_scratch"))
+    scratch = Path(os.environ.get("SCRATCH_DIR", "/tmp/pdlang_ci_scratch"))
     if os.environ.get("PDLANG_CONTAINER") != "1":
         # Host stage: the worktree's .git points outside the container's mounts, so git facts are read here
         # and handed in as arguments.
@@ -842,7 +842,7 @@ def cmd_judge_packet(args) -> int:
     by_scn: dict[str, dict[str, dict]] = {}
     for tr in trs:
         by_scn.setdefault(tr["scenario"], {})[tr["tool"]] = tr
-    path_map = {str(REPO_ROOT): "$REPO", str(run_dir): "$RUN", os.environ.get("KIROCREW_SCRATCH", ""): "$SCRATCH",
+    path_map = {str(REPO_ROOT): "$REPO", str(run_dir): "$RUN", os.environ.get("SCRATCH_DIR", ""): "$SCRATCH",
                 "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc": "$TOOLSRC",
                 "/opt/hvcc-venv": "$VENV", "/home/user": "$HOME"}
     key = {}
@@ -1014,7 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="run scenarios (re-executes inside the pinned container)")
     r.add_argument("--only", nargs="*", help="scenario ids or id prefixes (A01 C02 ...)")
     r.add_argument("--tools", help="comma list, e.g. pdlang,hvcc")
-    r.add_argument("--out", help="output dir (default $KIROCREW_SCRATCH/devx-run/<run-id>)")
+    r.add_argument("--out", help="output dir (default $SCRATCH_DIR/devx-run/<run-id>)")
     r.add_argument("--run-id")
     r.add_argument("--pdlang", help="use this pdlang binary instead of building one")
     r.add_argument("--no-build", action="store_true", help="do not cargo build; use $CARGO_TARGET_DIR/debug/pdlang")

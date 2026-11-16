@@ -12,7 +12,7 @@ const C: &str = "#N canvas 0 0 100 100 10;\n";
 
 /// A fresh directory for one test (scratch).
 fn dir(tag: &str, files: &[(&str, String)]) -> std::path::PathBuf {
-    let base = std::env::var_os("KIROCREW_SCRATCH")
+    let base = std::env::var_os("SCRATCH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     let d = base.join(format!("pdtree_incpath_{}_{}", tag, std::process::id()));
