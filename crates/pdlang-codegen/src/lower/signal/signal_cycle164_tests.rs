@@ -181,8 +181,8 @@ const CYC_BIN: [(&str, CmpOp, bool); 15] = [
 const CYC_TRIG2: [&str; 3] = ["atan2~", "poltocar~", "cartopol~"];
 
 /// Names that are no cyclone signal class here: vanilla objects, control forms, a doubled prefix, another
-/// library's prefix, the wrong case, and cyclone's `bitsafe~` (in hvcc's libs/cyclone, not lowered by this walk:
-/// see the RESULTS findings).
+/// library's prefix and the wrong case. (cyclone's `bitsafe~` is no `cyclone_unop` either: hvcc mode lowers it as the
+/// `__bitsafe~f` op alone, `hv_bitsafe_tests.rs`.)
 const NOT_CYC: [&str; 12] = [
     "osc~",
     "cos~",

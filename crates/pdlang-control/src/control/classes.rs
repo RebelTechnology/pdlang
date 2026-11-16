@@ -630,6 +630,12 @@ pub(crate) fn hvcc_class_source(class: &str) -> Option<String> {
     None
 }
 
+/// cyclone's `bitsafe~` in either spelling (`libs/cyclone/bitsafe~.pd`), which hvcc mode lowers as its body's
+/// `__bitsafe~f` op (`lower/resolve.rs` `cyclone_un`).
+pub(crate) fn is_hv_bitsafe_class(class: &str) -> bool {
+    matches!(class, "bitsafe~" | "cyclone/bitsafe~")
+}
+
 /// Cycle 48 (B50): refuse every node of `patch` whose class pdlang does not lower
 /// and whose box is not provably output-neutral in hvcc, wherever it sits
 /// (connected, unconnected, unreachable). Called by `lower` ONLY after every
@@ -756,6 +762,8 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         || LOWERED_CONTROL.contains(&c)
                         // Cycle 56: the cyclone comparison / bitwise signal classes.
                         || crate::cyclone_classes::is_cyclone_signal_class(c)
+                        // hvcc mode: `bitsafe~` (the `__bitsafe~f` op of libs/cyclone/bitsafe~.pd).
+                        || (!patch.compat.follows_pd() && is_hv_bitsafe_class(c))
                         || float_obj_value(n).is_some())
                 {
                     continue;
