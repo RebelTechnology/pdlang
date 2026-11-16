@@ -14,7 +14,7 @@
 //! position is attached where the message names a box or a connection of the root canvas
 //! unambiguously (docs/CLI.md, "Positions").
 
-use pdlang::pdtree::PdFile;
+use pdlang_front::pdtree::PdFile;
 
 /// The longest line the driver prints (the DevX suite's `diagnostic_lines_le_200_chars`).
 pub(crate) const MAX_LINE: usize = 200;
@@ -256,7 +256,7 @@ fn objects_for_nodes(msg: &str) -> String {
 /// A lowering failure (`lower` / `control` message) as a diagnostic.
 pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     // Cycle 136 (w1-ctlexpr): an `expr` diagnostic carries the box atom and offset it points at.
-    let (msg, expr_loc) = pdlang::expr::split_expr_at(msg);
+    let (msg, expr_loc) = pdlang_front::expr::split_expr_at(msg);
     let msg = msg.trim();
     let msg = msg.strip_prefix("control: ").unwrap_or(msg);
     let first = msg.lines().next().unwrap_or(msg);
@@ -271,7 +271,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
             cls
         );
         if let Some(it) = w.tree.root_item_of_class(&cls) {
-            if let pdlang::pdtree::ItemKind::Obj { class: Some(t), .. } = &it.kind {
+            if let pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. } = &it.kind {
                 d = d.at(w.tree, t.start.line, t.start.col);
             }
             d = d.note(format!(
@@ -316,7 +316,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                 let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
                 let cls = PdFile::item_class(it);
                 if cls == Some(named) {
-                    if let pdlang::pdtree::ItemKind::Obj {
+                    if let pdlang_front::pdtree::ItemKind::Obj {
                         class: Some(t),
                         args,
                     } = &it.kind
@@ -329,7 +329,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                         if first.ends_with("arg is not a number") {
                             if let Some(a) = args
                                 .iter()
-                                .find(|a| !matches!(a.kind, pdlang::pdlex::Kind::Float(_)))
+                                .find(|a| !matches!(a.kind, pdlang_front::pdlex::Kind::Float(_)))
                             {
                                 d = d.note(format!(
                                     "'{}' is not a number; this argument must be a number",
@@ -527,8 +527,8 @@ mod tests {
             tree: &t,
             flat: true,
         };
-        let p = pdlang::pdtree::parse_patch_file("p.pd", src).unwrap();
-        let e = pdlang::control::ControlPlan::build(&p).unwrap_err();
+        let p = pdlang_front::pdtree::parse_patch_file("p.pd", src).unwrap();
+        let e = pdlang_control::control::ControlPlan::build(&p).unwrap_err();
         assert!(e.contains("[expr-at 2:1]"), "{}", e);
         let x = from_lowering(&e, &w);
         assert_eq!(x.pos, Some((3, 34)));
@@ -547,10 +547,13 @@ mod tests {
             tree: &t2,
             flat: true,
         };
-        let mut p2 = pdlang::pdtree::parse_patch_file("p.pd", &src2).unwrap();
+        let mut p2 = pdlang_front::pdtree::parse_patch_file("p.pd", &src2).unwrap();
         // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it (cycle 140).
-        p2.compat = pdlang::pdparse::CompatMode::Hvcc;
-        let x2 = from_lowering(&pdlang::control::ControlPlan::build(&p2).unwrap_err(), &w2);
+        p2.compat = pdlang_front::pdparse::CompatMode::Hvcc;
+        let x2 = from_lowering(
+            &pdlang_control::control::ControlPlan::build(&p2).unwrap_err(),
+            &w2,
+        );
         assert_eq!(x2.pos, Some((3, 27)));
         assert!(
             x2.message.contains("`%` needs int operands in C"),

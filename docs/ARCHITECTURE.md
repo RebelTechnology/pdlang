@@ -49,6 +49,13 @@ Files / lines: `P2/measure.txt` section 1. Edges: `P2/s3_modules.txt` "item 'use
   `crates/pdlang-control` (depends on `pdlang-front`, no `lower` / LLVM); the root crate re-exports
   `control` and `cyclone_classes` under their old paths, and the guard's control rule scans
   `crates/pdlang-control/src/control.rs` + `control/`. Output is byte-identical in all three modes.
+  The lowering / codegen layer is the workspace crate `crates/pdlang-codegen` (`lower`, `midend`, `compile`
+  and the target emitters; depends on `pdlang-front` and `pdlang-control`), re-exported by the root crate.
+  **The command-line driver is the workspace crate `crates/pdlang-driver`** (lib `pdlang_driver`: the public
+  clang-style CLI `src/driver/` and the internal `render-emit-*` / `dev` commands in `src/lib.rs`, entry point
+  `main_entry`; depends on the front, control and codegen crates and on inkwell). The root crate keeps only the
+  lib re-exports and the thin `pdlang` binary (`src/main.rs`, forwarding to `pdlang_driver::main_entry`), so the
+  binary's name and path are unchanged; CLI output and IR are byte-identical in all three modes.
 - **`inkwell` stays below the line**: in non-test code only `src/lib.rs`, `src/main.rs`, `src/midend.rs`,
   `src/driver/mod.rs`, `src/driver/header.rs` and `src/lower/` name it (since cycle 156 also `src/compile.rs`,
   step 2); `src/control/` has it in 4 test files only
@@ -360,7 +367,7 @@ change edits, so it is listed (3.2 O24), not ranked high.
 Layers, each using only those below it (arrows point to what a layer may use). Each is tied to its precedent.
 
 ```
- drivers      src/driver/ (public CLI), src/main.rs (render-emit-*, dev)     render Diag, map exit codes
+ drivers      crates/pdlang-driver: driver/ (public CLI), lib.rs (render-emit-*, dev)     render Diag, map exit codes
    |           both call one  compile(input, &Settings) -> Result<Output, Diags>     [R1.1 driver / -cc1]
  pipeline     load -> passes -> plan -> lower -> mid-end -> emit, in one library function     [R1.3 Engine]
    |
@@ -440,7 +447,7 @@ Ordered by verdict and then rank; "do" items in the order a planner can schedule
 | O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if the operator accepts that | `src/lower/kernels.rs`, `src/lower/queue_gen.rs` (D5 0/10 both) | later: needs the operator to accept a value-name-only irdiff DIFF |
 | O21 | A `[lints]` table in `Cargo.toml` (R2.7) and clippy `cognitive_complexity` / `too_many_lines` as a gate | low until counts fall | none | 0.2 | quick gate | `Cargo.toml` | later (after O7 brings 21 / 96 down; with O13's `unreachable_pub`) |
 | O22 | One name per function: `lower::queue_census` (the chain + census) vs `control::queue_census` (D5) | low | none | (in O5) | as O5 | `src/lower/signal.rs`, `src/main.rs` | **done** (with O5, cycle 158): lower's is `queue_refusal_census` |
-| O23 | A crate split (front end / control / codegen / driver) (R1.4, R2.1); this is where the `codegen` / `lower` module separation lands (operator, 2026-11-14) | low now: build time is seconds (R2.1) | medium: manifests, paths | 2+ | part-3 check | `Cargo.toml`, all | **do** (operator, 2026-11-14): step 1 done (cycle 177, w1-unlayer): control now names no `lower` in non-test code (cyclone predicates moved to `src/cyclone_classes.rs`, `expr~` / `fexpr~` box checks to `crates/pdlang-front/src/expr/boxes.rs`, `KNOWN` empty). Step 1 of the split proper **done in cycle 182** (w1-frontcrate): the front end is the workspace crate `crates/pdlang-front`, re-exported by the root crate; next: `control`, then the `codegen` / `lower` separation |
+| O23 | A crate split (front end / control / codegen / driver) (R1.4, R2.1); this is where the `codegen` / `lower` module separation lands (operator, 2026-11-14) | low now: build time is seconds (R2.1) | medium: manifests, paths | 2+ | part-3 check | `Cargo.toml`, all | **done** (operator, 2026-11-14): step 1 done (cycle 177, w1-unlayer): control now names no `lower` in non-test code (cyclone predicates moved to `src/cyclone_classes.rs`, `expr~` / `fexpr~` box checks to `crates/pdlang-front/src/expr/boxes.rs`, `KNOWN` empty). Step 1 of the split proper **done in cycle 182** (w1-frontcrate): the front end is the workspace crate `crates/pdlang-front`, re-exported by the root crate; then `crates/pdlang-control` and `crates/pdlang-codegen`. **Done**: the command-line driver is the workspace crate `crates/pdlang-driver`, the root `src/main.rs` a thin `pdlang` binary forwarding to it; output byte-identical in all three modes (1.1) |
 | O24 | `ci/run.sh` split by tier (1.9) | low for M8's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, D5-D9) | medium for D5 | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for M8 |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |
@@ -512,7 +519,9 @@ compiler to zero warnings = master; a module's `pub(super)` / `pub(in crate::<ro
 keep a `pub(in crate::<root>) use x::{...}` line (a `pub use` of them is rejected, E0364). Compile-only: output
 never changes (`harness/evidence/facades-cycle174/verify_use_only.py master HEAD` PASS, 2 files identical outside
 import statements). Both families' file-level globs and both roots' facades are now explicit. Remaining non-test
-files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. O18 (rename `slice0` to `lower`) **done in cycle 175** (w1-rename). O13 (`pub(crate)` outside the library API, `unreachable_pub` on) **done in cycle 176** (w1-pubcrate). Next: O23.
+files starting with `use super::*;`: `src/control/` 0, `src/lower/` 0. O18 (rename `slice0` to `lower`) **done in cycle 175** (w1-rename). O13 (`pub(crate)` outside the library API, `unreachable_pub` on) **done in cycle 176** (w1-pubcrate). O23 (the crate split) **done**: the front end, control, codegen and driver are the workspace crates
+`crates/pdlang-front`, `crates/pdlang-control`, `crates/pdlang-codegen` and `crates/pdlang-driver` (1.1); the root crate
+keeps the lib re-exports and the thin `pdlang` binary.
 
 ## 5. What part 2 did not measure
 

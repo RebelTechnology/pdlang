@@ -49,7 +49,9 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `src/` — the compiler (the root crate `pdlang`; `Cargo.toml`, `rust-toolchain.toml` at the root; since cycle 182 the front end
   `pdlex` / `pdtree` / `pdparse` / `expr` is the workspace crate `crates/pdlang-front/`, re-exported by the root crate). Start with `docs/DESIGN-modules.md`:
   `pdlex` / `pdtree` / `pdparse` (front end), `lower/` (IR lowering, kernels), `control/` (control schedule and run-time queue),
-  `compile.rs` (load -> build -> verify and the object emit, shared by `main.rs`'s `render-emit-*` and the driver), `driver/` (the CLI).
+  `compile.rs` (load -> build -> verify and the object emit, shared by the driver's `render-emit-*` commands and the public driver),
+  and the command-line driver `crates/pdlang-driver/` (lib `pdlang_driver`: the clang-style CLI, the `render-emit-*` / `dev` commands
+  and `main_entry`; the root crate's `src/main.rs` is only the thin `pdlang` binary that forwards to it).
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/evidence/` holds committed proof.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
@@ -123,7 +125,7 @@ Tests, probes and evidence:
 - "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,
   `git worktree remove` afterwards), never by editing and reverting in place. When the test touches a struct field the change
   adds, apply only the test-side diff there, with the new field removed by hand (`harness/evidence/vdfloat-cycle139/parent-tests.diff`).
-- Unit-test modules are declared in `src/lower.rs` / `src/control.rs` (shared files): a change that does not own them declares
+- Unit-test modules are declared in `crates/pdlang-codegen/src/lower.rs` / `src/control.rs` (shared files): a change that does not own them declares
   its test module from a file it owns (e.g. `src/lower/delay.rs` declares the tests in `src/lower/delay/`).
 - An evidence runner that writes into its own evidence dir is not re-run by a later change: call the underlying runner with
   output in your own dirs.

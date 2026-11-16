@@ -1271,7 +1271,7 @@ probes (an extern receive, an extern send): `hvcc_gen_C.txt` (`gen_c.py`). Code:
 `ExternAttrs`, `extern_decl`, `parse_pd_raw_args`, `host_params`, `HostParam`, `param_info_lines`, `has_host_param`,
 `qbus_name`, the routing in `build_on_stack`, `build_queue`'s host targets / `param_send`, QSim's `s` branch,
 PARAM_SIGNAL_REFUSAL / PARAM_SHAPE_REFUSAL / PARAM_SEND_SHAPE_REFUSAL), `src/lower.rs` (`build_param_info` =
-`pdlang_param_info`), `src/main.rs` (`pdlang dev param-info`). ABI: `docs/STATE-ABI.md` "Host parameters". Oracle:
+`pdlang_param_info`), `crates/pdlang-driver/src/lib.rs` (`pdlang dev param-info`). ABI: `docs/STATE-ABI.md` "Host parameters". Oracle:
 `harness/param_vectors.py`, `harness/param_hv_main.c`, `harness/pdlang_param_shim.c`.
 
 **hvcc's semantics** (quoted). pd2hv decides the extern per object ([P1] [P3] [P5]: the attribute walk, the range ERROR,

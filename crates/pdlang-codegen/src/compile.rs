@@ -2,7 +2,8 @@
 //! command-line halves share, load -> build -> verify ([`build`]) and the object emit
 //! ([`emit_object`]).
 //!
-//! `src/main.rs`'s `render-emit-*` commands and the public driver (`src/driver/mod.rs`) both call
+//! `crates/pdlang-driver/src/lib.rs`'s `render-emit-*` commands and the public driver
+//! (`crates/pdlang-driver/src/driver/mod.rs`) both call
 //! these. Each caller keeps its own messages, stdout lines and exit codes: [`build`] prints
 //! nothing and returns a [`Failure`] saying which stage failed, and the caller's `check` runs
 //! between the load and the build (`render-emit-*` prints the parse dump there; the driver
@@ -10,7 +11,7 @@
 //! call because both callers do their own work between the verify and the emit (the
 //! `== graph-walk module verified OK ==` line; the driver's destination checks and header). The
 //! driver's assembly, bitcode and textual-IR outputs keep their own target-machine set-up
-//! (`stamp` / `prepare_ir` in `src/driver/mod.rs`).
+//! (`stamp` / `prepare_ir` in `crates/pdlang-driver/src/driver/mod.rs`).
 
 use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 use crate::{emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt};

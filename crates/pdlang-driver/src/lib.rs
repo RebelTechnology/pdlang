@@ -1,0 +1,717 @@
+//! pdlang command-line driver.
+//!
+//! The public interface is the clang-style driver in [`driver`] (cycle 97, PLAN D108):
+//!
+//! ```text
+//! pdlang [options] <file.pd>        # -c | -S | -emit-llvm, -o, --target=, -O<n>, -g, -MD, ...
+//! pdlang --help | --version
+//! ```
+//!
+//! Beside it stay the internal commands the test harness drives. They print the parse dump and
+//! the whole IR on stdout, use their own exit codes (13 unreadable, 14 parse error, 15 refused,
+//! 2 usage) and their output is byte-stable on purpose:
+//!
+//! ```text
+//! pdlang render-emit-mul[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]
+//! pdlang render-emit-ctx[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]
+//! pdlang dev <command> ...
+//! ```
+//!
+//! `render-emit-mul*` emits the `pdlang_render` module (the whole render in one
+//! call); `render-emit-ctx*` emits the persistent-state ABI (`pdlang_ctx_size` /
+//! `pdlang_init` / `pdlang_process`, docs/STATE-ABI.md) for the same graphs and
+//! the same hard errors. The suffix selects the target: none = host (native),
+//! `-wasm` = wasm32-unknown-unknown, `-arm` = thumbv7em-none-eabihf (Cortex-M4F,
+//! hard-float CC). Options, anywhere after the command:
+//! `--noise-seed s1[,s2..]` (the seeds hvcc baked into its `cRandom_init` calls,
+//! one per `noise~` in file order) and `--max-sample-rate[=]<hz>` (the compile-time
+//! capacity of every `delwrite~` table; default 96000, 48000 on ARM).
+//!
+//! Any first argument that is not one of those commands goes to the driver, which handles
+//! `--help` (stdout, exit 0), no arguments (an error, exit 1) and an unknown command (an
+//! unknown option or a second input file: an error, exit 1), writing no file.
+
+mod driver;
+
+use inkwell::context::Context;
+use pdlang_codegen::compile::{self, Abi, Failure, Target};
+use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
+use pdlang_codegen::{init_all_targets, midend};
+use pdlang_front::{pdparse, pdtree};
+use std::convert::Infallible;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+/// Exit status for a usage error (no / unknown command, missing argument).
+const EXIT_USAGE: u8 = 2;
+
+/// The `pdlang` binary's entry point: the whole CLI
+/// lives in this crate; the root crate's `src/main.rs` only forwards here.
+pub fn main_entry() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    ExitCode::from(run(&args))
+}
+
+/// The usage text of the internal commands (printed to stderr on a usage error of `dev` or of a
+/// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
+fn usage() -> String {
+    "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
+     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd] [-I <dir>]...\n\
+     \x20      pdlang --version\n\
+     commands:\n\
+     \x20 render-emit-mul        pdlang_render module, native object\n\
+     \x20 render-emit-mul-wasm   pdlang_render module, wasm32 object\n\
+     \x20 render-emit-mul-arm    pdlang_render module, thumbv7em (Cortex-M4F) object\n\
+     \x20 render-emit-ctx        persistent-state ABI module, native object\n\
+     \x20 render-emit-ctx-wasm   persistent-state ABI module, wasm32 object\n\
+     \x20 render-emit-ctx-arm    persistent-state ABI module, thumbv7em object\n"
+        .to_string()
+}
+
+/// Dispatch `args` (argv, `args[0]` = program name); returns the exit status.
+fn run(args: &[String]) -> u8 {
+    match args.get(1).map(|s| s.as_str()) {
+        Some("render-emit-mul") => render_emit_mul(args, Target::Native, false),
+        Some("render-emit-mul-wasm") => render_emit_mul(args, Target::Wasm, false),
+        Some("render-emit-mul-arm") => render_emit_mul(args, Target::Arm, false),
+        Some("render-emit-ctx") => render_emit_mul(args, Target::Native, true),
+        Some("render-emit-ctx-wasm") => render_emit_mul(args, Target::Wasm, true),
+        Some("render-emit-ctx-arm") => render_emit_mul(args, Target::Arm, true),
+        Some("dev") => dev(args),
+        _ => driver::run(args.get(1..).unwrap_or(&[])),
+    }
+}
+
+/// `pdlang render-emit-{mul,ctx}[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]`
+/// Cycle 58: internal test commands (`pdlang dev ...`, the operator's CLI rule: they are not the
+/// public interface). `dev param-info <file.pd>`: the host-parameter descriptor the ctx module
+/// exports (`pdlang_param_info`, docs/STATE-ABI.md "Host parameters"), computed from the front
+/// end alone, one line per entry; floats as their IEEE-754 bits. Exit 0 (also with no
+/// parameter: one `#` line), 13 unreadable, 14 parse error, 15 refused (the diagnostic on stderr).
+fn dev(raw_args: &[String]) -> u8 {
+    // Cycle 165 (B132): `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
+    let (args, include) = match split_include(raw_args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    let args = &args[..];
+    match args.get(2).map(|s| s.as_str()) {
+        Some("param-info") => {
+            let Some(pd) = args.get(3) else {
+                eprintln!("usage: pdlang dev param-info <file.pd>");
+                return EXIT_USAGE;
+            };
+            let text = match std::fs::read_to_string(pd) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("could not read patch {}: {}", pd, e);
+                    return 13;
+                }
+            };
+            let patch = match pdtree::load_patch_file_include(
+                pd,
+                &text,
+                pdparse::CompatMode::Hvcc,
+                &include,
+            )
+            .map(|(p, _)| p)
+            {
+                Ok(p) => p,
+                Err(pdtree::LoadError::Parse(e)) => {
+                    eprintln!("PARSE FAILED: {}", e);
+                    return 14;
+                }
+                Err(pdtree::LoadError::Refused(ds)) => {
+                    for d in &ds {
+                        eprintln!("{}", d);
+                    }
+                    return 15;
+                }
+            };
+            // Cycle 61 (B66): a patch with an `adc~` first prints hvcc's input channel count
+            // (getNumInputChannels; param_hv_main.c / pdlang_param_shim.c `info` print the same line).
+            match pdlang_codegen::lower::adc_num_inputs(&patch) {
+                Ok(0) => {}
+                Ok(n) => println!("# inputs {}", n),
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return 15;
+                }
+            }
+            match pdlang_control::control::host_params(&patch) {
+                Ok(None) => {
+                    println!("# no host parameters");
+                    0
+                }
+                Ok(Some((desc, _, _))) => {
+                    for line in pdlang_control::control::param_info_lines(&desc) {
+                        println!("{}", line);
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{}", e);
+                    15
+                }
+            }
+        }
+        Some("queue-diag") => {
+            // Cycle 64: measurement only (fire_blockers64.py): the run-time queue's OWN verdict on a patch
+            // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
+            let (rest, seeds) = match split_seed_flag(args, "--random-seed") {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("pdlang: error: {}", e);
+                    return EXIT_USAGE;
+                }
+            };
+            // Cycle 112 (D1): `-fcompat=` as the render commands (default pdlang), so a caller that explains an
+            // hvcc-mode emit (harness/plib/plib_report.py) asks in hvcc mode.
+            let (rest, compat) = match split_compat(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
+            let Some(pd) = rest.get(3) else {
+                eprintln!(
+                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--all]"
+                );
+                return EXIT_USAGE;
+            };
+            let text = match std::fs::read_to_string(pd) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("could not read patch {}: {}", pd, e);
+                    return 13;
+                }
+            };
+            let mut patch = match pdtree::load_patch_file_include(pd, &text, compat, &include)
+                .map(|(p, _)| p)
+            {
+                Ok(p) => p,
+                Err(pdtree::LoadError::Parse(e)) => {
+                    eprintln!("PARSE FAILED: {}", e);
+                    return 14;
+                }
+                Err(pdtree::LoadError::Refused(ds)) => {
+                    for d in &ds {
+                        eprintln!("{}", d);
+                    }
+                    return 15;
+                }
+            };
+            patch.random_seeds = seeds;
+            patch.compat = compat;
+            // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
+            if rest.iter().skip(4).any(|a| a == "--all") {
+                for l in pdlang_codegen::lower::queue_refusal_census(&patch) {
+                    println!("{}", l);
+                }
+                return 0;
+            }
+            match pdlang_codegen::lower::queue_diag(&patch) {
+                Ok(s) => {
+                    println!("queue: OK {}", s);
+                    0
+                }
+                Err(e) => {
+                    println!("queue: {}", e);
+                    15
+                }
+            }
+        }
+        _ => {
+            eprintln!("pdlang: error: unknown dev command");
+            eprint!("{}", usage());
+            EXIT_USAGE
+        }
+    }
+}
+
+/// Remove every `-O0..-O3` from `args`; the last one is the mid-end level, else
+/// [`midend::DEFAULT_LEVEL`] (cycle 113, B114).
+fn split_opt_level(args: &[String]) -> (Vec<String>, u8) {
+    let mut level = midend::DEFAULT_LEVEL;
+    let mut rest = Vec::with_capacity(args.len());
+    for a in args {
+        match a.as_str() {
+            "-O0" | "-O1" | "-O2" | "-O3" => level = a.as_bytes()[2] - b'0',
+            _ => rest.push(a.clone()),
+        }
+    }
+    (rest, level)
+}
+
+/// Parse the patch, print the parse dump, lower it through the graph walk
+/// (`ctx_abi`: the persistent-state ABI module instead of `pdlang_render`),
+/// verify, emit the object for `target`, then print the `.ll` (after emission, so
+/// it carries the target triple + data layout) and optionally write it.
+fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
+    let (args, noise_seeds) = match split_noise_seed(raw_args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    // Cycle 63 (B54): the build's `random` seeds (internal option, beside --noise-seed).
+    let (args, random_seeds) = match split_seed_flag(&args, "--random-seed") {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    // Cycle 104 (B105 step 1): `-fcompat=libpd|hvcc`, anywhere in the argv, as the public driver.
+    let (args, compat) = match split_compat(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    // Cycle 113 (B114): `-O0..-O3`, anywhere in the argv, as the public driver; default -O2.
+    let (args, opt) = split_opt_level(&args);
+    // Cycle 165 (B132): `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
+    let (args, include) = match split_include(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    let default_sr = match target {
+        Target::Arm => DEFAULT_MAX_SR_ARM,
+        _ => DEFAULT_MAX_SR,
+    };
+    let (args, max_sr) = match split_max_sample_rate(&args, default_sr) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    let args = &args[..];
+    let pd = match args.get(2) {
+        Some(p) => p.clone(),
+        None => {
+            eprintln!("usage: pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]");
+            return EXIT_USAGE;
+        }
+    };
+    let obj = match args.get(3) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            eprintln!("usage: pdlang render-emit-mul[-wasm] <file.pd> <out.o> [out.ll]");
+            return EXIT_USAGE;
+        }
+    };
+
+    let text = match std::fs::read_to_string(&pd) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("could not read patch {}: {}", pd, e);
+            return 13;
+        }
+    };
+    // Cycle 48 (B-OP3 S6 part 1): user abstractions inlined, `$0` / `$N` resolved as hvcc does;
+    // a patch without either takes exactly `pdtree::parse_patch_file`'s path. Cycle 156 (M8 O4):
+    // load -> build -> verify is `pdlang_codegen::compile::build`, shared with the driver.
+    let req = compile::Request {
+        path: &pd,
+        text: &text,
+        compat,
+        random_seeds,
+        noise_seeds: noise_seeds.as_deref(),
+        max_sr,
+        abi: if ctx_abi { Abi::Ctx } else { Abi::Render },
+        include: &include,
+    };
+    let ctx = Context::create();
+    // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
+    // `#X connect`, on stderr as the driver prints them), then the parse dump.
+    let dump = |patch: &pdparse::Patch, info: &pdtree::LoadInfo| -> Result<(), Infallible> {
+        for w in &info.warnings {
+            eprintln!("{}", w);
+        }
+        println!("== parsed {} ==", pd);
+        print!("{}", pdparse::dump(patch));
+        init_all_targets();
+        Ok(())
+    };
+    let module = match compile::build(&ctx, &req, dump) {
+        Ok((m, _)) => m,
+        Err(Failure::Load(pdtree::LoadError::Parse(e))) => {
+            eprintln!("PARSE FAILED: {}", e);
+            return 14;
+        }
+        Err(Failure::Load(pdtree::LoadError::Refused(ds))) => {
+            for d in &ds {
+                eprintln!("{}", d);
+            }
+            return 15;
+        }
+        Err(Failure::Check(never)) => match never {},
+        Err(Failure::Lower(e, _)) => {
+            eprintln!("GRAPH LOWERING FAILED: {}", e);
+            return 15;
+        }
+        Err(Failure::Verify(e)) => {
+            eprintln!("MODULE VERIFY FAILED:\n{}", e);
+            return 10;
+        }
+    };
+    println!("== graph-walk module verified OK ==");
+
+    match compile::emit_object(&module, target, &obj, opt) {
+        Ok(triple) => println!(
+            "== emitted {} object: {} (triple {}) ==",
+            match target {
+                Target::Native => "native",
+                Target::Wasm => "wasm32",
+                Target::Arm => "thumbv7em",
+            },
+            obj.display(),
+            triple
+        ),
+        Err(e) => {
+            eprintln!("EMIT FAILED: {}", e);
+            return 11;
+        }
+    }
+
+    let ll = module.print_to_string().to_string();
+    if ctx_abi {
+        println!("== pdlang ctx-ABI .ll (pdlang_ctx_size/init/process, FROM THE PARSE) ==");
+    } else {
+        println!("== pdlang_render .ll (graph-walk lowering, built FROM THE PARSE) ==");
+    }
+    print!("{}", ll);
+    if let Some(llpath) = args.get(4) {
+        if let Err(e) = std::fs::write(llpath, &ll) {
+            eprintln!("could not write .ll to {}: {}", llpath, e);
+            return 12;
+        }
+        println!("== wrote .ll to {} ==", llpath);
+    }
+
+    0
+}
+
+/// Strip `--max-sample-rate <hz>` / `--max-sample-rate=<hz>` from the argv;
+/// `default` when absent. A positive integer number of Hz.
+fn split_max_sample_rate(args: &[String], default: u32) -> Result<(Vec<String>, u32), String> {
+    let mut out = Vec::new();
+    let mut sr: Option<u32> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        let val = if a == "--max-sample-rate" {
+            i += 1;
+            Some(
+                args.get(i)
+                    .ok_or_else(|| "--max-sample-rate needs a value (Hz)".to_string())?
+                    .clone(),
+            )
+        } else {
+            a.strip_prefix("--max-sample-rate=").map(|v| v.to_string())
+        };
+        match val {
+            Some(v) => {
+                if sr.is_some() {
+                    return Err("--max-sample-rate given more than once".to_string());
+                }
+                let hz: u32 = v
+                    .trim()
+                    .parse()
+                    .map_err(|e| format!("bad --max-sample-rate '{}': {}", v, e))?;
+                if hz == 0 || hz > i32::MAX as u32 {
+                    return Err(format!("bad --max-sample-rate '{}': must be 1..2^31-1", v));
+                }
+                sr = Some(hz);
+            }
+            None => out.push(a.clone()),
+        }
+        i += 1;
+    }
+    Ok((out, sr.unwrap_or(default)))
+}
+
+/// Cycle 165 (B132): strip every `-I <dir>` / `-I<dir>` from the argv (the public driver's spelling, clang's);
+/// the dirs in order. A `-I` with no value is a usage error.
+fn split_include(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut dirs = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "-I" {
+            i += 1;
+            dirs.push(
+                args.get(i)
+                    .ok_or_else(|| {
+                        "pdlang: error: argument to '-I' is missing (expected 1 value)".to_string()
+                    })?
+                    .clone(),
+            );
+        } else if let Some(d) = a.strip_prefix("-I").filter(|d| !d.is_empty()) {
+            dirs.push(d.to_string());
+        } else {
+            rest.push(a.clone());
+        }
+        i += 1;
+    }
+    Ok((rest, dirs))
+}
+
+/// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
+/// given at most once). Absent: `pdlang` (cycle 112, D1). A bad value or a repeat is a usage error naming it.
+fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut compat: Option<pdparse::CompatMode> = None;
+    for a in args {
+        if let Some(v) = a.strip_prefix("-fcompat=") {
+            if compat.is_some() {
+                return Err("pdlang: error: '-fcompat=' given more than once".to_string());
+            }
+            compat = Some(pdparse::CompatMode::parse(v).ok_or_else(|| {
+                format!(
+                    "pdlang: error: {}\npdlang: note: {}",
+                    driver::opts::compat_error(v),
+                    driver::opts::COMPAT_VALUES_NOTE
+                )
+            })?);
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    Ok((rest, compat.unwrap_or_default()))
+}
+
+/// Strip `--noise-seed <s1[,s2..]>` (or `--noise-seed=<..>`) from the argv.
+/// Returns the remaining args and the parsed seeds: the integers hvcc wrote into
+/// its generated C (`cRandom_init(.., seed)`, printed by
+/// `harness.py --hvcc-seed S --print-hvcc-seeds`), one per `noise~` in file
+/// order. pdlang never re-derives them.
+fn split_noise_seed(args: &[String]) -> Result<(Vec<String>, Option<Vec<i64>>), String> {
+    split_seed_flag(args, "--noise-seed")
+}
+
+/// Cycle 63 (B54): strip `<flag> <s1[,s2..]>` (or `<flag>=<..>`) from the argv (`--noise-seed`,
+/// `--random-seed`). `--random-seed` takes the seeds hvcc's generated C passes to `cRandom_init` for
+/// each user `random` box, in file order (the harness reads them from hvcc's own C, never derives them).
+fn split_seed_flag(args: &[String], flag: &str) -> Result<(Vec<String>, Option<Vec<i64>>), String> {
+    let mut out = Vec::new();
+    let mut seeds: Option<Vec<i64>> = None;
+    let mut i = 0;
+    let eq = format!("{}=", flag);
+    while i < args.len() {
+        let a = &args[i];
+        let val = if a == flag {
+            i += 1;
+            Some(
+                args.get(i)
+                    .ok_or_else(|| format!("{} needs a value (s1[,s2..])", flag))?
+                    .clone(),
+            )
+        } else {
+            a.strip_prefix(eq.as_str()).map(|v| v.to_string())
+        };
+        match val {
+            Some(v) => {
+                if seeds.is_some() {
+                    return Err(format!("{} given more than once", flag));
+                }
+                let parsed: Result<Vec<i64>, _> =
+                    v.split(',').map(|t| t.trim().parse::<i64>()).collect();
+                seeds = Some(parsed.map_err(|e| format!("bad {} '{}': {}", flag, v, e))?);
+            }
+            None => out.push(a.clone()),
+        }
+        i += 1;
+    }
+    Ok((out, seeds))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(a: &[&str]) -> Vec<String> {
+        std::iter::once("pdlang")
+            .chain(a.iter().copied())
+            .map(String::from)
+            .collect()
+    }
+
+    /// B35 (cycle 97, D108): the internal commands used wrongly (a missing argument, an unknown
+    /// `dev` command) exit 2; the driver's command-line errors (no input, an option it does not
+    /// know, a second input file, a deleted command name) exit 1; `--help` / `-h` exit 0. None
+    /// writes a file. Run in-process from a fresh, empty working directory (one test: the cwd is
+    /// process-global), so any relative output path a regressed command took (as `--help` / `-o`
+    /// once were) would land in that directory.
+    #[test]
+    fn usage_paths_exit_codes_and_write_nothing() {
+        let _g = crate::driver::tests::CWD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_usage_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&dir).unwrap();
+        let cases: &[(&[&str], u8)] = &[
+            (&[], 1),
+            (&["--help"], 0),
+            (&["-h"], 0),
+            (&["-o"], 1),
+            (&["out.o"], 1),
+            (&["frobnicate", "x.pd", "y.o"], 1),
+            (&["render-emit", "a.o", "a.ll"], 1),
+            (&["render-emit-wasm", "a.o", "a.ll"], 1),
+            (&["render-emit-arm", "a.o", "a.ll"], 1),
+            (&["render-emit-patch", "x.pd", "a.o", "a.ll"], 1),
+            (&["render-emit-mul"], EXIT_USAGE),
+            (&["render-emit-ctx-arm", "x.pd"], EXIT_USAGE),
+            (&["dev"], EXIT_USAGE),
+        ];
+        let codes: Vec<u8> = cases.iter().map(|(c, _)| run(&argv(c))).collect();
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        std::env::set_current_dir(&old).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        for ((c, want), code) in cases.iter().zip(&codes) {
+            assert_eq!(code, want, "argv {:?}", c);
+        }
+        assert!(left.is_empty(), "usage paths wrote files: {:?}", left);
+    }
+
+    /// Cycle 104 (B105 step 1): the render commands take `-fcompat=` anywhere, default pdlang (cycle 112),
+    /// a bad value or a repeat is a usage error (exit 2).
+    #[test]
+    fn fcompat_is_stripped_from_render_argv() {
+        let a = argv(&["render-emit-mul", "x.pd", "-fcompat=libpd", "y.o"]);
+        let (rest, c) = split_compat(&a).unwrap();
+        assert_eq!(rest, argv(&["render-emit-mul", "x.pd", "y.o"]));
+        assert_eq!(c, pdparse::CompatMode::Libpd);
+        // Cycle 111 (D1 step 2): pdlang, on both render commands.
+        for cmd in ["render-emit-mul", "render-emit-ctx"] {
+            let (rest, c) = split_compat(&argv(&[cmd, "-fcompat=pdlang", "x.pd", "y.o"])).unwrap();
+            assert_eq!(rest, argv(&[cmd, "x.pd", "y.o"]));
+            assert_eq!(c, pdparse::CompatMode::Pdlang);
+        }
+        let (_, c) = split_compat(&argv(&["render-emit-mul", "x.pd", "y.o"])).unwrap();
+        assert_eq!(c, pdparse::CompatMode::Pdlang); // cycle 112 (D1)
+        let e = split_compat(&argv(&["render-emit-mul", "-fcompat=pdx"])).unwrap_err();
+        assert!(e.contains("invalid value 'pdx' in '-fcompat=pdx'"), "{}", e);
+        let e = split_compat(&argv(&["-fcompat=libpd", "-fcompat=hvcc"])).unwrap_err();
+        assert!(e.contains("given more than once"), "{}", e);
+        // Cycle 110 (D1 step 1): the old spelling `pd` is refused and names `libpd`.
+        let e = split_compat(&argv(&["render-emit-mul", "x.pd", "-fcompat=pd"])).unwrap_err();
+        assert!(e.contains("it was renamed 'libpd'"), "{}", e);
+        assert!(e.contains("hvcc, libpd and pdlang (the default)"), "{}", e);
+        assert_eq!(
+            run(&argv(&["render-emit-mul", "x.pd", "y.o", "-fcompat=bad"])),
+            EXIT_USAGE
+        );
+    }
+
+    /// `--version` exits 0.
+    #[test]
+    fn version_exits_0() {
+        assert_eq!(run(&argv(&["--version"])), 0);
+    }
+
+    /// Cycle 63 (B54): `--random-seed` is stripped like `--noise-seed` (both forms), signed C ints, given once.
+    #[test]
+    fn random_seed_flag_is_parsed_like_noise_seed() {
+        let a = argv(&[
+            "render-emit-ctx",
+            "x.pd",
+            "--random-seed",
+            "1,-2",
+            "y.o",
+            "--noise-seed=3",
+        ]);
+        let (rest, n) = split_noise_seed(&a).unwrap();
+        let (rest, r) = split_seed_flag(&rest, "--random-seed").unwrap();
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(n, Some(vec![3]));
+        assert_eq!(r, Some(vec![1, -2]));
+        let twice = argv(&["--random-seed=1", "--random-seed=2"]);
+        assert!(split_seed_flag(&twice, "--random-seed")
+            .unwrap_err()
+            .contains("more than once"));
+        assert!(split_seed_flag(&argv(&["--random-seed"]), "--random-seed").is_err());
+    }
+
+    /// The usage text lists every command `run` dispatches.
+    #[test]
+    fn usage_lists_every_command() {
+        let u = usage();
+        for c in [
+            "render-emit-mul ",
+            "render-emit-mul-wasm",
+            "render-emit-mul-arm",
+            "render-emit-ctx ",
+            "render-emit-ctx-wasm",
+            "render-emit-ctx-arm",
+            "--version",
+        ] {
+            assert!(u.contains(c), "usage lacks `{}`:\n{}", c, u);
+        }
+    }
+
+    /// A missing patch file is a read error (13), not a usage error, and still
+    /// writes no output.
+    #[test]
+    fn missing_patch_is_rc_13() {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_missing_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o = dir.join("x.o");
+        let rc = run(&argv(&[
+            "render-emit-mul",
+            dir.join("nope.pd").to_str().unwrap(),
+            o.to_str().unwrap(),
+        ]));
+        let exists = o.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(rc, 13);
+        assert!(!exists);
+    }
+
+    /// S3: a patch the front end rejects is still rc 14 (`PARSE FAILED`) and writes no output.
+    #[test]
+    fn rejected_patch_is_rc_14() {
+        let base = std::env::var_os("KIROCREW_SCRATCH")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_reject_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pd = dir.join("bad.pd");
+        std::fs::write(&pd, "#N canvas 0 0 1 1 10;\n#X connect 0 x 0 0;\n").unwrap();
+        let o = dir.join("x.o");
+        let rc = run(&argv(&[
+            "render-emit-mul",
+            pd.to_str().unwrap(),
+            o.to_str().unwrap(),
+        ]));
+        let exists = o.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(rc, 14);
+        assert!(!exists);
+    }
+}

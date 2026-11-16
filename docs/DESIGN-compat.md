@@ -26,7 +26,8 @@ axis (how a `.pd` file is read) and is not part of this switch.
 
 One value, never per-object flags:
 
-1. The driver (`src/driver/opts.rs`, `parse_compat`) and the render commands (`src/main.rs`, `split_compat`,
+1. The driver (`crates/pdlang-driver/src/driver/opts.rs`, `parse_compat`) and the render commands
+   (`crates/pdlang-driver/src/lib.rs`, `split_compat`,
    stripped from anywhere in the argv like `--noise-seed=`) parse `-fcompat=<v>` into `pdparse::CompatMode`
    (`Hvcc`, `Libpd`, `Pdlang`; `Pdlang` is the `#[default]` since cycle 112, D1, also for a `Patch` built without the
    driver, so a unit test that checks hvcc's output parses with `pdparse::parse_patch_hvcc` or sets `Hvcc`). A bad value is a usage error naming it, as `-fdiagnostics-format=`.

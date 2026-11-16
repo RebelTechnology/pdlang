@@ -7,10 +7,12 @@ license = "GPL-3.0-or-later"
 
 # Cycle 182 (M8 O23 step 1): the front end is a member crate; a plain `cargo build` / `test` /
 # `clippy` covers both. Cycle 185 (M8 O23 step 2): the control layer is the member crate
-# `crates/pdlang-control`, re-exported by the root crate.
+# `crates/pdlang-control`, re-exported by the root crate. The
+# command-line driver is the member crate `crates/pdlang-driver`; the root crate keeps only the
+# thin `pdlang` binary (`src/main.rs`) and the lib re-exports.
 [workspace]
-members = ["crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen"]
-default-members = [".", "crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen"]
+members = ["crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen", "crates/pdlang-driver"]
+default-members = [".", "crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen", "crates/pdlang-driver"]
 
 [[bin]]
 name = "pdlang"
@@ -24,6 +26,7 @@ path = "src/lib.rs"
 pdlang-front = { path = "crates/pdlang-front" }
 pdlang-control = { path = "crates/pdlang-control" }
 pdlang-codegen = { path = "crates/pdlang-codegen" }
+pdlang-driver = { path = "crates/pdlang-driver" }
 # inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
 # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
 # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.

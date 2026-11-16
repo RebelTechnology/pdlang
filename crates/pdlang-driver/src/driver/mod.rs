@@ -7,7 +7,7 @@
 //! The harness keeps its own commands (`render-emit-*`, `dev ...`, `main.rs`): they print the
 //! parse dump and the IR, return rc 13 / 14 / 15 and are byte-stable on purpose. This module sits
 //! beside them and shares the load -> build -> verify sequence and the object emit with them
-//! (`pdlang::compile`, cycle 156).
+//! (`pdlang_codegen::compile`, cycle 156).
 
 pub(crate) mod diag;
 mod header;
@@ -23,10 +23,10 @@ use inkwell::targets::{
 };
 use inkwell::OptimizationLevel;
 use opts::{Action, Options, Parsed, Target};
-use pdlang::compile::{self, Failure};
-use pdlang::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
-use pdlang::pdtree::{self, LoadError, LoadInfo, PdFile};
-use pdlang::{init_all_targets, midend};
+use pdlang_codegen::compile::{self, Failure};
+use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
+use pdlang_codegen::{init_all_targets, midend};
+use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -203,9 +203,9 @@ fn stamp(module: &Module, target: Target, opt: u8) -> Result<TargetMachine, Stri
             RelocMode::Static,
         ),
         Target::Arm => (
-            TargetMachine::normalize_triple(&TargetTriple::create(pdlang::ARM_TRIPLE)),
-            pdlang::ARM_CPU.to_string(),
-            pdlang::ARM_FEATURES.to_string(),
+            TargetMachine::normalize_triple(&TargetTriple::create(pdlang_codegen::ARM_TRIPLE)),
+            pdlang_codegen::ARM_CPU.to_string(),
+            pdlang_codegen::ARM_FEATURES.to_string(),
             OptimizationLevel::Default,
             RelocMode::Static,
         ),
@@ -401,7 +401,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             match o.target {
                 Target::Native => host,
                 Target::Wasm => "wasm32-unknown-unknown",
-                Target::Arm => pdlang::ARM_TRIPLE,
+                Target::Arm => pdlang_codegen::ARM_TRIPLE,
             }
         );
     }
@@ -442,7 +442,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.
-    let check = |_: &pdlang::pdparse::Patch, info: &LoadInfo| {
+    let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
         // Cycle 166 (B57): the load's warnings (a dropped `#X connect`), before anything is refused.
         for w in &info.warnings {
             let _ = writeln!(err, "{}", w);
