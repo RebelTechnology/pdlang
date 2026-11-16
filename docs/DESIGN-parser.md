@@ -800,7 +800,7 @@ table.
   hand-annotated; good messages need extra grammar work there.
 * **Maintainability.** The grammar is ~10 levels of one rule shape; the precedence profile is a TABLE (§3.2), so supporting
   both hvcc's and Pd's ladder is a data change, not a second grammar. A generator adds a build-time code-generation step and
-  a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a judge decision). The RESEARCH note
+  a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a Curator decision). The RESEARCH note
   (Part C.2/C.4) names hand-written Pratt as the always-viable fallback; it also says `pest` is "already a pdlang
   dependency" — **measured false**: `Cargo.toml` depends on `inkwell` only. That removes the note's main reason to
   prefer `pest` (no new dependency), so the fallback becomes the choice; C.5 Q1 (does `pest`'s PrattParser reproduce hvcc's
@@ -827,7 +827,7 @@ table.
   Unit tests (`expr::tests`): every adjacent level pair of both profiles, associativity, `a < b <= c` per profile, every
   function and its arity error, every error class with its position, and all 155 corpus boxes
   (`harness/testdata/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
-* **Control `expr`, hvcc mode** (`crates/pdlang-front/src/expr/cfold.rs`, `src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
+* **Control `expr`, hvcc mode** (`crates/pdlang-front/src/expr/cfold.rs`, `crates/pdlang-control/src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
   expression returning `float` [H24], so the compile-time fold reproduces C's typing: `int` / `float` / `double` values,
   the usual arithmetic conversions, integer `/` and `%`, `int`-valued comparisons and logic, short-circuit `&&` / `||`,
   `if()` as `?:` (common type, one branch evaluated), `hv_*_f` as libm `float` calls on the host libm, `trunc` /
@@ -852,7 +852,7 @@ table.
 
 ### 3.5 Built (cycle 137, D4 step 2): `expr~` in hvcc mode
 
-* **Lowering** (`src/lower/sigexpr.rs`): `expr~` is a signal node of the per-sample walk, `Signal::Expr(key, the
+* **Lowering** (`crates/pdlang-codegen/src/lower/sigexpr.rs`): `expr~` is a signal node of the per-sample walk, `Signal::Expr(key, the
   outlet's expression, the box's inlet signals)`, evaluated by `eval_sig_expr` from the parsed tree (D26: pdlang's own
   parser and IR emitter). hvcc's semantics: pd2hv splits a `\;` box into one `__expr~` per expression NOT reversed
   (outlet j = expression j), each with the box's inlet count; every `$vN` / `$fN` is input buffer N-1, a SIGNAL (an
@@ -875,15 +875,15 @@ table.
 ### 3.6 Built (cycle 138, D4 step 3): control `expr` on the run-time control queue
 
 * **Lowering**: a control `expr` reached from a `del` / `metro` dispatch, or in a patch the run-time queue lowers, is a
-  queue expression `QE::Expr(expression, values)` (`src/control/queue.rs`): the box's `args` are f32 state cells, one
+  queue expression `QE::Expr(expression, values)` (`crates/pdlang-control/src/control/queue.rs`): the box's `args` are f32 state cells, one
   per inlet, 0.0f at init; inlet 0 stores each float element i of a message in cell i (a bang stores nothing), then
   evaluates; a cold inlet stores a float and outputs nothing. Each evaluation is a `QE::Expr` of `Load`s of those cells,
-  emitted where the message reaches it (`QSim::expr_q`, `src/control/ctlexpr.rs`): in hvcc mode split object j
+  emitted where the message reaches it (`QSim::expr_q`, `crates/pdlang-control/src/control/ctlexpr.rs`): in hvcc mode split object j
   (expression n-1-j) is evaluated and output before split object j+1 is reached (an outlet fed back into a cold inlet
   reaches the later split objects: `harness/testdata/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
   every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order; cycle
   139 replaces both in the pd modes with Pd's semantics, §3.7). The IR
-  (`emit_ctl_expr`, `src/lower/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
+  (`emit_ctl_expr`, `crates/pdlang-codegen/src/lower/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
   doubles with the usual arithmetic conversions, comparisons / `!` / `&&` / `||` as ints, `if` in the common type, the
   libm float functions as `nobuiltin` calls to the target libm (the exact ones as LLVM intrinsics), `drem` as
   `remainder(double, double)`. Both arms of an `if`, `&&` or `||` are computed and one is selected (no arm has a side
@@ -911,7 +911,7 @@ The oracle is vanilla Pd 0.56-5 (pure-data f009fd8d: `x_vexp.c`, `x_vexp.h`, `x_
 image's `-ffast-math` x86-64 `/opt/libpd/lib/libpd.a` computes it; every rule is checked against that object code and a
 probe (`35ea9b65:harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
 is unchanged; `crates/pdlang-front/src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
-`QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `src/lower/sigexpr.rs`; `pdfold::eval_rt` on the
+`QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `crates/pdlang-codegen/src/lower/sigexpr.rs`; `pdfold::eval_rt` on the
 reference machine). hvcc mode is unchanged (§3.4, §3.6).
 
 * **Values and literals**: an `ET_INT` is a C `long` (64 bits on x86-64), an `ET_FLT` a `t_float`. A box's number atom

@@ -2,7 +2,7 @@
 
 > What pdlang must reproduce numerically to SNR-cluster with hvcc on
 > `test-osc.pd`. Every claim cites the hvcc-generated C for that patch. Generated
-> under `$KIROCREW_SCRATCH/pdlang_harness/build0/c/` by re-running the harness
+> under `$SCRATCH_DIR/pdlang_harness/build0/c/` by re-running the harness
 > (`hvcc.compile_dataflow(test-osc.pd)`); re-generate if scratch was reclaimed.
 >
 > **Headline finding: hvcc's `osc~` is NOT a wavetable.** It is an *integer-phase

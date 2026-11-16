@@ -187,7 +187,7 @@ operator rule forbids. Following hvcc's SSE/NEON approximation would miss the sc
 
 Evidence: `35ea9b65:harness/evidence/log2-cycle41.txt` (index) and `35ea9b65:harness/evidence/log2-cycle41/`.
 
-- **`__log2~f`** = `UnOp::Log2` in `src/lower.rs` (`log2_f32`): `declare float @logf(float)` (external), ONE call per
+- **`__log2~f`** = `UnOp::Log2` in `crates/pdlang-codegen/src/lower/` (`log2_f32`, `kernels.rs`): `declare float @logf(float)` (external), ONE call per
   `__log2~f` carrying the call-site attribute `nobuiltin`, then `fmul float f0x3FB8AA3B, %logf` (constant first, `LOG2_K =
   f32::from_bits(0x3FB8_AA3B)`; a unit test parses hvcc's literal `1.442695040888963` and checks the bits). No `llvm.log*`,
   no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (`log2-cycle41/ir_quotes.txt`). The linked

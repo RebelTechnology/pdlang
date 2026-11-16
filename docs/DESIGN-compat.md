@@ -238,7 +238,7 @@ carrier, and in filters whose centre a slow `osc~` sweeps (grstlzr 75.36 dB, `mt
 1-word kernel runs only where its step has no low bits at every such rate, and there it is `libpd`'s exactly.
 `-fcompat=libpd` keeps Pd's 43-bit phase on every `osc~`.
 
-How the choice is made (cycle 135; `src/lower/build.rs`, `src/lower/kernels.rs`): the sample rate is a run-time value
+How the choice is made (cycle 135; `crates/pdlang-codegen/src/lower/build.rs`, `crates/pdlang-codegen/src/lower/kernels.rs`): the sample rate is a run-time value
 (`pdlang_init`), so the compile-time test uses the largest rate the build is for, `--max-sample-rate` (96 kHz native, 48 kHz
 ARM). Pd's step in 2^-43-cycle units is the f32 `x43 = f * conv43`, `conv43 = (float)(1/sr) * 2^43`; it only grows as sr
 falls, and an f32 of magnitude >= 2^34 is a multiple of 2^11, so `|x43(max_sr)| >= 2^34` means no low bits at any sr up to

@@ -93,7 +93,7 @@ no float op beyond the init chain, so 0 fast-math and fma count trivially == hvc
 Today `pdlang_ctx_size(void)` has no `sr` (`docs/STATE-ABI.md:13`). Buffer bytes = `4·(size + HV_N_SIMD)` with
 `size ∝ sr` (this patch: 11 264 B @ 48 kHz, 10 352 B @ 44.1 kHz, 22 524 B @ 96 kHz, 5 180 B @ 22.05 kHz).
 - **Option A (recommended):** compile-time capacity for a declared max sr. New flag `-fmax-sample-rate=<hz>`
-  (clang-style; default 48000 for thumbv7em/OWL — OWL runs at 48 kHz — and 96000 for native/wasm, judge to pick).
+  (clang-style; default 48000 for thumbv7em/OWL — OWL runs at 48 kHz — and 96000 for native/wasm, Curator to pick).
   `pdlang_ctx_size()` keeps its signature and returns the size at max-sr (capacity is monotone in sr, so any
   `sr ≤ max` fits). `pdlang_init` stores the real `size`. Additive: no existing symbol changes; patches without
   delays are byte-identical (no new slots). Add `int32_t pdlang_ctx_max_sr(void)` so hosts can check.
@@ -113,7 +113,7 @@ wrap into the table with `__lt~f`/`__and~f`/`+~` (l.23-30), `__cast~fi` (l.34), 
 int casts, and the **mirror** slot (the i+1 read at `size` hits `buf[size]`, which is why hvcc mirrors). Exact
 min/max clamps, the HV_N_SIMD minimum and interpolation formula are unknown until its C is read like §1.
 
-## 7. Proposed cycle-32 task (for the judge)
+## 7. Proposed cycle-32 task (for the Curator)
 
 **32.x `delwrite~` / `delread~` (fixed delay, no inlet messages), Option A.** Lower both to §4's ring buffer;
 init chain in float32 exactly as §1; `-fmax-sample-rate` + `pdlang_ctx_max_sr()` additive; render + ctx, native +
@@ -162,7 +162,7 @@ the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on ma
 
 Under `-fcompat=libpd` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
 `src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
-(`35ea9b65:harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/lower/delay.rs` (`pd_*`,
+(`35ea9b65:harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `crates/pdlang-codegen/src/lower/delay.rs` (`pd_*`,
 `PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `35ea9b65:harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
 which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, libpd mode keeps hvcc's delay rules.
 

@@ -7,7 +7,7 @@ worktree you are gating.
 | Script | What it does |
 |---|---|
 | `ci/run.sh <tier> [args]` | The entry point: runs one tier (below). On the host it re-execs itself through `ci/container.sh run`, which builds the image on first use; inside the image (`PDLANG_CONTAINER=1`) it runs the tier. Exit 0 iff the tier passes. |
-| `ci/gate.sh <tier> [args]` | Runs `ci/run.sh <tier> [args]` with its full log in `$KIROCREW_SCRATCH/logs/` and prints only `ci/logsum.py`'s summary (verdict lines, failing rows and tests, error blocks, every line starting `RESULT `). Exit code = `run.sh`'s. Prefer it to `run.sh`. |
+| `ci/gate.sh <tier> [args]` | Runs `ci/run.sh <tier> [args]` with its full log in `$SCRATCH_DIR/logs/` and prints only `ci/logsum.py`'s summary (verdict lines, failing rows and tests, error blocks, every line starting `RESULT `). Exit code = `run.sh`'s. Prefer it to `run.sh`. |
 | `ci/test.sh [cargo test args]` | `cargo test` in the container, printing only compile errors, failing tests (panic message + location) and the `test result:` lines. A filter that matches no test prints `error: no test matched` and exits 4. |
 | `ci/probe.sh <rows-file \| patch.pd>... [-- sweep.py args]` | Builds the debug `pdlang` and runs `harness/sweep.py` on just those rows (pdlang vs hvcc, native + wasm, N=1 / emcc N=1). Exit 3 on a build failure. |
 | `ci/where.sh <object>...` | Where a Pd object lives in pdlang: its status row, source lines, tests, form inventory, corpus rows, docs (`ci/where.py`). Reads only. |
@@ -25,20 +25,20 @@ dir, never the project tree.
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `SCRATCH_DIR` / `KIROCREW_SCRATCH` | all | Your own scratch directory: cargo home, target dir, builds, logs. `gate.sh`, `test.sh` and `probe.sh` take `KIROCREW_SCRATCH`, else `SCRATCH_DIR`, and stop when neither is set. `ci/run.sh` called directly reads only `KIROCREW_SCRATCH` (default `/tmp/pdlang_ci_scratch`); `container.sh` falls back to `SCRATCH_DIR`, then the same default. Parallel runs in one scratch collide. |
-| `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. |
-| `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only; not mounted (with a note) when absent, and those legs then fail. |
+| `SCRATCH_DIR` | all | Your own scratch directory: cargo home, target dir, builds, logs (10km's `gate` sets it to the session's scratch). `gate.sh`, `test.sh` and `probe.sh` stop when it is not set; `ci/run.sh` called directly and `container.sh` default it to `/tmp/pdlang_ci_scratch`. Parallel runs in one scratch collide. |
+| `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. Required: there is no default. |
+| `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only. Unset (or absent) means not mounted, with a note, and those legs then fail saying so. |
 | `PDLANG_PLIB_SRC` | `plib`, `plib-gate`, `plibpd`, `plibpd-gate`, `full` | The OWL patch library, mounted read-only; same rule. |
-| `PDLANG_REFCACHE_DIR` | all | The hvcc reference store (`harness/refcache.py`, `docs/TOOLCHAIN.md`), mounted read-write and created when missing; an unusable store makes the harness behave as `off` with one warning. One summary line per run. |
+| `PDLANG_REFCACHE_DIR` | all | The hvcc reference store (`harness/refcache.py`, `docs/TOOLCHAIN.md`), mounted read-write and created when missing; an unusable store makes the harness behave as `off` with one warning. One summary line per run. Required unless `PDLANG_REFCACHE=off`. `harness/pd_src.sh` keeps Pd's source beside it (`PDLANG_PD_SRC`, default `pure-data-f009fd8d` in the store's parent directory). |
 | `PDLANG_REFCACHE` | all | `on` (default), `verify` or `off` (nothing mounted). |
 | `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c31`. |
 | `PDLANG_CARGO_JOBS` | all | `[build] jobs = N` for the scratch's `cargo_home/config.toml`, written only when that file is missing (default 4, so several gate runs on one host do not exhaust it). |
-| `CARGO_TARGET_DIR` | all | Default `$KIROCREW_SCRATCH/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`). `ci/container.sh shell` leaves cargo's `./target`. |
+| `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`). `ci/container.sh shell` leaves cargo's `./target`. |
 | `DOCKER` | `container.sh` | The docker command, default `docker`. |
 
-The four inputs above default to the maintainer's paths (the top of `ci/container.sh`). Inside the
-container they are always mounted at those same fixed paths, which the harness assumes; the
-repo root and the scratch are mounted at their host paths. The container runs as the host
+The four inputs above have no host defaults. Inside the container they are always mounted at
+fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harness, the corpus files
+and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:
 `CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`,
 `SIGEXPR_PD_AUDIO`, `CTLEXPR_PD_AUDIO`. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
@@ -51,7 +51,9 @@ worktree: take commit SHAs on the host.
 Reproducing a run from a fresh shell (nothing exported):
 
 ```bash
-env -i HOME="$HOME" PATH=/usr/bin:/bin KIROCREW_SCRATCH="$KIROCREW_SCRATCH/ci" bash ci/run.sh full
+env -i HOME="$HOME" PATH=/usr/bin:/bin SCRATCH_DIR="$SCRATCH_DIR/ci" \
+  PDLANG_HVCC_SRC="$PDLANG_HVCC_SRC" PDLANG_FM_SRC="$PDLANG_FM_SRC" PDLANG_PLIB_SRC="$PDLANG_PLIB_SRC" \
+  PDLANG_REFCACHE_DIR="$PDLANG_REFCACHE_DIR" bash ci/run.sh full
 ```
 
 ## The image
@@ -75,7 +77,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 |---|---|---|---|
 | `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
-| `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$KIROCREW_SCRATCH/pdlang_sweep/`. | yes | minutes |
+| `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
 | `sweep-err [sweep.py args]` | The [expected-error](#expected-hard-errors-expecterror) corpus `harness/corpus-errors.txt`: every refused shape must still be refused. Leg of `full`. | yes | seconds |
 | `pdcheck [pdcheck.py args]` | `harness/pdcheck.py`: every patch of the three corpora compiled with `-fcompat=libpd` (or `--compat MODE`; `both` adds hvcc mode) through the driver (`-c`), `render-emit-mul` and `render-emit-ctx`; fails on a crash (panic, signal, timeout, non-zero exit with no diagnostic) or a missing patch; a clean refusal passes. `--bin X` checks another binary. Leg of `full` per mode. | yes | ~5 s per mode |
@@ -93,12 +95,12 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `example` | The user-guide leg. | yes | |
 | `model` | Pure-Python sample-exact specs of hvcc vs the native and emcc hvcc oracles: `harness/delay_model.py --emcc` (verbatim `test-delwrite.pd`), `harness/control_model.py --emcc --schedule --mutants` (`test-line`, `test-phasor-signal`, `test-phasor-control`) and `harness/control_timed_model.py --hvcc --emcc --mutants` (hvcc's timed control output, `docs/DESIGN-control-timed.md`: the 6 timed `tests/pd/control` vectors and 8 probes line-exact, a negative probe rejected). Fails on a non-zero exit, a missing `MODEL EXACT` / `TIMED MODEL EXACT`, a non-zero `diff_native` / `diff_emcc` / `schedule_vs_model`, or a mutant that changes nothing (`diff_emcc_vs_native` and `mutant_*` counts are reported, not gated). No pdlang build. Not in `full`. | yes | ~100 s |
 | `ctlvec [control_vectors.py args]` | hvcc side only, no pdlang: every `_test_control_patch*` call in hvcc's `tests/test_control.py` run as hvcc's framework runs it (template main, x86 flavours HV_SIMD_NONE / SSE / SSE_FMA / AVX, gcc by default), stdout vs `<stem>.golden.txt`, plus the per-object inventory. Exit 0 iff the runner self-test passes and every call produced a row; hvcc's own DIFFs and crashes are findings. Extra args added (`--cc clang`, `--only test_metro`, `--strict`, `--json FILE`, `--inventory-only`). Not in `full`. | no | ~4 min |
-| `pdref [pdref.py args]` | Report: vanilla Pd (libpd, rendered `--n-pd` times, default 2) vs hvcc vs pdlang, native, per row of `harness/corpus.txt` (`--rows FILE` to replace it) at the sweep's geometries: per-channel SNRs, the intra-Pd SNR (`pd-unstable` below 90 dB), a band summary, and a lag / first-difference report for rows below 90 dB. `--pdlang-arg ARG` (repeatable) adds ARG to pdlang's argv, e.g. `--pdlang-arg=-fcompat=libpd`; without it pdlang renders in its default mode. Renders kept under `$KIROCREW_SCRATCH/pdlang_pdref/<row>/`. Exit ≠ 0 only on a runner error. | no | long on the whole corpus |
+| `pdref [pdref.py args]` | Report: vanilla Pd (libpd, rendered `--n-pd` times, default 2) vs hvcc vs pdlang, native, per row of `harness/corpus.txt` (`--rows FILE` to replace it) at the sweep's geometries: per-channel SNRs, the intra-Pd SNR (`pd-unstable` below 90 dB), a band summary, and a lag / first-difference report for rows below 90 dB. `--pdlang-arg ARG` (repeatable) adds ARG to pdlang's argv, e.g. `--pdlang-arg=-fcompat=libpd`; without it pdlang renders in its default mode. Renders kept under `$SCRATCH_DIR/pdlang_pdref/<row>/`. Exit ≠ 0 only on a runner error. | no | long on the whole corpus |
 | `plibpd [plibpd.py args]` | Report: the driven OWL library leg's renders for any rows / mode (default `--mode libpd`); with `--baseline` it lists each moved row and fails like the gate. | no | |
-| `variants [variants.py args] SPEC.py...` | Pin a pd-mode cause with a Pd-equivalent edited copy of a row (`harness/variant-specs/`; format: `python3 harness/variants.py --help`): the variant's SNR counts only when Pd's render and trace are unchanged; fails when a variant changes Pd, or on a spec error. Results in `$KIROCREW_SCRATCH/pdlang_variants/results.txt`. | no | seconds |
+| `variants [variants.py args] SPEC.py...` | Pin a pd-mode cause with a Pd-equivalent edited copy of a row (`harness/variant-specs/`; format: `python3 harness/variants.py --help`): the variant's SNR counts only when Pd's render and trace are unchanged; fails when a variant changes Pd, or on a spec error. Results in `$SCRATCH_DIR/pdlang_variants/results.txt`. | no | seconds |
 | `fm [fm_report.py args]` | Report: one line per FascinationMachine top-level patch (hvcc's result, then pdlang's first refusal or its parity result). | no | |
 | `plib [plib_report.py args]` | Report: one line per OWL library patch with a source file (70): hvcc's verdict, pdlang's (MATCH / MATCH-SILENT / REFUSED + first diagnostic / MISMATCH / LIMIT), whether hvcc's render is silent; tallies and the refusal breakdown. | no | |
-| `bench` | `harness/bench_pd.py` (hvcc speed patches + kernel rows) and `harness/bench_fm.py` (FascinationMachine I-V) on a release `pdlang`: each mode vs hvcc -O2 and libpd, plus thumbv7em `.text`. Numbers only (`docs/BENCH.md`), logs in `$KIROCREW_SCRATCH/bench/`; fails only on a harness error. | no | minutes |
+| `bench` | `harness/bench_pd.py` (hvcc speed patches + kernel rows) and `harness/bench_fm.py` (FascinationMachine I-V) on a release `pdlang`: each mode vs hvcc -O2 and libpd, plus thumbv7em `.text`. Numbers only (`docs/BENCH.md`), logs in `$SCRATCH_DIR/bench/`; fails only on a harness error. | no | minutes |
 
 ## The `full` tier
 

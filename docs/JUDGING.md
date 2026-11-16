@@ -1,11 +1,11 @@
 # Judging a pdlang change
 
-How to verify a change to pdlang before it is accepted: which checks to run on
+How the Curator verifies a change to pdlang before it is accepted: which checks to run on
 the merged tree, when, and what each must show. Every number in a ruling comes
-from a check you ran yourself on that tree (C6); an engineer's report or a "should
+from a check you ran yourself on that tree (C6); a Worker's report or a "should
 work" is not evidence.
 
-All commands run from the root of the tree under review, with `KIROCREW_SCRATCH`
+All commands run from the root of the tree under review, with `SCRATCH_DIR`
 set to your own scratch directory. Give each gate run a timeout of 1800 s. The
 gates print one summary per leg and the path of the full log: read a log only
 where the summary points, never whole.
@@ -51,7 +51,7 @@ accept on single-build numbers.
 
 ## 4. The OWL patch library report
 
-    bash ci/gate.sh plib --evidence "$KIROCREW_SCRATCH/plib-evidence"
+    bash ci/gate.sh plib --evidence "$SCRATCH_DIR/plib-evidence"
 
 Report-only (the gated part already ran in the full gate). Its counts feed the
 library row of the Rollup in `docs/STATUS.md`. Keep the evidence directory with
@@ -93,7 +93,7 @@ row whose status you could not reproduce is a finding, not an accepted status.
 One-off checks the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`); none is a gate leg yet. Run them when
 the change is of the kind named, on pdlang's output for the change's own patches and probes. Each names the script
 that ran it on real builds, in `harness/testdata/llvm-tools/` (`README.md`: order and inputs; the runs' outputs: `35ea9b65:harness/evidence/llvm-tools/`); run in the image
-(`ci/container.sh run ...`). `$PIPE` is `PIPELINE_O2` from `src/midend.rs`.
+(`ci/container.sh run ...`). `$PIPE` is `PIPELINE_O2` from `crates/pdlang-codegen/src/midend.rs`.
 
 - **IR verifier and lint** (any lowering or kernel change; `s3_verify.sh`):
   `opt -passes=verify,lint -disable-output p.ll` on each emitted `-O0` / `-O2` module. Must exit 0 with no lint
@@ -110,12 +110,12 @@ that ran it on real builds, in `harness/testdata/llvm-tools/` (`README.md`: orde
   with `sanitize_memory` / `-fsanitize=memory`). Must exit 0 with no report; `./h 10 64 48000 64` (state 64 bytes
   short) must report a heap-buffer-overflow, which shows the build is instrumented. x86-64 host only.
 - **Compiler coverage** (a change that adds compiler code its probes should reach; `s4_cov.sh`):
-  `LLVM_PROFILE_FILE=$KIROCREW_SCRATCH/cov-build-%p.profraw RUSTFLAGS="-C instrument-coverage"
-  CARGO_TARGET_DIR=$KIROCREW_SCRATCH/t_cov cargo build --release` in the image (without `LLVM_PROFILE_FILE` the
-  instrumented build scripts leave `default_*.profraw` files in the tree root), run that pdlang on the change's probes with `LLVM_PROFILE_FILE=$KIROCREW_SCRATCH/cov/%p.profraw`, then
-  `llvm-profdata merge -sparse -o c.profdata $KIROCREW_SCRATCH/cov/*.profraw` and
-  `llvm-cov show <that pdlang> -instr-profile=c.profdata src/<changed file>.rs`: lines with count 0 are code no
+  `LLVM_PROFILE_FILE=$SCRATCH_DIR/cov-build-%p.profraw RUSTFLAGS="-C instrument-coverage"
+  CARGO_TARGET_DIR=$SCRATCH_DIR/t_cov cargo build --release` in the image (without `LLVM_PROFILE_FILE` the
+  instrumented build scripts leave `default_*.profraw` files in the tree root), run that pdlang on the change's probes with `LLVM_PROFILE_FILE=$SCRATCH_DIR/cov/%p.profraw`, then
+  `llvm-profdata merge -sparse -o c.profdata $SCRATCH_DIR/cov/*.profraw` and
+  `llvm-cov show <that pdlang> -instr-profile=c.profdata crates/<crate>/src/<changed file>.rs`: lines with count 0 are code no
   probe ran. A finding to report, not a failure by itself.
-- **The mid-end's pipeline text** (a change to `src/midend.rs` or an LLVM pin): regenerate and compare with
+- **The mid-end's pipeline text** (a change to `crates/pdlang-codegen/src/midend.rs` or an LLVM pin): regenerate and compare with
   `harness/testdata/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
   `default<O2>` with pdlang's O2).

@@ -320,9 +320,9 @@ pdlang-mode patches; the `minmax` subset is the only strategy from the study wor
 
 The profiling tools the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`), each with the script that ran it
 on real builds. Every script is in `35ea9b65:harness/evidence/llvm-tools/` (`README.md` there: order and inputs); run from the
-worktree root with `KIROCREW_SCRATCH` set, in the image (`ci/container.sh run sh <script>`) unless marked host. In
+worktree root with `SCRATCH_DIR` set, in the image (`ci/container.sh run sh <script>`) unless marked host. In
 the lines below `<pdlang>` is a release pdlang, `M4` is `-mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4` and
-`$PIPE` is `PIPELINE_O2` from `src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
+`$PIPE` is `PIPELINE_O2` from `crates/pdlang-codegen/src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
 `docs/JUDGING.md` section 8.
 
 **On OWL (the operator runs the pedal, D6; hvcc reference: `harness/owl/README.md`): the DWT cycle counter.** In the OwlProgram wrapper, once:
