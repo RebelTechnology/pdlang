@@ -171,6 +171,8 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
 /// - two extern receivers of one kind (`r <name> @hv_param` = input parameter,
 ///   `@hv_event` = input event) whose names differ only in case
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
+///
+/// Then, in hvcc mode, a `poly` box ([`check_hv_poly`]: hvcc accepts it, pdlang does not lower its body).
 pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     for n in &patch.nodes {
         // Cycle 62 (S5): a ROOT-canvas let also when the file is flattened (its nodes carry
@@ -223,7 +225,32 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    check_hv_poly(patch)
+}
+
+/// Why hvcc mode refuses `poly`: the inner shapes of hvcc's `libs/pd/poly.pd` the run-time control queue does not
+/// build (measured by splicing that file into hvcc's test-poly.pd as a user abstraction and listing the queue's
+/// refusals with `pdlang dev queue-diag --all`).
+pub const POLY_HV_REFUSAL: &str = "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time \
+     control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop \
+     (`f` -> `t f f` -> `<` -> `spigot` -> `t f f` -> `+ 1` -> back into the `f`), and the voice tables \
+     (`table $0-pitches`, `$0-used`, `$0-ids`) are written and read at run time by control `tabwrite` / `tabread`, \
+     which the queue does not lower in hvcc mode; not supported";
+
+/// hvcc mode: a `poly` box is refused with [`POLY_HV_REFUSAL`], before any path names a symptom of its body (libpd /
+/// pdlang mode keep their own refusal).
+pub(crate) fn check_hv_poly(patch: &Patch) -> Result<(), String> {
+    if patch.compat.follows_pd() {
+        return Ok(());
+    }
+    match patch
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Object && n.name == "poly")
+    {
+        Some(n) => Err(cerr(n, POLY_HV_REFUSAL)),
+        None => Ok(()),
+    }
 }
 
 // ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
@@ -817,3 +844,7 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "poly_tests.rs"]
+mod poly_tests;
