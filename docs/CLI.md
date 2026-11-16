@@ -66,8 +66,8 @@ No flag selects another ABI. The older render ABI exists only behind the interna
 | `-MF <file>` | With `-MD`, write the dependency file to `<file>`. |
 | `-emit-header[=<file>]` | Also write a C header for the object (default: the output's name with `.h`). |
 | `-fdiagnostics-format=clang\|json` | Diagnostics as text (the default) or as one line of JSON on standard error. |
-| `-fcompat=hvcc\|libpd\|pdlang` | Which reference pdlang follows where vanilla Pd and hvcc behave differently: `pdlang` (the default since cycle 112, D1: `libpd` mode with faster kernels that stay virtually indistinguishable from vanilla Pd, each listed in DESIGN-compat.md "pdlang-mode deviations"; none yet, so its output is `libpd` mode's), `libpd` (vanilla Pd 0.56-5's kernels and rules, matching the libpd library) or `hvcc` (hvcc's output, the default of every release before D1; pass it to match an hvcc build); [DESIGN-compat.md](DESIGN-compat.md) lists what it covers. Any other value is an error naming it; the old spelling `-fcompat=pd` is refused with `invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'`. The spelling used from cycle 110 to 118 has no alias (B121). |
-| `-ffast-math`, `-ffinite-math-only` | Off by default. With `-fcompat=hvcc`, every `llvm.maxnum.f32` / `llvm.minnum.f32` call (the maths of `max~`, `min~`, `clip~` and every other kernel that calls them) carries LLVM's `nnan` flag, and nothing else in the IR changes. On a target with no max / min instruction (Cortex-M4F's FPv4-SP) the code generator then emits a compare and a select in place of a call to newlib's `fmaxf` / `fminf`. The output is the same unless a NaN reaches one of those calls. In `libpd` / `pdlang` mode the flag has no effect (their kernels rely on IEEE arithmetic) and the driver prints clang's `pdlang: warning: argument unused during compilation: '-ffast-math'` (naming the flag given) and a note that it acts only with `-fcompat=hvcc`. `-fno-fast-math` and `-fno-finite-math-only` turn it off; the last of the four flags wins, as in clang. |
+| `-fcompat=hvcc\|libpd\|pdlang\|owl` | Which reference pdlang follows where vanilla Pd and hvcc behave differently: `pdlang` (the default since cycle 112, D1: `libpd` mode with faster kernels that stay virtually indistinguishable from vanilla Pd, each listed in DESIGN-compat.md "pdlang-mode deviations"; none yet, so its output is `libpd` mode's), `libpd` (vanilla Pd 0.56-5's kernels and rules, matching the libpd library), `hvcc` (hvcc's output, the default of every release before D1; pass it to match an hvcc build) or `owl` (hvcc mode for the OWL pedal, with `-ffast-math` on by default; it has no other difference from `hvcc` yet, so its output is `-fcompat=hvcc -ffast-math`'s; DESIGN-compat.md "The `owl` mode"); [DESIGN-compat.md](DESIGN-compat.md) lists what it covers. Any other value is an error naming it; the old spelling `-fcompat=pd` is refused with `invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'`. The spelling used from cycle 110 to 118 has no alias (B121). |
+| `-ffast-math`, `-ffinite-math-only` | Off by default, except with `-fcompat=owl`, where it is on unless the last of these four flags given is `-fno-fast-math` or `-fno-finite-math-only` (wherever `-fcompat=` stands); there is no warning in owl mode. With `-fcompat=hvcc` or `-fcompat=owl`, every `llvm.maxnum.f32` / `llvm.minnum.f32` call (the maths of `max~`, `min~`, `clip~` and every other kernel that calls them) carries LLVM's `nnan` flag, and nothing else in the IR changes. On a target with no max / min instruction (Cortex-M4F's FPv4-SP) the code generator then emits a compare and a select in place of a call to newlib's `fmaxf` / `fminf`. The output is the same unless a NaN reaches one of those calls. In `libpd` / `pdlang` mode the flag has no effect (their kernels rely on IEEE arithmetic) and the driver prints clang's `pdlang: warning: argument unused during compilation: '-ffast-math'` (naming the flag given) and a note that it acts only with `-fcompat=hvcc`. `-fno-fast-math` and `-fno-finite-math-only` turn it off; the last of the four flags wins, as in clang. |
 | `--max-sample-rate=<hz>` | Compile-time capacity of every `delwrite~` table (default 96000; 48000 for `thumbv7em-none-eabihf`). |
 | `--noise-seed=<s1,s2,..>` | The seeds hvcc passed to `cRandom_init` for each `noise~`, in file order, to reproduce an hvcc build. |
 | `--random-seed=<s1,..>` | The same for each `random` object. |
@@ -141,7 +141,7 @@ lowering error are BACKLOG B57.
 * `-g` has no effect.
 * Warnings: there is no `-W` / `-Werror`; the only positioned warnings are the dropped `#X connect` lines above.
 * A target other than the host, `wasm32` and `thumbv7em-none-eabihf`.
-* Fast-math beyond `nnan` on max / min in hvcc mode: `-ffast-math` does nothing else, and clang's finer flags
+* Fast-math beyond `nnan` on max / min in hvcc and owl mode: `-ffast-math` does nothing else, and clang's finer flags
   (`-fno-honor-nans`, `-fno-honor-infinities`, `-fassociative-math`, ...) are unknown arguments.
 
 ## Internal commands
@@ -153,8 +153,9 @@ listed by `--help`, and keep their output unchanged (a compare against the previ
 files). They are chosen by the first argument: `pdlang render-emit-ctx a.pd out.o` runs the internal command, not the driver. An input
 file cannot be named like one of these commands unless it is written `./render-emit-ctx`.
 
-The internal commands accept `-fcompat=hvcc|libpd|pdlang` anywhere in their argv, with the same meaning and default as the driver's (given
-at most once; a bad value is a usage error, exit 2).
+The internal commands accept `-fcompat=hvcc|libpd|pdlang|owl` anywhere in their argv, with the same meaning and default as the driver's (given
+at most once; a bad value is a usage error, exit 2). They take no fast-math flag: the `render-emit-*` commands use the mode's default
+(on only with `-fcompat=owl`), so a harness render in owl mode matches the driver's.
 
 The `render-emit-*` commands and `dev queue-diag` / `dev param-info` accept `-I <dir>` / `-I<dir>` anywhere in their argv, repeatable,
 with the driver's meaning (cycle 165, B132); `dev param-info` loads in hvcc mode, as it always has. A `-I` with no value is a usage

@@ -51,14 +51,26 @@ pub(crate) struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
-    /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
+    /// `-fcompat=hvcc|libpd|pdlang|owl` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
     pub(crate) compat: pdlang_front::pdparse::CompatMode,
     /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
     pub(crate) include: Vec<String>,
     /// `-ffast-math` / `-ffinite-math-only`, the last of them and their `-fno-*` forms winning: the
-    /// flag that turned it on, `None` = off (the default). Its one effect: in hvcc mode the
+    /// flag that turned it on, `None` = not on by a flag. Its one effect: in hvcc and owl mode the
     /// maxnum / minnum calls get `nnan` (C4, `pdlang_codegen::compile::mark_minmax_nnan`).
+    /// [`Options::finite_math_only`] is the resolved state.
     pub(crate) finite_math: Option<String>,
+    /// Whether the last of those flags was a `-fno-*` form: it turns off owl mode's default.
+    pub(crate) no_finite_math: bool,
+}
+
+impl Options {
+    /// The fast-math state the compile uses: on by `-ffast-math` / `-ffinite-math-only`, or by
+    /// default in owl mode unless a later `-fno-fast-math` / `-fno-finite-math-only` turned it off.
+    pub(crate) fn finite_math_only(&self) -> bool {
+        self.finite_math.is_some()
+            || (self.compat == pdlang_front::pdparse::CompatMode::Owl && !self.no_finite_math)
+    }
 }
 
 /// What the command line asks for.
@@ -123,18 +135,20 @@ OPTIONS:
   -fdiagnostics-format=<clang|json>
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
-  -fcompat=<hvcc|libpd|pdlang>
+  -fcompat=<hvcc|libpd|pdlang|owl>
                           Which reference to follow where vanilla Pd and hvcc differ: pdlang
                           (the default: libpd mode with faster kernels that stay virtually
                           indistinguishable from vanilla Pd; none yet), libpd (vanilla Pd
-                          0.56-5's kernels and rules) or hvcc (hvcc's output).
+                          0.56-5's kernels and rules), hvcc (hvcc's output) or owl (hvcc
+                          mode for the OWL pedal, with -ffast-math on by default).
   -ffast-math, -ffinite-math-only
-                          With -fcompat=hvcc: assume max~, min~ and clip~ never see a NaN
-                          (LLVM's nnan on their maxnum / minnum), so a Cortex-M4F computes
-                          them inline instead of calling fmaxf / fminf. The output differs
-                          only where a NaN reaches them. Nothing else changes; the pd modes
-                          ignore it with a warning. Off by default; -fno-fast-math and
-                          -fno-finite-math-only turn it off (the last flag wins).
+                          With -fcompat=hvcc or owl: assume max~, min~ and clip~ never see a
+                          NaN (LLVM's nnan on their maxnum / minnum), so a Cortex-M4F
+                          computes them inline instead of calling fmaxf / fminf. The output
+                          differs only where a NaN reaches them. Nothing else changes; the pd
+                          modes ignore it with a warning. Off by default (on with
+                          -fcompat=owl); -fno-fast-math and -fno-finite-math-only turn it off
+                          (the last flag wins).
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -239,8 +253,8 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
         .map_err(|e| err(format!("invalid value '{}' in '{}': {}", value, flag, e)))
 }
 
-/// The value of `-fcompat=<v>` (B105): `hvcc`, `libpd` or `pdlang` (cycle 111). The internal render commands share it.
-/// Cycle 110 (D1 step 1): the old `pd` was renamed `libpd`; it is refused with a message that says so.
+/// The value of `-fcompat=<v>` (B105): `hvcc`, `libpd`, `pdlang` or `owl`. The internal render commands share it.
+/// The old `pd` was renamed `libpd`; it is refused with a message that says so.
 pub(crate) fn parse_compat(value: &str) -> Result<pdlang_front::pdparse::CompatMode, UsageError> {
     pdlang_front::pdparse::CompatMode::parse(value).ok_or_else(|| UsageError {
         message: compat_error(value),
@@ -249,7 +263,8 @@ pub(crate) fn parse_compat(value: &str) -> Result<pdlang_front::pdparse::CompatM
 }
 
 /// The note under a bad `-fcompat=` value.
-pub(crate) const COMPAT_VALUES_NOTE: &str = "the values are: hvcc, libpd and pdlang (the default)";
+pub(crate) const COMPAT_VALUES_NOTE: &str =
+    "the values are: hvcc, libpd, pdlang (the default) and owl";
 
 /// The message for a bad `-fcompat=<value>`: the old `pd` names its new spelling.
 pub(crate) fn compat_error(value: &str) -> String {
@@ -297,6 +312,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
         include: Vec::new(),
         finite_math: None,
+        no_finite_math: false,
     };
     let mut inputs: Vec<String> = Vec::new();
     let mut i = 0;
@@ -321,8 +337,14 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-g" => o.debug = true,
             "-v" => o.verbose = true,
             "-MD" => o.depfile = true,
-            "-ffast-math" | "-ffinite-math-only" => o.finite_math = Some(a.to_string()),
-            "-fno-fast-math" | "-fno-finite-math-only" => o.finite_math = None,
+            "-ffast-math" | "-ffinite-math-only" => {
+                o.finite_math = Some(a.to_string());
+                o.no_finite_math = false;
+            }
+            "-fno-fast-math" | "-fno-finite-math-only" => {
+                o.finite_math = None;
+                o.no_finite_math = true;
+            }
             "-emit-header" | "--emit-header" => o.emit_header = Some(None),
             "-O0" | "-O1" | "-O2" | "-O3" => o.opt_level = Some(a.as_bytes()[2] - b'0'),
             "-o" => o.output = Some(sep_value("-o")?),
@@ -474,13 +496,15 @@ mod tests {
             CompatMode::Pdlang
         );
         assert_eq!(opts(&["x.pd", "-fcompat=hvcc"]).compat, CompatMode::Hvcc);
+        assert_eq!(opts(&["x.pd", "-fcompat=owl"]).compat, CompatMode::Owl);
         let e = p(&["-fcompat=vanilla", "x.pd"]).expect_err("bad value");
         assert_eq!(e.message, "invalid value 'vanilla' in '-fcompat=vanilla'");
+        assert_eq!(e.notes, vec![COMPAT_VALUES_NOTE]);
         assert_eq!(
-            e.notes,
-            vec!["the values are: hvcc, libpd and pdlang (the default)"]
+            COMPAT_VALUES_NOTE,
+            "the values are: hvcc, libpd, pdlang (the default) and owl"
         );
-        assert!(HELP.contains("-fcompat=<hvcc|libpd|pdlang>"));
+        assert!(HELP.contains("-fcompat=<hvcc|libpd|pdlang|owl>"));
         assert!(HELP.contains(
             "pdlang\n                          (the default: libpd mode with faster kernels"
         ));
@@ -492,10 +516,7 @@ mod tests {
         let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (B121)
         let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (B121)
         assert_eq!(e.message, want);
-        assert_eq!(
-            e.notes,
-            vec!["the values are: hvcc, libpd and pdlang (the default)"]
-        );
+        assert_eq!(e.notes, vec![COMPAT_VALUES_NOTE]);
     }
 
     /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `libpd`.
@@ -506,10 +527,7 @@ mod tests {
             e.message,
             "invalid value 'pd' in '-fcompat=pd'; it was renamed 'libpd'"
         );
-        assert_eq!(
-            e.notes,
-            vec!["the values are: hvcc, libpd and pdlang (the default)"]
-        );
+        assert_eq!(e.notes, vec![COMPAT_VALUES_NOTE]);
     }
 
     /// `-ffast-math` / `-ffinite-math-only` are off by default, the last flag wins and a `-fno-*` form of
@@ -542,6 +560,22 @@ mod tests {
             fm(&["-ffinite-math-only", "-fno-finite-math-only", "-ffast-math"]).as_deref(),
             Some("-ffast-math")
         );
+        // The resolved state: off by default, on by default in owl mode only, the last flag wins.
+        let on = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).finite_math_only()
+        };
+        assert!(!on(&[]));
+        assert!(on(&["-ffast-math"]));
+        for m in ["hvcc", "libpd", "pdlang"] {
+            assert!(!on(&[&format!("-fcompat={m}")]), "{m}");
+        }
+        assert!(on(&["-fcompat=owl"]));
+        assert!(!on(&["-fcompat=owl", "-fno-fast-math"]));
+        assert!(!on(&["-fno-finite-math-only", "-fcompat=owl"]));
+        assert!(on(&["-fno-fast-math", "-fcompat=owl", "-ffast-math"]));
+        assert!(!on(&["-fcompat=owl", "-ffast-math", "-fno-fast-math"]));
         let e = p(&["-ffast-maths", "x.pd"]).unwrap_err();
         assert_eq!(e.message, "unknown argument: '-ffast-maths'");
         assert_eq!(

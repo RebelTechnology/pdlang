@@ -56,7 +56,7 @@ pub fn main_entry() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd] [-I <dir>]...\n\
+     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd|pdlang|owl] [-I <dir>]...\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -331,7 +331,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         max_sr,
         abi: if ctx_abi { Abi::Ctx } else { Abi::Render },
         include: &include,
-        finite_math_only: false,
+        // No fast-math flag here: the mode's default (on only in owl mode), as the driver's.
+        finite_math_only: compat == pdparse::CompatMode::Owl,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
@@ -470,7 +471,7 @@ fn split_include(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> 
     Ok((rest, dirs))
 }
 
-/// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
+/// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|libpd|pdlang|owl>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
 /// given at most once). Absent: `pdlang` (cycle 112, D1). A bad value or a repeat is a usage error naming it.
 fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), String> {
     let mut rest = Vec::with_capacity(args.len());
@@ -620,7 +621,12 @@ mod tests {
         // Cycle 110 (D1 step 1): the old spelling `pd` is refused and names `libpd`.
         let e = split_compat(&argv(&["render-emit-mul", "x.pd", "-fcompat=pd"])).unwrap_err();
         assert!(e.contains("it was renamed 'libpd'"), "{}", e);
-        assert!(e.contains("hvcc, libpd and pdlang (the default)"), "{}", e);
+        assert!(e.contains(driver::opts::COMPAT_VALUES_NOTE), "{}", e);
+        for cmd in ["render-emit-mul", "render-emit-ctx"] {
+            let (rest, c) = split_compat(&argv(&[cmd, "x.pd", "y.o", "-fcompat=owl"])).unwrap();
+            assert_eq!(rest, argv(&[cmd, "x.pd", "y.o"]));
+            assert_eq!(c, pdparse::CompatMode::Owl);
+        }
         assert_eq!(
             run(&argv(&["render-emit-mul", "x.pd", "y.o", "-fcompat=bad"])),
             EXIT_USAGE

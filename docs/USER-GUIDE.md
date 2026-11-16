@@ -38,7 +38,8 @@ is delivered), pdlang follows the reference that `-fcompat=` names ([CLI.md](CLI
 vanilla Pd 0.56-5's kernels and rules, measured against libpd, with room for faster kernels that stay virtually
 indistinguishable from it (none yet, so today it is `-fcompat=libpd` exactly; [DESIGN-compat.md](DESIGN-compat.md)).
 **To get hvcc's output** (for example to match an existing OWL or Daisy build), add `-fcompat=hvcc` to the command line;
-the hvcc comparisons above are made in that mode. The commands in this guide use the default.
+the hvcc comparisons above are made in that mode. `-fcompat=owl` is hvcc mode for the OWL pedal with `-ffast-math` on by
+default (no other difference yet). The commands in this guide use the default.
 
 **pdlang is not**
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;

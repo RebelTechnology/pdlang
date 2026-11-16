@@ -1011,6 +1011,42 @@ fn fast_math_marks_minmax_nnan_in_hvcc_mode() {
     assert_eq!(ir(&["-ffinite-math-only", "-fno-finite-math-only"]), off);
 }
 
+/// `-fcompat=owl` is hvcc mode with fast maths on by default: with no flag every maxnum / minnum
+/// call is `nnan` and the IR is `-fcompat=hvcc -ffast-math`'s, with no warning; a later
+/// `-fno-fast-math` / `-fno-finite-math-only` gives hvcc mode's default IR.
+#[test]
+fn owl_mode_is_hvcc_mode_with_fast_math_by_default() {
+    let d = Dir::new("owlmode");
+    let pd = d.write("p_owl.pd", MINMAX);
+    let ir = |args: &[&str]| {
+        let mut a = vec!["-S", "-emit-llvm", "-o", "-", pd.as_str()];
+        a.extend_from_slice(args);
+        let (rc, out, err) = drive(&a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", args);
+        out
+    };
+    let hvcc_off = ir(&["-fcompat=hvcc"]);
+    let hvcc_on = ir(&["-fcompat=hvcc", "-ffast-math"]);
+    let owl = ir(&["-fcompat=owl"]);
+    let calls = |t: &str, pat: &str| t.lines().filter(|l| l.contains(pat)).count();
+    let minmax = owl
+        .lines()
+        .filter(|l| l.contains(" call ") || l.trim_start().starts_with("call "))
+        .filter(|l| l.contains("@llvm.maxnum.f32(") || l.contains("@llvm.minnum.f32("))
+        .count();
+    assert!(minmax >= 4, "max~, min~, clip~: {} calls\n{}", minmax, owl);
+    assert_eq!(calls(&owl, "call nnan float @llvm.m"), minmax, "{}", owl);
+    assert_eq!(owl, hvcc_on);
+    assert_eq!(ir(&["-fcompat=owl", "-ffast-math"]), hvcc_on);
+    assert_eq!(ir(&["-fcompat=owl", "-ffinite-math-only"]), hvcc_on);
+    assert_eq!(ir(&["-fcompat=owl", "-fno-fast-math"]), hvcc_off);
+    assert_eq!(ir(&["-fcompat=owl", "-fno-finite-math-only"]), hvcc_off);
+    assert_eq!(
+        ir(&["-fcompat=owl", "-ffast-math", "-fno-fast-math"]),
+        hvcc_off
+    );
+}
+
 /// In the pd modes (the default `pdlang` included) the flags change nothing and the driver says the
 /// flag given is unused, as clang words it, with a note naming the mode it acts in.
 #[test]

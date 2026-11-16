@@ -212,6 +212,11 @@ pub enum CompatMode {
     /// Cycle 112 (D1): the default (no `-fcompat=`).
     #[default]
     Pdlang,
+    /// hvcc mode for the OWL pedal (docs/DESIGN-owl-mode.md): every hvcc-mode rule
+    /// ([`CompatMode::follows_hvcc`] is true, [`CompatMode::follows_pd`] false), the OWL
+    /// differences listed in [`OWL_KERNELS`] (queried with [`CompatMode::owl`]), and the driver's
+    /// fast-math state on by default.
+    Owl,
 }
 
 /// Cycle 111 (D1 step 2): one pdlang-mode deviation from libpd, a faster kernel that stays virtually
@@ -257,15 +262,35 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     },
 ];
 
+/// The one table of `owl`-mode differences from hvcc mode. Each entry is one row of
+/// docs/DESIGN-owl-mode.md section 4's O-table that has an `OWL_KERNELS` name (e.g. `owl-sin`: the
+/// lowering calls OwlProgram's `arm_sin_f32` in place of `sinf`), with the kernel it changes; a
+/// lowering site asks [`CompatMode::owl`]. Empty: `owl` mode is hvcc mode plus default fast maths.
+pub(crate) const OWL_KERNELS: &[Deviation] = &[];
+
 impl CompatMode {
-    /// Parse the value of `-fcompat=<v>`: `hvcc`, `libpd` or `pdlang`; anything else (the old `pd` too) is `None`.
+    /// Parse the value of `-fcompat=<v>`: `hvcc`, `libpd`, `pdlang` or `owl`; anything else (the old
+    /// `pd` too) is `None`.
     pub fn parse(v: &str) -> Option<CompatMode> {
         match v {
             "libpd" => Some(CompatMode::Libpd),
             "pdlang" => Some(CompatMode::Pdlang),
             "hvcc" => Some(CompatMode::Hvcc),
+            "owl" => Some(CompatMode::Owl),
             _ => None,
         }
+    }
+
+    /// Whether this mode follows hvcc's kernels and rules (hvcc and owl). Where owl mode departs
+    /// from hvcc mode, the site asks [`CompatMode::owl`] as well.
+    pub fn follows_hvcc(self) -> bool {
+        matches!(self, CompatMode::Hvcc | CompatMode::Owl)
+    }
+
+    /// Whether the owl-mode difference `name` is on in this mode: only in owl mode and only if
+    /// [`OWL_KERNELS`] lists it.
+    pub fn owl(self, name: &str) -> bool {
+        self == CompatMode::Owl && OWL_KERNELS.iter().any(|d| d.name == name)
     }
 
     /// Cycle 111 (D1 step 2): whether this mode follows vanilla Pd's kernels and rules (libpd and
@@ -1347,6 +1372,33 @@ mod tests {
         assert!(!CompatMode::Hvcc.deviates("osc-1word"));
         for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
             assert!(!m.deviates("osc1word"));
+        }
+    }
+
+    /// `owl` parses, follows hvcc's rules (not Pd's), deviates by no pdlang-mode deviation, and its
+    /// difference table is empty, so `owl(..)` is false in every mode.
+    #[test]
+    fn owl_mode_follows_hvcc_with_an_empty_table() {
+        assert_eq!(CompatMode::parse("owl"), Some(CompatMode::Owl));
+        assert_eq!(CompatMode::parse("OWL"), None);
+        let all = [
+            CompatMode::Hvcc,
+            CompatMode::Libpd,
+            CompatMode::Pdlang,
+            CompatMode::Owl,
+        ];
+        let hvcc: Vec<bool> = all.iter().map(|m| m.follows_hvcc()).collect();
+        let pd: Vec<bool> = all.iter().map(|m| m.follows_pd()).collect();
+        assert_eq!(hvcc, [true, false, false, true]);
+        assert_eq!(pd, [false, true, true, false]);
+        assert!(OWL_KERNELS.is_empty());
+        for m in all {
+            for name in ["owl-sin", "owl-cos5", "osc-1word", ""] {
+                assert!(!m.owl(name), "{m:?} {name}");
+            }
+        }
+        for d in PDLANG_DEVIATIONS {
+            assert!(!CompatMode::Owl.deviates(d.name));
         }
     }
 

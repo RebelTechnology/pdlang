@@ -405,12 +405,9 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             }
         );
     }
-    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on IEEE
-    // semantics); elsewhere the flag is reported unused, in clang's words.
-    if let (Some(flag), false) = (
-        &o.finite_math,
-        o.compat == pdlang_front::pdparse::CompatMode::Hvcc,
-    ) {
+    // `-ffast-math` / `-ffinite-math-only` act only in hvcc and owl mode (C4: the pd modes' kernels rely on
+    // IEEE semantics); elsewhere the flag is reported unused, in clang's words.
+    if let (Some(flag), false) = (&o.finite_math, o.compat.follows_hvcc()) {
         for l in render_plain(
             "warning",
             &format!("argument unused during compilation: '{}'", flag),
@@ -457,7 +454,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         max_sr,
         abi: compile::Abi::Ctx,
         include: &o.include,
-        finite_math_only: o.finite_math.is_some(),
+        finite_math_only: o.finite_math_only(),
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.
