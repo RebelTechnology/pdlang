@@ -970,3 +970,88 @@ fn include_option_parses_and_is_in_help() {
     }
     assert!(opts::HELP.contains("  -I <dir>  "), "{}", opts::HELP);
 }
+
+/// `max~`, `min~` and `clip~` on an `osc~` (maxnum / minnum calls in hvcc mode).
+const MINMAX: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 max~ 0.2;\n\
+                      #X obj 130 60 min~ 0.3;\n#X obj 230 60 clip~ -0.5 0.5;\n#X obj 30 100 dac~;\n\
+                      #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n\
+                      #X connect 1 0 4 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n";
+
+/// `-ffast-math` / `-ffinite-math-only` with `-fcompat=hvcc`: `nnan` on every maxnum / minnum call of the
+/// optimised IR and the same IR otherwise; `-fno-fast-math` after it gives the default IR.
+#[test]
+fn fast_math_marks_minmax_nnan_in_hvcc_mode() {
+    let d = Dir::new("fastmath");
+    let pd = d.write("p_fm.pd", MINMAX);
+    let ir = |extra: &[&str]| {
+        let mut a = vec!["-S", "-emit-llvm", "-fcompat=hvcc", "-o", "-", pd.as_str()];
+        a.extend_from_slice(extra);
+        let (rc, out, err) = drive(&a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", extra);
+        out
+    };
+    let off = ir(&[]);
+    let calls = |t: &str, pat: &str| t.lines().filter(|l| l.contains(pat)).count();
+    assert_eq!(calls(&off, "nnan"), 0, "{}", off);
+    let minmax =
+        calls(&off, "call float @llvm.maxnum.f32(") + calls(&off, "call float @llvm.minnum.f32(");
+    assert!(minmax >= 4, "max~, min~, clip~: {} calls\n{}", minmax, off);
+    for flag in ["-ffast-math", "-ffinite-math-only"] {
+        let on = ir(&[flag]);
+        assert_eq!(
+            calls(&on, "call nnan float @llvm.m"),
+            minmax,
+            "{}: {}",
+            flag,
+            on
+        );
+        assert_eq!(on.replace("call nnan float", "call float"), off, "{}", flag);
+    }
+    assert_eq!(ir(&["-ffast-math", "-fno-fast-math"]), off);
+    assert_eq!(ir(&["-ffinite-math-only", "-fno-finite-math-only"]), off);
+}
+
+/// In the pd modes (the default `pdlang` included) the flags change nothing and the driver says the
+/// flag given is unused, as clang words it, with a note naming the mode it acts in.
+#[test]
+fn fast_math_is_unused_in_the_pd_modes() {
+    let d = Dir::new("fastmathpd");
+    let pd = d.write("p_fmpd.pd", MINMAX);
+    for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+        let run = |flag: Option<&str>| {
+            let mut a = vec!["-S", "-emit-llvm", "-o", "-", pd.as_str()];
+            a.extend(mode);
+            a.extend(flag);
+            drive(&a)
+        };
+        let (rc, off, err) = run(None);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", mode);
+        for flag in ["-ffast-math", "-ffinite-math-only"] {
+            let (rc, on, err) = run(Some(flag));
+            assert_eq!(rc, 0, "{:?} {}: {}", mode, flag, err);
+            assert_eq!(on, off, "{:?} {}: same IR", mode, flag);
+            assert_eq!(
+                err.lines().collect::<Vec<_>>(),
+                vec![
+                    format!(
+                        "pdlang: warning: argument unused during compilation: '{}'",
+                        flag
+                    ),
+                    format!(
+                        "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
+                        flag
+                    ),
+                ],
+                "{:?}",
+                mode
+            );
+        }
+        let (rc, _, err) = run(Some("-fno-fast-math"));
+        assert_eq!(
+            (rc, err.as_str()),
+            (0, ""),
+            "{:?}: an off flag is no warning",
+            mode
+        );
+    }
+}

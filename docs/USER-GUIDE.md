@@ -64,7 +64,7 @@ The repository carries a container image definition (`ci/Dockerfile`) with every
 is needed (a few minutes the first time) and runs a command in it with your working directory and your user id; the repository is
 mounted at the same path. It needs the hvcc checkout (`PDLANG_HVCC_SRC`) and a directory for the hvcc reference store
 (`PDLANG_REFCACHE_DIR`, or `PDLANG_REFCACHE=off`), which have no default; builds go to `SCRATCH_DIR`
-(default `/tmp/pdlang_ci_scratch`; [ci/README.md](../ci/README.md) "Inputs").
+(required; [ci/README.md](../ci/README.md) "Inputs").
 From the root of the checkout:
 
 ```sh

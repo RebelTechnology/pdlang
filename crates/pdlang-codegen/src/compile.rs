@@ -17,6 +17,7 @@ use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opt
 use crate::{emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt};
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
 use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
@@ -60,6 +61,49 @@ pub struct Request<'a> {
     pub abi: Abi,
     /// Cycle 165 (B132): the `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
     pub include: &'a [String],
+    /// The user's `-ffast-math` / `-ffinite-math-only` (C4): in hvcc mode every `llvm.maxnum.f32` /
+    /// `llvm.minnum.f32` call gets the `nnan` flag ([`mark_minmax_nnan`]); the pd modes ignore it.
+    pub finite_math_only: bool,
+}
+
+/// The intrinsics that `finite_math_only` marks `nnan`.
+const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
+
+/// Set the `nnan` fast-math flag on every call to `llvm.maxnum.f32` / `llvm.minnum.f32` in
+/// `module`, keeping any flag a call already has; returns how many calls were marked. With `nnan`
+/// LLVM may lower the call to a compare and select where the target has no max / min instruction
+/// (Cortex-M4F's FPv4-SP), instead of a libm `fmaxf` / `fminf` call; the result differs only when
+/// an operand is NaN. Nothing else in the module changes.
+pub fn mark_minmax_nnan(module: &Module) -> usize {
+    let mut marked = 0;
+    for f in module.get_functions() {
+        for bb in f.get_basic_blocks() {
+            for inst in bb.get_instructions() {
+                if inst.get_opcode() != InstructionOpcode::Call {
+                    continue;
+                }
+                let Ok(call) = CallSiteValue::try_from(inst) else {
+                    continue;
+                };
+                let Some(callee) = call.get_called_fn_value() else {
+                    continue;
+                };
+                let name = callee.get_name().to_bytes();
+                if !MINMAX_INTRINSICS.iter().any(|n| n.as_bytes() == name) {
+                    continue;
+                }
+                if let Ok(flags) = inst.get_fast_math_flags() {
+                    if inst
+                        .set_fast_math_flags(flags | FastMathFlags::NoNaNs)
+                        .is_ok()
+                    {
+                        marked += 1;
+                    }
+                }
+            }
+        }
+    }
+    marked
 }
 
 /// Where [`build`] stopped.
@@ -99,6 +143,9 @@ pub fn build<'ctx, E>(
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
     };
+    if req.finite_math_only && req.compat == CompatMode::Hvcc {
+        mark_minmax_nnan(&module);
+    }
     if let Err(e) = module.verify() {
         return Err(Failure::Verify(e.to_string()));
     }
@@ -139,6 +186,41 @@ mod tests {
             max_sr: 48000,
             abi,
             include: &[],
+            finite_math_only: false,
+        }
+    }
+
+    /// `max~`, `min~` and `clip~` (a maxnum and a minnum each, in hvcc mode).
+    const MINMAX: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 max~ 0.2;\n\
+                          #X obj 130 60 min~ 0.3;\n#X obj 230 60 clip~ -0.5 0.5;\n#X obj 30 100 dac~;\n\
+                          #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n\
+                          #X connect 1 0 4 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n";
+
+    fn ir(compat: CompatMode, finite_math_only: bool) -> String {
+        let ctx = Context::create();
+        let mut r = req(MINMAX, Abi::Ctx);
+        r.compat = compat;
+        r.finite_math_only = finite_math_only;
+        let (m, _) = build(&ctx, &r, |_, _| -> Result<(), ()> { Ok(()) })
+            .ok()
+            .expect("min / max patch builds");
+        m.print_to_string().to_string()
+    }
+
+    /// `finite_math_only` in hvcc mode: `nnan` on every maxnum / minnum call and nothing else
+    /// (the texts are equal with the flag removed); the pd modes ignore it.
+    #[test]
+    fn finite_math_only_marks_minmax_nnan_in_hvcc_mode_only() {
+        let off = ir(CompatMode::Hvcc, false);
+        let on = ir(CompatMode::Hvcc, true);
+        let calls = |t: &str, pat: &str| t.lines().filter(|l| l.contains(pat)).count();
+        let minmax = calls(&on, "@llvm.maxnum.f32(") + calls(&on, "@llvm.minnum.f32(");
+        assert!(minmax >= 4, "max~, min~, clip~: {} calls\n{}", minmax, on);
+        assert_eq!(calls(&on, "call nnan float @llvm.m"), minmax - 2, "{}", on); // less the 2 declares
+        assert_eq!(calls(&off, "nnan"), 0);
+        assert_eq!(on.replace("call nnan float", "call float"), off);
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            assert_eq!(ir(mode, true), ir(mode, false), "{:?}", mode);
         }
     }
 
