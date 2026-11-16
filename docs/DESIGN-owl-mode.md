@@ -1,0 +1,293 @@
+# pdlang design: the `owl` compatibility mode (`-fcompat=owl`)
+
+What `-fcompat=owl` must match, what that reference is made of, and the ordered steps that build and check it. This is
+DEL6's (on-device OWL) mode: the loop repo's GOALS.md modes table row `owl` | OwlProgram's fast maths | OwlProgram's
+hvcc fork | tracked, and DEL6's acceptance check "`-fcompat=owl` matches the OwlProgram hvcc fork's output on those
+patches". Operator decision D119: `owl` mode turns `-ffast-math` on by default.
+
+Every claim below is measured or cited; what is not known is marked **unknown**. The runs, scripts and diffs are in the
+loop's evidence dir `.10km/evidence/cycle190-worker3-fr5xfodc/` (cited as `EV/`; `EV/README.md` lists each file).
+
+Names used below:
+
+- **the fork**: `pingdynasty/hvcc` at 548f94c (2021-09-04), the `Tools/hvcc` submodule of OwlProgram master b995f4c,
+  Python 2.7. On this host: `/work/crew/workspace/OwlProgram/Tools/hvcc`. Fork paths below are
+  relative to its root (`generators/ir2c/static/HvMath.h`).
+- **mainline**: hvcc 0.17.3 (Wasted-Audio 6fa166d), the hvcc-mode oracle `$PDLANG_HVCC_SRC`; paths relative to its
+  `hvcc/` package dir.
+- **OwlProgram**: RebelTechnology/OwlProgram master b995f4c, the build that links a patch for the pedal; read with
+  `git show master:<path>` (the checkout's work tree is a v3 branch whose `heavy.mk` already calls mainline).
+- **the library**: the OWL patch library `$PDLANG_PLIB_SRC`, 70 patches with a source file
+  (`harness/plib/main-files.txt`). This is the "OwlProgram corpus" of DEL6 (`owl_patch_index.csv` lists 104 `pd` /
+  `pd*` entries; the 70 are those with a downloadable source, `harness/plib/INVENTORY.md`).
+
+## 1. Summary
+
+1. **The fork changes no maths kernel.** Its own commits on top of Enzien's 2018 hvcc (`git diff 30e4732 548f94c`,
+   `EV/fork-own.stat`, 17 files) are the `@owl` annotations, MIDI channel selection and `midiin` / `midiout`, and one
+   template line. Its C runtime's scalar code (`HV_SIMD_NONE`, the branch Cortex-M runs) equals mainline's for all
+   48 shared `HvMath.h` functions (`EV/hvmath_scalar.txt`).
+2. **"OwlProgram's fast maths" is OwlProgram's, not the fork's.** OwlProgram master's `heavy.mk` copies its own
+   `HeavySource/HvUtils.h` and `HeavySource/HvMessage.c` over the fork's output, and builds with `-DARM_CORTEX -O3
+   -ffast-math`. Under `ARM_CORTEX` that `HvUtils.h` maps hvcc's `hv_sin_f` / `hv_cos_f` to CMSIS-DSP's 512-point
+   table kernels, `hv_pow_f` / `hv_exp_f` / `hv_log_f` to OwlProgram's lookup-table `fast_powf` / `fast_expf` /
+   `fast_logf`, `hv_sqrt_f` to `arm_sqrtf` (0 for negative input), and `hv_fma_f` to `(a*b)+c`. These are far from
+   libm: `fast_powf` is off by up to 1.5 % (40.9 dB SNR over `pow(2, y)`), `fast_expf(0)` is 1.0054 (section 2.1).
+3. **The fork is also an older hvcc** than 0.17.3, and some of its library abstractions and runtime differ from
+   mainline's in ways that change audio: `cos~` (and `vcf~`, built on it) is a 5th-order series, 67 dB from mainline's
+   9th-order one; `line~`'s `stop` after a finished ramp; `tabplay~` is a stub; MIDI inputs number channels
+   differently. Section 2.2 lists every one with its fork file:line.
+4. **The patch set.** The fork generates C for all 70 library patches, mainline for 69 (MelSputter fails in pd2hv);
+   their IR has the same object counts on 34 patches (`EV/ir_compare.txt`). 34 of 70 reach at least one OWL table
+   kernel; 25 reach none and have mainline's IR. pdlang's hvcc mode matches mainline on 50 (42 MATCH, 8 MATCH-SILENT)
+   and refuses 19 (section 5).
+5. **The reference** is the fork's C for a patch plus OwlProgram's two overriding files and its kernels, compiled
+   natively with OwlProgram's flags. It needs Python 2.7 in the image and OwlProgram mounted (section 3).
+6. **The mode** is hvcc mode plus the kernel list of section 4, plus `-ffast-math` on by default. Its bar (C1) is the
+   SNR cluster, >= 90 dB per row against the fork's native build, as G1 holds hvcc mode against mainline.
+
+## 2. What the fork's OWL build changes against hvcc 0.17.3
+
+### Diff method
+
+The two hvcc trees share no git history: the mainline checkout is a shallow clone of one commit, and the fork's root
+commit 34afb0d is Enzien's 2018 import. So the account has three parts (scripts and outputs in `EV/`, `EV/README.md`):
+
+1. The fork's own commits: `git diff 30e4732 548f94c` in the fork (30e4732 is the last Enzien commit, a merge of
+   enzienaudio/hvcc master; every later commit adds OWL support) -> `EV/fork-own.diff`.
+2. The fork tree against mainline: a plain `diff -r` with the fork's root mapped onto mainline's `hvcc/` package dir,
+   over `core/`, `generators/ir2c/` and `interpreters/pd2hv/` (`EV/treediff.sh` -> `EV/treediff/`): 141 files differ,
+   34 exist on one side only. `HvMath.h` is compared at the scalar branch (`EV/scalar_branches.py`).
+3. The two generated IRs per library patch (`EV/fork_plib.sh`, `EV/main_plib.sh`, `EV/ir_compare.py`): hvcc's object
+   IDs are random per build, so the C is not diffed as text; the IR's object-type counts are. Every count difference
+   is attributed to a row below or marked unattributed.
+
+Most of the ~100 differing Python files differ only by the Python 2 -> 3 port (type hints, f-strings, `cls`, pydantic
+IR types; e.g. `generators/ir2c/SignalPhasor.py`, `SignalLine.py`). They are classed packaging by part 3: where the IR
+counts agree, the IR objects are the same.
+
+### 2.1 Maths kernels (OwlProgram's `ARM_CORTEX` build, not the fork)
+
+The fork's `HvMath.h` scalar functions call the `hv_*_f` macros (`generators/ir2c/static/HvMath.h:74-699`; e.g.
+`__hv_sin_f` :155 `*bOut = hv_sin_f(bIn)`, `__hv_log2_f` :74 `1.442695040888963f * hv_log_f(bIn)`, `__hv_rsqrt_f`
+:276 `1.0f/hv_sqrt_f(bIn)`, `__hv_fma_f` :673 `hv_fma_f(...)`), and so do the control objects
+(`HvControlUnop.c:24-41`, `HvControlBinop.c:55-57`), `env~` (`HvSignalEnvelope.c:69`, `hv_log_f`) and the biquad
+coefficients (`HvSignalBiquad.c:138-151`, `hv_sqrt_f`). The fork's own `generators/ir2c/static/HvUtils.h:237-257`
+maps them to libm, as mainline's does. OwlProgram replaces that file (`heavy.mk` on master: `cp -f
+$(HEAVYSRC)/HvUtils.h $(HEAVYSRC)/HvMessage.c $(BUILD)/Source`); its `HeavySource/HvUtils.h` (`EV/owlprogram-master-HvUtils.h`)
+under `ARM_CORTEX` (set by `compile.mk`, `CPPFLAGS += -DARM_CORTEX`) has:
+
+| Kernel | OwlProgram `HvUtils.h` | Implementation | Error vs double libm (`EV/kernel_err.txt`) |
+|---|---|---|---|
+| sin | :247 `hv_sin_f(a) arm_sin_f32(a)` | CMSIS-DSP `arm_sin_f32.c`: `in = x * 0.159154943092f`, wrap to [0, 1), 512-entry `sinTable_f32` (decimal literals, 8 digits), `(1-fract)*a + fract*b` | max 1.89e-05 on [-2pi, 2pi] (97.2 dB); 8.98e-05 on [-1000, 1000] (90.1 dB). glibc `sinf`: 2.98e-08 (153.7 dB) |
+| cos | :248 `hv_cos_f(a) arm_cos_f32(a)` | the same with `+ 0.25f` before the wrap | max 1.89e-05 on [-2pi, 2pi] (97.2 dB) |
+| exp | :251 `hv_exp_f(a) fast_expf(a)` | `basicmaths.c` `powFastLookup(x, M_LOG2E, table, 6)`: builds the float's bits as `(int)(x * 2^23 * log2(e) + 127 * 2^23)`, replaces the mantissa by a 64-entry table (`fastpow.c`) | max rel 5.4e-03 on [-10, 10] (50.1 dB); `fast_expf(0)` = 1.00542986; out of range garbage: `fast_expf(-100)` = -4.3e+33, `fast_expf(100)` = -6.4e-41 |
+| pow | :250 `hv_pow_f(a, b) fast_powf(a, b)` | `powFastLookup(y, fast_logf(x) * M_LOG2E, ...)` (`basicmaths.c:121-123`; its `logf` is `fast_logf` under `-ffast-math`, `basicmaths.h:127-128`) | `pow(2, y)` on [-5, 5]: max rel 1.53e-02 (40.9 dB); `pow(x, 2.5)` on [0.01, 10]: max rel 1.01e-02 (48.2 dB) |
+| log | :252 `hv_log_f(a) fast_logf(a)` | `fastlog.c` `icsi_log`: `(exponent + table[top 8 mantissa bits]) * ln 2`, 256-entry table (decimal literals, 7 digits) | max abs 1.95e-03 (77.5 dB on [1e-3, 1e3], 54.3 dB on [0.5, 2]); `fast_logf(-1)` = 0.00195 (no NaN), `fast_logf(0)` = -88.03. `log2` (`__hv_log2_f`, `HV_UNOP_LOG2`) and `log10` are `const * fast_logf` |
+| sqrt | :249 `hv_sqrt_f(a) arm_sqrtf(a)` | `basicmaths.c:78-86` -> CMSIS `arm_sqrt_f32` (`dsp/fast_math_functions.h:253-283`): `sqrtf(x)` for `x >= 0`, else 0 (NaN too) | exact for x >= 0 |
+| fma | :283-284 `hv_fma_f(a, b, c) ((a*b)+c)` | unfused in the source; with `-ffast-math` (`-ffp-contract=fast`) GCC may fuse it into `vfma.f32` on Cortex-M4: **unknown** per site until an object is disassembled | - |
+| min / max | :242-243 `fminf` / `fmaxf` | under `-ffast-math` GCC inlines them (`vcmp` + `vsel`); the NaN case differs, as `docs/OWL-PROFILING.md` section 8.4 measured for LLVM's `nnan` | - |
+
+`basicmaths.h:103-132` (included by that `HvUtils.h`, :42-43) also `#define`s `sinf` / `cosf` / `powf` / `expf` /
+`logf` / `log2f` / `log10f` / `exp2f` (the last five only under `-ffast-math`) to the same kernels, so a direct libm call
+anywhere in the generated C takes them too; `sqrtf` stays libm (`basicmaths.h:108` is commented out).
+
+The tables: `fast_log_set_table` / `fast_pow_set_table` are called by OwlProgram's `Source/system_tables.cpp:8-24`,
+which asks the firmware for its own tables (`SYSTEM_TABLE_LOG` "SLG", `SYSTEM_TABLE_POW` "SPW") and falls back to
+`FastLogTable.h` (precision 8) / `FastPowTable.h` (precision 6). **Unknown:** whether OpenWare v22.2.0 (the pedal's
+firmware) provides its own tables and at which precision; OpenWare is not on this host. The native oracle uses the
+fallback tables.
+
+Which library patches reach these kernels (`EV/kernel_use.txt`, from the fork's generated C): 34 of 70 reach at least
+one of sin / cos / exp / pow / log / sqrt (pow 26 patches, sqrt 20, cos 16, exp 9, log 8, sin 6); 53 have a
+`__hv_fma_f`, 54 a min / max.
+
+### 2.2 The fork's hvcc against 0.17.3 (audio and messages)
+
+| ID | Difference | Fork | Mainline 0.17.3 | Effect |
+|---|---|---|---|---|
+| F1 | `cos~` series | `interpreters/pd2hv/libs/pd/cos~.pd:2-13`: `t = (\|wrap(x) - 0.5\| - 0.25) * 6.28319`, `t - t^3 * 0.166667 + t^5 * 0.00784314` ("-5% to adjust for taylor expansion", :12) | `libs/pd/cos~.pd`: the same front, `... + t^5 * 0.00833333 - t^7 * 0.000198413 + t^9 * 2.75573e-06` | fork max error 6.18e-04 vs `cos(2 pi x)` (67.2 dB), mainline 2.36e-06 (124.6 dB); fork vs mainline 67.2 dB (`EV/kernel_err.txt`). `vcf~` uses `cos~` in both. IR: +1 `__fma~f`, +3 `__mul~f`, +1 `__sub~f`, +2 `__var_k~f` per `cos~` in mainline (Granular_Delay, TralfamadorianDelay, Quad_LFO, PD_Phaser, Roto, quadsine, Fascination_V, Liches_Brew_v1, EggBeater) |
+| F2 | `line~` `stop` after the ramp ended | `generators/ir2c/static/HvSignalLine.c:132-136`: `x += m; t = x` always | `HvSignalLine.c:132-138`: `x = (n > 0) ? x + m : t` | the process (`HvSignalLine.h:75-77`, the same in both) keeps adding `m` to `x` after the ramp; a `stop` then jumps the fork's output to the extrapolated `x + m`; mainline holds the target |
+| F3 | `tabplay~` | `libs/pd/tabplay~.pd:1-11`: a stub (a `route set stop` and a `__tabread~f` connected by one edge, and a `tabplay~` box inside itself); `HvSignalTabread.h:118-148` `__hv_tabread_stoppable_f` stops only at `head == ~0` | `libs/pd/tabplay~.pd` (range, `stop`, end bang) on `HvSignalTabread.h` `__hv_tabread_stoppable_f` and `HvSignalTabread.c` (`end`, `playing`) | **unknown** whether the fork builds a patch with `tabplay~`; no library patch has one (`EV/obj_census.txt`) |
+| F4 | `delwrite~` `clear` | `libs/pd/delwrite~.pd:2` plain `inlet~` | `inlet~ -~>` and a `__switchcase clear` | the fork has no `clear`; IR: +1 `__message`, +1 `__switchcase` per `delwrite~` (e.g. 1927: 12 `delwrite~`, +12 / +12) |
+| F5 | `tabwrite~` `clear` | `HvSignalTabwrite.c:27-` (no `clear`) | `HvSignalTabwrite.c:39-41` | as F4 |
+| F6 | `pack` symbol | `HvControlPack.c:60` `case HV_MSG_SYMBOL:` falls through (dropped) | `msg_setSymbol(...)` | a symbol into a `pack` slot is lost in the fork |
+| F7 | `makenote` list | `libs/pd/makenote.pd:23` left inlet straight to the pitch | `unpack f f f` first | a list into `makenote` |
+| F8 | MIDI inputs | `libs/pd/notein.pd` (`route $1` on the raw `__hv_notein` channel, channel outlet as received), `ctlin.pd`, `bendin.pd`, `pgmin.pd`, `touchin.pd` (fork commits e49236a, c685a64) | channel compared as `channel + 1`, channel outlet `max 1` (1-based) | channel argument and channel outlet numbering differ; IR count changes in the MIDI patches (FmDronePoly, FmPerc, FmDroneDelay, Kick_Drum, `_Lich_Polysequencer` (18 `ctlin`), MagusCVTrigger, SlowCollapse, ChiptuneGroovebox) |
+| F9 | MIDI outputs, `midiin` / `midiout` | `libs/pd/noteout.pd`, `ctlout.pd`, `bendout.pd`, `pgmout.pd`, `touchout.pd` (`@hv_param` added, b2d3e31), `midiin.pd` / `midiout.pd` (8cf30df) | mainline's versions (channel `% 16`, `midirealtimein`, `polytouch*`) | host MIDI out only; **unknown** whether any byte differs for the library's patches |
+| F10 | GUI send / receive names | `interpreters/pd2hv/PdParser.py`: no GUI send / receive wiring | `PdParser.py:264-265, 564-585` (`gui_send` / `gui_recv` for `hsl`, `tgl`, `bng`, `nbx`, ...) | a named GUI box sends / receives only in mainline: Lich_DMTF (+16 `__send`), quadsine (+3 / +3) |
+| F11 | `@owl` parameters | `interpreters/pd2hv/pdowl.py:19-64` (min 0, max 1, default `None`; `@owl X a b c`), `PdReceiveObject.py:80-87`, `PdSendObject.py:42-49` (`__extern_type = "param"`), `generators/ir2c/templates/Heavy_NAME.cpp:100` (`None` -> `0.0f`); OwlProgram's wrapper calls `setParameterValue` at init only when a default was given (`Tools/HeavyPatch.tpl.hpp:78-80`, fork commit 548f94c) | `interpreters/pd2hv/PdRaw.py`: `@owl` read as `@raw` (every `owl` in every token, `docs/STATE-ABI.md` "`@owl Bowl` gives raw `Braw`"), default `(max - min) / 2` | the descriptor's default and the initial parameter value; the `owl`-in-a-name rewrite is mainline's only |
+| F12 | objects mainline added | none | `expr` / `expr~` (`PdExprObject.py`), `list`, `bang~`, `delread4~`, `threshold~`, `stripnote`, `midirealtimein`, `polytouchin` / `out`, `schmitt`, NAM, the `cyclone` and `else` libraries (`EV/treediff/only_in.txt`) | the fork refuses these patches; owl mode has no reference for them |
+| F13 | unattributed IR deltas | - | - | control-rate `__mul_k` -> `__mul` and `__add_k` count changes in 1927, Holdstill, Dustbowl, messydelay, SlowCollapse, 5_oscillator, sawcv8stamp, sawcvstnoamp, and one `__add~f` in Grost (`EV/ir_compare.txt`): cause **unknown** (likely hv2ir's `HeavyGraph.py`, 507 changed lines); measured by the oracle in step S2 |
+
+Packaging only (no effect on the generated audio or messages):
+
+- Python 2.7 vs 3 throughout, and mainline's pydantic IR types (`core/hv2ir/*.py`, `generators/ir2c/*.py`).
+- `HvLightPipe.c:28` (`__GNUC__` vs `__GNUC__ && __ARM_ARCH >= 7` for the barrier), `HvMessagePool.h:21-22`
+  (mainline adds an `HV_MP_NUM_MESSAGE_LISTS` override), `HvMessage.h:54` (mainline adds `HV_MESSAGE_ON_HEAP`), `HvControlVar.h:27` (a comment),
+  `HvSignalBiquad.c:20` (a URL), `HvSignalTabread.h:46-69` (assert casts), `HvSignalTabwrite.h:26` (`-1` vs
+  `~(hv_uint32_t)0`, the same bits), `HvSignalPhasor.h:103-104, 129-130` (type pun vs union, the same value),
+  `HvUtils.h` MSVC / Windows lines, `HvHeavy.cpp` / `HvHeavy.h` and the `Heavy_NAME.*` templates (API, versions).
+- `HvMessage.c`: OwlProgram replaces it (`HeavySource/HvMessage.c`, `msg_ftoa` instead of `%g`): `print` text only.
+- The generators other than `c` (`c2owl` exists only in mainline; the fork's OWL wrapper is OwlProgram's
+  `Tools/HeavyPatch.tpl.hpp` + `Tools/build_send_receive_constants.py`).
+- `libs/pd/poly.pd:515` (`@hv_arg` type `boolean` vs `int`, same value).
+
+## 3. The reference: the fork's native build
+
+### What it is
+
+For a patch, as OwlProgram master's `heavy.mk` does:
+
+1. Copy the patch dir's `*.pd` into a work dir, the main file as `_main.pd`; run
+   `python2.7 Tools/hvcc/hvcc.py _main.pd -g c -n owl -p <work> -o <out>`; the C is in `<out>/c/`.
+2. Copy OwlProgram's `HeavySource/HvUtils.h` and `HeavySource/HvMessage.c` over it.
+3. Compile with OwlProgram's release flags `-O3 -ffast-math -DNDEBUG` (`compile.mk:10`) plus `-DARM_CORTEX`
+   (`compile.mk`, so the OWL kernels are taken) and `-DHV_SIMD_NONE` (Cortex-M has no NEON; the harness's hvcc builds
+   pass it too, `harness/harness.py` `compile_renderer`), together with OwlProgram's kernel sources: `LibSource/basicmaths.c`,
+   `fastpow.c`, `fastlog.c`, CMSIS-DSP `arm_sin_f32.c`, `arm_cos_f32.c` and `sinTable_f32` (`arm_common_tables.c`),
+   and a host stub dir: `arm_math.h` (the three CMSIS declarations and `arm_sqrt_f32`), `heap.h` (`pvPortMalloc` /
+   `vPortFree` -> `malloc` / `free`, as the operator's native OwlProgram harness does), `message.h` (`ASSERT`, and
+   `msg_ftoa` / `msg_itoa` for `HvMessage.c`), and the `_msgLock` flag the `ARM_CORTEX` spinlock reads
+   (`HvUtils.h:317-322`).
+4. Link with the harness's render driver; before the first block call `fast_log_set_table(fast_log_table, 256)` and
+   `fast_pow_set_table(fast_pow_table, 64)` (OwlProgram's fallback, `system_tables.cpp:16, 23`).
+5. Drive it exactly as the plib route drives mainline's build (`harness/param_vectors.py` `hvcc_param_ref`: plib's
+   events, host parameters, MIDI, the shared adc input), with the host parameter scaling of OwlProgram's wrapper
+   (`value * (max - min) + min` every block, `HeavyPatch.tpl.hpp:211-221`).
+
+The stub headers are the project's own (a few declarations); OwlProgram's and CMSIS's sources are read from the mount
+at build time and never copied into the tree, as the library corpus is used (`harness/plib/README.md`).
+**Unknown** until step S1b builds it: whether OwlProgram's `HvUtils.h` and CMSIS's sources compile for x86-64 with
+only these stubs (CMSIS-DSP's `arm_math.h` itself expects an `ARM_MATH_CM*` core; the stub replaces it).
+
+Measured here on the host (`EV/fork_plib.txt`): the fork (host `python2.7`, Jinja2 2.7.3, enum 0.4.4 as its
+`requirements.txt` pins) generates C for 70 of 70 library patches; mainline in the image for 69 of 70
+(`EV/main_plib.txt`).
+
+### Fidelity of a native oracle
+
+- The pedal runs arm-none-eabi-gcc's `-O3 -ffast-math` code for Cortex-M4; the oracle runs the host gcc's for x86-64.
+  `-ffast-math` lets each compiler reassociate and contract differently (x86-64's baseline has no FMA; Cortex-M4 has
+  `vfma.f32`). The size of that gap on a whole patch is **unknown**; step S7 measures it on the device
+  (`docs/OWL-PROFILING.md` section 8.2 method, fork build vs pdlang `owl` build).
+- The firmware's own tables (section 2.1) are **unknown**; the oracle uses OwlProgram's fallback tables.
+- No wasm oracle: the OWL build has no emscripten counterpart. pdlang's wasm32 output in `owl` mode is compared with
+  the native oracle and reported, not gated.
+
+### Fitting the image (the change step S1a makes)
+
+The image has no Python 2 (`pdlang-ci:c31` is Ubuntu 24.04; `docker run --rm pdlang-ci:c31 which python2.7` finds
+none) and does not mount the fork:
+
+- `ci/Dockerfile`: build CPython 2.7.18 from its source tarball (sha256-pinned, like the image's other downloads) into
+  `/opt/py27`, and install the fork's pinned requirements (`Jinja2==2.7.3`, its `MarkupSafe`, `enum==0.4.4`) from
+  sha256-pinned sdists into it. The fork itself is never baked in.
+- `ci/container.sh`: a new input `PDLANG_OWLPROG_SRC`, the host path of an OwlProgram checkout at master b995f4c whose
+  `Tools/hvcc` submodule is at 548f94c (on this host `/work/crew/workspace/OwlProgram`), mounted
+  read-only at a fixed `C_OWLPROG` (`$WS/OwlProgram`); unset means not mounted, and the `owl` legs say so and stop, as
+  `PDLANG_PLIB_SRC` does. The harness checks the two commits (`git -C ... rev-parse`) and names a mismatch.
+  The checkout on this host is on a v3 branch: its tracked files (`heavy.mk`, ...) are mainline's, so the harness
+  reads OwlProgram's files from `master` (`git show master:<path>`) or the operator points the input at a master
+  worktree (operator choice).
+- The reference store: a new route kind `owl-param-ref` (beside `param-ref`). Its caller inputs are the plib route's
+  (`.pd` closure, events, pin, `cc`, `audio`, `seeds`, the harness code key) plus `fork` = the tree sha256 and commit
+  of `$C_OWLPROG/Tools/hvcc` (`refcache.tree_sha`), `owlprog` = the sha256 of each OwlProgram file the build reads
+  (`HvUtils.h`, `HvMessage.c`, the kernel sources and tables), the stub dir's sha256 and the compile flags. The
+  store's `base` (image ID, mainline tree, `refcache.py`) is unchanged. A patch with a `random` / `noise~` and no
+  pinned seed is a random draw and is never stored, as today.
+
+## 4. The mode
+
+`-fcompat=owl` = hvcc mode (every rule `-fcompat=hvcc` follows) + the OWL kernels O1-O6 + the fork's differences
+O7-O13 + `-ffast-math` on by default (D119). It follows the fork where the fork defines a behaviour; where the fork
+lacks a feature (F12) it keeps hvcc mode's behaviour, and those rows have no reference (C5: never refuse a form forever
+because the reference lacks it).
+
+### Mode plumbing (files and functions at 9061a474)
+
+- `crates/pdlang-front/src/pdparse.rs`: `CompatMode::Owl`; `CompatMode::parse` accepts `owl`; `follows_pd()` stays
+  false for it, so the 121 `follows_pd()` sites take hvcc's rule with no change; a new `follows_hvcc()` (true for
+  `Hvcc` and `Owl`) replaces the three `== CompatMode::Hvcc` / `!= CompatMode::Hvcc` tests outside tests
+  (`crates/pdlang-control/src/control/desugar.rs:1194`, `crates/pdlang-front/src/pdtree.rs:954`,
+  `crates/pdlang-codegen/src/lower/abi.rs:90`). The OWL differences are ONE table, `OWL_KERNELS` (as
+  `PDLANG_DEVIATIONS`), queried by `compat.owl("<name>")`, true only in `owl` mode; a lowering site asks it.
+- `crates/pdlang-driver/src/driver/opts.rs` `parse_compat` and `crates/pdlang-driver/src/lib.rs` `split_compat`:
+  accept `owl`. `-ffast-math`: the user flags `-ffast-math` / `-ffinite-math-only` that a parallel task adds this cycle
+  get their default from the mode: on under `-fcompat=owl` unless `-fno-fast-math`; off otherwise. Fast maths is safe
+  on hvcc's kernels (`docs/OWL-PROFILING.md` section 2: hvcc mode with fast-math 128 dB from the normal build); it is
+  not in the pd modes, which `owl` is not.
+- `docs/DESIGN-compat.md` gets an `owl` section and a row per `OWL_KERNELS` entry, as the pdlang-mode deviations have.
+
+### The differences, where each is built, and its bar
+
+Every row is held to C1: the SNR cluster (>= 90 dB, seeds pinned) of pdlang `-fcompat=owl` native against the fork's
+native build (section 3), per library row it touches; MIDI / message rows also keep a line-exact trace.
+
+| ID | `OWL_KERNELS` name | What `owl` mode does | Where (9061a474) | Bar |
+|---|---|---|---|---|
+| O1 | `owl-sin`, `owl-cos` | every `sinf` / `cosf` / `llvm.sin.f32` / `llvm.cos.f32` call the lowering emits becomes a call to `arm_sin_f32` / `arm_cos_f32` | a new `crates/pdlang-codegen/src/lower/owl.rs` `retarget_owl_maths(module)`, called at the end of `lower/build.rs` `build_graph_module_inner` in `owl` mode; it rewrites the calls the helpers in `lower/kernels.rs` (`libm_call_f32`, `unary_f32`, `build_fp_binop_intrinsic`) and `lower/signal.rs:716-720` emit | C1 on every row that reaches it (Karl_bird_generator, Encrypter, Harmonic_Sweep, 1927, Dustbowl, SlowCollapse: sin) |
+| O2 | `owl-exp`, `owl-pow`, `owl-log` | `expf` / `llvm.exp.f32` -> `fast_expf`; `powf` / `llvm.pow.f32` -> `fast_powf`; `logf` / `log2f` / `log10f` -> `fast_logf` times hvcc's constant (`__hv_log2_f`'s `1.442695040888963f`, `HvControlUnop.c:40-41`) | `lower/owl.rs`, as O1 (call sites: `lower/eval.rs:262`, `lower/queue_gen.rs:2077, 2252, 2827-2880`, `lower/queue_init.rs:2547`, `lower/sigexpr.rs:573-574`, `lower/signal.rs:716-718`) | C1 (26 rows reach pow) |
+| O3 | `owl-sqrt` | `sqrtf` / `llvm.sqrt.f32` where hvcc's C has `hv_sqrt_f` -> `arm_sqrtf` (0 for x < 0 or NaN) | `lower/owl.rs`; sites `lower/eval.rs:1072, 1088, 1106`, `lower/queue_gen.rs:2834`, `lower/sigexpr.rs:519` | C1 (20 rows) |
+| O4 | `owl-fma-split` | hvcc's fused `*~` -> `+~` (`Signal::Fma`, one `llvm.fma.f32`, `lower/signal.rs:378`) and `cos~`'s two fused terms become `fmul` + `fadd` with fast-math `contract`, as OwlProgram's `hv_fma_f` `(a*b)+c` under `-ffast-math`: LLVM may then fuse on thumbv7em as GCC may | where `Signal::Fma` is lowered (`lower/eval.rs`) and `lower/filters.rs` `cos_expansion` | C1 (53 rows have a `__hv_fma_f`) |
+| O5 | (none: `-ffast-math`) | fast-math flags on every float operation, `nnan` on min / max included (the parallel task's flag, defaulted by the mode) | the driver flag; `lower/` reads it as that task defines | C1 |
+| O6 | `owl-cos5` | `cos~` (and `vcf~`'s `cos~`) builds the fork's tree (F1): `t - t^3 * 0.166667 + t^5 * 0.00784314`, the last term fused as hvcc's `fma_replacement` fuses it, then O4 | `lower/filters.rs` `cos_expansion` (called from `lower/resolve.rs:1929`), a second tree under `compat.owl("owl-cos5")`; `cos_expansion_input` (pd modes only) is untouched | C1 on the 9 `cos~` rows of F1 |
+| O7 | `owl-line-stop` | `line~` `stop`: `x = x + m; t = x` whatever `n` (F2) | `lower/queue_gen.rs` `QStmt::LineStop` (:1920) and `lower/rt.rs` `CtlOp::LineStop` (:2177) / `RtOp::Stop` | trace + C1 on probes with a `stop` after a finished ramp (no library row is known to send one) |
+| O8 | `owl-midi-in` | the fork's `notein` / `ctlin` / `bendin` / `pgmin` / `touchin` channel rules (F8) | the MIDI input lowering (`crates/pdlang-control/src/control/` MIDI couplings; `bash ci/where.sh notein`) | line-exact trace on the MIDI rows of F8 |
+| O9 | `owl-param` | `@owl` parsed as `pdowl.py` does (no `owl` -> `raw` token rewrite; default `None`, reported as 0 and not applied at init) | the parameter descriptor (`docs/STATE-ABI.md` "`@raw` / `@owl`" rules, `lower/abi.rs` param info) | descriptor equal to the fork's `getParameterInfo` and `Heavy_owl_constants.h` |
+| O10 | `owl-gui-names` | a named GUI box neither sends nor receives (F10) | where pdlang wires GUI send / receive names (`bash ci/where.sh hsl`) | trace + C1 on Lich_DMTF, quadsine |
+| O11 | `owl-pack-symbol`, `owl-makenote` | F6, F7 | the control lowering of `pack` / `makenote` | trace on probes |
+| O12 | (no change) | `delwrite~` / `tabwrite~` `clear`, `tabplay~`, F12 objects: hvcc mode's behaviour, listed as "no fork reference" | - | report only |
+| O13 | (none yet) | F13's unattributed IR deltas: measured in S2; each one that moves audio gets its own row | - | C1 |
+
+Kernels by call, not in IR (O1-O3). The pedal links OwlProgram's `Libraries/libowlprg.a`, which defines every one of
+these symbols (`arm-none-eabi-nm`: `T arm_sin_f32`, `arm_cos_f32`, `arm_sqrtf`, `fast_expf`, `fast_powf`, `fast_logf`,
+`fast_log2f`), so an `owl` object calling them takes OwlProgram's own code and the firmware's own tables: the same
+result as the fork's build, on the device, by construction. A native or wasm `owl` build needs the symbols too: the
+harness links OwlProgram's kernel sources (from the mount, as the oracle does) into pdlang's renderer; a user links
+OwlProgram. The alternative, IR kernels with the three tables inside the module (inlinable, no link dependency), needs
+the tables as data: only the pow table can be regenerated from its formula (0 of 64 entries differ from
+`powFastSetTable(6)` with glibc `powf`); the log table (149 of 256 differ from `fill_icsi_log_table(8)`) and CMSIS's
+sin table (62 of 513 differ from `(float)sin(2 pi i / 512)`) are decimal literals and would be copied
+(`EV/table_regen.txt`): OwlProgram is GPL-3.0, CMSIS-DSP Apache-2.0, and AGENTS.md says not to copy hvcc's
+approximations into a kernel. That route is an operator decision, not part of these steps.
+
+## 5. The patch set today
+
+Checked: all 70 library patches with a source file, by `harness/plib/plib_report.py` against mainline native + emcc
+with plib's events, trace and descriptor; the latest full report is the Curator's
+`.10km/evidence/cycle188-curator-uwlpdbrl/gate-plib-20261116T172201-pdlang-24817.log` (its table copied to
+`EV/plib-cycle188-table.txt`).
+
+- mainline hvcc compiles 69 (MelSputter: pd2hv error); the fork compiles 70.
+- pdlang hvcc mode: MATCH 42, MATCH-SILENT 8, REFUSED 19, MISMATCH 0 (the 19 are run-time-queue and host-input
+  refusals: `notein` / `ctlin` couplings, host parameters beside a signal edge, `tabread~` in a signal sub-patch,
+  `snapshot~`, `throw~`, ...).
+- So `owl` mode can be checked first on the 50 rows pdlang compiles. Of those, the 25 that reach no OWL table kernel
+  and have mainline's IR (`EV/ir_compare.txt` SAME and `EV/kernel_use.txt` `table-kernels=-`: 4_saw, addi_seq,
+  Desktop_Sampler, FlynnsFrontier, the six Gate_Logic patches, GlitchyMonoLooper, improved_PD_template,
+  `_LICH_2LFO_GATER`, `_LICH_ADSR_envelope`, `_Lich_Dual_sample_and_hold`, `_Lich_Randelope`,
+  `_Lich_tuplet_trigger_sequencer`, `_LICH_VCA_and_LFO_vibratto`, modulAtron, MonoLooper, PD_Sampler_Looper_tutorial,
+  PdSineOscTest, PD_Sine_Wave_Tutorial, PhaseClocks, Wavefolder) differ from hvcc mode only by fast-math and the fma
+  split (modulAtron, `_Lich_Randelope` are among the 19 refused).
+
+## 6. Build steps
+
+Each step is one Worker task (about 100-150 tool calls), checked by the named check, in this order. S1a-S2 need no
+compiler change; S3-S6 each change `src/` / `crates/` and keep hvcc mode's IR unchanged (`harness/irdiff_mode.sh hvcc`).
+
+| Step | Work | Check |
+|---|---|---|
+| S1a | Image: Python 2.7.18 + the fork's pinned requirements in `ci/Dockerfile`; `PDLANG_OWLPROG_SRC` / `C_OWLPROG` in `ci/container.sh` and `ci/README.md` "Inputs"; `harness/owl/fork_ref.sh <patch.pd> <out>` (section 3 steps 1-2, commit check) | inside the image, the fork generates C for 70 of 70 library patches (as `EV/fork_plib.txt`); an unmounted input stops with its note; `quick` passes |
+| S1b | The oracle: the stub dir `harness/owl/oracle/`, the native compile (section 3 steps 3-4), the `owl-param-ref` route and its reference-store key in `harness/param_vectors.py`, `harness/plib/plib_report.py --oracle=owl` | the oracle renders every library patch the fork compiles; a self-test in `harness/test_plib.py` (route key changes with the fork / OwlProgram shas); a report of fork-oracle vs mainline-oracle SNR per patch (the size of the `owl` / hvcc gap) in the evidence dir |
+| S2 | Mode plumbing (section 4): `CompatMode::Owl`, `follows_hvcc()`, `OWL_KERNELS` (empty), the driver, `-ffast-math` default on (after the parallel task's flag lands), `plib_report.py --pdlang-arg=-fcompat=owl` | hvcc-mode irdiff unchanged; `owl` report over the 70 rows against the owl oracle: the 25 kernel-free rows >= 90 dB (or each fall named), F13's deltas measured and attributed |
+| S3 | O1-O3: `lower/owl.rs` `retarget_owl_maths`; the harness links OwlProgram's kernel sources into pdlang's renderer; thumbv7em link with `libowlprg.a` | unit tests (each libm name rewritten, nothing else); the `owl` report rows that reach a table kernel reach >= 90 dB; an ARM link resolves every kernel symbol |
+| S4 | O4 and O6: the fma split and the fork's 5th-order `cos~` | the 9 `cos~` rows and the 53 fma rows >= 90 dB in the `owl` report; unit test of the series constants |
+| S5 | O7-O11: `line~` stop, MIDI channel rules, `@owl` descriptor, GUI names, `pack` / `makenote` | probes per rule (line-exact traces against the oracle, in `harness/testdata/owl/`), descriptor equality on every `@owl` row |
+| S6 | `owl-gate`: the passing rows pinned (`harness/plib/gate-patches-owl.txt`), the leg in `ci/run.sh full`, `docs/DESIGN-compat.md` `owl` rows, `docs/CLI.md` / `docs/USER-GUIDE.md` | the gate passes and fails on a planted fall (mutation check, as `plib-gate`) |
+| S7 | Device (operator, D6): fork build (OwlProgram master) vs pdlang `owl` build of the same patches on the pedal, `docs/OWL-PROFILING.md` section 8.2 method; whether the firmware provides its own log / pow tables | median 50 ms-window SNR at the 16-bit transport floor on the timecoded tests; cycles/sample in `docs/BENCH.md` |
+
+Open questions for the operator, none blocking S1a-S4: which OwlProgram checkout `PDLANG_OWLPROG_SRC` names (this
+host's is on a v3 branch); whether IR kernels with copied tables are wanted later (section 4, last paragraph);
+whether `owl` mode should follow the fork's lacks (F6, F10: dropped symbols, silent GUI names) or keep hvcc mode's
+(this design follows the fork, O10-O11, because DEL6 asks for the fork's output).
