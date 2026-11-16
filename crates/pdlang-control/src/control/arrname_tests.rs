@@ -5,7 +5,6 @@
 //! message into inlet 0 dispatches on it (qsim.rs `QSim::pd_array_q`). Run here through `desugar_gui` and
 //! `ControlPlan::build` on the queue's reference machine. Every shape not built is refused with a text naming the
 //! box; hvcc mode keeps the class refused.
-use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
