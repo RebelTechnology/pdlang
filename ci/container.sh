@@ -14,16 +14,19 @@
 #     legs; skipped with a note when unset or absent)
 #   * the OWL patch library $PDLANG_PLIB_SRC (read-only; `ci/run.sh plib` and the library legs; skipped
 #     with a note when unset or absent)
+#   * the OwlProgram checkout $PDLANG_OWLPROG_SRC (read-only; its Tools/hvcc is the hvcc fork the `owl`
+#     mode's reference runs, harness/owl/fork_ref.sh; skipped with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
-# These four inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_REFCACHE below),
-# which the harness assumes; the env vars say where they are on the host and have no default:
+# These five inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE
+# below), which the harness assumes; the env vars say where they are on the host and have no default:
 # PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
-# PDLANG_FM_SRC / PDLANG_PLIB_SRC is not mounted (with the note above).
+# PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC is not mounted (with the note above).
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
-# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c31), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
+# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c32), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
+# PDLANG_OWLPROG_SRC,
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target),
@@ -37,14 +40,15 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-IMAGE="${PDLANG_IMAGE:-pdlang-ci:c31}"
+IMAGE="${PDLANG_IMAGE:-pdlang-ci:c32}"
 # Inside the container the inputs are always at these paths, which the harness assumes (and the image's
-# HVCC_SRC build arg bakes in); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC and
-# PDLANG_REFCACHE_DIR say where they are.
+# HVCC_SRC build arg bakes in); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
+# PDLANG_OWLPROG_SRC and PDLANG_REFCACHE_DIR say where they are.
 WS=/work/crew/workspace
 C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
 C_FM="$WS/owl-patch-repos/FascinationMachine"
 C_PLIB="$WS/owl-patch-repos/PatchLibrary"
+C_OWLPROG="$WS/OwlProgram"
 C_REFCACHE="$WS/pdlang-cache/hvcc-refs"
 : "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
@@ -57,6 +61,7 @@ case "${1:-}" in
 esac
 FM_SRC="${PDLANG_FM_SRC:-}"
 PLIB_SRC="${PDLANG_PLIB_SRC:-}"
+OWLPROG_SRC="${PDLANG_OWLPROG_SRC:-}"
 mkdir -p "$SCRATCH_DIR/home" "$SCRATCH_DIR/cargo_home"
 # A default cap on cargo's parallel jobs, so several gate runs at once (up to 4 on a 16-core host) do not
 # exhaust the machine. Written only when missing: an existing config.toml (e.g. hand-edited) is never
@@ -130,6 +135,16 @@ run () {
   else
     echo "ci/container.sh: note: OWL patch library PDLANG_PLIB_SRC=${PLIB_SRC:-(unset)} absent, not mounted" >&2
   fi
+  # The OwlProgram checkout, READ-ONLY (its Tools/hvcc fork and HeavySource files are read in place,
+  # never copied into the tree); skipped with a note when PDLANG_OWLPROG_SRC is unset or absent
+  # (harness/owl/fork_ref.sh then stops).
+  local owlprog=()
+  if [ -n "$OWLPROG_SRC" ] && [ -d "$OWLPROG_SRC" ]; then
+    owlprog=(-v "$OWLPROG_SRC:$C_OWLPROG:ro")
+    envs+=(-e "PDLANG_OWLPROG_SRC=$C_OWLPROG")
+  else
+    echo "ci/container.sh: note: OwlProgram checkout PDLANG_OWLPROG_SRC=${OWLPROG_SRC:-(unset)} absent, not mounted" >&2
+  fi
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
   # (harness/test_pdcheck.py in `quick` fails on one).
   exec "$DOCKER" run --rm ${tty[@]+"${tty[@]}"} \
@@ -139,6 +154,7 @@ run () {
     -v "$HVCC_SRC:$C_HVCC:ro" \
     ${fm[@]+"${fm[@]}"} \
     ${plib[@]+"${plib[@]}"} \
+    ${owlprog[@]+"${owlprog[@]}"} \
     ${rc[@]+"${rc[@]}"} \
     -v "$SCRATCH_DIR:$SCRATCH_DIR" \
     -w "$PWD" \

@@ -25,15 +25,24 @@ evidence `35ea9b65:harness/evidence/toolchain-cycle29.txt`).
 | Python (harness + hvcc venv) | **3.12.3** (`python3.12` `3.12.3-1ubuntu0.17`) | Ubuntu apt, exact version |
 | hvcc Python deps (venv `/opt/hvcc-venv`) | Arpeggio 2.0.3, annotated-types 0.8.0, Jinja2 3.1.6, MarkupSafe 3.0.4, pydantic 2.14.1, pydantic_core 2.50.1, pydantic-extra-types 2.11.1, typing_extensions 4.16.0, typing-inspection 0.4.4 | PyPI wheels, `pip --require-hashes` (sha256 per wheel in the Dockerfile) — the SAME versions as the host venv |
 | **hvcc** (the oracle) | **v0.17.3** (`../owl-hvcc-migration/upstream/hvcc`) | NOT copied into the image: bind-mounted read-only at its host path and put on the venv path by `hvcc.pth`, exactly as the host venv does. `PDLANG_HVCC_PY=/opt/hvcc-venv/bin/python` tells `harness.py` which interpreter to use. |
+| **Python 2.7** (`python2.7`: runs OwlProgram's hvcc fork, the `owl` mode's reference, `harness/owl/fork_ref.sh`) | **2.7.18** (with its bundled pip 19.2.3 / setuptools 41.2.0, ensurepip) | `Python-2.7.18.tgz` (python.org) `da3080e3b488f648a3d7a4560ddee895284c3380b11d6de75edb986526b9a814` (its md5 `38c84292658ed4456157195f1c9bcbe1` equals python.org's); built with the image's gcc 13 into `/opt/py27` (no OpenSSL: pip cannot fetch), `/usr/local/bin/python2.7` -> `/opt/py27/bin/python2.7` |
+| The fork's Python deps (into `/opt/py27`) | Jinja2 2.7.3, MarkupSafe 0.23, enum 0.4.4 (the fork's `requirements.txt` pins Jinja2 and enum; MarkupSafe 0.23 is the release Jinja2 2.7.3 was published against) | PyPI sdists, each sha256-checked in the Dockerfile (the digests PyPI publishes): `Jinja2-2.7.3.tar.gz` `2e24ac5d004db5714976a04ac0e80c6df6e47e98c354cb2c0d82f8879d4f8fdb`, `MarkupSafe-0.23.tar.gz` `a4ec1aff59b95a14b45eb2e23761a0179e98319da5a7eb76b56ea8cdc7b871c3`, `enum-0.4.4.tar.gz` `9bdfacf543baf2350df7613eb37f598a802f346985ca0dc1548be6494140fdff`; installed from the files (`pip --no-index --no-deps`) |
+| **the hvcc fork** (the `owl` reference) | pingdynasty/hvcc `548f94c57617a51a2f4cd6bd1643f7291d61dc40`, OwlProgram master `b995f4c314d1bc59bf7876d00ab621249635894c`'s `Tools/hvcc` | NOT copied into the image: the OwlProgram checkout `$PDLANG_OWLPROG_SRC` is bind-mounted read-only at `C_OWLPROG`; `harness/owl/fork_ref.sh` checks both commits |
 | other apt (exact versions) | ca-certificates 20260816ubuntu0.24.04.1, curl 8.5.0-2ubuntu10.16, xz-utils 5.6.1+really5.4.5-1ubuntu0.4, zstd / libzstd-dev 1.5.5+dfsg2-2build1.1, libc6-dev 2.39-0ubuntu8.9, binutils 2.42-4ubuntu2.10, make 4.3-4.1build2, libffi-dev 3.4.6-1build1, zlib1g-dev 1:1.3.dfsg-3.1ubuntu2.3, libxml2-dev 2.9.14+dfsg-1.3ubuntu3.10, libncurses-dev 6.4+20240113-1ubuntu2.2, git 1:2.43.0-1ubuntu7.4, file 1:5.45-3build1 | `llvm-config --system-libs --link-static` = `-lrt -ldl -lm -lz libzstd.a -lxml2` |
 
-**Image built (cycle 102, current):** tag `pdlang-ci:c31`, image ID
+**Image built (cycle 191, current):** tag `pdlang-ci:c32`, image ID
+`sha256:4c75dd08d44ccbcdd905352ad69907686b56d3399ec7f1047ecffbc800ca00a9`
+(17.3 GB, built 2026-11-16T22:12Z; 23 min 14 s, because the host's build cache no longer held c31's layers
+and every earlier layer was rebuilt from the same pins; the two new layers took 63 s (CPython 2.7.18) and
+2 s (the fork's deps)). Same pins as c31 plus the Python 2.7 layers above, which come after every earlier
+layer so a warm cache rebuilds only them; label `pdlang.python2=2.7.18`. `ci/container.sh` defaults to it.
+The new image ID changes every hvcc reference-store key, so the first runs in c32 are cold hvcc builds.
+
+**Image built (cycle 102):** tag `pdlang-ci:c31`, image ID
 `sha256:bb9e14f575ddc374519b673f88ad50d11c03377bfd0e59cb1a6df2b731818d98`
 (17.2 GB, built 2026-11-05T18:12Z from a COLD cache, `docker build --no-cache`, ~5.3 min of
 build steps; log `35ea9b65:harness/evidence/libpd-cycle102/docker-build-c31.log`). Same pins as c30 plus
-the libpd layer above; labels `pdlang.libpd=0.16.1`, `pdlang.pd=0.56-5`. `ci/container.sh`
-defaults to it. The new image ID changes every hvcc reference-store key, so the first runs in
-c31 are cold hvcc builds.
+the libpd layer above; labels `pdlang.libpd=0.16.1`, `pdlang.pd=0.56-5`.
 
 **Image built (cycle 30):** tag `pdlang-ci:c30`, image ID
 `sha256:de3392f0a75e35464726cfa7bfb35fbf4b01feb29cdd86153b0444b7a564cfb1`
@@ -54,7 +63,7 @@ inside the build without a CA bundle first).
 ## How to build / enter / run
 
 ```
-ci/container.sh build            # build + tag pdlang-ci:c31, prints the image ID
+ci/container.sh build            # build + tag pdlang-ci:c32, prints the image ID
 ci/container.sh shell            # interactive shell inside the image
 ci/container.sh run <cmd> ...    # run one command inside it
 ci/run.sh quick|full|bench       # THE gate entry point: re-execs itself inside the image
@@ -65,8 +74,8 @@ env -i HOME=$HOME PATH=/usr/bin:/bin SCRATCH_DIR=<dir> PDLANG_HVCC_SRC=<hvcc> PD
 (rw; cargo home, cargo target dir, HOME and every build/render), each at its
 SAME absolute host path, and the inputs at fixed in-container paths (the `C_*`
 values at its top): the hvcc checkout `$PDLANG_HVCC_SRC` (ro), the reference
-store `$PDLANG_REFCACHE_DIR` (rw), and, when set, `$PDLANG_FM_SRC` and
-`$PDLANG_PLIB_SRC` (ro). None has a host default: `PDLANG_HVCC_SRC` is required,
+store `$PDLANG_REFCACHE_DIR` (rw), and, when set, `$PDLANG_FM_SRC`,
+`$PDLANG_PLIB_SRC` and `$PDLANG_OWLPROG_SRC` (ro). None has a host default: `PDLANG_HVCC_SRC` is required,
 `PDLANG_REFCACHE_DIR` too unless `PDLANG_REFCACHE=off`. It runs as the HOST
 uid:gid, so nothing in the tree or scratch becomes root-owned (checked: 0 files
 not owned by the host user after a full run). Other settings: `PDLANG_IMAGE`,
