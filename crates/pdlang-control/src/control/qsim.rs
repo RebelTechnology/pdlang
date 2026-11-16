@@ -2894,11 +2894,13 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let refuse = |why: String| Err(cerr(n, &pd_array_refusal(n, &why)));
         let x = match msg {
-            [QAtom::Sym(s), QAtom::Sym(x)] if s == "symbol" && plain_symbol(x) => x,
-            _ => return refuse(format!(
-                "with a message other than a constant `symbol NAME` into its table-name inlet {}",
-                inlet
-            )),
+            [QAtom::Sym(s), QAtom::Sym(x)] if s == "symbol" && plain_symbol(x) => Some(x),
+            _ => None,
+        };
+        let Some(x) = x else {
+            let why =
+                "with a message other than a constant `symbol NAME` into its table-name inlet";
+            return refuse(format!("{} {}", why, inlet));
         };
         if !pd_table_defined(self.p, x) {
             return refuse(format!(
