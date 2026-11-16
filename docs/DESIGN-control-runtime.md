@@ -3103,7 +3103,8 @@ How pdlang lowers it (hvcc mode keeps `array` refused):
    end and done bang would follow the length), a `tabwrite~` (its recording would be cut at it), a `tabreceive~` or a
    `tabsend~` over a resized table (`PD_RESIZE_SIG_CLASSES`).
 5. **Layout.** One `mtabs` entry and no new cell (the length cell exists since section 56). Release irdiff (base
-   8ac243bb, default rows, the p191 probes among them): see the evidence.
+   8ac243bb, default rows, the p191 probes among them): hvcc mode identical; in libpd / pdlang mode only the 10 p191
+   probes differ (refused on the base).
 
 Probes (`harness/testdata/arrsizesig-cycle191/probes`, written by its `gen_probes.py`, the `vanobj-pd` leg of `full`):
 `tabread~` over a table grown past its old end (an `array set` writing the new points), shrunk to 1 and grown back;
