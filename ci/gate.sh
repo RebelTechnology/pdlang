@@ -10,7 +10,9 @@
 # Exit code = ci/run.sh's. Read more of the log only when the summary points at
 # something: `grep -n <pattern> <log> | head` or `sed -n A,Bp <log>`, never `cat`.
 set -u
-: "${KIROCREW_SCRATCH:?set KIROCREW_SCRATCH (this session scratch dir)}"
+# 10km's gate sets SCRATCH_DIR, the session's scratch directory.
+: "${KIROCREW_SCRATCH:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
+export KIROCREW_SCRATCH
 [ $# -ge 1 ] || { sed -n 2,11p "$0"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 tier="$1"

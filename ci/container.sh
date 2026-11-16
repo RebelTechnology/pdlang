@@ -40,7 +40,7 @@ FM_SRC="${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine
 PLIB_SRC="${PDLANG_PLIB_SRC:-/work/crew/workspace/owl-patch-repos/PatchLibrary}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
 REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-/work/crew/workspace/pdlang-cache/hvcc-refs}"
-: "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
+: "${KIROCREW_SCRATCH:=${SCRATCH_DIR:-/tmp/pdlang_ci_scratch}}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
 # Cycle 163: a default cap on cargo's parallel jobs (16-core host, up to 4 engineers at once). Written only when
 # missing: an existing config.toml (e.g. hand-edited) is never changed. PDLANG_CARGO_JOBS sets N (default 4).
@@ -73,7 +73,7 @@ run () {
   local envs=(-e "KIROCREW_SCRATCH=$KIROCREW_SCRATCH"
               -e "HOME=$KIROCREW_SCRATCH/home"
               -e "CARGO_HOME=$KIROCREW_SCRATCH/cargo_home"
-              -e "PDLANG_IMAGE=$IMAGE")
+              -e "PDLANG_IMAGE=$IMAGE" -e "PDLANG_HVCC_SRC=$HVCC_SRC")
   local v
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO; do

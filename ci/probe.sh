@@ -10,7 +10,9 @@
 # Prints the build errors (if any) and the result rows; the full log and
 # sweep's output dir are under $KIROCREW_SCRATCH/probe-<time>.
 set -u
-: "${KIROCREW_SCRATCH:?set KIROCREW_SCRATCH (this session scratch dir)}"
+# 10km's gate sets SCRATCH_DIR, the session's scratch directory.
+: "${KIROCREW_SCRATCH:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
+export KIROCREW_SCRATCH
 [ $# -ge 1 ] || { sed -n 2,12p "$0"; exit 2; }
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
 out="$KIROCREW_SCRATCH/probe-$(date -u +%Y%m%dT%H%M%S)"

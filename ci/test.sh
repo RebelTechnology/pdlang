@@ -12,7 +12,9 @@
 # exits 4 (cycle 157) when cargo itself exited 0. Much faster than `ci/gate.sh quick` (no fmt, clippy or
 # harness self-tests); run `ci/gate.sh quick` before you report done.
 set -u
-: "${KIROCREW_SCRATCH:?set KIROCREW_SCRATCH (this session scratch dir)}"
+# 10km's gate sets SCRATCH_DIR, the session's scratch directory.
+: "${KIROCREW_SCRATCH:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
+export KIROCREW_SCRATCH
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$KIROCREW_SCRATCH/logs"

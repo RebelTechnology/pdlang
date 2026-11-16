@@ -152,7 +152,7 @@ ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=no
 SRC="$ROOT"
 HARNESS="$ROOT/harness"
 REFS="$HARNESS/evidence"
-PATCH="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal/test-osc.pd"
+PATCH="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}/tests/pd/signal/test-osc.pd"
 BUILD="$KIROCREW_SCRATCH/pdlang_ci_build"
 mkdir -p "$BUILD"
 
