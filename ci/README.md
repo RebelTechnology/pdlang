@@ -29,14 +29,15 @@ dir, never the project tree.
 | `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. Required: there is no default. |
 | `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only. Unset (or absent) means not mounted, with a note, and those legs then fail saying so. |
 | `PDLANG_PLIB_SRC` | `plib`, `plib-gate`, `plibpd`, `plibpd-gate`, `full` | The OWL patch library, mounted read-only; same rule. |
+| `PDLANG_OWLPROG_SRC` | `harness/owl/fork_ref.sh` (the `owl` mode's reference) | An OwlProgram checkout whose `master` is b995f4c and whose `Tools/hvcc` (the hvcc fork) is at 548f94c, mounted read-only at `C_OWLPROG`; same rule (unset or absent: not mounted, a note, and `fork_ref.sh` stops with exit 2). |
 | `PDLANG_REFCACHE_DIR` | all | The hvcc reference store (`harness/refcache.py`, `docs/TOOLCHAIN.md`), mounted read-write and created when missing; an unusable store makes the harness behave as `off` with one warning. One summary line per run. Required unless `PDLANG_REFCACHE=off`. `harness/pd_src.sh` keeps Pd's source beside it (`PDLANG_PD_SRC`, default `pure-data-f009fd8d` in the store's parent directory). |
 | `PDLANG_REFCACHE` | all | `on` (default), `verify` or `off` (nothing mounted). |
-| `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c31`. |
+| `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c32`. |
 | `PDLANG_CARGO_JOBS` | all | `[build] jobs = N` for the scratch's `cargo_home/config.toml`, written only when that file is missing (default 4, so several gate runs on one host do not exhaust it). |
 | `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`). `ci/container.sh shell` leaves cargo's `./target`. |
 | `DOCKER` | `container.sh` | The docker command, default `docker`. |
 
-The four inputs above have no host defaults. Inside the container they are always mounted at
+The five inputs above have no host defaults. Inside the container they are always mounted at
 fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harness, the corpus files
 and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:

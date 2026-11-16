@@ -199,6 +199,46 @@ RUN printf '%s\n' \
       --require-hashes -r /opt/dl/hvcc-requirements.txt \
  && echo "${HVCC_SRC}" > /opt/hvcc-venv/lib/python3.12/site-packages/hvcc.pth
 
+# ---- Python 2.7.18 for OwlProgram's hvcc fork (the `owl` mode's reference) -----
+# OwlProgram master's heavy.mk runs its Tools/hvcc submodule (pingdynasty/hvcc 548f94c, Python 2 only)
+# as `python2.7 hvcc.py`; harness/owl/fork_ref.sh does the same from the read-only C_OWLPROG mount.
+# CPython is built from python.org's source tarball (sha256 below; its md5 equals the one python.org
+# publishes) into /opt/py27, with the pip / setuptools wheels it bundles (ensurepip, no download);
+# only `python2.7` is put on PATH. Built without OpenSSL, so pip cannot fetch: the fork's pinned
+# requirements (its requirements.txt: Jinja2==2.7.3, enum==0.4.4; plus MarkupSafe 0.23, the release
+# Jinja2 2.7.3 was published against) are fetched here as sdists, sha256-checked (the digests PyPI
+# publishes), and installed from the files. The fork itself is never baked in.
+ARG PY27_VER=2.7.18
+ARG PY27_SHA256=da3080e3b488f648a3d7a4560ddee895284c3380b11d6de75edb986526b9a814
+RUN curl -sSfL -o py27.tgz https://www.python.org/ftp/python/${PY27_VER}/Python-${PY27_VER}.tgz \
+ && echo "${PY27_SHA256}  py27.tgz" | sha256sum -c - \
+ && mkdir py27-src && tar xzf py27.tgz -C py27-src --strip-components=1 \
+ && cd py27-src \
+ && ./configure --prefix=/opt/py27 --with-ensurepip=install >/dev/null \
+ && make -j"$(nproc)" >/dev/null \
+ && make install >/dev/null \
+ && cd .. && rm -rf py27-src py27.tgz \
+ && ln -s /opt/py27/bin/python2.7 /usr/local/bin/python2.7 \
+ && python2.7 -c 'import sys, zlib; assert sys.version_info[:3] == (2, 7, 18), sys.version'
+
+ARG JINJA2_SHA256=2e24ac5d004db5714976a04ac0e80c6df6e47e98c354cb2c0d82f8879d4f8fdb
+ARG MARKUPSAFE_SHA256=a4ec1aff59b95a14b45eb2e23761a0179e98319da5a7eb76b56ea8cdc7b871c3
+ARG ENUM_SHA256=9bdfacf543baf2350df7613eb37f598a802f346985ca0dc1548be6494140fdff
+RUN curl -sSfL -o Jinja2-2.7.3.tar.gz \
+      https://files.pythonhosted.org/packages/b0/73/eab0bca302d6d6a0b5c402f47ad1760dc9cb2dd14bbc1873ad48db258e4d/Jinja2-2.7.3.tar.gz \
+ && curl -sSfL -o MarkupSafe-0.23.tar.gz \
+      https://files.pythonhosted.org/packages/c0/41/bae1254e0396c0cc8cf1751cb7d9afc90a602353695af5952530482c963f/MarkupSafe-0.23.tar.gz \
+ && curl -sSfL -o enum-0.4.4.tar.gz \
+      https://files.pythonhosted.org/packages/80/8e/5e00e5378d5ad8ef08a5092be5b44887fb12f463d663c6d0901e38b0ef88/enum-0.4.4.tar.gz \
+ && printf '%s  %s\n' \
+      "${JINJA2_SHA256}" Jinja2-2.7.3.tar.gz \
+      "${MARKUPSAFE_SHA256}" MarkupSafe-0.23.tar.gz \
+      "${ENUM_SHA256}" enum-0.4.4.tar.gz | sha256sum -c - \
+ && /opt/py27/bin/python2.7 -m pip install --no-cache-dir --no-index --no-deps \
+      ./MarkupSafe-0.23.tar.gz ./Jinja2-2.7.3.tar.gz ./enum-0.4.4.tar.gz \
+ && rm Jinja2-2.7.3.tar.gz MarkupSafe-0.23.tar.gz enum-0.4.4.tar.gz \
+ && python2.7 -c 'import jinja2, markupsafe, enum; assert jinja2.__version__ == "2.7.3", jinja2.__version__'
+
 # ---- environment ----------------------------------------------------------------
 ENV PATH=/opt/rust/bin:/opt/llvm/bin:/opt/arm-gnu/bin:/opt/wasmtime:/usr/local/bin:/usr/bin:/bin \
     LLVM_SYS_231_PREFIX=/opt/llvm \
@@ -216,5 +256,5 @@ ENV PATH=/opt/rust/bin:/opt/llvm/bin:/opt/arm-gnu/bin:/opt/wasmtime:/usr/local/b
 LABEL org.opencontainers.image.title="pdlang-ci" \
       pdlang.llvm="${LLVM_VER}" pdlang.rust="${RUST_VER}" pdlang.wasi-sdk="${WASI_SDK_VER}" \
       pdlang.wasmtime="${WASMTIME_VER}" pdlang.arm-gnu="${ARM_GNU_VER}" pdlang.gcc="13.3.0" \
-      pdlang.python="3.12.3" pdlang.emcc="${EMSCRIPTEN_VER}" pdlang.libpd="${LIBPD_VER}" pdlang.pd="${PD_VER}"
+      pdlang.python="3.12.3" pdlang.python2="${PY27_VER}" pdlang.emcc="${EMSCRIPTEN_VER}" pdlang.libpd="${LIBPD_VER}" pdlang.pd="${PD_VER}"
 WORKDIR /
