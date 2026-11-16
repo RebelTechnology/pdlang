@@ -183,7 +183,9 @@ fn each_unbuilt_shape_is_refused_by_name() {
                 "#X obj 0 0 array sum tt;\n#X msg 0 0 symbol uu;\n",
                 "#X connect 1 0 9 0;\n#X connect 9 0 8 2;\n#X connect 1 0 8 0;\n#X connect 8 0 7 0;\n",
             ),
-            "`array sum` with a connection into its table-name inlet 2",
+            // A constant `symbol` into the name inlet re-targets the box (arrname_tests.rs); one naming no table of
+            // the patch is refused.
+            "`array sum` with a `symbol` naming `uu`, no table of the patch, into its table-name inlet 2",
         ),
         // Cycle 163 (w1-arrq): `array quantile` / `array random` over a written table are lowered
         // (arrq_cycle163_tests.rs).

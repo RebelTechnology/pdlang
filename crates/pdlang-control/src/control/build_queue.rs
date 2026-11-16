@@ -5,7 +5,7 @@ use super::{
     env_args, exclusive_pairs, expand_queue, host_params, host_send_of, hv_hash_str, init_class,
     init_priority, is_hv_init_recv, is_midi_in_obj, is_midi_in_recv, is_pd_array_box, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, line_words, lower_midi_remote_sends, order_init,
-    pd_array_count_dyn, pd_array_onset_dyn, pd_array_spec, pd_bind_serial, pd_biquad_list,
+    pd_array_count_dyn, pd_array_onset_dyn, pd_array_specs, pd_bind_serial, pd_biquad_list,
     pd_mtab_init, pd_sigset_box, pd_tab_set_names, pend_walk_cap, plain_host_recvs_all,
     q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
     q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
@@ -521,7 +521,7 @@ struct BqCtx {
     inits: Vec<usize>,
     rand_init: HashMap<usize, u32>,
     tab_defs: HashMap<String, Vec<f32>>,
-    arr_spec: HashMap<usize, (PdArraySpec, bool, bool)>,
+    arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
     mtab_init: HashMap<String, Vec<f32>>,
 }
 
@@ -941,7 +941,7 @@ fn bq_tables(
     (
         HashMap<usize, u32>,
         HashMap<String, Vec<f32>>,
-        HashMap<usize, (PdArraySpec, bool, bool)>,
+        HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
         HashMap<String, Vec<f32>>,
     ),
     String,
@@ -949,11 +949,12 @@ fn bq_tables(
     let rand_init = random_seed_map(patch)?;
     let tab_defs = queue_table_defs(patch)?;
     // Cycle 157 (w1-arrayread): each libpd / pdlang-mode `array` box resolved on the patch as written (the expansion
-    // below rewrites the objects that feed it), with whether a float may reach its onset and its count.
-    let mut arr_spec: HashMap<usize, (PdArraySpec, bool, bool)> = HashMap::new();
+    // below rewrites the objects that feed it), with whether a float may reach its onset and its count: one spec per
+    // table it can be pointed at (its own first, `pd_array_specs`).
+    let mut arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)> = HashMap::new();
     if patch.compat.follows_pd() {
         for n in patch.nodes.iter().filter(|n| is_pd_array_box(n)) {
-            let s = pd_array_spec(patch, n).map_err(|w| cerr(n, &w))?;
+            let s = pd_array_specs(patch, n).map_err(|w| cerr(n, &w))?;
             arr_spec.insert(
                 n.index,
                 (
@@ -1088,6 +1089,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         tab_sel: HashMap::new(),
         arr_rand: HashMap::new(),
         arr_copy: HashMap::new(),
+        arr_sel: HashMap::new(),
         stmt_max: MAX_QUEUE_FLAT_STMTS,
         memo: if pass == 1 {
             Some(QMemo::default())
