@@ -416,7 +416,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         }
         let _ = writeln!(
             err,
-            "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
+            "pdlang: note: '{}' has an effect only with '-fcompat=hvcc' or '-fcompat=owl'",
             flag
         );
     }
