@@ -143,7 +143,7 @@ pub(crate) use classes::{
 };
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
-pub use plan::random_step;
+pub(crate) use plan::random_step;
 #[cfg(test)]
 pub(crate) use plan::PD_VALUE_COUPLING_REFUSAL;
 pub use plan::{ms2samples, pd_effect, pd_print_ts, pd_tpt};
@@ -255,7 +255,7 @@ mod pipebound;
 pub use pipebound::delay_slot_base;
 pub(in crate::control) use pipebound::pd_windows;
 pub(crate) use pipebound::{delay_slot_count, PD_DELAY_SLOTS_MAX, PEND_WALK_CAP_PD};
-pub mod build_queue;
+pub(crate) mod build_queue;
 #[cfg(test)]
 mod pipebound_cycle125_tests;
 pub use build_queue::q_tabsel_target;
@@ -290,7 +290,7 @@ pub use pdline::{pd_bigorsmall, pd_line_nticks, PdLine};
 mod pdrandom;
 pub use pdrandom::pd_array_random_init_state;
 pub use pdrandom::pd_array_random_step;
-pub use pdrandom::pd_random_step;
+pub(crate) use pdrandom::pd_random_step;
 pub(crate) use pdrandom::{
     pd_atom_of, pd_random_init_state, pd_random_msg, pd_random_seed_of, PdAtom, PdRandomMsg,
 };
@@ -314,7 +314,7 @@ pub(in crate::control) use params::{
     q_snap_sig_target, queue_signal_phasors,
 };
 pub(in crate::control) use pdctlline::{pd_line_creation, pd_line_text};
-pub use pdctlline::{pd_line_done, pd_line_go, pd_line_value};
+pub(crate) use pdctlline::{pd_line_done, pd_line_go, pd_line_value};
 pub(crate) use pdctlline::{pd_line_init, PD_LINE_CELLS, PL_GOT, PL_GRAIN};
 pub use pdctlline::{PD_LINE_DONE_SINCE, PL_IN1, PL_INV, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
 #[cfg(test)]

@@ -35,7 +35,7 @@ pub(crate) fn pd_random_range(f: f32) -> i32 {
 /// `random_bang` (`x_misc.c:67-77`): `x_state = x_state * 472940017 + 832416023` (unsigned, wrapping); `nval =
 /// (double) range * (double) x_state * (1./4294967296.)` truncated to int, clamped to `range - 1`; output
 /// `(t_float) nval`. Returns (new state, output).
-pub fn pd_random_step(state: u32, f: f32) -> (u32, f32) {
+pub(crate) fn pd_random_step(state: u32, f: f32) -> (u32, f32) {
     let range = pd_random_range(f);
     let s = state.wrapping_mul(472_940_017).wrapping_add(832_416_023);
     let mut nval = ((range as f64) * (s as f64) * (1.0 / 4_294_967_296.0)) as i32;

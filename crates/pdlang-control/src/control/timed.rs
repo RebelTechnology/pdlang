@@ -573,12 +573,12 @@ impl TimedPlan {
     }
 
     /// Cycle 53: template `k`'s action (`Print` on every plan without a signal -> control class).
-    pub fn act(&self, k: usize) -> TAct {
+    pub(crate) fn act(&self, k: usize) -> TAct {
         self.acts.get(k).cloned().unwrap_or(TAct::Print)
     }
 
     /// The leaf `pdlang_init` selects for `sr` (the IR evaluates the same guards).
-    pub fn leaf_at(&self, sr: f64) -> usize {
+    pub(crate) fn leaf_at(&self, sr: f64) -> usize {
         let mut t = &self.tree;
         loop {
             match t {
