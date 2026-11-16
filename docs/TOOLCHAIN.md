@@ -58,16 +58,20 @@ ci/container.sh build            # build + tag pdlang-ci:c31, prints the image I
 ci/container.sh shell            # interactive shell inside the image
 ci/container.sh run <cmd> ...    # run one command inside it
 ci/run.sh quick|full|bench       # THE gate entry point: re-execs itself inside the image
-env -i HOME=$HOME PATH=/usr/bin:/bin KIROCREW_SCRATCH=<dir> bash ci/run.sh full   # fresh-shell reproduction
+env -i HOME=$HOME PATH=/usr/bin:/bin SCRATCH_DIR=<dir> PDLANG_HVCC_SRC=<hvcc> PDLANG_REFCACHE_DIR=<store> bash ci/run.sh full   # fresh-shell reproduction
 ```
 
-`ci/container.sh` bind-mounts, each at its SAME absolute host path: the repo /
-worktree root (rw), the hvcc checkout (ro), and `$KIROCREW_SCRATCH` (rw; cargo
-home, cargo target dir, HOME and every build/render). It runs as the HOST
+`ci/container.sh` bind-mounts the repo / worktree root (rw) and `$SCRATCH_DIR`
+(rw; cargo home, cargo target dir, HOME and every build/render), each at its
+SAME absolute host path, and the inputs at fixed in-container paths (the `C_*`
+values at its top): the hvcc checkout `$PDLANG_HVCC_SRC` (ro), the reference
+store `$PDLANG_REFCACHE_DIR` (rw), and, when set, `$PDLANG_FM_SRC` and
+`$PDLANG_PLIB_SRC` (ro). None has a host default: `PDLANG_HVCC_SRC` is required,
+`PDLANG_REFCACHE_DIR` too unless `PDLANG_REFCACHE=off`. It runs as the HOST
 uid:gid, so nothing in the tree or scratch becomes root-owned (checked: 0 files
-not owned by the host user after a full run). Overrides: `PDLANG_IMAGE`,
-`PDLANG_HVCC_SRC`, `KIROCREW_SCRATCH`, and (cycle 89) `PDLANG_REFCACHE` / `PDLANG_REFCACHE_DIR`
-(see "The hvcc reference store" below).
+not owned by the host user after a full run). Other settings: `PDLANG_IMAGE`,
+`PDLANG_REFCACHE` (see "The hvcc reference store" below); every one is listed in
+`ci/README.md` "Inputs".
 
 ## The wasm oracle in and out of the container (cycle 30, Plan D54)
 
@@ -102,10 +106,9 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
 `harness/forms/run_forms*.py` exploration scripts, `midi_vectors.py --verbatim` (it needs hvcc's C dir).
 `sweep-err` never runs hvcc.
 
-- **Where.** `/work/crew/workspace/pdlang-cache/hvcc-refs` (operator's path, a sibling of the
-  repo and of `pdlang-worktrees/`, untracked). `ci/container.sh` creates it when missing and mounts it
-  read-write at the same path, and passes the image ID (`PDLANG_IMAGE_ID`). `PDLANG_REFCACHE_DIR` overrides
-  the path (tests, a fresh store for a cold run). Layout: `entries/<key>/` (artifact files + `manifest.json`),
+- **Where.** The directory `PDLANG_REFCACHE_DIR` names, outside the tree (required unless `PDLANG_REFCACHE=off`;
+  a fresh directory gives a cold store). `ci/container.sh` creates it when missing and mounts it read-write at
+  its fixed in-container path (`C_REFCACHE`), and passes the image ID (`PDLANG_IMAGE_ID`). Layout: `entries/<key>/` (artifact files + `manifest.json`),
   `tmp/` (writers' staging).
 - **Key** = sha256 of the canonical JSON of: the route and artifact kind; the `.pd` file name and the sha256 of it
   and of every abstraction it can load (`pd_inputs`: whitespace / `;` tokens of each loaded file are looked up as
@@ -161,8 +164,8 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
 - **Summary line.** `ci/run.sh` prints one line when it ends (also on failure):
   `refcache: mode=on dir=... hits=H misses=M writes=W verified=V verify_mismatches=X corrupt=C bypass=B`
   (`python3 harness/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
-  `$KIROCREW_SCRATCH/refcache-stats.<pid>`, one line per event, appended by every harness process).
-- **The judge's cold check.** After any hvcc, toolchain, image, harness or shim change, and every few cycles:
+  `$SCRATCH_DIR/refcache-stats.<pid>`, one line per event, appended by every harness process).
+- **The Curator's cold check.** After any hvcc, toolchain, image, harness or shim change, and every few cycles:
   `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `ctlvec-pdlang`, `cyclone`, `forms-gate`). Every cached
   reference is rebuilt from scratch and compared with the store; exit non-zero names the key of any difference.
   Then the store is wrong: remove the named `entries/<key>` (or the whole store) and find out why before trusting

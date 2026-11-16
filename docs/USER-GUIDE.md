@@ -62,7 +62,9 @@ Everything below runs on Linux (x86-64). You need a checkout of the repository, 
 The repository carries a container image definition (`ci/Dockerfile`) with every tool at a pinned version
 ([TOOLCHAIN.md](TOOLCHAIN.md) lists the versions and their checksums). `ci/container.sh` builds the image the first time it
 is needed (a few minutes the first time) and runs a command in it with your working directory and your user id; the repository is
-mounted at the same path.
+mounted at the same path. It needs the hvcc checkout (`PDLANG_HVCC_SRC`) and a directory for the hvcc reference store
+(`PDLANG_REFCACHE_DIR`, or `PDLANG_REFCACHE=off`), which have no default; builds go to `SCRATCH_DIR`
+(default `/tmp/pdlang_ci_scratch`; [ci/README.md](../ci/README.md) "Inputs").
 From the root of the checkout:
 
 ```sh

@@ -9,12 +9,12 @@ accepted is in [docs/JUDGING.md](docs/JUDGING.md).
 
 | Path | What it holds |
 |---|---|
-| `src/`, `Cargo.toml`, `rust-toolchain.toml` | The compiler (one Rust crate). Module map: [docs/DESIGN-modules.md](docs/DESIGN-modules.md). |
+| `crates/`, `src/`, `Cargo.toml`, `rust-toolchain.toml` | The compiler, a Cargo workspace: the front end `crates/pdlang-front`, the control layer `crates/pdlang-control`, the lowering and object emit `crates/pdlang-codegen`, the command-line driver `crates/pdlang-driver`; the root crate (`src/`) is the `pdlang` binary and a library that re-exports them. Module map: [docs/DESIGN-modules.md](docs/DESIGN-modules.md). |
 | `ci/` | The gates and tools, all run in the pinned build container. Details: [ci/README.md](ci/README.md). |
 | `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/testdata/` holds the gate inputs (probes, rows, expected outputs, committed references). |
 | `examples/` | A C host program for a compiled patch; the user guide's commands are checked against it. |
 | `devx/` | The developer-experience suite. |
-| `docs/` | Design notes, the user guide, the object scoreboard (`STATUS.md`), the user's object list (`OBJECTS.md`) and the backlog. |
+| `docs/` | Design notes, the user guide, the object scoreboard (`STATUS.md`), the user's object list (`OBJECTS.md`). The backlog is not in this repository. |
 
 ## What you need
 
@@ -22,18 +22,21 @@ accepted is in [docs/JUDGING.md](docs/JUDGING.md).
   `ci/Dockerfile` (LLVM, Rust, wasi-sdk, wasmtime, the ARM toolchain and emcc, at
   the versions in [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md)). `ci/container.sh`
   builds it the first time it is needed.
-- **A scratch directory**, named by `KIROCREW_SCRATCH`. The scripts keep logs,
+- **A scratch directory**, named by `SCRATCH_DIR`. The scripts keep logs,
   the cargo target directory and build output there, never in the tree:
 
-      export KIROCREW_SCRATCH="$HOME/scratch/pdlang"
+      export SCRATCH_DIR="$HOME/scratch/pdlang"
 
-- **An hvcc checkout**, the reference compiler, named by `PDLANG_HVCC_SRC`. The
-  parity gates need it.
-- **Optional corpora**, used by some tiers and skipped with a note when absent:
-  the OWL patch library (`PDLANG_PLIB_SRC`) and FascinationMachine (`PDLANG_FM_SRC`).
+- **An hvcc checkout**, the reference compiler, named by `PDLANG_HVCC_SRC`
+  (required).
+- **A directory for the hvcc reference store**, named by `PDLANG_REFCACHE_DIR`
+  (required unless `PDLANG_REFCACHE=off`); created when missing.
+- **Optional corpora**: the OWL patch library (`PDLANG_PLIB_SRC`) and
+  FascinationMachine (`PDLANG_FM_SRC`). Unset means not mounted; the tiers that
+  need one say so and fail.
 
-The defaults of these variables are paths on the maintainer's machine; set them
-to your own copies. `ci/container.sh` lists every setting at its top.
+None of these has a default on the host; set them to your own copies.
+`ci/container.sh` lists every setting at its top.
 
 ## Build
 

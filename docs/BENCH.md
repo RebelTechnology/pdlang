@@ -644,7 +644,7 @@ optimised and the compiler is unchanged (C3): the pdlang binary is a release bui
 changed is the bench (`harness/bench_pd.py`, `harness/bench_pd_driver.c`, the new `harness/bench_fm.py`):
 
 - It builds pdlang with `cargo build --release` unless `--debug` or `--bin` says otherwise, and writes its log and
-  json to `$KIROCREW_SCRATCH/bench/` unless `--log` / `--json` name a file.
+  json to `$SCRATCH_DIR/bench/` unless `--log` / `--json` name a file.
 - hvcc is built with Python's `random` pinned (seed 1) when the patch **or one of its abstractions** has a `noise~`
   or `random`, and the hvcc-mode pdlang column gets the seeds hvcc baked into that same build
   (`param_vectors.hvcc_seeds`: `--noise-seed=` and `--random-seed=`, each position checked against hvcc's C). Until
@@ -671,7 +671,7 @@ profile and no Cortex-M cycle count (no hardware); `.text` is a static size. Evi
 ### Commands
 
 ```
-bash ci/container.sh run cargo build --release          # $KIROCREW_SCRATCH/pdlang_cargo_target/release/pdlang
+bash ci/container.sh run cargo build --release          # $SCRATCH_DIR/pdlang_cargo_target/release/pdlang
 sh 35ea9b65:harness/evidence/bench-cycle115/bench.sh              # bench_pd.py + bench_fm.py, 3 runs each, logs / json there
 python3 35ea9b65:harness/evidence/bench-cycle115/summarize.py 3 > 35ea9b65:harness/evidence/bench-cycle115/summary.md
 bash ci/gate.sh bench                                     # the same two benches, one run, log / json in scratch
@@ -1199,7 +1199,7 @@ workers running). Evidence: `35ea9b65:harness/evidence/oscchoice-cycle135/` (`be
 
 ### Command
 
-    bash ci/gate.sh bench          # in each worktree; then copy $KIROCREW_SCRATCH/bench/*.json
+    bash ci/gate.sh bench          # in each worktree; then copy $SCRATCH_DIR/bench/*.json
     python3 35ea9b65:harness/evidence/oscchoice-cycle135/bench_rows.py <master bench dir> <branch bench dir>
     ci/container.sh run sh 35ea9b65:harness/evidence/oscchoice-cycle135/codegen.sh <release pdlang> mca
 
