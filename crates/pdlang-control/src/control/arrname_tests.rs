@@ -18,7 +18,8 @@ const ARRS: &str = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array ta 4 float 1;\
                     #X coords 0 1 6 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n";
 
 fn pt(body: &str, mode: CompatMode) -> Patch {
-    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}{}", H, ARRS, body)).expect("parses");
+    let mut p =
+        crate::pdtree::parse_patch_file("t.pd", &format!("{}{}{}", H, ARRS, body)).expect("parses");
     p.compat = mode;
     p
 }
@@ -117,7 +118,12 @@ fn reading_subcommands_follow_the_named_table() {
     let cases: [(&str, usize, bool, &[&str]); 6] = [
         ("array size ta", 1, false, &["p: 4", "p: 6", "p: 4"]),
         ("array sum ta", 2, false, &["p: 10", "p: 170", "p: 10"]),
-        ("array get ta 1 2", 2, false, &["p: 2 3", "p: -20 30", "p: 2 3"]),
+        (
+            "array get ta 1 2",
+            2,
+            false,
+            &["p: 2 3", "p: -20 30", "p: 2 3"],
+        ),
         (
             "array max ta",
             2,
@@ -161,7 +167,12 @@ fn a_run_time_onset_and_count_are_the_boxs_own() {
         &[(4, 0, 5, 0)],
     );
     for m in PD_MODES {
-        assert_eq!(qprints(&pt(&body, m)), ["p: 5", "p: 10", "p: 90"], "{:?}", m);
+        assert_eq!(
+            qprints(&pt(&body, m)),
+            ["p: 5", "p: 10", "p: 90"],
+            "{:?}",
+            m
+        );
     }
 }
 
@@ -169,7 +180,13 @@ fn a_run_time_onset_and_count_are_the_boxs_own() {
 fn array_set_writes_the_named_table() {
     // `array set ta` re-targeted to `tb` writes `tb` (its cells); `array get` boxes read both tables back.
     let body = seq(
-        &["array set ta", "array get ta", "array get tb 0 3", "print a", "print b"],
+        &[
+            "array set ta",
+            "array get ta",
+            "array get tb 0 3",
+            "print a",
+            "print b",
+        ],
         &[
             ("7 8", 4, 0),
             ("symbol tb", 4, 2),
@@ -212,7 +229,12 @@ fn array_random_draws_over_the_named_table() {
     for m in PD_MODES {
         let a = qprints(&pt(&draws("array random ta"), m));
         let b = qprints(&pt(&draws("array random tb"), m));
-        assert_eq!(qprints(&pt(&switched, m)), [a[0].clone(), b[1].clone()], "{:?}", m);
+        assert_eq!(
+            qprints(&pt(&switched, m)),
+            [a[0].clone(), b[1].clone()],
+            "{:?}",
+            m
+        );
     }
 }
 
