@@ -2,7 +2,7 @@
 # ci/test.sh [cargo test args...]  -- run `cargo test` inside the pinned container
 # and print only what matters: compile errors, each failing test with its panic
 # message and location, and the `test result:` lines. The full log is kept under
-# $KIROCREW_SCRATCH/logs/. Run it from the root of your worktree.
+# $SCRATCH_DIR/logs/. Run it from the root of your worktree.
 #   ci/test.sh                          # the whole unit-test suite
 #   ci/test.sh qin_cycle100             # tests whose name contains the filter
 #   ci/test.sh --lib control::queue     # the library's tests under a path
@@ -13,14 +13,14 @@
 # harness self-tests); run `ci/gate.sh quick` before you report done.
 set -u
 # 10km's gate sets SCRATCH_DIR, the session's scratch directory.
-: "${KIROCREW_SCRATCH:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
-export KIROCREW_SCRATCH
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
+: "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
+export SCRATCH_DIR
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SCRATCH_DIR/pdlang_cargo_target}"
 here="$(cd "$(dirname "$0")" && pwd)"
-mkdir -p "$KIROCREW_SCRATCH/logs"
+mkdir -p "$SCRATCH_DIR/logs"
 # The worktree's name and this shell's PID make the log name unique per run, so two runs
 # started in the same second in one scratch do not share a log.
-log="$KIROCREW_SCRATCH/logs/test-$(date -u +%Y%m%dT%H%M%S)-$(basename "$(cd "$here/.." && pwd)")-$$.log"
+log="$SCRATCH_DIR/logs/test-$(date -u +%Y%m%dT%H%M%S)-$(basename "$(cd "$here/.." && pwd)")-$$.log"
 bash "$here/container.sh" run bash -c 'cargo test "$@"' cargo-test "$@" > "$log" 2>&1
 rc=$?
 python3 "$here/logsum.py" "$log" --max 40

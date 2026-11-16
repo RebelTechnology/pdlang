@@ -8,14 +8,14 @@
 #   ci/probe.sh my_probe.pd other.pd
 #   ci/probe.sh rows.txt -- --no-emcc
 # Prints the build errors (if any) and the result rows; the full log and
-# sweep's output dir are under $KIROCREW_SCRATCH/probe-<time>.
+# sweep's output dir are under $SCRATCH_DIR/probe-<time>.
 set -u
 # 10km's gate sets SCRATCH_DIR, the session's scratch directory.
-: "${KIROCREW_SCRATCH:=${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}}"
-export KIROCREW_SCRATCH
+: "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
+export SCRATCH_DIR
 [ $# -ge 1 ] || { sed -n 2,12p "$0"; exit 2; }
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
-out="$KIROCREW_SCRATCH/probe-$(date -u +%Y%m%dT%H%M%S)"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SCRATCH_DIR/pdlang_cargo_target}"
+out="$SCRATCH_DIR/probe-$(date -u +%Y%m%dT%H%M%S)"
 mkdir -p "$out"
 rows="$out/rows.txt"
 extra=()

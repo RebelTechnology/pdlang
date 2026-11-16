@@ -118,8 +118,9 @@
 # wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3, Python 3.12 hvcc venv, emcc 6.0.13, libpd 0.16.1).
 # Invoked on the host, this script re-execs itself through ci/container.sh (which builds the image on
 # first use); inside the image (PDLANG_CONTAINER=1) it runs the gate. So `ci/run.sh full` stays THE
-# entry point and `env -i HOME=... KIROCREW_SCRATCH=... PATH=/usr/bin:/bin bash ci/run.sh full`
-# reproduces it from a fresh shell (the host needs only docker + bash).
+# entry point and `env -i HOME=... SCRATCH_DIR=... PDLANG_HVCC_SRC=... PDLANG_REFCACHE_DIR=... PDLANG_FM_SRC=...
+# PDLANG_PLIB_SRC=... PATH=/usr/bin:/bin bash ci/run.sh full` reproduces it from a fresh shell (the host needs
+# only docker + bash; the host paths of the inputs have no default, ci/container.sh top).
 #
 # Exit 0 iff the selected tier passes. Any failure exits non-zero.
 set -uo pipefail
@@ -128,8 +129,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 
 if [ "${PDLANG_CONTAINER:-0}" != "1" ]; then
-  : "${KIROCREW_SCRATCH:=/tmp/pdlang_ci_scratch}"
-  export KIROCREW_SCRATCH
+  : "${SCRATCH_DIR:=/tmp/pdlang_ci_scratch}"
+  export SCRATCH_DIR
   cd "$ROOT" || exit 1
   exec bash "$HERE/container.sh" run bash "$HERE/run.sh" "$@"
 fi
@@ -137,9 +138,9 @@ fi
 # ---- inside the container: self-contained environment ----------------------
 # (LLVM_SYS_231_PREFIX, WASI_SDK, WASMTIME, ARM_GNU_BIN, EMCC, PDLANG_HVCC_PY come from
 # the image's ENV; scratch/cargo home/HOME are passed by ci/container.sh.)
-: "${KIROCREW_SCRATCH:?KIROCREW_SCRATCH must be set (ci/container.sh passes it)}"
-mkdir -p "$KIROCREW_SCRATCH"
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$KIROCREW_SCRATCH/pdlang_cargo_target}"
+: "${SCRATCH_DIR:?SCRATCH_DIR must be set (ci/container.sh passes it)}"
+mkdir -p "$SCRATCH_DIR"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SCRATCH_DIR/pdlang_cargo_target}"
 export WASMTIME="${WASMTIME:-/opt/wasmtime/wasmtime}"
 WASI_CLANG="$WASI_SDK/bin/clang"
 WASI_SYSROOT="$WASI_SDK/share/wasi-sysroot"
@@ -150,13 +151,14 @@ ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=no
 SRC="$ROOT"
 HARNESS="$ROOT/harness"
 REFS="$HARNESS/testdata"
-PATCH="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}/tests/pd/signal/test-osc.pd"
-BUILD="$KIROCREW_SCRATCH/pdlang_ci_build"
+HVCC_ROOT="${PDLANG_HVCC_SRC:?PDLANG_HVCC_SRC must be set (ci/container.sh passes it)}"
+PATCH="$HVCC_ROOT/tests/pd/signal/test-osc.pd"
+BUILD="$SCRATCH_DIR/pdlang_ci_build"
 mkdir -p "$BUILD"
 
 # hvcc reference store (harness/refcache.py, docs/TOOLCHAIN.md): every harness process appends
 # its cache events to this file; ONE summary line is printed when the run ends.
-export PDLANG_REFCACHE_STATS="$KIROCREW_SCRATCH/refcache-stats.$$"
+export PDLANG_REFCACHE_STATS="$SCRATCH_DIR/refcache-stats.$$"
 : > "$PDLANG_REFCACHE_STATS"
 trap 'python3 "$HARNESS/refcache.py" summary "$PDLANG_REFCACHE_STATS"; rm -f "$PDLANG_REFCACHE_STATS"' EXIT
 
@@ -284,7 +286,7 @@ build_candidates () {
 cli_hygiene () {
   say "CLI hygiene: --help exit 0 on stdout; errors exit 1 (pdlang: error:); internal usage exit 2; no file written"
   local d errf out rc err a
-  d=$(mktemp -d "$KIROCREW_SCRATCH/pdlang_cli.XXXXXX") || fail "mktemp failed"
+  d=$(mktemp -d "$SCRATCH_DIR/pdlang_cli.XXXXXX") || fail "mktemp failed"
   errf="$d.err"
   for a in "--help" "-h"; do
     out=$(cd "$d" && "$BIN" $a 2>"$errf"); rc=$?
@@ -397,7 +399,7 @@ sweep_quick () {
   say "sweep (quick): harness/sweep.py --corpus harness/corpus.txt --quick --jobs $jobs (nproc $(nproc 2>/dev/null || echo ?))"
   cd "$ROOT" || fail "no repo root"
   python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
-    --out "$KIROCREW_SCRATCH/pdlang_sweep_quick" --quick --jobs "$jobs"
+    --out "$SCRATCH_DIR/pdlang_sweep_quick" --quick --jobs "$jobs"
   rc=$?
   echo "sweep (quick) wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "quick sweep: at least one corpus row fails the bar (sweep.py rc=$rc; failing rows listed above)"
@@ -443,7 +445,7 @@ full () {
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
 # rows) and harness/bench_fm.py (FascinationMachine I-V), each pdlang mode vs hvcc -O2 and libpd,
-# thumbv7em .text, on a release pdlang; logs / json in $KIROCREW_SCRATCH/bench/. Fails only on a
+# thumbv7em .text, on a release pdlang; logs / json in $SCRATCH_DIR/bench/. Fails only on a
 # harness error, never on a number. BENCH_ARGS: extra options for both.
 bench () {
   versions
@@ -455,7 +457,7 @@ bench () {
   # shellcheck disable=SC2086
   python3 "$HARNESS/bench_fm.py" --bin "$rbin" ${BENCH_ARGS:-} || fail "bench_fm.py harness error"
   # "tier: PASS" = both harnesses ran (ci/logsum.py shows it); the numbers are never a verdict
-  say "bench tier: PASS (both benches ran; numbers above and in $KIROCREW_SCRATCH/bench/ are report-only — no perf claim, C6)"
+  say "bench tier: PASS (both benches ran; numbers above and in $SCRATCH_DIR/bench/ are report-only — no perf claim, C6)"
 }
 
 # sweep tier: the full corpus sweep. Builds pdlang exactly as `full` does (cargo build, debug),
@@ -479,7 +481,7 @@ sweep () {
   [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
   say "sweep: harness/sweep.py --corpus harness/corpus.txt ${args[*]}"
   python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus.txt" \
-    --out "$KIROCREW_SCRATCH/pdlang_sweep" "${args[@]}"
+    --out "$SCRATCH_DIR/pdlang_sweep" "${args[@]}"
   rc=$?
   echo "sweep tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "sweep: at least one corpus row fails the bar (sweep.py rc=$rc; failing rows listed above)"
@@ -507,7 +509,7 @@ sweep_neg () {
   [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
   say "sweep-neg: harness/sweep.py --corpus harness/corpus-negative.txt --quick ${args[*]}"
   python3 "$HARNESS/sweep.py" --bin "$BIN" --corpus "$HARNESS/corpus-negative.txt" --quick \
-    --out "$KIROCREW_SCRATCH/pdlang_sweep_neg" "${args[@]}"
+    --out "$SCRATCH_DIR/pdlang_sweep_neg" "${args[@]}"
   rc=$?
   echo "sweep-neg tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "sweep-neg: the negative corpus did not fail exactly as expected (sweep.py rc=$rc; UNEXPECTED rows listed above)"
@@ -530,7 +532,7 @@ sweep_err_run () {  # $1 = pdlang binary, rest = extra sweep.py args
   [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
   say "sweep-err: harness/sweep.py --corpus harness/corpus-errors.txt ${args[*]}"
   python3 "$HARNESS/sweep.py" --bin "$bin" --corpus "$HARNESS/corpus-errors.txt" \
-    --out "$KIROCREW_SCRATCH/pdlang_sweep_err" "${args[@]}"
+    --out "$SCRATCH_DIR/pdlang_sweep_err" "${args[@]}"
   rc=$?
   echo "sweep-err wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "sweep-err: at least one expected hard error was not refused as expected (sweep.py rc=$rc; failing rows listed above)"
@@ -548,7 +550,7 @@ pdcheck_run () {  # $1 = pdlang binary, rest = extra pdcheck.py args
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   say "pdcheck: harness/pdcheck.py (every corpus patch, -fcompat=libpd unless --compat is given, -c / render-emit-mul / render-emit-ctx) $*"
-  python3 "$HARNESS/pdcheck.py" --bin "$bin" --out "$KIROCREW_SCRATCH/pdlang_pdcheck" "$@"
+  python3 "$HARNESS/pdcheck.py" --bin "$bin" --out "$SCRATCH_DIR/pdlang_pdcheck" "$@"
   rc=$?
   echo "pdcheck leg wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "pdcheck: a corpus patch crashed pdlang, or a patch is missing (pdcheck.py $* rc=$rc; listed above)"
@@ -580,12 +582,12 @@ pdref_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, tes
   [ -f "$held" ] || fail "pdref gate ($mode): no held baseline at $held"
   inf=""
   for m in $PDREF_HOLD_INF_MODES; do [ "$m" = "$mode" ] && inf="--hold-inf"; done
-  cur="$KIROCREW_SCRATCH/pdlang_pdref_gate/pdref-$mode.json"
-  mkdir -p "$KIROCREW_SCRATCH/pdlang_pdref_gate"
+  cur="$SCRATCH_DIR/pdlang_pdref_gate/pdref-$mode.json"
+  mkdir -p "$SCRATCH_DIR/pdlang_pdref_gate"
   rm -f "$cur"
   say "pdref gate ($mode): harness/pdref.py --pdlang-arg=-fcompat=$mode vs $base and $held${inf:+ ($inf)}"
   python3 "$HARNESS/pdref.py" --bin "$bin" --pdlang-arg="-fcompat=$mode" \
-    --out "$KIROCREW_SCRATCH/pdlang_pdref_gate/$mode" --json "$cur"
+    --out "$SCRATCH_DIR/pdlang_pdref_gate/$mode" --json "$cur"
   rc=$?
   [ $rc -eq 0 ] && [ -s "$cur" ] || fail "pdref gate ($mode): runner error (pdref.py rc=$rc, report $cur)"
   dev="$HARNESS/baselines/deviations-$mode.txt"
@@ -636,8 +638,8 @@ plibpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, te
   cd "$ROOT" || fail "no repo root"
   [ -f "$base" ] || fail "plibpd gate ($mode): no baseline at $base"
   say "plibpd gate ($mode): harness/plibpd.py --mode $mode vs $base (driven OWL library patches vs libpd)"
-  python3 "$HARNESS/plibpd.py" --bin "$bin" --mode "$mode" --work "$KIROCREW_SCRATCH/pdlang_plibpd_gate" \
-    --json "$KIROCREW_SCRATCH/pdlang_plibpd_gate/plibpd-$mode.full.json" --baseline "$base"
+  python3 "$HARNESS/plibpd.py" --bin "$bin" --mode "$mode" --work "$SCRATCH_DIR/pdlang_plibpd_gate" \
+    --json "$SCRATCH_DIR/pdlang_plibpd_gate/plibpd-$mode.full.json" --baseline "$base"
   rc=$?
   echo "plibpd gate wall time ($mode): $(( $(date +%s) - t0 )) s"
   [ $rc -eq 2 ] && fail "plibpd gate ($mode): runner error (plibpd.py rc=2)"
@@ -681,8 +683,8 @@ fmpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, $4 =
   cd "$ROOT" || fail "no repo root"
   [ -f "$base" ] || fail "fmpd gate ($mode): no baseline at $base"
   say "fmpd gate ($mode): harness/fmpd.py --mode $mode vs $base (FascinationMachine I-V vs libpd)"
-  python3 "$HARNESS/fmpd.py" --bin "$bin" --mode "$mode" --work "$KIROCREW_SCRATCH/pdlang_fmpd_gate" \
-    --json "$KIROCREW_SCRATCH/pdlang_fmpd_gate/fmpd-$mode.full.json" --baseline "$base" ${dev:+--deviations "$dev"}
+  python3 "$HARNESS/fmpd.py" --bin "$bin" --mode "$mode" --work "$SCRATCH_DIR/pdlang_fmpd_gate" \
+    --json "$SCRATCH_DIR/pdlang_fmpd_gate/fmpd-$mode.full.json" --baseline "$base" ${dev:+--deviations "$dev"}
   rc=$?
   echo "fmpd gate wall time ($mode): $(( $(date +%s) - t0 )) s"
   [ $rc -eq 2 ] && fail "fmpd gate ($mode): runner error (fmpd.py rc=2)"
@@ -730,7 +732,7 @@ plibpd () {
   say "plibpd self-test (harness/test_plibpd.py)"
   python3 "$HARNESS/test_plibpd.py" || fail "harness/test_plibpd.py failed"
   say "plibpd: harness/plibpd.py (driven OWL library patches, vanilla Pd vs pdlang)"
-  python3 "$HARNESS/plibpd.py" --bin "$BIN" --work "$KIROCREW_SCRATCH/pdlang_plibpd" "$@"
+  python3 "$HARNESS/plibpd.py" --bin "$BIN" --work "$SCRATCH_DIR/pdlang_plibpd" "$@"
   rc=$?
   echo "plibpd tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "plibpd: rc=$rc (2 = runner error, 1 = a --baseline gate failure)"
@@ -752,11 +754,11 @@ variants () {
   say "variants self-test (harness/test_variants.py)"
   python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
   say "variants: harness/variants.py (Pd-equivalent edited copies vs the row, vanilla Pd vs pdlang)"
-  python3 "$HARNESS/variants.py" --bin "$BIN" --work "$KIROCREW_SCRATCH/pdlang_variants" "$@"
+  python3 "$HARNESS/variants.py" --bin "$BIN" --work "$SCRATCH_DIR/pdlang_variants" "$@"
   rc=$?
   echo "variants tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "variants: rc=$rc (1 = a variant changed Pd or has no SNR, 2 = a spec or runner error)"
-  say "variants tier: PASS (results: $KIROCREW_SCRATCH/pdlang_variants/results.txt unless --work)"
+  say "variants tier: PASS (results: $SCRATCH_DIR/pdlang_variants/results.txt unless --work)"
 }
 
 pdcheck () {
@@ -791,7 +793,7 @@ sweep_err () {
 # on a non-zero exit, a missing `MODEL EXACT` line, or any non-zero diff_native /
 # diff_emcc / schedule_vs_model count (diff_emcc_vs_native and mutant_* counts are
 # reported, not gated: mutants are SUPPOSED to differ). No pdlang build needed.
-HVCC_SIGNAL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/signal"
+HVCC_SIGNAL="$HVCC_ROOT/tests/pd/signal"
 model_check () {  # $1 = label, $2 = log file, $3 = rc
   local label="$1" log="$2" rc="$3" bad
   [ "$rc" -eq 0 ] || fail "model ($label): exit $rc"
@@ -822,7 +824,7 @@ model_legs () {
   local t0 rc log
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  log="$KIROCREW_SCRATCH/pdlang_model"; mkdir -p "$log"
+  log="$SCRATCH_DIR/pdlang_model"; mkdir -p "$log"
   say "model: harness/delay_model.py --emcc (verbatim test-delwrite.pd, default geometries)"
   python3 "$HARNESS/delay_model.py" --emcc --scratch "$log/delay" 2>&1 | tee "$log/delay.log"
   rc=${PIPESTATUS[0]}
@@ -939,14 +941,14 @@ CTLVEC_FM74="$HARNESS/testdata/fm10-cycle74/probes"             # shared run-tim
 CTLVEC_JUDGE74="$HARNESS/testdata/judge-probes-cycle74/probes"  # j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
 CTLVEC_FM75="$HARNESS/testdata/fm11-cycle75/probes"             # the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
 CTLVEC_JUDGE75="$HARNESS/testdata/judge-probes-cycle75/probes"  # j75b (Rule R with a `* 0.75` scale, two messages per tick, the period changed at run time)
-HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
+HVCC_CONTROL="$HVCC_ROOT/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   say "ctlvec-pdlang: harness/control_vectors.py --pdlang (99 hvcc control tests + 6 expect-error/-warning + 129 probes + 21 negatives + 20 long-render rows; cycle 73: + 5 probes + 2 negatives; cycle 74: + 6 probes + 2 negatives; cycle 75: + 5 probes)"
   python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 \
-    --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_pdlang" \
+    --scratch "$SCRATCH_DIR/pdlang_ctlvec_pdlang" \
     --probe "$CTLVEC_PROBES/p1_g_floats.pd" --probe "$CTLVEC_PROBES/p2_symbols_dollar.pd" \
     --probe "$CTLVEC_PROBES/p3_order_width_dac.pd" --probe-fail "$CTLVEC_PROBES/n1_order_reversed.pd" \
     --probe "$CTLVEC_PROBES40/f1_fanout_msgs.pd" --probe "$CTLVEC_PROBES40/f2_fanout_hot_cold.pd" \
@@ -1113,7 +1115,7 @@ midivec_run () {
     probes+=($(cat "$f"))
   done
   say "midivec: harness/midi_vectors.py --pdlang (13 hvcc test_midi + 13 test_midi_out vectors + 15 probes + 2 negatives)"
-  python3 "$HARNESS/midi_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_midivec" "${probes[@]}" "$@"
+  python3 "$HARNESS/midi_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_midivec" "${probes[@]}" "$@"
   rc=$?
   echo "midivec wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "midivec: a pdlang MIDI trace differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
@@ -1149,7 +1151,7 @@ cyclone_run () {
     probes+=($(cat "$f"))
   done
   say "cyclone: harness/control_vectors.py --suite signal_cyclone --pdlang (12 hvcc test_signal_cyclone vectors + 13 probes + 2 negatives)"
-  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_cyclone" "${probes[@]}" "$@"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_ctlvec_cyclone" "${probes[@]}" "$@"
   rc=$?
   echo "cyclone wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "cyclone: a pdlang trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -1187,7 +1189,7 @@ ctlexpr_run () {
     probes+=($(cat "$f"))
   done
   say "ctlexpr: harness/control_vectors.py --suite control_expr --pdlang (47 hvcc test_control_expr vectors + 12 probes + 1 negative)"
-  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_ctlexpr" "${probes[@]}" "$@"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_ctlvec_ctlexpr" "${probes[@]}" "$@"
   rc=$?
   echo "ctlexpr wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlexpr: a pdlang trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -1224,7 +1226,7 @@ sigexpr_run () {
     probes+=($(cat "$f"))
   done
   say "sigexpr: harness/control_vectors.py --suite signal_expr --pdlang (48 hvcc test_signal_expr vectors + 4 probes + 1 negative)"
-  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec_sigexpr" "${probes[@]}" "$@"
+  python3 "$HARNESS/control_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_ctlvec_sigexpr" "${probes[@]}" "$@"
   rc=$?
   echo "sigexpr wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "sigexpr: a pdlang trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -1302,7 +1304,7 @@ ctlexpr_pd_run () {  # $1 = pdlang binary
   cd "$ROOT" || fail "no repo root"
   local src="${HVCC_CONTROL%/control}/control_expr"
   for mode in libpd pdlang; do
-    w="$KIROCREW_SCRATCH/pdlang_ctlexpr_pd/$mode"
+    w="$SCRATCH_DIR/pdlang_ctlexpr_pd/$mode"
     mkdir -p "$w/rows"
     rows="$w/rows.txt"
     : > "$rows"
@@ -1370,7 +1372,7 @@ sigexpr_pd_run () {  # $1 = pdlang binary
   n=$(ls "$src"/*.pd | wc -l)
   [ "$n" -eq 52 ] || fail "sigexpr-pd: $n .pd files in $src, want hvcc's 52"
   for mode in libpd pdlang; do
-    w="$KIROCREW_SCRATCH/pdlang_sigexpr_pd/$mode"
+    w="$SCRATCH_DIR/pdlang_sigexpr_pd/$mode"
     mkdir -p "$w/rows"
     rows="$w/rows.txt"
     : > "$rows"
@@ -1441,7 +1443,7 @@ fexpr_pd_run () {  # $1 = pdlang binary
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
-    w="$KIROCREW_SCRATCH/pdlang_fexpr_pd/$mode"
+    w="$SCRATCH_DIR/pdlang_fexpr_pd/$mode"
     mkdir -p "$w"
     rows="$w/rows.txt"
     : > "$rows"
@@ -1522,7 +1524,7 @@ tabsig_pd_run () {  # $1 = pdlang binary
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
-    w="$KIROCREW_SCRATCH/pdlang_tabsig_pd/$mode"
+    w="$SCRATCH_DIR/pdlang_tabsig_pd/$mode"
     mkdir -p "$w"
     rows="$w/rows.txt"
     : > "$rows"
@@ -1600,7 +1602,7 @@ TABSIG_HV_ROWS="${TABSIG_HV_ROWS:-$HARNESS/rows-tabsig-hv.txt}"
 tabsig_hv_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc w
   t0=$(date +%s)
-  w="$KIROCREW_SCRATCH/pdlang_tabsig_hv"
+  w="$SCRATCH_DIR/pdlang_tabsig_hv"
   say "tabsig-hv: harness/sweep.py --corpus $TABSIG_HV_ROWS (hvcc mode vs hvcc, native + wasm)"
   python3 "$HARNESS/sweep.py" --bin "$bin" --corpus "$TABSIG_HV_ROWS" --n 1 --emcc-n 1 --jobs 4 --out "$w"
   rc=$?
@@ -1678,7 +1680,7 @@ vanobj_pd_run () {  # $1 = pdlang binary
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
-    w="$KIROCREW_SCRATCH/pdlang_vanobj_pd/$mode"
+    w="$SCRATCH_DIR/pdlang_vanobj_pd/$mode"
     mkdir -p "$w"
     rows="$w/rows.txt"
     : > "$rows"
@@ -1767,7 +1769,7 @@ paramvec_run () {
     rows+=($(cat "$f"))
   done
   say "paramvec: harness/param_vectors.py --pdlang (host parameters + run-time control + audio input + signal sub-patches + hvcc speed patches: 119 probes (91 with audio, incl. OwlProgram HeavyTest.pd, witch-template.pd, template.pd, hvcc test-00-fire / test-01-fire / test-03-fire / test-10..15-obj-*, 9 signal sub-patch rows, env~ probes, GOP / \$N-class abstraction probes, 10 delay-line-in-a-sub-patch rows, 12 tgl / phasor~ / snapshot~ queue rows, 9 lop~ / hip~ cutoff / osc~ phase / unfed tgl queue rows, 5 vcf~ / vd~ extra-arg rows, 4 s~ / r~ in a signal sub-patch rows, 9 declared-range pending-proof rows) + 23 negatives + 2 OWL descriptor rows)"
-  python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$KIROCREW_SCRATCH/pdlang_paramvec" "${rows[@]}" "$@"
+  python3 "$HARNESS/param_vectors.py" --pdlang "$bin" --jobs 4 --scratch "$SCRATCH_DIR/pdlang_paramvec" "${rows[@]}" "$@"
   rc=$?
   echo "paramvec wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "paramvec: a host-parameter trace or descriptor differs from the golden / hvcc, or the negative row was not rejected (rc=$rc)"
@@ -1801,7 +1803,7 @@ ctlvec () {
   done
   [ $has_jobs -eq 1 ] || args=(--jobs 4 "${args[@]}")
   say "ctlvec: harness/control_vectors.py ${args[*]}"
-  python3 "$HARNESS/control_vectors.py" --scratch "$KIROCREW_SCRATCH/pdlang_ctlvec" "${args[@]}"
+  python3 "$HARNESS/control_vectors.py" --scratch "$SCRATCH_DIR/pdlang_ctlvec" "${args[@]}"
   rc=$?
   echo "ctlvec tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec: control_vectors.py exit $rc (runner error, or a non-OK row under --strict)"
@@ -1823,7 +1825,7 @@ fm () {
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
   say "fm: harness/fm_report.py (FascinationMachine I..V, report-only)"
-  python3 "$HARNESS/fm_report.py" --pdlang "$BIN" --scratch "$KIROCREW_SCRATCH/pdlang_fm" "$@"
+  python3 "$HARNESS/fm_report.py" --pdlang "$BIN" --scratch "$SCRATCH_DIR/pdlang_fm" "$@"
   rc=$?
   echo "fm wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "fm: runner error (rc=$rc)"
@@ -1849,7 +1851,7 @@ fm_gate_run () {
   say "fm gate: harness/fm_report.py --gate ${FM_GATE_PATCHES[*]} (FascinationMachine patches that match hvcc; the rest report-only)"
   for r in "${FM_GATE_ROWS[@]}"; do
     g="${r%%:*}"; ev="${r#*:}"
-    python3 "$HARNESS/fm_report.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_fm_gate" \
+    python3 "$HARNESS/fm_report.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_fm_gate" \
       --events-dir "$ev" --top "$g" --gate "$g"
     r=$?
     [ $rc -eq 0 ] && rc=$r
@@ -1878,7 +1880,7 @@ pdref () {
   python3 "$HARNESS/test_pdref.py" || fail "harness/test_pdref.py failed"
   say "pdref: harness/pdref.py (vanilla Pd vs hvcc vs pdlang, report-only)"
   # no --bin: pdref.py defaults to $CARGO_TARGET_DIR/debug/pdlang, the binary built above
-  python3 "$HARNESS/pdref.py" --out "$KIROCREW_SCRATCH/pdlang_pdref" "$@"
+  python3 "$HARNESS/pdref.py" --out "$SCRATCH_DIR/pdlang_pdref" "$@"
   rc=$?
   echo "pdref tier wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "pdref: runner error (rc=$rc)"
@@ -1903,7 +1905,7 @@ plib () {
   say "plib self-test (harness/test_plib.py: main-file rule, events, seed mapping, refusal causes)"
   python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
   say "plib: harness/plib/plib_report.py (OWL patch library, report-only)"
-  python3 "$HARNESS/plib/plib_report.py" --pdlang "$BIN" --scratch "$KIROCREW_SCRATCH/pdlang_plib" "$@"
+  python3 "$HARNESS/plib/plib_report.py" --pdlang "$BIN" --scratch "$SCRATCH_DIR/pdlang_plib" "$@"
   rc=$?
   echo "plib wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "plib: runner error (rc=$rc)"
@@ -1922,7 +1924,7 @@ plib_gate_run () {
   say "plib gate self-test (harness/test_plib.py: gate-list parsing + verdict check, event generator, seeds, causes)"
   python3 "$HARNESS/test_plib.py" || fail "harness/test_plib.py failed"
   say "plib gate: harness/plib/plib_report.py --gate (OWL library patches that match hvcc; the rest report-only via ci/run.sh plib)"
-  python3 "$HARNESS/plib/plib_report.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_plib_gate" --gate "$@"
+  python3 "$HARNESS/plib/plib_report.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_plib_gate" --gate "$@"
   rc=$?
   echo "plib gate wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "plib gate: a gated OWL library patch no longer matches hvcc (rc=1) or a runner error (rc=2) (rc=$rc)"
@@ -1947,7 +1949,7 @@ forms_gate_run () {
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   say "forms gate: harness/forms/gate.py (B-OP6 form inventory, every passing row of batch 1-19 + the cycle-81 binop, cycle-82 B90, cycle-83 B91, cycle-84 B92, cycle-85 B95, cycle-86 B78d, cycle-87 B98, cycle-88 B99, cycle-89 B99a, cycle-90 cyccmp, cycle-91 cycbit and B89, cycle-92 binop rows; legs sig ctl par midi)"
-  python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_forms_gate"
+  python3 "$HARNESS/forms/gate.py" --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_forms_gate"
   rc=$?
   echo "forms gate wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "forms gate: a form row that matched hvcc no longer does (or a runner error) (rc=$rc)"
@@ -1979,7 +1981,7 @@ vanilla_inv_run () {  # $1 = pdlang binary
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   say "vanilla-inv: harness/forms/vanilla.py --check (vanilla Pd 0.56-5's boxes, pdlang per mode, vs harness/forms/vanilla-0.56-5.tsv)"
-  python3 "$HARNESS/forms/vanilla.py" --check --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_vanilla_inv"
+  python3 "$HARNESS/forms/vanilla.py" --check --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_vanilla_inv"
   rc=$?
   echo "vanilla-inv wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "vanilla-inv: a box's Pd result or pdlang result per mode differs from harness/forms/vanilla-0.56-5.tsv, docs/FORMS.md is stale, or the scope check failed (an excluded row lowered or unknown instead of refused, or docs/VANILLA-SCOPE.md's list / counts off) (rc=$rc)"
@@ -2008,7 +2010,7 @@ hvcc_scope_run () {  # $1 = pdlang binary
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   say "hvcc-scope: harness/hvcc_scope.py --check (hvcc's supported.md, hvcc vs pdlang hvcc mode, vs harness/hvcc-scope.tsv)"
-  python3 "$HARNESS/hvcc_scope.py" --check --pdlang "$bin" --scratch "$KIROCREW_SCRATCH/pdlang_hvcc_scope" --jobs 4
+  python3 "$HARNESS/hvcc_scope.py" --check --pdlang "$bin" --scratch "$SCRATCH_DIR/pdlang_hvcc_scope" --jobs 4
   rc=$?
   echo "hvcc-scope wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "hvcc-scope: a supported.md row, hvcc's verdict or pdlang's hvcc-mode result differs from harness/hvcc-scope.tsv (rc=$rc)"
@@ -2051,7 +2053,7 @@ example_run () {
   t0=$(date +%s)
   say "example: docs/USER-GUIDE.md commands + examples/host-c vs the harness render + docs/OBJECTS.md (examples/check_example.py)"
   cd "$ROOT" || fail "no repo root"
-  python3 "$ROOT/examples/check_example.py" --repo "$ROOT" --pdlang "$bin" --out "$KIROCREW_SCRATCH/pdlang_example" \
+  python3 "$ROOT/examples/check_example.py" --repo "$ROOT" --pdlang "$bin" --out "$SCRATCH_DIR/pdlang_example" \
     --wasmtime "$WASMTIME" --wasi-sdk "$WASI_SDK"
   rc=$?
   echo "example wall time: $(( $(date +%s) - t0 )) s"
