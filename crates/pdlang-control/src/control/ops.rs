@@ -48,7 +48,7 @@ pub enum BinOp {
     /// stateful `__atan2`, `cBinop_init(.., 1.0f)` from heavy.ir.json `y` = 1).
     Atan2,
     /// Cycle 133 (w1-pdbinop): Pd 0.56-5's x_arithmetic.c binops (libpd / pdlang mode only, [`pd_binop`]), as
-    /// libpd.a's `-ffast-math` x_arithmetic.o computes them (`harness/evidence/pdbinop-cycle133/RESULTS.md`).
+    /// libpd.a's `-ffast-math` x_arithmetic.o computes them (`35ea9b65:harness/evidence/pdbinop-cycle133/RESULTS.md`).
     /// `binop3_div_bang`: `n2 = |(int) f2|` (0 -> 1), `n1 = (int) f1`, `n1 < 0 ? n1 - (n2 - 1) : n1`, then `n1 / n2`
     /// (the floor of the quotient).
     PdIntDiv,
@@ -671,7 +671,7 @@ pub(crate) fn is_pd_acoustic(op: UnOp) -> bool {
 }
 
 /// Cycle 127 (w1-pdmtof): the double constants of libpd.a's `x_acoustics.o` (Pd 0.56-5, the `-ffast-math`
-/// build; `harness/evidence/pdmtof-cycle127/RESULTS.md` section 1), as their bit patterns: mtof `0.0577622650`,
+/// build; `35ea9b65:harness/evidence/pdmtof-cycle127/RESULTS.md` section 1), as their bit patterns: mtof `0.0577622650`,
 /// `8.17579891564`; ftom `0.12231220585`, `17.3123405046`; powtodb / rmstodb `10/LOGTEN`, `20/LOGTEN`, the
 /// shared `100.0`; dbtopow / dbtorms `LOGTEN*0.1`, `LOGTEN*0.05`.
 pub mod pd_acoustic_k {
@@ -687,7 +687,7 @@ pub mod pd_acoustic_k {
 }
 
 /// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics on a float, as libpd.a's `x_acoustics.o` computes it
-/// (disassembly in `harness/evidence/pdmtof-cycle127/RESULTS.md`): float compares and clamps, the arithmetic in
+/// (disassembly in `35ea9b65:harness/evidence/pdmtof-cycle127/RESULTS.md`): float compares and clamps, the arithmetic in
 /// double with libm `exp` / `log`, rounded once to float.
 /// - mtof: `f <= -1500` -> 0; else `x = f < 1499 ? f : 1499` (`minss`), `exp(A * (double)x) * B`.
 /// - ftom: `f > 0` ? `log(A * (double)f) * B` : -1500.

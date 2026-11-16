@@ -149,7 +149,7 @@ ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=no
 
 SRC="$ROOT"
 HARNESS="$ROOT/harness"
-REFS="$HARNESS/evidence"
+REFS="$HARNESS/testdata"
 PATCH="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}/tests/pd/signal/test-osc.pd"
 BUILD="$KIROCREW_SCRATCH/pdlang_ci_build"
 mkdir -p "$BUILD"
@@ -226,7 +226,7 @@ quick () {
 # Build pdlang once; emit + link the per-target candidate renderers. Every
 # emit compiles the upstream test-osc.pd FILE ($PATCH) through the graph walk
 # (render-emit-mul{,-wasm,-arm}); ref_cmps compares -O0 copies of them with the
-# committed refs harness/evidence/pdlang_render*.
+# committed refs harness/testdata/pdlang_render*.
 build_candidates () {
   cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
@@ -338,7 +338,7 @@ cli_hygiene () {
 # The native .o is emitted for the HOST cpu (get_host_cpu_name/features), so its bytes
 # depend on the machine: it is compared and REPORTED, not gated.
 ref_cmps () {
-  say "committed-ref cmps (harness/evidence/pdlang_render*)"
+  say "committed-ref cmps (harness/testdata/pdlang_render*)"
   local f
   for f in pdlang_render.ll pdlang_render_wasm.ll pdlang_render_wasm.o \
            pdlang_render_arm.ll pdlang_render_arm.o; do
@@ -852,17 +852,17 @@ model_legs () {
 # goldens), LINE-EXACT vs the golden AND hvcc HV_SIMD_NONE native (gcc) AND hvcc emcc/wasmtime;
 # a negative probe (golden deliberately wrong) must be rejected; every mutant (lifo, del_plus1,
 # metro_float, block_ts, flush_keep_ts, recv_shallow_first) must change >= 1 trace.
-TIMED_PROBES="$HARNESS/evidence/timedmodel-cycle44/probes"
+TIMED_PROBES="$HARNESS/testdata/timedmodel-cycle44/probes"
 timed_model_leg () {  # $1 = log dir
   local log="$1" rc rows bad mu
   say "model: harness/control_timed_model.py --hvcc --emcc --mutants (6 timed control vectors + 4 probes + judge j12 j13 j14 j15 + 1 negative)"
   python3 "$HARNESS/control_timed_model.py" --hvcc --emcc --mutants --scratch "$log/timed" \
     --probe "$TIMED_PROBES/t1_del_same_sample_fifo.pd" --probe "$TIMED_PROBES/t2_metro_stopped_by_del_timer.pd" \
     --probe "$TIMED_PROBES/t3_pipe_pending_flush_slots.pd" --probe "$TIMED_PROBES/t4_loadbang_subpatch_depth.pd" \
-    --probe "$HARNESS/evidence/judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd" \
-    --probe "$HARNESS/evidence/judge-probes-cycle45/probes/j13_del_float_left_pipe_list_timer.pd" \
-    --probe "$HARNESS/evidence/judge-probes-cycle45/probes/j14_pipe_flush_slot_order_timer.pd" \
-    --probe "$HARNESS/evidence/judge-probes-cycle46/probes/j15_metro_float_start_stop0_period_tie.pd" \
+    --probe "$HARNESS/testdata/judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd" \
+    --probe "$HARNESS/testdata/judge-probes-cycle45/probes/j13_del_float_left_pipe_list_timer.pd" \
+    --probe "$HARNESS/testdata/judge-probes-cycle45/probes/j14_pipe_flush_slot_order_timer.pd" \
+    --probe "$HARNESS/testdata/judge-probes-cycle46/probes/j15_metro_float_start_stop0_period_tie.pd" \
     --probe-fail "$TIMED_PROBES/n1_del_fifo_reversed.pd" 2>&1 | tee "$log/timed.log"
   rc=${PIPESTATUS[0]}
   [ "$rc" -eq 0 ] || fail "model (timed): exit $rc"
@@ -893,52 +893,52 @@ model () {
 # --probe-sr SR:FILE, --probe-hvcc ITERS:FILE and --probe-it ITERS:FILE: see harness/control_vectors.py.
 # The probe dirs below are gate inputs: *_JUDGE* hold the jN review probes, *_RETIRED* former
 # corpus-errors rows that now compile.
-CTLVEC_PROBES="$HARNESS/evidence/print-cycle39/probes"
-CTLVEC_PROBES40="$HARNESS/evidence/ctlbinop-cycle40/probes"   # fan-out + binop probes
-CTLVEC_JUDGE39="$HARNESS/evidence/judge-probes-cycle39/probes"  # j1 / j2
-CTLVEC_PROBES41="$HARNESS/evidence/ctlmsg-cycle41/probes"      # ',' / ';' / s-r bus / sub-patch probes
-CTLVEC_JUDGE40="$HARNESS/evidence/judge-probes-cycle40/probes"  # j5 / j6
-CTLVEC_PROBES42="$HARNESS/evidence/ctlmath-cycle42/probes"     # binop / unop / bang / number probes
-CTLVEC_JUDGE41="$HARNESS/evidence/judge-probes-cycle41/probes"  # j7 / j8
-CTLVEC_PROBES43="$HARNESS/evidence/ctlvalue-cycle43/probes"    # value / routing / conversion probes
-CTLVEC_JUDGE42="$HARNESS/evidence/judge-probes-cycle42/probes"  # j9
-CTLVEC_JUDGE43="$HARNESS/evidence/judge-probes-cycle43/probes"  # j10
-CTLVEC_PROBES44="$HARNESS/evidence/ctllist-cycle44/probes"     # list family / pack s / until probes
-CTLVEC_JUDGE44="$HARNESS/evidence/judge-probes-cycle44/probes"  # j11
-CTLVEC_PROBES45="$HARNESS/evidence/ctltimed-cycle45/probes"    # static timed class (del / pipe / timer)
-CTLVEC_RETIRED45="$HARNESS/evidence/ctltimed-cycle45/retired"  # former corpus-errors rows (now lowered)
-CTLVEC_JUDGE45="$HARNESS/evidence/judge-probes-cycle45/probes"  # j13 / j14
-CTLVEC_PROBES46="$HARNESS/evidence/ctlqueue-cycle46/probes"    # run-time control queue (metro / control line)
-CTLVEC_RETIRED46="$HARNESS/evidence/ctlqueue-cycle46/retired"  # former corpus-errors rows (now lowered)
-CTLVEC_JUDGE46="$HARNESS/evidence/judge-probes-cycle46/probes"  # j15 / j16
-CTLVEC_PROBES47="$HARNESS/evidence/ctlmisc-cycle47/probes"     # stripnote / random / makenote / tgl probes
-CTLVEC_JUDGE47="$HARNESS/evidence/judge-probes-cycle47/probes"  # j17b / j18
-CTLVEC_PROBES48="$HARNESS/evidence/ctlstrict-cycle48/probes"   # metro-fed pipe / timer, escaped-space labels
-CTLVEC_RETIRED48="$HARNESS/evidence/ctlstrict-cycle48/retired" # former corpus-errors rows (now lowered)
-CTLVEC_LABELS48="$HARNESS/evidence/ctlstrict-cycle48/labels"   # print labels vs hvcc (no golden)
-CTLVEC_JUDGE48="$HARNESS/evidence/judge-probes-cycle48/probes"  # j19
-CTLVEC_ABS48="$HARNESS/evidence/abstractions-cycle48/probes"    # user abstractions, $0 / $N
-CTLVEC_ABS49="$HARNESS/evidence/abstractions2-cycle49/probes"   # loadbang order, symbol, $ labels
-CTLVEC_JUDGE49="$HARNESS/evidence/judge-probes-cycle49/probes"  # j21 / j22
-CTLVEC_TAB50="$HARNESS/evidence/tables-cycle50/probes"          # control tables
-CTLVEC_JUDGE50="$HARNESS/evidence/judge-probes-cycle50/probes"  # j23 / j24
-CTLVEC_GUI51="$HARNESS/evidence/gui-cycle51/probes"             # GUI value objects
-CTLVEC_JUDGE51="$HARNESS/evidence/judge-probes-cycle51/probes"  # j25 / j26
-CTLVEC_HR52="$HARNESS/evidence/hostrecv-cycle52/probes"         # host-less receives, list store send
-CTLVEC_RETIRED52="$HARNESS/evidence/hostrecv-cycle52/retired"   # former corpus-errors rows (now lowered)
-CTLVEC_JUDGE52="$HARNESS/evidence/judge-probes-cycle52/probes"  # j27b / j28
-CTLVEC_SC53="$HARNESS/evidence/sigctl-cycle53/probes"           # signal -> control (snapshot~, inlet~, threshold~)
-CTLVEC_JUDGE53="$HARNESS/evidence/judge-probes-cycle53/probes"  # j29 / j30b / j31
-CTLVEC_FM71="$HARNESS/evidence/fm7-cycle71/probes"              # `symbol stop` into del / metro, sel of a symbol
-CTLVEC_JUDGE71="$HARNESS/evidence/judge-probes-cycle71/probes"  # j71a / j71b / jn71 (`symbol stop` order, metro-fed del)
-CTLVEC_FM72="$HARNESS/evidence/fm8-cycle72/probes"              # `t s` into print, a symbol into pack's left inlet
-CTLVEC_JUDGE72="$HARNESS/evidence/judge-probes-cycle72/probes"  # j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
-CTLVEC_JUDGE73="$HARNESS/evidence/judge-probes-cycle73/probes"  # j73a / j73b / jn73 (queue tabread of a fractional / negative index, del into two root array graphs)
-CTLVEC_FM73="$HARNESS/evidence/fm9-cycle73/probes"              # root `#X array` graphs with a user abstraction, read-only tabread on the queue
-CTLVEC_FM74="$HARNESS/evidence/fm10-cycle74/probes"             # shared run-time queue dispatch bodies (one receiver from two places, a re-entered body, timed paths into one)
-CTLVEC_JUDGE74="$HARNESS/evidence/judge-probes-cycle74/probes"  # j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
-CTLVEC_FM75="$HARNESS/evidence/fm11-cycle75/probes"             # the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
-CTLVEC_JUDGE75="$HARNESS/evidence/judge-probes-cycle75/probes"  # j75b (Rule R with a `* 0.75` scale, two messages per tick, the period changed at run time)
+CTLVEC_PROBES="$HARNESS/testdata/print-cycle39/probes"
+CTLVEC_PROBES40="$HARNESS/testdata/ctlbinop-cycle40/probes"   # fan-out + binop probes
+CTLVEC_JUDGE39="$HARNESS/testdata/judge-probes-cycle39/probes"  # j1 / j2
+CTLVEC_PROBES41="$HARNESS/testdata/ctlmsg-cycle41/probes"      # ',' / ';' / s-r bus / sub-patch probes
+CTLVEC_JUDGE40="$HARNESS/testdata/judge-probes-cycle40/probes"  # j5 / j6
+CTLVEC_PROBES42="$HARNESS/testdata/ctlmath-cycle42/probes"     # binop / unop / bang / number probes
+CTLVEC_JUDGE41="$HARNESS/testdata/judge-probes-cycle41/probes"  # j7 / j8
+CTLVEC_PROBES43="$HARNESS/testdata/ctlvalue-cycle43/probes"    # value / routing / conversion probes
+CTLVEC_JUDGE42="$HARNESS/testdata/judge-probes-cycle42/probes"  # j9
+CTLVEC_JUDGE43="$HARNESS/testdata/judge-probes-cycle43/probes"  # j10
+CTLVEC_PROBES44="$HARNESS/testdata/ctllist-cycle44/probes"     # list family / pack s / until probes
+CTLVEC_JUDGE44="$HARNESS/testdata/judge-probes-cycle44/probes"  # j11
+CTLVEC_PROBES45="$HARNESS/testdata/ctltimed-cycle45/probes"    # static timed class (del / pipe / timer)
+CTLVEC_RETIRED45="$HARNESS/testdata/ctltimed-cycle45/retired"  # former corpus-errors rows (now lowered)
+CTLVEC_JUDGE45="$HARNESS/testdata/judge-probes-cycle45/probes"  # j13 / j14
+CTLVEC_PROBES46="$HARNESS/testdata/ctlqueue-cycle46/probes"    # run-time control queue (metro / control line)
+CTLVEC_RETIRED46="$HARNESS/testdata/ctlqueue-cycle46/retired"  # former corpus-errors rows (now lowered)
+CTLVEC_JUDGE46="$HARNESS/testdata/judge-probes-cycle46/probes"  # j15 / j16
+CTLVEC_PROBES47="$HARNESS/testdata/ctlmisc-cycle47/probes"     # stripnote / random / makenote / tgl probes
+CTLVEC_JUDGE47="$HARNESS/testdata/judge-probes-cycle47/probes"  # j17b / j18
+CTLVEC_PROBES48="$HARNESS/testdata/ctlstrict-cycle48/probes"   # metro-fed pipe / timer, escaped-space labels
+CTLVEC_RETIRED48="$HARNESS/testdata/ctlstrict-cycle48/retired" # former corpus-errors rows (now lowered)
+CTLVEC_LABELS48="$HARNESS/testdata/ctlstrict-cycle48/labels"   # print labels vs hvcc (no golden)
+CTLVEC_JUDGE48="$HARNESS/testdata/judge-probes-cycle48/probes"  # j19
+CTLVEC_ABS48="$HARNESS/testdata/abstractions-cycle48/probes"    # user abstractions, $0 / $N
+CTLVEC_ABS49="$HARNESS/testdata/abstractions2-cycle49/probes"   # loadbang order, symbol, $ labels
+CTLVEC_JUDGE49="$HARNESS/testdata/judge-probes-cycle49/probes"  # j21 / j22
+CTLVEC_TAB50="$HARNESS/testdata/tables-cycle50/probes"          # control tables
+CTLVEC_JUDGE50="$HARNESS/testdata/judge-probes-cycle50/probes"  # j23 / j24
+CTLVEC_GUI51="$HARNESS/testdata/gui-cycle51/probes"             # GUI value objects
+CTLVEC_JUDGE51="$HARNESS/testdata/judge-probes-cycle51/probes"  # j25 / j26
+CTLVEC_HR52="$HARNESS/testdata/hostrecv-cycle52/probes"         # host-less receives, list store send
+CTLVEC_RETIRED52="$HARNESS/testdata/hostrecv-cycle52/retired"   # former corpus-errors rows (now lowered)
+CTLVEC_JUDGE52="$HARNESS/testdata/judge-probes-cycle52/probes"  # j27b / j28
+CTLVEC_SC53="$HARNESS/testdata/sigctl-cycle53/probes"           # signal -> control (snapshot~, inlet~, threshold~)
+CTLVEC_JUDGE53="$HARNESS/testdata/judge-probes-cycle53/probes"  # j29 / j30b / j31
+CTLVEC_FM71="$HARNESS/testdata/fm7-cycle71/probes"              # `symbol stop` into del / metro, sel of a symbol
+CTLVEC_JUDGE71="$HARNESS/testdata/judge-probes-cycle71/probes"  # j71a / j71b / jn71 (`symbol stop` order, metro-fed del)
+CTLVEC_FM72="$HARNESS/testdata/fm8-cycle72/probes"              # `t s` into print, a symbol into pack's left inlet
+CTLVEC_JUDGE72="$HARNESS/testdata/judge-probes-cycle72/probes"  # j72a / j72b / jn72 (timed `t s f b`, pack symbol then right inlet)
+CTLVEC_JUDGE73="$HARNESS/testdata/judge-probes-cycle73/probes"  # j73a / j73b / jn73 (queue tabread of a fractional / negative index, del into two root array graphs)
+CTLVEC_FM73="$HARNESS/testdata/fm9-cycle73/probes"              # root `#X array` graphs with a user abstraction, read-only tabread on the queue
+CTLVEC_FM74="$HARNESS/testdata/fm10-cycle74/probes"             # shared run-time queue dispatch bodies (one receiver from two places, a re-entered body, timed paths into one)
+CTLVEC_JUDGE74="$HARNESS/testdata/judge-probes-cycle74/probes"  # j74a / j74b / nj74 (a shared queue body called with different run-time floats; a branch on that parameter)
+CTLVEC_FM75="$HARNESS/testdata/fm11-cycle75/probes"             # the pending proof's Rules P / R (exclusive spigot pair, a run-time metro period, a pipe delay and a metro period from one value; s48_r11's shape)
+CTLVEC_JUDGE75="$HARNESS/testdata/judge-probes-cycle75/probes"  # j75b (Rule R with a `* 0.75` scale, two messages per tick, the period changed at run time)
 HVCC_CONTROL="/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control"
 ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py args
   local bin="$1" t0 rc; shift
@@ -1072,7 +1072,7 @@ ctlvec_pdlang_run () {  # $1 = pdlang binary, rest = extra control_vectors.py ar
     --probe-it "3:$CTLVEC_FM75/p75a_metro_pipe_burst3_period_changed.pd" --probe "$CTLVEC_FM75/p75b_pair_gated_pipe.pd" \
     --probe-it "3:$CTLVEC_FM75/p75c_runtime_tempo_pipe_metro.pd" --probe "$CTLVEC_FM75/p75d_s48_r11_metro_period_changed.pd" \
     --probe-it "3:$CTLVEC_JUDGE75/j75b_pipe_three_quarter_period_two_per_tick.pd" \
-    --probe-hvcc "1:$HARNESS/evidence/fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd" "$@"  # a former sweep-err row, now a MATCH
+    --probe-hvcc "1:$HARNESS/testdata/fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd" "$@"  # a former sweep-err row, now a MATCH
   rc=$?
   echo "ctlvec-pdlang wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "ctlvec-pdlang: a pdlang print trace differs from the golden / hvcc NONE, or the negative row was not rejected (rc=$rc)"
@@ -1100,8 +1100,8 @@ ctlvec_pdlang () {
 # oracle-blocked and excluded without --all), plus the probes and negatives of MIDIVEC_LISTS.
 # `--midi-out` rows check the host-OUTPUT side (pdlang_host_send vs hvcc's test_midi_out.cpp
 # sendHook): the 13 non-skipped test_midi_out vectors and their probes. ~55 s.
-MIDIVEC_LISTS=("$HARNESS/evidence/midiin-cycle54/midivec-probes.txt" "$HARNESS/evidence/judge-probes-cycle54/midivec-probes.txt"
-               "$HARNESS/evidence/midiout-cycle55/midivec-probes.txt" "$HARNESS/evidence/judge-probes-cycle55/midivec-probes.txt")
+MIDIVEC_LISTS=("$HARNESS/testdata/midiin-cycle54/midivec-probes.txt" "$HARNESS/testdata/judge-probes-cycle54/midivec-probes.txt"
+               "$HARNESS/testdata/midiout-cycle55/midivec-probes.txt" "$HARNESS/testdata/judge-probes-cycle55/midivec-probes.txt")
 midivec_run () {
   local bin="$1" t0 rc f probes=()
   shift
@@ -1136,8 +1136,8 @@ midivec () {
 # harness/control_vectors.py --suite signal_cyclone runs the 12 supported vectors (CYCLONE_SUPPORTED:
 # comparison, bitwise and transcendental objects) with the same 7-column + ARM contract as
 # ctlvec-pdlang, plus the probes and negatives of CYCLONE_LISTS. ~26 s.
-CYCLONE_LISTS=("$HARNESS/evidence/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/evidence/judge-probes-cycle56/ctlvec-probes.txt"
-               "$HARNESS/evidence/cyclone2-cycle57/ctlvec-probes.txt" "$HARNESS/evidence/judge-probes-cycle57/ctlvec-probes.txt")
+CYCLONE_LISTS=("$HARNESS/testdata/cyclone-cycle56/ctlvec-probes.txt" "$HARNESS/testdata/judge-probes-cycle56/ctlvec-probes.txt"
+               "$HARNESS/testdata/cyclone2-cycle57/ctlvec-probes.txt" "$HARNESS/testdata/judge-probes-cycle57/ctlvec-probes.txt")
 cyclone_run () {
   local bin="$1" t0 rc f probes=()
   shift
@@ -1175,7 +1175,7 @@ cyclone () {
 # (among them an `expr` on the run-time control queue, driven by `metro`, `del` and a bus: every inlet
 # kind, a multi-expression box, `if` / `&&` / `||`, C typing, an outlet fed back into a cold inlet)
 # and a negative row (Pd's outlet order, which hvcc mode must not give).
-CTLEXPR_LISTS=("$HARNESS/evidence/ctlexpr-cycle136/ctlvec-probes.txt" "$HARNESS/evidence/qexpr-cycle138/ctlvec-probes.txt")
+CTLEXPR_LISTS=("$HARNESS/testdata/ctlexpr-cycle136/ctlvec-probes.txt" "$HARNESS/testdata/qexpr-cycle138/ctlvec-probes.txt")
 ctlexpr_run () {
   local bin="$1" t0 rc f probes=()
   shift
@@ -1212,7 +1212,7 @@ ctlexpr () {
 # lowering of hvcc's expr~ (crates/pdlang-codegen/src/lower/sigexpr.rs), with the same 7-column +
 # ARM contract as ctlexpr, plus the probes of SIGEXPR_LISTS and a negative row (control expr's
 # reversed outlet order, which expr~ must not give).
-SIGEXPR_LISTS=("$HARNESS/evidence/sigexpr-cycle137/sigvec-probes.txt")
+SIGEXPR_LISTS=("$HARNESS/testdata/sigexpr-cycle137/sigvec-probes.txt")
 sigexpr_run () {
   local bin="$1" t0 rc f probes=()
   shift
@@ -1295,7 +1295,7 @@ expr_audio_check () {
 # harness/baselines/ctlexpr-pd-audio-<mode>.txt holds (expr_audio_check; CTLEXPR_PD_AUDIO replaces
 # the list, for testing the check); control expr has no signal output, so every row is held silent
 # on both sides.
-CTLEXPR_PD_PROBES="$HARNESS/evidence/pdctlexpr-cycle139/probes"
+CTLEXPR_PD_PROBES="$HARNESS/testdata/pdctlexpr-cycle139/probes"
 ctlexpr_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows f s n nx nv
   t0=$(date +%s)
@@ -1360,8 +1360,8 @@ ctlexpr_pd () {
 # ($EXPRLEG_TAP: a dac~ on every top-level expr~ outlet, which changes no trace), and the leg FAILS
 # when a row's audio vs libpd is not what harness/baselines/sigexpr-pd-audio-<mode>.txt holds
 # (expr_audio_check; SIGEXPR_PD_AUDIO replaces the list, for testing the check).
-SIGEXPR_PD_PROBES="$HARNESS/evidence/pdsigexpr-cycle141/probes"
-EXPRLEG_TAP="$HARNESS/evidence/exprleg-cycle145/tap.py"
+SIGEXPR_PD_PROBES="$HARNESS/testdata/pdsigexpr-cycle141/probes"
+EXPRLEG_TAP="$HARNESS/testdata/exprleg-cycle145/tap.py"
 sigexpr_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows f s n nx nv
   t0=$(date +%s)
@@ -1429,8 +1429,8 @@ sigexpr_pd () {
 # ($FEXPR_PD_MORE), through harness/plibpd.py's print-trace and audio compare; FAILS when a row listed
 # line-exact in harness/baselines/fexpr-pd-<mode>.txt differs, a row errors, a row is unlisted /
 # missing, or a row's audio is not inf dB vs libpd.
-FEXPR_PD_PROBES="$HARNESS/evidence/pdfexpr-cycle142/probes"
-# The p143 probes Pd accepts and the p144 probes (inlet 1 typed by `$y`), under harness/evidence/.
+FEXPR_PD_PROBES="$HARNESS/testdata/pdfexpr-cycle142/probes"
+# The p143 probes Pd accepts and the p144 probes (inlet 1 typed by `$y`), under harness/testdata/.
 FEXPR_PD_MORE="fexprtype-cycle143/probes/p143b_xbare_y1 fexprtype-cycle143/probes/p143c_yalone
   fexprtype-cycle143/probes/p143d_x1_ybare fexprtype-cycle143/probes/p143f_two_ok fexprtype-cycle143/probes/p143g_y_xbare_x1
   fexprtype-cycle143/probes/p143h_y_x2 fexprtype-cycle143/probes/p143j_x1hist_ybare fexprtype-cycle143/probes/p143k_y1_x1
@@ -1449,8 +1449,8 @@ fexpr_pd_run () {  # $1 = pdlang binary
     for f in "$FEXPR_PD_PROBES"/*/*.pd; do echo "$f" >> "$rows"; n=$((n + 1)); done
     [ "$n" -ge 7 ] || fail "fexpr-pd: $n p142 probes in $FEXPR_PD_PROBES, want at least 7"
     for f in $FEXPR_PD_MORE; do
-      [ -f "$HARNESS/evidence/$f/${f##*/}.pd" ] || fail "fexpr-pd: no probe $HARNESS/evidence/$f/${f##*/}.pd"
-      echo "$HARNESS/evidence/$f/${f##*/}.pd" >> "$rows"; n=$((n + 1))
+      [ -f "$HARNESS/testdata/$f/${f##*/}.pd" ] || fail "fexpr-pd: no probe $HARNESS/testdata/$f/${f##*/}.pd"
+      echo "$HARNESS/testdata/$f/${f##*/}.pd" >> "$rows"; n=$((n + 1))
     done
     say "fexpr-pd ($mode): harness/plibpd.py --trace-list harness/baselines/fexpr-pd-$mode.txt ($n p142-p144 probes)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
@@ -1509,14 +1509,14 @@ fexpr_pd () {
 #   p153  TABOSCMARK_PD_PROBES    (>= 4)  a user's own `sig~ 0` created last into a tabosc4~ (over a
 #                                         written and a read-only table, beside an inserted one)
 # The p150-p153 rows' print traces must also be line-exact vs libpd.
-TABSIG_PD_PROBES="${TABSIG_PD_PROBES:-$HARNESS/evidence/tabsig-cycle146/probes}"
-TABWRITE_PD_PROBES="${TABWRITE_PD_PROBES:-$HARNESS/evidence/tabwrite-cycle147/probes}"
-TABOSC_PD_PROBES="${TABOSC_PD_PROBES:-$HARNESS/evidence/tabosc-cycle148/probes}"
-TABPLAY_PD_PROBES="${TABPLAY_PD_PROBES:-$HARNESS/evidence/tabplay-cycle149/probes}"
-TABPLAYDONE_PD_PROBES="${TABPLAYDONE_PD_PROBES:-$HARNESS/evidence/tabplaydone-cycle150/probes}"
-TABOSCPHASE_PD_PROBES="${TABOSCPHASE_PD_PROBES:-$HARNESS/evidence/taboscphase-cycle151/probes}"
-TABOSCWRITTEN_PD_PROBES="${TABOSCWRITTEN_PD_PROBES:-$HARNESS/evidence/taboscwritten-cycle152/probes}"
-TABOSCMARK_PD_PROBES="${TABOSCMARK_PD_PROBES:-$HARNESS/evidence/taboscmark-cycle153/probes}"
+TABSIG_PD_PROBES="${TABSIG_PD_PROBES:-$HARNESS/testdata/tabsig-cycle146/probes}"
+TABWRITE_PD_PROBES="${TABWRITE_PD_PROBES:-$HARNESS/testdata/tabwrite-cycle147/probes}"
+TABOSC_PD_PROBES="${TABOSC_PD_PROBES:-$HARNESS/testdata/tabosc-cycle148/probes}"
+TABPLAY_PD_PROBES="${TABPLAY_PD_PROBES:-$HARNESS/testdata/tabplay-cycle149/probes}"
+TABPLAYDONE_PD_PROBES="${TABPLAYDONE_PD_PROBES:-$HARNESS/testdata/tabplaydone-cycle150/probes}"
+TABOSCPHASE_PD_PROBES="${TABOSCPHASE_PD_PROBES:-$HARNESS/testdata/taboscphase-cycle151/probes}"
+TABOSCWRITTEN_PD_PROBES="${TABOSCWRITTEN_PD_PROBES:-$HARNESS/testdata/taboscwritten-cycle152/probes}"
+TABOSCMARK_PD_PROBES="${TABOSCMARK_PD_PROBES:-$HARNESS/testdata/taboscmark-cycle153/probes}"
 tabsig_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows f n n6 n7 n8 n9 n10 n11 n12 n13 na nt nt11 nt12 nt13
   t0=$(date +%s)
@@ -1672,7 +1672,7 @@ tabsig_hv () {
 #   p169  a constant `set NAME` re-targeting a signal `tabread~` / `tabread4~` likewise
 #   p170  a constant `set NAME` re-targeting a signal `tabwrite~` (the write length follows the
 #         re-targeted table), read back by a `tabread~` of each table
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/evidence/value-cycle154/probes $HARNESS/evidence/switch-cycle155/probes $HARNESS/evidence/array-cycle157/probes $HARNESS/evidence/mtab-cycle158/probes $HARNESS/evidence/mtabrange-cycle159/probes $HARNESS/evidence/mtabsig-cycle160/probes $HARNESS/evidence/mtabosc-cycle161/probes $HARNESS/evidence/ctltr4-cycle162/probes $HARNESS/evidence/arrq-cycle163/probes $HARNESS/evidence/arrsize-cycle166/probes $HARNESS/evidence/tabset-cycle167/probes $HARNESS/evidence/sigset-cycle169/probes $HARNESS/evidence/tabwset-cycle170/probes}"
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
   t0=$(date +%s)
@@ -1740,22 +1740,22 @@ vanobj_pd () {
 # abstractions, delay lines in signal sub-patches, vcf~ / vd~, s~ / r~ in a signal sub-patch, the
 # declared-range rows and the OWL patches HeavyTest.pd, witch-template.pd and template.pd; most
 # groups have a negative row.
-PARAMVEC_LISTS=("$HARNESS/evidence/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle58/paramvec-rows.txt"
-                "$HARNESS/evidence/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle59/paramvec-rows.txt"
-                "$HARNESS/evidence/queueops-cycle60/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle60/paramvec-rows.txt"
-                "$HARNESS/evidence/adc-cycle61/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle61/paramvec-rows.txt"
-                "$HARNESS/evidence/sigsub-cycle62/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle62/paramvec-rows.txt"
-                "$HARNESS/evidence/fire1-cycle63/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle63/paramvec-rows.txt"
-                "$HARNESS/evidence/fire2-cycle64/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle64/paramvec-rows.txt"
-                "$HARNESS/evidence/fm1-cycle65/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle65/paramvec-rows.txt"
-                "$HARNESS/evidence/fm2-cycle66/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle66/paramvec-rows.txt"
-                "$HARNESS/evidence/fm3-cycle67/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle67/paramvec-rows.txt"
-                "$HARNESS/evidence/fm4-cycle68/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle68/paramvec-rows.txt"
-                "$HARNESS/evidence/fm5-cycle69/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle69/paramvec-rows.txt"
-                "$HARNESS/evidence/fm6-cycle70/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle70/paramvec-rows.txt"
-                "$HARNESS/evidence/fm7-cycle71/paramvec-rows.txt" "$HARNESS/evidence/judge-probes-cycle71/paramvec-rows.txt"
-                "$HARNESS/evidence/fm8-cycle72/paramvec-rows.txt" "$HARNESS/evidence/fm9-cycle73/paramvec-rows.txt"
-                "$HARNESS/evidence/fm15-cycle79/paramvec-rows.txt")
+PARAMVEC_LISTS=("$HARNESS/testdata/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle58/paramvec-rows.txt"
+                "$HARNESS/testdata/paramsig-cycle59/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle59/paramvec-rows.txt"
+                "$HARNESS/testdata/queueops-cycle60/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle60/paramvec-rows.txt"
+                "$HARNESS/testdata/adc-cycle61/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle61/paramvec-rows.txt"
+                "$HARNESS/testdata/sigsub-cycle62/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle62/paramvec-rows.txt"
+                "$HARNESS/testdata/fire1-cycle63/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle63/paramvec-rows.txt"
+                "$HARNESS/testdata/fire2-cycle64/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle64/paramvec-rows.txt"
+                "$HARNESS/testdata/fm1-cycle65/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle65/paramvec-rows.txt"
+                "$HARNESS/testdata/fm2-cycle66/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle66/paramvec-rows.txt"
+                "$HARNESS/testdata/fm3-cycle67/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle67/paramvec-rows.txt"
+                "$HARNESS/testdata/fm4-cycle68/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle68/paramvec-rows.txt"
+                "$HARNESS/testdata/fm5-cycle69/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle69/paramvec-rows.txt"
+                "$HARNESS/testdata/fm6-cycle70/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle70/paramvec-rows.txt"
+                "$HARNESS/testdata/fm7-cycle71/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle71/paramvec-rows.txt"
+                "$HARNESS/testdata/fm8-cycle72/paramvec-rows.txt" "$HARNESS/testdata/fm9-cycle73/paramvec-rows.txt"
+                "$HARNESS/testdata/fm15-cycle79/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
@@ -1839,9 +1839,9 @@ fm () {
 # param_vectors.hvcc_seeds.
 FM_GATE_PATCHES=(FascinationMachineI.pd FascinationMachineII.pd FascinationMachineIII.pd FascinationMachineIV.pd
                  FascinationMachineV.pd)
-FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/evidence/fm10-cycle74" "FascinationMachineII.pd:$HARNESS/evidence/fm12-cycle76"
-              "FascinationMachineIII.pd:$HARNESS/evidence/fm6-cycle70" "FascinationMachineIV.pd:$HARNESS/evidence/fm9-cycle73"
-              "FascinationMachineV.pd:$HARNESS/evidence/fm8-cycle72")
+FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/testdata/fm10-cycle74" "FascinationMachineII.pd:$HARNESS/testdata/fm12-cycle76"
+              "FascinationMachineIII.pd:$HARNESS/testdata/fm6-cycle70" "FascinationMachineIV.pd:$HARNESS/testdata/fm9-cycle73"
+              "FascinationMachineV.pd:$HARNESS/testdata/fm8-cycle72")
 fm_gate_run () {
   local bin="$1" t0 rc=0 r g ev
   t0=$(date +%s)
@@ -1972,7 +1972,7 @@ forms_gate () {
 # per-mode result differs from the tsv, or docs/FORMS.md's "Vanilla Pd 0.56-5 objects" section is
 # stale. Its scope check (docs/VANILLA-SCOPE.md's excluded list) FAILS when an excluded row is lowered
 # or `unknown` in any mode instead of refused with a diagnostic, or the page's list / counts disagree
-# with the tsv. Re-measure with harness/evidence/vanilla-cycle144/build.sh after a change that moves
+# with the tsv. Re-measure with harness/testdata/vanilla-cycle144/build.sh after a change that moves
 # a row.
 vanilla_inv_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc

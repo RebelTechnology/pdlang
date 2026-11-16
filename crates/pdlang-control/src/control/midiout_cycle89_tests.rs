@@ -1,5 +1,5 @@
 //! Cycle 89 (w2-midiout): B99 (a) `midiout` and B99 (c) a user `[s __hv_<x>out @hv_param]` of a list (quotes
-//! harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO01-MO17). The traces are hvcc's test_midi_out.cpp text for the
+//! 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO01-MO17). The traces are hvcc's test_midi_out.cpp text for the
 //! same patch (harness/forms/probes/f87_mo*.golden.txt, each MATCH on hvcc native + emcc; pdlang's own matches are
 //! measured by harness/midi_vectors.py --out-probe, harness/forms/midivec-rows-b99a.txt). These tests pin the plan each
 //! rule builds and the text of every shape that stays refused.

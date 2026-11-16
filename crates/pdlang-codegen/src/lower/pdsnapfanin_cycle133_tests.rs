@@ -2,7 +2,7 @@
 //! `snapshot~` / `threshold~` / `env~` is summed in Pd's DSP chain order (`resolve::pd_fanin_order`), and Pd's chain
 //! order is known for nested patches too (`delay::pd_dsp_order`: each canvas sorted on its own, a sub-canvas's chain
 //! added where its box is scheduled). hvcc mode keeps hvcc's rules. Probes and Pd's values:
-//! `harness/evidence/pdsnapfanin-cycle133/` (each probe's sum cancels exactly: 0 in one order, 0.5 in the other).
+//! `harness/testdata/pdsnapfanin-cycle133/` (each probe's sum cancels exactly: 0 in one order, 0.5 in the other).
 use super::*;
 use inkwell::context::Context;
 use pdlang_front::pdparse::CompatMode;
@@ -62,11 +62,11 @@ fn assert_out(rel: &str, mode: CompatMode, blocks: usize, want: f32) {
     );
 }
 
-const A: &str = "harness/evidence/pdsnapfanin-cycle133/probes";
+const A: &str = "harness/testdata/pdsnapfanin-cycle133/probes";
 
 #[test]
 fn pd_modes_sum_a_snapshot_fanin_in_chain_order() {
-    let l1 = "harness/evidence/pdsigdup-cycle132/probes/l1_snapshot_fanin.pd";
+    let l1 = "harness/testdata/pdsigdup-cycle132/probes/l1_snapshot_fanin.pd";
     let a2 = format!("{}/a2_snapshot_fanin_swap.pd", A);
     for m in PD {
         assert_out(l1, m, 20, 0.0);

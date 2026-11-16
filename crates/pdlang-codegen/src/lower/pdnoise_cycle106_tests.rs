@@ -1,6 +1,6 @@
 //! Cycle 106 (w3-noise, B105 step 5, docs/DESIGN-compat.md "Step 5"): `noise~` on Pd 0.56-5's
 //! generator and seeding under `-fcompat=libpd`, against the first samples of the C model compiled
-//! from Pd's `d_osc.c` (harness/evidence/pdnoise-cycle106/pd_noise_model.c, its outputs
+//! from Pd's `d_osc.c` (35ea9b65:harness/evidence/pdnoise-cycle106/pd_noise_model.c, its outputs
 //! model_3x6.txt and model_seed12345.txt), and hvcc mode unchanged.
 
 use super::*;

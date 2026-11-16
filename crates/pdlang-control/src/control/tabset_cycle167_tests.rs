@@ -4,7 +4,7 @@
 //! message box wired to its inlet 0 names (`pd_tab_set_names`); a cell holds the current one and each float dispatches
 //! on it (qsim.rs `QSim::pd_tab_q`). Run here through `desugar_gui` and `ControlPlan::build` on the queue's reference
 //! machine. Every shape not built is refused with a text naming the box; hvcc mode is unchanged. The renders against
-//! libpd: harness/evidence/tabset-cycle167/RESULTS.md.
+//! libpd: 35ea9b65:harness/evidence/tabset-cycle167/RESULTS.md.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

@@ -55,8 +55,8 @@ leg's line `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (be
 
 ## Priority (recorded use)
 
-Measured use (2026-11-12) in the ELSE library's 275 abstractions (`harness/evidence/libinv-2026-11-12/`) and, earlier,
-the OWL library and hvcc's tests (`harness/evidence/vanilla-cycle145/RESULTS.md`). In scope and not lowered, by boxes
+Measured use (2026-11-12) in the ELSE library's 275 abstractions (`35ea9b65:harness/evidence/libinv-2026-11-12/`) and, earlier,
+the OWL library and hvcc's tests (`35ea9b65:harness/evidence/vanilla-cycle145/RESULTS.md`). In scope and not lowered, by boxes
 in ELSE's abstractions:
 
 1. `value` / `v`: 642 boxes in at least 84 abstractions.

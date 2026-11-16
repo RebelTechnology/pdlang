@@ -9,7 +9,7 @@ use super::super::*;
 use pdlang_front::pdparse::CompatMode;
 
 /// loadbang -> t b b b -> del 2 / 4 / 6 -> [0.25( / [0.5( / [1( -> sig~ -> dac~, plus an idle snapshot~ on the sig~
-/// (harness/evidence/exprleg-cycle145/probes/pexl145h_snaponly with two more delays).
+/// (harness/testdata/exprleg-cycle145/probes/pexl145h_snaponly with two more delays).
 const PD: &str = "#N canvas 0 0 450 300 12;
 #X obj 20 20 loadbang;
 #X obj 20 50 t b b b;

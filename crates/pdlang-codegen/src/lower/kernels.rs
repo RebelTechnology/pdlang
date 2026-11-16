@@ -478,7 +478,7 @@ fn pd_rhe_shr_ir<'ctx>(
 /// 3 << min(58 - E, 51), or 0 when E > 58 (it is then below the rounding bit and cannot change D); D = S
 /// rounded to 53 bits (a carry to 2^53 gives the same index 0 and fraction 0 as the renormalised double). The
 /// fraction is `uitofp(lo) * 2^-32` (round to nearest even = the double's trunc; the scale is exact).
-/// harness/evidence/pdvcfint-cycle136/ holds the exhaustive check. Returns (index 0..2047, fraction).
+/// 35ea9b65:harness/evidence/pdvcfint-cycle136/ holds the exhaustive check. Returns (index 0..2047, fraction).
 pub(super) fn pd_vcf_tabfudge_int<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -824,7 +824,7 @@ pub(super) fn pd_vcf_qcoefs<'ctx>(
 /// Cycle 120 (w1-pdvcf, D2): one sample of Pd 0.56-5's `vcf~` (`sigvcf_perform`, d_osc.h:131-192, with
 /// COSTABLESIZE 2048 and `cos_newtable`), op for op in f32 (no fma, no fast-math in pdlang), in the order the
 /// reference libpd.a's code computes it (libpd's Makefile builds Pd with gcc -O3 -ffast-math; its
-/// `sigvcf_perform` disassembly is in harness/evidence/pdvcf-cycle120/RESULTS.md):
+/// `sigvcf_perform` disassembly is in 35ea9b65:harness/evidence/pdvcf-cycle120/RESULTS.md):
 ///   qinv = 1.0f / q;   ampcorrect = (float)(2. - 2. / ((double)q + 2.))                     (d_osc.h:144-145)
 ///   cf = in2 * isr, then `cf < 0 -> 0` as maxss (cf > 0 ? cf : 0);   cfindx = cf * (float)(2048 / 6.28318f)
 ///   r = 1 - cf * qinv as maxss (r > 0 ? r : 0);   oneminusr = 1.0f - r                       (158-163)
@@ -1528,7 +1528,7 @@ pub(super) fn pd_conv32<'ctx>(
 /// which is `phase + rint(x)` only for an even phase. A step at or above 2^23 units (|f| >= sr/512)
 /// is an integer and can be odd, so a signal-rate phasor~ reaches odd phases, and a later tie
 /// (`x` = k + 1/2, only below 2^23) from an odd phase takes the other neighbour, `rint(x) + 2 * (x -
-/// rint(x))` (measured: harness/evidence/pdphasor-cycle109/RESULTS.md, probe q4). `None` (init /
+/// rint(x))` (measured: 35ea9b65:harness/evidence/pdphasor-cycle109/RESULTS.md, probe q4). `None` (init /
 /// message time) keeps cycle 104's `rint(x)`: those increments are added to a phase taken as even.
 pub(super) fn pd_step<'ctx>(
     module: &Module<'ctx>,
@@ -1789,7 +1789,7 @@ pub(super) fn libm_call_f32<'ctx>(
 
 /// Cycle 129 (w3-pdsigmtof, D2): vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c) on one sample,
 /// the libpd / pdlang mode kernel, as libpd.a's `d_math.o` computes it
-/// (`harness/evidence/pdsigmtof-cycle129/logs/d_math.dis.txt`): float compares and clamps (`comiss`, `minss`,
+/// (`35ea9b65:harness/evidence/pdsigmtof-cycle129/logs/d_math.dis.txt`): float compares and clamps (`comiss`, `minss`,
 /// `maxss`), the arithmetic in double with the target libm's `exp` / `log` (`nobuiltin`, D-OP1), one `fptrunc`.
 /// Separate `fmul` / `fadd` / `fsub`, no flags (C4). The double constants are d_math.o's, the same bit patterns
 /// as x_acoustics.o's (`control::pd_acoustic_k`, checked by `consts.py`).

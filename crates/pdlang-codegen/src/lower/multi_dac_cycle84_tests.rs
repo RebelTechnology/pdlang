@@ -1,11 +1,11 @@
 //! Cycle 84 (w1-dac, B92): several `dac~` objects add into the shared output buffers in hvcc's order
-//! (quotes `harness/evidence/dac-cycle84/hvcc_quotes84.txt` M01-M17).
+//! (quotes `harness/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17).
 
 use super::*;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/evidence/dac-cycle84/{}",
+        "{}/harness/testdata/dac-cycle84/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         rel
     );

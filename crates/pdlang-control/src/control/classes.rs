@@ -229,7 +229,7 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
 // ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
 //
 // hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file, quotes in
-// harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt): a user abstraction, then
+// 35ea9b65:harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt): a user abstraction, then
 // `libs/pd_converted`, `libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`,
 // `libs/cyclone`, `libs/<sub>/`, then `__PD_CLASSES` (+ the PdBinopObject spellings),
 // then a float literal; anything else is `ERROR_UNKNOWN_OBJECT` ("Don't know how to

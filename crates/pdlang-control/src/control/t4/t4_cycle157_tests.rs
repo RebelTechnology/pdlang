@@ -1,6 +1,6 @@
 //! Cycle 157 (w4-tests2, M8 O6): unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
 //! values come from the documented rule: docs/DESIGN-control-runtime.md section 43 and
-//! harness/evidence/fm14-cycle78/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
+//! harness/testdata/fm14-cycle78/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
 //! module doc (section 46). The whole-rule tests start from probe p78a's queue program (fm14-cycle78/probes, bound 3)
 //! and change one statement, cell or delay at a time so that exactly one T4 condition fails.
 
@@ -630,7 +630,7 @@ fn t4_reset_walk_call_and_unstored_arms() {
 /// p78a's queue program (switch ON) in `mode`, and its declared ranges (as build_queue builds them).
 fn p78a(mode: CompatMode) -> (QueuePlan, HashMap<u32, (f32, f32)>) {
     let pd = std::fs::read_to_string(format!(
-        "{}/harness/evidence/fm14-cycle78/probes/p78a_burst_sel_pipe.pd",
+        "{}/harness/testdata/fm14-cycle78/probes/p78a_burst_sel_pipe.pd",
         EV
     ))
     .expect("probe p78a");
@@ -1306,7 +1306,7 @@ fn t4_p78a_pd_modes() {
     }
 }
 
-// ---- tests added for the branch run's missed mutants (harness/evidence/tests-cycle157/RESULTS.md) -----------------
+// ---- tests added for the branch run's missed mutants (35ea9b65:harness/evidence/tests-cycle157/RESULTS.md) -----------------
 
 /// `Bool == k` for k != 0 is not the literal's negation: a 0 / 1 of unknown truth (only `== 0` negates).
 #[test]
@@ -1527,7 +1527,7 @@ fn t4_p78a_target0_period_write() {
     assert_eq!(err_of(&b, &r), want);
 }
 
-/// T4.4's margins (harness/evidence/tests-cycle157/margin_search.py): P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
+/// T4.4's margins (35ea9b65:harness/evidence/tests-cycle157/margin_search.py): P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
 /// < 1 (refused); lo_b = f32(0.3), hi_x = f32 0.5249910354614258: rho = hi_x 8 (1 + 1e-9) / (lo_b 8 (1 - 1e-5) - 1)
 /// is just above 3 (n_e = 4 -> N = 25 -> ceil(25 / 4) = 7), the numerator's margin decides it.
 #[test]

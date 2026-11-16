@@ -262,7 +262,7 @@ pub(super) fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize)
 
 // ---- cycle 75 (w1-fm11, B77 (a) + B82): exclusive gate pairs and a relational timing bound -----------------------
 //
-// docs/DESIGN-control-runtime.md section 40, harness/evidence/fm11-cycle75/design.txt. Two additions to the pending
+// docs/DESIGN-control-runtime.md section 40, harness/testdata/fm11-cycle75/design.txt. Two additions to the pending
 // proof, consulted only where the count fixed point fails (pend_walk is unchanged):
 //  Rule P: `sched_count_ps` counts the `Sched`s on one path with facts about EXCLUSIVE `__if` gate pairs (two cells
 //          never both nonzero, proven from their stores), so a tree of complementary spigot pairs counts one path

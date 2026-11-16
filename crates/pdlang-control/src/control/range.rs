@@ -7,7 +7,7 @@ use super::{
 
 // ---- cycle 76 (w1-fm12, B77 (a), ESCALATE E1): Rule I -- the pending bound under the DECLARED parameter range ------
 //
-// docs/DESIGN-control-runtime.md section 41, harness/evidence/fm12-cycle76/design.txt. Cycles 76-78: INTERNAL and default
+// docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12-cycle76/design.txt. Cycles 76-78: INTERNAL and default
 // OFF (only with PDLANG_ASSUME_PARAM_RANGE=1); since cycle 79 the DEFAULT (see below). Only where the count and the
 // cycle-48 / Rule R bounds all refused. An interval analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
 // receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's

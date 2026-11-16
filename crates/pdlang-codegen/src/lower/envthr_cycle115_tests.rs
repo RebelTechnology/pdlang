@@ -2,7 +2,7 @@
 //! (`docs/RESEARCH-pd-host-timing.md` section 1 'S'): the message leaves at the next tick start (a 0-delay clock set
 //! during `dsp_tick`), `env~` runs Pd's `env_tilde_perform` (window < 1 -> 1024 / 512, the warm-up outputs from the
 //! first tick), `threshold~`'s dead time counts whole ticks, and the tick's clocks run in Pd's DSP order. Expected
-//! values are libpd's (harness/evidence/pdenvthr-cycle115/results.txt). JIT of the ctx module, every host partition.
+//! values are libpd's (harness/testdata/pdenvthr-cycle115/results.txt). JIT of the ctx module, every host partition.
 use super::*;
 use std::cell::RefCell;
 
@@ -265,7 +265,7 @@ fn pd_threshold_state_inlet() {
 fn pd_env_threshold_dsp_order() {
     let pd = std::fs::read_to_string(concat!(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/evidence/pdenvthr-cycle115/probes/e5_thr_env_order.pd"
+        "/harness/testdata/pdenvthr-cycle115/probes/e5_thr_env_order.pd"
     ))
     .unwrap();
     each(&pd, 1024, |got, ctx| {

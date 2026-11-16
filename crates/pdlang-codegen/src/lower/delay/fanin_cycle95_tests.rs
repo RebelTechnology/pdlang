@@ -1,4 +1,4 @@
-//! Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~` (hvcc quotes `harness/evidence/delfan-cycle95/hvcc_quotes95d.txt`
+//! Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~` (hvcc quotes `35ea9b65:harness/evidence/delfan-cycle95/hvcc_quotes95d.txt`
 //! DF01-DF12; own sweep rows `harness/forms/sweep-rows-delfan.txt`).
 
 use super::*;
@@ -90,7 +90,7 @@ fn fanin_two_to_six_sources_lower_in_both_abis() {
 }
 
 /// The sum ORDER: the goldens are hvcc's own renders (native and emcc), checked before this test existed
-/// (`harness/evidence/delfan-cycle95/golden_check.py`): f32 spacing at 1e8 is 8, so `1e8 + 1 == 1e8`.
+/// (`35ea9b65:harness/evidence/delfan-cycle95/golden_check.py`): f32 spacing at 1e8 is 8, so `1e8 + 1 == 1e8`.
 #[test]
 fn fanin_sum_order_is_hvccs_cascade_order() {
     let big = ["sig~ 100000000", "sig~ 1", "sig~ -100000000"];
@@ -254,7 +254,7 @@ fn repeated_connection_inside_a_sub_patch_still_lowers() {
                 #X obj 280 20 delread~ b 5;\n#X obj 410 20 outlet~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 0;\n\
                 #X connect 2 0 3 0;\n#X restore 20 20 pd dl;\n#X obj 20 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
     let path = format!(
-        "{}/harness/evidence/delfan-cycle95/probes/inline.pd",
+        "{}/harness/testdata/delfan-cycle95/probes/inline.pd",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     );
     let p = pdlang_front::pdparse::hvcc_mode(
@@ -269,7 +269,7 @@ fn fanin_inside_a_sub_patch_is_unchanged() {
     // the hv-mode path (a delay line inside a signal sub-patch) took fan-in before cycle 95: it still does, with an hv_seq
     for rel in ["df12_sub_writer.pd", "df15_sub_feedback.pd"] {
         let path = format!(
-            "{}/harness/evidence/delfan-cycle95/probes/{}",
+            "{}/harness/testdata/delfan-cycle95/probes/{}",
             concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
             rel
         );

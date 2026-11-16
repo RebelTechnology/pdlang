@@ -1,14 +1,14 @@
 # The pdref corpus rows still below 90 dB in `libpd` / `pdlang` mode: causes and fix order
 
 Cycle 131 measurement (w3-pdreflow) at project master 6b5ebc4d. Evidence, commands and every number:
-`harness/evidence/pdreflow-cycle131/RESULTS.md`. Pd is vanilla Pd 0.56-5 (the libpd library). The companion documents
+`35ea9b65:harness/evidence/pdreflow-cycle131/RESULTS.md`. Pd is vanilla Pd 0.56-5 (the libpd library). The companion documents
 for the library patches and FascinationMachine are `docs/RESEARCH-plib-libpd.md` and `docs/RESEARCH-fm-libpd.md`.
 
 ## What was measured
 
 `ci/gate.sh pdref-gate` lists 9 rows in libpd mode and 19 in pdlang mode that were below 90 dB vs libpd in the pre-D1
 baseline (`harness/baselines/pdref-pd.json`) and still are ("still-low": the gate counts them but does not fail on them).
-A pdlang-mode run without `osc-1word` (`harness/evidence/pdfmasplit-cycle129/no-osc-1word.patch`) splits the pdlang list:
+A pdlang-mode run without `osc-1word` (`35ea9b65:harness/evidence/pdfmasplit-cycle129/no-osc-1word.patch`) splits the pdlang list:
 
 - 10 rows are `osc-1word` only (inf without it). E5, which `osc~` to keep, is open, so they wait for it.
 - 9 rows are the libpd-mode 9, at exactly their libpd-mode SNR without `osc-1word`. pdlang mode has no cause of its own here.
@@ -36,30 +36,30 @@ Notes:
   B105 does not name them).
 - C: `pd_dsp_order` (`src/lower/delay.rs:536`) already gives Pd's sort for a flat patch. A patch it refuses (sub-patches,
   unknown classes) keeps today's order.
-- A (done, cycle 132, w4-pdvdband, `harness/evidence/pdvdband-cycle132/RESULTS.md`): the pd-mode ring holds `c_n + 2`
+- A (done, cycle 132, w4-pdvdband, `35ea9b65:harness/evidence/pdvdband-cycle132/RESULTS.md`): the pd-mode ring holds `c_n + 2`
   samples, and with the reader first a window sample `c_n` or more behind Pd's write pointer reads the newer sample, as
   Pd's `c_n`-sample ring does. All 5 rows are inf in libpd mode. In pdlang mode v9_mulin is inf and v3_mod /
   v3_mod@96000 are inf on the left; what remains on j20 x2 and the v3_mod right channels is `osc-1word` (inf without
   it), below K5's 80 dB. Not fixed: the writer-first band at tick 0 (probe a10), where Pd reads a sample 63 ahead.
-- B (done, cycle 132, w2-pdsigdup, `harness/evidence/pdsigdup-cycle132/RESULTS.md`): a duplicate `s~` / `catch~` name
+- B (done, cycle 132, w2-pdsigdup, `35ea9b65:harness/evidence/pdsigdup-cycle132/RESULTS.md`): a duplicate `s~` / `catch~` name
   binds the first-created object in libpd and pdlang mode (`SendRecvPlan::pd_reads`, `ReadKind::Zero`). tc8 and
   slice0_TEST_SR_MULTISEND_PD are inf in both modes; probes b1-b6 inf.
-- C (done, cycle 132 w2-pdsigdup and cycle 133 w2-pdsnapfanin, `harness/evidence/pdsigdup-cycle132/RESULTS.md`,
-  `harness/evidence/pdsnapfanin-cycle133/RESULTS.md`): a signal fan-in is the left fold in `pd_dsp_order` in libpd and
+- C (done, cycle 132 w2-pdsigdup and cycle 133 w2-pdsnapfanin, `35ea9b65:harness/evidence/pdsigdup-cycle132/RESULTS.md`,
+  `35ea9b65:harness/evidence/pdsnapfanin-cycle133/RESULTS.md`): a signal fan-in is the left fold in `pd_dsp_order` in libpd and
   pdlang mode (`resolve_fanin` / `pd_fanin_order`, identity binops included). k1_cancel_order_a is inf in both modes
   (o2_fanin3 and d4_dac21_fanin moved 148 dB -> inf); probes c1-c3 inf. Cycle 133 added the fan-in into a queue-lowered
   `snapshot~` / `threshold~` / `env~` (probe l1 -inf -> inf) and `pd_dsp_order` for sub-patches and abstractions (each
   canvas sorted on its own, a sub-canvas's chain added where its box is scheduled; probes n1-n8 inf).
-- D (done, cycle 132, `harness/evidence/pdbiquad-cycle132/RESULTS.md`): q_bq3_cascade_partial -inf -> 136.28 dB in both
+- D (done, cycle 132, `35ea9b65:harness/evidence/pdbiquad-cycle132/RESULTS.md`): q_bq3_cascade_partial -inf -> 136.28 dB in both
   pd modes (left channel -inf -> inf, right 136.28 unchanged); probes d0-d2's left channel -inf -> inf, d3 and d0's right
   unchanged. No other pdref row moved in either mode, and hvcc mode's IR is identical on the 31 `biquad~` rows.
 - None of the four is one of B105's named leftovers (j107e, r2_dac21_freq0, the `noise~` spectral rows). Cycle 130's
-  `osc-1word` rows are the other 10 (`harness/evidence/oschybrid-cycle130/RESULTS.md` section 2).
+  `osc-1word` rows are the other 10 (`35ea9b65:harness/evidence/oschybrid-cycle130/RESULTS.md` section 2).
 
 ## Fix order
 
 Each fix is libpd / pdlang mode only and leaves hvcc mode's IR unchanged. Each is checked line-exact or at inf against
-its probes in `harness/evidence/pdreflow-cycle131/probes/` (a9/a10, b1-b6, c1-c3, d0-d3) and then on its rows with
+its probes in `35ea9b65:harness/evidence/pdreflow-cycle131/probes/` (a9/a10, b1-b6, c1-c3, d0-d3) and then on its rows with
 `ci/gate.sh pdref-gate`.
 
 | Fix | Files | Clears (libpd mode; pdlang mode the same up to `osc-1word`) | Size |

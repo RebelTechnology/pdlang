@@ -2,7 +2,7 @@
 //! replays hvcc's `fma_replacement` (plans.rs `FmaPlan`), nor its identity-binop reduce or its unverified-shape
 //! errors; hvcc mode still fuses (C3). Cycle 128 kept the fusion in pdlang mode as the interim deviation
 //! `fma-fuse`; cycle 129 (E3 answered, K5 / D-OP5) removed it, so pdlang mode splits as libpd mode does. Evidence:
-//! `harness/evidence/pdfma-cycle127/RESULTS.md`, `harness/evidence/pdfmasplit-cycle129/RESULTS.md`.
+//! `35ea9b65:harness/evidence/pdfma-cycle127/RESULTS.md`, `35ea9b65:harness/evidence/pdfmasplit-cycle129/RESULTS.md`.
 
 use super::*;
 use inkwell::context::Context;

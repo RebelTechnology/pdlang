@@ -2,7 +2,7 @@
 //! receivers newest-created first, as Pd's `pd_bind` (m_pd.c: a new binding goes to the HEAD of the bind list), across
 //! sub-patches and abstraction instances: the reverse of the file's text order. hvcc mode keeps hvcc's order (deeper
 //! first, then instantiation; C3). The expected orders are vanilla Pd's prints in
-//! `harness/evidence/pdrecvorder-cycle132/logs/` (probes r1-r4).
+//! `35ea9b65:harness/evidence/pdrecvorder-cycle132/logs/` (probes r1-r4).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -41,10 +41,10 @@ fn labels(lines: &[String]) -> Vec<String> {
         .collect()
 }
 
-const R1: &str = "harness/evidence/plibpin-cycle130/probes/r1_recv_order.pd";
-const R2: &str = "harness/evidence/pdrecvorder-cycle132/probes/r2_subcanvas.pd";
-const R3: &str = "harness/evidence/pdrecvorder-cycle132/probes/r3_abstraction.pd";
-const R4: &str = "harness/evidence/pdrecvorder-cycle132/probes/r4_delivery.pd";
+const R1: &str = "harness/testdata/plibpin-cycle130/probes/r1_recv_order.pd";
+const R2: &str = "harness/testdata/pdrecvorder-cycle132/probes/r2_subcanvas.pd";
+const R3: &str = "harness/testdata/pdrecvorder-cycle132/probes/r3_abstraction.pd";
+const R4: &str = "harness/testdata/pdrecvorder-cycle132/probes/r4_delivery.pd";
 
 /// One canvas (cycle 130's r1): Pd R3 R2 R1; hvcc mode keeps R1 R2 R3.
 #[test]

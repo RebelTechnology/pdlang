@@ -1,6 +1,6 @@
 //! Cycle 116 (w1-pdrandom, D2): Pd's `random` under libpd / pdlang on the static, timed and run-time-queue paths
 //! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random` and its seed requirement (C3). The renders vs
-//! libpd are `harness/evidence/pdrandom-cycle116/`.
+//! libpd are `35ea9b65:harness/evidence/pdrandom-cycle116/`.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

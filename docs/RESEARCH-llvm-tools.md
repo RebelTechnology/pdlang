@@ -8,11 +8,11 @@ Status: the review is done (cycle 154). Sections 2 (optimisation) and 3 (static 
 
 Every command was run on real pdlang builds: hvcc's `speed/test-14-obj-osc` (osc14), FascinationMachineI (fm1) and
 the OWL library's `4_saw` `owl_hypersaw` (hypersaw, in `harness/plib/gate-patches.txt`), each in hvcc and pdlang mode
-for x86-64, thumbv7em and wasm32 (`harness/evidence/llvm-tools/emit.sh`, 72 emits, all rc=0), plus the OWL library's
+for x86-64, thumbv7em and wasm32 (`35ea9b65:harness/evidence/llvm-tools/emit.sh`, 72 emits, all rc=0), plus the OWL library's
 ACID_Groovebox for the pedal comparison. Everything ran in the pinned image (`pdlang-ci:c31`, LLVM 23.1.4) except
 `perf`, which ran on the dev host (x86-64, glibc 2.26). Section 1 and 4 runs link the patch object into a native host
 program (`prof_host.c`: `pdlang_init` + `pdlang_process`, the way OwlProgram links pdlang's object into its
-wrapper). Evidence and how to re-run it: `harness/evidence/llvm-tools/README.md`. "In image" means in
+wrapper). Evidence and how to re-run it: `35ea9b65:harness/evidence/llvm-tools/README.md`. "In image" means in
 `/opt/llvm/bin` (`tools.txt`).
 
 Sections 1 and 4 (cycle 154):
@@ -42,7 +42,7 @@ Sections 2 and 3 (cycle 153):
 
 | Tool | In image | Verdict | Where |
 |---|---|---|---|
-| `opt -print-pipeline-passes` | yes | adopt (in use) | the mid-end regeneration recipe (`harness/evidence/midend-cycle113/gen_pipelines.sh`) |
+| `opt -print-pipeline-passes` | yes | adopt (in use) | the mid-end regeneration recipe (`harness/testdata/midend-cycle113/gen_pipelines.sh`) |
 | optimisation remarks (`opt -pass-remarks*`, `-pass-remarks-output`) | yes | adopt | one-off recipe (`s2_remarks.sh`); a pdlang remarks flag later |
 | llvm-remarkutil | yes | adopt | with the remarks recipe; `size-diff` for stack / instruction growth |
 | opt-viewer | scripts yes, Python deps no | later | needs PyYAML + Pygments in the image (B8) |
@@ -104,7 +104,7 @@ gets no parameters here, and its last block's checksum is the same constant in b
 - Does: a static pipeline simulation of a straight block of instructions with the target's scheduling model.
 - Targets: x86-64 and thumbv7em (cortex-m4); wasm32 has no scheduling model.
 - Image: yes.
-- Tried: the cycle 134/141 method (llc `-O2` on pdlang's shipped `-O2` IR, `harness/evidence/blockeval-cycle134/loops.py`
+- Tried: the cycle 134/141 method (llc `-O2` on pdlang's shipped `-O2` IR, `35ea9b65:harness/evidence/blockeval-cycle134/loops.py`
   dumps the per-sample loop as one block, `llvm-mca -iterations=100`):
   - ACID_Groovebox, thumbv7em, on today's master: hvcc mode 928 cycles per sample plus 6 calls, pdlang mode 751, no
     calls: the same figures as cycles 134 and 141. Against the pedal's run 2 (`docs/OWL-PROFILING.md` §3, 1% = 35
@@ -223,7 +223,7 @@ gets no parameters here, and its last block's checksum is the same constant in b
 ### 2. Optimisation (reviewed, cycle 153)
 
 Each entry: what it does; targets; in the image; what was tried, on what, with the result; verdict. Scripts and kept
-outputs are in `harness/evidence/llvm-tools/` (named per entry). pdlang has no flag that passes options to its
+outputs are in `35ea9b65:harness/evidence/llvm-tools/` (named per entry). pdlang has no flag that passes options to its
 in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipeline text (`PIPELINE_O2` in
 `src/midend.rs`) with `opt` on pdlang's `-O0` IR, with pdlang's target and CPU (`-mtriple`, `-mcpu`).
 
@@ -236,7 +236,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   `simplifycfg` instances). Then opt with pdlang's O2 text on pdlang's `-O0` IR, against pdlang's `-O2` IR: all 5
   modules differ (osc14 pdlang host / thumbv7em / wasm32, fm1 pdlang thumbv7em, hypersaw hvcc host: 931 to 14612 diff
   lines), because pdlang's printed IR has been through the code generator's IR passes (the finding above).
-- Verdict: adopt, as now: the regeneration recipe for `src/midend.rs` (`harness/evidence/midend-cycle113/gen_pipelines.sh`).
+- Verdict: adopt, as now: the regeneration recipe for `src/midend.rs` (`harness/testdata/midend-cycle113/gen_pipelines.sh`).
   No new use.
 
 **Optimisation remarks: `-pass-remarks`, `-pass-remarks-missed`, `-pass-remarks-analysis`, `-pass-remarks-output`**
@@ -289,7 +289,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   LICM / InstCombine / EarlyCSE 2 each, ...); `-print-changed=diff-quiet` for `sroa,instcombine` gives a 630-line diff
   (the render loop's alloca promoted). `-print-after-all` prints 134862 lines for a 1459-line module, still 120403
   with `-filter-print-funcs` (module passes print the whole module).
-- Recipe (the cycle-113 one, `harness/evidence/midend-cycle113/bisect.sh`, plus the step that names the pass):
+- Recipe (the cycle-113 one, `35ea9b65:harness/evidence/midend-cycle113/bisect.sh`, plus the step that names the pass):
   1. `opt -mtriple=<t> -mcpu=<cpu> -passes="$PIPE" -opt-bisect-limit=-1 -disable-output in.O0.ll 2> list.txt` (the
      pass numbers);
   2. bisect N with the cycle-113 timing loop (`bisect.sh <in.O0.ll> <out> "$PIPE" <N>`, ns/sample), or with any
@@ -532,7 +532,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
 ## Output
 
 - Findings in this file, one section per tool group, with a short table of verdicts at the top.
-- Evidence (commands and outputs) under `harness/evidence/llvm-tools/`.
+- Evidence (commands and outputs) under `35ea9b65:harness/evidence/llvm-tools/`.
 - Adopted tools get a recorded command in `docs/OWL-PROFILING.md` (profiling) or `docs/JUDGING.md` (checks), and
   a backlog item for each change they need (image, gate, bench script).
 - No compiler or gate behaviour changes as part of the review.

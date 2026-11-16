@@ -969,7 +969,7 @@ pub(super) fn build_queue_init<'ctx>(
 fn build_hv_list_fns<'ctx>(module: &Module<'ctx>, builder: &Builder<'ctx>, lay: &QLayout) {
     let llctx = module.get_context();
     // Both stay out of line: inlined at every delay slot of every `Clear` / `Sched` they cost FascinationMachineIII
-    // 9.4 KB of thumbv7em `.text` (29914 -> 39322; harness/evidence/hvqueue-cycle121/RESULTS.md).
+    // 9.4 KB of thumbv7em `.text` (29914 -> 39322; 35ea9b65:harness/evidence/hvqueue-cycle121/RESULTS.md).
     let noinline = || {
         llctx.create_enum_attribute(
             inkwell::attributes::Attribute::get_named_enum_kind_id("noinline"),

@@ -1,6 +1,6 @@
 //! Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: a pdlang-mode `vd~` / `delread4~` runs
 //! Pd's interpolation in binary32 (the same terms in the same order as libpd's GCC build), libpd mode keeps Pd's
-//! double `1.-frac` term bit for bit. Measured vs libpd: `harness/evidence/vdfloat-cycle139/RESULTS.md`.
+//! double `1.-frac` term bit for bit. Measured vs libpd: `35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md`.
 
 use super::pdvd_cycle117_tests::{bits, jit, pd_interp, pd_ref_in, tree, vd_patch};
 use super::*;
@@ -69,7 +69,7 @@ fn wrong_order(a: f32, b: f32, c: f32, d: f32, frac: f32) -> f32 {
 #[test]
 fn the_order_of_the_float_terms_is_observable() {
     // over a grid of window values and fractions, the listed order and a distributed one disagree somewhere, so
-    // the bit-for-bit test above pins the order (`harness/evidence/vdfloat-cycle139/wrong_variants.txt` runs the
+    // the bit-for-bit test above pins the order (`35ea9b65:harness/evidence/vdfloat-cycle139/wrong_variants.txt` runs the
     // kernel built with it)
     let vals = [0.73f32, -0.41, 0.0123, -0.998, 0.5, 1e-3];
     let mut differ = 0;

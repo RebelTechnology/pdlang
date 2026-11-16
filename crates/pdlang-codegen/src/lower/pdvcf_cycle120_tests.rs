@@ -1,6 +1,6 @@
 //! Cycle 120 (w1-pdvcf, D2): `vcf~` under -fcompat=libpd / pdlang is Pd 0.56-5's `sigvcf_perform` (d_osc.h:131-192)
 //! as the reference libpd.a computes it (gcc -O3 -ffast-math: `(in1 * ampcorrect) * oneminusr`, maxss clamps, a
-//! separate q <= 0 loop; harness/evidence/pdvcf-cycle120/RESULTS.md), bit for bit: a Rust model of that code
+//! separate q <= 0 loop; 35ea9b65:harness/evidence/pdvcf-cycle120/RESULTS.md), bit for bit: a Rust model of that code
 //! against the JIT of the ctx module, every mode that follows Pd, two sample rates and two host partitions.
 use super::*;
 

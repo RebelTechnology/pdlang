@@ -5,7 +5,7 @@ Cycle 162 (w3-hvscope, GOALS D7 step 1, G9), report-only then; gated in `full` s
 passing native + wasm in hvcc mode, gated in `full`, except the tests hvcc skips or comments out and the D103
 oracle-blocked ones, each listed. This page is the starting census and the order of D7's next steps. Measured on
 project master b63cd4d7 + this branch (no `src/` change), the image `pdlang-ci:c31`, mainline hvcc v0.17.3
-(`6fa166d`, the bind-mounted oracle checkout). Commands and wall times: `harness/evidence/hvscope-cycle162/RESULTS.md`.
+(`6fa166d`, the bind-mounted oracle checkout). Commands and wall times: `35ea9b65:harness/evidence/hvscope-cycle162/RESULTS.md`.
 
 ## 1. Method
 
@@ -16,7 +16,7 @@ externals and Supported Abstractions (214 rows). Each row gets one typical probe
 | source of the box | rows | probe |
 |---|---|---|
 | vanilla Pd 0.56-5 creates it (`harness/forms/vanilla-0.56-5.tsv`) | 173 | `harness/forms/vanilla.py`'s args probe unchanged: its typical creation arguments and partners, a `[loadbang]` into a control box's left inlet, `[sig~ 1]` into every signal inlet, every outlet observed; ports as Pd reports them when it opens the box |
-| one of Pd's extra abstractions (hilbert~, complex-mod~, rev1~, rev2~, rev3~) | 5 | the same probe, the abstraction files (committed unchanged in `harness/evidence/hvscope-cycle162/pd-extra/` from the pinned Pd archive) next to it |
+| one of Pd's extra abstractions (hilbert~, complex-mod~, rev1~, rev2~, rev3~) | 5 | the same probe, the abstraction files (committed unchanged in `harness/testdata/hvscope-cycle162/pd-extra/` from the pinned Pd archive) next to it |
 | an hvcc library abstraction (pd2hv `libs/cyclone`, `libs/else`, `libs/heavy`) | 23 | the same probe shape, ports read from the abstraction's top-level inlets / outlets |
 | an hvcc built-in binop (cyclone's `equals~` ... `notequals~`, pd2hv `PdBinopObject`) | 6 | the same probe shape, two signal inlets, one signal outlet |
 | shipped by neither hvcc nor Pd (the ELSE library's `else/above` ...) | 7 | the bare box, unconnected |
@@ -35,8 +35,8 @@ and a refusal for a missing noise~ / random seed again with the seeds of hvcc's 
 `noise~`, `random`), so a lowered row means pdlang compiles the probe, not that its output was compared (the suites
 below compare output).
 
-**The suites table** (`harness/evidence/hvscope-cycle162/leg_counts.py`, from this cycle's leg logs in
-`harness/evidence/hvscope-cycle162/logs/`): per `tests/*.py`, its test methods (`hvcc_scope.py --suites`), the ones
+**The suites table** (`35ea9b65:harness/evidence/hvscope-cycle162/leg_counts.py`, from this cycle's leg logs in
+`35ea9b65:harness/evidence/hvscope-cycle162/logs/`): per `tests/*.py`, its test methods (`hvcc_scope.py --suites`), the ones
 hvcc skips or comments out, the D103 oracle-blocked ones, the `ci/run.sh` leg that runs them, whether `full` runs that
 leg, and the methods that pass native and wasm, written "N of M (K run)" (M = methods including commented-out ones,
 K = methods hvcc does not skip).
@@ -57,7 +57,7 @@ hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabrea
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
-writes; gated in `tabsig-hv`, harness/evidence/hvtabwrite-cycle165/RESULTS.md). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
+writes; gated in `tabsig-hv`, 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
 none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
@@ -78,7 +78,7 @@ object", pdlang `unknown`). They need the user's abstraction or model; pdlang re
 
 ## 4. The suites table
 
-`leg_counts.py`'s output, this cycle's runs (logs in `harness/evidence/hvscope-cycle162/logs/`):
+`leg_counts.py`'s output, this cycle's runs (logs in `35ea9b65:harness/evidence/hvscope-cycle162/logs/`):
 
 | tests/*.py | methods | hvcc skips / comments out | D103 oracle-blocked | leg | in `full` | native | wasm |
 |---|---|---|---|---|---|---|---|
@@ -108,7 +108,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    with its cause). Next `tabosc4~` and `tabplay~` (its done-bang outlet also needs B97's signal-to-control edge). The
    pd modes already lower all five over constant and run-time tables (cycles 146, 160, 161, gated in `tabsig-pd` /
    `vanobj-pd`); hvcc mode needs hvcc's own semantics (C3: matched against hvcc). B-OP7's `tabwrite~` loopers: the
-   plib report in harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
+   plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
 2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge, `pd
    @hv_obj`), measured by `plib` / `plib-gate`, not by this census (its probes take no host input).
 3. **Control that reads a signal**: `bang~`, `samplerate~` (B97), which also finishes `tabplay~`.
@@ -117,5 +117,5 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 5. **The small classes**: `bitsafe~` (then test_bitsafe joins the `cyclone` leg), `poly`
    (then test_poly joins `ctlvec-pdlang`), `symbolatom` (B78), `else/popmenu`.
 6. **Gate the census**: done in cycle 163 (D7 step 2): the `hvcc-scope` leg (`hvcc_scope_run` in `ci/run.sh`, from
-   `harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's
+   `35ea9b65:harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's
    acceptance is this page with every refused row gone or listed.

@@ -628,7 +628,7 @@ fn pd_block_ref_matches_wrap_ref_below_nyquist() {
 }
 
 /// hvcc mode never emits the cycle-109 pd step (its IR is master's: checked by the irdiff in
-/// harness/evidence/pdphasor-cycle109/RESULTS.md); pd mode does, on every phasor~ path.
+/// 35ea9b65:harness/evidence/pdphasor-cycle109/RESULTS.md); pd mode does, on every phasor~ path.
 #[test]
 fn pd_step_is_pd_mode_only() {
     for text in [

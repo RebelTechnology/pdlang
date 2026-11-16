@@ -10,7 +10,7 @@ fn read(p: &str) -> String {
 }
 fn ev(p: &str) -> String {
     format!(
-        "{}/harness/evidence/{}",
+        "{}/harness/testdata/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         p
     )
@@ -72,7 +72,7 @@ fn lines_flat(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
         .collect()
 }
 
-/// The probes of harness/evidence/fm10-cycle74/probes: their hand-written goldens (= hvcc native + emcc, phase A)
+/// The probes of harness/testdata/fm10-cycle74/probes: their hand-written goldens (= hvcc native + emcc, phase A)
 /// from the SHARED program and from the flat one; each probe's receiver is reached from two places, so the plan
 /// has at least one outlined body.
 #[test]

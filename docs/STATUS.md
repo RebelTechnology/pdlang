@@ -3,7 +3,7 @@
 An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.py`) pdlang
 covers, per object. The change that moves an object's status updates its row; the judge
 reproduces every status before accepting the cycle (C6). Evidence and commentary live in the
-judge's rulings and `harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
+judge's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
 Last updated: cycle 168
@@ -364,7 +364,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
    cycle references, explanations or retained old text. Keep every table row under
    160 characters.
 4. Narrative, evidence and per-cycle detail go in your PROGRESS ruling and
-   `harness/evidence/`; known limitations go in BACKLOG.md; risks in PLAN.md.
+   `35ea9b65:harness/evidence/`; known limitations go in BACKLOG.md; risks in PLAN.md.
 5. A regression is `FAIL <N> dB` in the cell (never a silent downgrade to `none`); its
    hypothesis goes in the ruling and a PLAN risk.
 6. Derive the Rollup counts from the tables every time you edit them.

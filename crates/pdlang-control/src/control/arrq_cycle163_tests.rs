@@ -1,10 +1,10 @@
 //! Cycle 163 (w1-arrq, D5 / B-OP10 step 3): Pd 0.56-5's `array quantile NAME` and `array random NAME` in libpd /
 //! pdlang mode (pure-data f009fd8d src/x_array.c:687-756; libpd.a's x_array.o in the same order as the C:
-//! harness/evidence/arrq-cycle163/x_array.dis), over a table nothing writes (a copy in queue cells) and over one a
+//! 35ea9b65:harness/evidence/arrq-cycle163/x_array.dis), over a table nothing writes (a copy in queue cells) and over one a
 //! control `tabwrite` / `array set` writes at run time (the queue cells of cycle 158). [`pd_array_quantile`] and
 //! [`pd_array_random_step`] are the scalar models; the reference machine and the JIT of the ctx module are checked
 //! against them and against libpd's own traces (pinned below from the p163 probes,
-//! harness/evidence/arrq-cycle163/RESULTS.md). hvcc mode keeps its refusal.
+//! 35ea9b65:harness/evidence/arrq-cycle163/RESULTS.md). hvcc mode keeps its refusal.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

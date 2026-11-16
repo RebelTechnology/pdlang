@@ -3,7 +3,7 @@
 //! `m_class.c:303-308`), a float or an all-float list stores atom 0 (atom 1 sets the delay first), `flush` sends
 //! the newest pending message first (`:618-621`), and the delay inlet takes a float only (`m_obj.c:247`, any other
 //! message is `inlet_wrong`). hvcc mode is unchanged (its `__delay` schedules a copy of the whole message). The
-//! renders against libpd are in `harness/evidence/pdpipe-cycle108/RESULTS.md`.
+//! renders against libpd are in `35ea9b65:harness/evidence/pdpipe-cycle108/RESULTS.md`.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -79,7 +79,7 @@ fn assert_cell(q: &QueuePlan, node: usize, sr: f64, n: usize, want: &[f32]) {
 
 fn ev(name: &str) -> String {
     std::fs::read_to_string(format!(
-        "{}/harness/evidence/{}",
+        "{}/harness/testdata/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         name
     ))

@@ -516,7 +516,7 @@ pub struct QueuePlan {
 /// `us` units ([`sclock_us`], set at init from the run-time sr). The tick end `A` grows by `64 * us` per tick, so the
 /// tick delivery is Pd's (every node with `s < A` at the tick start, FIFO on equal times) and two Pd times that are
 /// equal stay equal. (Cycles 123-134 counted `2^-24` samples from the f32 `ms * ((float)sr / 1000)`, inexact at
-/// 44.1 kHz: harness/evidence/sclk441-cycle135/RESULTS.md.)
+/// 44.1 kHz: 35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SClock {
     /// Fraction bits kept below Pd's time unit.
@@ -1729,7 +1729,7 @@ pub(crate) fn pd_tab_index(len: u32, f: f32) -> u32 {
 
 /// Cycle 162 (w1-ctltr4, D5 / B88): Pd 0.56-5's control `tabread4` at `f` over the points `d` (pure-data f009fd8d
 /// `src/d_array.c:855-889` `tabread4_float`), in the order and types of the `-ffast-math` libpd.a
-/// (`harness/evidence/ctltr4-cycle162/tabread4_float.dis`): fewer than 4 points output 0; `f <= 1` (ordered) outputs
+/// (`35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis`): fewer than 4 points output 0; `f <= 1` (ordered) outputs
 /// point 1; `f >= (float)(n - 2)` point `n - 2`; else `i = (int)f` (`cvttss2si`), `frac = f - (float)i`, `a b c d` =
 /// points `i - 1 .. i + 2`, `cminusb = c - b` and, in f32, `t = (((a - d) + cminusb * 3) * frac - (a + a)) + (b * 3 -
 /// d)` (fast-math moved the C's minus inside), then in f64 `w = (1 - frac) * (double)0.1666667f` and the value

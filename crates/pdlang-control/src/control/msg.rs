@@ -25,7 +25,7 @@ pub(crate) const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolato
      class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
      which pdlang does not lower";
 
-/// Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`): why a signal-rate table object
+/// Cycle 101 (w2-tabw, B-OP7, quotes `35ea9b65:harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`): why a signal-rate table object
 /// (`tabwrite~` `tabread~` `tabread4~` `tabosc4~`) is refused. In hvcc they are libs/pd abstractions around heavy objects that
 /// write (`__tabwrite_stoppable~f`, TW01-TW05) or read (`__tabread~if`, TW12 TW13) a table from the signal loop at run time;
 /// pdlang keeps tables as init-time contents read by the control layer only (docs/STATE-ABI.md 4s), so none is lowered.
@@ -68,7 +68,7 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
             "control that reads a signal is outside the static loadbang schedule"
         }
         "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
-        // Cycle 101 (w2-tabw, B-OP7, quotes `harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
+        // Cycle 101 (w2-tabw, B-OP7, quotes `35ea9b65:harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
         // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
         // Cycle 164 (w1-hvtabread, D7 step 3): `tabread~` / `tabread4~` left this arm (lowered by lower in every mode,
         // or refused there with their cause); the text is unchanged for the other classes.
@@ -168,7 +168,7 @@ pub(crate) fn print_label(n: &Node) -> Result<String, String> {
 /// Cycle 48 (B51): hvcc writes the label token into a C string literal
 /// (`ControlPrint.get_C_onMessage`: `cPrint_onMessage(_c, m, "<label>")`) after its
 /// `split_line` turned each `\ ` into a space, so what it PRINTS is the C reading of
-/// the token. Measured (harness/evidence/ctlstrict-cycle48/logs/labels_hvcc.log):
+/// the token. Measured (35ea9b65:harness/evidence/ctlstrict-cycle48/logs/labels_hvcc.log):
 /// `a\ b` -> `a b`, `a\ \ b` -> `a  b`, `\ ab` -> ` ab`, `a\\b` -> `a\b`; `a"b`, `a\,b`,
 /// `a\;b` do not compile (hvcc's C build fails); `a\$1` -> `a0` and `a\$0` -> `a1001`
 /// are hvcc's `$` resolution (front-end, B-OP3 S6). Lowered here: printable ASCII and

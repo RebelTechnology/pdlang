@@ -1852,7 +1852,7 @@ pub(super) fn midi_signal_plan(
 /// Cycle 132 (w3-pdrecvorder): a receive's place in Pd's creation order, for the libpd / pdlang bus order. Pd's
 /// `pd_bind` puts a new binding at the HEAD of the name's bind list, so a send, a `;` message or a host message calls
 /// the receivers newest-created first: the REVERSE of creation order, whatever the canvas depth (probes r1-r4,
-/// `harness/evidence/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
+/// `harness/testdata/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
 /// inlined abstraction instance's contents at their place in it, which is `Patch::nesting`'s serial (a flat patch has
 /// none and its node index is the file order). A GUI's generated receive (desugar_gui's body tag) binds where its GUI
 /// is created.
@@ -1866,7 +1866,7 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
 
 /// Cycle 138 (w2-pdctlfix, B105 A): a libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit
 /// give a clock unit other than 1 ms. Pd's `delay_new` / `metro_new` / `timer_new` call `parsetimeunits` and
-/// `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o, `harness/evidence/pdctlfix-cycle138/dis/`); pdlang's
+/// `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o, `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/`); pdlang's
 /// clocks count milliseconds only, so a unit of seconds, minutes, samples, `per...` or a tempo other than 1 would be
 /// dropped silently.
 pub(crate) const PD_CLOCK_UNIT_REFUSAL: &str =

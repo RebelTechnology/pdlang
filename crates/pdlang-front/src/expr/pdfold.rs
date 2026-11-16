@@ -1,7 +1,7 @@
 //! Cycle 139 (w1-pdctlexpr, D4 step 4a): vanilla Pd 0.56-5's control `expr` (`x_vexp.c`, `x_vexp_fun.c`,
 //! `x_vexp_if.c` at pure-data f009fd8d), evaluated at compile time for the libpd / pdlang modes. The oracle is the
 //! `-ffast-math` x86-64 `libpd.a`; every rule below is checked against its disassembly and a probe
-//! (harness/evidence/pdctlexpr-cycle139/RESULTS.md).
+//! (35ea9b65:harness/evidence/pdctlexpr-cycle139/RESULTS.md).
 //!
 //! * A value is `ET_INT` (a C `long`: 64 bits on x86-64) or `ET_FLT` (`t_float`, f32): [`PVal`]. An integer literal
 //!   is an int unless it does not survive a trip through `float` (`atoif`: `lval != (int) fval` -> the float); one

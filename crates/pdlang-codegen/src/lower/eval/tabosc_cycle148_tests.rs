@@ -291,7 +291,7 @@ fn tabosc_refusals_and_hvcc() {
             "{mode:?} queue set: {e}"
         );
     }
-    // hvcc mode: still refused (the walk's text, unchanged from a09d6007: harness/evidence/tabosc-cycle148/compile.txt).
+    // hvcc mode: still refused (the walk's text, unchanged from a09d6007: harness/testdata/tabosc-cycle148/compile.txt).
     let e = build(&swept(35, 100.0, 0.0), pdparse::CompatMode::Hvcc).expect_err("hvcc refuses");
     assert!(e.contains("driven by `tabosc4~`"), "{e}");
 }

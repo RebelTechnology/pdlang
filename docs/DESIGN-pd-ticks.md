@@ -3,7 +3,7 @@
 Status: section 6 step 1 (the static schedule) is implemented (cycle 105, w2-ticks1; "Step 1 as built" at the end),
 step 2 (the run-time queue) too (cycle 106, w1-qticks; "Step 2 as built"), and step 3 (`line~` rule L, cycle 107,
 w1-linel; "Step 3 as built"); steps 4-5 are design only. libpd mode is `-fcompat=libpd` (PLAN D110; the default `-fcompat=hvcc` keeps today's
-output byte for byte). Evidence: `harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
+output byte for byte). Evidence: `35ea9b65:harness/evidence/pdticks-cycle104/` (`RESULTS.md` has the commands, the full table and the
 unknowns). Pd source: Pd 0.56-5, pure-data `f009fd8d` (the pin in `docs/TOOLCHAIN.md`); `file:line` below is in its `src/`.
 Background: `docs/RESEARCH-pd-vs-hvcc-kernels.md`, section "line~ (A) and message timing (A)".
 
@@ -145,8 +145,8 @@ STATE-ABI section.
   -> u32` (accumulating `A` as Pd does; `check_rule.py`'s `tpt` / `pd_effect` are the model), with the table of section 1 as
   cases (t01 448 / 384, t02 0, t03 448, t17 768, t22 448 / 192 / 64, t04 / t20 every bang), and `pd_tpt` against `tpt.txt`
   for the twelve listed rates. A libpd-mode `line~` model (`nticks`, the per-tick values) against
-  `harness/evidence/pdkernels-cycle103/line_model.c`'s dump.
-- **Renders**: `harness/pdref.py --rows harness/evidence/pdticks-cycle104/rows.txt --pdlang-arg -fcompat=libpd` (w2-pdref2 adds
+  `harness/testdata/pdkernels-cycle103/line_model.c`'s dump.
+- **Renders**: `harness/pdref.py --rows 35ea9b65:harness/evidence/pdticks-cycle104/rows.txt --pdlang-arg -fcompat=libpd` (w2-pdref2 adds
   `--pdlang-arg` this cycle): snr(pd, pdlang) = inf on t01-t05, t12, t14, t17, t18, t20-t22 at every geometry; t07-t09, t16
   and hvcc's `test-line.pd` at 44.1 / 48 kHz (`k_line48`) inf or above 90 dB. `check_rule.py`'s pd prediction applied to the
   pdlang column instead of hvcc's.
@@ -183,7 +183,7 @@ paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there w
 
 ## Step 1 as built (cycle 105, w2-ticks1)
 
-Evidence: `harness/evidence/pdticks-cycle105/RESULTS.md`. What changed:
+Evidence: `35ea9b65:harness/evidence/pdticks-cycle105/RESULTS.md`. What changed:
 
 - `control/plan.rs`: the reference functions `pd_tpt(sr)`, `pd_time(parent, ms)`, `pd_effect(s, sr)` (section 4's
   unit model; `pd_tpt` equals Pd's own value bit for bit at the twelve rates of `tpt.c`) and `pd_order`, the
@@ -205,7 +205,7 @@ step 2. Of the step-1 render list, t05 is the one row this step does not move (3
 
 ## Step 2 as built (cycle 106, w1-qticks)
 
-Evidence: `harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is DONE. What changed:
+Evidence: `35ea9b65:harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 step 2 is DONE. What changed:
 
 - `control/queue.rs`: `QueuePlan::pd` (set by `build_queue` from `patch.compat`). The reference machine `QMachine` has a
   pd variant: per node its Pd time `s`, per delay its ms (`pd_ms`: `max(ms, 0)`, NaN -> 0), `pmin`, Pd's `A` and `TPT`
@@ -238,13 +238,13 @@ until cycle 146 (below, "The timed plan on the tick").
 
 ## Step 3 as built (cycle 107, w1-linel)
 
-Evidence: `harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step 3 is DONE. What changed:
+Evidence: `35ea9b65:harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step 3 is DONE. What changed:
 
 - `control/pdline.rs`: the reference model `PdLine` (seven cells: ticksleft, value, inc, target, biginc, f, retarget),
   `pd_line_nticks(ms, sr)` (`(int)((float) ms * ((float) sr / 64000))`, at least 1), `pd_line_is_ramp` (`ms > 0`) and
   `pd_bigorsmall` (`m_pd.h:940-945`). `PdLine::sample(now)` is the kernel one sample at a time. Unit tests
   (`lower/pdline_cycle107_tests.rs`) check it bit for bit against a C copy of `d_ctl.c`
-  (`harness/evidence/pdline-cycle107/pdline_model.c`, ten scripted cases: 100 ms at 48 / 44.1 kHz, 10.5 ms, two ramps
+  (`35ea9b65:harness/evidence/pdline-cycle107/pdline_model.c`, ten scripted cases: 100 ms at 48 / 44.1 kHz, 10.5 ms, two ramps
   in one tick, a jump, a stop mid-ramp, a denormal start value, a ramp to a tiny target, 1 ms at 32 kHz, retargets
   every 7 ms) and against cycle 103's `line_model.c`.
 - **`retarget` carries nticks.** Pd sets `x_retarget = 1` and `x_inletwas = ms` in the message and computes nticks in the
@@ -278,7 +278,7 @@ checked.
 
 ## `pipe` bang as built (cycle 108, w2-pipebang, B105 (n))
 
-Evidence: `harness/evidence/pdpipe-cycle108/RESULTS.md`. Pd 0.56-5 (pure-data `f009fd8d`), `src/x_time.c`:
+Evidence: `35ea9b65:harness/evidence/pdpipe-cycle108/RESULTS.md`. Pd 0.56-5 (pure-data `f009fd8d`), `src/x_time.c`:
 
 - **Slots.** `pipe_new` (`:437-515`): the last creation arg is the delay (`:446-458`, a non-float is an error and 0);
   every arg before it is one typed slot with its own outlet (a float, or `s` / `p` / `f` for symbol / pointer / float
@@ -322,7 +322,7 @@ pipe) is refused (`RESULTS.md`).
 
 ## `print` time as built (cycle 109, w1-pdprint, B105 (x), rule P)
 
-Evidence: `harness/evidence/pdprint-cycle109/RESULTS.md`. Pd 0.56-5 (pure-data `f009fd8d`), `src/m_sched.c`:
+Evidence: `35ea9b65:harness/evidence/pdprint-cycle109/RESULTS.md`. Pd 0.56-5 (pure-data `f009fd8d`), `src/m_sched.c`:
 
 - **Pd's time while a print runs.** A print has no time stamp; Pd's logical time then (`clock_getlogicaltime`,
   `:147-150`) is `pd_systime`, which `sched_tick` sets to each clock's own `c_settime` before calling it (`:365-390`;
@@ -363,7 +363,7 @@ truncated sums order two events differently from Pd's exact times, the stamps ar
 
 ## `snapshot~` as built (cycle 113, w2-snapshot, D2)
 
-Evidence: `harness/evidence/pdsnapshot-cycle113/RESULTS.md`. Pd 0.56-5 (`src/d_ctl.c:430-500`): the perform routine
+Evidence: `35ea9b65:harness/evidence/pdsnapshot-cycle113/RESULTS.md`. Pd 0.56-5 (`src/d_ctl.c:430-500`): the perform routine
 stores the LAST sample of every tick (`s_vec + n - 1`, `:476`), a bang outputs the stored value at once
 (`:480-483`), `set` stores its first atom as a float (none: 0), a float is the main signal inlet's scalar (no output),
 any other selector has no method. With rule T, a bang at tick start `64k` returns the sample at `64k - 1` (research
@@ -398,7 +398,7 @@ is unchanged.
 
 ## `;` and `list store` sends as built (cycle 114, w2-sends, D2)
 
-Evidence: `harness/evidence/pdsends-cycle114/RESULTS.md`; research rule D (`docs/RESEARCH-pd-host-timing.md` section 1).
+Evidence: `35ea9b65:harness/evidence/pdsends-cycle114/RESULTS.md`; research rule D (`docs/RESEARCH-pd-host-timing.md` section 1).
 Pd 0.56-5: a message box's `; recv msg` parts are `binbuf_eval`ed when the box is triggered (`g_text.c:407-409`), the
 local part to the outlet first; `list store`'s `send` calls `pd_list` on the receiver at once (`x_list.c:373-397`).
 Nothing is deferred, so section 2's path 2 deferral (`emit_deferred_delivery`) and hvcc's `;` wiring (every part from
@@ -416,7 +416,7 @@ What changed (libpd and pdlang mode only; hvcc mode emits master's IR):
   at the next tick start, rule H).
 - **Timed path, a changing stored list** (`control/sim.rs`, `Some("send")`): the print events are ordinary events of
   the send's instant instead of `deferred` ones, so no `tdv_*` table is emitted. Gated by `PD_LS_SEND_SYNC` (false on
-  the branch; `harness/evidence/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
+  the branch; `harness/testdata/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
   `lower/pdprint_cycle109_tests.rs`, which pinned the deferral).
 
 Tests: `lower/queue_delivery_tests.rs` `pd_semi_sends_same_tick_in_order`, `pd_semi_send_depth_first`,
@@ -430,7 +430,7 @@ keeps hvcc mode's handling. Sub-patch `;` boxes are rewritten at the box's own d
 
 ## `env~` / `threshold~` -> control as built (cycle 115, w1-envthr, D2, rule S)
 
-Evidence: `harness/evidence/pdenvthr-cycle115/RESULTS.md`; research rule S (`docs/RESEARCH-pd-host-timing.md` section 1).
+Evidence: `35ea9b65:harness/evidence/pdenvthr-cycle115/RESULTS.md`; research rule S (`docs/RESEARCH-pd-host-timing.md` section 1).
 Pd 0.56-5 (`src/d_ctl.c:596-860`, `x_acoustics.c:24-32`): both objects compute in their DSP perform routine and send
 through a clock set with delay 0 during `dsp_tick`, when Pd's time is the tick end, so the message runs at the next
 tick start; where in its tick a crossing fell is lost.
@@ -478,7 +478,7 @@ threshold~'s state runs before that tick's threshold~ clock, as in Pd (FIFO by s
 ## Delay-read order in any canvas and `vd~` / `delread4~` as built (cycle 117, w1-pdvd, D2)
 
 Pd 0.56-5 (`d_delay.c`, `d_ugen.c`, `g_canvas.c` at pure-data `f009fd8d`). Evidence, probes and commands:
-`harness/evidence/pdvd-cycle117/RESULTS.md`; code: `src/lower/delay.rs` (`pd_writer_first`, `pd_canvas_sort`,
+`35ea9b65:harness/evidence/pdvd-cycle117/RESULTS.md`; code: `src/lower/delay.rs` (`pd_writer_first`, `pd_canvas_sort`,
 `pd_vd_ir`), tests `src/lower/delay/pdvd_cycle117_tests.rs`.
 
 **The order model.** A delay reader (`delread~`, `vd~`, `delread4~`) gets `x_zerodel` = 0 when its `delwrite~`'s
@@ -494,7 +494,7 @@ flattened patch has no outlet ranks for a box, so every order of a box's signal 
 not depend on it (else refused, B105). Refused too: a DSP loop, a signal edge from a class not known as
 signal-only, an unknown canvas tree. Shared by `delread~` (cycle 105's flat rule is the root case) and `vd~`.
 An `adc~` (cycle 123, R1) is a `dsp` object with no signal inlet: a source walked at its place in its canvas's list
-like any other; its outlets are all signals (`harness/evidence/adcorder-cycle123/RESULTS.md`).
+like any other; its outlets are all signals (`35ea9b65:harness/evidence/adcorder-cycle123/RESULTS.md`).
 
 **Emission order.** pdlang's per-sample body keeps hvcc's delay emission (reads that feed their own writer first,
 or hvcc's per-graph sequence when a delay object is in a sub-patch), except that in pd modes the per-graph
@@ -521,7 +521,7 @@ sub-patch can differ (not measured). A multichannel `delwrite~` / `vd~` is not l
 ## iemgui init output at load as built (cycle 120, w2-iemguiinit, D2)
 
 Pd 0.56-5 (`g_canvas.c`, `g_slider.c`, `g_toggle.c`, `g_numbox.c`, `g_radio.c` at pure-data `f009fd8d`). Evidence,
-probes and commands: `harness/evidence/iemguiinit-cycle120/RESULTS.md`; code: `src/control/desugar.rs`
+probes and commands: `35ea9b65:harness/evidence/iemguiinit-cycle120/RESULTS.md`; code: `src/control/desugar.rs`
 (`iemgui_init_value`, `lower_iemgui_init`), tests `src/control/iemguiinit_cycle120_tests.rs`.
 
 **What Pd does.** When a patch loads, Pd sends `loadbang` to every object that has the method (`canvas_loadbang`,
@@ -572,7 +572,7 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
   (`control::SClockTick`, computed at init), so the tick ends are Pd's to 2^-32 units over any run. Two Pd times that
   are equal stay equal: cycles 123-134 counted 2^-24 samples from the f32 `ms * ((float)sr / 1000)`, inexact at
   44.1 kHz, which broke FascinationMachineII's `del 0.75` / `metro 1` tie at 8 ms
-  (`harness/evidence/sclk441-cycle135/RESULTS.md`).
+  (`35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md`).
 - Host messages: `pdlang_send_message` sets a message at the next sample's clock time plus its delay,
   `now + units(max((float)delay_ms, 0) * per)` (`control::sclock_now`; cycle 135: `A - (-now & 63) * us +
   units(max((float)delay_ms, 0))`), delivered at its own sample `(s + 2^17) >> 24` (cycle 135: `(s + (us >> 7)) / us`):
@@ -595,15 +595,15 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
 - Unchanged in pdlang mode: `env~` / `threshold~` outputs are queued at the tick's end and leave at the next tick
   start (rule S), and `snapshot~` returns the last sample of the last whole tick. A patch-scheduled `lop~` / `hip~`
   cutoff takes effect from its tick, as in libpd mode.
-- Measured: `harness/evidence/pdhost-cycle129/RESULTS.md` ("The rule as built"); unit tests
+- Measured: `35ea9b65:harness/evidence/pdhost-cycle129/RESULTS.md` ("The rule as built"); unit tests
   `src/lower/pdsample_cycle124_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
-  `harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `src/control/sclk441_cycle135_tests.rs` (`metro` / `del`
+  `35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `src/control/sclk441_cycle135_tests.rs` (`metro` / `del`
   / two-metro ties against Pd's double clock and libpd mode at 22.05-96 kHz, reference machine and JIT).
 
 ## Control `line` as built (cycle 137, w1-pdline, D2)
 
-Evidence: `harness/evidence/pdline-cycle137/RESULTS.md`. In libpd and pdlang mode a control `line` is Pd 0.56-5's
-object (`x_time.c`, read from libpd.a's `x_time.o`: `harness/evidence/fm3sr-cycle136/line_tick.dis`), on the queue
+Evidence: `35ea9b65:harness/evidence/pdline-cycle137/RESULTS.md`. In libpd and pdlang mode a control `line` is Pd 0.56-5's
+object (`x_time.c`, read from libpd.a's `x_time.o`: `35ea9b65:harness/evidence/fm3sr-cycle136/line_tick.dis`), on the queue
 only (the static path refuses `line`, as before): one `__pd_line` primitive holding Pd's state in 11 cells
 (`docs/STATE-ABI.md` "Control `line`") and a `__delay` as its clock (`src/control/pdctlline.rs`). Every value is
 computed once in double from the segment start, `(float)((double)(float)(t - s) * x_1overtimediff * (now - prevtime)
@@ -626,10 +626,10 @@ becoming 20. hvcc mode keeps hvcc's line.pd (C3; `irdiff_mode.sh hvcc --sel line
 
 ## The timed plan on the tick (cycle 146, w1-timedtick, D2 / G6, K4)
 
-Evidence: `harness/evidence/timedtick-cycle146/RESULTS.md`. A patch whose control the timed plan lowers (path 2; e.g.
+Evidence: `35ea9b65:harness/evidence/timedtick-cycle146/RESULTS.md`. A patch whose control the timed plan lowers (path 2; e.g.
 any `snapshot~` / `threshold~`, `control/timed.rs` `has_sigctl`) delivered each event at hvcc's own sample in both pd
 modes, mid-tick: `loadbang -> del 6 -> [1( -> sig~` with an idle `snapshot~` on the `sig~` changed at sample 288, where
-Pd changes it at 256 (31.75 dB, `harness/evidence/exprleg-cycle145/RESULTS.md` section 4). What changed:
+Pd changes it at 256 (31.75 dB, `35ea9b65:harness/evidence/exprleg-cycle145/RESULTS.md` section 4). What changed:
 
 - `lower/rt.rs` `build_timed_init`: in libpd and pdlang mode each event's delivery sample (`tev_ts`,
   docs/STATE-ABI.md 4o) is the first sample of the tick holding its Pd time `s` (`TEvent::pd`, rule X: each event's
@@ -641,7 +641,7 @@ Pd changes it at 256 (31.75 dB, `harness/evidence/exprleg-cycle145/RESULTS.md` s
   whole tick), so a bang at a tick start reads the tick before it, as Pd. hvcc mode: unchanged (same IR).
 - Unchanged: the deferred `list store` sends (4qa-4qe) keep their delivery rule; `threshold~`'s bangs keep rule S.
 - `block_loop_kind` still excludes timed plans (`lower/abi.rs`). Whether they could take the block loop now:
-  `harness/evidence/timedtick-cycle146/RESULTS.md`.
+  `35ea9b65:harness/evidence/timedtick-cycle146/RESULTS.md`.
 - Unit tests: `src/lower/pdtimed_cycle146_tests.rs` (`del 2 / 4 / 6` into `sig~` with a `snapshot~`, 48 and
   44.1 kHz, host buffers 64 / 37 / 1 / 512: the pd modes at 64 / 192 / 256 and 64 / 128 / 256, hvcc at its own sample).
 

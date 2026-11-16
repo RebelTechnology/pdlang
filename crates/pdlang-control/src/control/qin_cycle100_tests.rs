@@ -1,8 +1,8 @@
 //! Cycle 100 (w2-qin, BACKLOG B-OP7): `adc~`, an IEM value GUI with a receive name, and extra `delay` creation arguments on the run-time
 //! queue path -- the three things behind the "`float` ... value computation is not modelled by the static loadbang schedule; the run-time
-//! control queue refuses it: ..." refusals of quadsine, jrp-encrypter and jrp-harm-reso. Quotes `harness/evidence/qin-cycle100/
-//! hvcc_quotes100b.txt` (QI01-QI13); the shapes `harness/evidence/qin-cycle100/logs/shapes100_*.txt`; the probes
-//! `harness/evidence/qin-cycle100/probes/q100*.pd` (rows `harness/forms/paramvec-rows-qin100.txt` and `sweep-rows-qin100.txt`).
+//! control queue refuses it: ..." refusals of quadsine, jrp-encrypter and jrp-harm-reso. Quotes `harness/testdata/qin-cycle100/
+//! hvcc_quotes100b.txt` (QI01-QI13); the shapes `35ea9b65:harness/evidence/qin-cycle100/logs/shapes100_*.txt`; the probes
+//! `harness/testdata/qin-cycle100/probes/q100*.pd` (rows `harness/forms/paramvec-rows-qin100.txt` and `sweep-rows-qin100.txt`).
 
 use super::hvcc_test::parse_patch_file;
 use super::*;

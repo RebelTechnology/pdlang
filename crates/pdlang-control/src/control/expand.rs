@@ -907,7 +907,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
 mod pdctlfix_cycle138_tests;
 
 /// Cycle 138 (w2-pdctlfix, B105 C): Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o,
-/// `harness/evidence/pdctlfix-cycle138/dis/g_toggle.dis`): arg 14 when the record has exactly 14 args and it is a
+/// `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/g_toggle.dis`): arg 14 when the record has exactly 14 args and it is a
 /// float, else 1; a 0 (or NaN) nonzero becomes 1.
 pub(super) fn pd_tgl_nonzero(n: &Node) -> f32 {
     match (n.args.len(), n.args.get(13)) {
@@ -954,7 +954,7 @@ fn pd_tgl_tmpl(nz: f32) -> Tmpl {
 }
 
 /// Cycle 138 (w2-pdctlfix, B105 E): a user `clip` under `-fcompat=libpd` / `pdlang` is Pd's (x_arithmetic.o
-/// `clip_new` / `clip_float` / `clip_bang`, `harness/evidence/pdctlfix-cycle138/dis/x_arithmetic.dis`): two
+/// `clip_new` / `clip_float` / `clip_bang`, `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/x_arithmetic.dis`): two
 /// `A_DEFFLOAT` args (lo, hi; a missing one is 0, extra ones are ignored, a symbol is "bad arguments"), passive
 /// float inlets for lo / hi, a float is stored and sent as `lo > f ? lo : minss(hi, f)` (= `hi < f ? hi : f`, a NaN
 /// passes), a bang sends the stored float the same way, and a list is distributed over the three inlets

@@ -153,7 +153,7 @@ fn jit_equals_reference_host_input() {
         "p54c_host_vs_del",
         "p54d_touch_int",
     ] {
-        let b = format!("{}/harness/evidence/midiin-cycle54/probes/{}", root, p);
+        let b = format!("{}/harness/testdata/midiin-cycle54/probes/{}", root, p);
         cases.push((
             std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
             std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),
@@ -197,7 +197,7 @@ fn send_entry_only_with_host_receivers() {
     assert!(m.get_function("pdlang_q_send").is_none());
 }
 
-/// Cycle 93 (B-OP7 (c), quotes harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
+/// Cycle 93 (B-OP7 (c), quotes 35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt): a plain `r NAME` that nothing in the patch
 /// sends to is a host receiver. The JIT equals the reference machine on the three trace probes (p93a-c, the goldens hvcc's own
 /// build agrees with) for two block partitions, and the result codes are cycle 54's: 1 queued, 1 for a hash with no receiver
 /// (hvcc queues and drops it), 0 for five floats.
@@ -207,7 +207,7 @@ fn jit_equals_reference_plain_host_receivers() {
     let h = |n: &str| pdlang_control::control::hv_hash_str(n);
     let probe = |n: &str| {
         std::fs::read_to_string(format!(
-            "{}/harness/evidence/hostr-cycle93/probes/{}.pd",
+            "{}/harness/testdata/hostr-cycle93/probes/{}.pd",
             root, n
         ))
         .unwrap()
@@ -375,7 +375,7 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
 #[test]
 fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let dir = format!("{}/harness/evidence/hostall-cycle94/probes", root);
+    let dir = format!("{}/harness/testdata/hostall-cycle94/probes", root);
     for (stem, name) in [
         ("h94a_sent_name", "hostM"),
         ("h94b_two_senders", "q"),

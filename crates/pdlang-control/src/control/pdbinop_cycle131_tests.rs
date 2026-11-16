@@ -2,7 +2,7 @@
 //! (Pd 0.56-5 x_arithmetic.c `binop1_bang`, f1 the last float the left inlet got, 0 at creation), and a
 //! `[trigger]`'s `f` outlet sends Pd's float for a non-float message (x_connective.c `trigger_list`: `argc ?
 //! atom_getfloat(argv) : 0`; `trigger_anything` sends nothing). Both on the static and run-time-queue paths; hvcc
-//! mode unchanged (C3). The probes vs libpd are `harness/evidence/pdbinop-cycle131/`.
+//! mode unchanged (C3). The probes vs libpd are `35ea9b65:harness/evidence/pdbinop-cycle131/`.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

@@ -2,7 +2,7 @@
 //! reader against its `delwrite~` (`pd_writer_first`). In Pd `adc~` is a DSP object with no signal inlet
 //! (d_dac.c `adc_new`), so it is a source that starts a depth-first walk at its place in its canvas's list (newest
 //! created first, g_canvas.c `canvas_dodsp`, d_ugen.c `ugen_done_graph`). Measured vs libpd:
-//! `harness/evidence/adcorder-cycle123/RESULTS.md`.
+//! `35ea9b65:harness/evidence/adcorder-cycle123/RESULTS.md`.
 
 use super::*;
 use crate::lower::*;

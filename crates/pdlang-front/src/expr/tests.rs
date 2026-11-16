@@ -279,12 +279,12 @@ fn multi_expression_boxes_split_at_escaped_semicolons() {
 }
 
 /// Every expr / expr~ box of the corpus parses with its profile
-/// (harness/evidence/ctlexpr-cycle136/expr_boxes.txt, written by expr_boxes.py).
+/// (harness/testdata/ctlexpr-cycle136/expr_boxes.txt, written by expr_boxes.py).
 #[test]
 fn corpus_boxes_parse() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../harness/evidence/ctlexpr-cycle136/expr_boxes.txt"
+        "/../../harness/testdata/ctlexpr-cycle136/expr_boxes.txt"
     );
     let text = std::fs::read_to_string(path).expect("expr_boxes.txt");
     let mut n = [0usize; 2];
@@ -443,7 +443,7 @@ fn the_pd_fexpr_profile_reads_history_variables_and_their_index() {
 fn the_pd_fexpr_profile_refuses_x1_after_a_bare_y() {
     // Cycle 143 (w3-fexprtype): Pd's lexer gives inlet 1 the type of a bare `$x` / `$y` unchecked and refuses a
     // later `$x1` when it holds `$y`'s ("inlets can only have one type", x_vexp.c:1981-2007, 2074-2084), in text
-    // order across the box's expressions. harness/evidence/fexprtype-cycle143/RESULTS.md.
+    // order across the box's expressions. 35ea9b65:harness/evidence/fexprtype-cycle143/RESULTS.md.
     let f = Profile::PdFexpr;
     for s in [
         "$y[-3] * 0.2 + pow($x1 \\, 2)",
@@ -476,7 +476,7 @@ fn the_pd_fexpr_profile_refuses_x1_after_a_bare_y() {
 #[test]
 fn the_pd_fexpr_profile_reports_inlet_1_typed_by_a_bare_y() {
     // Cycle 144 (w2-fexprhist): the type Pd's lexer leaves on inlet 1 (`exp_var[0].ex_type`) is ET_YO exactly when
-    // the box's last bare `$x` / bare `$y` / `$x1` is a bare `$y`. harness/evidence/fexprhist-cycle144/RESULTS.md.
+    // the box's last bare `$x` / bare `$y` / `$x1` is a bare `$y`. 35ea9b65:harness/evidence/fexprhist-cycle144/RESULTS.md.
     let f = Profile::PdFexpr;
     for (s, y) in [
         ("$x1[-1] * 0.5 + $y[-1] * 0.5", true),

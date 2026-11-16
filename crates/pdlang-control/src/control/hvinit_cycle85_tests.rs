@@ -1,6 +1,6 @@
 //! Cycle 85 (w1-init): B95 (a user `[r __hv_init]` is an init receiver), B58 (loadbang priority arguments), the
-//! symbolatom text and `until <arg>`. Quotes: harness/evidence/init-cycle85/hvcc_quotes85.txt (J01-J30); the
-//! hvcc-measured probes: harness/evidence/init-cycle85/logs/ctl85_new.log.
+//! symbolatom text and `until <arg>`. Quotes: harness/testdata/init-cycle85/hvcc_quotes85.txt (J01-J30); the
+//! hvcc-measured probes: 35ea9b65:harness/evidence/init-cycle85/logs/ctl85_new.log.
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;

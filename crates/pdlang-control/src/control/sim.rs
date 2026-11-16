@@ -109,7 +109,7 @@ pub(super) const MAX_DEPTH: usize = 256;
 /// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
 /// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
 /// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
-/// harness/evidence/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
+/// harness/testdata/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
 pub const PD_LS_SEND_SYNC: bool = true;
 /// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
@@ -1702,7 +1702,7 @@ pub(super) fn print_only_nodes(
 /// x_connective.c). A bang, a float, a `symbol` or a `list` message goes to `trigger_list`, whose float outlet
 /// sends `argc ? atom_getfloat(argv) : 0` (a symbol atom gives 0); any other selector goes to
 /// `trigger_anything`, which sends nothing from a float outlet (`None`). Checked by probe
-/// (harness/evidence/pdbinop-cycle131/probes/).
+/// (35ea9b65:harness/evidence/pdbinop-cycle131/probes/).
 /// Cycle 133 (w1-pdbinop): the static-path twin of `qsim::pd_binop_qmsg`: a message into a pd-mode binop as Pd's
 /// binop methods see it (`list a b ..` -> `a b ..`, an empty list a bang, `float a ..` -> `a`, `bang` a bang).
 pub(super) fn pd_binop_msg(msg: &[MAtom]) -> Option<Vec<MAtom>> {

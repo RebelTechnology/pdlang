@@ -107,7 +107,7 @@ pub fn emit_object_for_triple_opt(
     // libc `fmaf`. Cycles 27-29 replaced it with a private IR helper because
     // wasi-sdk-12's musl `fmaf` mis-rounded (R20); wasi-sdk 34's `fmaf` is
     // correctly rounded (cycle 30, B5: 0 mismatches vs glibc on 6,500,002
-    // triples, harness/evidence/fmaf-wasi34-cycle30/), so the intrinsic is
+    // triples, 35ea9b65:harness/evidence/fmaf-wasi34-cycle30/), so the intrinsic is
     // emitted as-is on every target.
     midend::run(module, &tm, opt)?;
     tm.write_to_file(module, FileType::Object, out)
@@ -117,7 +117,7 @@ pub fn emit_object_for_triple_opt(
 
 /// Emit `module` to a native object file at `out` via the host TargetMachine.
 /// Returns the host triple used. Runs no mid-end (-O0): the plain `emit_*` functions emit the
-/// lowering's IR as-is, which the IR locks (unit tests, committed `harness/evidence/pdlang_render*`
+/// lowering's IR as-is, which the IR locks (unit tests, committed `harness/testdata/pdlang_render*`
 /// refs) pin. The product paths (driver, `render-emit-*`) call the `_opt` variants.
 pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String> {
     emit_native_object_opt(module, out, 0)
@@ -162,7 +162,7 @@ mod tests {
 
     /// `test-osc.pd` (osc~ 440 / osc~ 880 -> dac~) lowered through the graph
     /// walk -- the module `render-emit-mul{,-wasm,-arm} test-osc.pd` emits (the
-    /// committed `harness/evidence/pdlang_render*` refs).
+    /// committed `harness/testdata/pdlang_render*` refs).
     fn test_osc_module<'c>(ctx: &'c Context, name: &str) -> Module<'c> {
         let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).expect("test-osc.pd parses");
         build_module_from_graph(ctx, name, &patch).expect("test-osc.pd lowers")

@@ -183,7 +183,7 @@ fn b48_timing_bound_metro_fed_pipe() {
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // A metro period written at run time (row s48_r11): not a constant period.
     let r11 = std::fs::read_to_string(format!(
-        "{}/harness/evidence/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
+        "{}/harness/testdata/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
         EV
     ));
     // Cycle 75 (w1-fm11): it is not the cycle-48 rule's, but Rule R bounds it: pipe 2 ms vs the periods 5 ms
@@ -203,7 +203,7 @@ fn b48_timing_bound_metro_fed_pipe() {
 
 fn fm11_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/evidence/fm11-cycle75/probes/{}.pd",
+        "{}/harness/testdata/fm11-cycle75/probes/{}.pd",
         EV, stem
     ))
     .ok()
@@ -429,7 +429,7 @@ fn b77_rule_p_exclusive_pairs_unit() {
 
 fn fm12_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/evidence/fm12-cycle76/probes/{}.pd",
+        "{}/harness/testdata/fm12-cycle76/probes/{}.pd",
         EV, stem
     ))
     .ok()
@@ -636,7 +636,7 @@ fn b77_rule_i_interval_soundness_brute_force() {
 
 fn fm13_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/evidence/fm13-cycle77/probes/{}.pd",
+        "{}/harness/testdata/fm13-cycle77/probes/{}.pd",
         EV, stem
     ))
     .ok()
@@ -877,7 +877,7 @@ fn b77_rule_t_elapsed_and_window_brute_force() {
 
 fn fm14_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/evidence/fm14-cycle78/probes/{}.pd",
+        "{}/harness/testdata/fm14-cycle78/probes/{}.pd",
         EV, stem
     ))
     .ok()
@@ -906,7 +906,7 @@ fn b78_t4_probe_bounds() {
         }
     }
     let nj77 = std::fs::read_to_string(format!(
-        "{}/harness/evidence/judge-probes-cycle77/probes/nj77_ts0_timer_zero_del_burst.pd",
+        "{}/harness/testdata/judge-probes-cycle77/probes/nj77_ts0_timer_zero_del_burst.pd",
         EV
     ))
     .ok();

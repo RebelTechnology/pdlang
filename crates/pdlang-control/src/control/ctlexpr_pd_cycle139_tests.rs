@@ -1,6 +1,6 @@
 //! Cycle 139 (w1-pdctlexpr, D4 step 4a): control `expr` in libpd / pdlang mode computes what vanilla Pd 0.56-5's
 //! x_vexp computes (`crate::expr::pdfold`), on the static loadbang fold and on the run-time control queue (its
-//! reference machine, `QE::PdExpr`). Each expected value is libpd's own print (harness/evidence/pdctlexpr-cycle139,
+//! reference machine, `QE::PdExpr`). Each expected value is libpd's own print (harness/testdata/pdctlexpr-cycle139,
 //! the p139 probes); every test here fails on the parent commit a40ecbae (hvcc's C semantics in the pd modes).
 use crate::control::*;
 use crate::pdparse::CompatMode;

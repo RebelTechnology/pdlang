@@ -4,7 +4,7 @@
 //!
 //! Vanilla Pd finds a creator registered on `pd_objectmaker` before `new_anything` searches for an
 //! abstraction, so a `NAME.pd` beside a patch never replaces one of these names (measured in libpd:
-//! `harness/evidence/abslookup-cycle145/RESULTS.md`). The loader uses this list in `libpd` / `pdlang`
+//! `35ea9b65:harness/evidence/abslookup-cycle145/RESULTS.md`). The loader uses this list in `libpd` / `pdlang`
 //! mode ([`crate::pdtree::load_patch_file_mode`]); hvcc mode keeps hvcc's abstraction-first lookup.
 
 /// Byte-sorted (`LC_ALL=C sort -u`), so [`is_vanilla_class`] can binary-search it.

@@ -3,7 +3,7 @@
 //! JIT of the ctx module against `tabsig_ref` on the table's contents at each sample as the queue's reference machine
 //! holds them (`QueuePlan::run_cell` of each point's cell), sample for sample in both pd modes; the contents by hand
 //! after load-time writes; every shape still refused, by its text; hvcc mode unchanged. The renders against libpd:
-//! harness/evidence/mtabsig-cycle160/RESULTS.md.
+//! 35ea9b65:harness/evidence/mtabsig-cycle160/RESULTS.md.
 use super::tabsig::*;
 use crate::lower::*;
 

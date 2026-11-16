@@ -2,9 +2,9 @@
 
 Status: **LANDED in cycle 41** (`w1-log2`, §6). Written as characterisation in cycle 40 (`w2-shimlog2`; no `src/` change then). Until cycle 41 pdlang refused all three
 abstractions (`GRAPH LOWERING FAILED: ftom~ (node 3) needs hvcc's `__log2~f` primitive …`,
-`harness/evidence/shimlog2-cycle40/log2/pdlang_refusal.txt`). This doc is the recipe for the cycle that lowers them.
+`35ea9b65:harness/evidence/shimlog2-cycle40/log2/pdlang_refusal.txt`). This doc is the recipe for the cycle that lowers them.
 All hvcc quotes are from mainline hvcc at `../owl-hvcc-migration/upstream/hvcc/` (git `6fa166d`, "Merge branch
-'v0.17.3'"). Evidence: `harness/evidence/shimlog2-cycle40/log2/`.
+'v0.17.3'"). Evidence: `35ea9b65:harness/evidence/shimlog2-cycle40/log2/`.
 
 ## 1. What `__log2~f` is (quoted)
 
@@ -171,7 +171,7 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 2. Expand `ftom~` / `powtodb~` / `rmstodb~` by hvcc's abstraction bodies (§2), so hvcc's own mul+add→fma fusion
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
-   (`harness/corpus-errors.txt:95-97`, patches `harness/evidence/sigbr-cycle38/herr/e0{3,4,5}_*.pd`), replacing them
+   (`harness/corpus-errors.txt:95-97`, patches `harness/testdata/sigbr-cycle38/herr/e0{3,4,5}_*.pd`), replacing them
    with a still-refused shape under a new diagnostic per the B26 contract. Add sweep rows (the two probes here are
    ready: `log2/m1_ftom_ramp.pd`, `log2/m2_powtodb_rmstodb.pd`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the B30 non-finite rule already scores matching −inf).
@@ -185,7 +185,7 @@ operator rule forbids. Following hvcc's SSE/NEON approximation would miss the sc
 
 ## 6. Landed (cycle 41, `w1-log2`, branch `cycle41/w1-log2`)
 
-Evidence: `harness/evidence/log2-cycle41.txt` (index) and `harness/evidence/log2-cycle41/`.
+Evidence: `35ea9b65:harness/evidence/log2-cycle41.txt` (index) and `35ea9b65:harness/evidence/log2-cycle41/`.
 
 - **`__log2~f`** = `UnOp::Log2` in `src/lower.rs` (`log2_f32`): `declare float @logf(float)` (external), ONE call per
   `__log2~f` carrying the call-site attribute `nobuiltin`, then `fmul float f0x3FB8AA3B, %logf` (constant first, `LOG2_K =

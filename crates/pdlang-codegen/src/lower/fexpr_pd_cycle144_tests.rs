@@ -1,7 +1,7 @@
 //! Cycle 144 (w2-fexprhist): a pd-mode `fexpr~` whose inlet 1 ends typed by a bare `$y` (Pd's ET_YO). Pd never
 //! saves inlet 1's block then (x_vexp_if.c:540-542), so a `$x1[-m]` that reaches before the block start reads the
 //! calloc'ed buffer, 0; a read inside the block, and every box whose inlet 1 stays ET_XI, keep the true history
-//! (harness/evidence/fexprhist-cycle144/RESULTS.md). Checked in the JIT over several 64-sample blocks, in the render
+//! (35ea9b65:harness/evidence/fexprhist-cycle144/RESULTS.md). Checked in the JIT over several 64-sample blocks, in the render
 //! and the ctx ABI.
 
 use super::*;

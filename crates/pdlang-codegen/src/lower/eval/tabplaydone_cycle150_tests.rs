@@ -1,13 +1,13 @@
 //! Cycle 150 (w1-tabplaydone, D5 step 2b): the pd-mode `tabplay~` right (done) outlet through the JIT of the ctx
 //! module in both pd modes against a scalar model of d_array.c's `tabplay_tilde_perform` / `_tick` as libpd.a
-//! computes them (harness/evidence/tabplaydone-cycle150/RESULTS.md section 1): the tick in which a play reaches its
+//! computes them (35ea9b65:harness/evidence/tabplaydone-cycle150/RESULTS.md section 1): the tick in which a play reaches its
 //! end sets the clock, whose bang leaves the right outlet at the next tick start. Each patch counts the bangs
 //! (`f` / `+ 1` -> `sig~` -> the right dac~ channel). Wrong variants the tests must catch: the bang in the same tick,
 //! and a bang after `stop`. Also: the delread~ order model with a table reader as a source (judge 148's j148a /
 //! j148b), the outlet >= 2 refusal and hvcc mode's refusal unchanged.
 //!
 //! Every test here fails on the parent 71c54785: a connected right outlet was refused there, and the j148 patches
-//! were refused by the delread~ order model (harness/evidence/tabplaydone-cycle150/parent-tests.txt).
+//! were refused by the delread~ order model (harness/testdata/tabplaydone-cycle150/parent-tests.txt).
 use crate::lower::*;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];

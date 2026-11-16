@@ -127,7 +127,7 @@ fn jit_equals_reference_host_output() {
         .collect();
     assert_eq!(cases.len(), 13);
     for p in ["p55a_two_outs_one_instant", "p55b_noteout_from_del"] {
-        let b = format!("{}/harness/evidence/midiout-cycle55/probes/{}", root, p);
+        let b = format!("{}/harness/testdata/midiout-cycle55/probes/{}", root, p);
         cases.push((
             std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
             std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),
@@ -164,7 +164,7 @@ fn host_send_import_only_when_needed() {
     assert!(m.get_function("pdlang_send_message").is_none());
 }
 
-/// Cycle 89 (w2-midiout, B99 (a) + (c); quotes harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the
+/// Cycle 89 (w2-midiout, B99 (a) + (c); quotes 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the
 /// JIT's host output calls of `midiout` (the data message as it arrives: a float, a list of 3 bytes, a bang = no floats; the
 /// port at init and on its inlet; a MIDI thru) and of a USER send of a LONGER list equal the reference machine's, for block
 /// partitions 1024 and 1,7,64,480,13; and the calls themselves are the ones the rule names.

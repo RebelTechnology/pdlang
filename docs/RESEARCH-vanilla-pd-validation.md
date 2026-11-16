@@ -137,8 +137,8 @@ Phase 4b step 1 is built; it is **report-only** and gates nothing.
   **750** ticks, not 1500.
 - **Report:** `harness/pdref.py` prints `snr(pd,pdlang)`, `snr(pd,hvcc)`, `snr(hvcc,pdlang)` per channel,
   native target only (the first-named render is the reference). Command, inside the image from the repo root:
-  `python3 harness/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang --rows harness/evidence/libpd-cycle102/rows.txt`.
-- **First rows and numbers:** `harness/evidence/libpd-cycle102/RESULTS.md` (8 rows, B104's j98d / j98e
+  `python3 harness/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang --rows 35ea9b65:harness/evidence/libpd-cycle102/rows.txt`.
+- **First rows and numbers:** `35ea9b65:harness/evidence/libpd-cycle102/RESULTS.md` (8 rows, B104's j98d / j98e
   included).
 - **Not done:** gate wiring (`ci/run.sh`), the `pd` column in `ci/run.sh bench`, wasm / Cortex-M targets, a
   pd stability (N-rebuild) check, FascinationMachine and OWL library runs, and any noise~ seed alignment (Pd's

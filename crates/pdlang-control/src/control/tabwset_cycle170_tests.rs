@@ -6,7 +6,7 @@
 //! sample loop records into the selected candidate's run-time slot (lower eval/tabsig.rs `tabw_sample_sel`). Here:
 //! the control plan accepts a valid writer-`set` patch and gives it a selector cell, `pd_tab_set_names` / `tabw_alts`
 //! return the candidates, and every shape not built is refused with a text naming the box. hvcc mode: never. The
-//! renders against libpd: harness/evidence/tabwset-cycle170/RESULTS.md.
+//! renders against libpd: 35ea9b65:harness/evidence/tabwset-cycle170/RESULTS.md.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

@@ -160,7 +160,7 @@ pub(super) fn fanin_add_key(dst: usize, inlet: usize, j: usize) -> usize {
 ///
 /// Verified in hvcc's GENERATED C for 3- and 4-edge fan-in in non-sorted
 /// connect order with mixed-magnitude sources (evidence
-/// `harness/evidence/fanin-cycle25-native.txt` section 1) and by inf dB renders.
+/// `35ea9b65:harness/evidence/fanin-cycle25-native.txt` section 1) and by inf dB renders.
 #[derive(Debug, Default)]
 pub(super) struct InletOrder {
     /// (dst node, inlet) -> indices into `patch.edges`, in hvcc's order.
@@ -320,7 +320,7 @@ impl InletOrder {
 /// at inlet 0, that destination itself having one connection per inlet and >= 1
 /// outlet connection, hvcc builds `__fma~f` / `__fms~f` (inlets: mul-in0,
 /// mul-in1, the add's OTHER input) and deletes the mul and the add. Verified
-/// against hvcc's GENERATED C (`harness/evidence/fma-cycle26-native.txt`
+/// against hvcc's GENERATED C (`35ea9b65:harness/evidence/fma-cycle26-native.txt`
 /// section 1):
 ///
 /// * `__hv_fma_f` HV_SIMD_NONE = `hv_fma_f(a, b, c)` = `fmaf(a, b, c)`
@@ -390,7 +390,7 @@ struct HvConn {
     alive: bool,
 }
 
-/// Cycle 98 (w2-fma, B-OP7; quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10, hvcc's C measured in
+/// Cycle 98 (w2-fma, B-OP7; quotes `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10, hvcc's C measured in
 /// `hvcc_c98.txt`): the connections a `*~` has when `fma_replacement` counts them. hvcc's `reduce` walks the object dict in
 /// insertion order (pd2hv's ordinal order, per graph) and, for each signal binop (`*~ +~ -~ /~ max~ min~`):
 ///

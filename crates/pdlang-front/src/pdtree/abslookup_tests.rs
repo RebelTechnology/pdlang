@@ -1,6 +1,6 @@
 //! Cycle 145 (B105 'Load order', G6): the class lookup per mode ([`load_patch_file_mode`]). In `libpd` /
 //! `pdlang` mode a box name vanilla Pd creates is the built-in class even with a `NAME.pd` beside the patch
-//! (measured in libpd: harness/evidence/abslookup-cycle145/RESULTS.md); hvcc mode keeps hvcc's
+//! (measured in libpd: 35ea9b65:harness/evidence/abslookup-cycle145/RESULTS.md); hvcc mode keeps hvcc's
 //! abstraction-first rule; a name Pd does not create still inlines its file in every mode.
 
 use super::*;

@@ -9,10 +9,10 @@
 > and parse-time `$N` resolution, each instance inlined as a sub-canvas and flattened through its `inlet` / `outlet`
 > boxes by the existing control `pd` flattening (`pdtree::load_patch_file`, §2.9); the cycle-47 guard is gone,
 > replaced by positioned refusals for exactly what is not modelled. Parts 3–4 beyond S6 part 1 are design only.
-> **Evidence:** `harness/evidence/parser-cycle45/` — `inventory.py` → `inventory.txt` / `counts.json` / `manifest.tsv`
+> **Evidence:** `35ea9b65:harness/evidence/parser-cycle45/` — `inventory.py` → `inventory.txt` / `counts.json` / `manifest.tsv`
 > (the measured construct inventory), `expr_inventory.py` → `expr_inventory.txt`, `driver_report.txt` (the tokenizer run
 > over every file + the differential against `pdparse`), `hvcc_quotes.txt` (every hvcc / Pd source line this design relies
-> on, quoted verbatim with line numbers; cited below as `[H6]`, `[P1]` …). Summary: `harness/evidence/parser-cycle45.txt`.
+> on, quoted verbatim with line numbers; cited below as `[H6]`, `[P1]` …). Summary: `35ea9b65:harness/evidence/parser-cycle45.txt`.
 > **Honesty (C6):** every count below was measured by those scripts on 2026-10-29; anything not measured is marked.
 
 ## 0. What the front end has to read (measured)
@@ -304,7 +304,7 @@ pdparse's text as before, or `LoadError::Refused` = rc 15 with positioned clang-
 `parse_patch_file` on the ROOT text (a rejected root keeps its exact error), then an `Expander` walks the root's records
 in order (hvcc's parse order) with hvcc's state: the `$0` counter (root 1001), `search_paths` (`[0]` = the root file's
 dir; a root-canvas `#X declare -path D` of the root file appends `root/D` when it is a directory, AT that record), and the
-call stack. Per record (quotes `harness/evidence/abstractions-cycle48/hvcc_quotes.txt` [A1]–[A25]):
+call stack. Per record (quotes `harness/testdata/abstractions-cycle48/hvcc_quotes.txt` [A1]–[A25]):
 * `#X obj x y CLASS args`: class + args `$`-resolved on the RAW atom text (`\$N` → `graph_args[N]`, missing → `0`);
   `block~` ignored; `CLASS.pd` looked up (own dir, then search paths last added first); found → a user-abstraction
   INSTANCE: its file is parsed (tree errors → refused, positioned in that file), `$0 = ++counter`, its records are
@@ -330,7 +330,7 @@ a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`).
 `delwrite~`, `delread~`, `delread4~`, `vd~` are NOT resolved (`DOLLAR_HELD`), so their pre-S6 `$` refusal stays (row
 `herr33_h4_dollar`). (Cycle 48 also held `print`; cycle 49 lifted that half, §2.10.)
 
-**Measured** (pinned image; evidence `harness/evidence/abstractions-cycle48.txt`):
+**Measured** (pinned image; evidence `35ea9b65:harness/evidence/abstractions-cycle48.txt`):
 * Targets: test_declare, test_local_search, test_dollar_arg **MATCH all 7 columns + ARM**; test_route (not a named
   target) also MATCHES. test_loadbang / test_top_level_dollar_args / test_variable_args load and resolve but are refused
   by `control.rs` (more than one loadbang; a `symbol 0` value object; control tables) — `control.rs` work.
@@ -349,7 +349,7 @@ a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`).
 
 **Landing.** `cycle48/w1-abstractions` (tip `1593e59`) merged with no conflict onto master `8f0a4a3` (B50's
 `control::check_lowered_classes` runs on the Patch the loader returns, so both apply). Predicted first
-(`harness/evidence/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
+(`harness/testdata/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
 corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0; rc scan 10 changes = the 5 cycle-48 files (all
 predicted); `ci/run.sh full` EXIT 0 on the merge code.
 
@@ -370,7 +370,7 @@ never held them. Cycle 50 adds `Patch::arrays: Vec<ArrayDecl>` (`pdparse.rs`), f
 Per array, in FILE order across all canvases: the name atom unescaped (`array1\ @hv_table` -> `array1 @hv_table`, the
 D2-fixed reading), the SIZE atom's text, and the value atoms of every `#A` row of that array APPENDED in record order —
 pd2hv checks that a row's start index is a number and then IGNORES it, and skips a row any of whose values is not a
-number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus the record's `file:line:col`.
+number (`harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus the record's `file:line:col`.
 `PdFile::to_patch` (either `Compat`) and `pdparse::parse_patch` leave `arrays` empty, so the S2 proof (`to_patch(Pdparse)
 == parse_patch`), the S4 carrier set (`bits_eq` compares nodes / edges / nesting, not `arrays`) and S6's
 `load_patch_file == parse_patch_file` on a file that loads nothing (both fill it from the same tree) are unchanged
@@ -382,7 +382,7 @@ number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus th
 
 * **`ArrayDecl::finalized`** (`pdtree::array_decls`): pd2hv's `graph_from_canvas` holds ONE `obj_array` per canvas and
   runs `finalize_array` only at that canvas's `#X restore` or when a later `#X array` starts in the same canvas
-  (`harness/evidence/gui-cycle51/hvcc_quotes.txt` [B2]-[B4]); the last array of a ROOT canvas (a file's own canvas,
+  (`harness/testdata/gui-cycle51/hvcc_quotes.txt` [B2]-[B4]); the last array of a ROOT canvas (a file's own canvas,
   which has no restore) is never finalized. `array_decls` records exactly that per array (`c.restore.is_some() ||` a
   later array of the canvas); `control::table_defs` applies it (DESIGN-control-runtime §18). Measured: g51d (root
   arrays) MATCH with hvcc agreeing.
@@ -410,7 +410,7 @@ number (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus th
 
 ### 2.14 S5: signal sub-patches (cycle 62, B72 = B-OP3 S5, as built and measured)
 
-Quotes: `harness/evidence/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
+Quotes: `harness/testdata/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
 
 * **What hvcc does.** pd2hv gives every canvas its own ordinal counter and the whole sub-canvas ONE ordinal in its parent
   [P1] [P2]; `inlet` + `inlet~` are x-ranked in one list, `outlet` + `outlet~` in another (stable sort) [P5]; only the
@@ -450,7 +450,7 @@ Quotes: `harness/evidence/sigsub-cycle62/hvcc_quotes.txt` [P1]–[V15]; hvcc's g
 
 ### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes (cycle 65, B-OP5, as built and measured)
 
-Quotes: `harness/evidence/fm1-cycle65/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `census.txt` (census.py:
+Quotes: `harness/testdata/fm1-cycle65/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `census.txt` (census.py:
 static walk + one-box wrappers per abstraction instance shape + the top-level refusals).
 
 * **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
@@ -478,7 +478,7 @@ static walk + one-box wrappers per abstraction instance shape + the top-level re
 
 ### 2.16 FascinationMachine step 2: delay lines inside a signal sub-patch in hvcc's per-graph order (cycle 66, B-OP5 / B74 (b), as built and measured)
 
-Quotes: `harness/evidence/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 blocks, stale 0); model and predictions:
+Quotes: `harness/testdata/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 blocks, stale 0); model and predictions:
 `predicted.txt` (+ ADDENDUM 1).
 
 * **What hvcc does.** Each GRAPH is ordered on its own [O1]: its LEAVES (no outlet connection inside the graph, [O3]) in
@@ -523,7 +523,7 @@ Quotes: `harness/evidence/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quotes.py, 23 
 
 ### 2.17 FascinationMachine step 9: root `#X array` graphs in a patch with a user abstraction (cycle 73, B-OP5, as built and measured)
 
-Quotes: `harness/evidence/fm9-cycle73/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
+Quotes: `harness/testdata/fm9-cycle73/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
 [C1]-[C5] the C, [S1]-[S4] a `set NAME`, [F1]-[F6] the corpus).
 
 * **What hvcc does.** A `#N canvas` inside a canvas is a sub-graph, ONE object (one ordinal) of its parent, whatever its
@@ -559,8 +559,8 @@ Quotes: `harness/evidence/fm9-cycle73/hvcc_quotes.txt` (quotes.py, 30 blocks, st
 
 ### 2.18 D3 narrowed: a control-only `pd` sub-patch beside root signal objects (cycle 100, B-OP7 (e) part 2, as built and measured)
 
-Quotes: `harness/evidence/d3-cycle100/hvcc_quotes100.txt` (`quotes100.py --check`, 15 blocks, stale 0: BD01-BD09 hvcc, PE01-PE06 pdlang
-at the base revision) and cycle 99's BC06, BC07, BC10, BC11, BC13 (`harness/evidence/binsc-cycle99/hvcc_quotes99b.txt`).
+Quotes: `35ea9b65:harness/evidence/d3-cycle100/hvcc_quotes100.txt` (`quotes100.py --check`, 15 blocks, stale 0: BD01-BD09 hvcc, PE01-PE06 pdlang
+at the base revision) and cycle 99's BC06, BC07, BC10, BC11, BC13 (`35ea9b65:harness/evidence/binsc-cycle99/hvcc_quotes99b.txt`).
 
 * **What hvcc does.** Every canvas numbers its own objects from 0 and resolves its own `#X connect` lines; a nested canvas is ONE object of
   its parent [BC10] [BC11] [BC13]. The sub-patch's `inlet` / `outlet` objects (and `inlet~` / `outlet~`) are ranked by x in two sequences,
@@ -608,7 +608,7 @@ at the base revision) and cycle 99's BC06, BC07, BC10, BC11, BC13 (`harness/evid
 
 ### 2.19 D3 narrowed again: `#X coords`, arrays and `graph` canvases at any depth (cycle 101, B-OP7 (d), as built and measured)
 
-Quotes: `harness/evidence/sublets-cycle101/hvcc_quotes101.txt` (`quotes101.py --check`, 15 blocks, stale 0: BE01-BE09 hvcc, PF01-PF06
+Quotes: `35ea9b65:harness/evidence/sublets-cycle101/hvcc_quotes101.txt` (`quotes101.py --check`, 15 blocks, stale 0: BE01-BE09 hvcc, PF01-PF06
 pdlang at the base revision 858ea566) and cycle 100's BD01 / BD07. Shapes: `shapes101.py` (`logs/shapes101.txt`).
 
 * **What hvcc does.** A `#N canvas` at any depth is ONE object of its parent with one pd ordinal [BE01]; `#X restore` pops the
@@ -651,7 +651,7 @@ pdlang at the base revision 858ea566) and cycle 100's BD01 / BD07. Shapes: `shap
 to `pdtree::load_patch_file_include`; `load_patch_file*` keep their signatures and pass none. A folder that is not a directory is
 dropped first (clang; hvcc `PdParser.py:137-142` `add_absolute_search_directory`: `if search_dir.is_dir(): self.search_paths.append`;
 in Pd an open in a missing folder simply fails). With no `-I` every mode's lookup is the one above (§2.3, cycle 145's built-in rule),
-byte-identical (irdiff, harness/evidence/incpath-cycle165/).
+byte-identical (irdiff, 35ea9b65:harness/evidence/incpath-cycle165/).
 
 **hvcc mode = hvcc's `-p`.** `hvcc/main.py:56` `-p/--search_paths` (`nargs="+"`) -> `pd2hv.py:61-63`: `for p in search_paths:
 parser.add_absolute_search_directory(p)` BEFORE `pd_graph = parser.graph_from_file(pd_path)`, whose `if is_root:
@@ -674,7 +674,7 @@ paths" `STUFF->st_searchpath` in list order, then the temp and the standard path
 `declare -path D` with no `root/D` takes the first `-I` dir holding `D` (measured: libpd prints `g_i1dI`, logs/orders.txt `decl`).
 A vanilla built-in name is still never looked up as a file (cycle 145).
 
-**Measured** (`harness/evidence/incpath-cycle165/`, `run_orders.sh`: the pinned hvcc with `-p`, a libpd host calling
+**Measured** (`35ea9b65:harness/evidence/incpath-cycle165/`, `run_orders.sh`: the pinned hvcc with `-p`, a libpd host calling
 `libpd_add_to_search_path` per dir, pdlang `-I` + `-MD`): on `pinc_main` (two `-I` dirs with one name, a class only in `-I`, `-I`
 against `declare -path`, against the patch's own dir, a nested lookup, a missing dir) and `pinc_decl`, pdlang's hvcc mode picks
 hvcc's file and its pd modes libpd's, in both dir orders.
@@ -709,7 +709,7 @@ own `connect-range` diagnostic no longer refuses it in these modes. A patch with
 
 **hvcc mode = hvcc refuses.** `PdGraph.add_parsed_connection` catches the error and calls `add_error("There was an error while
 connecting two objects ...")` (pd2hv), or hv2ir reports `connects to out-of-range let`; either fails the compile (measured on every
-probe: `harness/evidence/badconn-cycle166/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
+probe: `harness/testdata/badconn-cycle166/runs/hvcc_verdict*.txt`). The refusals go to `LoadInfo::hvcc_refusals` and
 `compile::build` raises them only after the check and the lowering pass, so a patch some other diagnostic refused before keeps that
 diagnostic (`dac~ (object 1) has 2 inlet(s) but ...`, every `harness/corpus-errors.txt` text). An outlet / inlet of an hvcc library
 abstraction is checked against hvcc's own file (`libs/pd/<class>.pd`'s lets, the generated `HVCC_LIB_LETS`): hvcc's `list` has 3
@@ -723,9 +723,9 @@ d\` repeats the connection made at line <L> ("io pair already connected"); the r
 failed")`; the warnings of a file (bad and repeated) come in parse order. A repeat of a bad connect is only bad (Pd made no first
 connection). Only records read from a file are checked: an edge pdlang makes itself is never a repeat. hvcc mode keeps both, as hvcc
 does: `PdGraph.add_parsed_connection` appends both, and hvcc's C sums the signal twice (`__hv_add_f(Bf1, Bf1, ...)`) and sends a
-control message twice (`harness/evidence/dupconn-cycle167/runs/hvcc_c.txt`); pdlang's hvcc mode matches it (`runs/probe-hvcc.txt`).
+control message twice (`35ea9b65:harness/evidence/dupconn-cycle167/runs/hvcc_c.txt`); pdlang's hvcc mode matches it (`runs/probe-hvcc.txt`).
 
-**Measured** (`harness/evidence/badconn-cycle166/RESULTS.md`, `harness/evidence/dupconn-cycle167/RESULTS.md`): the census over
+**Measured** (`35ea9b65:harness/evidence/badconn-cycle166/RESULTS.md`, `35ea9b65:harness/evidence/dupconn-cycle167/RESULTS.md`): the census over
 `harness/corpus.txt`, the OWL library, FascinationMachine I-V and hvcc's `tests/pd` finds no bad connect (Pd's own "connection
 failed" lines there are `@hv_obj` boxes) and one repeated pair (quadsine's `mmp_delaywavey.pd`, not gated, refused before and after);
 the probes render inf dB vs libpd in both pd modes; release irdiff vs master is identical in hvcc mode and differs in the pd modes only
@@ -826,7 +826,7 @@ table.
   and comma operator. The 47 function names with their arity; more than 100 variables (hvcc's `MAX_EXPR_ARGS`) refused.
   Unit tests (`expr::tests`): every adjacent level pair of both profiles, associativity, `a < b <= c` per profile, every
   function and its arity error, every error class with its position, and all 155 corpus boxes
-  (`harness/evidence/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
+  (`harness/testdata/ctlexpr-cycle136/expr_boxes.txt`: 76 `expr`, 79 `expr~`) parse.
 * **Control `expr`, hvcc mode** (`crates/pdlang-front/src/expr/cfold.rs`, `src/control/ctlexpr.rs`): hvcc compiles the box as ONE C++
   expression returning `float` [H24], so the compile-time fold reproduces C's typing: `int` / `float` / `double` values,
   the usual arithmetic conversions, integer `/` and `%`, `int`-valued comparisons and logic, short-circuit `&&` / `||`,
@@ -836,7 +836,7 @@ table.
   0..31), an int-only operator on a float (hvcc's C build fails), `fmaxf` / `fminf` of a +0 / -0 pair, `copysign` from a
   NaN, and a NaN result a receiver could observe (only another `expr`, a comparison / `&&` / `||` binop or a `__var`
   passing on to one may receive it; hvcc's own native and emcc builds print `-nan` / `nan` differently on 4 of hvcc's 7
-  NaN vectors: `harness/evidence/ctlexpr-cycle136/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
+  NaN vectors: `harness/testdata/ctlexpr-cycle136/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
   largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
   expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
   instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time
@@ -848,7 +848,7 @@ table.
   the run-time queue (step 3, cycle 138: §3.6) and `fexpr~` (step 5) are later steps.
 * **Measured**: `ci/run.sh ctlexpr` (a `full` leg): 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2`
   commented out upstream) line-exact native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN.
-  `harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row.
+  `35ea9b65:harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row.
 
 ### 3.5 Built (cycle 137, D4 step 2): `expr~` in hvcc mode
 
@@ -869,7 +869,7 @@ table.
   (the pd modes lower it since cycle 142, §3.9).
 * **Measured**: `ci/run.sh sigexpr` (a `full` leg after `ctlexpr`): 43 of the 50 methods of hvcc's
   `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the golden and hvcc, ARM links, plus 4 probes and one
-  negative; the 7 left out and their causes, every command and row: `harness/evidence/sigexpr-cycle137/RESULTS.md`.
+  negative; the 7 left out and their causes, every command and row: `35ea9b65:harness/evidence/sigexpr-cycle137/RESULTS.md`.
   Cycle 138: `test_isnan` joins them (its `expr log(-1)` is fired from a `del`, §3.6): 44 of 50.
 
 ### 3.6 Built (cycle 138, D4 step 3): control `expr` on the run-time control queue
@@ -880,7 +880,7 @@ table.
   evaluates; a cold inlet stores a float and outputs nothing. Each evaluation is a `QE::Expr` of `Load`s of those cells,
   emitted where the message reaches it (`QSim::expr_q`, `src/control/ctlexpr.rs`): in hvcc mode split object j
   (expression n-1-j) is evaluated and output before split object j+1 is reached (an outlet fed back into a cold inlet
-  reaches the later split objects: `harness/evidence/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
+  reaches the later split objects: `harness/testdata/qexpr-cycle138/probes/p138h_feedback.pd`); in libpd / pdlang mode
   every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order; cycle
   139 replaces both in the pd modes with Pd's semantics, §3.7). The IR
   (`emit_ctl_expr`, `src/lower/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
@@ -903,13 +903,13 @@ table.
   `%` by a constant 0 and a shift by a constant count outside 0..31, whatever the other operand.
 * **Measured**: `ci/run.sh ctlexpr` 53 rows (40 hvcc vectors, the cycle-136 probes and negative, 8 `p138` probes) and
   `ci/run.sh sigexpr` 49 rows, every row line-exact native + wasm, ARM links; no OWL library patch and no
-  `harness/corpus.txt` row holds an `expr`. Commands and rows: `harness/evidence/qexpr-cycle138/RESULTS.md`.
+  `harness/corpus.txt` row holds an `expr`. Commands and rows: `35ea9b65:harness/evidence/qexpr-cycle138/RESULTS.md`.
 
 ### 3.7 Built (cycle 139, D4 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
 The oracle is vanilla Pd 0.56-5 (pure-data f009fd8d: `x_vexp.c`, `x_vexp.h`, `x_vexp_fun.c`, `x_vexp_if.c`) as the
 image's `-ffast-math` x86-64 `/opt/libpd/lib/libpd.a` computes it; every rule is checked against that object code and a
-probe (`harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
+probe (`35ea9b65:harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
 is unchanged; `crates/pdlang-front/src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
 `QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `src/lower/sigexpr.rs`; `pdfold::eval_rt` on the
 reference machine). hvcc mode is unchanged (§3.4, §3.6).
@@ -951,7 +951,7 @@ reference machine). hvcc mode is unchanged (§3.4, §3.6).
 ### 3.8 Built (cycle 141, D4 step 4b): `expr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
 The oracle and its source are §3.7's; the rules, each with its source line and object-code / probe check:
-`harness/evidence/pdsigexpr-cycle141/RESULTS.md`. The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
+`35ea9b65:harness/evidence/pdsigexpr-cycle141/RESULTS.md`. The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
 §3.2's control ladder and literals, with `$v`), over Pd's `%g` atoms; lowered per sample by
 `sigexpr::eval_pd_sig_expr` (`Signal::Expr`'s `ExprSem::Pd`).
 
@@ -982,7 +982,7 @@ The oracle and its source are §3.7's; the rules, each with its source line and 
 
 hvcc has no `fexpr~`: hvcc mode keeps the class refused (`unsupported object class 'fexpr~'`), and pdlang mode has no
 `fexpr~` deviation (libpd mode's behaviour exactly). The rules, each with its Pd source line and probe:
-`harness/evidence/pdfexpr-cycle142/RESULTS.md`. The box parses with `Profile::PdFexpr` (§3.8's grammar with `$xN` /
+`35ea9b65:harness/evidence/pdfexpr-cycle142/RESULTS.md`. The box parses with `Profile::PdFexpr` (§3.8's grammar with `$xN` /
 `$yN`, `$x` / `$y` for `$x1` / `$y1`, and an index `$xN[e]` / `$yN[e]`: `Ex::Var`'s `idx`; a `$v` is Pd's syntax error),
 over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history leaf to a `$f` argument of control
 `expr`'s emitter; `Signal::Fexpr` (one per outlet, the whole box in each) is computed once per sample by

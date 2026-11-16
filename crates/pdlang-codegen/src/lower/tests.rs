@@ -10,10 +10,10 @@ fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
 /// Byte-identity anchor for `test-osc.pd` (replaces the cycle-11 comparison
 /// with the hand-built osc~/dac~ builder, deleted in cycle 43): the graph
 /// walk, emitted to wasm32 exactly as `render-emit-mul-wasm` does, prints
-/// the committed `harness/evidence/pdlang_render_wasm.ll` byte for byte.
+/// the committed `harness/testdata/pdlang_render_wasm.ll` byte for byte.
 /// That ref was re-baselined in cycle 43 from the hand-built builder's
 /// output with only the module name changed
-/// (`harness/evidence/mainclean-cycle43/`).
+/// (`35ea9b65:harness/evidence/mainclean-cycle43/`).
 #[test]
 fn graph_walk_test_osc_matches_committed_wasm_ref() {
     crate::init_all_targets();
@@ -25,7 +25,7 @@ fn graph_walk_test_osc_matches_committed_wasm_ref() {
     let _ = std::fs::remove_file(&out);
     assert_eq!(
         m.print_to_string().to_string(),
-        include_str!("../../../../harness/evidence/pdlang_render_wasm.ll"),
+        include_str!("../../../../harness/testdata/pdlang_render_wasm.ll"),
         "graph-walk IR for test-osc.pd must equal the committed wasm ref"
     );
 }
@@ -3243,7 +3243,7 @@ fn sendrecv_has_no_fast_math() {
 }
 
 /// Prior anchors carry no s~/r~ state (full byte-identity vs master a98aed1
-/// is checked by cmp in harness/evidence/send-receive-cycle23-native.txt).
+/// is checked by cmp in 35ea9b65:harness/evidence/send-receive-cycle23-native.txt).
 #[test]
 fn sendrecv_anchors_untouched() {
     let ctx = Context::create();
@@ -3580,10 +3580,10 @@ fn ctx_module_has_no_fast_math() {
 /// (noise seeds 1..k, as in the cycle-24 evidence cmp). Cycle 29 (B6/R24):
 /// RE-BASELINED once to LLVM 23.1.4 / inkwell 0.11 (opaque pointers, new
 /// attribute + constant printing); parity of every anchor re-proven vs hvcc
-/// in `harness/evidence/toolchain-cycle29.txt`. Cycle 34 (R27 + B3):
+/// in `35ea9b65:harness/evidence/toolchain-cycle29.txt`. Cycle 34 (R27 + B3):
 /// RE-BASELINED once more — the ONLY IR changes are the dac~ accumulation
 /// `%dac_l/%dac_r = fadd float s, 0.0` and the `%i` alloca moved to `entry`
-/// (every hunk classified by `harness/evidence/outfix-cycle34/classify_ll.py`;
+/// (every hunk classified by `harness/testdata/outfix-cycle34/classify_ll.py`;
 /// old hashes reproduced from the master 7d5979d binary by `anchor_hashes.py`).
 #[test]
 fn render_path_ir_unchanged_by_ctx_refactor() {
@@ -4025,7 +4025,7 @@ fn fanin_unverified_shapes_are_errors() {
 
 /// A single connection takes the unchanged path: no `+ 0`, no fold, the
 /// SAME IR as before (the 47-anchor .ll/.o cmp sweep vs 39631b0 is in
-/// harness/evidence/fanin-cycle25-native.txt); here: a 1-edge inlet emits NO fold add
+/// 35ea9b65:harness/evidence/fanin-cycle25-native.txt); here: a 1-edge inlet emits NO fold add
 /// while a k-edge inlet emits exactly k - 1 (the fold), plus — since cycle 34
 /// (R27) — the ONE dac~ output accumulation `fadd s, 0.0` of the connected
 /// channel (inlet 1 is unconnected: no add there), nothing else. (test-osc's
@@ -4576,7 +4576,7 @@ fn fma_fanin_and_chain() {
 }
 
 /// A `*~` into an identity pass-through `+~ 0` is lowered as hvcc does since cycle 98 (hvcc re-routes the connection
-/// before fma_replacement, quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM07 FM08; the shape was a hard error
+/// before fma_replacement, quotes `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM07 FM08; the shape was a hard error
 /// until then): the identity disappears, the `*~` fuses into the `+~` behind it, ONE rounding. Shapes that are still
 /// unverified are refused in `fma_cycle98_tests`.
 #[test]
@@ -5326,7 +5326,7 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
             obj
         );
         // Cycle 82 (B78 BF-24): an unconnected inlet 0 of rpole~ / rzero~ / rzero_rev~ now lowers as hvcc's ZERO
-        // buffer (quotes12 F19 F21 F22, Q23; forms rp11 rz09 rr09 MATCH hvcc, harness/evidence/bp-cycle82/bf24/);
+        // buffer (quotes12 F19 F21 F22, Q23; forms rp11 rz09 rr09 MATCH hvcc, harness/testdata/bp-cycle82/bf24/);
         // sqrt~ with no input stays a hard error.
         let none_res =
             build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&none).unwrap());
@@ -6288,7 +6288,7 @@ fn delay_hard_errors() {
                     #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
     assert!(err(lone).contains("has no delread~"));
     // cascaded delay lines: refused until cycle 95, now lowered in hvcc's per-graph order (probe dc06 = this patch, MATCH vs
-    // hvcc native + emcc, harness/evidence/delfan-cycle95/rows-cascade.txt)
+    // hvcc native + emcc, 35ea9b65:harness/evidence/delfan-cycle95/rows-cascade.txt)
     let casc = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 10 70 delread~ a 5;\n#X obj 10 100 delwrite~ b 10;\n\
                     #X obj 10 130 delread~ b 5;\n#X obj 10 160 dac~;\n#X connect 0 0 1 0;\n\

@@ -10,4 +10,5 @@ target/
 __pycache__/
 *.pyc
 
-# harness/evidence/* IS tracked (committed proof artifacts): nothing under it is ignored here.
+# harness/testdata/* IS tracked: the gate inputs (probes, rows, expected outputs, committed references; its
+# *.f32 inputs are force-added past the rule above). A run's output never goes there.

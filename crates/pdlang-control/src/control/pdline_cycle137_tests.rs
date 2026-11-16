@@ -1,7 +1,7 @@
 //! Cycle 137 (w1-pdline, D2): Pd 0.56-5's control `line` (`x_time.c`, `pdctlline.rs`) under `-fcompat=libpd` /
 //! `pdlang` on the run-time queue, against an independent model of Pd's object and scheduler (double re-arm times,
 //! delivery at 64-sample tick starts). hvcc mode keeps hvcc's `libs/pd/line.pd`. Renders against libpd:
-//! `harness/evidence/pdline-cycle137/RESULTS.md`.
+//! `35ea9b65:harness/evidence/pdline-cycle137/RESULTS.md`.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -51,7 +51,7 @@ fn patch(args: &str, events: &[(f32, &str)]) -> String {
     s + &conns
 }
 
-/// Pd 0.56-5's `line` (x_time.o, `harness/evidence/fm3sr-cycle136/line_tick.dis`), in Pd time units, written from
+/// Pd 0.56-5's `line` (x_time.o, `35ea9b65:harness/evidence/fm3sr-cycle136/line_tick.dis`), in Pd time units, written from
 /// the disassembly independently of `pdctlline.rs`: its clock re-arms in double.
 struct PdLine {
     t: f32,

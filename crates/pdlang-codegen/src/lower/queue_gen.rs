@@ -2297,7 +2297,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
 
     /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` at `x` over a table of `len >= 4` points, `load(j)` the
     /// point `j` (an i32 in `0 .. len`): [`pdlang_control::control::pd_tabread4`]'s operations in its order, branch-free, with
-    /// no fast-math flag (libpd.a's `tabread4_float`, harness/evidence/ctltr4-cycle162/tabread4_float.dis).
+    /// no fast-math flag (libpd.a's `tabread4_float`, 35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis).
     fn tab4(
         &self,
         len: u32,
@@ -2417,7 +2417,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// Cycle 159 (w1-mtabrange, D5 / B88): a [`pdlang_control::control::QE::CellRange`]: a loop over the `k` points from point
     /// `o` of the run-time-written table in cells `base .. base + len` (`o` clamped to `0 .. len`, `k` to `0 .. len -
     /// o`, so every load stays inside the run). `Sum`: libpd.a's `array_sum_bang` order (x_array.o,
-    /// harness/evidence/mtabrange-cycle159/x_array.dis; [`pdlang_control::control::pd_array_sum`]): up to 6 points in order
+    /// 35ea9b65:harness/evidence/mtabrange-cycle159/x_array.dis; [`pdlang_control::control::pd_array_sum`]): up to 6 points in order
     /// from 0.0; more: two f64 lanes over groups of 4 (lane 0 points 0 + 2, lane 1 points 1 + 3; from -0.0 when the
     /// group count is 3 mod 4, else 0.0), lane 1 + lane 0, then the remaining points in order; the f64 sum rounded to
     /// f32. `Max` / `Min` (`MaxAt` / `MinAt` the index): from -1e30 / 1e30 and index -1, the index moves on a strictly
@@ -2618,7 +2618,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     }
 
     /// Cycle 163 (w1-arrq, D5): a [`pdlang_control::control::QE::CellQuant`]: `array_quantile_float` (x_array.c:697-715, the
-    /// order of libpd.a's x_array.o, harness/evidence/arrq-cycle163/x_array.dis;
+    /// order of libpd.a's x_array.o, 35ea9b65:harness/evidence/arrq-cycle163/x_array.dis;
     /// [`pdlang_control::control::pd_array_quantile`]) over the `k` points from point `o` of the table in cells `base .. base +
     /// len` (`o`, `k` clamped as [`Self::cell_range`]'s): the f64 sum, in order, of the points `> 0`, times `(double)
     /// f`; then for `i` in `0 .. k - 1` a point `> 0` is subtracted and the walk stops when the sum is `< 0`. The value

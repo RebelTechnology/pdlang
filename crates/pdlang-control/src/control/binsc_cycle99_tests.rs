@@ -1,6 +1,6 @@
 //! Cycle 99 (w2-binsc, BACKLOG B-OP7 (e)): a signal binop inlet reported as "signal AND control, hvcc rejects it" where hvcc compiles the
-//! patch. Quotes: `harness/evidence/binsc-cycle99/hvcc_quotes99b.txt` (BC01-BC13 hvcc, PD01-PD04 pdlang's front end); the shapes of the
-//! three library patches (FmPerc, Kick_Drum, Dustbowl) in `harness/evidence/binsc-cycle99/logs/shapes99b_*.txt`; hvcc builds of the probes
+//! patch. Quotes: `35ea9b65:harness/evidence/binsc-cycle99/hvcc_quotes99b.txt` (BC01-BC13 hvcc, PD01-PD04 pdlang's front end); the shapes of the
+//! three library patches (FmPerc, Kick_Drum, Dustbowl) in `35ea9b65:harness/evidence/binsc-cycle99/logs/shapes99b_*.txt`; hvcc builds of the probes
 //! in `logs/hvcc_probes99b.txt`.
 //!
 //! Finding: none of the three has a mixed inlet in hvcc's graph. FmPerc and Kick_Drum are read FLAT by pdlang's front end (a control-only
@@ -30,7 +30,7 @@ fn err_of(text: &str) -> String {
     ControlPlan::build(&lowered(text)).expect_err("refused")
 }
 
-/// harness/evidence/binsc-cycle99/probes/f99b_b05.pd: FmPerc / Kick_Drum's shape. The root holds `osc~` and `*~`; a control-only
+/// harness/testdata/binsc-cycle99/probes/f99b_b05.pd: FmPerc / Kick_Drum's shape. The root holds `osc~` and `*~`; a control-only
 /// `pd ctl` sub-patch (`inlet` -> `f` -> `outlet`, one connect line `0 0 2 0` in its own numbering) is read flat, so that line is the
 /// root edge `r gate` -> `*~` inlet 0, next to the real `osc~` -> `*~` inlet 0. hvcc compiles it (logs/hvcc_probes99b.txt).
 const FLAT_SUB: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param 0 1 0.5;\n#X obj 10 40 osc~ 300;\n#X obj 10 90 *~;\n\

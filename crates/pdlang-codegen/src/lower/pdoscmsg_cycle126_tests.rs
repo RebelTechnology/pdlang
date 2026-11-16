@@ -2,7 +2,7 @@
 //! queue sets Pd's whole step in libpd mode, its low 11 bits included (`QueuePlan::pd_osc_lo`: a
 //! second queue cell after the increment cell). Before, the queue wrote only the bits above them and
 //! the low 11 stayed the init frequency's, so a float into `osc~` drifted from Pd (probe
-//! `harness/evidence/plibpd-cycle121/probes/p10_osc_float.pd`, 90.94 dB). pdlang mode (`osc-1word`)
+//! `harness/testdata/plibpd-cycle121/probes/p10_osc_float.pd`, 90.94 dB). pdlang mode (`osc-1word`)
 //! and hvcc mode keep one cell.
 
 use super::pdosc_cycle105_tests::{assert_bits, jit, left, pd_osc_ref};
@@ -40,7 +40,7 @@ fn queue(text: &str, compat: CompatMode) -> QueuePlan {
 }
 
 /// Frequencies whose Pd step has nonzero low 11 bits at 48 kHz (10 Hz: 1792, 20 Hz: 1536, 30 and
-/// 40 Hz: 1024; harness/evidence/pdoscmsg-cycle126/osc1word_model.txt) and two more.
+/// 40 Hz: 1024; 35ea9b65:harness/evidence/pdoscmsg-cycle126/osc1word_model.txt) and two more.
 const FREQS: &[f32] = &[10.0, 20.0, 30.0, 40.0, 1234.567, -40.5];
 
 /// A float into an `osc~ 0` (an init step with no low bits) on the queue gives Pd's bits from
@@ -77,7 +77,7 @@ fn libpd_queue_osc_change_is_pds_bits() {
 }
 
 /// Cycle 135 (K6): a queue-driven osc~ is exact in both pd modes, so libpd and pdlang mode both have
-/// the second cell (hvcc mode: irdiff_mode.sh hvcc, harness/evidence/pdoscmsg-cycle126/RESULTS.md).
+/// the second cell (hvcc mode: irdiff_mode.sh hvcc, 35ea9b65:harness/evidence/pdoscmsg-cycle126/RESULTS.md).
 #[test]
 fn low_bit_cell_in_both_pd_modes() {
     let text = patch(10.0, None);
