@@ -35,8 +35,14 @@ ARG ARM_GNU_VER=15.2.1-1.1
 ARG ARM_GNU_SHA256=da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6
 
 # ---- OS packages: exact versions (Ubuntu 24.04 "noble" archive, 2026-10-28) ----
+# From the archive's snapshot of that date (snapshot.ubuntu.com, HTTPS only), so the
+# pins keep resolving after the live archive moves on; ca-certificates comes first
+# from the live archive to reach it, then is pinned like the rest.
+ARG APT_SNAPSHOT=20261028T000000Z
 RUN apt-get update \
- && apt-get install -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && apt-get update --snapshot "$APT_SNAPSHOT" \
+ && apt-get install --snapshot "$APT_SNAPSHOT" -y --allow-downgrades --no-install-recommends \
       ca-certificates=20260816ubuntu0.24.04.1 \
       curl=8.5.0-2ubuntu10.16 \
       xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
