@@ -20,9 +20,9 @@ fn patch(text: &str, mode: CompatMode) -> Patch {
 
 #[test]
 fn hvcc_mode_names_polys_inner_shapes() {
-    let e = ControlPlan::build(&patch(POLY, CompatMode::Hvcc))
-        .err()
-        .expect("refused");
+    let Err(e) = ControlPlan::build(&patch(POLY, CompatMode::Hvcc)) else {
+        panic!("hvcc mode built a plan for `poly`");
+    };
     assert!(e.starts_with("control: `poly` (node 2): "), "{}", e);
     assert!(e.ends_with(POLY_HV_REFUSAL), "{}", e);
     for part in [

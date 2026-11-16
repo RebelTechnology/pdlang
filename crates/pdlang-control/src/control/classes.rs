@@ -231,7 +231,7 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
 /// Why hvcc mode refuses `poly`: the inner shapes of hvcc's `libs/pd/poly.pd` the run-time control queue does not
 /// build (measured by splicing that file into hvcc's test-poly.pd as a user abstraction and listing the queue's
 /// refusals with `pdlang dev queue-diag --all`).
-pub const POLY_HV_REFUSAL: &str = "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time \
+pub(crate) const POLY_HV_REFUSAL: &str = "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time \
      control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop \
      (`f` -> `t f f` -> `<` -> `spigot` -> `t f f` -> `+ 1` -> back into the `f`), and the voice tables \
      (`table $0-pitches`, `$0-used`, `$0-ids`) are written and read at run time by control `tabwrite` / `tabread`, \
