@@ -52,7 +52,7 @@ therefore compare against the golden AND against hvcc's `HV_SIMD_NONE` stdout, n
   with `static/HeavyContext.hpp:38` `samplesToMilliseconds(n) = (float) (1000.0*n/sampleRate)` — the ms value
   is the MESSAGE's timestamp (not the dispatch time), computed in double, rounded to **float**, printed `%.3f`.
 
-### 1.2 Proposal (for the judge; not implemented)
+### 1.2 Proposal (for the Curator; not implemented)
 
 The module must not format text (no libc `snprintf` on Cortex-M, and `%g` is libc-dependent — a core-library
 surface the operator rule says not to chase). It hands the host the atoms; the host formats.
@@ -131,7 +131,7 @@ Characterised, not chased (operator core-library rule; this is hvcc-side and pdl
 - `test-threshold`: still SIGSEGVs with the aligned main buffer; root cause UNKNOWN. An ASan build aborts
   earlier on hvcc's own `hv_malloc` = `aligned_alloc(32, n)` with `n` = `sizeof(MessageNode)` (40, not a multiple
   of 32) at `static/HvMessageQueue.c:40` (`static/HvUtils.h:180`) — a C11 contract violation glibc tolerates,
-  recorded as a finding, not shown to be the crash. Proposed BACKLOG investigation (judge): upstream status.
+  recorded as a finding, not shown to be the crash. Proposed BACKLOG investigation (Curator): upstream status.
 
 ## 3. Verdict for class S: the static schedule extends; no queue needed
 
@@ -185,7 +185,7 @@ sig~, osc~, dac~); all are hvcc-MATCH rows:
 - New `harness/pdlang_print_shim.c` (§1.2 text format) and a `--pdlang BIN` leg in `harness/control_vectors.py`
   (trace vs golden AND vs hvcc `HV_SIMD_NONE`); `docs/STATE-ABI.md` the new import.
 - **Refusal lifted:** `herr35_h03_print` (`control: \`print\` ... control output is outside the static loadbang
-  schedule`) — B26: the judge must move/replace that `harness/corpus-errors.txt` row in the same cycle (e.g. a
+  schedule`) — B26: the Curator must move/replace that `harness/corpus-errors.txt` row in the same cycle (e.g. a
   `print` fed by host `r`, still refused, with a NEW diagnostic). No existing diagnostic reworded.
 - **Gate:** the 4 verbatim tests line-exact vs golden + hvcc NONE (native, wasm vs emcc), ≥ 3 fresh print probes
   (fractional floats for `%g`: `0.1`, `1e+06`, `-0`), a negative row (print order reversed) and an identity row;
@@ -1884,7 +1884,7 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    left inlet whose pack output reaches a non-print object, and both on the run-time queue: refused. The static
    schedule's timed table (the same `Sim` code, a `del` dispatch) takes the same two rules: probe p72g (`t s` and a
    `pack` symbol from a `del 10` dispatch) PASS (`logs/phaseB_ctl_p72g.log`); `pipe` / `timer` dispatches are not
-   probed. FascinationMachine V is not yet gated in `full` (the judge's call) nor benchmarked.
+   probed. FascinationMachine V is not yet gated in `full` (the Curator's call) nor benchmarked.
 
 ## 38. FascinationMachine step 9: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue (cycle 73, B-OP5)
 
@@ -1919,7 +1919,7 @@ Probes and goldens: `fm9-cycle73/probes/` (GOLDENS.md), committed before any run
    natH=MATCH descN=MATCH arm=OK aN=inf wasmE=MATCH aW=inf samples=48128`; with `FascinationMachineIV.events.txt`
    (`mk_events73.py`: Tempo / Transposition / Intensity set and moved at blocks 0, 90, 160, 220, 310, some mid-block)
    `PARITY MATCH ... aN=inf ... aW=inf samples=204800 events=file`. III and V unchanged (PARITY MATCH). The third of the
-   five. Proposed gate row (the judge gates it): `FascinationMachineIV.pd:$HARNESS/evidence/fm9-cycle73`.
+   five. Proposed gate row (the Curator gates it): `FascinationMachineIV.pd:$HARNESS/evidence/fm9-cycle73`.
 5. **Probes.** p73a (static loadbang read with the clamps), p73b (`--probe-it 2`: metro 10 -> counter -> `tabread tb`
    on the run-time queue, [7 8 9 0] from d 2 + n 3, plus the loadbang's `set tb` no-op), p73c (two arrays in one graph,
    save flags 0, finalized sizes 8 and 1) PASS 7/7 + ARM; p73e (audio: the same counter into a SIGNAL abstraction
@@ -1973,7 +1973,7 @@ Evidence: `35ea9b65:harness/evidence/fm10-cycle74/` (`baseline.txt`, `design.txt
    (objects 97 632 / 75 874 / 79 852 B), was 134.9 s / > 900 s / 180.8 s. **FascinationMachine I PARITY MATCH**: default
    events aN = aW = inf (48 128 samples, `logs/fm_step1.log`); with `FascinationMachineI.events.txt` (`mk_events74.py`:
    Tempo / Transposition / Intensity set and moved at blocks 0, 90, 160, 220, 310) `PARITY MATCH ... aN=inf ... aW=inf
-   samples=204800 events=file` (`logs/fm_step2_events.log`). Proposed gate row (the judge gates it):
+   samples=204800 events=file` (`logs/fm_step2_events.log`). Proposed gate row (the Curator gates it):
    `FascinationMachineI.pd:$HARNESS/evidence/fm10-cycle74`. Bench (fm7-cycle71/bench71.py, 11 reps, `logs/bench_master.log`
    -> `logs/bench_after.log`): ARM `.text` III 164 868 -> 77 172 B (3.14x -> 1.47x hvcc), IV 237 936 -> 68 224 B (4.18x ->
    1.20x), V 37 992 -> 38 096 B (0.847x -> 0.849x), I 70 880 B (1.27x); time ratio III 1.132 -> 1.118, IV 1.145 -> 1.125,

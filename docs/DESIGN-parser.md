@@ -800,7 +800,7 @@ table.
   hand-annotated; good messages need extra grammar work there.
 * **Maintainability.** The grammar is ~10 levels of one rule shape; the precedence profile is a TABLE (§3.2), so supporting
   both hvcc's and Pd's ladder is a data change, not a second grammar. A generator adds a build-time code-generation step and
-  a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a judge decision). The RESEARCH note
+  a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a Curator decision). The RESEARCH note
   (Part C.2/C.4) names hand-written Pratt as the always-viable fallback; it also says `pest` is "already a pdlang
   dependency" — **measured false**: `Cargo.toml` depends on `inkwell` only. That removes the note's main reason to
   prefer `pest` (no new dependency), so the fallback becomes the choice; C.5 Q1 (does `pest`'s PrattParser reproduce hvcc's

@@ -1,9 +1,9 @@
 # pdlang — Project Status
 
 An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.py`) pdlang
-covers, per object. The change that moves an object's status updates its row; the judge
+covers, per object. The change that moves an object's status updates its row; the Curator
 reproduces every status before accepting the cycle (C6). Evidence and commentary live in the
-judge's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
+Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
 Last updated: cycle 168
@@ -358,7 +358,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 ## Maintenance protocol
 
 1. A change edits the rows whose status its evidence moved, and adds a row when an object is
-   first touched. The judge reproduces each changed row before accepting the cycle (C6).
+   first touched. The Curator reproduces each changed row before accepting the cycle (C6).
 2. Set "Last updated" to the current cycle. That one line is the only history in this file.
 3. Cells hold legend values or a short role, nothing else: no notes, numbers of patches,
    cycle references, explanations or retained old text. Keep every table row under

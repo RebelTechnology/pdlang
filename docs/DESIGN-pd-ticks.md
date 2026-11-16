@@ -87,7 +87,7 @@ pending event with `s < A`, in `(s, set order)`, re-checking after each body so 
 Why not an integer key per event (`E = 64 · floor(s / TPT)`, corrected against `k · TPT`, and keep `key <= now`): it needs no
 per-tick work, but `k · TPT` differs from Pd's accumulated `A_k` after 10998-28534 ticks (`tpt.txt`), so a message within a
 few ULPs of a boundary could land one tick off. The accumulator costs one f64 add and compare per 64 samples and is exact. If
-the judge prefers the integer key, it is a drop-in: only the delivery comparison changes.
+the Curator prefers the integer key, it is a drop-in: only the delivery comparison changes.
 
 Per path:
 
@@ -102,7 +102,7 @@ Per path:
    pop. `metro` re-arms from the node's own `s` (rule X, t20). State: +4 bytes per node (u32 -> f64; N = 8·D + 1 + F nodes).
 3. **Timed class (path 2)**. Events that write a signal-visible cell (a `snapshot~` read time, a `timer` value) take the
    static path's rule. A `print`'s reported timestamp has no Pd equivalent (Pd prints carry no sample time): keep hvcc's value
-   in libpd mode until the judge decides otherwise (open question 1).
+   in libpd mode until the Curator decides otherwise (open question 1).
 4. **Host parameters, MIDI, deferred `list store` sends (paths 2 deferred, 4)** — unchanged in libpd mode for now: where Pd
    applies a host message is not measured (section 5).
 5. **`line~` (rule L)** — libpd-mode ramp ops and a libpd-mode kernel, a copy of `d_ctl.c`. The message ops (static
@@ -164,10 +164,10 @@ elapsed ms), `del` chains, a boundary case at 11.025 / 22.05 / 88.2 / 96 / 176.4
 `n`, `d_ctl.c:193`; pdlang does not lower `block~`), and each `line~` sample value (only ramp starts and ends are checked
 here; the cycle-103 model covers the values at 44.1 kHz).
 
-Open questions for the judge: (1) what a `print` reports in libpd mode (kept as hvcc); (2) whether libpd mode should refuse the
+Open questions for the Curator: (1) what a `print` reports in libpd mode (kept as hvcc); (2) whether libpd mode should refuse the
 paths whose Pd timing is unknown (host parameters) or keep hvcc's timing there with a note.
 
-## 6. Steps (one engineer session each)
+## 6. Steps (one Worker session each)
 
 1. **DONE (cycle 105).** **Static schedule, rules T + X + O** (path 1): `A` / `TPT` in the ctx and the tick-start delivery under `-fcompat=libpd`;
    compile-time `s` per event, the table sorted by `(s, set order)`; the unit tests above; renders t01-t03, t05, t12, t14,

@@ -178,7 +178,7 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
   `PDLANG_REFCACHE=off` (build 0 is a stored sample). `verify` is the stronger determinism test: it rebuilds
   everything and compares byte for byte. The param / midi / fm routes cache ONE build per key too; their
   unpinned `random` patches are the exception that is never stored.
-- **Housekeeping and the retention rule (PROPOSED in cycle 90; nothing runs automatically, the judge runs it).**
+- **Housekeeping and the retention rule (PROPOSED in cycle 90; nothing runs automatically, the Curator runs it).**
   Any change to a file in a key leaves that route's old entries unused, and a change to `refcache.py`, the image
   or the hvcc checkout (the "base" every key starts with) leaves ALL of them unused: they are never read again and
   never removed. A hit touches its `manifest.json`, so last use is the manifest's mtime. Tools (all read-only
@@ -194,7 +194,7 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
      Safe by construction: no run with the current toolchain and code can hit an orphan.
   2. Every ~10 cycles, or when `info` shows more than 3 GB: `gc --dry-run --older-than-days 14`, then without
      `--dry-run`. This drops the entries of per-route key changes (a `harness.py` or driver edit leaves the base
-     alone). A live entry survives: every `full` (judge and workers) hits it.
+     alone). A live entry survives: every `full` (Curator and Workers) hits it.
   3. Backstop: `gc --max-bytes 4000000000` (4 GB) after rule 2.
   Measured (cycle 90, private store after one cold `full`, `35ea9b65:harness/evidence/refcache2-cycle90/`): 5988 entries,
   866 MB: `native-render` 1115 / 415 MB and `emcc-render` 1115 / 416 MB (~0.37 MB each: 100 blocks x 480 x 2 ch x

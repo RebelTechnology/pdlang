@@ -89,7 +89,7 @@ measured TSC rate 2.60 GHz). On `test-osc.pd`, native:
 ratio pdlang/hvcc ≈ **0.164** (median ns/sample and median ref-TSC cyc/sample).
 
 > **This is a BASELINE, not a perf claim.** The raw numbers are recorded as
-> measured; whether pdlang is "faster" (G4) is left to the judge / cycle 6. The
+> measured; whether pdlang is "faster" (G4) is left to the Curator / cycle 6. The
 > single-build osc~ slice is deterministic (native parity is inf dB), but a
 > perf verdict needs the cross-category benchmark G4 defines, not one patch.
 
@@ -115,7 +115,7 @@ that moves the osc~ output out of hvcc's SNR cluster is rejected.
    a polynomial, not a libm call, so it is a Phase-3 breadth lever, not a cycle-6
    osc~ lever.
 
-> Priority for cycle 6 (if the judge opens an optimization cycle): **(1) then (2)**
+> Priority for cycle 6 (if the Curator opens an optimization cycle): **(1) then (2)**
 > on the osc~ slice, each parity-re-checked. Fusion (3) yields little on a 2-op
 > slice and is better demonstrated once the chain is longer. (4) waits for
 > transcendental-heavy objects (Phase 3).
