@@ -219,14 +219,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             "`soundfiler`".to_string(),
         ),
         // Cycle 162 (w1-ctltr4): the control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
-        (
-            written(
-                "#X obj 0 0 array size tt;\n#X msg 0 0 4;\n#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n",
-                "#X connect 1 0 9 0;\n#X connect 9 0 8 0;\n#X connect 8 0 7 0;\n#X connect 10 0 11 0;\n",
-            ),
-            // Cycle 166 (w1-arrsize): a constant resize is lowered, but no signal object over a resized table.
-            "which `array size` (node 8) resizes at run time (a signal object".to_string(),
-        ),
+        // `tabread~` / `tabread4~` over a table `array size` resizes are built too (arrsizesig_tests.rs).
         (
             written(
                 "#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 3;\n",
