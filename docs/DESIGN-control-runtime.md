@@ -2494,7 +2494,8 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `array`):
 4. **Refused**, control layer first, each text naming `array <subcommand>`: `array set` (`PD_ARRAY_SET_REFUSAL`),
    `quantile`, `random`, an unknown subcommand, a float into `array size` (a resize), `array define -k`, a connection
    from `array define`'s outlet (a pointer) or a message other than a bang into it, a connection into a reader's
-   table-name inlet (a run-time re-target), `-s` / `-f` struct fields, no table name, an extra argument (Pd's console
+   table-name inlet (a run-time re-target; a constant `symbol NAME` from a message box wired to it is built, section
+   60), `-s` / `-f` struct fields, no table name, an extra argument (Pd's console
    warning), a missing or doubly named table, a written table, `array get` with a run-time onset or count (its list
    length would vary) or over an empty range, a message other than a bang / float into inlet 0 or a float into inlet 1
    (`PD_ARRAY_MSG_REFUSAL`), a box inside a signal sub-patch.
@@ -2559,7 +2560,7 @@ refusals):
    into `array size` (a resize); a `set` naming another table into `tabwrite` /
    `tabread` (`PD_TAB_SET_REFUSAL`; cycle 167: a constant `set` from a message box wired to the box's inlet 0 is
    built, section 57, and `PD_TAB_SET_REFUSAL` is left for one relayed any other way) and a connection into an `array`
-   box's name inlet (a re-target); two tables of one
+   box's name inlet (a re-target; a constant `symbol NAME` from a message box is built, section 60); two tables of one
    name (the table-namespace check); a `tabwrite` with no name, a `$` / quoted name, an extra argument, a connection
    from it or into an inlet past 1; a written table that a message box or a `send` also addresses; a writer inside a
    sub-patch of a patch with a signal sub-patch (`pd_in_sig_subpatch`); a table above the cap.
@@ -2617,7 +2618,8 @@ How pdlang lowers it (hvcc mode is unchanged: hvcc has no `array`):
    52, `tabosc4~` / `tabplay~` since cycle 161, section 53); a float into
    `array size` (a resize); `set` into `tabwrite` / `tabread` naming another table (built since cycle 167 from a
    message box wired to inlet 0, section 57) and a connection into an `array`
-   box's name inlet (re-targets); `array quantile` / `random`.
+   box's name inlet (re-targets; a constant `symbol NAME` from a message box is built, section 60); `array quantile` /
+   `random`.
 7. **Limits.** In the unrolled iterations of libpd's `array_max_bang` / `array_min_bang` gcc swaps `maxss` / `minss`'s
    operands for some points (`max.dis` `2c59`: `maxss %xmm1,%xmm8`), which differs from `best > v ? best : v` only
    for a NaN point or a +0 / -0 tie; pdlang follows section 49's model there (as for read-only tables). A -0 sum
@@ -3007,3 +3009,56 @@ between tables of different lengths and back (and among three) from a loadbang, 
 read back by a `tabread~` / `tabread4~` ordered before the writer; two independent writers, a one-box-two-`set`s, a
 length-clamp row. Each inf dB vs libpd with a line-exact trace in both pd modes, refused on master 8c492f12. Evidence:
 `35ea9b65:harness/evidence/tabwset-cycle170/RESULTS.md`.
+
+## 60. A constant `symbol` re-targets an `array` subcommand box in libpd / pdlang mode (cycle 190, D5 / B-OP10)
+
+Pd 0.56-5's rule (pure-data f009fd8d):
+
+- A named `array size` / `sum` / `get` / `set` / `quantile` / `random` / `max` / `min` box makes its last inlet a symbol
+  inlet on its table name (`src/x_array.c`: `symbolinlet_new(&x->x_tc.tc_obj, &x->x_tc.tc_sym)`, `:412` and `:547`;
+  a `-s` struct box gets a pointer inlet instead). `array define` has none. The name inlet is inlet 1 of `array size`,
+  inlet 2 of `sum` / `get` / `max` / `min` / `set` / `random`, inlet 3 of `quantile`.
+- The inlet only stores the name (`src/m_obj.c` `symbolinlet_symbol`; anything but a `symbol` is "inlet: expected
+  'symbol' but got ..."; a `symbol` with no argument stores the empty name, `pd_typedmess`). Every operation looks the
+  table up by that name (`array_client_getbuf`, `:285-300`) and, with no such table, posts "array: couldn't find
+  named array" and does nothing. The box's onset `x_onset`, count `x_n` and `array random`'s `x_state` belong to the
+  box, not to the table.
+
+How pdlang lowers it (hvcc mode keeps the class refused):
+
+1. **Candidates** (`pd_array_names`, prims.rs): a box's tables are its own (first) and, in order, every other table a
+   `symbol NAME` names in a message box wired to its name inlet (each local message of the box, `split_msg`). Each
+   candidate is checked as the box's own table would be (`pd_array_specs`: `pd_array_data`, the caps, `array get`'s
+   range), on the patch before the queue expansion (`build_queue`'s `QSim::arr_spec` holds one spec per candidate).
+2. **Cell and dispatch** (`QSim::pd_array_q`, qsim.rs): a box with more than one table gets a cell holding the index of
+   its current table (0, its own, at creation; `QSim::arr_sel`). A `symbol NAME` into the name inlet stores NAME's index
+   (`QSim::pd_array_name_q`); a message into inlet 0 loads the cell and runs the existing lowering (sections 49, 51,
+   55, 56) once per table, each under a `QCond::BitsEq` branch (as section 57). A float into an onset or count inlet
+   stores the box's cell with no dispatch. A read-only table's constant result tables are keyed by the table too. A
+   box with one table has no cell: a `symbol` of its own table is a no-op.
+3. **Writes** (`pd_ctl_writes`, `pd_mtab_init`): every table a re-targeted `array set` can write is a run-time table
+   (section 50), so its other readers read the cells the writes land in. A message box of `symbol` messages whose every
+   connection goes into an `array` name inlet (`pd_arrname_box`) does not count as a message that writes the table it
+   names (`pd_msg_may_write`).
+4. **Refused**, control layer first, each naming the box: a connection into the name inlet from anything but a message
+   box ("which is not a message box of constant `symbol NAME` messages": a relay such as `t a`, a `[symbol]` box, a
+   `[r]`); a message there other than `symbol NAME` (a float, a bare symbol, `set ...`); a `symbol` with no argument;
+   a `symbol` whose argument is not one constant plain symbol (a number, a `$`, two atoms); a `symbol` naming no table
+   of the patch; a box with more than one table, one of which `array size` resizes at run time (also a resizing `array
+   size` re-targeted itself: "re-targeted by a `symbol` over table `T`, which `array size` resizes at run time"); a
+   `-s` / `-f` struct box (its own text, section 49). At run time, a message into the name inlet that is not a
+   candidate's `symbol` is refused too (`pd_array_name_q`).
+5. **Limits.** A signal reader (`tabread~` ...) over a table only a `symbol` message box names keeps lower's own
+   refusals (eval/tabsig.rs, not changed here). A `list NAME` into the name inlet (Pd's `pd_defaultlist` makes it a
+   `symbol`) is refused as a message other than `symbol NAME`.
+6. **Layout.** New cells only for a box with a `symbol` naming another table. Release irdiff (base 9061a474, default
+   rows plus `--sel array`): hvcc mode identical; in libpd / pdlang mode only the 12 p190 probes differ (refused on
+   the base).
+
+Probes (`harness/testdata/arrname-cycle190/probes`, the `vanobj-pd` leg of `full`): `array size`, `sum` (with a
+run-time onset and count), `get`, `max` / `min` (one message box re-targeting both), `set` (writing the other table,
+read back by `array get` and `tabread`), `quantile` and `random` switched between tables of different lengths and
+back; three candidates (`#X array`, `table`, `array define`) from a loadbang; the `symbol` from a metro and from host
+`[r pin]` / `[r pinb]`; a table a metro `tabwrite`s read through the re-target; two boxes re-targeted to each other's
+table. Each inf dB vs libpd with a line-exact trace in both pd modes. Unit tests:
+`crates/pdlang-control/src/control/arrname_tests.rs`. Evidence: the loop repo's `evidence/cycle190/` (w1-arrname).
