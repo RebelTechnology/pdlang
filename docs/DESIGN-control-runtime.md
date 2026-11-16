@@ -2853,10 +2853,10 @@ How pdlang lowers it (hvcc mode keeps the class refused):
    never inherits a caller's branch length. An `array size` bang outputs the length cell.
 5. **Refused**, each with its own text: a resize value that may not be a finite constant (`PD_ARRAY_RESIZE_REFUSAL`,
    e.g. a `[r]` or a `$1` into the size inlet, or a message box of two atoms); a capacity above `PD_MTAB_MAX_LEN`
-   ("resizing table `T` to N points (more than the 65536 ..."); a signal object over a resized table
-   (`PD_RESIZE_SIG_CLASSES`: `tabread~`, `tabread4~`, `tabosc4~`, `tabplay~`, `tabwrite~`, `tabreceive~`, `tabsend~`;
-   Pd re-sorts DSP there, later work, `PD_RESIZE_SIG_WHY`); an `array get` whose range is empty, or over 255 points,
-   at one of the lengths the table can take.
+   ("resizing table `T` to N points (more than the 65536 ..."); a `tabplay~`, `tabwrite~`, `tabreceive~` or
+   `tabsend~` over a resized table (`PD_RESIZE_SIG_CLASSES`, each with its own reason; `tabread~`, `tabread4~` and
+   `tabosc4~` are built, section 61, which also lists `tabosc4~`'s own refusals); an `array get` whose range is
+   empty, or over 255 points, at one of the lengths the table can take.
 6. **Layout.** New cells only for a patch that resizes a table; hvcc-mode release irdiff identical, and in libpd /
    pdlang mode only the new p166 probes differ (refused on master).
 
@@ -3062,3 +3062,54 @@ back; three candidates (`#X array`, `table`, `array define`) from a loadbang; th
 `[r pin]` / `[r pinb]`; a table a metro `tabwrite`s read through the re-target; two boxes re-targeted to each other's
 table. Each inf dB vs libpd with a line-exact trace in both pd modes. Unit tests:
 `crates/pdlang-control/src/control/arrname_tests.rs`. Evidence: the loop repo's `evidence/cycle190/` (w1-arrname).
+
+## 61. `tabread~` / `tabread4~` / `tabosc4~` over a table `array size` resizes in libpd / pdlang mode (cycle 191, D5 / B-OP10)
+
+Pd 0.56-5's rule (pure-data f009fd8d):
+
+- A resize (`garray_resize_long`, `src/g_array.c:1327`, section 56) runs in the control tick, before the DSP of that
+  tick. `array_resize` bumps the array's `a_valid`, so every gpointer to it fails `gpointer_check`.
+- `tabread~` / `tabread4~` (and `tabplay~` / `tabwrite~`) take the array at each perform (`dsparray_get_array`,
+  `src/d_array.c:29`): the failed gpointer is re-acquired by name, with the current `a_n` and vector. `tabread~` clamps
+  its index to `n - 1`; `tabread4~` outputs zeros when `n - 3 < 1` and clamps to `1 .. n - 3`.
+- `tabosc4~` caches its vector and `x_fnpoints = n - 3` at its dsp method (`tabosc4_tilde_set`, `src/d_osc.c:509`),
+  which marks the array `x_usedindsp` (`garray_usedindsp`, :531). A resize of such an array calls `canvas_update_dsp`
+  (`src/g_array.c:1338`; with DSP on: `canvas_stop_dsp` + `canvas_start_dsp`, `src/g_canvas.c:1511`): the whole chain
+  is rebuilt and every object's dsp method runs again, so `tabosc4~` takes the new length before the next perform. Its
+  phase `x_phase` (a fraction of the table) is kept. At a length whose `n - 3` is not a power of two Pd posts an error
+  and the oscillator outputs zeros.
+- The rebuild re-runs every dsp method. The ones pdlang lowers keep their state (each one read at f009fd8d: filters,
+  oscillators, delays, `env~`, `vsnapshot~`, `fexpr~`, `lop~` only re-derives its coefficient, a buffer is re-allocated
+  only when the block size changes), except a re-blocked sub-patch's `inlet~` / `outlet~` (`vinlet_dsp` /
+  `voutlet_dsp` reset their buffer positions, `src/g_io.c`) and the `pd-dsp-stopped` / `pd-dsp-started` bangs.
+
+How pdlang lowers it (hvcc mode keeps `array` refused):
+
+1. **The length cell.** A resized table's length cell (section 56) is listed in `QueuePlan::mtabs` after the table's
+   own entry, under `pd_mtab_len_key(NAME)` (a key starting with a NUL byte, which no Pd symbol holds): `(key, cell,
+   1)`. `QueueRt::mtab_words` carries it to the signal code; `eval/tabsig.rs` `mtab_len` loads it (an f32 holding an
+   integer) as an i32, `None` for every other table, whose IR is unchanged.
+2. **`tabread~` / `tabread4~`** (`tabsig_sample_len`): the clamps use the loaded length (`n - 1`, `n - 3`) in place
+   of the constant; `tabread4~` over a capacity of 4 or more selects 0 when the length is under 4 and then reads at
+   index 1, inside the cells. A `set`-re-targeted reader's candidates are each read at their own length.
+3. **`tabosc4~`** (`tabosc_sample`): `x_fnpoints` (f64 and f32), the index mask, `UNITBIT32 * fnpoints`, `(fnpoints -
+   1) * UNITBIT32` and `x_finvnpoints` (`(float)(1. / npoints)`) come from the loaded length by the same IEEE
+   operations as the constants (all exact but the division, rounded as Pd rounds it). The queue changes the cell only
+   between ticks, so a whole tick runs at one length, as Pd's perform does.
+4. **Refused**, each naming the box and the table: a `tabosc4~` over a table resized to a length Pd's
+   `tabosc4_tilde_set` rejects (`PD_RESIZE_TABOSC_LEN_WHY`); a `tabosc4~` over a resized table in a patch with
+   `block~`, `switch~` or a `receive` of `pd-dsp-started` / `pd-dsp-stopped` (`PD_RESIZE_TABOSC_DSP_WHY`, the DSP
+   restart's effects, not modelled; a message-driven `switch~` is refused earlier by the queue); a `tabplay~` (its play
+   end and done bang would follow the length), a `tabwrite~` (its recording would be cut at it), a `tabreceive~` or a
+   `tabsend~` over a resized table (`PD_RESIZE_SIG_CLASSES`).
+5. **Layout.** One `mtabs` entry and no new cell (the length cell exists since section 56). Release irdiff (base
+   8ac243bb, default rows, the p191 probes among them): see the evidence.
+
+Probes (`harness/testdata/arrsizesig-cycle191/probes`, written by its `gen_probes.py`, the `vanobj-pd` leg of `full`):
+`tabread~` over a table grown past its old end (an `array set` writing the new points), shrunk to 1 and grown back;
+`tabread4~` with and without a signal onset over lengths under 4 and back; `tabosc4~` running while its table takes 7,
+11, 19 and 35 points, and over a `table` a metro `tabwrite` writes while another metro resizes it; resizes from a
+loadbang (before DSP starts), a metro and host `[r pin]` / `[r pinb]`; a written table read after a resize; a `table`
+and an `array define`. Each inf dB vs libpd with a line-exact trace in both pd modes. Unit tests:
+`crates/pdlang-control/src/control/arrsizesig_tests.rs` (the refusals, the plan entry) and
+`crates/pdlang-codegen/src/lower/eval/arrsizesig_tests.rs` (the JIT against the scalar models at each tick's length).
