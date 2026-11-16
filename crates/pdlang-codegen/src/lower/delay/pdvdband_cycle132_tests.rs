@@ -1,7 +1,7 @@
 //! Cycle 132 (w4-pdvdband, D2, pdref cause A): Pd 0.56-5's `sigvd_perform` at the last sample below its clamp. With
 //! `delsamps` in `[limit - 1, limit]` at tick 0, Pd's 4-point window reaches past its `c_n`-sample ring and reads the
 //! slot's newer sample. Checked bit for bit against cycle 117's port of Pd's block code (`pd_ref`). Measured vs
-//! libpd: `harness/evidence/pdvdband-cycle132/RESULTS.md`.
+//! libpd: `35ea9b65:harness/evidence/pdvdband-cycle132/RESULTS.md`.
 
 use super::pdvd_cycle117_tests::{bits, jit, pd, pd_ref, pd_ref_in, tree, vd_patch};
 use super::*;

@@ -1,10 +1,10 @@
 //! Cycle 92 (w1-binop, B78 BF-2 / BF-5 and B84 (f)): `+~` and `*~` get pd2hv's unconnected-left var 0, its k = 0 default for a
 //! missing / non-number argument and its symbol-message drop, as `-~` `/~` `max~` `min~` did in cycle 83 (quotes
-//! `harness/evidence/binop-cycle92/hvcc_quotes92.txt` BN01-BN16); a `*~` whose k is 0 with nothing on its right inlet is
+//! `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt` BN01-BN16); a `*~` whose k is 0 with nothing on its right inlet is
 //! removed by hv2ir with its connections (BN05 BN08), so it is a `+0` source for a `dac~` or a right inlet and refused
 //! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have (BN17-BN22).
 //! Probes: batch 1 `harness/forms/probes/f70_{add,mul}*`, batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
-//! `harness/evidence/binop-cycle92/probes/f92_*`; each expected signal was also measured on hvcc native and emcc
+//! `harness/testdata/binop-cycle92/probes/f92_*`; each expected signal was also measured on hvcc native and emcc
 //! (`own/hvcc_check.txt`, `logs/`).
 
 use super::*;
@@ -86,8 +86,8 @@ fn mul_zero_forms_are_silent() {
         "harness/forms/probes/f70_mul04.pd",
         "harness/forms/probes/f70_mul13.pd",
         "harness/forms/probes/f70_mul16.pd",
-        "harness/evidence/binop-cycle92/probes/f92_bs01.pd",
-        "harness/evidence/binop-cycle92/probes/f92_bs10.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bs01.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bs10.pd",
     ] {
         let (l, r) = render(&load(rel), BS, BLOCKS);
         assert!(l.iter().all(|x| x.to_bits() == 0), "{}: left not +0", rel);
@@ -134,8 +134,8 @@ fn dac_ref_arg(obj: &str) -> Patch {
 #[test]
 fn deleted_mul_is_plus_zero() {
     for rel in [
-        "harness/evidence/binop-cycle92/probes/f92_bz05.pd",
-        "harness/evidence/binop-cycle92/probes/f92_bs15.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bz05.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bs15.pd",
     ] {
         let (l, _) = render(&load(rel), BS, BLOCKS);
         assert!(l.iter().all(|x| x.to_bits() == 0), "{}", rel);
@@ -147,9 +147,9 @@ fn deleted_mul_is_plus_zero() {
 #[test]
 fn deleted_mul_into_a_left_inlet_is_refused() {
     for rel in [
-        "harness/evidence/binop-cycle92/probes/f92_bz01.pd",
-        "harness/evidence/binop-cycle92/probes/f92_bz02.pd",
-        "harness/evidence/binop-cycle92/probes/f92_bz03.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bz01.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bz02.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bz03.pd",
     ] {
         let e = refusal(rel);
         assert!(
@@ -165,8 +165,8 @@ fn deleted_mul_into_a_left_inlet_is_refused() {
 #[test]
 fn argument_and_signal_right_is_refused() {
     for rel in [
-        "harness/evidence/binop-cycle92/probes/f92_bs04.pd",
-        "harness/evidence/binop-cycle92/probes/f92_bs05.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bs04.pd",
+        "harness/testdata/binop-cycle92/probes/f92_bs05.pd",
     ] {
         let e = refusal(rel);
         assert!(
@@ -200,27 +200,27 @@ fn bitwise_out_of_range_lets_are_refused() {
             "`bitnot~` (node 0) has no inlet 1",
         ),
         (
-            "harness/evidence/binop-cycle92/probes/f92_bw01.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bw01.pd",
             "`bitand~` (node 0) has no inlet 2",
         ),
         (
-            "harness/evidence/binop-cycle92/probes/f92_bw02.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bw02.pd",
             "`bitand~` (node 0) has no outlet 1",
         ),
         (
-            "harness/evidence/binop-cycle92/probes/f92_bw03.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bw03.pd",
             "`bitor~` (node 0) has no inlet 2",
         ),
         (
-            "harness/evidence/binop-cycle92/probes/f92_bw04.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bw04.pd",
             "`cyclone/bitxor~` (node 0) has no inlet 2",
         ),
         (
-            "harness/evidence/binop-cycle92/probes/f92_bw05.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bw05.pd",
             "`bitnot~` (node 0) has no inlet 1",
         ),
         (
-            "harness/evidence/binop-cycle92/probes/f92_bw06.pd",
+            "harness/testdata/binop-cycle92/probes/f92_bw06.pd",
             "`bitnot~` (node 0) has no outlet 1",
         ),
     ] {

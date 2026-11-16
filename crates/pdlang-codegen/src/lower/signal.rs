@@ -18,7 +18,7 @@ use super::{vcf_coef_key, BinRight, FloatValue, IntValue, Patch, PointerValue};
 // math, two true FMAs) and the plain `build_float_mul` (0 fast-math, C2). NO new
 // DSP kernel is invented; NO fast-math flags. For `test-osc.pd` the walk emits
 // the IR of the original hand-built osc~/dac~ builder (deleted in cycle 43; its
-// output is the committed `harness/evidence/pdlang_render*` refs).
+// output is the committed `harness/testdata/pdlang_render*` refs).
 // ===========================================================================
 
 /// One `osc~` instance resolved from the parse: its node index, its frequency
@@ -265,7 +265,7 @@ pub(super) enum Signal {
     /// → `hv_min_f` → `fminf`, `HV_SIMD_NONE`), non-NaN-propagating, NOT an
     /// `fcmp olt + select`. Commutative, 0 fast-math, no new kernel.
     Min(usize, Box<Signal>, BinRight),
-    /// Cycle 99 (w1-pow, B-OP7; quotes `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18): a `pow~` node.
+    /// Cycle 99 (w1-pow, B-OP7; quotes `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18): a `pow~` node.
     /// `(source node index, left signal = the base, right operand = the exponent)`: the same operand shape as `Max` / `Min`
     /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
     /// (PW01), hv2ir's `__pow~f` (PW05-PW07), and on `HV_SIMD_NONE` `__hv_pow_f` is `*bOut = hv_pow_f(bIn0, bIn1)` =
@@ -475,7 +475,7 @@ pub(super) enum Signal {
     /// (float)(2^32/sr); the creation arg is unused), so per sample:
     /// `p = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc);`
     /// then EXACTLY the constant osc~'s cosine stage (`osc_sample`, 2 fma).
-    /// Evidence: `harness/evidence/oscsig-cycle42/hvcc_quotes.txt`.
+    /// Evidence: `harness/testdata/oscsig-cycle42/hvcc_quotes.txt`.
     OscSig(usize, usize, Box<Signal>),
     /// hvcc's `samphold~` (cycle 38) — `(node index, filter slot, x, control)`.
     /// `libs/pd/samphold~.pd`: right `inlet~` (control c) -> `__del1~f` and ->
@@ -693,7 +693,7 @@ pub(super) enum UnOp {
     Bitsafe,
     /// Cycle 129 (w3-pdsigmtof, D2): vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c), the
     /// libpd and pdlang mode form of each, as libpd.a's `d_math.o` computes it
-    /// (`harness/evidence/pdsigmtof-cycle129/RESULTS.md`): a float compare / clamp, the arithmetic in
+    /// (`35ea9b65:harness/evidence/pdsigmtof-cycle129/RESULTS.md`): a float compare / clamp, the arithmetic in
     /// double with the target libm's `exp` / `log`, rounded once to float. Lowered by
     /// `kernels::pd_acoustic_f32`; hvcc mode keeps hvcc's `libs/pd` bodies (the ops above).
     PdMtof,

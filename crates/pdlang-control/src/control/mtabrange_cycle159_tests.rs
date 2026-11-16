@@ -3,8 +3,8 @@
 //! at run time in libpd / pdlang mode: read from the table's queue cells (`QE::CellRange` loops, `QE::CellAt` for
 //! `get`; qsim.rs `QSim::pd_array_cells_q`). Run here through `desugar_gui` and `ControlPlan::build` on the queue's
 //! reference machine and through the JIT of the ctx module (reference == JIT sample for sample). libpd.a's summation
-//! order: harness/evidence/mtabrange-cycle159/x_array.dis. The renders against libpd:
-//! harness/evidence/mtabrange-cycle159/RESULTS.md.
+//! order: 35ea9b65:harness/evidence/mtabrange-cycle159/x_array.dis. The renders against libpd:
+//! 35ea9b65:harness/evidence/mtabrange-cycle159/RESULTS.md.
 use super::*;
 use crate::pdparse::CompatMode;
 

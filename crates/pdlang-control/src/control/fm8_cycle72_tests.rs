@@ -3,7 +3,7 @@ use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/evidence/fm8-cycle72/{}",
+        "{}/harness/testdata/fm8-cycle72/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         rel
     );

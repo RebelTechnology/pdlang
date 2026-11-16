@@ -184,7 +184,7 @@ const PROBES: [&str; 6] = [
 
 fn probe(p: &str) -> (String, String) {
     let b = format!(
-        "{}/harness/evidence/hvparam-cycle58/probes/{}",
+        "{}/harness/testdata/hvparam-cycle58/probes/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         p
     );

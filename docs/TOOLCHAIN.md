@@ -6,7 +6,7 @@ Every build, test, parity render and benchmark runs INSIDE the image built from
 The AL2 host's glibc 2.26 is what forced the old LLVM-11-era pins (below); the
 container removes that constraint. Every version here was printed by the tool
 itself inside the image (`ci/run.sh` prints them at the start of every tier;
-evidence `harness/evidence/toolchain-cycle29.txt`).
+evidence `35ea9b65:harness/evidence/toolchain-cycle29.txt`).
 
 ## Pins (exact version + checksum/digest)
 
@@ -30,7 +30,7 @@ evidence `harness/evidence/toolchain-cycle29.txt`).
 **Image built (cycle 102, current):** tag `pdlang-ci:c31`, image ID
 `sha256:bb9e14f575ddc374519b673f88ad50d11c03377bfd0e59cb1a6df2b731818d98`
 (17.2 GB, built 2026-11-05T18:12Z from a COLD cache, `docker build --no-cache`, ~5.3 min of
-build steps; log `harness/evidence/libpd-cycle102/docker-build-c31.log`). Same pins as c30 plus
+build steps; log `35ea9b65:harness/evidence/libpd-cycle102/docker-build-c31.log`). Same pins as c30 plus
 the libpd layer above; labels `pdlang.libpd=0.16.1`, `pdlang.pd=0.56-5`. `ci/container.sh`
 defaults to it. The new image ID changes every hvcc reference-store key, so the first runs in
 c31 are cold hvcc builds.
@@ -84,7 +84,7 @@ not owned by the host user after a full run). Overrides: `PDLANG_IMAGE`,
   `docker run owlprogram:develop` (cache copied once to scratch), output run
   under `$WASMTIME` / the host wasmtime v13.
 - `EMCC_MODE=direct|docker` forces a mode. Both modes produced byte-identical
-  hvcc renders on 11 patches (evidence `harness/evidence/wasm-reproof-cycle30.txt` §2).
+  hvcc renders on 11 patches (evidence `35ea9b65:harness/evidence/wasm-reproof-cycle30.txt` §2).
 
 ## The hvcc reference store (cycle 89 step 1, cycle 90 step 2; BACKLOG B-OP1)
 
@@ -193,7 +193,7 @@ Not cached: the hvcc-only `ctlvec` tier, `control_model.py`, `delay_model.py`, `
      `--dry-run`. This drops the entries of per-route key changes (a `harness.py` or driver edit leaves the base
      alone). A live entry survives: every `full` (judge and workers) hits it.
   3. Backstop: `gc --max-bytes 4000000000` (4 GB) after rule 2.
-  Measured (cycle 90, private store after one cold `full`, `harness/evidence/refcache2-cycle90/`): 5988 entries,
+  Measured (cycle 90, private store after one cold `full`, `35ea9b65:harness/evidence/refcache2-cycle90/`): 5988 entries,
   866 MB: `native-render` 1115 / 415 MB and `emcc-render` 1115 / 416 MB (~0.37 MB each: 100 blocks x 480 x 2 ch x
   4 B), `ctl-ref` 2047 / 9 MB, `gen-info` 1071 / 1.3 MB, and the step-2 kinds `param-ref` 202 / 23 MB (an audio
   row carries two f32 files: 0.77 MB each for hvcc's speed patches, 1.6 MB each for FascinationMachine I, the
@@ -236,7 +236,7 @@ image; the in-container mode does not.
   (`src/wasmfma.rs`, R20) is DELETED: wasm32 `llvm.fma.f32` lowers to a call
   to wasi-libc `fmaf` again, and wasi-sdk 34's `fmaf` measured 0 mismatches vs
   glibc 2.39 on 6,500,002 triples (wasi-sdk 12: 18,036 on the same sets;
-  `harness/evidence/fmaf-wasi34-cycle30/`).
+  `35ea9b65:harness/evidence/fmaf-wasi34-cycle30/`).
 - **thumbv7em:** `TargetMachine::normalize_triple("thumbv7em-none-eabihf")` now
   returns `thumbv7em-unknown-none-eabihf` (LLVM 11: `thumbv7em-none-unknown-eabihf`);
   the AAPCS-VFP hard-float attributes are unchanged (`Tag_ABI_VFP_args: VFP

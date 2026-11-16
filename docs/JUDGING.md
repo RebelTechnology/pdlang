@@ -61,11 +61,11 @@ the evidence your ruling cites.
 
 Write probes for the shapes the change's own rows miss (other arguments, other
 geometries, the edge cases a reader would try). Put them in the tree under review,
-in `harness/evidence/judge-probes-cycle<N>/`, because the build container mounts
+in `35ea9b65:harness/evidence/judge-probes-cycle<N>/`, because the build container mounts
 only the tree it runs from, and run them there:
 
-    ci/probe.sh harness/evidence/judge-probes-cycle<N>/rows.txt
-    ci/probe.sh harness/evidence/judge-probes-cycle<N>/my_probe.pd
+    ci/probe.sh 35ea9b65:harness/evidence/judge-probes-cycle<N>/rows.txt
+    ci/probe.sh 35ea9b65:harness/evidence/judge-probes-cycle<N>/my_probe.pd
 
 Do not commit them to the branch under review: a commit after the gate ran means
 the tree you would accept is not the tree the gate passed. Copy the probes and
@@ -89,7 +89,7 @@ row whose status you could not reproduce is a finding, not an accepted status.
 
 One-off checks the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`); none is a gate leg yet. Run them when
 the change is of the kind named, on pdlang's output for the change's own patches and probes. Each names the script
-that ran it on real builds, in `harness/evidence/llvm-tools/` (`README.md`: order and inputs); run in the image
+that ran it on real builds, in `35ea9b65:harness/evidence/llvm-tools/` (`README.md`: order and inputs); run in the image
 (`ci/container.sh run ...`). `$PIPE` is `PIPELINE_O2` from `src/midend.rs`.
 
 - **IR verifier and lint** (any lowering or kernel change; `s3_verify.sh`):
@@ -103,7 +103,7 @@ that ran it on real builds, in `harness/evidence/llvm-tools/` (`README.md`: orde
   sanitizer, then run `prof_host.c` with it:
   `sed '/^define/ s/ {$/ sanitize_address {/' p.O2.ll > a.ll`,
   `clang -O1 -fsanitize=address -Wno-override-module -c a.ll -o a.o`,
-  `clang -O1 -g -fsanitize=address harness/evidence/llvm-tools/prof_host.c a.o -lm -o h`, `./h 2000` (and the same
+  `clang -O1 -g -fsanitize=address 35ea9b65:harness/evidence/llvm-tools/prof_host.c a.o -lm -o h`, `./h 2000` (and the same
   with `sanitize_memory` / `-fsanitize=memory`). Must exit 0 with no report; `./h 10 64 48000 64` (state 64 bytes
   short) must report a heap-buffer-overflow, which shows the build is instrumented. x86-64 host only.
 - **Compiler coverage** (a change that adds compiler code its probes should reach; `s4_cov.sh`):
@@ -114,5 +114,5 @@ that ran it on real builds, in `harness/evidence/llvm-tools/` (`README.md`: orde
   `llvm-cov show <that pdlang> -instr-profile=c.profdata src/<changed file>.rs`: lines with count 0 are code no
   probe ran. A finding to report, not a failure by itself.
 - **The mid-end's pipeline text** (a change to `src/midend.rs` or an LLVM pin): regenerate and compare with
-  `harness/evidence/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
+  `harness/testdata/midend-cycle113/gen_pipelines.sh` (`opt -print-pipeline-passes`; `s2_pipeline.sh` compares
   `default<O2>` with pdlang's O2).

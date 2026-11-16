@@ -13,7 +13,7 @@ use super::{
 /// Cycle 97 (w2-hpsig): the libs/pd abstractions on the run-time queue path whose creation args past the highest `\$k` /
 /// `@hv_arg` the abstraction writes are ignored, as pd2hv does for every abstraction (PdParser `graph_args = [$0] + obj_args`,
 /// no count check; only a `\$x` written inside is replaced; quotes HP01-HP03). Only `line` and (cycle 100, w2-qin, jrp-harm-reso's
-/// `delay 80 1 msec`; quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI11-QI13: libs/pd/delay.pd writes `\$1` only) `delay`
+/// `delay 80 1 msec`; quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI11-QI13: libs/pd/delay.pd writes `\$1` only) `delay`
 /// are listed: their extra-argument rows are measured (hp97 rows; `harness/forms/paramvec-rows-qin100.txt` q100a / q100b); every other
 /// abstraction keeps [`QUEUE_ARGS_REFUSAL`] until a row proves it.
 pub(super) const QUEUE_LINE_EXTRA_ARGS_IGNORED: [&str; 2] = ["line", "delay"];
@@ -109,7 +109,7 @@ fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, St
     // ctlin's $2, none in midiin / midirealtimein: RV11-RV18) are never read, so hvcc ignores them, whatever they are.
     // Cycle 89 (B99 (a)): the same for `midiout`, whose only `\$k` is `\$1` (the port): `midiout 3 5` reads 3 (quotes89
     // MO03; forms mo12 measured on hvcc native + emcc). The six other MIDI output objects keep BF-29's refusal (B78).
-    // Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `line 0 1 500`, quotes `harness/evidence/hpsig-cycle97/hvcc_quotes97.txt`
+    // Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `line 0 1 500`, quotes `35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt`
     // HP01-HP05): the same rule for libs/pd/line.pd on the run-time queue path -- its graph args are ALL the creation args, it
     // names `\$1` (initial value) and `\$2` (grain) only, so a third argument is never read. [`QUEUE_LINE_EXTRA_ARGS_IGNORED`]
     // lists the abstractions whose extra arguments are dropped this way (measured on hvcc native + emcc, rows `hp97*`).

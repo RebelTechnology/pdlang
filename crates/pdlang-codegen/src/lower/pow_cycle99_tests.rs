@@ -1,17 +1,17 @@
 //! Cycle 99 (w1-pow, BACKLOG B-OP7): `pow~`, the last vanilla signal binop, is lowered as hvcc lowers it (quotes
-//! `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18, hvcc's generated C for every probe in
-//! `harness/evidence/pow-cycle99/hvcc_c99.txt`): the base on inlet 0, the exponent a creation argument or a signal on inlet 1,
+//! `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18, hvcc's generated C for every probe in
+//! `35ea9b65:harness/evidence/pow-cycle99/hvcc_c99.txt`): the base on inlet 0, the exponent a creation argument or a signal on inlet 1,
 //! `llvm.pow.f32` (= libm `powf`, no guard on either operand), pd2hv's `var 0` for an unconnected left inlet, k = 0 for a
 //! missing / non-number argument (with hvcc's warning), a control message into either inlet through the message-driven
 //! `sig~`, a dead `pow~` removed by hv2ir, and a connection into a let `pow~` does not have refused.
-//! Probes: `harness/evidence/pow-cycle99/probes/pw*.pd`; each expected signal is ALSO measured against hvcc native and emcc by
+//! Probes: `harness/testdata/pow-cycle99/probes/pw*.pd`; each expected signal is ALSO measured against hvcc native and emcc by
 //! `harness/forms/sweep-rows-pow99.txt` (harness/sweep.py), this module checks the lowering itself in the JIT.
 
 use super::*;
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/evidence/pow-cycle99/probes/{}",
+        "{}/harness/testdata/pow-cycle99/probes/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         rel
     );

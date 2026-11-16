@@ -2,7 +2,7 @@
 //! follows hvcc's `-p` (the dirs searched after the root dir, LAST FIRST); `libpd` / `pdlang` mode follows Pd's
 //! global search path (after every lookup of today, IN ORDER; a root `declare -path D` that is not a folder of the
 //! root dir is the first `-I` dir holding `D`). Measured on the same tree with the pinned hvcc and libpd:
-//! harness/evidence/incpath-cycle165/RESULTS.md.
+//! 35ea9b65:harness/evidence/incpath-cycle165/RESULTS.md.
 
 use super::*;
 use crate::pdparse::CompatMode;

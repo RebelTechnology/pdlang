@@ -18,7 +18,7 @@ pub const DEFAULT_MAX_SR_ARM: u32 = 48000;
 pub(super) const DELAY_MAX_CAP: u32 = 1 << 24;
 
 /// Cycle 105 (B105 step 4): true once `build.rs` lowers a pd-mode table with `pd_cap_at` / `pd_size_ir` /
-/// `pd_head_ir` (`harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
+/// `pd_head_ir` (`35ea9b65:harness/evidence/pddelay-cycle105/build-rs-hook.patch`, which also sets this; `build.rs` was
 /// another worker's file in cycle 105). While false, `-fcompat=libpd` keeps hvcc's delay rules (no half-on mode).
 pub(super) const PD_DELAY_LOWERED: bool = true;
 
@@ -77,7 +77,7 @@ pub(super) struct DelayReader {
 /// the read head equals the write head): hvcc's `order_signal_objects` puts
 /// every `__tabwrite~f` (a leaf) with its not-yet-ordered input chain before the
 /// readers that are not in that chain. Measured in hvcc's GENERATED `process()`
-/// (evidence `harness/evidence/delay-cycle32.txt` §1): write-then-read for the
+/// (evidence `35ea9b65:harness/evidence/delay-cycle32.txt` §1): write-then-read for the
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
@@ -563,7 +563,7 @@ fn ctl_outlet(s: &str, o: usize) -> bool {
 }
 
 /// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the
-/// p147 probes and four OWL loopers vs libpd: harness/evidence/tabwrite-cycle147/RESULTS.md).
+/// p147 probes and four OWL loopers vs libpd: 35ea9b65:harness/evidence/tabwrite-cycle147/RESULTS.md).
 pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
     pd_dsp_order_with(patch, true)
 }
@@ -642,7 +642,7 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
 /// objects, kept signal lets and child boxes, newest first, a child box being ONE object whose signal connections are
 /// those into its `inlet~` lets and out of its `outlet~` lets. When the sort schedules a box, the child canvas's own
 /// chain is added there (`canvas_dsp` -> `canvas_dodsp` from the box's `dsp` method); inside it an `inlet~` is a
-/// source. Measured: probes `harness/evidence/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
+/// source. Measured: probes `harness/testdata/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
 /// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
 /// has 2+ signal outlets with connections (pdlang's flattened patch has no outlet ranks of a box). An `inlet~` the
 /// parent does not feed is dropped by the S5 flattening (Pd keeps it as a source): not modelled.
@@ -1035,7 +1035,7 @@ pub(super) fn pd_head_ir<'ctx>(
 /// `w`) reads `b = x[t - m]` at `w - m - written` (mod S) and a / c / d next to it. At tick 0 with `delsamps` in
 /// `[limit - 1, limit]` Pd's window reaches past its `c_n`-sample ring and reads the slot's newer sample (cycle 132,
 /// cause A, below): exact with the reader first; with the writer first that sample lies 63 samples in the future of a
-/// per-sample body, which keeps the in-time sample there (`harness/evidence/pdvdband-cycle132/RESULTS.md`).
+/// per-sample body, which keeps the in-time sample there (`35ea9b65:harness/evidence/pdvdband-cycle132/RESULTS.md`).
 pub(super) fn pd_vd_ir<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1174,7 +1174,7 @@ pub(super) fn pd_vd_ir<'ctx>(
     };
     let (va, vb, vc, vd) = (ld(ai, "a"), ld(bi, "b"), ld(ci, "c"), ld(di, "d"));
     // The float part as libpd's GCC 13.3 `-O3 -ffast-math` build evaluates it (the reassociated `nh` = -h; evidence
-    // harness/evidence/pdvd-cycle117/libpd-sigvd_perform.objdump.txt): nh = ((3 * cminusb + (a - d)) * frac - (a +
+    // 35ea9b65:harness/evidence/pdvd-cycle117/libpd-sigvd_perform.objdump.txt): nh = ((3 * cminusb + (a - d)) * frac - (a +
     // a)) + (3 * b - d), then y = b + frac * (cminusb + k * nh), k = (1 - frac) * 0.1666667f, in double.
     let cmb = b.build_float_sub(vc, vb, &nm("cmb")).unwrap();
     let ad = b.build_float_sub(va, vd, &nm("ad")).unwrap();
@@ -1193,7 +1193,7 @@ pub(super) fn pd_vd_ir<'ctx>(
     if p.mode.float {
         // Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: the same terms in the same order, in
         // binary32 (`1 - frac` is exact in binary32, the rest rounds once per operation; no soft-float double calls
-        // on Cortex-M4). harness/evidence/vdfloat-cycle139/RESULTS.md.
+        // on Cortex-M4). 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md.
         let om = b
             .build_float_sub(f32t.const_float(1.0), frac, &nm("om"))
             .unwrap();
@@ -1266,7 +1266,7 @@ impl DelayPlan {
     }
 
     /// Cycle 163 (w2-delayin, M8 O7): the phases below, in the order the one function ran them
-    /// (harness/evidence/delayin-cycle163/RESULTS.md).
+    /// (35ea9b65:harness/evidence/delayin-cycle163/RESULTS.md).
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
@@ -1428,7 +1428,7 @@ impl DelayPlan {
                             n.index
                         ));
                     }
-                    // (hvcc sums a repeated connection twice -- measured, `harness/evidence/delfan-cycle95/logs/dup_check.log`
+                    // (hvcc sums a repeated connection twice -- measured, `35ea9b65:harness/evidence/delfan-cycle95/logs/dup_check.log`
                     // -- and the hv-mode path below has always lowered it that way; outside it the refusal stays because
                     // `tests::delay_hard_errors` pins the repeated connection as an error.)
                     if let Some((i, e)) = patch

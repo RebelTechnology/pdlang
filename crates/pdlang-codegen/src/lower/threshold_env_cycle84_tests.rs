@@ -1,6 +1,6 @@
 //! Cycle 84 (w1-dac): B93 (a `threshold~` bang computed at a process() call's last sample is sent at the start of
 //! the next call, never when there is none) and B76 (e) (a message into env~'s plain inlet~ is dropped; an env~ with
-//! no input reads the zero buffer). Quotes `harness/evidence/dac-cycle84/hvcc_quotes84.txt` M18-M32.
+//! no input reads the zero buffer). Quotes `harness/testdata/dac-cycle84/hvcc_quotes84.txt` M18-M32.
 
 use super::*;
 use std::cell::RefCell;

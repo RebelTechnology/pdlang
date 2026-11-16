@@ -4,7 +4,7 @@
 # just these rows: pdlang vs hvcc, native + wasm, N=1 / emcc N=1 (the reference
 # store makes repeat runs fast). A rows file uses harness/corpus.txt's line
 # format; a .pd argument becomes one row named after its stem.
-#   ci/probe.sh harness/evidence/mytask/rows.txt
+#   ci/probe.sh harness/testdata/mytask/rows.txt
 #   ci/probe.sh my_probe.pd other.pd
 #   ci/probe.sh rows.txt -- --no-emcc
 # Prints the build errors (if any) and the result rows; the full log and

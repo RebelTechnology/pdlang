@@ -78,7 +78,7 @@ hvcc failure). A measurement is a number, not a pass/fail this cycle.
 
 ## Cycle-5 baseline numbers
 
-Captured in `harness/evidence/bench-cycle5-native.txt` (N=200, warmup=50,
+Captured in `35ea9b65:harness/evidence/bench-cycle5-native.txt` (N=200, warmup=50,
 measured TSC rate 2.60 GHz). On `test-osc.pd`, native:
 
 | engine | ns/sample (median) | ns/sample (min) | ns/sample (spread) | ref-TSC cyc/sample (median) |
@@ -165,7 +165,7 @@ is **kept** (not reverted).
 is **smaller than the per-run intra-sample spread (0.13–0.17 ns)** and inside
 run-to-run jitter (hvcc's own median wandered 6.43 → 6.15 the same way). Reported
 as **noise, not a speedup**. Full evidence:
-`harness/evidence/bench-cycle6b-native.txt`.
+`35ea9b65:harness/evidence/bench-cycle6b-native.txt`.
 
 > **Not a "faster" claim.** Backend `Aggressive` changed the emitted code and held
 > parity, but produced **no measurable ns/sample movement** on the osc~ slice at
@@ -208,7 +208,7 @@ the object from a **debug**-built CLI and a **release**-built CLI yields a
 **byte-identical** object (md5 `db7c07a6…` both ways) and byte-identical IR. The
 cycle-5 "debug pdlang" label was only ever about the rustc build of the *CLI
 wrapper*, which does not affect the measured object. (Evidence commands:
-`harness/evidence/method-cycle7-native.txt`.)
+`35ea9b65:harness/evidence/method-cycle7-native.txt`.)
 
 **What was aligned:** nothing runnable — everything a worker controls is already
 like-for-like. `src/lib.rs` is unchanged; no `ci/run.sh`/`harness/*.sh` edit
@@ -269,7 +269,7 @@ One command from a fresh shell, at the repo root. It re-execs itself in the pinn
 python3 harness/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
 ```
 
-It wrote `harness/evidence/pdbench-cycle107/bench_pd.log` (the table below, the failures and the `rintf` lines) and `bench_pd.json` (every round). Run time: 80 s for 18 rows. Since cycle 112 the default `--log` / `--json` are under `harness/evidence/pdlangbench-cycle112/`, and every pdlang column passes its `-fcompat=` mode explicitly (see the cycle-112 section below).
+It wrote `35ea9b65:harness/evidence/pdbench-cycle107/bench_pd.log` (the table below, the failures and the `rintf` lines) and `bench_pd.json` (every round). Run time: 80 s for 18 rows. Since cycle 112 the default `--log` / `--json` are under `35ea9b65:harness/evidence/pdlangbench-cycle112/`, and every pdlang column passes its `-fcompat=` mode explicitly (see the cycle-112 section below).
 
 ### Rows
 
@@ -306,7 +306,7 @@ The patch set has 18 rows:
 
 In the ratio columns, pd/hvcc-mode is pdlang-pd / pdlang-hvcc, and pdlang-pd/libpd is pdlang-pd / libpd. A value below 1 means the first is faster.
 
-There was an earlier run at 047a0932, before the `rintf` call-site and `.text`-split reporting was added (`harness/evidence/pdbench-cycle107/bench_pd.run1.log`). It gave the same ns/sample to within the spreads, with the same 6 pd-slower rows.
+There was an earlier run at 047a0932, before the `rintf` call-site and `.text`-split reporting was added (`35ea9b65:harness/evidence/pdbench-cycle107/bench_pd.run1.log`). It gave the same ns/sample to within the spreads, with the same 6 pd-slower rows.
 
 **Rows that fail to build.** pdlang refuses `speed/test-00-fire`, `-01-fire` and `-02-fire` in both modes, for native and ARM. hvcc and libpd still run them, and their columns are tabled:
 
@@ -336,11 +336,11 @@ These are refusals that already exist (control that the static schedule does not
 
 `llvm.rint.f32` + `fptosi` in libpd mode's `osc~` / `phasor~` steps is replaced by an exact, call-free form (`lrint_f32` and,
 for the per-sample `osc~` split, `lrint_small_nonneg_i32` in `src/lower/kernels.rs`), proven equal on every f32
-and byte-identical on 180 libpd-mode renders (141 rows). Details, commands and the per-row table: `harness/evidence/pdcost-cycle108/RESULTS.md`.
+and byte-identical on 180 libpd-mode renders (141 rows). Details, commands and the per-row table: `35ea9b65:harness/evidence/pdcost-cycle108/RESULTS.md`.
 
 ```
-python3 harness/bench_pd.py --bin <master pdlang> --log harness/evidence/pdcost-cycle108/bench_master.log --json <json>
-python3 harness/bench_pd.py --bin <branch pdlang> --log harness/evidence/pdcost-cycle108/bench_branch.log --json <json>
+python3 harness/bench_pd.py --bin <master pdlang> --log 35ea9b65:harness/evidence/pdcost-cycle108/bench_master.log --json <json>
+python3 harness/bench_pd.py --bin <branch pdlang> --log 35ea9b65:harness/evidence/pdcost-cycle108/bench_branch.log --json <json>
 ```
 
 | row | libpd-mode ns/s master / branch | pd/hvcc-mode | ARM .text pd (object) | `rintf` calls |
@@ -362,7 +362,7 @@ python3 harness/bench_pd.py --bin <branch pdlang> --log harness/evidence/pdcost-
 ## What libpd mode's `osc~` cost is made of (cycle 109)
 
 Measurement only (no compiler change): five variants of master's libpd-mode `osc~`, each removing or replacing one part, benched
-with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `harness/evidence/pdcost-cycle109/RESULTS.md`.
+with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `35ea9b65:harness/evidence/pdcost-cycle109/RESULTS.md`.
 
 | row | libpd mode (master) | no block-end rounding (v1) | exact i64 split (v3) | 1-word phase + Pd table (v5) | hvcc mode |
 |---|---|---|---|---|---|
@@ -381,7 +381,7 @@ with `harness/bench_pd.py` on 4 rows. Details, patches, commands and logs: `harn
 
 Deliverable D1 (the default becomes `-fcompat=pdlang`): what pdlang mode costs, next to hvcc and libpd mode. This is a
 measurement only (D19, K3: libpd / pdlang speed is tracked, never a bar; G4 applies to hvcc mode only). It makes no claim
-beyond the numbers below (C6). Evidence: `harness/evidence/pdlangbench-cycle112/`.
+beyond the numbers below (C6). Evidence: `35ea9b65:harness/evidence/pdlangbench-cycle112/`.
 
 ### Method
 
@@ -404,9 +404,9 @@ the bench's rows the two modes emit **byte-identical objects**: 30 of 30 native 
 ### Command
 
 ```
-python3 harness/bench_pd.py --log harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.log \
-    --json harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.json        # i = 1, 2, 3, one after the other
-python3 harness/evidence/pdlangbench-cycle112/spread.py                    # run-to-run spread -> spread.md
+python3 harness/bench_pd.py --log 35ea9b65:harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.log \
+    --json 35ea9b65:harness/evidence/pdlangbench-cycle112/bench_pd.run<i>.json        # i = 1, 2, 3, one after the other
+python3 35ea9b65:harness/evidence/pdlangbench-cycle112/spread.py                    # run-to-run spread -> spread.md
 ```
 
 Defaults: 11 rounds, 5 timed renders, 2 warmup, 750 blocks. Each run took 84 s for 18 rows.
@@ -474,15 +474,15 @@ targets. The driver's `-O1..-O3` and its default (`-O2`, also the `render-emit-*
 Stock `default<O2>` made the FascinationMachine patches 1.5-2x slower. Bisection (`opt -opt-bisect-limit`) found
 both causes in the run-time control queue's scan loop (`pdlang_q_run`). `-O0` runs nothing and emits master's IR
 byte for byte. No fast-math flag is added (C4). The code generator's level is unchanged. Evidence, commands and
-logs: `harness/evidence/midend-cycle113/` (`RESULTS.md`). This is a measurement (C6). The audio does not move: every
+logs: `35ea9b65:harness/evidence/midend-cycle113/` (`RESULTS.md`). This is a measurement (C6). The audio does not move: every
 snr below equals the cycle-112 table's, and the full gate's audio legs hold (RESULTS.md).
 
 ### Command
 
 ```
 python3 harness/bench_pd.py --bin <pdlang> --log <log> --json <json>                 # 3 runs per binary
-bash ci/container.sh run python3 harness/evidence/midend-cycle113/bench_fm.py --bin <pdlang> --log <log> --json <json>   # 2 runs
-python3 harness/evidence/midend-cycle113/summarize.py bench_pd 3     # -> bench_pd.summary.md (and bench_fm 2)
+bash ci/container.sh run python3 35ea9b65:harness/evidence/midend-cycle113/bench_fm.py --bin <pdlang> --log <log> --json <json>   # 2 runs
+python3 35ea9b65:harness/evidence/midend-cycle113/summarize.py bench_pd 3     # -> bench_pd.summary.md (and bench_fm 2)
 ```
 
 Before = master fd986d20's compiler, after = `cycle113/w3-midend` at 7be298c7, both release builds, in image
@@ -545,21 +545,21 @@ Backlog B114, merged on `cycle114/w1-midend`: cycle 113's mid-end on master 94cb
 which no bench row uses). Both are release builds, run in image `pdlang-ci:c31` on the shared 16-core x86-64 dev box
 while other loop workers were running. Before and after runs alternate. Each cell is the minimum over the runs of each
 run's number (its minimum over 11 rounds); the percentage is the run-to-run spread (max - min) / min. thumbv7em `.text`
-bytes were equal in every run. This is a measurement (C6). Evidence: `harness/evidence/midend-cycle114/`
+bytes were equal in every run. This is a measurement (C6). Evidence: `35ea9b65:harness/evidence/midend-cycle114/`
 (`bench_{pd,fm}.{before,after}.run<i>.{log,json}`, `bench_pd.summary.md`, `bench_fm.summary.md`).
 
 ### Command
 
 ```
 cargo build --release                                              # in the image, once per tree (master 94cb5acd, this branch)
-sh harness/evidence/midend-cycle114/bench.sh <before pdlang> <after pdlang>
-    # bench_pd.py 3 runs per binary, then harness/evidence/midend-cycle113/bench_fm.py 2 runs per binary
-python3 harness/evidence/midend-cycle114/summarize.py bench_pd 3   # -> bench_pd.summary.md
-python3 harness/evidence/midend-cycle114/summarize.py bench_fm 2   # -> bench_fm.summary.md
+sh 35ea9b65:harness/evidence/midend-cycle114/bench.sh <before pdlang> <after pdlang>
+    # bench_pd.py 3 runs per binary, then 35ea9b65:harness/evidence/midend-cycle113/bench_fm.py 2 runs per binary
+python3 35ea9b65:harness/evidence/midend-cycle114/summarize.py bench_pd 3   # -> bench_pd.summary.md
+python3 35ea9b65:harness/evidence/midend-cycle114/summarize.py bench_fm 2   # -> bench_fm.summary.md
 ```
 
 perf is not installed on the host or in the image, so nothing here is a perf profile; cycle 113's llvm-mca and
-optimisation-remark analysis of `speed/test-11-obj-bp` (`harness/evidence/midend-cycle113/RESULTS.md` section 3) still
+optimisation-remark analysis of `speed/test-11-obj-bp` (`35ea9b65:harness/evidence/midend-cycle113/RESULTS.md` section 3) still
 applies, because that row's numbers do not move.
 
 ### Results: ns/sample, all three modes
@@ -653,7 +653,7 @@ changed is the bench (`harness/bench_pd.py`, `harness/bench_pd_driver.c`, the ne
   compiler. All of them now build in hvcc mode.
 - `harness/bench_fm.py` runs the same row code on FascinationMachineI..V.pd (`$PDLANG_FM_SRC`). FascinationMachineV's
   host parameters (Birds, Tweetiness, Intensity) are driven by the full gate's event list
-  (`harness/evidence/fm8-cycle72/FascinationMachineV.events.txt`, 8 sends over 400 x 512 samples), replayed in every
+  (`harness/testdata/fm8-cycle72/FascinationMachineV.events.txt`, 8 sends over 400 x 512 samples), replayed in every
   render: pdlang through `pdlang_send_message` and hvcc through `hv_sendMessageToReceiverV`, both with the event's
   delay, and libpd through `libpd_float` at the block its delay falls in (libpd has no sub-block delay). The V
   render is 3200 blocks long (the event list), the others 750 (1 s).
@@ -666,14 +666,14 @@ warm-up renders. Each cell is the minimum over the 3 runs of each run's number (
 percentage is the run-to-run spread (max - min) / min. snr is run 1's first render (dB, worst channel): hvcc mode vs
 hvcc -O2, `libpd` and `pdlang` mode vs the libpd library. This is a measurement (C6). perf is not installed, so there is no perf
 profile and no Cortex-M cycle count (no hardware); `.text` is a static size. Evidence:
-`harness/evidence/bench-cycle115/` (`bench_{pd,fm}.run{1,2,3}.{log,json}`, `summary.md`, `fmv-pdmode-probe.txt`).
+`35ea9b65:harness/evidence/bench-cycle115/` (`bench_{pd,fm}.run{1,2,3}.{log,json}`, `summary.md`, `fmv-pdmode-probe.txt`).
 
 ### Commands
 
 ```
 bash ci/container.sh run cargo build --release          # $KIROCREW_SCRATCH/pdlang_cargo_target/release/pdlang
-sh harness/evidence/bench-cycle115/bench.sh              # bench_pd.py + bench_fm.py, 3 runs each, logs / json there
-python3 harness/evidence/bench-cycle115/summarize.py 3 > harness/evidence/bench-cycle115/summary.md
+sh 35ea9b65:harness/evidence/bench-cycle115/bench.sh              # bench_pd.py + bench_fm.py, 3 runs each, logs / json there
+python3 35ea9b65:harness/evidence/bench-cycle115/summarize.py 3 > 35ea9b65:harness/evidence/bench-cycle115/summary.md
 bash ci/gate.sh bench                                     # the same two benches, one run, log / json in scratch
 ```
 
@@ -778,7 +778,7 @@ runs; hvcc's `j2_cos_hip` build varied by 4 bytes (13352 / 1944 in run 1, 13356 
   (a probe, not a bench column), the next refusal is `delread~` (node 5242914): in libpd / pdlang mode its minimum
   delay follows Pd's DSP sort order, which is modelled only for a patch without sub-patches or abstractions (backlog
   B105 step 4). Both causes are in the compiler's control and lowering code (`src/control/`, `src/lower/`), not the
-  driver, so this cycle does not change them. Probe output: `harness/evidence/bench-cycle115/fmv-pdmode-probe.txt`.
+  driver, so this cycle does not change them. Probe output: `35ea9b65:harness/evidence/bench-cycle115/fmv-pdmode-probe.txt`.
 
 ### Readings (measurements only)
 
@@ -808,7 +808,7 @@ on 32-bit Arm only, at -O1 and above, the mid-end (src/midend.rs, `midend::plan`
 such chain of 16 or more elements with a call of a small loop with the same result, and keeps `pdlang_q_run` out of
 line, before the unchanged -O2 pipeline. Native and wasm32 run exactly master's mid-end: their `-S -emit-llvm` output
 is byte-identical to master's on all 23 rows in all three modes. Analysis, every option tried and the commands:
-`harness/evidence/fmtext-cycle116/RESULTS.md`.
+`35ea9b65:harness/evidence/fmtext-cycle116/RESULTS.md`.
 
 Setup: release builds of master 656fd7de ("before") and of `cycle116/w3-fmtext` ("after"), image `pdlang-ci:c31`,
 the shared 16-core x86-64 dev box with other loop workers running. `.text` as in cycle 115 (`arm-none-eabi-size -A`,
@@ -821,9 +821,9 @@ master's, so it measures the same code as cycle 115).
 
 ```
 bash ci/container.sh run cargo build --release
-bash ci/container.sh run python3 harness/evidence/fmtext-cycle116/ir_same.py $S/pdlang.master $S/pdlang.branch3 $S/irs3
-bash ci/container.sh run python3 harness/evidence/fmtext-cycle116/mca_thumb.py $S/pdlang.master $S/pdlang.branch3 $S/mca3
-bash ci/gate.sh bench                      # harness/evidence/fmtext-cycle116/bench.gate.log, bench_{pd,fm}.{log,json}
+bash ci/container.sh run python3 35ea9b65:harness/evidence/fmtext-cycle116/ir_same.py $S/pdlang.master $S/pdlang.branch3 $S/irs3
+bash ci/container.sh run python3 35ea9b65:harness/evidence/fmtext-cycle116/mca_thumb.py $S/pdlang.master $S/pdlang.branch3 $S/mca3
+bash ci/gate.sh bench                      # 35ea9b65:harness/evidence/fmtext-cycle116/bench.gate.log, bench_{pd,fm}.{log,json}
 ```
 
 ### thumbv7em `.text` bytes, before / after
@@ -900,19 +900,19 @@ hvcc's columns are this run's (`bench.gate.log`), equal on every row to cycle 11
   hvcc mode 84 -> 85; FMI libpd / pdlang mode 1006 -> 1016). Without keeping `pdlang_q_run` out of line, FMIII hvcc
   mode was +3.6% (168 -> 174), so the change does that.
 - **Native ns/sample**: the native code is master's (identical IR); every hvcc-mode cell is within 1.5% of cycle
-  115's run 1 (`harness/evidence/bench-cycle115/bench_{pd,fm}.run1.json`), run-to-run moves of the same code.
+  115's run 1 (`35ea9b65:harness/evidence/bench-cycle115/bench_{pd,fm}.run1.json`), run-to-run moves of the same code.
 
 ## hvcc mode's queue as hvcc's HvMessageQueue, and ACID_Groovebox (cycle 121, B115 part 1)
 
 hvcc mode's run-time queue is now a node pool, a free list and a time-sorted pending list (`pdlang_q_ins`,
 `pdlang_q_unlink`, a head-pop `pdlang_q_run`; docs/STATE-ABI.md 4r). Host messages are inserted directly. libpd and
 pdlang mode are unchanged (IR identical to master e2b68b81 on 5927 comparisons each). Full evidence, commands and
-readings: `harness/evidence/hvqueue-cycle121/RESULTS.md`.
+readings: `35ea9b65:harness/evidence/hvqueue-cycle121/RESULTS.md`.
 
 ### Commands
 
-    ci/container.sh run python3 harness/evidence/hvqueue-cycle121/bench_acid.py --base $M --new $B --out DIR --rounds 11
-    ci/container.sh run sh harness/evidence/hvqueue-cycle121/mca.sh $M $B DIR
+    ci/container.sh run python3 35ea9b65:harness/evidence/hvqueue-cycle121/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run sh 35ea9b65:harness/evidence/hvqueue-cycle121/mca.sh $M $B DIR
     bash ci/gate.sh bench
 
 `$M` is master e2b68b81's release pdlang and `$B` the branch's. bench_acid.py links each `pdlang -c` object into
@@ -965,12 +965,12 @@ The pd path's run-time queue is now Pd's `clock_set` list on hvcc mode's node po
 (docs/STATE-ABI.md "libpd mode: the run-time queue"). Output is unchanged in every mode: hvcc IR identical on 5972
 comparisons, libpd and pdlang renders and prints byte-identical on 1484 rows each, ACID identical at every K. The
 cycle-116 Arm search re-roll is removed (no search left to re-roll). Full evidence, every option and the commands:
-`harness/evidence/pdqueue-cycle122/RESULTS.md`.
+`35ea9b65:harness/evidence/pdqueue-cycle122/RESULTS.md`.
 
 ### Commands
 
-    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $P --variants scan,scanb,list,hint --out DIR --rounds 11
-    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $P --variants scan,scanb,list,hint --out DIR --rounds 11
+    ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
     python3 harness/bench_fm.py --bin $M --rounds 5; python3 harness/bench_fm.py --bin $B --rounds 5
     bash ci/gate.sh bench
 
@@ -1025,12 +1025,12 @@ FMII is refused in libpd / pdlang mode on master and the branch alike (a host-pa
 
 pdlang mode's run-time queue keeps its times as i64 counts of 2^-24 samples instead of Pd's f64 time (deviation
 `sample-clock`, docs/DESIGN-compat.md). libpd and hvcc mode are unchanged (IR identical). Full method, the rules
-compared and the logs: `harness/evidence/pdclock-cycle123/RESULTS.md`.
+compared and the logs: `35ea9b65:harness/evidence/pdclock-cycle123/RESULTS.md`.
 
 ### Commands
 
-    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
-    ci/container.sh run sh harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
+    ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
     ci/container.sh run python3 harness/bench_fm.py --bin <pdlang> --rounds 5
 
 ### ACID_Groovebox, pdlang mode, master -> branch
@@ -1065,14 +1065,14 @@ test) and one `dadd` (the tick end) and grows 1117 -> 1197 instructions (each de
 
 In cycle 124 pdlang mode's queue and static schedule delivered each message at its own sample (deviation
 `sample-clock`, docs/DESIGN-compat.md); libpd and hvcc mode were unchanged (IR identical). Method and logs:
-`harness/evidence/pdsample-cycle124/RESULTS.md`. Superseded in cycle 129 (K4): only host messages are delivered at
+`35ea9b65:harness/evidence/pdsample-cycle124/RESULTS.md`. Superseded in cycle 129 (K4): only host messages are delivered at
 their own sample, and everything the patch schedules runs on Pd's tick rule on the integer sample clock
 (docs/DESIGN-pd-ticks.md, last section). The numbers below are cycle 124's; the bench after K4 is the next section.
 
 ### Commands
 
-    ci/container.sh run python3 harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
-    ci/container.sh run sh harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
+    ci/container.sh run python3 35ea9b65:harness/evidence/pdqueue-cycle122/bench_acid.py --base $M --new $B --out DIR --rounds 11
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdclock-cycle123/mca.sh pdlang $M $B DIR
     ci/container.sh run python3 harness/bench_fm.py --bin <pdlang> --rounds 5
 
 ### ACID_Groovebox, pdlang mode, master -> branch
@@ -1099,12 +1099,12 @@ FMI 48.93 -> 48.25, FMIII 62.51 -> 61.96, FMIV 53.34 -> 53.22, FMV 110.33 -> 110
 `bash ci/gate.sh bench` (bench_pd.py + bench_fm.py, one run, 11 rounds) re-run on a release build of master
 3ca24bf2's compiler (cycle 129: host messages only sample-accurate, the `mtof~` family, `fma-fuse` removed). Tracked
 numbers (D19), no bar. Image `pdlang-ci:c31`, the shared 16-core x86-64 dev box with other loop workers running. Logs
-and json: `harness/evidence/docs-cycle130/` (`gate-bench.log`, `bench_{pd,fm}.{log,json}`, `RESULTS.md`).
+and json: `35ea9b65:harness/evidence/docs-cycle130/` (`gate-bench.log`, `bench_{pd,fm}.{log,json}`, `RESULTS.md`).
 
 ### Commands
 
     bash ci/gate.sh bench
-    python3 harness/evidence/docs-cycle130/fmv_zero_delay.py --bin <release pdlang> --rounds 3 --log F --json F
+    python3 35ea9b65:harness/evidence/docs-cycle130/fmv_zero_delay.py --bin <release pdlang> --rounds 3 --log F --json F
 
 ### ns/sample, libpd and pdlang mode (± the run's spread), snr vs the libpd library (dB, worst channel)
 
@@ -1149,8 +1149,8 @@ and json: `harness/evidence/docs-cycle130/` (`gate-bench.log`, `bench_{pd,fm}.{l
 ## B111 evaluation: a block loop with block-rate control (cycle 134, a prototype, not merged)
 
 This section measures a prototype; the compiler on master is unchanged. The prototype is
-`harness/evidence/blockeval-cycle134/prototype.patch` (applies on 7dd2348b). Full evidence, every row and the
-readings are in `harness/evidence/blockeval-cycle134/RESULTS.md`.
+`35ea9b65:harness/evidence/blockeval-cycle134/prototype.patch` (applies on 7dd2348b). Full evidence, every row and the
+readings are in `35ea9b65:harness/evidence/blockeval-cycle134/RESULTS.md`.
 
 In `src/lower/abi.rs` `emit_block_loop` (render and ctx ABI), the prototype adds an outer loop over absolute blocks
 of B = 64 samples. At a block start the outer loop delivers every due message (hvcc mode: `ts <= now + 63`; the pd
@@ -1160,10 +1160,10 @@ sample clock) keeps master's loop.
 
 ### Commands
 
-    sh harness/evidence/blockeval-cycle134/bench.sh <master worktree> <proto worktree> <scratch> <evidence dir>
-    python3 harness/evidence/blockeval-cycle134/compare.py
-    ci/container.sh run sh harness/evidence/blockeval-cycle134/mca.sh <master pdlang> <proto pdlang> <out>
-    sh harness/evidence/blockeval-cycle134/parity.sh <proto worktree> <scratch> <evidence dir>
+    sh 35ea9b65:harness/evidence/blockeval-cycle134/bench.sh <master worktree> <proto worktree> <scratch> <evidence dir>
+    python3 35ea9b65:harness/evidence/blockeval-cycle134/compare.py
+    ci/container.sh run sh 35ea9b65:harness/evidence/blockeval-cycle134/mca.sh <master pdlang> <proto pdlang> <out>
+    sh 35ea9b65:harness/evidence/blockeval-cycle134/parity.sh <proto worktree> <scratch> <evidence dir>
 
 ### Results (x86-64 ns/sample, min of 11 rounds; Cortex-M4 cycles: llvm-mca upper estimate of the per-sample loop)
 
@@ -1195,13 +1195,13 @@ Operator decision K6 (E5 answered with option (a)): pdlang mode keeps the 1-word
 `osc~` whose step is Pd's exactly (\|f\| >= max_sr/512, nothing in its left inlet); every other `osc~` runs libpd mode's
 exact kernel (docs/DESIGN-compat.md "pdlang-mode deviations"). Report only, no perf claim (C6). Master c88be38a vs branch
 `cycle135/w1-oscchoice`, one `bash ci/gate.sh bench` run each, one after the other on the shared dev host (other loop
-workers running). Evidence: `harness/evidence/oscchoice-cycle135/` (`bench-rows.md`, `bench/`, `mca.txt`, RESULTS.md).
+workers running). Evidence: `35ea9b65:harness/evidence/oscchoice-cycle135/` (`bench-rows.md`, `bench/`, `mca.txt`, RESULTS.md).
 
 ### Command
 
     bash ci/gate.sh bench          # in each worktree; then copy $KIROCREW_SCRATCH/bench/*.json
-    python3 harness/evidence/oscchoice-cycle135/bench_rows.py <master bench dir> <branch bench dir>
-    ci/container.sh run sh harness/evidence/oscchoice-cycle135/codegen.sh <release pdlang> mca
+    python3 35ea9b65:harness/evidence/oscchoice-cycle135/bench_rows.py <master bench dir> <branch bench dir>
+    ci/container.sh run sh 35ea9b65:harness/evidence/oscchoice-cycle135/codegen.sh <release pdlang> mca
 
 ### x86-64 native, ns/sample (min of 11 rounds)
 
@@ -1243,14 +1243,14 @@ sample. The kernel now computes the same (index, fraction) without double: a flo
 2^-9 <= cfindx < 2^19 (`fptoui`, `uitofp`, `fsub`; the double sum is exact there), and 64-bit integer maths for every
 other cfindx (`pd_vcf_tabfudge_int`, the double sum's rounding reproduced). Both are bit for bit: an exhaustive check of
 all 2^31 non-negative non-NaN patterns gives 0 mismatches. Output is unchanged in every mode (no pdref, plibpd or fmpd
-row moves). Evidence, commands and logs: `harness/evidence/pdvcfint-cycle136/RESULTS.md`.
+row moves). Evidence, commands and logs: `35ea9b65:harness/evidence/pdvcfint-cycle136/RESULTS.md`.
 
 ### Commands
 
-    ci/container.sh run sh harness/evidence/pdvcfint-cycle136/codegen.sh <master pdlang> <branch pdlang>
-    ci/container.sh run sh harness/evidence/pdvcfint-cycle136/mca.sh
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdvcfint-cycle136/codegen.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdvcfint-cycle136/mca.sh
     bash ci/gate.sh bench          (master and branch, report only)
-    python3 harness/evidence/pdvcfint-cycle136/bench_cmp.py <master bench dir> <branch bench dir>
+    python3 35ea9b65:harness/evidence/pdvcfint-cycle136/bench_cmp.py <master bench dir> <branch bench dir>
 
 ### Double ops in the shipped thumbv7em `-O2` code (`pdlang_process*`, static count, master -> branch)
 
@@ -1311,15 +1311,15 @@ libpd and pdlang mode computed them every sample. For a message-driven q that is
 `dsub`, `d2f`) per `vcf~` per sample, all libgcc calls on Cortex-M4. The slot now caches q's bits with both values
 (3 more words), and they are recomputed only on a sample whose q bits differ. Output is bit for bit unchanged: no
 pdref, plibpd or fmpd row moves, and hvcc mode's IR is identical. Evidence, commands and logs:
-`harness/evidence/pdvcfamp-cycle138/RESULTS.md`.
+`35ea9b65:harness/evidence/pdvcfamp-cycle138/RESULTS.md`.
 
 ### Commands
 
-    ci/container.sh run sh harness/evidence/pdvcfint-cycle136/codegen.sh <master pdlang> <branch pdlang>
-    ci/container.sh run sh harness/evidence/pdvcfamp-cycle138/dcount.sh
-    ci/container.sh run sh harness/evidence/pdvcfamp-cycle138/codegen_v2.sh <master pdlang> <branch pdlang>
-    ci/container.sh run sh harness/evidence/pdvcfamp-cycle138/mca.sh
-    sh harness/evidence/pdvcfamp-cycle138/bench.sh <master worktree>     (bash ci/gate.sh bench on both, report only)
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdvcfint-cycle136/codegen.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdvcfamp-cycle138/dcount.sh
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdvcfamp-cycle138/codegen_v2.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdvcfamp-cycle138/mca.sh
+    sh 35ea9b65:harness/evidence/pdvcfamp-cycle138/bench.sh <master worktree>     (bash ci/gate.sh bench on both, report only)
 
 ### `vcf~` double ops in the shipped thumbv7em `-O2` IR, per sample / on a q change, master -> branch
 
@@ -1368,15 +1368,15 @@ Dropped (taken) branches are not counted: 4 -> 6 on the probe, 6 -> 10 on Jet_En
 Pd's `sigvd_perform` evaluates its interpolation tail in double (the C's `1.-frac`): 11 double operations per `vd~`
 per sample, all libgcc soft-float calls on Cortex-M4. pdlang mode now runs the same terms in binary32 (the deviation
 `vd-float`, `docs/DESIGN-compat.md`); libpd mode keeps Pd's double. Every `vd~` row is >= 148.91 dB against libpd.
-Evidence, commands and logs: `harness/evidence/vdfloat-cycle139/RESULTS.md`.
+Evidence, commands and logs: `35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md`.
 
 ### Commands
 
-    ci/container.sh run sh harness/evidence/vdfloat-cycle139/codegen.sh <master pdlang> <branch pdlang> \
-        > harness/evidence/vdfloat-cycle139/dcount.txt
-    ci/container.sh run sh harness/evidence/vdfloat-cycle139/mca.sh > harness/evidence/vdfloat-cycle139/mca.txt
-    sh harness/evidence/vdfloat-cycle139/bench.sh <master worktree> > harness/evidence/vdfloat-cycle139/bench_cmp.txt
-    ci/container.sh run sh harness/evidence/vdfloat-cycle139/bench_fm4.sh <master pdlang> <branch pdlang>
+    ci/container.sh run sh 35ea9b65:harness/evidence/vdfloat-cycle139/codegen.sh <master pdlang> <branch pdlang> \
+        > 35ea9b65:harness/evidence/vdfloat-cycle139/dcount.txt
+    ci/container.sh run sh 35ea9b65:harness/evidence/vdfloat-cycle139/mca.sh > 35ea9b65:harness/evidence/vdfloat-cycle139/mca.txt
+    sh 35ea9b65:harness/evidence/vdfloat-cycle139/bench.sh <master worktree> > 35ea9b65:harness/evidence/vdfloat-cycle139/bench_cmp.txt
+    ci/container.sh run sh 35ea9b65:harness/evidence/vdfloat-cycle139/bench_fm4.sh <master pdlang> <branch pdlang>
 
 On the pedal: build Granular_Delay, Cloud_Delay, PD_Phaser, Flanjoe and Fascination_III with `-fcompat=pdlang` from
 master a40ecbae and from this change (the OwlProgram flow), and read the CPU figure of each, as the operator's B125
@@ -1428,9 +1428,9 @@ image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 numbers are static (llvm-
 
 ### Commands
 
-    sh harness/evidence/libpdblock-cycle140/bench.sh <master worktree> <branch worktree> <scratch> harness/evidence/libpdblock-cycle140
-    python3 harness/evidence/libpdblock-cycle140/compare.py > harness/evidence/libpdblock-cycle140/compare.md
-    ci/container.sh run sh harness/evidence/libpdblock-cycle140/mca.sh <master release pdlang> <branch release pdlang> <out>
+    sh 35ea9b65:harness/evidence/libpdblock-cycle140/bench.sh <master worktree> <branch worktree> <scratch> 35ea9b65:harness/evidence/libpdblock-cycle140
+    python3 35ea9b65:harness/evidence/libpdblock-cycle140/compare.py > 35ea9b65:harness/evidence/libpdblock-cycle140/compare.md
+    ci/container.sh run sh 35ea9b65:harness/evidence/libpdblock-cycle140/mca.sh <master release pdlang> <branch release pdlang> <out>
 
 ### x86-64 native, `bash ci/gate.sh bench`, libpd mode (ns/sample, min of 11 rounds; thumbv7em `.text` bytes)
 
@@ -1457,7 +1457,7 @@ in spread, `.text` identical). The bench's libpd snr is unchanged on every row. 
 | r50_07_tabread_in_queue | 20.2 -> 14.3 | 293.0 -> 57.0 | 69 -> 47 / 92 -> 54 |
 
 An upper estimate (every block of the loop counted once, rare branches included); the cycle numbers need the OWL
-cycle counter before anyone relies on them. Full output: `harness/evidence/libpdblock-cycle140/mca.log`.
+cycle counter before anyone relies on them. Full output: `35ea9b65:harness/evidence/libpdblock-cycle140/mca.log`.
 
 ## pdlang mode's block loop, split at host messages (cycle 141, B111 step 2, operator decisions K7 and K4)
 
@@ -1473,9 +1473,9 @@ shared 16-core x86-64 dev box, image `pdlang-ci`. No Cortex-M hardware: the Cort
 
 ### Commands
 
-    sh harness/evidence/pdlangblock-cycle141/bench.sh <master worktree> <branch worktree> <scratch> harness/evidence/pdlangblock-cycle141
-    python3 harness/evidence/pdlangblock-cycle141/compare.py > harness/evidence/pdlangblock-cycle141/compare.md
-    ci/container.sh run sh harness/evidence/pdlangblock-cycle141/mca.sh <master release pdlang> <branch release pdlang> <out>
+    sh 35ea9b65:harness/evidence/pdlangblock-cycle141/bench.sh <master worktree> <branch worktree> <scratch> 35ea9b65:harness/evidence/pdlangblock-cycle141
+    python3 35ea9b65:harness/evidence/pdlangblock-cycle141/compare.py > 35ea9b65:harness/evidence/pdlangblock-cycle141/compare.md
+    ci/container.sh run sh 35ea9b65:harness/evidence/pdlangblock-cycle141/mca.sh <master release pdlang> <branch release pdlang> <out>
 
 ### x86-64 native, `bash ci/gate.sh bench`, pdlang mode (ns/sample, min of 11 rounds; thumbv7em `.text` bytes)
 
@@ -1493,7 +1493,7 @@ shared 16-core x86-64 dev box, image `pdlang-ci`. No Cortex-M hardware: the Cort
 Summed over the 23 rows: pdlang mode 1127.03 -> 1095.08 ns (-2.8%); hvcc mode +0.0% and libpd mode -0.0% (`.text`
 identical on every row; libpd's r50_07 -4.3% is outside its 0.7% spread with identical code: run-to-run noise). The
 bench's pdlang snr is unchanged on every row. `.text` grows by up to 4% (FMI +1468 bytes): the header and the per-run
-loads. All rows: `harness/evidence/pdlangblock-cycle141/compare.md`.
+loads. All rows: `35ea9b65:harness/evidence/pdlangblock-cycle141/compare.md`.
 
 ### Cortex-M4 / x86-64, `llvm-mca -iterations=100` on `pdlang_process`'s per-sample loop, pdlang mode (Total Cycles / 100)
 
@@ -1507,13 +1507,13 @@ loads. All rows: `harness/evidence/pdlangblock-cycle141/compare.md`.
 An upper estimate (every block of the loop counted once, rare branches included); the cycle numbers need the OWL
 cycle counter before anyone relies on them. The header (with the host split's division, behind a branch taken only
 while a host message waits) runs once per run, not counted here. Full output:
-`harness/evidence/pdlangblock-cycle141/mca.log`.
+`35ea9b65:harness/evidence/pdlangblock-cycle141/mca.log`.
 
 ## No SLP vectoriser at `-O2` / `-O3` (cycle 142, B126, operator decision K7)
 
 `src/midend.rs`'s `PIPELINE_O2` / `PIPELINE_O3` no longer run `slp-vectorizer`, in every mode; `loop-vectorize` and
 every other pass stay. In a per-sample body with feedback SLP packs unrelated scalars into vector lanes that wait on
-their slowest lane across samples (harness/evidence/fmivprof/); K7 plans the block loop for loop fission and pdlang's
+their slowest lane across samples (35ea9b65:harness/evidence/fmivprof/); K7 plans the block loop for loop fission and pdlang's
 own vector IR, not SLP. Without fast-math every float result stays IEEE-exact, so output does not move: pdref 250/250,
 plibpd 45/45 and fmpd 7/7 rows the same as master in both libpd and pdlang mode, and all three gates PASS on both trees
 (`gates.txt`, `moved.*.txt`). Master f0b0b836 vs branch cycle142/w2-noslp, shared 16-core AMD EPYC 9R14 (x86-64 with
@@ -1521,13 +1521,13 @@ AVX-512) dev box, image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 number 
 
 ### Commands
 
-    sh harness/evidence/noslp-cycle142/bench.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142
-    python3 harness/evidence/noslp-cycle142/compare.py > harness/evidence/noslp-cycle142/compare.md
-    sh harness/evidence/noslp-cycle142/rebench.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142
-    python3 harness/evidence/noslp-cycle142/rebench.py > harness/evidence/noslp-cycle142/rebench.md
-    sh harness/evidence/noslp-cycle142/lop.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142 > lop.txt
-    ci/container.sh run sh harness/evidence/noslp-cycle142/objdiff.sh <scratch> <out> <patch.pd>...
-    sh harness/evidence/noslp-cycle142/gates.sh <master worktree> <branch worktree> <scratch> harness/evidence/noslp-cycle142
+    sh 35ea9b65:harness/evidence/noslp-cycle142/bench.sh <master worktree> <branch worktree> <scratch> 35ea9b65:harness/evidence/noslp-cycle142
+    python3 35ea9b65:harness/evidence/noslp-cycle142/compare.py > 35ea9b65:harness/evidence/noslp-cycle142/compare.md
+    sh 35ea9b65:harness/evidence/noslp-cycle142/rebench.sh <master worktree> <branch worktree> <scratch> 35ea9b65:harness/evidence/noslp-cycle142
+    python3 35ea9b65:harness/evidence/noslp-cycle142/rebench.py > 35ea9b65:harness/evidence/noslp-cycle142/rebench.md
+    sh 35ea9b65:harness/evidence/noslp-cycle142/lop.sh <master worktree> <branch worktree> <scratch> 35ea9b65:harness/evidence/noslp-cycle142 > lop.txt
+    ci/container.sh run sh 35ea9b65:harness/evidence/noslp-cycle142/objdiff.sh <scratch> <out> <patch.pd>...
+    sh 35ea9b65:harness/evidence/noslp-cycle142/gates.sh <master worktree> <branch worktree> <scratch> 35ea9b65:harness/evidence/noslp-cycle142
 
 ### Cortex-M4 (thumbv7em `.text`)
 
@@ -1553,7 +1553,7 @@ found nothing to pack there. The OWL target is unaffected; the change is an x86-
 Summed over the 23 rows: hvcc mode 574.29 -> 598.20 ns (+4.2%, all of it test-14-obj-osc), libpd mode 1089.43 ->
 1084.86 (-0.4%), pdlang mode 1095.01 -> 1074.29 (-1.9%). The re-bench of test-00-fire, test-14-obj-osc, test-15-obj-lop, FMI,
 FMIV and FMV (`rebench.md`: 41 / 21 rounds, master and branch alternated twice) reproduces each change within 0.6
-points, including FMI pdlang +1.9-2.2% (in spread in the first run). All rows: `harness/evidence/noslp-cycle142/compare.md`.
+points, including FMI pdlang +1.9-2.2% (in spread in the first run). All rows: `35ea9b65:harness/evidence/noslp-cycle142/compare.md`.
 
 The slowdowns are the other side of B126: rows of many independent identical kernels with no feedback between them are
 what SLP is for. test-14-obj-osc is 50 parallel `osc~` (hvcc mode's table kernel): with SLP the x86-64 object packs

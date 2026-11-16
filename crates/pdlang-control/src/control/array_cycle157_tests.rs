@@ -3,7 +3,7 @@
 //! `array sum`, `array get`, `array max` and `array min` over a table nothing writes, on the run-time queue (qsim.rs
 //! `QSim::pd_array_q`), run here through `desugar_gui` and `ControlPlan::build` on the queue's reference machine.
 //! Every shape pdlang does not build is refused with its own text naming `array <subcommand>`; hvcc mode keeps its
-//! refusal. The renders against libpd: harness/evidence/array-cycle157/RESULTS.md.
+//! refusal. The renders against libpd: 35ea9b65:harness/evidence/array-cycle157/RESULTS.md.
 use super::*;
 use crate::pdparse::CompatMode;
 

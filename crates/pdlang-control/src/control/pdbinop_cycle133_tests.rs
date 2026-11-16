@@ -1,8 +1,8 @@
 //! Cycle 133 (w1-pdbinop, G6): under libpd / pdlang the control binops / unops follow Pd 0.56-5's x_arithmetic.c
-//! (libpd.a's `-ffast-math` x_arithmetic.o, `harness/evidence/pdbinop-cycle133/ref/`): `pow`, a bare `atan2`'s f2 =
+//! (libpd.a's `-ffast-math` x_arithmetic.o, `35ea9b65:harness/evidence/pdbinop-cycle133/ref/`): `pow`, a bare `atan2`'s f2 =
 //! 0, `div` / `mod` on `|n2|` with the floor, `max` / `min` as `maxss` / `minss`, `&&` / `||` on `(int)`, `log`'s
 //! -1000, `exp`'s constant above 87.3365, and a list into any binop sets f2. Static and run-time-queue paths;
-//! hvcc mode unchanged (C3). The probes vs libpd are `harness/evidence/pdbinop-cycle133/probes/`.
+//! hvcc mode unchanged (C3). The probes vs libpd are `35ea9b65:harness/evidence/pdbinop-cycle133/probes/`.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 

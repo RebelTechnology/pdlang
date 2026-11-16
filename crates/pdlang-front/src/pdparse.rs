@@ -170,7 +170,7 @@ pub struct Patch {
     /// `canvases` keeps its S5-only meaning.
     pub hv_tree: std::collections::BTreeMap<usize, (usize, usize)>,
     /// Cycle 50 (B19 step 13): every `#X array` declaration of the patch, in file order, as
-    /// hvcc's pd2hv reads it (`harness/evidence/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
+    /// hvcc's pd2hv reads it (`harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
     /// Filled ONLY by the binary's front end (`pdtree::parse_patch_file` /
     /// `pdtree::load_patch_file`, which read the canvas tree); `parse_patch` and
     /// `pdtree::to_patch` leave it empty (an array is a record, not a node).
@@ -239,9 +239,9 @@ pub(crate) struct Deviation {
 /// (no 64-sample tick gate; env~ / threshold~ / snapshot~ outputs keep their tick timing).
 /// Cycle 128 had an interim `fma-fuse` (`*~` -> `+~` fused as hvcc does); cycle 129 removed it (E3
 /// answered, K5 / D-OP5: Pd's split is faster on Cortex-M4, llvm-mca 3.0 vs 5.0 cycles,
-/// harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
+/// 35ea9b65:harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
 /// Cycle 139 (B125): `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
-/// term (docs/DESIGN-compat.md; harness/evidence/vdfloat-cycle139/RESULTS.md).
+/// term (docs/DESIGN-compat.md; 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md).
 pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "osc-1word",
@@ -337,7 +337,7 @@ fn string_arg(class: &str, pos: usize) -> bool {
     }
 }
 
-/// Cycle 81 (B78 BF-7 / BF-20, harness/evidence/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
+/// Cycle 81 (B78 BF-7 / BF-20, harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
 /// hvcc never reads, so never converts: a control binop's args after the first (pd2hv
 /// PdBinopObject reads only `obj_args[0]`, K03; `div` reads only `$1`, K07) and every
 /// `atan2` arg (libs/pd/atan2.pd has no `$1`, K14). `min` / `max` are not listed (B41).

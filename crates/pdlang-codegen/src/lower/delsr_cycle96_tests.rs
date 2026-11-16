@@ -1,6 +1,6 @@
 //! Cycle 96 (w2-delsr, BACKLOG B15): signal `s~` / `r~` / `throw~` / `catch~` in a patch with delay lines, and cascaded delay lines
-//! with them (hvcc quotes `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own sweep rows
-//! `harness/forms/sweep-rows-delsr.txt`, probes under `harness/evidence/delsr-cycle96/probes/`).
+//! with them (hvcc quotes `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own sweep rows
+//! `harness/forms/sweep-rows-delsr.txt`, probes under `harness/testdata/delsr-cycle96/probes/`).
 
 use super::*;
 use inkwell::context::Context;
@@ -19,7 +19,7 @@ fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
 
 fn load(rel: &str) -> Patch {
     let path = format!(
-        "{}/harness/evidence/delsr-cycle96/probes/{}",
+        "{}/harness/testdata/delsr-cycle96/probes/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         rel
     );
@@ -373,7 +373,7 @@ fn unmodelled_leaf_is_refused_with_its_cause() {
     }
 }
 
-/// The probes under `harness/evidence/delsr-cycle96/probes/` plan as their rows expect.
+/// The probes under `harness/testdata/delsr-cycle96/probes/` plan as their rows expect.
 #[test]
 fn probe_plans() {
     let k = |f: &str| -> Vec<(usize, ReadKind)> {

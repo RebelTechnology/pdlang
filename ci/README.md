@@ -115,7 +115,7 @@ In order, each leg failing the tier:
    patch, events and block count (and requires another parameter set to differ); and checks that
    `docs/OBJECTS.md` is what `harness/gen_objects.py` generates from `docs/STATUS.md`
    (`python3 harness/gen_objects.py > docs/OBJECTS.md` after editing STATUS).
-5. [Committed refs](#committed-refs): `-O0` emits of the three candidates vs `harness/evidence/pdlang_render*`.
+5. [Committed refs](#committed-refs): `-O0` emits of the three candidates vs `harness/testdata/pdlang_render*`.
 6. SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: native = `harness/harness.py --n 1 --candidate`
    (vs hvcc built with gcc 13.3); wasm = `harness/emcc_oracle.py --n 1 --candidate
    harness/wasm_candidate.sh` (vs hvcc's C built with emcc and run under wasmtime; this number
@@ -186,7 +186,7 @@ In order, each leg failing the tier:
   row to `harness/baselines/<leg>-audio-<mode>.txt` (`<row> silent|inf|<dB> [cause]`: `silent` and
   `inf` stay so; a `<dB>` row may not fall below 90 dB if it was ≥ 90, else below `<dB>` − 0.1;
   `SIGEXPR_PD_AUDIO` / `CTLEXPR_PD_AUDIO` replace the list for testing). `sigexpr-pd` taps every
-  top-level `expr~` outlet into a `dac~` first (`harness/evidence/exprleg-cycle145/tap.py`), since
+  top-level `expr~` outlet into a `dac~` first (`harness/testdata/exprleg-cycle145/tap.py`), since
   its patches only print. Every `fexpr-pd` row must be `inf` dB.
 - **tabsig-pd**: the table signal objects (`tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~`,
   `tabplay~`) on the probe dirs listed in `ci/run.sh`, each with a minimum row count: every row
@@ -199,7 +199,7 @@ In order, each leg failing the tier:
   pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when
   `docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is stale, or when an excluded row of
   `docs/VANILLA-SCOPE.md` is not refused in every mode. Re-measure after a change that moves a row:
-  `ci/container.sh run sh harness/evidence/vanilla-cycle144/build.sh <pure-data f009fd8d source>`.
+  `ci/container.sh run sh harness/testdata/vanilla-cycle144/build.sh <pure-data f009fd8d source>`.
 
 ## Compatibility modes
 
@@ -275,7 +275,7 @@ byte-identical hvcc renders.
 ## Committed refs
 
 Gated (hard `cmp`, deterministic): `pdlang_render.ll`, `pdlang_render_wasm.ll`,
-`pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o` in `harness/evidence/`,
+`pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o` in `35ea9b65:harness/evidence/`,
 compared with `-O0` emits (the refs pin the lowering's IR, not the mid-end's). Reported, not gated:
 `pdlang_render.o` (emitted for the host CPU, so machine-specific) and the linked
 `pdlang_render.wasm` (its name section embeds the output file name, and it carries the wasi-sdk

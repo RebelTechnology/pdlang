@@ -365,7 +365,7 @@ fn build_graph_module_inner<'ctx>(
     // `build_graph_module_inner` was one ~2380-line function; it is now the sequence of its phases, each a function
     // below in the order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every
     // refusal is tried in the same order and every slot, global and instruction is emitted in the same order
-    // (harness/evidence/bgmi-cycle162/).
+    // (35ea9b65:harness/evidence/bgmi-cycle162/).
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
@@ -944,7 +944,7 @@ fn bgm_feedback(
 // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
 // earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
 // (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
-// Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `harness/evidence/hpsig-cycle97/
+// Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `harness/testdata/hpsig-cycle97/
 // hvcc_quotes97.txt` HP16 HP40: HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
 // signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
 // messages are the control plan's). Every other signal -> control object keeps the cycle-53 refusal.

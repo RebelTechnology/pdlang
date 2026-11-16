@@ -2,7 +2,7 @@
 
 Status: research only, no compiler change. It answers `docs/DESIGN-pd-ticks.md` section 5 ("Unknowns": host messages,
 signal -> control, the deferred `list store` send) and section 3 items 3-4, and the judge's open questions 1-2 there.
-Evidence: `harness/evidence/pdhost-cycle107/` (`RESULTS.md` has the commands and the full table; 13 probes, 25 renders).
+Evidence: `35ea9b65:harness/evidence/pdhost-cycle107/` (`RESULTS.md` has the commands and the full table; 13 probes, 25 renders).
 Reference: libpd 0.16.1 / Pd 0.56-5 (pure-data `f009fd8d`, the pins of `docs/TOOLCHAIN.md`). `file:line` is in Pd's
 `src/` unless it names `z_libpd.c` (libpd's `libpd_wrapper/`). Rules T (tick), X (exact time), O (order) and L
 (`line~`) are `docs/DESIGN-pd-ticks.md` section 1. `A` is Pd's logical time at the end of the last computed tick
@@ -95,7 +95,7 @@ Pd's logical time (above); (2) no path needs refusing in libpd mode: every host 
   `bonk~` / `sigmund~` / `fiddle~` outputs (externals in `extra/`); real Pd's wall-clock GUI / MIDI polling.
   (`env~` with a period longer than one tick: measured in cycle 115, probe e2: `env~ 1024 512` outputs at 64, 576,
   1088, ... and `env~ 256 100` every 128 samples from 64 -- each at the tick start after the block that completes a
-  period, the period rounded up to a multiple of 64; `harness/evidence/pdenvthr-cycle115/`.)
+  period, the period rounded up to a multiple of 64; `35ea9b65:harness/evidence/pdenvthr-cycle115/`.)
 - hvcc's own timing for `env~` / `threshold~` / `snapshot~` and pdlang's current `snapshot~` cell update were not
   re-measured this task.
 
@@ -105,7 +105,7 @@ Tooling: `harness/pdref.py --pd-events FILE [--pd-host-block N]` now gives pdlan
 rendered through the ctx ABI (`render-emit-ctx` + `harness/pdlang_param_shim.c`): per host block of N frames (default
 64) one `pdlang_send_message(ctx, hash, 0, ...)` per event in the block, then `pdlang_process(ctx, out, n)`. MIDI goes
 to hvcc's receivers (`note` -> `__hv_notein` [pitch, vel, ch], `ctl` -> `__hv_ctlin` [val, cc, ch]). Without
-`--pd-events` the output is byte-identical to before. Evidence: `harness/evidence/pdlhost-cycle108/` (`RESULTS.md`:
+`--pd-events` the output is byte-identical to before. Evidence: `35ea9b65:harness/evidence/pdlhost-cycle108/` (`RESULTS.md`:
 the commands and the baseline table, the 13 probes of section 1 plus h06b at host blocks 64, 512, 32 and 37, pdlang
 in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default), "libpd mode" = `-fcompat=libpd`.
 
@@ -114,10 +114,10 @@ in both modes; 48 kHz, 4096 frames). "hvcc mode" = `-fcompat=hvcc` (the default)
 | Host message, no delay: `sig~` (h01), `line~` start (h02), `phasor~` frequency (h03), `notein` (h04), `ctlin` (h05), `r p @hv_param` (h13) | `64 · ceil(n0 / 64)` | at `n0`, the host call's first frame: Pd's sample at host blocks 64 / 512, up to 63 samples earlier at 32 / 37 (h01 hb 37: 1036 / 2109 / 3145 vs 1088 / 2112 / 3200) | **= Pd** at all four host blocks (inf dB on every channel; h04's `osc~` channel too) |
 | Host message with a delay (h11, `del 5`) | `s = A + 240`, rule T | `n0 + 240`, no tick rounding (240, 1264, ... vs 192, 1216, ...) | **= Pd** at all four host blocks (inf), mid-tick calls included |
 | `print` time (h12) | logical time `s`: 480 for `del 10`, `A + 240` for host + `del 5` | hvcc's sample: = Pd at host blocks 64 / 512, `n0`-based at 32 / 37 | the delivery sample (tick start): 448 for `del 10`, 1216 / 1280 for host + `del 5`; host messages = Pd (`A`). The audio is = Pd (inf) |
-| `snapshot~` (h06b) | a bang at tick `64k` returns the sample at `64k - 1`, at once | returns the sample at the bang's exact time (bang at 480 -> 481, from 481) | cycle 108: returns the sample at `64k` (449 for the bang at 448) and outputs it one tick late (from 512). **Cycle 113 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; queue and timed paths, host bangs, two snapshot~s in one tick, `set`: `harness/evidence/pdsnapshot-cycle113/`) |
-| `env~` -> control (h07) | next tick start | refused ("control that reads a signal is outside the static loadbang schedule") | refused (same). **Cycle 115 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; Pd's `env_tilde_perform`, window < 1 -> 1024 / 512, warm-up outputs from the first tick; probes f83_ev07 / f83_ev08, e1-e5: `harness/evidence/pdenvthr-cycle115/`) |
-| `threshold~` -> `del 0` (h08) | next tick start | refused (a `threshold~` output that reaches anything but `print`) | refused (same). **Cycle 115 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; dead time in whole ticks, e3; the tick's env~ / threshold~ clocks in Pd's DSP order, e4 / e5: `harness/evidence/pdenvthr-cycle115/`) |
-| `list store` send, `; ry` (h09, h10) | same tick, synchronous | refused (`list` value computation not modelled by the static loadbang schedule) | refused (same). **Cycle 114 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; h09, h10 and probes d1-d4: `harness/evidence/pdsends-cycle114/`) |
+| `snapshot~` (h06b) | a bang at tick `64k` returns the sample at `64k - 1`, at once | returns the sample at the bang's exact time (bang at 480 -> 481, from 481) | cycle 108: returns the sample at `64k` (449 for the bang at 448) and outputs it one tick late (from 512). **Cycle 113 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; queue and timed paths, host bangs, two snapshot~s in one tick, `set`: `35ea9b65:harness/evidence/pdsnapshot-cycle113/`) |
+| `env~` -> control (h07) | next tick start | refused ("control that reads a signal is outside the static loadbang schedule") | refused (same). **Cycle 115 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; Pd's `env_tilde_perform`, window < 1 -> 1024 / 512, warm-up outputs from the first tick; probes f83_ev07 / f83_ev08, e1-e5: `35ea9b65:harness/evidence/pdenvthr-cycle115/`) |
+| `threshold~` -> `del 0` (h08) | next tick start | refused (a `threshold~` output that reaches anything but `print`) | refused (same). **Cycle 115 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; dead time in whole ticks, e3; the tick's env~ / threshold~ clocks in Pd's DSP order, e4 / e5: `35ea9b65:harness/evidence/pdenvthr-cycle115/`) |
+| `list store` send, `; ry` (h09, h10) | same tick, synchronous | refused (`list` value computation not modelled by the static loadbang schedule) | refused (same). **Cycle 114 (D2): = Pd** in libpd and pdlang mode (inf at all four host blocks; h09, h10 and probes d1-d4: `35ea9b65:harness/evidence/pdsends-cycle114/`) |
 
 So of the section 2 recommendations, "host message: follow Pd" and "host message with a delay: keep the queue" are
 already met in libpd mode, at every host block measured. Open in libpd mode: `print` reports the delivery sample, not
@@ -134,7 +134,7 @@ depth-first (Pd's `binbuf_eval`; a box with no local part sends nothing to its o
 remote part as the local one); (b) a `list store` with a constant stored list fed only by `[send <name>(` boxes into
 those boxes holding the list -> `[s name]` (Pd's `list_store_send`). On the timed path, a `list store` whose list
 changes (`set`, right inlet; probe p52c) prints in its trigger's instant instead of at the next block start, behind
-`control::PD_LS_SEND_SYNC` (off on the w2-sends branch; `harness/evidence/pdsends-cycle114/pdprint109-sync.patch` turns
+`control::PD_LS_SEND_SYNC` (off on the w2-sends branch; `harness/testdata/pdsends-cycle114/pdprint109-sync.patch` turns
 it on and updates the cycle-109 test that pinned the deferral). Measured vs libpd (48 kHz, host blocks 64 / 512 / 32 /
 37): h09, h10, d1 (`metro` -> `[; ry $1(`), d2 (a 2-element stored list), d3 (two `;` sends, one triggering another),
 d4 (`t b b` into two `;` boxes, from outlet 1 too), and p52c with the patch: inf on every channel, prints in Pd's order

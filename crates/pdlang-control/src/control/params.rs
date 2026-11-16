@@ -17,7 +17,7 @@ use super::{
 
 // ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
 //
-// hvcc's extern receives / sends (quotes: harness/evidence/hvparam-cycle58/hvcc_quotes.txt):
+// hvcc's extern receives / sends (quotes: harness/testdata/hvparam-cycle58/hvcc_quotes.txt):
 // `r <name> @hv_param [min max default type]` / `@hv_event`, and the `@raw` / deprecated `@owl`
 // attributes ([P1] [P3] [P5]). A patch holding one goes to the run-time queue path (as a MIDI
 // patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by hvcc's hash of its
@@ -902,7 +902,7 @@ pub fn vcf_q_values(q: f32) -> [f32; 3] {
     }
 }
 
-/// Cycle 134 (w1-pdfiltcoef): Pd 0.56-5's `sigbiquad_list` (libpd.a d_filter.o, harness/evidence/pdfiltcoef-cycle134
+/// Cycle 134 (w1-pdfiltcoef): Pd 0.56-5's `sigbiquad_list` (libpd.a d_filter.o, 35ea9b65:harness/evidence/pdfiltcoef-cycle134
 /// RESULTS.md section 1) on `[fb1 fb2 ff1 ff2 ff3]` (each `atom_getfloatarg`: a missing or symbol atom is 0), in f32:
 /// `d = fb1 * fb1 + 4 * fb2`; stable when `d < 0` and `fb2 >= -1`, or (`d` not below 0) `fb1 <= 2`, `fb1 >= -2`, `fb1 + fb2 <= 1` and `fb1 - fb2 >= -1`; an unstable list sets ALL FIVE coefficients to 0.
 /// Returns the stored `[fb1 fb2 ff1 ff2 ff3]`.
@@ -984,7 +984,7 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
 /// Cycle 68 (w1-fm4, Rule E): an osc~ the queue drives that has a CONTROL edge into its phase inlet 1 (either
 /// [`q_osc_phase_target`] or the k-rate frequency target of cycle 59 with a phase edge). Cycle 95 (w1-ctlsig, B70): a
 /// queue-driven `phasor~` ([`q_phasor_target`]) with a control edge into its phase inlet 1 is the same shape (quotes
-/// `harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS05: `sPhasor_k_onMessage` inlet 1 is `sPhasor_k_updatePhase`).
+/// `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS05: `sPhasor_k_onMessage` inlet 1 is `sPhasor_k_updatePhase`).
 pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
     n.kind == NodeKind::Object
         && matches!(n.name.as_str(), "osc~" | "phasor~")
@@ -1165,7 +1165,7 @@ pub(crate) fn param_coupling_failures(patch: &Patch) -> Vec<String> {
     out
 }
 
-/// Cycle 97 (w2-hpsig, Pluck's `* -> delread~ inlet 0`, BACKLOG B86 (b), quotes `harness/evidence/hpsig-cycle97/hvcc_quotes97.txt`
+/// Cycle 97 (w2-hpsig, Pluck's `* -> delread~ inlet 0`, BACKLOG B86 (b), quotes `35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt`
 /// HP30-HP39): why a control message into `delread~`'s delay-time inlet is refused. In hvcc the message stores the milliseconds,
 /// reads the table's write-head word, re-seeks `__tabread~f` to `head - max(ms * sr / 1000, 1)` (a negative value wraps from the end
 /// of the table) and clears and re-arms two `__delay` timers that wrap the read head; pdlang's delay lines are a static schedule

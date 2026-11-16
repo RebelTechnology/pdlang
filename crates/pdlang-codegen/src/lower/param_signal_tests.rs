@@ -1,5 +1,5 @@
 //! Cycle 59 (w1-paramsig, B67): the run-time queue drives the signal graph through state cells
-//! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [S1]-[S4] [Q2]).
+//! (`harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [S1]-[S4] [Q2]).
 use super::*;
 
 fn ir(pd: &str) -> String {
@@ -67,7 +67,7 @@ fn a_patch_without_the_coupling_has_no_queue_signal_reads() {
 #[test]
 fn runtime_unops_call_libm_and_int_ops_use_fptosi_sat() {
     let dir = format!(
-        "{}/harness/evidence/queueops-cycle60/probes",
+        "{}/harness/testdata/queueops-cycle60/probes",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
     );
     let rd = |s: &str| std::fs::read_to_string(format!("{}/{}.pd", dir, s)).unwrap();

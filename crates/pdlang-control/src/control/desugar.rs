@@ -10,7 +10,7 @@ use super::{
 
 // ---------------------------------------------------------------------------------------------
 // Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them
-// (harness/evidence/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
+// (harness/testdata/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
 // ---------------------------------------------------------------------------------------------
 
 /// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the IEM GUIs pd2hv
@@ -44,7 +44,7 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 /// Cycle 56 (w1-cyclone): hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
 /// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
 /// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
-/// `harness/evidence/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
+/// `harness/testdata/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
 /// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
 /// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
 /// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
@@ -149,7 +149,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
-/// Cycle 99 (w1-pow, quotes99 PW15; hvcc's C for pw33, `harness/evidence/pow-cycle99/hvcc_c99.txt`): a connection into
+/// Cycle 99 (w1-pow, quotes99 PW15; hvcc's C for pw33, `35ea9b65:harness/evidence/pow-cycle99/hvcc_c99.txt`): a connection into
 /// an inlet >= 2 of a `pow~`, or out of an outlet >= 1, hits hv2ir's `connects to out-of-range let` (a heavy `pow` has two
 /// inlets and one outlet; quotes92 BN22 for the check itself), so hvcc rejects the patch; pdlang refuses it too. Only
 /// `pow~` is checked here: master compiles the same connection on the other vanilla binops (`+~` ... `min~`, probe pw34), a
@@ -384,7 +384,7 @@ fn pd_filter_scalar(n: &Node, k: usize) -> Option<f64> {
 
 /// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode only): a control message into an inlet of `rpole~` `rzero~`
 /// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets that inlet's Pd scalar, which the filter reads while the
-/// inlet has no signal connection (probes harness/evidence/pdfiltcoef-cycle134). So:
+/// inlet has no signal connection (probes 35ea9b65:harness/evidence/pdfiltcoef-cycle134). So:
 /// * an inlet fed ONLY by control edges gets a message-driven `sig~ <scalar>` (the scalar's initial value,
 ///   [`pd_filter_scalar`]) whose signal outlet feeds it, and its control edges are re-pointed into the `sig~`
 ///   (appended in edge order, as [`insert_binop_vars`]); the static plan and the run-time queue drive that
@@ -614,7 +614,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
 }
 
 /// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
-/// `harness/evidence/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
+/// `harness/testdata/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
 /// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
 /// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
 /// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
@@ -892,7 +892,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 95 (w1-ctlsig, BACKLOG B70, quotes `harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS20-CS23): a `clip~` whose
+/// Cycle 95 (w1-ctlsig, BACKLOG B70, quotes `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS20-CS23): a `clip~` whose
 /// CONTROL inlets 1 (lower) / 2 (upper) take message edges is hvcc's libs/pd/clip~.pd taken literally:
 /// `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~`, inlet 1 into the RIGHT inlet of the `max~`, inlet 2 into the right inlet of the
 /// `min~`, `$1` = lower (default 0), `$2` = upper (default 1). Each of the two binops then has a creation argument AND control
@@ -993,7 +993,7 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`, quotes `harness/evidence/hpsig-cycle97/
+/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`, quotes `harness/testdata/hpsig-cycle97/
 /// hvcc_quotes97.txt` HP20-HP23): a `lop~` is a `PdLibSignalGraph`, whose `validate_configuration` adds a `var 0` in front of
 /// its inlet 0 when that inlet has CONTROL connections and no signal connection (HP21), and re-points the control connections
 /// to the var (appended, in the inlet's connection order). pdlang's message-driven `sig~ 0` is that var, so the rewrite is the
@@ -1978,7 +1978,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 // GUI has an outgoing connection and its output cannot reach a signal object:
                 // its generated `receive` is then a host-less receive the control layer lowers
                 // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
-                // Cycle 100 (w2-qin, B-OP7: quadsine's `hsl ... \$0-a \$0-ra` sliders; quotes `harness/evidence/qin-cycle100/
+                // Cycle 100 (w2-qin, B-OP7: quadsine's `hsl ... \$0-a \$0-ra` sliders; quotes `harness/testdata/qin-cycle100/
                 // hvcc_quotes100b.txt` QI05-QI10): an IEM VALUE GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `knob`, the library body
                 // `inlet -> float 0 -> outlet`) is kept whatever its output reaches. pd2hv adds the GUI's `receive` unconditionally
                 // (QI10); since cycle 93 a receive nothing sends to is a host receiver on the run-time queue (`plain_host_recvs_all`),

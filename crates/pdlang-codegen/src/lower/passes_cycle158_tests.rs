@@ -107,12 +107,12 @@ fn corpus_paths() -> Vec<std::path::PathBuf> {
 }
 
 const CARRIER_DIRS: &[&str] = &[
-    "harness/evidence/switch-cycle155/probes",
-    "harness/evidence/tabosc-cycle148/probes",
-    "harness/evidence/init-cycle85/ctl",
-    "harness/evidence/binop-cycle92/probes",
-    "harness/evidence/cycbit-cycle91/probes",
-    "harness/evidence/judge-probes-cycle82/probes",
+    "harness/testdata/switch-cycle155/probes",
+    "harness/testdata/tabosc-cycle148/probes",
+    "harness/testdata/init-cycle85/ctl",
+    "harness/testdata/binop-cycle92/probes",
+    "harness/testdata/cycbit-cycle91/probes",
+    "harness/testdata/judge-probes-cycle82/probes",
 ];
 
 fn walk_pd_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -336,6 +336,6 @@ fn lower_hv_init_is_idempotent_on_corpus() {
 
 /// The measured rows where `lower_hv_init` of the pass list's output is not the output (path, mode, result).
 const NOT_IDEMPOTENT: &[&str] = &[
-    "harness/evidence/init-cycle85/ctl/p85_hv15.pd Libpd Err control: `s` (node 5)",
-    "harness/evidence/init-cycle85/ctl/p85_hv15.pd Pdlang Err control: `s` (node 5)",
+    "harness/testdata/init-cycle85/ctl/p85_hv15.pd Libpd Err control: `s` (node 5)",
+    "harness/testdata/init-cycle85/ctl/p85_hv15.pd Pdlang Err control: `s` (node 5)",
 ];

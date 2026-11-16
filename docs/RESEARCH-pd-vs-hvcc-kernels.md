@@ -3,7 +3,7 @@
 Research only; no compiler change. On every row below, hvcc == pdlang (inf dB), so each gap is between
 hvcc's kernel (which pdlang copies) and Pd's. Sources: Pd 0.56-5 (pure-data `f009fd8d`, archive sha256
 `29ad07f1…` checked), hvcc at `../owl-hvcc-migration/upstream/hvcc/hvcc/` (`generators/ir2c/static/`, abbreviated
-`static/`, and `interpreters/pd2hv/libs/pd/`, abbreviated `libs/`). Evidence: `harness/evidence/pdkernels-cycle103/`
+`static/`, and `interpreters/pd2hv/libs/pd/`, abbreviated `libs/`). Evidence: `35ea9b65:harness/evidence/pdkernels-cycle103/`
 (`RESULTS.md` has the commands). Each cause was confirmed by a standalone C model of both kernels. Where the model
 is marked "bit for bit", its output equals the real libpd and hvcc renders sample for sample (inf dB, `models.txt`).
 

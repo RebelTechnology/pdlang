@@ -605,7 +605,7 @@ fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_no
 fn a_bad_connection_points_at_its_connect_record() {
     // Cycle 166 (B57): in hvcc mode a refusal the lowering gave before is unchanged (the pd modes drop this connect
     // with a warning: `a_bad_connection_is_dropped_with_a_warning...`); a bad connect nothing refused before (hvcc
-    // fails on it: harness/evidence/badconn-cycle166) is refused, pointing at its connect record.
+    // fails on it: harness/testdata/badconn-cycle166) is refused, pointing at its connect record.
     let d = Dir::new("conn");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 5;\n";
     d.write("c05_badinlet.pd", src);
@@ -918,7 +918,7 @@ fn incpath_voice(d: &Dir, sub: &str, hz: u32) -> String {
 
 /// Cycle 165 (B132): `-I <dir>` and `-I<dir>` add abstraction folders; `-MD` lists the file found through
 /// them; a missing dir is ignored; with two dirs holding the same name hvcc mode takes the last, the pd modes
-/// the first (harness/evidence/incpath-cycle165/RESULTS.md).
+/// the first (35ea9b65:harness/evidence/incpath-cycle165/RESULTS.md).
 #[test]
 fn include_dirs_find_abstractions_and_the_depfile_lists_them() {
     let d = Dir::new("incpath");

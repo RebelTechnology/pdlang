@@ -110,7 +110,7 @@ fn r(ts: u32, l: &str, a: &str) -> (u32, String, String) {
 fn deferred_list_store_send_delivery() {
     let pd = std::fs::read_to_string(concat!(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        "/harness/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     // 1024-sample blocks (hvcc's test main): the p52c golden.
@@ -145,19 +145,19 @@ fn deferred_list_store_send_delivery() {
 /// receiver at once (`x_list.c:373-397`), so F prints in its trigger's instant and depth-first order, before P (the
 /// `t b b b b` outlet after it), and at the `del 30` (1440) the stored list is already `5 8`. Nothing waits for a
 /// block start, so every host partition gives the same prints (libpd agrees:
-/// harness/evidence/pdsends-cycle114/results.txt, p52c rows). Checked only once `control::PD_LS_SEND_SYNC` is on
-/// (harness/evidence/pdsends-cycle114/pdprint109-sync.patch); before that the cycle-109 deferral holds.
+/// harness/testdata/pdsends-cycle114/results.txt, p52c rows). Checked only once `control::PD_LS_SEND_SYNC` is on
+/// (harness/testdata/pdsends-cycle114/pdprint109-sync.patch); before that the cycle-109 deferral holds.
 #[test]
 fn pd_list_store_send_synchronous_timed() {
     if !pdlang_control::control::PD_LS_SEND_SYNC {
         eprintln!(
-            "PD_LS_SEND_SYNC is off: apply harness/evidence/pdsends-cycle114/pdprint109-sync.patch"
+            "PD_LS_SEND_SYNC is off: apply harness/testdata/pdsends-cycle114/pdprint109-sync.patch"
         );
         return;
     }
     let pd = std::fs::read_to_string(concat!(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/evidence/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
+        "/harness/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd"
     ))
     .unwrap();
     let want = vec![
@@ -283,7 +283,7 @@ fn cyclone_trig_six_snapshots_one_instant() {
 fn snapshot_values_and_order() {
     let pd = std::fs::read_to_string(concat!(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
-        "/harness/evidence/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
+        "/harness/testdata/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd"
     ))
     .unwrap();
     let want = vec![

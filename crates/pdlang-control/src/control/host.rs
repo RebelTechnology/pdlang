@@ -225,7 +225,7 @@ pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
 
 /// Cycle 94 (B102): how many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
 /// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name (measured with
-/// `harness/evidence/hostall-cycle94/cost94.sh`); making all of a large patch's internal buses addressable is not small
+/// `35ea9b65:harness/evidence/hostall-cycle94/cost94.sh`); making all of a large patch's internal buses addressable is not small
 /// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger: G4). The names over a limit are named
 /// in ONE warning and answered 0 by `pdlang_send_message`, like any name the plan cannot take. GLOBAL names (the buses a host is
 /// meant to address) get the larger share; a `$0`-derived name ("1002-vol": hvcc numbers `$0` from 1000, so it is private to its
@@ -284,7 +284,7 @@ pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
 }
 
 /// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
-/// [L1]-[L6] of harness/evidence/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
+/// [L1]-[L6] of harness/testdata/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
 /// (libs/pd/midiout.pd, quotes89 MO02).
 pub(crate) const MIDI_OUT_CLASSES: [&str; 7] = [
     "noteout",

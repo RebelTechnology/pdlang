@@ -2,7 +2,7 @@
 //! signal binops (`lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~`, their `<~` ...
 //! aliases and `cyclone/` spellings): an unconnected left inlet, a missing / non-number argument, an argument plus
 //! messages into the right inlet (hv2ir's `fc`), and a symbol-led message into the var. Quotes:
-//! `harness/evidence/cyccmp-cycle90/hvcc_quotes90.txt` (CY01-CY19).
+//! `35ea9b65:harness/evidence/cyccmp-cycle90/hvcc_quotes90.txt` (CY01-CY19).
 
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;

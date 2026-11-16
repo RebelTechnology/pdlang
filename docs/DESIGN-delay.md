@@ -1,7 +1,7 @@
 # DESIGN — delay lines (`delwrite~` / `delread~`), cycle 31 (R25)
 
 Status: **design + proven model, no compiler code.** Model: `harness/delay_model.py`; evidence:
-`harness/evidence/delay-model-cycle31.txt` (+ `delay-model-cycle31/`). All hvcc paths below are under
+`35ea9b65:harness/evidence/delay-model-cycle31.txt` (+ `delay-model-cycle31/`). All hvcc paths below are under
 `../owl-hvcc-migration/upstream/hvcc/hvcc/`; `gen:` = the seed-pinned generated `Heavy_heavy.cpp` of the verbatim
 `tests/pd/signal/test-delwrite.pd` (`harness.hvcc_generate_c(pd, dir, 1)`, sha256 prefix `a16d9930e0914aeb`).
 Scope: the HV_SIMD_NONE build (HV_N_SIMD = 1, `generators/ir2c/static/HvUtils.h:109`), which is what both oracles
@@ -127,7 +127,7 @@ agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+
 
 ## 8. Cycle 96 (w2-delsr, B15): cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
 
-Quotes: `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
+Quotes: `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
 all inf native + wasm). Tests: `lower/delsr_cycle96_tests.rs`.
 
 **Cascaded lines.** The cycle-95 fallback in `DelayPlan::build` (a cascade or cross-coupling the cycle-32 rules refuse is ordered by
@@ -162,8 +162,8 @@ the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on ma
 
 Under `-fcompat=libpd` (`patch.compat`, `docs/DESIGN-compat.md`) `delread~` follows Pd 0.56-5 (pure-data `f009fd8d`,
 `src/d_delay.c`, `src/d_ugen.c`). hvcc mode (the default) is unchanged: its IR equals master's on 71 rows
-(`harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/lower/delay.rs` (`pd_*`,
-`PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
+(`35ea9b65:harness/evidence/pddelay-cycle105/irdiff-summary.hook.txt`). Code: `src/lower/delay.rs` (`pd_*`,
+`PdRead`, `DelayTable::pd`); the init IR is called from `build.rs` by `35ea9b65:harness/evidence/pddelay-cycle105/build-rs-hook.patch`,
 which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, libpd mode keeps hvcc's delay rules.
 
 **The rule.** With `n` = 64 (the root block):
@@ -204,7 +204,7 @@ does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at ini
 `delread~` keeps hvcc's rules, including the 0 ms refusal); delay-time messages into `delread~` (still refused in both
 modes); `delwrite~` with 0 or no length (still refused).
 
-**Measured** (`harness/evidence/pddelay-cycle105/RESULTS.md`): inf dB against libpd on 16 probes × 2 rates (19 /
+**Measured** (`35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`): inf dB against libpd on 16 probes × 2 rates (19 /
 19.99 / 20 / 0 ms in both orders, j103e 10.011 ms, two readers, feedback, longer, negative). The missing-argument form is
 unit-tested only: `pdref.py` needs an hvcc render, and hvcc refuses that patch. The corpus `delread~` rows
 with `phasor~` sources score >= 107 dB, 12 of 15 at inf; the other 3 are limited by `lop~` / `bp~`.

@@ -1,7 +1,7 @@
 //! Cycle 95 (w1-ctlsig, BACKLOG B70): a control `phasor~` on the run-time queue takes control edges into its PHASE inlet 1 as well
-//! as its frequency inlet 0, from any queue route. Quotes: `harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` (CS02: the form is
+//! as its frequency inlet 0, from any queue route. Quotes: `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` (CS02: the form is
 //! chosen from inlet 0 alone; CS05: `sPhasor_k_onMessage` inlet 1 sets the phase after hvcc's wrap loops). Probes (hvcc native +
-//! emcc checked first, then pdlang): `harness/evidence/ctlsig-cycle95/probes/`, rows in `harness/forms/paramvec-rows-ctlsig.txt`.
+//! emcc checked first, then pdlang): `harness/testdata/ctlsig-cycle95/probes/`, rows in `harness/forms/paramvec-rows-ctlsig.txt`.
 
 use super::hvcc_test::parse_patch_file;
 use super::*;

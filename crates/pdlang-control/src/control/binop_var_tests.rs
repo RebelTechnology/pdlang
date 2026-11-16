@@ -1,6 +1,6 @@
 //! Cycle 59 (w1-paramsig, B67 + B65 e): pd2hv's `var` insertion at a VANILLA signal binop inlet fed only by
 //! control, hv2ir's `fc` var, the arg-less `+~` / `-~` k = 0, and the run-time queue's sig~ / osc~ cells
-//! (`harness/evidence/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
+//! (`harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [P1] [P2] [V2] [S1] [S3] [S4]).
 use super::*;
 use crate::pdparse::{parse_patch_hvcc as parse_patch, CompatMode};
 
@@ -609,7 +609,7 @@ fn other_couplings_keep_their_refusal() {
         e
     );
     // A metro into a `lop~` cutoff: cycle 83 (w1-lists, B91) makes lop~ / hip~ queue targets on every control route
-    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes harness/evidence/lists-cycle83/, b82_a10 and the
+    // (as cycle 70's vcf~ q), so it LOWERS on the queue (probes harness/testdata/lists-cycle83/, b82_a10 and the
     // b83 metro rows MATCH hvcc).
     let lp = format!(
             "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 noise~;\n#X obj 0 0 lop~ 100;\n\

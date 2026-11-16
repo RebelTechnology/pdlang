@@ -2,7 +2,7 @@
 
 Status: part 1 done (cycle 154). Sections 1 (precedents) and 2 (Rust practice) were done in cycle 153, section 3
 (tools) in cycle 154. Each section below keeps its brief as one line and then gives the findings. Every number in
-section 2 comes from `harness/evidence/architecture/` (`README.md` there lists the commands), measured on project
+section 2 comes from `35ea9b65:harness/evidence/architecture/` (`README.md` there lists the commands), measured on project
 master 6f845b86 (`measure_6f845b86.txt`; sections 1 and 2 cite it as "measure.txt", its name then); section 3 and
 part 2's brief use today's re-run on e9e1e6d4
 (`measure.txt`, which moved by a few files and lines: 183 files, 111,276 lines).
@@ -200,10 +200,10 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
 ### 2. Rust practice for a compiler of this kind (done, cycle 153)
 
 Brief: workspace vs one crate, visibility, typed errors, newtype IDs, mode handling, test layout, clippy and rustfmt;
-each point measured on today's tree. All counts: `python3 harness/evidence/architecture/measure.py`, output
-`harness/evidence/architecture/measure_6f845b86.txt` (cycle 153's run; `measure.txt` is cycle 154's re-run on
+each point measured on today's tree. All counts: `python3 35ea9b65:harness/evidence/architecture/measure.py`, output
+`35ea9b65:harness/evidence/architecture/measure_6f845b86.txt` (cycle 153's run; `measure.txt` is cycle 154's re-run on
 e9e1e6d4, same sections), build times:
-`sh harness/evidence/architecture/build_times.sh`, output `build_times.txt`. Counts are regexes over the source with
+`sh 35ea9b65:harness/evidence/architecture/build_times.sh`, output `build_times.txt`. Counts are regexes over the source with
 comments stripped; an estimate is labelled as one.
 
 #### 2.1 One crate or a workspace; where `inkwell` is used
@@ -397,8 +397,8 @@ image tools go in pinned with B8's image change (with `linux-perf`, then a D105 
 All runs are on project master e9e1e6d4's tree (`src/` tree 274db598; each output's first line names it). None of
 the tools is in `pdlang-ci:c31` (`command -v`, cycle 154; the image has rustc / cargo 1.99.1, clippy, rustfmt, no
 rustup, and LLVM 23.1.4's `llvm-cov` / `llvm-profdata` / `llvm-diff`). Each was installed pinned into
-`$KIROCREW_SCRATCH/tools` inside the image, which has network (`harness/evidence/architecture/s3_install.sh`; the
-versions are the latest on crates.io on 2026-11-12). Each run is a script under `harness/evidence/architecture/` (named `s3_` and the tool, e.g. `s3_rca.sh`)
+`$KIROCREW_SCRATCH/tools` inside the image, which has network (`35ea9b65:harness/evidence/architecture/s3_install.sh`; the
+versions are the latest on crates.io on 2026-11-12). Each run is a script under `35ea9b65:harness/evidence/architecture/` (named `s3_` and the tool, e.g. `s3_rca.sh`)
 with its output beside it (`s3_rca.txt`); `README.md` there lists them. Re-running a script on the same tree gives the same output (checked with `diff`: identical for tokei,
 rust-code-analysis, cargo-modules, clippy and the unused-dependency check; cargo-llvm-cov
 the same numbers, only the timing lines differ; cargo-mutants the same counts and missed list).
@@ -555,7 +555,7 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 
 ## Part 2: what `docs/ARCHITECTURE.md` must hold
 
-Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`harness/evidence/architecture/part2/`).
+Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`35ea9b65:harness/evidence/architecture/part2/`).
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;

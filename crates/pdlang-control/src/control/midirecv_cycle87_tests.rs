@@ -1,4 +1,4 @@
-//! Cycle 87 (w1-midirecv): B98, BF-29 and B39's MIDI half (quotes harness/evidence/midirecv-cycle87/hvcc_quotes87.txt).
+//! Cycle 87 (w1-midirecv): B98, BF-29 and B39's MIDI half (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt).
 
 use super::midiin_tests::events;
 use super::*;

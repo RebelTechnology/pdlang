@@ -3,7 +3,7 @@
 //! `mtab_buf`). The JIT of the ctx module against the scalar models (`tabosc_ref_tick`; tabplay_cycle149_tests.rs's
 //! `ref_msg` / `ref_tick`) on the table's contents at each tick's start as the queue's reference machine holds them
 //! (`QueuePlan::run_cell`), sample for sample in both pd modes; a written table tabosc4~ rejects; every shape still
-//! refused, by its text; hvcc mode unchanged. The renders against libpd: harness/evidence/mtabosc-cycle161/RESULTS.md.
+//! refused, by its text; hvcc mode unchanged. The renders against libpd: 35ea9b65:harness/evidence/mtabosc-cycle161/RESULTS.md.
 use super::tabsig::*;
 use crate::lower::*;
 

@@ -1,7 +1,7 @@
 # The gated OWL library patches in `libpd` / `pdlang` mode vs the libpd library: causes and fix order
 
 Cycle 121 measurement (w2-plibpd) at master e2b68b81 of the 45 patches `ci/run.sh plib-gate` keeps matching hvcc (37
-`MATCH`, 8 `MATCH-SILENT`). Evidence, commands and the per-patch table: `harness/evidence/plibpd-cycle121/RESULTS.md`.
+`MATCH`, 8 `MATCH-SILENT`). Evidence, commands and the per-patch table: `35ea9b65:harness/evidence/plibpd-cycle121/RESULTS.md`.
 Pd 0.56-5 source references are to pure-data commit f009fd8d.
 
 ## What was measured
@@ -20,7 +20,7 @@ the shared audio input) and compares audio and the print / host-send trace. Resu
 | trace differs (audio >= 90 or silent) | 7: _Lich_Dual_sample_and_hold, MagusCVTrigger, addi_seq, _Lich_tuplet_trigger_sequencer, _LICH_2LFO_GATER, FlynnsFrontier, Liches_Brew_v1 |
 
 Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baselines/plibpd-<mode>.json`,
-`harness/evidence/adcorder-cycle123/baseline_<mode>.txt`); the same rows in both modes:
+`35ea9b65:harness/evidence/adcorder-cycle123/baseline_<mode>.txt`); the same rows in both modes:
 
 | | patches |
 |---|---|
@@ -39,7 +39,7 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    **Fixed in cycle 123 (w3-adcorder):** `adc~` is a source of its canvas's sort (`pd_writer_first`); no other lowered
    signal source was missing. All five compile in both modes; driven, the same in both: messydelay 145.40,
    _LICH_Margot_Chorus 154.93 (trace: host-send times, cause 6), Granular_Delay 150.26, Cloud_Delay 0.01 and
-   PD_Phaser 0.69 dB. The last two are a new cause, 8. Evidence: `harness/evidence/adcorder-cycle123/RESULTS.md`.
+   PD_Phaser 0.69 dB. The last two are a new cause, 8. Evidence: `35ea9b65:harness/evidence/adcorder-cycle123/RESULTS.md`.
 2. **`lop~` keeps hvcc's arithmetic (2 pinned, 3 more use it).** pdlang computes `y = x*k - (k-1)*y1` with
    `k = fc * 6.28319 / sr` (hvcc's lop~.pd, `src/lower/build.rs` `FilterKind::Lop`) in every mode. Pd's
    `siglop_perf_scalar` (d_filter.c:170-196) computes `coef * in + (1 - coef) * last`, `coef = hz * (float)(2 * 3.14159 / sr)`
@@ -52,7 +52,7 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    **Fixed in cycle 122 (w2-pdlop):** libpd / pdlang mode use Pd's lop~ and hip~ (`FilterKind::PdLop` / `PdHip`):
    p2, p3, p5, p6, p8 ch0 inf in both modes; driven, libpd mode: Jet_Engine 152.55, Flanjoe 142.48, Fascination_III
    79.34, Fascination_I 4.70 and Liches_Brew_v1 -3.40 dB (other causes); pdlang mode Jet_Engine 125.24 (`osc-1word`).
-   Evidence: `harness/evidence/pdlop-cycle122/RESULTS.md`.
+   Evidence: `35ea9b65:harness/evidence/pdlop-cycle122/RESULTS.md`.
 3. **`osc~` with a message-driven frequency is not Pd's (1 pinned).** A float into `osc~`'s left inlet (a scalar signal
    in Pd, `CLASS_MAINSIGNALIN`, d_osc.c:282) gives 90.94 dB at unit amplitude in both modes (p10: from sample 38, before
    any change of frequency, growing to 4.6e-05); `osc~ 440` is inf. grstlzr scales such an LFO by 10000 into a `vcf~`
@@ -64,7 +64,7 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    5.35 dB: its two `osc~`s are -3.00 dB alone on master and branch (another cause, not pinned). FmPerc falls 91.40 ->
    85.38 dB: its modulator is now exact behind a Pd-identical note (`mtofx` variant: 122.65 -> inf), which shows the
    carrier `osc~`'s own drift behind pdlang's fused `*~` -> `+~` (85.65 dB; two more causes: control `mtof` is
-   hvcc's `440 * 2^((x - 69) / 12)`, not Pd's, and the fusion). Evidence: `harness/evidence/pdoscmsg-cycle126/RESULTS.md`.
+   hvcc's `440 * 2^((x - 69) / 12)`, not Pd's, and the fusion). Evidence: `35ea9b65:harness/evidence/pdoscmsg-cycle126/RESULTS.md`.
 4. **A list sent to a `table`'s name is dropped (1 pinned).** Pd's `garray_list` (g_array.c:1072, `class_addlist`
    g_array.c:1384) writes the values from the index the list starts with; pdlang leaves the table at 0 (p13: Pd reads
    0 2 5 11, pdlang 0 0 0 0, both modes). ACID_Groovebox's `pd major` fills its scale table this way
@@ -87,17 +87,17 @@ Cycle 123 (w3-adcorder), the baselines retaken at 9c5e2200 + R1 (`harness/baseli
    before this block's `s~` wrote it: a one-block delay (d_global.c `sigreceive_perform`). pdlang reads the current
    block in every pd mode. Cloud_Delay's `r~ dry` and PD_Phaser's `r~ output1` / `r~ output2` are created after
    their `adc~`: 0.01 / 0.69 dB; with every `r~` created first (Pd then reads the current block) 126.98 / 92.14 dB.
-   Probe s1 -2.89 dB, s2 inf (`harness/evidence/adcorder-cycle123/`).
+   Probe s1 -2.89 dB, s2 inf (`35ea9b65:harness/evidence/adcorder-cycle123/`).
    **Fixed in cycle 125** (`ReadKind::Block`, src/lower/sendrecv.rs `pd_reads`, Pd's order by `pd_writer_first`; a
    `catch~` the same way): probes s1-s4 and the throw~ / catch~ probes t1-t4 inf in libpd and pdlang mode; driven,
    both modes: Cloud_Delay 0.01 -> 128.51 dB, PD_Phaser 0.69 -> 93.04 dB (and Fascination_V 83.33 -> 129.13 dB in
-   libpd mode, 83.31 -> 125.76 dB in pdlang mode). Evidence: `harness/evidence/pdsendrecv-cycle125/RESULTS.md`.
+   libpd mode, 83.31 -> 125.76 dB in pdlang mode). Evidence: `35ea9b65:harness/evidence/pdsendrecv-cycle125/RESULTS.md`.
 
 Causes 9-12 come from cycle 130 (w3-plibpin) and are all new, none in BACKLOG. Cause 12 is next to B105's cycle-120
 iemgui gaps and its load-order note, but it is a different rule. They cover the five rows below 90 dB in both pd
 modes (judge 129). Each is shown by a probe and by a variant that keeps Pd's render and trace byte-identical; the
 variant brings the row to libpd mode 113.83 dB to inf. In pdlang mode only `osc-1word` is left (the same variants
-without it give the libpd-mode values). Evidence, per-row table and commands: `harness/evidence/plibpin-cycle130/RESULTS.md`.
+without it give the libpd-mode values). Evidence, per-row table and commands: `35ea9b65:harness/evidence/plibpin-cycle130/RESULTS.md`.
 
 9. **A bang into `[trigger]`'s `f` outlet sends nothing (1 patch).** Pd's `trigger_list` with no atoms sends 0 from a
    float outlet; pdlang's `Cast::F` emits only on a float. _LICH_ADSR_envelope's `Button_1` bangs `[t f 0] -> [sel 0]`
@@ -156,11 +156,11 @@ are the targets.
    stateful sets (`src/control/plan.rs:943`, `src/control/build_queue.rs:583`). Gate: probe f1; Filtremolo >= 147 /
    118 dB, 5_oscillator >= 147 / 102 dB.
    **Done (cycle 131, w1-pdbinoptrig):** probe f1 line-exact in both modes; Filtremolo 5.35 -> 147.62 libpd / 118.32
-   pdlang, 5_oscillator 19.24 -> 147.03 / 102.12 dB (`harness/evidence/pdbinop-cycle131/RESULTS.md`).
+   pdlang, 5_oscillator 19.24 -> 147.03 / 102.12 dB (`35ea9b65:harness/evidence/pdbinop-cycle131/RESULTS.md`).
 10. (cause 9, 1 row) A non-float message into `[trigger]` sends 0 from an `f` outlet: `src/control/sim.rs` and
     `src/control/qsim.rs` (`Cast::F`, lines ~1281 / ~1279). Gate: probe a1; _LICH_ADSR_envelope inf.
     **Done (cycle 131, w1-pdbinoptrig):** probes a1 and a2 line-exact in both modes; _LICH_ADSR_envelope -7.32 -> inf
-    in both modes (`harness/evidence/pdbinop-cycle131/RESULTS.md`).
+    in both modes (`35ea9b65:harness/evidence/pdbinop-cycle131/RESULTS.md`).
 11. (cause 12, 1 row) An init GUI starts at its saved value and sends its current value at load:
     `src/control/desugar.rs` `lower_iemgui_init` (line 1180) and `src/control/iemguiinit_cycle120_tests.rs`. Gate:
     probe t1; Liches_Brew_v1 >= 113 dB libpd, >= 87 dB pdlang (`osc-1word`, K5); the cycle-120 iemgui probes unchanged.
@@ -176,7 +176,7 @@ are the targets.
     B1 A1 A2 L1 L2). `plan.rs` / `build_queue.rs` sort a bus by `pd_bind_serial` in libpd / pdlang mode; hvcc mode
     keeps its order. r1-r4 and r6 line-exact in both modes; Fascination_I 4.70 -> inf libpd / 109.74 pdlang; no
     library row fell, and two trace-differing rows now first differ later (addi_seq line 2 -> 7 in both modes,
-    Befaco tuplet line 0 -> 2 libpd and line-exact pdlang) (`harness/evidence/pdrecvorder-cycle132/RESULTS.md`).
+    Befaco tuplet line 0 -> 2 libpd and line-exact pdlang) (`35ea9b65:harness/evidence/pdrecvorder-cycle132/RESULTS.md`).
 
 Order: 9 and 10 touch the same functions in `sim.rs` / `qsim.rs`: one task. 11 is independent (`desugar.rs`) and can
 run beside it. 12 shares `plan.rs` / `build_queue.rs` with 9's stateful sets, so it goes after 9. It also moves the

@@ -1083,7 +1083,7 @@ fn hv_tab_key(node: usize, j: usize) -> usize {
 }
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): hvcc's `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd; quotes
-/// in harness/evidence/hvtabread-cycle164/RESULTS.md) over a table nothing writes, `n` = its hvcc length (the
+/// in 35ea9b65:harness/evidence/hvtabread-cycle164/RESULTS.md) over a table nothing writes, `n` = its hvcc length (the
 /// loadbang `table $1 size` query, `hTable_getSize` = the length under HV_SIMD_NONE):
 /// * `tabread~`: `min~` (n - 1) -> `max~ 0` -> `__cast~fi` -> `__tabread~if`: `b[(int) fmaxf(fminf(x, n - 1), 0)]`.
 /// * `tabread4~`: `min~` (n - 2) -> `max~ 0` = c; `__floor~f` = f; `__cast~fi` = i; `__tabread~if` at i (a) and at

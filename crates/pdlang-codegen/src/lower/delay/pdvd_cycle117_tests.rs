@@ -2,7 +2,7 @@
 //! `delwrite~` in ONE canvas at any depth (`pd_writer_first`, d_ugen.c `ugen_done_graph`, g_canvas.c
 //! `canvas_dodsp`), and (2) Pd 0.56-5's `vd~` / `delread4~` (`sigvd_perform`, d_delay.c:342-391, `pd_vd_ir`),
 //! checked bit for bit against a port of Pd's own block code (`pd_ref`). Measured vs libpd:
-//! `harness/evidence/pdvd-cycle117/RESULTS.md`.
+//! `35ea9b65:harness/evidence/pdvd-cycle117/RESULTS.md`.
 
 use super::*;
 use crate::lower::*;

@@ -10,4 +10,4 @@ target/
 __pycache__/
 *.pyc
 
-# harness/evidence/* IS tracked (committed proof artifacts): nothing under it is ignored here.
+# harness/testdata/* IS tracked (committed proof artifacts): nothing under it is ignored here.

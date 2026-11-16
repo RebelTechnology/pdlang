@@ -1,6 +1,6 @@
 //! Cycle 107 (w1-linel, B105 step 3 part 3; docs/DESIGN-pd-ticks.md "Step 3 as built"): `line~` rule L
 //! under `-fcompat=libpd`. The Rust model `control::PdLine` against the C copies of Pd's `d_ctl.c`
-//! (`harness/evidence/pdline-cycle107/pdline_model.c`, and cycle 103's `line_model.c` for one ramp from 0),
+//! (`35ea9b65:harness/evidence/pdline-cycle107/pdline_model.c`, and cycle 103's `line_model.c` for one ramp from 0),
 //! bit for bit; then the emitted kernel against the model on the static schedule and the run-time queue.
 
 use super::*;
@@ -59,7 +59,7 @@ fn assert_bits(got: &[f32], want: &[f32], what: &str) {
 macro_rules! d {
     ($f:literal) => {
         dump(include_bytes!(concat!(
-            "../../../../harness/evidence/pdline-cycle107/dumps/",
+            "../../../../harness/testdata/pdline-cycle107/dumps/",
             $f,
             ".f32"
         )))

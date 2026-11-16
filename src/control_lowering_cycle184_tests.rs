@@ -724,7 +724,7 @@ mod mtabrange_cycle159 {
 /// pair zeroes all five); Pd's `sigbiquad_perform` is the pd-mode kernel. hvcc mode is unchanged. Each pd-mode render is
 /// checked bit for bit against an equivalent creation-arg patch (whose kernels match libpd, cycles 123 / 124) or a model of
 /// Pd's kernel, on the static (loadbang-only) path and on the run-time queue path (a patch with a `[r]`). The renders vs
-/// libpd are in `harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. Every test renders through the JIT, so the whole
+/// libpd are in `35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. Every test renders through the JIT, so the whole
 /// file moved here from `src/control/pdfiltcoef_cycle134_tests.rs`.
 mod pdfiltcoef_cycle134 {
     use crate::control::*;
@@ -1123,7 +1123,7 @@ mod sclk441_cycle135 {
     /// Two metros from loadbang write 1 (`metro A`) and 2 (`metro B`) into one `sig~` (node 5). At a common time `T` Pd runs
     /// them FIFO: B (set at `T - B`, earlier) then A, so the tick shows A's 1 (no later message in that tick: both periods
     /// exceed the 2.9 ms tick of 22.05 kHz). The old clock put A a few units before B at 44.1 kHz for these pairs
-    /// (`harness/evidence/sclk441-cycle135/tie_pairs.py`).
+    /// (`35ea9b65:harness/evidence/sclk441-cycle135/tie_pairs.py`).
     fn two_metro_patch(a: f32, b: f32) -> String {
         format!(
             "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {a};\n#X obj 130 60 metro {b};\n\

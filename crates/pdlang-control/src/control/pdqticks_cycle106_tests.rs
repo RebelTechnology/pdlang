@@ -2,7 +2,7 @@
 //! 64-sample message tick on the RUN-TIME QUEUE under `-fcompat=libpd`. The queue's reference machine (`QMachine`, pd
 //! variant: Pd time `s` per node, `(s, insertion)` order, delivery only at tick starts) against the effect samples
 //! that cycle 105's reference functions predict (`pd_time` chains for rule X, `pd_effect` for rule T). The renders
-//! are in `harness/evidence/pdqticks-cycle106/RESULTS.md`.
+//! are in `35ea9b65:harness/evidence/pdqticks-cycle106/RESULTS.md`.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};

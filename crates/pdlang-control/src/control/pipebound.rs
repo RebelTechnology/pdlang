@@ -1,5 +1,5 @@
 //! Cycle 125 (w2-pipebound, D2, B77): the pending bound of a delay in `-fcompat=libpd` / `pdlang` mode
-//! (docs/DESIGN-control-runtime.md section 46, harness/evidence/pipebound-cycle125/RESULTS.md).
+//! (docs/DESIGN-control-runtime.md section 46, 35ea9b65:harness/evidence/pipebound-cycle125/RESULTS.md).
 //!
 //! Pd's `pipe` / `delay` keep any number of pending messages (`x_time.c`: `pipe` holds a list of `hang`s); the
 //! run-time queue gives each `__delay` a fixed slot pool, so a pd-mode delay needs a PROVEN finite bound, not hvcc's

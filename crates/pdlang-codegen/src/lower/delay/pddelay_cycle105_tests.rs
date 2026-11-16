@@ -1,6 +1,6 @@
 //! Cycle 105 (w3-delread, B105 step 4, docs/DESIGN-delay.md "pd mode"): `delread~` under `-fcompat=libpd` follows
 //! Pd 0.56-5's delay rule (d_delay.c:41-44, 243-247, 284-285). Measured lags vs libpd:
-//! `harness/evidence/pdkernels-cycle103/models.txt` and `harness/evidence/pddelay-cycle105/RESULTS.md`.
+//! `harness/testdata/pdkernels-cycle103/models.txt` and `35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`.
 
 use super::*;
 use crate::lower::*;

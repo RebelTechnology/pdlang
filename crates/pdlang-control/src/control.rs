@@ -647,7 +647,7 @@ mod misc_tests;
 mod strict_tests;
 
 /// Cycle 50 (w1-tables): control tables (B19 step 13), quotes
-/// harness/evidence/tables-cycle50/hvcc_quotes.txt.
+/// harness/testdata/tables-cycle50/hvcc_quotes.txt.
 #[cfg(test)]
 mod tables_tests;
 #[cfg(test)]
@@ -681,7 +681,7 @@ mod midiout_tests;
 mod cyclone_var_tests;
 
 /// Cycle 58 (w1-hvparam, B60 step 3): pd2hv's extern declaration rules (quotes [P1] [P3] [P5] [V1]-[V7]
-/// [C1] [C2] [G4] of harness/evidence/hvparam-cycle58/hvcc_quotes.txt).
+/// [C1] [C2] [G4] of harness/testdata/hvparam-cycle58/hvcc_quotes.txt).
 #[cfg(test)]
 mod host_param_decl_tests;
 
@@ -691,7 +691,7 @@ mod binop_var_tests;
 mod pdmtof_cycle127_tests;
 
 /// Cycle 63 (w1-fire1, B54 / B70): `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
-/// new queue entry's guards (quotes harness/evidence/fire1-cycle63/hvcc_quotes.txt).
+/// new queue entry's guards (quotes harness/testdata/fire1-cycle63/hvcc_quotes.txt).
 #[cfg(test)]
 mod fire1_cycle63_tests;
 
@@ -707,17 +707,17 @@ mod fm6_cycle70_tests;
 mod fm8_cycle72_tests;
 
 /// Cycle 73 (w1-fm9, B-OP5 step 9): read-only `tabread` on the run-time queue
-/// (`harness/evidence/fm9-cycle73/hvcc_quotes.txt` [A1] [B1] [C3]-[C5] [S1]-[S4]).
+/// (`harness/testdata/fm9-cycle73/hvcc_quotes.txt` [A1] [B1] [C3]-[C5] [S1]-[S4]).
 #[cfg(test)]
 mod queue_tabread_tests;
 
 /// Cycle 81 (w1-ctlbin, B78 BF-5 / BF-7 / BF-19): control binop creation args and a compile-time NaN into a
-/// comparison (`harness/evidence/ctlbin-cycle81/hvcc_quotes81.txt`).
+/// comparison (`harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt`).
 #[cfg(test)]
 mod binfull_cycle81_tests;
 
 /// Cycle 82 (w1-bp, B90): a list into bp~'s fc (element 1 = the cBinop_k's operand), hip~'s fc, and the refused
-/// lop~ / vcf~ lists (`harness/evidence/bp-cycle82/hvcc_quotes82.txt` P01-P22).
+/// lop~ / vcf~ lists (`harness/testdata/bp-cycle82/hvcc_quotes82.txt` P01-P22).
 #[cfg(test)]
 mod bp_list_cycle82_tests;
 
@@ -727,7 +727,7 @@ mod bp_list_cycle82_tests;
 mod bf24_cycle82_tests;
 
 /// Cycle 83 (w1-lists, B91): a list into lop~'s cutoff / vcf~'s q (the stored cBinop k / moses threshold), and the
-/// static / `[metro]` routes into lop~ / hip~ (`harness/evidence/lists-cycle83/hvcc_quotes83.txt` L01-L21).
+/// static / `[metro]` routes into lop~ / hip~ (`harness/testdata/lists-cycle83/hvcc_quotes83.txt` L01-L21).
 #[cfg(test)]
 mod lop_vcf_list_cycle83_tests;
 
@@ -768,7 +768,7 @@ mod hpsig_cycle97_tests;
 mod binsc_cycle99_tests;
 
 /// Cycle 100 (w2-qin): B-OP7, `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
-/// (quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `harness/forms/paramvec-rows-qin100.txt`).
+/// (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `harness/forms/paramvec-rows-qin100.txt`).
 #[cfg(test)]
 mod qin_cycle100_tests;
 // Cycle 105 (w2-ticks1, B105 step 3 part 1): Pd's message tick on the static schedule in pd mode.

@@ -24,7 +24,7 @@ use super::{
 
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
 //
-// docs/DESIGN-control-runtime.md section 39, harness/evidence/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
+// docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
 // mode) generated every (node, inlet, message) send once, as a proc, and a `Call` at each site. `share_plan` keeps a
 // proc as a function (OUTLINED) iff it has >= 2 call sites and its flat size is >= OUTLINE_MIN_STMTS, inlines every other
 // call back (locals renamed into the caller), and CHECKS that expanding every call gives pass 0's flat bodies (up to
@@ -450,7 +450,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
     // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
     // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
-    // internal `$0` buses admitted (harness/evidence/hostall-cycle94/).
+    // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
     let mut sent: Vec<(usize, String)> = Vec::new();
     match build_queue_with(patch, true, &mut sent) {
         Ok(mut q) => {
@@ -474,7 +474,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
 //
 // `build_queue_with` was one ~1150-line function; it is now the sequence of its phases, each a function below in the
 // order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every refusal is tried
-// in the same order and every cell, target and table is allocated in the same order (harness/evidence/bqwith-cycle161/).
+// in the same order and every cell, target and table is allocated in the same order (35ea9b65:harness/evidence/bqwith-cycle161/).
 
 /// The expansion's per-node meta (`queue_libs::expand_queue`: canvas depth, serial key).
 type BqMeta = HashMap<usize, (u32, Vec<usize>)>;
@@ -2179,7 +2179,7 @@ pub const HV_TABW_START_REFUSAL: &str =
 /// Cycle 165 (w1-hvtabwrite): the synthetic nodes of each hvcc-mode queue-driven `tabwrite~` in the expanded patch:
 /// libs/pd/tabwrite~.pd's loadbangs (`table $1 size` into the `-`, `samplerate` / 1000 into the `/`, `[stop(` into
 /// `__tabwrite_stoppable~f`) and its `__delay`, whose output reaches `[stop(` (quotes in
-/// harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). They take the abstraction's places in hvcc's init order
+/// 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). They take the abstraction's places in hvcc's init order
 /// (one canvas below the writer, keyed by their object numbers); the rest of the abstraction is `send_hv_tabw`.
 fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
     let ws: Vec<Node> = p

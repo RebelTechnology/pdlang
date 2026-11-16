@@ -724,7 +724,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` (cycle 33, B14) — hvcc's `libs/pd/vd~.pd` as
             // its GENERATED process() runs it on HV_SIMD_NONE (evidence
-            // harness/evidence/vd-cycle33.txt §1), op for op, f32 unless noted:
+            // 35ea9b65:harness/evidence/vd-cycle33.txt §1), op for op, f32 unless noted:
             //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
             //   a0   = H + -1.0f                  __hv_var_k_f_r(-1) ; __hv_add_f
             //   d    = in * s1k                   __hv_mul_f (ms -> samples)
@@ -1228,7 +1228,7 @@ pub(super) fn eval_node<'ctx>(
                 }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
                     // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
-                    // computes them (`objdump -d d_filter.o`; harness/evidence/pdcpole-cycle124/RESULTS.md):
+                    // computes them (`objdump -d d_filter.o`; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md):
                     // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
                     let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
                     let (nr, ni, cr, ci) = (g(0), g(1), g(2), g(3));
@@ -1572,7 +1572,7 @@ pub(super) fn pd_hip_step<'ctx>(
 }
 
 /// Cycle 134 (w1-pdfiltcoef): one sample of Pd 0.56-5's `sigbiquad_perform` (d_filter.c) as the `-ffast-math` libpd.a
-/// computes it (harness/evidence/pdfiltcoef-cycle134/RESULTS.md section 1; f32, no fma):
+/// computes it (35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md section 1; f32, no fma):
 ///   w = (in + fb1 * last) + fb2 * prev
 ///   PD_BIGORSMALL(w): out = ff2 * last + ff3 * prev, w = 0;  else: out = (ff3 * prev + ff2 * last) + ff1 * w
 ///   prev = last; last = w
@@ -1653,7 +1653,7 @@ pub(super) fn pd_cfilt_bigorsmall<'ctx>(
 
 /// Cycle 124 (w3-pdcpole, D2): one sample of Pd 0.56-5's `sigcpole_perform` / `sigczero_perform` /
 /// `sigczero_rev_perform` (d_filter.c) as the `-ffast-math` libpd.a computes it (its `mulss` / `addss` / `subss`
-/// order, f32, no fma; harness/evidence/pdcpole-cycle124/RESULTS.md). `x = [nextre, nextim, coefre, coefim]`,
+/// order, f32, no fma; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md). `x = [nextre, nextim, coefre, coefim]`,
 /// `lr` / `li` the state loaded from `c0` / `c1`. Returns (outre, outim):
 ///   cpole~:     re = (nextre + lr*cr) - li*ci;   im = (lr*ci + li*cr) + nextim;   last = out, and after the
 ///               64th sample of each block a `PD_BIGORSMALL` last is stored as 0 (count in word 2 of `c0`);

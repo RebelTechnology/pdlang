@@ -5,7 +5,7 @@
 //! `QueuePlan::tabo_cells`) holding 0 (its own table) or the table's position in that list, and the sample loop picks the
 //! table by it (lower eval/tabsig.rs `tabsig_read_sel`). Here: the cell follows the `set`s on the queue's reference
 //! machine, the JIT of the ctx module reads the table the cell names sample for sample, and every shape not built is
-//! refused with a text naming the box. The renders against libpd: harness/evidence/sigset-cycle169/RESULTS.md.
+//! refused with a text naming the box. The renders against libpd: 35ea9b65:harness/evidence/sigset-cycle169/RESULTS.md.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

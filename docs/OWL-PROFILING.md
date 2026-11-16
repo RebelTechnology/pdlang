@@ -199,24 +199,24 @@ Every row is from `docs/BENCH.md` (the section named) and its evidence directory
 
 | Cycle, change | Row | Estimate | Evidence |
 |---|---|---|---|
-| 116, queue searches re-rolled (32-bit Arm) | FascinationMachine I-IV hvcc-mode `.text` | 52418 -> 27458, 60306 -> 28970, 60402 -> 29914, 51034 -> 28162 B (hvcc's patch part 42304, 46804, 38800, 42528) | `harness/evidence/fmtext-cycle116/` |
-| 121, hvcc-mode queue as hvcc's | ACID_Groovebox `.text` | 10776 -> 11064 B, ctx 7584 B | `harness/evidence/hvqueue-cycle121/` |
-| 123, pdlang sample clock | `pdlang_q_ins` | 124 -> 96 instructions, 7 -> 0 soft-double calls | `harness/evidence/pdclock-cycle123/` |
-| 127, fma split vs fused | `*~` -> `+~` pair | split 3.0, fused 5.0 cycles per pair (D-OP5: pdlang splits) | `harness/evidence/pdfma-cycle127/` |
-| 134, block-loop prototype (not merged) | ACID_Groovebox hvcc / libpd mode | 928 -> 491, 1877 -> 743 cycles per sample | `harness/evidence/blockeval-cycle134/` |
+| 116, queue searches re-rolled (32-bit Arm) | FascinationMachine I-IV hvcc-mode `.text` | 52418 -> 27458, 60306 -> 28970, 60402 -> 29914, 51034 -> 28162 B (hvcc's patch part 42304, 46804, 38800, 42528) | `35ea9b65:harness/evidence/fmtext-cycle116/` |
+| 121, hvcc-mode queue as hvcc's | ACID_Groovebox `.text` | 10776 -> 11064 B, ctx 7584 B | `35ea9b65:harness/evidence/hvqueue-cycle121/` |
+| 123, pdlang sample clock | `pdlang_q_ins` | 124 -> 96 instructions, 7 -> 0 soft-double calls | `35ea9b65:harness/evidence/pdclock-cycle123/` |
+| 127, fma split vs fused | `*~` -> `+~` pair | split 3.0, fused 5.0 cycles per pair (D-OP5: pdlang splits) | `35ea9b65:harness/evidence/pdfma-cycle127/` |
+| 134, block-loop prototype (not merged) | ACID_Groovebox hvcc / libpd mode | 928 -> 491, 1877 -> 743 cycles per sample | `35ea9b65:harness/evidence/blockeval-cycle134/` |
 | 134, block-loop prototype | FascinationMachine II hvcc mode | 1714 -> 1638 | same |
-| 135, per-object `osc~` (K6) | constant `osc~ 440` / `osc~ 10` | 20.75 / 47.51 cycles per sample (libpd mode 47.51) | `harness/evidence/oscchoice-cycle135/` |
-| 136, `vcf~` tabfudge without double | one `vcf~` | 96 + 4 calls -> 92 (fast arm), 231 (integer arm) | `harness/evidence/pdvcfint-cycle136/` |
+| 135, per-object `osc~` (K6) | constant `osc~ 440` / `osc~ 10` | 20.75 / 47.51 cycles per sample (libpd mode 47.51) | `35ea9b65:harness/evidence/oscchoice-cycle135/` |
+| 136, `vcf~` tabfudge without double | one `vcf~` | 96 + 4 calls -> 92 (fast arm), 231 (integer arm) | `35ea9b65:harness/evidence/pdvcfint-cycle136/` |
 | 136 | Jet_Engine / Fascination_III soft-float calls, pdlang mode | 18 -> 10 / 52 -> 44 | same |
-| 138, `vcf~` qinv / ampcorrect on a q change | one `vcf~`, pdlang mode | 164 + 5 calls -> 138 | `harness/evidence/pdvcfamp-cycle138/` |
+| 138, `vcf~` qinv / ampcorrect on a q change | one `vcf~`, pdlang mode | 164 + 5 calls -> 138 | `35ea9b65:harness/evidence/pdvcfamp-cycle138/` |
 | 138 | Jet_Engine, pdlang mode | 777 + 10 calls + 2 `fminf` -> 718 + 2 `fminf` | same |
-| 139, `vd~` in float (pdlang mode) | soft-float calls per sample: Granular_Delay, Cloud_Delay, PD_Phaser, Flanjoe | 64 -> 13, 44 -> 0, 24 -> 2, 32 -> 8 | `harness/evidence/vdfloat-cycle139/` |
+| 139, `vd~` in float (pdlang mode) | soft-float calls per sample: Granular_Delay, Cloud_Delay, PD_Phaser, Flanjoe | 64 -> 13, 44 -> 0, 24 -> 2, 32 -> 8 | `35ea9b65:harness/evidence/vdfloat-cycle139/` |
 | 139 | Cloud_Delay loop | >= 601 + 44 calls -> 464 | same |
-| 140, libpd block loop | ACID_Groovebox / FascinationMachine II / r50_07 | 1361 -> 774 / 5372 -> 4009 / 293 -> 57 | `harness/evidence/libpdblock-cycle140/` |
-| 141, pdlang block loop | ACID_Groovebox / FascinationMachine II / r50_07 | 1140 -> 751 / 2753 -> 1773 / 64 -> 27 | `harness/evidence/pdlangblock-cycle141/` |
+| 140, libpd block loop | ACID_Groovebox / FascinationMachine II / r50_07 | 1361 -> 774 / 5372 -> 4009 / 293 -> 57 | `35ea9b65:harness/evidence/libpdblock-cycle140/` |
+| 141, pdlang block loop | ACID_Groovebox / FascinationMachine II / r50_07 | 1140 -> 751 / 2753 -> 1773 / 64 -> 27 | `35ea9b65:harness/evidence/pdlangblock-cycle141/` |
 | 141 | the host split | one `__aeabi_uldivmod` per block header while a host message waits (not measured) | same |
-| 142, SLP off | thumbv7em `.text`, 23 rows x 3 modes | identical (FPv4-SP has no float SIMD) | `harness/evidence/noslp-cycle142/` |
-| 159, `tabread4~` float split for a constant 0 onset (both pd modes, bit-exact) | MonoLooper (`Looper2.pd`) / GlitchyMonoLooper (`simpleSampler3.pd`), pdlang mode: soft-double calls in the per-sample loop; llvm-mca loop; `.text` | 7 -> 0 / 7 -> 0; 942 -> 225 / 944 -> 227 cycles per sample (157 -> 127 / 160 -> 129 instructions); 6548 -> 6464 / 8288 -> 7680 B | `harness/evidence/tr4float-cycle159/` (`asm.sh`, `asm.txt`) |
+| 142, SLP off | thumbv7em `.text`, 23 rows x 3 modes | identical (FPv4-SP has no float SIMD) | `35ea9b65:harness/evidence/noslp-cycle142/` |
+| 159, `tabread4~` float split for a constant 0 onset (both pd modes, bit-exact) | MonoLooper (`Looper2.pd`) / GlitchyMonoLooper (`simpleSampler3.pd`), pdlang mode: soft-double calls in the per-sample loop; llvm-mca loop; `.text` | 7 -> 0 / 7 -> 0; 942 -> 225 / 944 -> 227 cycles per sample (157 -> 127 / 160 -> 129 instructions); 6548 -> 6464 / 8288 -> 7680 B | `35ea9b65:harness/evidence/tr4float-cycle159/` (`asm.sh`, `asm.txt`) |
 
 Separately, D3's size check (`docs/STATUS.md`): hvcc mode's thumbv7em `.text` is 0.02-0.87x hvcc's on all 23 bench
 rows.
@@ -249,7 +249,7 @@ OWL-PEDAL (OWL2: STM32F4, Cortex-M4F, 168 MHz, FPv4-SP-D16), OpenWare `OWL Modul
 `pdlang -c --target=thumbv7em-none-eabihf -O2 -fcompat=<mode>`, linked with OwlProgram (arm-none-eabi-gcc 14.3.1,
 `PLATFORM=OWL2`), via the operator's generic `PdlangPatch.hpp` wrapper and the OwlProgram `fix/ld-data-align` linker
 script. Tools in `~/scratch/pdlang/tools/` (`owlsend.py`, `owlrec.py`, `tc_compare.py`); the operator's two raw
-write-ups are committed at `harness/evidence/owl-device-cycle171/` (`OWL-PEDAL-RESULTS.md`, `OWL-AUDIO-RESULTS.md`).
+write-ups are committed at `35ea9b65:harness/evidence/owl-device-cycle171/` (`OWL-PEDAL-RESULTS.md`, `OWL-AUDIO-RESULTS.md`).
 This run supersedes the `docs/BENCH.md` "no hardware" caveats for the patches it covers. The numbers below are
 measured on real hardware, not llvm-mca estimates.
 
@@ -265,7 +265,7 @@ The pedal is a 48 kHz USB audio device; its USB TX is post-FX, so the Mac record
 digitally (16-bit transport: max difference 2^-15, so SNR is capped at about 84-93 dB depending on level). A seeded
 `noise~ x 0.5` timecode on one channel gives a single alignment; the test signal is compared on the other by median
 SNR over 50 ms windows (the whole-overlap SNR is pulled down by a USB packet glitch every 5-8 s and is not the
-figure to use). Method, tools and caveats: `harness/evidence/owl-device-cycle171/OWL-AUDIO-RESULTS.md`.
+figure to use). Method, tools and caveats: `35ea9b65:harness/evidence/owl-device-cycle171/OWL-AUDIO-RESULTS.md`.
 
 Median 50 ms-window SNR vs the native pdlang render and vs libpd, both modes:
 
@@ -319,7 +319,7 @@ pdlang-mode patches; the `minmax` subset is the only strategy from the study wor
 ## 7. Recorded LLVM tool commands (B-OP9)
 
 The profiling tools the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`), each with the script that ran it
-on real builds. Every script is in `harness/evidence/llvm-tools/` (`README.md` there: order and inputs); run from the
+on real builds. Every script is in `35ea9b65:harness/evidence/llvm-tools/` (`README.md` there: order and inputs); run from the
 worktree root with `KIROCREW_SCRATCH` set, in the image (`ci/container.sh run sh <script>`) unless marked host. In
 the lines below `<pdlang>` is a release pdlang, `M4` is `-mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4` and
 `$PIPE` is `PIPELINE_O2` from `src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
@@ -335,7 +335,7 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
 **Static estimates, thumbv7em.**
 - llvm-mca on the per-sample loop (`s1_mca.sh`; the method of sections 4-5):
   `<pdlang> -S -emit-llvm --target=thumbv7em-none-eabihf -fcompat=<mode> p.pd -o p.ll`,
-  `llc -O2 M4 p.ll -o p.s`, `python3 harness/evidence/blockeval-cycle134/loops.py p.s pdlang_process --dump loop.s`,
+  `llc -O2 M4 p.ll -o p.s`, `python3 35ea9b65:harness/evidence/blockeval-cycle134/loops.py p.s pdlang_process --dump loop.s`,
   `llvm-mca M4 -iterations=100 loop.s` (Total Cycles / 100 = cycles per sample, plus the `bl` calls it cannot see).
   A rank, not a cycle count: ACID_Groovebox reads 1.47x (hvcc mode) and 1.91x (pdlang mode) the estimate on the pedal.
 - Size per function (`s3_size.sh`): `llvm-size p.o`; `llvm-nm --size-sort --radix=d p.o`; `llvm-readobj --sections p.o`;
@@ -351,7 +351,7 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
   `llvm-remarkutil count --group-by=function --pass-name=loop-vectorize r.yaml`; per-function size and stack growth
   between two builds: `llvm-remarkutil size-diff a.yaml b.yaml` on the remarks of `llc M4 -filetype=null
   -pass-remarks-analysis='prologepilog|asm-printer' -pass-remarks-output=a.yaml p.bc` (`s3_size.sh`).
-- Which pass (`s2_bisect.sh`, with `harness/evidence/midend-cycle113/bisect.sh`): `opt ... -passes="$PIPE"
+- Which pass (`s2_bisect.sh`, with `35ea9b65:harness/evidence/midend-cycle113/bisect.sh`): `opt ... -passes="$PIPE"
   -opt-bisect-limit=-1 -disable-output p.O0.ll 2> list.txt`; bisect N; `opt ... -opt-bisect-limit=<N>
   -print-changed=diff-quiet -filter-print-funcs=pdlang_process`.
 - The smallest IR that still shows it (`s2_reduce.sh`): `llvm-reduce --test=/bin/sh --test-arg=<test.sh> --output=r.ll p.O0.ll`.
@@ -359,7 +359,7 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
   close to, not equal to, pdlang's own.
 
 **Native host builds (x86-64).**
-- The host: `clang -O2 -static harness/evidence/llvm-tools/prof_host.c p.o -lm -o host` in the image, with `p.o`
+- The host: `clang -O2 -static 35ea9b65:harness/evidence/llvm-tools/prof_host.c p.o -lm -o host` in the image, with `p.o`
   from `<pdlang> -c -O2 -fcompat=<mode> p.pd` (`s1_hostbuild.sh`); `host <blocks>` prints ns/frame. `-static`
   because the dev host's glibc (2.26) is older than the image's.
 - perf (host, `s1_perf.sh`): `perf stat -e cycles:u,instructions:u host 20000` (cycles and instructions per frame =

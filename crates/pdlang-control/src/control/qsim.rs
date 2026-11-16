@@ -1432,7 +1432,7 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 165 (w1-hvtabwrite, D7 step 3): a message into an hvcc-mode queue-driven `tabwrite~`: the control part of
-    /// hvcc's libs/pd/tabwrite~.pd (quotes in harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). Inlet 0
+    /// hvcc's libs/pd/tabwrite~.pd (quotes in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). Inlet 0
     /// (the `inlet~ -~>`) goes to `__switchcase start stop set`: `start` with no argument (`slice 1 1`'s right outlet,
     /// `[0(`) or `start F` (its left outlet, F) and every other message (the default case, `[0(`: a bang, a float, a
     /// `clear`, ...) give the onset; `stop` is `[stop(`; `set` is refused. The onset goes to `__tabwrite_stoppable~f`'s

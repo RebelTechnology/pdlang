@@ -1,6 +1,6 @@
 //! Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics (`mtof ftom dbtopow dbtorms powtodb rmstodb`) under libpd /
 //! pdlang on the static and run-time-queue paths (`ops.rs` `pd_acoustic`); hvcc mode keeps hvcc's libs/pd
-//! abstractions (C3). The renders vs libpd (every probe inf in both modes) are `harness/evidence/pdmtof-cycle127/`.
+//! abstractions (C3). The renders vs libpd (every probe inf in both modes) are `harness/testdata/pdmtof-cycle127/`.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -66,7 +66,7 @@ fn same(a: f32, b: f32) -> bool {
 }
 
 /// The constants are the decimal literals of x_acoustics.c, rounded once to double (the disassembled `.rodata.cst8`
-/// of libpd.a's x_acoustics.o, `harness/evidence/pdmtof-cycle127/RESULTS.md` section 1).
+/// of libpd.a's x_acoustics.o, `35ea9b65:harness/evidence/pdmtof-cycle127/RESULTS.md` section 1).
 #[test]
 fn constants_are_x_acoustics_literals() {
     use pd_acoustic_k as K;
@@ -120,7 +120,7 @@ fn hv_mtof(m: f32) -> f32 {
 }
 
 /// mtof is Pd's double form, not hvcc's `440 * powf(2, (m - 69) / 12)`: 33.3 differs by one ulp (the drift of
-/// cause A of FascinationMachine II, harness/evidence/fm2diag-cycle126/RESULTS.md; probe s_mtof_2's right channel).
+/// cause A of FascinationMachine II, 35ea9b65:harness/evidence/fm2diag-cycle126/RESULTS.md; probe s_mtof_2's right channel).
 #[test]
 fn mtof_is_not_hvcc_form() {
     let pd = pd_acoustic(UnOp::PdMtof, 33.3);

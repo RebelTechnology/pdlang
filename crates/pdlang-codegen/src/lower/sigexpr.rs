@@ -1476,7 +1476,7 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
 
 // ---- cycle 141 (w1-pdsigexpr, D4 step 4b): `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
 //
-// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c; harness/evidence/
+// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c; harness/testdata/
 // pdsigexpr-cycle141/RESULTS.md lists every rule with its source line and check). `ex_eval` evaluates the tree once
 // per block into temporaries whose type starts as 0 (x_vexp.c:1118), so a subtree with no `$v` is a SCALAR: it is
 // evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`), and, since a pd-mode expr~ here has no
@@ -1541,7 +1541,7 @@ pub(super) fn pd_top_scalar(e: &Ex) -> f32 {
 
 /// The float libm function libpd.a's `-ffast-math` build calls for Pd function `f` of a float element (the one-argument
 /// `FUNC_EVAL_UNARY(..., (double), optr, 1)` functions gcc narrows: x_vexp_fun.o calls `<f>f` and libmvec
-/// `_ZGVbN4v_<f>f`, never the double function, for a float operand; harness/evidence/pdsigexpr-cycle141/logs).
+/// `_ZGVbN4v_<f>f`, never the double function, for a float operand; 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs).
 fn pd_vec_float_fn(f: &str) -> Option<&'static str> {
     Some(match f {
         "exp" => "expf",
@@ -1717,7 +1717,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 
 // ---- cycle 142 (w1-pdfexpr, D4 step 5): `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
 //
-// Pd 0.56-5's fexpr~ (pure-data f009fd8d; harness/evidence/pdfexpr-cycle142/RESULTS.md lists every rule with its source
+// Pd 0.56-5's fexpr~ (pure-data f009fd8d; 35ea9b65:harness/evidence/pdfexpr-cycle142/RESULTS.md lists every rule with its source
 // line and probe). `expr_perform` (x_vexp_if.c:496-548) evaluates, per sample i and then per expression j in box order,
 // ONE scalar `ex_eval` (`res.ex_type = 0`: control expr's typing, an ET_INT or ET_FLT result stored as `t_float`) into
 // `exp_tmpres[j][i]`; after the block it copies the inputs, then the results, into the previous-block buffers. `$xN`
@@ -1729,7 +1729,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // (m samples back) becomes a `$f` argument of control expr's emitter ([`PEm`]): the ring words are loaded at the
 // sample's start, the expressions computed, then the inputs and results pushed into the rings. A one-argument
 // transcendental function of a float argument calls the FLOAT libm function (x_vexp_fun.o's ET_FLT path, `cbrtf`;
-// harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). Refused by name: control inlets, message
+// 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). Refused by name: control inlets, message
 // connections, a non-constant / fractional / out-of-range index, `$yN` above the expression count.
 /// Cycle 142: the checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
 fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {

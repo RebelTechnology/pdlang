@@ -717,7 +717,7 @@ mod host_param_tests;
 #[cfg(test)]
 mod param_signal_tests;
 
-/// Cycle 61 (w1-adc, B66): `adc~` on the ctx ABI (quotes harness/evidence/adc-cycle61/hvcc_quotes.txt).
+/// Cycle 61 (w1-adc, B66): `adc~` on the ctx ABI (quotes harness/testdata/adc-cycle61/hvcc_quotes.txt).
 #[cfg(test)]
 mod adc_cycle61_tests;
 
@@ -725,7 +725,7 @@ mod adc_cycle61_tests;
 mod env_cycle64_tests;
 
 /// Cycle 66 (w1-fm2, B74 (b)): delay lines inside a signal sub-patch in hvcc's per-graph signal order
-/// (quotes harness/evidence/fm2-cycle66/hvcc_quotes.txt; probes fm2-cycle66/probes p66a-f, n66).
+/// (quotes harness/testdata/fm2-cycle66/hvcc_quotes.txt; probes fm2-cycle66/probes p66a-f, n66).
 #[cfg(test)]
 mod fm2_cycle66_tests;
 
@@ -733,7 +733,7 @@ mod fm2_cycle66_tests;
 mod fm6_cycle70_tests;
 
 /// Cycle 71 (w1-fm7, B-OP5 step 7): signal `s~` / `r~` inside a signal sub-patch in hvcc's per-graph order
-/// (quotes `harness/evidence/fm7-cycle71/hvcc_quotes.txt` [R1]-[R13]).
+/// (quotes `harness/testdata/fm7-cycle71/hvcc_quotes.txt` [R1]-[R13]).
 #[cfg(test)]
 mod fm7_cycle71_tests;
 
@@ -743,46 +743,46 @@ mod fm7_cycle71_tests;
 mod fm8_cycle72_tests;
 
 /// Cycle 84 (w1-dac, B92): several `dac~` summed into the shared output buffers in hvcc's order (quotes
-/// `harness/evidence/dac-cycle84/hvcc_quotes84.txt` M01-M17; probes dac-cycle84/probes, herr).
+/// `harness/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17; probes dac-cycle84/probes, herr).
 #[cfg(test)]
 mod multi_dac_cycle84_tests;
 
 /// Cycle 86 (w1-delay, B78 BF-24 / BF-25 / BF-7): zero-buffer inlets of samphold~ vd~ delread4~ vcf~, `else/knob`,
-/// the `list APPEND` text (quotes `harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35).
+/// the `list APPEND` text (quotes `35ea9b65:harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35).
 #[cfg(test)]
 mod inletzero_cycle86_tests;
 
 /// Cycle 91 (w1-cycbit, B78 BF-7 / BF-24 / BF-25): `bitand~` `bitor~` `bitxor~` `bitnot~`: creation arguments are unused,
-/// an unconnected or message-only inlet reads hvcc's ZERO buffer (quotes `harness/evidence/cycbit-cycle91/hvcc_quotes91.txt`
+/// an unconnected or message-only inlet reads hvcc's ZERO buffer (quotes `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt`
 /// BT01-BT23).
 #[cfg(test)]
 mod cycbit_cycle91_tests;
 
 /// Cycle 92 (w1-binop, B78 BF-2 / BF-5, B84 (f)): `+~` `*~` unconnected-left / `foo` / non-float-message forms, the deleted
-/// `*~`, and the out-of-range lets of the cyclone bitwise objects (quotes `harness/evidence/binop-cycle92/hvcc_quotes92.txt`
+/// `*~`, and the out-of-range lets of the cyclone bitwise objects (quotes `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt`
 /// BN01-BN22).
 #[cfg(test)]
 mod binop_cycle92_tests;
 
 /// Cycle 98 (w2-fma, B-OP7): `FmaPlan` replays hvcc's `reduce` (dead binops removed in object order, identity binops passed
-/// through) before it counts a `*~`'s outlet connections (quotes `harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10;
+/// through) before it counts a `*~`'s outlet connections (quotes `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10;
 /// hvcc's C for 38 probes in `hvcc_c98.txt`; own rows `harness/forms/sweep-rows-fma98.txt`).
 #[cfg(test)]
 mod fma_cycle98_tests;
 
 /// Cycle 99 (w1-pow, B-OP7): `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; quotes
-/// `harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 33 probes in `hvcc_c99.txt`; own rows
+/// `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 33 probes in `hvcc_c99.txt`; own rows
 /// `harness/forms/sweep-rows-pow99.txt`).
 #[cfg(test)]
 mod pow_cycle99_tests;
 
 /// Cycle 96 (w2-delsr, B15): `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (quotes
-/// `harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `harness/forms/sweep-rows-delsr.txt`).
+/// `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `harness/forms/sweep-rows-delsr.txt`).
 #[cfg(test)]
 mod delsr_cycle96_tests;
 
 /// Cycle 100 (w2-qin, B-OP7): `adc~` beside a control `env~` / a `metro`-driven `lop~`, and an IEM value GUI with a receive name, on the run-time
-/// queue path (quotes `harness/evidence/qin-cycle100/hvcc_quotes100b.txt`; own rows `harness/forms/paramvec-rows-qin100.txt`,
+/// queue path (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt`; own rows `harness/forms/paramvec-rows-qin100.txt`,
 /// `sweep-rows-qin100.txt`).
 #[cfg(test)]
 mod qin_cycle100_tests;

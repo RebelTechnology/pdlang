@@ -1,5 +1,5 @@
 //! Cycle 146 (w2-tabsig, D5 step 2b): the pd-mode `tabread~` / `tabread4~` against the scalar model `tabsig_ref`
-//! (d_array.c as libpd.a computes it: harness/evidence/tabsig-cycle146/perform.dis), bit for bit through the JIT of the
+//! (d_array.c as libpd.a computes it: harness/testdata/tabsig-cycle146/perform.dis), bit for bit through the JIT of the
 //! ctx module in both pd modes; hand-computed values; wrong variants that must differ; Pd's table sizing; the
 //! read-only refusals; hvcc mode unchanged.
 use super::tabsig::*;

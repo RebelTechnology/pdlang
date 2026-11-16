@@ -4,7 +4,7 @@
 //! built from this file's `tabread~` kernel at an in-range integral index.
 //!
 //! Source: `src/d_array.c` at pure-data f009fd8d; the kernels as the image's `-ffast-math` `/opt/libpd/lib/libpd.a`
-//! compiles them (`harness/evidence/tabsig-cycle146/perform.dis`, constants in `rodata.txt`):
+//! compiles them (`harness/testdata/tabsig-cycle146/perform.dis`, constants in `rodata.txt`):
 //!
 //! * `tabread~` (one signal inlet, the index): `int index = *in` (`cvttss2si`: NaN and every value outside the int
 //!   range give INT_MIN), `index < 0 -> 0`, `index > n - 1 -> n - 1`, `out = buf[index]`.
@@ -315,7 +315,7 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
 /// (`pdlang_control::control::table_defs`: hvcc's length and contents, docs/STATE-ABI.md 4s), or the reason it is refused.
-/// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd (harness/evidence/hvtabread-cycle164/RESULTS.md): the
+/// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd (35ea9b65:harness/evidence/hvtabread-cycle164/RESULTS.md): the
 /// table's size comes from a loadbang `table $1 size` query, so a table the patch writes or resizes at run time, a
 /// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
 /// Cycle 165 (w1-hvtabwrite): except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
@@ -503,7 +503,7 @@ fn refuse_hvw(src: &pdparse::Node, why: &str) -> String {
 /// Cycle 165 (w1-hvtabwrite, D7 step 3): the table an hvcc-mode `tabwrite~` writes, as hvcc builds it
 /// (`pdlang_control::control::table_defs`, docs/STATE-ABI.md 4s), and whether its readers run AFTER it in hvcc's signal order
 /// (`HvGraphs::before`: then the writer is emitted before the sample's outputs, else after them), or the reason it is
-/// refused. hvcc's writer is libs/pd/tabwrite~.pd (harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1); a writer
+/// refused. hvcc's writer is libs/pd/tabwrite~.pd (35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1); a writer
 /// no message reaches stays stopped (its loadbang `stop`), so its table is read-only.
 pub(in crate::lower) fn hv_tabw_table(
     patch: &Patch,
@@ -677,7 +677,7 @@ pub(in crate::lower) fn hv_tabw_table(
 /// (`control::HV_TABW_VAL` / `HV_TABW_CMD`): command 1 sets the head from the value (`sTabwrite_onMessage`,
 /// HvSignalTabwrite.c:30-34: `f >= 0 ? (hv_uint32_t) f : stopped`), 2 stops it; the last message of the sample wins.
 /// hvcc writes at any head that is not stopped; the delay stops a head started at `0 <= f <= n` before it reaches
-/// `n` (harness/evidence/hvtabwrite-cycle165/RESULTS.md section 2), so the guard `head < n` (a head past the table
+/// `n` (35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 2), so the guard `head < n` (a head past the table
 /// writes the slot's unused TABW_TICK word instead) changes no write hvcc makes inside its allocation.
 pub(in crate::lower) fn hv_tabw_sample<'ctx>(
     module: &Module<'ctx>,
@@ -2054,7 +2054,7 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 // Cycle 148 (w1-tabosc, GOALS D5 step 2b): vanilla Pd 0.56-5's `tabosc4~` in libpd and pdlang mode (both exact).
 //
 // Source: `src/d_osc.c` at pure-data f009fd8d, as the image's `-ffast-math` libpd.a compiles it (d_osc.o;
-// harness/evidence/tabosc-cycle148/perform.dis, constants in rodata.txt, RESULTS.md section 1):
+// harness/testdata/tabosc-cycle148/perform.dis, constants in rodata.txt, RESULTS.md section 1):
 //
 // * `tabosc4_tilde_dsp`: `x_conv = 1.0f / sr` (divss), then `tabosc4_tilde_set`: a table of `p` points is used only
 //   when `p - 3 == 1 << ilog2(p - 3)` (`ilog2(n <= 0)` is 0, so 4, 5, 7, 11, 19, ... 2^k + 3 points); then
@@ -2072,7 +2072,7 @@ pub(in crate::lower) fn tabw_ref_tick(t: &mut [f32], ph: &mut Option<i64>, input
 // * `x_phase` starts at 0 (`pd_new` zeroes the object); the float inlet (`ft1`) sets it, `set` re-targets the table
 //   (`set` is refused here: it needs a table named at run time).
 // * Cycle 151 (w1-taboscphase): `tabosc4_tilde_ft1(x, f)` is `x->x_phase = f` (cvtss2sd, movsd to 0x50:
-//   harness/evidence/taboscphase-cycle151/ft1.dis). The perform reads `x_phase` only at a tick start and rewrites it
+//   harness/testdata/taboscphase-cycle151/ft1.dis). The perform reads `x_phase` only at a tick start and rewrites it
 //   at the tick end, and Pd runs messages between ticks, so a phase set during the gap before tick k is the one tick
 //   k starts from (the last one wins) and overrides the tick end's renormalised value. The queue keeps it in two
 //   cells ([`tabosc_apply`] applies them at the tick start).
@@ -2653,7 +2653,7 @@ pub(in crate::lower) fn tabosc_ref_tick(
 // Cycle 149 (w1-tabplay, GOALS D5 step 2b): vanilla Pd 0.56-5's `tabplay~` in libpd and pdlang mode (both exact).
 //
 // Source: `src/d_array.c` at pure-data f009fd8d, as the image's libpd.a compiles it (d_array.o;
-// harness/evidence/tabplay-cycle149/perform.dis, RESULTS.md section 1):
+// harness/testdata/tabplay-cycle149/perform.dis, RESULTS.md section 1):
 //
 // * `tabplay_tilde_new`: every channel's `d_phase = 0x7fffffff` (not playing), `x_limit = 0`.
 // * `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list): `start = (long)atom_getfloatarg(0)`,
