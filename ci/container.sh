@@ -35,11 +35,18 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c31}"
-HVCC_SRC="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
-FM_SRC="${PDLANG_FM_SRC:-/work/crew/workspace/owl-patch-repos/FascinationMachine}"
-PLIB_SRC="${PDLANG_PLIB_SRC:-/work/crew/workspace/owl-patch-repos/PatchLibrary}"
+# Inside the container the inputs are always at these paths, which the harness assumes; on the host
+# PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC and PDLANG_REFCACHE_DIR say where they are.
+WS=/work/crew/workspace
+C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
+C_FM="$WS/owl-patch-repos/FascinationMachine"
+C_PLIB="$WS/owl-patch-repos/PatchLibrary"
+C_REFCACHE="$WS/pdlang-cache/hvcc-refs"
+HVCC_SRC="${PDLANG_HVCC_SRC:-$C_HVCC}"
+FM_SRC="${PDLANG_FM_SRC:-$C_FM}"
+PLIB_SRC="${PDLANG_PLIB_SRC:-$C_PLIB}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
-REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-/work/crew/workspace/pdlang-cache/hvcc-refs}"
+REFCACHE_DIR="${PDLANG_REFCACHE_DIR:-$C_REFCACHE}"
 : "${KIROCREW_SCRATCH:=${SCRATCH_DIR:-/tmp/pdlang_ci_scratch}}"
 mkdir -p "$KIROCREW_SCRATCH/home" "$KIROCREW_SCRATCH/cargo_home"
 # Cycle 163: a default cap on cargo's parallel jobs (16-core host, up to 4 engineers at once). Written only when
@@ -56,7 +63,7 @@ DOCKER="${DOCKER:-docker}"
 
 build () {
   # Build context = ci/ only (the Dockerfile downloads everything itself).
-  "$DOCKER" build --build-arg "HVCC_SRC=$HVCC_SRC" -t "$IMAGE" -f "$HERE/Dockerfile" "$HERE" >&2
+  "$DOCKER" build --build-arg "HVCC_SRC=$C_HVCC" -t "$IMAGE" -f "$HERE/Dockerfile" "$HERE" >&2
   "$DOCKER" image inspect --format '{{.Id}}' "$IMAGE"
 }
 
@@ -73,7 +80,7 @@ run () {
   local envs=(-e "KIROCREW_SCRATCH=$KIROCREW_SCRATCH"
               -e "HOME=$KIROCREW_SCRATCH/home"
               -e "CARGO_HOME=$KIROCREW_SCRATCH/cargo_home"
-              -e "PDLANG_IMAGE=$IMAGE" -e "PDLANG_HVCC_SRC=$HVCC_SRC")
+              -e "PDLANG_IMAGE=$IMAGE" -e "PDLANG_HVCC_SRC=$C_HVCC")
   local v
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO; do
@@ -86,9 +93,9 @@ run () {
   case "$REFCACHE_MODE" in
     off) envs+=(-e "PDLANG_REFCACHE=off") ;;
     on|verify)
-      envs+=(-e "PDLANG_REFCACHE=$REFCACHE_MODE" -e "PDLANG_REFCACHE_DIR=$REFCACHE_DIR")
+      envs+=(-e "PDLANG_REFCACHE=$REFCACHE_MODE" -e "PDLANG_REFCACHE_DIR=$C_REFCACHE")
       if mkdir -p "$REFCACHE_DIR" 2>/dev/null && [ -w "$REFCACHE_DIR" ]; then
-        rc=(-v "$REFCACHE_DIR:$REFCACHE_DIR")
+        rc=(-v "$REFCACHE_DIR:$C_REFCACHE")
         envs+=(-e "PDLANG_IMAGE_ID=$("$DOCKER" image inspect --format '{{.Id}}' "$IMAGE")")
       else
         echo "ci/container.sh: note: hvcc reference store $REFCACHE_DIR cannot be created / written, not mounted" >&2
@@ -99,8 +106,8 @@ run () {
   # place, never copied); skipped with a note when the directory is absent.
   local fm=()
   if [ -d "$FM_SRC" ]; then
-    fm=(-v "$FM_SRC:$FM_SRC:ro")
-    envs+=(-e "PDLANG_FM_SRC=$FM_SRC")
+    fm=(-v "$FM_SRC:$C_FM:ro")
+    envs+=(-e "PDLANG_FM_SRC=$C_FM")
   else
     echo "ci/container.sh: note: FascinationMachine corpus $FM_SRC absent, not mounted" >&2
   fi
@@ -108,8 +115,8 @@ run () {
   # copied: its authors' licences are unstated); skipped with a note when absent (`ci/run.sh plib` then stops).
   local plib=()
   if [ -d "$PLIB_SRC" ]; then
-    plib=(-v "$PLIB_SRC:$PLIB_SRC:ro")
-    envs+=(-e "PDLANG_PLIB_SRC=$PLIB_SRC")
+    plib=(-v "$PLIB_SRC:$C_PLIB:ro")
+    envs+=(-e "PDLANG_PLIB_SRC=$C_PLIB")
   else
     echo "ci/container.sh: note: OWL patch library $PLIB_SRC absent, not mounted" >&2
   fi
@@ -119,7 +126,7 @@ run () {
     --ulimit core=0 \
     --user "$(id -u):$(id -g)" \
     -v "$ROOT:$ROOT" \
-    -v "$HVCC_SRC:$HVCC_SRC:ro" \
+    -v "$HVCC_SRC:$C_HVCC:ro" \
     ${fm[@]+"${fm[@]}"} \
     ${plib[@]+"${plib[@]}"} \
     ${rc[@]+"${rc[@]}"} \

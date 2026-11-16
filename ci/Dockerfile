@@ -71,11 +71,14 @@ RUN apt-get update \
 WORKDIR /opt/dl
 
 # ---- LLVM (official release tarball: llvm-config + static libs + clang/lld) ----
+# llvm-config-23: llvm-sys tries it first, and under x86-64 emulation on an arm64 Mac a
+# missing program spawns "successfully" with no output, which llvm-sys can't parse.
 RUN curl -sSfL -o llvm.tar.xz \
       https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VER}/LLVM-${LLVM_VER}-Linux-X64.tar.xz \
  && echo "${LLVM_SHA256}  llvm.tar.xz" | sha256sum -c - \
  && mkdir /opt/llvm && tar xJf llvm.tar.xz -C /opt/llvm --strip-components=1 \
- && rm llvm.tar.xz
+ && rm llvm.tar.xz \
+ && ln -s llvm-config /opt/llvm/bin/llvm-config-23
 
 # ---- Rust (standalone installer, pinned; includes rustfmt + clippy) -----------
 RUN curl -sSfL -o rust.tar.xz \
