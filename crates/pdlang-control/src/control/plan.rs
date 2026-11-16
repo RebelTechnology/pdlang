@@ -1689,7 +1689,7 @@ impl ControlPlan {
 /// `state = (hv_uint32_t)(((unsigned long long) state * 279470273UL) % 4294967291UL)`,
 /// output `((float)(state >> 9)) * 0.00000011920929f` (the C literal rounded to
 /// binary32, one f32 multiply). Returns (new state, output).
-pub fn random_step(state: u32) -> (u32, f32) {
+pub(crate) fn random_step(state: u32) -> (u32, f32) {
     let s = ((state as u64 * 279_470_273u64) % 4_294_967_291u64) as u32;
     let f = ((s >> 9) as f32) * c_float_literal(0.000_000_119_209_29);
     (s, f)
