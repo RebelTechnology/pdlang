@@ -978,7 +978,19 @@ pub(super) fn eval_node<'ctx>(
                 // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.
                 None => tabsig::mtab_buf(builder, qrt, t),
             };
-            tabsig::tabosc_sample(module, builder, f32t, i32t, t, lops[*slot].ym_ptr, fv, buf)
+            // A table `array size` resizes at run time is read at its current length (its length cell).
+            let len = tabsig::mtab_len(builder, qrt, t);
+            tabsig::tabosc_sample(
+                module,
+                builder,
+                f32t,
+                i32t,
+                t,
+                lops[*slot].ym_ptr,
+                fv,
+                buf,
+                len,
+            )
         }
         Signal::TabPlay(_, slot, t) => {
             // Cycle 149 (w1-tabplay, D5 step 2b): Pd's tabplay~ (eval/tabsig.rs `tabplay_sample`); its queue command

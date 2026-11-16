@@ -2029,7 +2029,8 @@ fn pd_mtab_add(
             ));
         }
         // Cycle 166 (w1-arrsize): a resized table's cells hold its capacity (the largest size it can take); the
-        // points past its load length start at 0 (`pd_resize_lens` refused a signal object over it).
+        // points past its load length start at 0. A signal reader over it reads its length cell; `pd_resize_lens`
+        // refused every other signal object over it.
         let mut data = data;
         if let Some(r) = rsz.get(&name) {
             data.resize(r.cap(), 0.0);
@@ -2066,23 +2067,53 @@ fn pd_mtab_add(
 // keeps the old points and zeroes the new ones from the old length up. In libpd / pdlang mode a table whose every
 // resize value is a compile-time constant is held in cells sized to its capacity (the largest of its load length and
 // those sizes) with its run-time length in one more cell (`QSim::pd_resize_q`); every control reader and writer runs
-// once per length the table can take (`QSim::pd_by_len`). docs/DESIGN-control-runtime.md section 56.
+// once per length the table can take (`QSim::pd_by_len`). docs/DESIGN-control-runtime.md section 56. A signal
+// `tabread~` / `tabread4~` / `tabosc4~` over it reads the length cell each sample (section 61).
 
-/// Cycle 166: the signal objects that read or write a table by name; none is built over a table resized at run time.
-pub(crate) const PD_RESIZE_SIG_CLASSES: &[&str] = &[
-    "tabread~",
-    "tabread4~",
-    "tabosc4~",
-    "tabplay~",
-    "tabwrite~",
-    "tabreceive~",
-    "tabsend~",
+/// The signal objects that read or write a table by name and are not built over a table resized at run time, each
+/// with the reason ([`pd_resize_sig_refusal`]). `tabread~`, `tabread4~` and `tabosc4~` are built: they read the
+/// table's length cell (docs/DESIGN-control-runtime.md section 61).
+pub(crate) const PD_RESIZE_SIG_CLASSES: &[(&str, &str)] = &[
+    (
+        "tabplay~",
+        "(a `tabplay~` over a table resized at run time is not built: its play end and its done bang follow the \
+         table's current length, which is not modelled)",
+    ),
+    (
+        "tabwrite~",
+        "(a `tabwrite~` over a table resized at run time is not built: its recording is cut at the table's current \
+         length, which is not modelled)",
+    ),
+    (
+        "tabreceive~",
+        "(`tabreceive~` is not lowered in libpd / pdlang mode)",
+    ),
+    (
+        "tabsend~",
+        "(`tabsend~` is not lowered in libpd / pdlang mode)",
+    ),
 ];
 
-/// Cycle 166: the reason a signal object over a resized table is refused.
-pub(crate) const PD_RESIZE_SIG_WHY: &str =
-    "(a signal object over a table resized at run time is not built: Pd re-sorts \
-     its DSP chain on such a resize, `canvas_update_dsp`)";
+/// The reason a `tabosc4~` over a resized table is refused at a length Pd's `tabosc4_tilde_set` rejects.
+pub(crate) const PD_RESIZE_TABOSC_LEN_WHY: &str =
+    "(Pd's `tabosc4~` needs a power of 2 plus three points: at any other length it posts an error and outputs zeros)";
+
+/// The reason a `tabosc4~` over a resized table is refused beside an object whose state Pd's DSP restart changes.
+pub(crate) const PD_RESIZE_TABOSC_DSP_WHY: &str =
+    "(Pd rebuilds its whole DSP chain when a table a `tabosc4~` reads is resized, `canvas_update_dsp`: that restarts a \
+     re-blocked or switched sub-patch's buffers and bangs `pd-dsp-stopped` / `pd-dsp-started`, which is not modelled)";
+
+/// The key under which [`QueuePlan::mtabs`] lists the length cell of table `name` when `array size` resizes it at
+/// run time: `(key, cell, 1)`, after the table's own entry. A Pd symbol holds no NUL byte, so the key names no
+/// table; a signal reader over the table finds its current length there.
+pub fn pd_mtab_len_key(name: &str) -> String {
+    format!("\u{0}len {}", name)
+}
+
+/// Does Pd's `tabosc4_tilde_set` accept a table of `p` points (`p - 3` a power of two)?
+fn pd_tabosc_len_ok(p: u32) -> bool {
+    p > 3 && (p - 3).is_power_of_two()
+}
 
 /// Cycle 166: a table `array size` resizes at run time: the first resizing box, the load length and every length
 /// it can take (sorted, distinct, the load length among them).
@@ -2148,19 +2179,64 @@ fn pd_const_msg_float(s: &Node) -> Option<f32> {
     }
 }
 
-/// Cycle 166: the refusal of a signal object that reads or writes table `name`, which `array size` box `n` resizes
-/// at run time (Pd re-sorts DSP on a resize of a table used in DSP, `garray_resize_long`'s `canvas_update_dsp`).
+/// The refusal of a signal object that reads or writes table `name`, which `array size` box `n` resizes at run
+/// time, when its class is one [`PD_RESIZE_SIG_CLASSES`] lists.
 fn pd_resize_sig_refusal(patch: &Patch, n: &Node, name: &str) -> Option<String> {
-    let s = patch.nodes.iter().find(|s| {
-        s.kind == NodeKind::Object
-            && PD_RESIZE_SIG_CLASSES.contains(&s.name.as_str())
-            && names_table(s, name)
+    let (s, why) = patch.nodes.iter().find_map(|s| {
+        let c = PD_RESIZE_SIG_CLASSES
+            .iter()
+            .find(|(c, _)| s.kind == NodeKind::Object && *c == s.name && names_table(s, name))?;
+        Some((s, c.1))
     })?;
     Some(pd_reader_refusal(
         s,
         &format!(
             "(node {}) over table `{}`, which `array size` (node {}) resizes at run time {}",
-            s.index, name, n.index, PD_RESIZE_SIG_WHY
+            s.index, name, n.index, why
+        ),
+    ))
+}
+
+/// The refusal of a `tabosc4~` over a table `r` resizes at run time, if any. Pd's `garray_resize_long` calls
+/// `canvas_update_dsp` for a table a `tabosc4~` reads (`garray_usedindsp`, src/d_osc.c:531, src/g_array.c:1338): every
+/// object's dsp method runs again. The lowered objects keep their state through that, except a re-blocked or
+/// switched sub-patch (`vinlet_dsp` / `voutlet_dsp` reset their buffer positions, src/g_io.c) and the
+/// `pd-dsp-stopped` / `pd-dsp-started` bangs (src/g_canvas.c:1477, :1488): a patch with `block~`, `switch~` or a
+/// `receive` of those names is refused, naming it. A length Pd's `tabosc4~` rejects is refused too.
+fn pd_resize_tabosc_refusal(patch: &Patch, name: &str, r: &PdResize) -> Option<String> {
+    let s = patch
+        .nodes
+        .iter()
+        .find(|s| s.kind == NodeKind::Object && s.name == "tabosc4~" && names_table(s, name))?;
+    let head = format!(
+        "(node {}) over table `{}`, which `array size` (node {}) resizes",
+        s.index, name, r.node
+    );
+    if let Some(l) = r.lens.iter().find(|l| !pd_tabosc_len_ok(**l)) {
+        return Some(cerr(
+            s,
+            &pd_reader_refusal(
+                s,
+                &format!("{} to {} points {}", head, l, PD_RESIZE_TABOSC_LEN_WHY),
+            ),
+        ));
+    }
+    let dsp = patch.nodes.iter().find(|m| {
+        m.kind == NodeKind::Object
+            && (matches!(m.name.as_str(), "block~" | "switch~")
+                || (matches!(m.name.as_str(), "r" | "receive")
+                    && m.args.iter().any(|a| {
+                        matches!(a, Arg::Sym(t) if t == "pd-dsp-started" || t == "pd-dsp-stopped")
+                    })))
+    })?;
+    Some(cerr(
+        s,
+        &pd_reader_refusal(
+            s,
+            &format!(
+                "{} at run time, in a patch with `{}` (node {}) {}",
+                head, dsp.name, dsp.index, PD_RESIZE_TABOSC_DSP_WHY
+            ),
         ),
     ))
 }
@@ -2214,6 +2290,13 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
         r.lens.sort_unstable();
         r.lens.dedup();
     }
+    let mut names: Vec<&String> = out.keys().collect();
+    names.sort_unstable_by_key(|t| out[*t].node);
+    for t in names {
+        if let Some(w) = pd_resize_tabosc_refusal(patch, t, &out[t]) {
+            return Err(w);
+        }
+    }
     Ok(out)
 }
 
@@ -2223,6 +2306,9 @@ mod arrname_tests;
 #[cfg(test)]
 #[path = "arrsize_cycle166_tests.rs"]
 mod arrsize_cycle166_tests;
+#[cfg(test)]
+#[path = "arrsizesig_tests.rs"]
+mod arrsizesig_tests;
 
 #[cfg(test)]
 #[path = "sigset_cycle169_tests.rs"]
