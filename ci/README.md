@@ -17,6 +17,10 @@ worktree you are gating.
 `quick` does not build the debug `pdlang` that a probe or a `harness/pdref.py` run needs: run
 `ci/container.sh run cargo build` first (or any tier that builds it).
 
+The files a gate or test reads (probes, rows files, expected outputs, committed references) live under
+`harness/testdata/<topic>/`. A run's evidence (results, logs, measurements) goes in the loop's evidence
+dir, never the project tree.
+
 ## Inputs
 
 | Variable | Used by | Meaning |
@@ -275,7 +279,7 @@ byte-identical hvcc renders.
 ## Committed refs
 
 Gated (hard `cmp`, deterministic): `pdlang_render.ll`, `pdlang_render_wasm.ll`,
-`pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o` in `35ea9b65:harness/evidence/`,
+`pdlang_render_wasm.o`, `pdlang_render_arm.ll`, `pdlang_render_arm.o` in `harness/testdata/`,
 compared with `-O0` emits (the refs pin the lowering's IR, not the mid-end's). Reported, not gated:
 `pdlang_render.o` (emitted for the host CPU, so machine-specific) and the linked
 `pdlang_render.wasm` (its name section embeds the output file name, and it carries the wasi-sdk

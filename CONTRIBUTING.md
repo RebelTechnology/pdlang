@@ -11,7 +11,7 @@ accepted is in [docs/JUDGING.md](docs/JUDGING.md).
 |---|---|
 | `src/`, `Cargo.toml`, `rust-toolchain.toml` | The compiler (one Rust crate). Module map: [docs/DESIGN-modules.md](docs/DESIGN-modules.md). |
 | `ci/` | The gates and tools, all run in the pinned build container. Details: [ci/README.md](ci/README.md). |
-| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `35ea9b65:harness/evidence/` holds committed proof artifacts. |
+| `harness/` | The parity harness (pdlang against hvcc), corpora, models and shims. `harness/testdata/` holds the gate inputs (probes, rows, expected outputs, committed references). |
 | `examples/` | A C host program for a compiled patch; the user guide's commands are checked against it. |
 | `devx/` | The developer-experience suite. |
 | `docs/` | Design notes, the user guide, the object scoreboard (`STATUS.md`), the user's object list (`OBJECTS.md`) and the backlog. |
@@ -67,8 +67,10 @@ source files, tests, corpus rows and docs.
   a build you did not run or a test you did not execute is not done.
 - **Parity is measured, never assumed.** pdlang's output is compared with hvcc's
   as an SNR cluster per target (at least 90 dB, seeds pinned), never bit for bit.
-- **Evidence is committed.** Probes and results a change relies on go under
-  `35ea9b65:harness/evidence/<topic>/` and are cited by path.
+- **Gate inputs are committed; evidence is not.** The probes, rows and expected
+  outputs a gate or test reads go under `harness/testdata/<topic>/`. Evidence (results,
+  logs, measurements) goes in the loop's evidence dir, never the project tree, and is
+  cited by path.
 - **Keep the scoreboard true.** A change that moves an object's status edits its
   row in `docs/STATUS.md` (its maintenance protocol is at the end of the file), then
   regenerates the user's page:

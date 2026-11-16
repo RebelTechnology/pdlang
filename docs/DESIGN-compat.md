@@ -220,7 +220,7 @@ Each row gives:
 | SNR vs libpd | the worst per-row SNR of `pdlang` mode against libpd over the rows it touches, and over which sample rates / block sizes |
 | Spectrum | the worst third-octave band difference and spur level (`pdref.py --spectrum`) |
 | Phase | the worst phase or lag difference against libpd |
-| Evidence | `35ea9b65:harness/evidence/<topic>/` holding the runs behind the numbers |
+| Evidence | where the runs behind the numbers are: the loop's evidence dir, or `35ea9b65:harness/evidence/<topic>/` for a deviation measured before the evidence left the tree |
 | Gate rows | the rows listed under this name in the gate's deviations file (rows that fall below libpd's result by design) |
 
 | Deviation | Kernel | SNR vs libpd | Spectrum | Phase | Evidence | Gate rows |

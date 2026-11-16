@@ -32,7 +32,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - The gates are the bar: a build or test you did not run is not done.
 - Parity is measured per target as an SNR cluster (>= 90 dB, seeds pinned). In pdlang mode a deviation from libpd
   also needs spectrum and phase very close (`harness/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
-- Evidence a change relies on goes under `35ea9b65:harness/evidence/<topic>/` and is cited by path.
+- Gate inputs (the probes, rows and expected outputs a gate or test reads) go under `harness/testdata/<topic>/`.
+  Evidence (results, logs, measurements) goes in the loop's evidence dir, never the project tree, and is cited by path.
 - A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
   `docs/OBJECTS.md` (`python3 harness/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
 - Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.
@@ -53,7 +54,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   and the command-line driver `crates/pdlang-driver/` (lib `pdlang_driver`: the clang-style CLI, the `render-emit-*` / `dev` commands
   and `main_entry`; the root crate's `src/main.rs` is only the thin `pdlang` binary that forwards to it).
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`, `bench_pd.py`), corpora
-  (`corpus*.txt`), models, C shims; `35ea9b65:harness/evidence/` holds committed proof.
+  (`corpus*.txt`), models, C shims; `harness/testdata/` holds the gate inputs (probes, rows, expected outputs, committed
+  references). Earlier evidence is history: `git show 35ea9b65:harness/evidence/<path>`.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
   the target layering and the ranked refactor steps, M8), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
@@ -127,8 +129,10 @@ Tests, probes and evidence:
   adds, apply only the test-side diff there, with the new field removed by hand (`35ea9b65:harness/evidence/vdfloat-cycle139/parent-tests.diff`).
 - Unit-test modules are declared in `crates/pdlang-codegen/src/lower.rs` / `src/control.rs` (shared files): a change that does not own them declares
   its test module from a file it owns (e.g. `src/lower/delay.rs` declares the tests in `src/lower/delay/`).
-- An evidence runner that writes into its own evidence dir is not re-run by a later change: call the underlying runner with
-  output in your own dirs.
+- A probe, rows file or expected output a gate or test reads goes under `harness/testdata/<topic>/`; the results, logs and
+  measurements of a run go in the loop's evidence dir, never the tree.
+- A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
+  with output in your scratch.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path, so `pow.pd`
   shadows `pow` for every other probe.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
