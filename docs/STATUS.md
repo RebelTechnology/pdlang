@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 190
+Last updated: cycle 191
 
 ## Legend
 
@@ -326,6 +326,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control `tabread4` as Pd's d_array.c, read-only or written at run time: x86 truncation, both clamps, libpd.a's 4-point order | PASS |
 | `array` `quantile` `random` as Pd's x_array.c, read-only or written at run time: the weighted walk, its own creation-order seeds | PASS |
 | `array size` with a constant float as Pd's garray_resize_long: a length cell, old points kept, new ones 0, every control reader cut | PASS |
+| `tabread~` `tabread4~` `tabosc4~` over a table `array size` resizes (libpd / pdlang): each tick at the table's current length | PASS |
+| Over a resized table: `tabplay~`, `tabwrite~`; `tabosc4~` at a length not 2^k + 3 or beside `block~` / `pd-dsp-started` | refused |
 | A constant `set` into a control `tabread` `tabread4` `tabwrite` (libpd / pdlang): a current-table cell, each float dispatched | PASS |
 | A constant `symbol` into an `array` box's name inlet (libpd / pdlang): a current-table cell, each message into inlet 0 dispatched | PASS |
 | An `array` re-target in libpd / pdlang mode: from a non-message box, a non-`symbol`, no table, a resized table, a `-s` struct box | refused |

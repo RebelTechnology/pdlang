@@ -6,29 +6,29 @@ use super::{
     is_pd_value_box, parse_msg_tokens, pd_array_count_dyn, pd_array_extreme, pd_array_name_inlet,
     pd_array_onset_dyn, pd_array_random_boxes, pd_array_random_init_state, pd_array_range,
     pd_array_refusal, pd_array_specs, pd_array_sum, pd_binop, pd_biquad_list, pd_cvtt_i32,
-    pd_garray_list, pd_line_init, pd_random_msg, pd_random_seed_of, pd_reader_refusal,
-    pd_resize_len, pd_resize_lens, pd_tab_index, pd_tab_set_names, pd_table_contents,
-    pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop, pd_value_cell_node,
-    pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label, random_seed_of, rt_binop,
-    rt_binop_ok, split_msg, table_defs, trigger_casts, unop_eval, unop_of, vcf_q_values, Arg,
-    BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp,
-    PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt,
-    QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL,
-    HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_PACK,
-    HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABW_CMD, HV_TABW_IN_SIZE,
-    HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE,
-    HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS,
-    PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN,
-    PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL, PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM,
-    PD_SIGOBJ_COUPLING_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL,
-    PD_TABLIST_RUNTIME_REFUSAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL,
-    PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
-    PD_TIMER, PD_VALUE_ARGS_REFUSAL, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
-    PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT, PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE,
-    QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
-    QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL,
-    TRIGGER_S_REFUSAL,
+    pd_garray_list, pd_line_init, pd_mtab_len_key, pd_random_msg, pd_random_seed_of,
+    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_tab_set_names,
+    pd_table_contents, pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop,
+    pd_value_cell_node, pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label,
+    random_seed_of, rt_binop, rt_binop_ok, split_msg, table_defs, trigger_casts, unop_eval,
+    unop_of, vcf_q_values, Arg, BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node,
+    NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay,
+    QProc, QShape, QStmt, QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY,
+    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS,
+    HV_FLOOR, HV_IF, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABW_CMD,
+    HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL,
+    HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH,
+    MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL,
+    PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,
+    PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM, PD_SIGOBJ_COUPLING_REFUSAL,
+    PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
+    PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL,
+    PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL, PD_TIMER, PD_VALUE_ARGS_REFUSAL,
+    PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL, PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT,
+    PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE, QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL,
+    QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_REMOTE_REFUSAL,
+    QUEUE_SIZE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 
 // ---- the queue path: the evaluator ----------------------------------------------
@@ -126,8 +126,9 @@ pub(super) struct QSim<'a> {
     pub(super) tab_idx: HashMap<String, u32>,
     pub(super) tables: Vec<Vec<f32>>,
     /// Cycle 158 (w1-mtab, D5 / B88): each run-time-written table's Pd load-time contents (`pd_mtab_init`), the cells
-    /// it is given when first reached (name -> first cell, points), the plan's [`QueuePlan::mtabs`] in that order, and
-    /// each `tabwrite`'s index cell (`x_ft1`, 0 at creation).
+    /// it is given when first reached (name -> first cell, points), the plan's [`QueuePlan::mtabs`] in that order (a
+    /// resized table's length cell after it, under `pd_mtab_len_key`), and each `tabwrite`'s index cell (`x_ft1`, 0
+    /// at creation).
     pub(super) mtab_init: HashMap<String, Vec<f32>>,
     pub(super) mtab_of: HashMap<String, (u32, u32)>,
     pub(super) mtabs: Vec<(String, u32, u32)>,
@@ -3213,9 +3214,11 @@ impl<'a> QSim<'a> {
         self.mtab_of.insert(name.to_string(), (base, len));
         self.mtabs.push((name.to_string(), base, len));
         if let Some(r) = self.resize_of(name)? {
-            self.mtab_lc
-                .insert(name.to_string(), self.cells.len() as u32);
+            let lc = self.cells.len() as u32;
+            self.mtab_lc.insert(name.to_string(), lc);
             self.cells.push(r.load as f32);
+            // The signal readers find the length cell under its own key (`pd_mtab_len_key`).
+            self.mtabs.push((pd_mtab_len_key(name), lc, 1));
         }
         Ok((base, len))
     }

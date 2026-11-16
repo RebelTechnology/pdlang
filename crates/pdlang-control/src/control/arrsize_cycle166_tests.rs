@@ -265,6 +265,15 @@ fn each_unbuilt_resize_shape_is_refused_by_name() {
     let one =
         |more: &str, edges: &str| format!("{}#X obj 0 0 array size ta;\n{}{}", ARR, more, edges);
     let cases: [(String, String); 5] = [
+        // A signal player of a resized table.
+        (
+            one(
+                "#X obj 0 0 loadbang;\n#X msg 0 0 8;\n#X obj 0 0 tabplay~ ta;\n#X obj 0 0 dac~;\n",
+                "#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n#X connect 4 0 5 0;\n",
+            ),
+            "`tabplay~` (node 4) over table `ta`, which `array size` (node 1) resizes at run time (a `tabplay~`"
+                .to_string(),
+        ),
         // A run-time value (a host receiver) into the size inlet.
         (
             one("#X obj 0 0 r pin;\n", "#X connect 2 0 1 0;\n"),
@@ -286,15 +295,6 @@ fn each_unbuilt_resize_shape_is_refused_by_name() {
             ),
             "resizing table `ta` to 70000 points (more than the 65536".to_string(),
         ),
-        // A signal reader of a resized table.
-        (
-            one(
-                "#X obj 0 0 loadbang;\n#X msg 0 0 8;\n#X obj 0 0 tabread~ ta;\n#X obj 0 0 dac~;\n",
-                "#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n#X connect 4 0 5 0;\n",
-            ),
-            "`tabread~` (node 4) over table `ta`, which `array size` (node 1) resizes at run time (a signal object"
-                .to_string(),
-        ),
         // `array get` over a range that is empty at a length the table can take.
         (
             steps(ARR, &[("1", "array size ta"), ("bang", "array get ta 2 2")]),
@@ -309,16 +309,34 @@ fn each_unbuilt_resize_shape_is_refused_by_name() {
     }
 }
 
+/// The signal readers `tabread~` / `tabread4~` / `tabosc4~` over a resized table lower (they read its length cell,
+/// lower eval/arrsizesig_tests.rs); every other signal table object is refused with its own text.
 #[test]
 fn every_signal_class_over_a_resized_table_is_refused() {
-    for c in PD_RESIZE_SIG_CLASSES {
-        let body = format!(
-            "{}#X obj 0 0 array size ta;\n#X obj 0 0 loadbang;\n#X msg 0 0 8;\n#X obj 0 0 {} ta;\n\
+    let body = |c: &str, len: &str| {
+        format!(
+            "{}#X obj 0 0 array size ta;\n#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {} ta;\n\
              #X obj 0 0 dac~;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n",
-            ARR, c
-        );
-        let e = refusal(&pt(&body, CompatMode::Libpd));
-        assert!(e.contains(PD_RESIZE_SIG_WHY), "{}: {}", c, e);
+            ARR, len, c
+        )
+    };
+    for (c, why) in PD_RESIZE_SIG_CLASSES {
+        for mode in PD_MODES {
+            let e = refusal(&pt(&body(c, "8"), mode));
+            assert!(e.contains(why), "{} {:?}: {}", c, mode, e);
+            assert!(
+                e.contains(&format!("`{}` (node 4) over table `ta`", c)),
+                "{}: {}",
+                c,
+                e
+            );
+        }
+    }
+    // A load length of 4 and a resize to 11 (both a power of 2 plus three) for `tabosc4~`.
+    for c in ["tabread~", "tabread4~", "tabosc4~"] {
+        for mode in PD_MODES {
+            assert!(build(&pt(&body(c, "11"), mode)).is_ok(), "{} {:?}", c, mode);
+        }
     }
 }
 

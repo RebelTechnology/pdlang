@@ -357,8 +357,21 @@ fn each_unbuilt_shape_keeps_its_refusal() {
                 "#X connect 1 0 9 0;\n#X connect 9 0 8 0;\n#X connect 8 0 7 0;\n#X connect 1 0 10 0;\n\
                  #X connect 10 0 11 0;\n",
             ),
-            // Cycle 166 (w1-arrsize): a constant resize is lowered, but no signal object over a resized table.
-            "which `array size` (node 8) resizes at run time (a signal object".to_string(),
+            // A constant resize is lowered; `tabplay~` over a resized table is not.
+            "which `array size` (node 8) resizes at run time (a `tabplay~` over a table resized at run time is not \
+             built"
+                .to_string(),
+        ),
+        (
+            written(
+                "#X obj 0 0 array size tt;\n#X msg 0 0 4;\n#X obj 0 0 tabosc4~ tt;\n#X obj 0 0 dac~;\n",
+                "#X connect 1 0 9 0;\n#X connect 9 0 8 0;\n#X connect 10 0 11 0;\n",
+            ),
+            // `tabosc4~` over a resized table is built (arrsizesig_tests.rs), but not at 8 points (8 - 3 is no power
+            // of 2), the length of `tt`.
+            "`tabosc4~` (node 10) over table `tt`, which `array size` (node 8) resizes to 8 points (Pd's `tabosc4~` \
+             needs a power of 2 plus three points"
+                .to_string(),
         ),
         (
             written(

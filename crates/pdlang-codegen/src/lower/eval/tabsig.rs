@@ -1512,7 +1512,9 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
     node: usize,
 ) -> FloatValue<'ctx> {
     use inkwell::FloatPredicate as F;
-    let own = tabsig_sample(module, builder, f32t, i32t, t, x, onset, buf);
+    // A table `array size` resizes at run time is read at its current length.
+    let len = mtab_len(builder, qrt, t);
+    let own = tabsig_sample_len(module, builder, f32t, i32t, t, x, onset, buf, len);
     if t.alts.is_empty() {
         return own;
     }
@@ -1529,7 +1531,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
         .into_float_value();
     let mut v = own;
     for (k, a) in t.alts.iter().enumerate() {
-        let vk = tabsig_sample(
+        let vk = tabsig_sample_len(
             module,
             builder,
             f32t,
@@ -1538,6 +1540,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
             x,
             onset,
             mtab_buf(builder, qrt, a),
+            mtab_len(builder, qrt, a),
         );
         let hit = builder
             .build_float_compare(
@@ -1558,6 +1561,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
 /// One sample of `tabread~` (`onset` None) or `tabread4~` over `t` at index `x` (+ `onset`; `None`: no onset, or a
 /// constant +-0 one, split in f32 since cycle 159). `buf`: the table's
 /// run-time points (cycle 147, a written table's slot from [`TABW_BUF`]); `None` reads the constant global.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabsig_sample<'ctx>(
     module: &Module<'ctx>,
@@ -1569,11 +1573,35 @@ pub(in crate::lower) fn tabsig_sample<'ctx>(
     onset: Option<FloatValue<'ctx>>,
     buf: Option<PointerValue<'ctx>>,
 ) -> FloatValue<'ctx> {
+    tabsig_sample_len(module, builder, f32t, i32t, t, x, onset, buf, None)
+}
+
+/// [`tabsig_sample`] over a table whose current length is `len` (an i32 from 1 to `t.data`'s length, [`mtab_len`]);
+/// `None`: `t.data`'s length. The points from `len` up are never read.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::lower) fn tabsig_sample_len<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    t: &TabSig,
+    x: FloatValue<'ctx>,
+    onset: Option<FloatValue<'ctx>>,
+    buf: Option<PointerValue<'ctx>>,
+    len: Option<IntValue<'ctx>>,
+) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
     let n = t.data.len() as u64;
+    // `len - k`, or the constant `n - k` of a table of fixed length.
+    let less = |k: u64, nm: &str| match len {
+        Some(l) => builder
+            .build_int_sub(l, i32t.const_int(k, false), nm)
+            .unwrap(),
+        None => i32t.const_int(n - k, false),
+    };
     if !t.interp {
         let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
-        let max = i32t.const_int(n - 1, false);
+        let max = less(1, "tr_max");
         // `int index = *in` (cvttss2si; f32 has no value in (-2^31 - 1, -2^31)).
         let i = cvtt_i32(builder, i32t, x, -2147483649.0, "tr");
         let neg = builder
@@ -1590,12 +1618,25 @@ pub(in crate::lower) fn tabsig_sample<'ctx>(
             .into_int_value();
         return load_at(builder, f32t, g, i2, "tr_v");
     }
-    // tabread4~: a table of fewer than 4 points outputs zeros (`maxindex = n - 3 < 1`).
+    // tabread4~: a table of fewer than 4 points outputs zeros (`maxindex = n - 3 < 1`). A resized table's capacity
+    // bounds its length.
     if n < 4 {
         return f32t.const_zero();
     }
     let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
-    let maxi = i32t.const_int(n - 3, false);
+    // At a current length under 4 the reads below run at index 1 (inside the capacity) and the output is 0.
+    let short = len.map(|l| {
+        builder
+            .build_int_compare(I::SLT, l, i32t.const_int(4, false), "tr4_short")
+            .unwrap()
+    });
+    let maxi = match short {
+        Some(s) => builder
+            .build_select(s, i32t.const_int(1, false), less(3, "tr4_max"), "tr4_maxi")
+            .unwrap()
+            .into_int_value(),
+        None => less(3, "tr4_max"),
+    };
     let (i, fr) = match onset {
         // Cycle 159 (w3-tr4float, B125): no onset (the caller passes `None` for a constant +-0 onset) splits the
         // read position in f32, bit-exact against Pd's double split: `(double)x` is exact, `(int)x` is the same
@@ -1672,7 +1713,14 @@ pub(in crate::lower) fn tabsig_sample<'ctx>(
     let t2 = fsub(t1, fadd(a, a, "tr4_2a"), "tr4_t2");
     let t3 = fadd(t2, fsub(fmul(b, three, "tr4_3b"), d, "tr4_3bmd"), "tr4_t3");
     let t4 = fadd(fmul(t3, k, "tr4_t3k"), cmb, "tr4_t4");
-    fadd(fmul(t4, frac, "tr4_t5"), b, "tr4_out")
+    let out = fadd(fmul(t4, frac, "tr4_t5"), b, "tr4_out");
+    match short {
+        Some(s) => builder
+            .build_select(s, f32t.const_zero(), out, "tr4_outl")
+            .unwrap()
+            .into_float_value(),
+        None => out,
+    }
 }
 
 /// The scalar reference of [`tabsig_sample`] (the unit tests' model of d_array.c as libpd.a computes it).
@@ -1748,6 +1796,32 @@ pub(in crate::lower) fn mtab_buf<'ctx>(
     Some(super::super::queue_init::qwc(
         builder, q.base, *w, "mtab_buf",
     ))
+}
+
+/// The current length of table `t` (an i32) when `array size` resizes it at run time: its length cell, listed in
+/// `QueueRt::mtab_words` under `pdlang_control::control::pd_mtab_len_key` (an f32 holding an integer from 1 to the
+/// table's capacity, `t.data`'s length). `None` for every other table: its length is `t.data`'s. Pd's readers take
+/// the array's current size at each DSP tick (`dsparray_get_array`, src/d_array.c:29; `tabosc4~` at the DSP restart
+/// the resize makes, src/g_array.c:1338), and the queue changes the cell only between ticks.
+pub(in crate::lower) fn mtab_len<'ctx>(
+    builder: &Builder<'ctx>,
+    qrt: Option<&QueueRt<'ctx>>,
+    t: &TabSig,
+) -> Option<IntValue<'ctx>> {
+    let q = qrt?;
+    let key = pdlang_control::control::pd_mtab_len_key(&t.name);
+    let (_, w, _) = q.mtab_words.iter().find(|(name, _, _)| *name == key)?;
+    let ctx = q.base.get_type().get_context();
+    let p = super::super::queue_init::qwc(builder, q.base, *w, "mtab_lenp");
+    let l = builder
+        .build_load(ctx.f32_type(), p, "mtab_lenf")
+        .unwrap()
+        .into_float_value();
+    Some(
+        builder
+            .build_float_to_signed_int(l, ctx.i32_type(), "mtab_len")
+            .unwrap(),
+    )
 }
 
 /// Cycle 170 (w1-tabwset, libpd / pdlang mode): one sample of a `tabwrite~` that a constant `set` re-targets. `slots`
@@ -2378,7 +2452,9 @@ fn bits_f64<'ctx>(
 
 /// Cycle 148 (w1-tabosc): one sample of a pd-mode `tabosc4~` over `t` (its slot at `st`, [`TABOSC_WORDS`] words),
 /// frequency `freq`; `buf`: a written table's run-time points (cycle 147, the writer's slot from [`TABW_BUF`]), `None`
-/// reads the constant global. A table Pd does not accept ([`tabosc_npoints`]) outputs zeros.
+/// reads the constant global. A table Pd does not accept ([`tabosc_npoints`]) outputs zeros. `len`: the current
+/// length of a table `array size` resizes at run time ([`mtab_len`]; `pdlang_control::control::pd_resize_lens` checked
+/// every length it can take is one Pd accepts), `None` for `t.data`'s.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabosc_sample<'ctx>(
     module: &Module<'ctx>,
@@ -2389,6 +2465,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     st: PointerValue<'ctx>,
     freq: FloatValue<'ctx>,
     buf: Option<PointerValue<'ctx>>,
+    len: Option<IntValue<'ctx>>,
 ) -> FloatValue<'ctx> {
     use crate::lower::rt::{load_f64, store_f64};
     use inkwell::IntPredicate as I;
@@ -2402,6 +2479,32 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     let word =
         |w: usize, nm: &str| tabw_word(builder, i32t, st, i32t.const_int(w as u64, false), nm);
     let fnp = np as f64;
+    // Pd's `x_fnpoints` (as an f64 and as its t_float), the index mask, `UNITBIT32 * fnpoints`, `(fnpoints - 1) *
+    // UNITBIT32` and `x_finvnpoints` (`(t_float)(1. / npoints)`, widened): constants of a fixed table, else computed
+    // from the current length with the same IEEE operations (each exact but the division, which Pd rounds the same).
+    let (fnp_d, fnp_f, mask) = match len {
+        None => (
+            f64t.const_float(fnp),
+            f32t.const_float(fnp),
+            i32t.const_int(np as u64 - 1, false),
+        ),
+        Some(l) => {
+            let npi = builder
+                .build_int_sub(l, i32t.const_int(3, false), "to_npi")
+                .unwrap();
+            (
+                builder
+                    .build_signed_int_to_float(npi, f64t, "to_fnpd")
+                    .unwrap(),
+                builder
+                    .build_signed_int_to_float(npi, f32t, "to_fnpf")
+                    .unwrap(),
+                builder
+                    .build_int_sub(npi, i32t.const_int(1, false), "to_mask")
+                    .unwrap(),
+            )
+        }
+    };
     let xphp = word(TABOSC_XPH, "to_xphp");
     let dphp = word(TABOSC_DPH, "to_dphp");
     let tickp = word(TABOSC_TICK, "to_tickp");
@@ -2413,9 +2516,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
     let xph = load_f64(builder, xphp, "to_xph");
     let dph_run = load_f64(builder, dphp, "to_dphr");
     // The tick start: `dphase = fnpoints * x_phase + UNITBIT32` (mulsd, addsd).
-    let d0 = builder
-        .build_float_mul(xph, f64t.const_float(fnp), "to_d0m")
-        .unwrap();
+    let d0 = builder.build_float_mul(xph, fnp_d, "to_d0m").unwrap();
     let d0 = builder
         .build_float_add(d0, f64t.const_float(UNITBIT32), "to_d0")
         .unwrap();
@@ -2432,9 +2533,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
         .build_right_shift(bits, i64t.const_int(32, false), false, "to_hi64")
         .unwrap();
     let hi = builder.build_int_truncate(hi, i32t, "to_hi").unwrap();
-    let idx = builder
-        .build_and(hi, i32t.const_int(np as u64 - 1, false), "to_idx")
-        .unwrap();
+    let idx = builder.build_and(hi, mask, "to_idx").unwrap();
     let lo = builder
         .build_and(bits, i64t.const_int(0xffff_ffff, false), "to_lo")
         .unwrap();
@@ -2454,9 +2553,7 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
         .build_load(f32t, convp, "to_xconv")
         .unwrap()
         .into_float_value();
-    let conv = builder
-        .build_float_mul(f32t.const_float(fnp), xconv, "to_conv")
-        .unwrap();
+    let conv = builder.build_float_mul(fnp_f, xconv, "to_conv").unwrap();
     let inc = builder.build_float_mul(freq, conv, "to_inc").unwrap();
     let inc = builder.build_float_ext(inc, f64t, "to_incd").unwrap();
     let dph1 = builder.build_float_add(dph, inc, "to_dph1").unwrap();
@@ -2502,7 +2599,35 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
         .build_int_compare(I::EQ, tick1, i32t.const_int(64, false), "to_end")
         .unwrap();
     let uf = UNITBIT32 * fnp;
-    let y = fadd(f64t.const_float((fnp - 1.0) * UNITBIT32), dph1, "to_y");
+    let (ufv, ufm1, ufhi, finv) = match len {
+        None => (
+            f64t.const_float(uf),
+            f64t.const_float((fnp - 1.0) * UNITBIT32),
+            i64t.const_int(uf.to_bits() & 0xffff_ffff_0000_0000, false),
+            ext(f32t.const_float((1.0 / fnp) as f32 as f64), "to_finv"),
+        ),
+        Some(_) => {
+            let ufv = fmul(f64t.const_float(UNITBIT32), fnp_d, "to_uf");
+            let ufhi = builder
+                .build_and(
+                    f64_bits(builder, i64t, ufv, "to_ufb"),
+                    i64t.const_int(0xffff_ffff_0000_0000, false),
+                    "to_ufhi",
+                )
+                .unwrap();
+            let inv = builder
+                .build_float_div(f64t.const_float(1.0), fnp_d, "to_inv")
+                .unwrap();
+            let inv = builder.build_float_trunc(inv, f32t, "to_invf").unwrap();
+            (
+                ufv,
+                fsub(ufv, f64t.const_float(UNITBIT32), "to_ufm1"),
+                ufhi,
+                ext(inv, "to_finv"),
+            )
+        }
+    };
+    let y = fadd(ufm1, dph1, "to_y");
     let yb = builder
         .build_and(
             f64_bits(builder, i64t, y, "to_yb0"),
@@ -2510,23 +2635,9 @@ pub(in crate::lower) fn tabosc_sample<'ctx>(
             "to_ylo",
         )
         .unwrap();
-    let yb = builder
-        .build_or(
-            yb,
-            i64t.const_int(uf.to_bits() & 0xffff_ffff_0000_0000, false),
-            "to_yb",
-        )
-        .unwrap();
-    let xn = fsub(
-        bits_f64(builder, f64t, yb, "to_yd"),
-        f64t.const_float(uf),
-        "to_xn0",
-    );
-    let xn = fmul(
-        xn,
-        ext(f32t.const_float((1.0 / fnp) as f32 as f64), "to_finv"),
-        "to_xn",
-    );
+    let yb = builder.build_or(yb, ufhi, "to_yb").unwrap();
+    let xn = fsub(bits_f64(builder, f64t, yb, "to_yd"), ufv, "to_xn0");
+    let xn = fmul(xn, finv, "to_xn");
     let xph1 = builder
         .build_select(end, xn, xph, "to_xph1")
         .unwrap()
@@ -3114,3 +3225,7 @@ pub(in crate::lower) fn tabplay_sample<'ctx>(
     builder.build_store(php, ph2).unwrap();
     out
 }
+
+#[cfg(test)]
+#[path = "arrsizesig_tests.rs"]
+mod arrsizesig_tests;
