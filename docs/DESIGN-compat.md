@@ -257,6 +257,17 @@ Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate r
 - FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s). Evidence:
   `35ea9b65:harness/evidence/fmpdgate-cycle130/`.
 
+## Static capacities (both pd modes)
+
+Every mode is static: one fixed, host-allocated ctx, no allocation inside an object (operator decision K8, escalation
+ESC14 answered 2026-11-17). Where Pd grows a buffer without bound, `libpd` and `pdlang` mode hold a compile-time
+capacity, and a write past it is a known deviation from Pd, listed here. These are not `pdlang`-mode kernel deviations
+(`PDLANG_DEVIATIONS`): both pd modes have them, and a patch that stays under the capacity matches libpd exactly.
+
+| Deviation | Object | Pd | `libpd` / `pdlang` mode | Pinned by | Evidence |
+|---|---|---|---|---|---|
+| `text-line-cap` | a `text` written at run time (`text set` / `insert`, `text define`'s `set` / `addline`; control/text.rs `TEXT_LINE_CAP`) | the binbuf grows (`binbuf_resize`) | at most 64 lines per text: a write that would make a 65th line (an `insert`, a `set` past the end, an `addline` / `set` line) does nothing, and the first such write of the text posts `error: text NAME: line capacity 64 full: write dropped`; Pd posts nothing and keeps the line. A text that never holds more than 64 lines is Pd's (the p199 probes, inf dB and line-exact vs libpd) | `control/text3_tests.rs` `a_write_past_the_capacity_is_dropped_and_posted_once` (70 inserts: 64 lines, one post); not a `vanobj-pd` probe (it differs from libpd by design) | the loop's `.10km/evidence/cycle199-worker3-ctpt1z8b/` |
+
 ## Inexact build flags
 
 `-fmath=host` and `-fprecision=single` (in `libpd` / `pdlang` mode) make a build inexact: its output cannot match the

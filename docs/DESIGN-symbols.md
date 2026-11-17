@@ -3,7 +3,7 @@
 The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
 keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`),
-step S2 (`control/text.rs`), step S5 part 1 (`control/makefilename.rs`) and part 2a (the send-name switches in
+steps S2 and S3 (`control/text.rs`), step S5 part 1 (`control/makefilename.rs`) and part 2a (the send-name switches in
 `control/symvals.rs`, `makefilename`'s `set`).
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
@@ -166,7 +166,7 @@ byte-identical (checked by the release irdiff of each step).
 | a symbol cell (`[symbol]`, a `pack s` slot, a re-targeted box's name, a `symbolatom`) | 4r, the id as an f32 value | 1 each |
 | a run-time symbol atom of a queued message | the queue node's payload | 1 per atom (`max_pay` may grow) |
 | a makefilename over a finite set | rodata lookup | 0 (1 more if a `set` re-targets its format) |
-| a written text | 4r | `2 C + 2` (atoms, count, line shape indices) per text |
+| a written text (S3) | 4r | `2 + L (W + 1)` per text: the line count, the overflow-post flag, a shape index per line and `W` atom cells per line, `L` = `TEXT_LINE_CAP` (64 lines), `W` its widest line shape (a stack of one-float lines: 130 words; of 4-atom lines: 322) |
 | a read-only text | rodata | 0 |
 | the pool (S6, open producers only) | ctx after the 4r cells | `P * L / 4 + P` (e.g. P 256, L 64: 4352 words = 17 KiB, sized by option) |
 
@@ -266,9 +266,29 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     `harness/testdata/text-cycle196/probes` (p196, the `vanobj-pd` leg); unit tests: `control/text2_tests.rs`.
     Left: `auto` / `tempo` (a clock on the queue, as `del`'s, with `x_nextdelay`); a run-time `line` past the end
     moves to the end without Pd's post; every writer (S3 / S4).
-- **S3 written `text`, one shape set.** The 4r binbuf, `text set` / `insert` / `delete`, `text define`'s `clear` /
-  `set` / `addline`, readers over it; the shape fixpoint with its cap; refusals named. (The bulk: 117 boxes of stacks,
-  deques, stores.)
+- **S3 written `text`, one shape set (done).** The operator's answer to Q1, Q3-Q5 and Q7 (2026-11-17): every mode
+  static; a per-text capacity in LINES, a write past it dropped and posted once; one cap each now; run-time-length
+  lists and host symbols stay refused; recorded-use order. docs/DESIGN-control-runtime.md section 69;
+  `control/text.rs`'s module doc ("Written texts"). A text a `text set` / `insert` / `delete` names, or whose `text
+  define` can receive `clear` / `set` / `addline`, is held in 4r cells as lines (section 3): its count, a shape
+  index per line, `W` atom cells per line, `TEXT_LINE_CAP` (64) lines, initialised to the `-k` contents. A line's
+  shape is its atom types and its terminator; the shapes are a fixpoint of probe generations from the `-k` lines'
+  (each writer adds what it makes: an insert or whole-line set its message's types, a field write the old shape
+  with fields replaced; closed through `text get` -> writer chains, of one text or of two), at most
+  `TEXT_SHAPE_CAP` (64). Built: `text set` (whole line keeping its terminator, past the end an appended line, a
+  field write from a constant field number, a run-time line number), `text insert` (before a line or after the last;
+  an unrolled move of the lines after it), `text delete` (a line; below 0 every line), `text define`'s `clear`, and
+  `set` / `addline` of constant atoms ending in `;` / `,`; `text get` (whole lines, constant fields) and `text size`
+  over the cells (a shape dispatch). A write that would make a 65th line is dropped and the first one posts
+  (docs/DESIGN-compat.md "Static capacities"). Refused by name: `text fromlist` (Q4), `text tolist` / `search` /
+  `sequence` over a written text and a `text get` field from its inlets (`PD_TEXT_WRITTEN_READER_REFUSAL`), `text
+  set`'s field inlet, a constant line number below 0, `-k` contents with an unterminated last line or more than 64
+  lines, a `set` / `addline` leaving an unterminated line or holding a run-time symbol, `sort`, `read`, `write`.
+  Without Pd's post, otherwise as Pd: a run-time line number below 0 into `text set` / `insert`, a field write past
+  a line's end, a `text delete` or field write past the end. Probes: `harness/testdata/text-cycle199/probes`
+  (p199, the `vanobj-pd` leg; `p199a_stack` copies ELSE stack.pd's push / pop pattern); unit tests:
+  `control/text3_tests.rs`. Left (S4): `text search` / `sequence` / `tolist` over a written text, a run-time field
+  number into `text get` / `text set`, `sort`, and a command-line option for the line capacity.
 - **S4 written `text`, the rest.** `text search`'s match forms over run-time contents, `sort`, `text sequence`
   without `-g` (needs S5's send-name switch: if S5 is not done, its refusal stays), `fromlist` / `tolist` where the
   length is compile-time.
@@ -321,6 +341,9 @@ The order follows recorded use (text 132 > makefilename 43 > symbolatom 0 in ELS
 alternative if the operator weighs one makefilename box above one text box (Q7).
 
 ## 6. Open questions for the operator
+
+Answered 2026-11-17: Q1 (a) with the capacity in lines (step S3; docs/DESIGN-compat.md "Static capacities"), Q3 one
+cap each, Q4 (a), Q5 (b), Q7 (a); every mode stays static (one fixed, host-allocated ctx). Q2 and Q6 stay open.
 
 - **Q1 text capacity.** Pd's binbuf grows without bound; a module has a fixed ctx. Options: (a) a per-text capacity
   from a compile-time option (default e.g. 4096 atoms), a write past it is dropped and posted once; (b) a bound the

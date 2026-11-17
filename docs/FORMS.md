@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 140 | 177 | 0 | 0 |
 | fed inlets | pdlang | 140 | 177 | 0 | 0 |
 | args | hvcc | 168 | 149 | 0 | 0 |
-| args | libpd | 191 | 126 | 0 | 0 |
-| args | pdlang | 191 | 126 | 0 | 0 |
+| args | libpd | 193 | 124 | 0 | 0 |
+| args | pdlang | 193 | 124 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 120 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 118 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -563,8 +563,8 @@ Class gaps (libpd mode lowers neither probe): 120 of 317 created rows.
 | `text define` |  | control | c | cc | no |  |  | refused | refused | refused | `text define p145x` | refused | lowered | lowered | no |
 | `text d` | text define | control | c | cc | no |  |  | refused | refused | refused | `text d p145x` | refused | lowered | lowered | no |
 | `text get` |  | control | cccc | cc | no |  |  | refused | refused | refused | `text get p145x` | refused | lowered | lowered | no |
-| `text set` |  | control | cccc | - | no |  |  | refused | refused | refused | `text set p145x` | refused | refused | refused | yes |
-| `text insert` |  | control | ccc | - | no |  |  | refused | refused | refused | `text insert p145x` | refused | refused | refused | yes |
+| `text set` |  | control | cccc | - | no |  |  | refused | refused | refused | `text set p145x` | refused | lowered | lowered | no |
+| `text insert` |  | control | ccc | - | no |  |  | refused | refused | refused | `text insert p145x` | refused | lowered | lowered | no |
 | `text delete` |  | control | cc | - | no |  |  | refused | refused | refused | `text delete p145x` | refused | refused | refused | yes |
 | `text size` |  | control | cc | c | no |  |  | refused | refused | refused | `text size p145x` | refused | lowered | lowered | no |
 | `text tolist` |  | control | cc | c | no |  |  | refused | refused | refused | `text tolist p145x` | refused | lowered | lowered | no |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (120): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text set`, `text insert`, `text delete`, `text fromlist`.
+Class gaps (118): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -762,13 +762,13 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `snake~ out`: unsupported object class 'snake~': pdlang does not lower it yet
 - `text define`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
 - `text d`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
-- `text get`: `text` (object 4): a `text get` / `text size` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mode
-- `text set`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
-- `text insert`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
-- `text delete`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
-- `text size`: `text` (object 4): a `text get` / `text size` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mode
+- `text get`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
+- `text set`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
+- `text insert`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
+- `text delete`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
+- `text size`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
 - `text tolist`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in
-- `text fromlist`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text fromlist`: `text` (object 4): `text fromlist` (it writes a whole text from one list of run-time length) is not lowered in libpd / pdlang mode
 - `text search`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in
 - `text sequence`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in
 
@@ -896,10 +896,8 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `scalar d` (`scalar d`): refused: `scalar` (object 4): is not a supported control target
 - `snake~ in` (`snake~ in`): refused: unsupported object class 'snake~': pdlang does not lower it yet
 - `snake~ out` (`snake~ out`): refused: unsupported object class 'snake~': pdlang does not lower it yet
-- `text set` (`text set p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
-- `text insert` (`text insert p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
-- `text delete` (`text delete p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
-- `text fromlist` (`text fromlist p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text delete` (`text delete p145x`): refused: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
+- `text fromlist` (`text fromlist p145x`): refused: `text` (object 4): `text fromlist` (it writes a whole text from one list of run-time length) is not lowered in libpd / pdlang mode
 
 Not created (13; Pd's source names them, Pd does not create them as a box):
 

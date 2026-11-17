@@ -594,6 +594,13 @@ impl<'a> QSim<'a> {
             || (inlet == 0
                 && text::is_pd_text_box(n)
                 && matches!(text::text_box(n), Ok(text::TextBox::Search { .. })))
+            // `text set` / `text insert` store a run-time symbol's id in the text's cells (symvals/text.rs)
+            || (inlet == 0
+                && text::is_pd_text_box(n)
+                && matches!(
+                    text::text_box(n),
+                    Ok(text::TextBox::Set { .. } | text::TextBox::Insert { .. })
+                ))
             || makefilename::is_pd_mkfn_box(n)
             // a nameless `value`'s name inlet (its name switch)
             || (inlet == 1 && is_pd_value_switch(self.p, n))

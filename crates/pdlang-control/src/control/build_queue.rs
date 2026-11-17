@@ -529,6 +529,8 @@ struct BqCtx {
     mtab_init: HashMap<String, Vec<f32>>,
     /// The pd-mode `makefilename` domains the generation reads ([`bq_mkfn_domains`]), probe or final.
     mkfn: MkSim,
+    /// The line shapes of the pd-mode texts written at run time ([`bq_text_shapes`]), probe or final.
+    txt: super::symvals::text::TxSim,
 }
 
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
@@ -568,7 +570,9 @@ fn build_queue_with(
         arr_spec,
         mtab_init,
         mkfn: MkSim::default(),
+        txt: super::symvals::text::TxSim::default(),
     };
+    bq_text_shapes(patch, &mut c)?;
     let syms = bq_mkfn_domains(patch, &mut c, &params)?;
     let (pass0, shared) = bq_passes(patch, &c, syms)?;
     bq_finish(patch, &c, pass0, shared, params, plain_host)
@@ -1000,6 +1004,59 @@ fn bq_param_ranges(params: &[HostParam]) -> HashMap<u32, (f32, f32)> {
         .collect()
 }
 
+/// Phase 9a (libpd / pdlang mode, a patch that writes a `text` at run time): the shape fixpoint
+/// (symvals/text.rs [`super::symvals::text::TxSim`]): probe generations of pass 0 from the shapes of each written
+/// text's `-k` lines, each adding the shapes its writers make (a probe's `makefilename` boxes in their probe form),
+/// until one adds none. A text with more than `TEXT_SHAPE_CAP` shapes is refused at its `text define`. Any other
+/// patch: nothing is run.
+fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
+    use super::symvals::text::{
+        text_shape_seed, TextBox, TxSim, PD_TEXT_SHAPE_CAP_REFUSAL, TEXT_SHAPE_CAP,
+    };
+    if !patch.compat.follows_pd() {
+        return Ok(());
+    }
+    let mut shapes = text_shape_seed(&c.g.p).shapes;
+    if shapes.is_empty() {
+        return Ok(());
+    }
+    let mkfn = c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_switches(&c.g.p);
+    // Every round but the last adds a shape: at most the cap per text before one is over it.
+    for _ in 0..TEXT_SHAPE_CAP * shapes.len() + 2 {
+        if let Some((name, _)) = shapes.iter().find(|(_, v)| v.len() > TEXT_SHAPE_CAP) {
+            let d = c.g.p.nodes.iter().find(|n| {
+                super::symvals::text::is_pd_text_box(n)
+                    && matches!(super::symvals::text::text_box(n), Ok(TextBox::Define(Some(m))) if m == *name)
+            });
+            return Err(match d {
+                Some(d) => cerr(d, PD_TEXT_SHAPE_CAP_REFUSAL),
+                None => format!("control: {}", PD_TEXT_SHAPE_CAP_REFUSAL),
+            });
+        }
+        c.txt = TxSim {
+            probe: true,
+            shapes: shapes.clone(),
+            ..TxSim::default()
+        };
+        c.mkfn = MkSim {
+            probe: mkfn,
+            ..MkSim::default()
+        };
+        let sim = bq_pass(patch, c, 0, super::SymTab::default())?.0;
+        let grew = sim.txt.grew;
+        shapes = sim.txt.shapes;
+        if !grew {
+            c.txt = TxSim {
+                shapes,
+                ..TxSim::default()
+            };
+            c.mkfn = MkSim::default();
+            return Ok(());
+        }
+    }
+    Err(format!("control: {}", PD_TEXT_SHAPE_CAP_REFUSAL))
+}
+
 /// Phase 9b (libpd / pdlang mode, a patch with a `makefilename`): the domains of each box's run-time inputs
 /// (symvals/makefilename.rs), from probe generations of pass 0 and Rule I's interval analysis over each, until
 /// they are stable; the symbol table the last probe made, which the generation starts from (every id keeps its
@@ -1183,6 +1240,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         syms: super::SymTab::default(),
         text_cells: HashMap::new(),
         mkfn: c.mkfn.clone(),
+        txt: c.txt.clone(),
         name_cells: HashMap::new(),
     }
 }
