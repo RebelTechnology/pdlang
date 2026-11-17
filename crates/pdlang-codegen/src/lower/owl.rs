@@ -31,8 +31,9 @@
 //! `*~` whose single edge lands on a `+~` (`Signal::Fma`, the two fused terms of `cos~`, the two
 //! of `osc~.pd`'s series in `kernels::osc_sample` and the signal-rate `osc~`, the one of
 //! `czero~` / `czero_rev~`) and `vd~`'s interpolation (`libs/pd/vd~.pd`); no other lowering
-//! emits it. So every one is split, with LLVM's `contract` flag on both halves: LLVM may fuse
-//! them again where the target has a fused multiply-add (thumbv7em's `vfma.f32`), as GCC may.
+//! emits it. So every one is split, with LLVM's `contract` flag on both halves, which lets LLVM
+//! fuse them again where it finds that faster: it does on an x86-64 host CPU with FMA, it does not
+//! for thumbv7em (Cortex-M4's `vfma.f32` is marked slow), where GCC under `-ffast-math` does.
 //!
 //! The log constants are hvcc's (`HvControlUnop.c:40-41`, `HvMath.h:100`), each multiplied in
 //! front of the call as the C writes it. hvcc's `__log2~f` is already lowered as
