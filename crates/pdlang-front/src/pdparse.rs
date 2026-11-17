@@ -267,7 +267,9 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
 /// lowering calls OwlProgram's `arm_sin_f32` in place of `sinf`), with the kernel it changes; a
 /// lowering site asks [`CompatMode::owl`]. The six maths kernels (O1-O3) are calls into OwlProgram's
 /// library, made by `lower::owl::retarget_owl_maths` over the built module; `owl-fma-split` (O4)
-/// and `owl-cos5` (O6) are asked where the lowering builds a fused multiply-add and `cos~`'s tree.
+/// and `owl-cos5` (O6) are asked where the lowering builds a fused multiply-add and `cos~`'s tree;
+/// `owl-param` (O9) where the control layer reads an extern receive / send and builds the
+/// parameter descriptor (`control::params`).
 pub(crate) const OWL_KERNELS: &[Deviation] = &[
     Deviation {
         name: "owl-sin",
@@ -300,6 +302,10 @@ pub(crate) const OWL_KERNELS: &[Deviation] = &[
     Deviation {
         name: "owl-cos5",
         kernel: "cos~: the fork's t - t^3 * 0.166667 + t^5 * 0.00784314",
+    },
+    Deviation {
+        name: "owl-param",
+        kernel: "@owl / @hv_param descriptor: pdowl.py's attributes, Python 2 dict order",
     },
 ];
 
@@ -1436,6 +1442,7 @@ mod tests {
             "owl-sqrt",
             "owl-fma-split",
             "owl-cos5",
+            "owl-param",
         ];
         let names: Vec<&str> = OWL_KERNELS.iter().map(|d| d.name).collect();
         assert_eq!(names, kernels);

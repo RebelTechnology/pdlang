@@ -86,11 +86,17 @@ fn engine<'c>(
     ctx: &'c Context,
     pd: &str,
 ) -> (Module<'c>, inkwell::execution_engine::ExecutionEngine<'c>) {
+    engine_patch(ctx, &pdparse::parse_patch(pd).unwrap())
+}
+
+fn engine_patch<'c>(
+    ctx: &'c Context,
+    patch: &pdparse::Patch,
+) -> (Module<'c>, inkwell::execution_engine::ExecutionEngine<'c>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
-    let patch = pdparse::parse_patch(pd).unwrap();
-    let m = build_ctx_module_from_graph_seeded(ctx, "t", &patch, None).expect("lowers");
+    let m = build_ctx_module_from_graph_seeded(ctx, "t", patch, None).expect("lowers");
     m.verify().expect("verifies");
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
@@ -329,4 +335,80 @@ fn param_info_only_when_needed() {
     let r = build_module_from_graph(&ctx, "r", &pdparse::parse_patch(&pd).unwrap())
         .expect("the render ABI lowers it");
     assert!(r.get_function("pdlang_param_info").is_none());
+}
+
+/// Owl mode's `owl-param` reaches the exported descriptor: the same patch's `pdlang_param_info`
+/// in hvcc mode (key order, default (max - min) / 2, raw) and in owl mode (the fork's order,
+/// default 0, no raw; the send with no attributes).
+#[test]
+fn param_info_in_owl_mode() {
+    type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 print p;\n#X obj 0 0 loadbang;\n\
+              #X obj 0 0 r Pot_A @owl A;\n#X obj 0 0 r Pot_B @owl B 0 10;\n\
+              #X obj 0 0 r Pot_C @owl C;\n#X obj 0 0 r Pot_D @owl D;\n\
+              #X obj 0 0 r Button_1 @owl B1;\n#X obj 0 0 r Button_2 @owl B2;\n\
+              #X obj 0 0 s Out @owl F;\n\
+              #X connect 2 0 0 0;\n#X connect 3 0 0 0;\n#X connect 4 0 0 0;\n#X connect 5 0 0 0;\n\
+              #X connect 6 0 0 0;\n#X connect 7 0 0 0;\n#X connect 1 0 8 0;\n";
+    let read = |mode: pdparse::CompatMode| {
+        let mut p = pdparse::parse_patch(pd).unwrap();
+        p.compat = mode;
+        let ctx = Context::create();
+        let (_m, ee) = engine_patch(&ctx, &p);
+        let f = unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }.expect("exported");
+        let n = unsafe { f.call(0, std::ptr::null_mut()) };
+        (0..n)
+            .map(|i| {
+                let mut x = Info {
+                    name: std::ptr::null(),
+                    hash: 0,
+                    ty: -1,
+                    min: f32::NAN,
+                    max: f32::NAN,
+                    def: f32::NAN,
+                    raw: std::ptr::null(),
+                    vtype: std::ptr::null(),
+                };
+                unsafe { f.call(i, &mut x) };
+                let s = |p: *const std::os::raw::c_char| {
+                    unsafe { std::ffi::CStr::from_ptr(p) }
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                format!(
+                    "{} {} {} {} {} {}",
+                    s(x.name),
+                    x.ty,
+                    x.min,
+                    x.max,
+                    x.def,
+                    s(x.raw)
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        read(pdparse::CompatMode::Hvcc),
+        [
+            "Button_1 0 0 1 0.5 B1",
+            "Button_2 0 0 1 0.5 B2",
+            "Pot_A 0 0 1 0.5 A",
+            "Pot_B 0 0 10 5 B",
+            "Pot_C 0 0 1 0.5 C",
+            "Pot_D 0 0 1 0.5 D",
+            "Out 1 0 1 0.5 F",
+        ]
+    );
+    assert_eq!(
+        read(pdparse::CompatMode::Owl),
+        [
+            "Pot_B 0 0 10 0 ",
+            "Button_1 0 0 1 0 ",
+            "Pot_C 0 0 1 0 ",
+            "Button_2 0 0 1 0 ",
+            "Pot_D 0 0 1 0 ",
+            "Pot_A 0 0 1 0 ",
+            "Out 1 0 0 0 ",
+        ]
+    );
 }

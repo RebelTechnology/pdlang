@@ -14,6 +14,7 @@ use super::{
     QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_TABSET_REFUSAL,
     QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
+use crate::pdparse::CompatMode;
 
 // ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
 //
@@ -35,6 +36,7 @@ pub enum ExternKind {
 
 /// Cycle 58: an extern receive's / send's `attributes` dict as pd2hv builds it ([P1] [P3] [P5]):
 /// `None` = the key is absent (an `@hv_event` has none; a `@raw` / `@owl` one has no `type`).
+/// `owl` is the `owl` key OwlProgram's hvcc fork records for `@owl` (`pdowl.py`), owl mode only.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub(crate) struct ExternAttrs {
     pub(crate) min: Option<f64>,
@@ -42,6 +44,7 @@ pub(crate) struct ExternAttrs {
     pub(crate) default: Option<f64>,
     pub(crate) typ: Option<String>,
     pub(crate) raw: Option<String>,
+    pub(crate) owl: Option<String>,
 }
 
 impl ExternAttrs {
@@ -114,8 +117,22 @@ fn extern_name_ok(s: &str) -> bool {
 /// [P5] [V1] [V2]). `Ok(None)`: not an extern (a plain bus, or a shape the bus code refuses as
 /// before). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
 /// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
-/// named, `PARAM_SHAPE_REFUSAL`).
+/// named, `PARAM_SHAPE_REFUSAL`). hvcc mode's reading; [`extern_decl_in`] reads a mode's.
 pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+    extern_decl_in(n, CompatMode::Hvcc)
+}
+
+/// [`extern_decl`] in `compat`. Under `compat.owl("owl-param")` (docs/DESIGN-owl-mode.md O9) it is
+/// OwlProgram's hvcc fork's reading (`PdReceiveObject.py:35-87`, `PdSendObject.py:31-49`):
+/// `@hv_param` reads min / max / default only (no `type`), and a whole `@owl` / `@owl_param`
+/// element updates the attributes with `pdowl.py`'s dict (min 0, max 1, default `None`, the `owl`
+/// name kept as written). The fork has no `@raw` (such an object is a plain bus there) and makes
+/// `@owl_param` alone an extern, which pdlang's bus code does not read so: both are refused.
+pub(crate) fn extern_decl_in(
+    n: &Node,
+    compat: CompatMode,
+) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
+    let owl = compat.owl("owl-param");
     let recv = is_recv_obj(n);
     if !(recv || is_send_obj(n)) || n.args.len() < 2 {
         return Ok(None);
@@ -129,13 +146,30 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
         Some("@hv_event") => Some(ExternKind::Event),
         _ => None,
     };
-    // [P1] [P3]: `'@raw' in self.obj_args or '@owl' in self.obj_args` (whole elements).
-    let has_raw = n
-        .args
-        .iter()
-        .any(|a| matches!(a, Arg::Sym(s) if s == "@raw" || s == "@owl"));
+    let has = |k: &str| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == k));
+    // [P1] [P3]: `'@raw' in self.obj_args or '@owl' in self.obj_args` (whole elements); the
+    // fork's: `'@owl' in self.obj_args or '@owl_param' in self.obj_args`.
+    let has_raw = if owl {
+        has("@owl") || has("@owl_param")
+    } else {
+        has("@raw") || has("@owl")
+    };
+    if owl && has("@raw") {
+        return Err(ext_err(
+            n,
+            "`@raw` in owl mode (OwlProgram's hvcc fork has no `@raw`: there the object is a plain \
+             send / receive with extra arguments)",
+        ));
+    }
     if tag.is_none() && !has_raw {
         return Ok(None);
+    }
+    if owl && !has("@owl") && has("@owl_param") {
+        return Err(ext_err(
+            n,
+            "`@owl_param` without `@owl` (an extern in OwlProgram's hvcc fork, a plain bus in \
+             pdlang's bus code)",
+        ));
     }
     match n.args.first() {
         Some(Arg::Sym(s)) if plain_symbol(s) => {}
@@ -160,7 +194,7 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
             max: Some(1.0),
             default: Some(0.5),
             typ: Some("float".into()),
-            raw: None,
+            ..ExternAttrs::default()
         };
         for (i, slot) in [2usize, 3, 4].into_iter().enumerate() {
             let v = match n.args.get(slot) {
@@ -193,6 +227,8 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
             }
         }
         match n.args.get(5) {
+            // The fork's `@hv_param` has no `type` key (PdReceiveObject.py:54-61).
+            _ if owl => at.typ = None,
             None => {}
             Some(Arg::Sym(s)) => at.typ = Some(s.clone()),
             Some(_) => {
@@ -232,7 +268,15 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
             ));
         }
     }
-    if has_raw {
+    if has_raw && owl {
+        // `self.__attributes.update(pd_owl_args)`; extern forced to "param".
+        let o = parse_pd_owl_args(n)?;
+        at.min = o.min;
+        at.max = o.max;
+        at.default = o.default;
+        at.owl = o.owl;
+        kind = Some(ExternKind::Param);
+    } else if has_raw {
         let raw = parse_pd_raw_args(n)?;
         // `self.__attributes.update(pd_raw_args)`; extern forced to "param".
         at.min = raw.min;
@@ -391,6 +435,161 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
     Ok(at)
 }
 
+/// OwlProgram's hvcc fork's `parse_pd_owl_args` (`interpreters/pd2hv/pdowl.py:19-63`) on `n`'s
+/// args: min 0, max 1, default `None`; the keys `@owl`, `@owl_min`, `@owl_max`, `@owl_default`,
+/// `@owl_param` walked in that (list) order, each at its first element: `@owl` / `@owl_param` set
+/// `owl` to the next token (none: a PdOwlException, an ERROR); `@owl` then reads min / max /
+/// default from the next three tokens until the first that is missing or not a number; each
+/// `@owl_<k>` sets `k` from the next token (missing or not a number: an ERROR). No token is
+/// rewritten and no range is checked.
+fn parse_pd_owl_args(n: &Node) -> Result<ExternAttrs, String> {
+    let idx = |k: &str| {
+        n.args
+            .iter()
+            .position(|a| matches!(a, Arg::Sym(s) if s == k))
+    };
+    let rej = |m: String| {
+        cerr(
+            n,
+            &format!(
+                "{} (a PdOwlException in OwlProgram's hvcc fork, an ERROR): {}",
+                m, HVCC_REJECTS
+            ),
+        )
+    };
+    // A token as `float()` reads it: Ok(None) = a ValueError.
+    let num = |a: &Arg| -> Result<Option<f64>, String> {
+        match a {
+            Arg::Num(v) => Ok(Some(*v)),
+            Arg::Sym(s) => match py_float_sym(s) {
+                Ok(v) => Ok(Some(v)),
+                Err(true) => Ok(None),
+                Err(false) => Err(ext_err(
+                    n,
+                    &format!("`{}` (Python's float() may read it as a number)", s),
+                )),
+            },
+        }
+    };
+    let mut at = ExternAttrs {
+        min: Some(0.0),
+        max: Some(1.0),
+        ..ExternAttrs::default()
+    };
+    for key in ["@owl", "@owl_min", "@owl_max", "@owl_default", "@owl_param"] {
+        let Some(i) = idx(key) else { continue };
+        if key == "@owl" || key == "@owl_param" {
+            match n.args.get(i + 1) {
+                None => {
+                    return Err(rej(format!(
+                        "`{}` annotation missing assigned parameter",
+                        key
+                    )))
+                }
+                Some(Arg::Sym(s)) => at.owl = Some(s.clone()),
+                Some(Arg::Num(_)) => {
+                    return Err(ext_err(
+                        n,
+                        "a numeric `@owl` / `@owl_param` value (the fork keeps the token's text)",
+                    ))
+                }
+            }
+            if key == "@owl" {
+                for k in 0..3 {
+                    let Some(v) = n.args.get(i + 2 + k).map(num).transpose()?.flatten() else {
+                        break;
+                    };
+                    match k {
+                        0 => at.min = Some(v),
+                        1 => at.max = Some(v),
+                        _ => at.default = Some(v),
+                    }
+                }
+            }
+        } else {
+            let v = match n.args.get(i + 1) {
+                None => return Err(rej(format!("`{}` annotation is missing its value", key))),
+                Some(a) => match num(a)? {
+                    Some(v) => v,
+                    None => {
+                        let s = match a {
+                            Arg::Sym(s) => s.clone(),
+                            Arg::Num(_) => String::new(),
+                        };
+                        return Err(rej(format!(
+                            "`{}` annotation value `{}` is not numeric",
+                            key, s
+                        )));
+                    }
+                },
+            };
+            match key {
+                "@owl_min" => at.min = Some(v),
+                "@owl_max" => at.max = Some(v),
+                _ => at.default = Some(v),
+            }
+        }
+    }
+    Ok(at)
+}
+
+/// Python 2.7's `hash()` of an ASCII `str` / `unicode` on a 64-bit build without `-R`
+/// (Objects/stringobject.c `string_hash`), as an unsigned word (the dict uses `(size_t)hash`).
+fn py27_hash(s: &str) -> u64 {
+    let b = s.as_bytes();
+    let Some(&b0) = b.first() else { return 0 };
+    let mut x = (b0 as u64) << 7;
+    for &c in b {
+        x = x.wrapping_mul(1_000_003) ^ c as u64;
+    }
+    x ^= b.len() as u64;
+    if x == u64::MAX {
+        x = u64::MAX - 1; // -1 is reserved: -2
+    }
+    x
+}
+
+/// The iteration order of a Python 2.7 dict built by inserting the distinct `keys` in order into
+/// an empty dict (Objects/dictobject.c: 8 slots, open addressing `i = 5i + perturb + 1`,
+/// `perturb >>= 5`; resized to the first power of two above 4 * used once 3 * fill >= 2 * size,
+/// old entries reinserted in slot order). The fork's `getParameterInfo` lists its extern receivers
+/// so: ir2c's `filter_extern` (`generators/ir2c/ir2c.py:128-131`) rebuilds the sorted receiver
+/// dict as a plain dict, which `Heavy_NAME.cpp:92` walks.
+pub(crate) fn py27_dict_order(keys: &[String]) -> Vec<usize> {
+    fn insert(tab: &mut [Option<usize>], h: &[u64], k: usize) {
+        let mask = tab.len() as u64 - 1;
+        let mut i = h[k] & mask;
+        let mut perturb = h[k];
+        while tab[(i & mask) as usize].is_some() {
+            i = (i << 2)
+                .wrapping_add(i)
+                .wrapping_add(perturb)
+                .wrapping_add(1);
+            perturb >>= 5;
+        }
+        tab[(i & mask) as usize] = Some(k);
+    }
+    let h: Vec<u64> = keys.iter().map(|k| py27_hash(k)).collect();
+    let mut tab: Vec<Option<usize>> = vec![None; 8];
+    for k in 0..keys.len() {
+        insert(&mut tab, &h, k);
+        let used = k + 1;
+        if used * 3 >= tab.len() * 2 {
+            let minused = if used > 50000 { 2 } else { 4 } * used;
+            let mut size = 8;
+            while size <= minused {
+                size <<= 1;
+            }
+            let old: Vec<usize> = tab.iter().flatten().copied().collect();
+            tab = vec![None; size];
+            for o in old {
+                insert(&mut tab, &h, o);
+            }
+        }
+    }
+    tab.into_iter().flatten().collect()
+}
+
 /// Cycle 58: hvcc's code key of an extern name ([V2] [V4]: a leading `_` before a digit).
 fn extern_key(name: &str) -> String {
     if name.as_bytes().first().is_some_and(|b| b.is_ascii_digit()) {
@@ -407,7 +606,9 @@ fn extern_key(name: &str) -> String {
 /// ERROR) and whose attributes are its first non-empty dict (another, different, non-empty one:
 /// hvcc's ERROR). Sends of one name must agree too (hvcc keeps one of them in its metadata,
 /// [C2]; pdlang does not model which). Returns (descriptor, in-receiver names + kinds, extern
-/// send nodes + hash).
+/// send nodes + hash). Each declaration is read in `patch.compat` ([`extern_decl_in`]); under
+/// `owl-param` the descriptor is the owl oracle's: the receivers in the fork's order, the sends
+/// with no attributes.
 #[allow(clippy::type_complexity)]
 pub fn host_params(
     patch: &Patch,
@@ -419,6 +620,7 @@ pub fn host_params(
     )>,
     String,
 > {
+    let owl = patch.compat.owl("owl-param");
     let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
     let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
     // Names + kinds of EVERY extern receive (connected or not): each is a host receiver, so the queue
@@ -438,7 +640,14 @@ pub fn host_params(
         if is_send_obj(n) && host_send_of(n).is_some() {
             continue; // cycle 55's MIDI output sends
         }
-        let d = extern_decl(n)?;
+        let mut d = extern_decl_in(n, patch.compat)?;
+        if owl && is_send_obj(n) {
+            // The fork's IR send (`core/hv2ir/HIrSend.py:31-41`) carries no attributes: the
+            // oracle's descriptor (harness/param_vectors.py `write_meta`) reads 0 / 0 / 0, "" / "".
+            if let Some((_, a)) = d.as_mut() {
+                *a = ExternAttrs::default();
+            }
+        }
         let Some(Arg::Sym(nm)) = n.args.first() else {
             continue;
         };
@@ -599,8 +808,15 @@ pub fn host_params(
     }
     let f = |v: Option<f64>| v.map(c_float_literal).unwrap_or(0.0);
     let mut desc = Vec::new();
-    // [G4]: getParameterInfo = the extern receivers in key order (params and events together).
-    for (_, nm, k, a) in &ins {
+    // [G4]: getParameterInfo = the extern receivers in key order (params and events together); the
+    // fork's: in the order of a Python 2 dict of those keys ([`py27_dict_order`]).
+    let order: Vec<usize> = if owl {
+        let keys: Vec<String> = ins.iter().map(|x| x.0.clone()).collect();
+        py27_dict_order(&keys)
+    } else {
+        (0..ins.len()).collect()
+    };
+    for (_, nm, k, a) in order.iter().map(|&i| &ins[i]) {
         let ev = *k == ExternKind::Event;
         desc.push(HostParam {
             name: nm.clone(),
@@ -667,7 +883,7 @@ pub fn param_info_lines(desc: &[HostParam]) -> Vec<String> {
 pub fn has_host_param(patch: &Patch) -> bool {
     patch.nodes.iter().any(|n| {
         (is_recv_obj(n) || (is_send_obj(n) && host_send_of(n).is_none()))
-            && !matches!(extern_decl(n), Ok(None))
+            && !matches!(extern_decl_in(n, patch.compat), Ok(None))
     })
 }
 
@@ -1719,3 +1935,7 @@ pub(crate) const MAX_QUEUE_STMTS: usize = 50_000;
 pub(crate) const MAX_QUEUE_FLAT_STMTS: usize = 1_000_000;
 /// Upper bound on the dispatch targets (delay x message shape).
 pub(crate) const MAX_QUEUE_TARGETS: usize = 256;
+
+#[cfg(test)]
+#[path = "host_param_owl_tests.rs"]
+mod host_param_owl_tests;
