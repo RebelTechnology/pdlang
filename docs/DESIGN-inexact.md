@@ -249,8 +249,8 @@ without a line is NO-LIMIT.
 References, in order of arrival: (1) the default build's render, native (this leg); (2) the pedal's own render of
 the same build (D6: the operator runs it); (3) OwlProgram's mainline-hvcc build of the patch, the device's current
 maths (hvcc mode with OwlProgram's `-ffast-math` macros), compared with `hvcc+fmath=host`. `-fprecision=single`
-uses the same leg and rows with the `single:` limits; it stays report-only (its kernels still move: S3 to S5), and
-its rows need patch-level limits of their own.
+uses the same leg and rows with the `single:` limits; it stays report-only until its rows have
+patch-level limits of their own.
 
 ### 4.4 hvcc mode's vcf~ under `-fmath=host`
 
@@ -381,9 +381,120 @@ Under the flag `pdlang_process` calls no `__aeabi_d*` function; the two left (`_
 Evidence: the loop repo's `evidence/cycle199/w2-precflag/` (the irdiff logs, `precision_run.log`, `arm_perfn.log`,
 `single_sweep.c` / `.tsv`).
 
-Left: S3's control half (`queue_gen.rs` `pd_acoustic`, the control mtof .. rmstodb) is still double under the flag,
-and so is every other site of section 5.2 (S4, S5); the leg runs the `single` specs, report-only, with no `single`
-patch-level limits yet (section 6).
+S3's control half and S5 are done. Under the flag the pd modes compute in binary32: control mtof .. rmstodb
+(`queue_gen.rs` `pd_acoustic`: the signal objects' `pd_acoustic_single_f32`, x_acoustics.c's forms being
+d_math.c's); control `exp`'s overflow test (`(double) f > MAXLOG` as a float compare against the largest float at
+or below MAXLOG: the same result for every input); control `line`'s value (`((t - s) * (float) inv) * (float) d +
+s`, the time difference and the per-unit `inv` staying the clock's and rounded to float at their use); control
+`tabread4`'s tail; `array sum` and `array quantile` (the same lanes and order, in float); `array random`'s draw
+(`(float) x_state * 2^-32f`, the double draw's value: a power-of-two scaling commutes with the rounding); env~'s
+window (`queue_init.rs`: `(1 - cosf((float) i * (6.28318f * r))) * r`, `r = 1.0f / npoints`) and dB output
+(powtodb~'s single kernel); and the `(double)` functions of control `expr`, `expr~` and `fexpr~` (`sigexpr.rs`
+`call_vals_single`: the float libm function of `(float) x`, `min` / `max` with a float operand compared in float).
+Left double, each section 5.2's third kind: threshold~'s ms per tick, control `line`'s times (`pl_since`, the done
+test, the re-arm), `timer`, delay and pipe times, `random`'s range product (its result is an integer, `(int)(range
+* state * 2^-32)`, which float would move), an osc~ / phasor~ frequency message's phase step (index arithmetic),
+expr's `abs` / `min` / `max` of two longs (integer results), hvcc mode's own double arithmetic, and every
+compile-time value. `lower/queue_gen/precision_tests.rs`: each moved kernel's JIT equals its binary32 formula bit
+for bit at its branch edges and on a ramp in both pd modes (and the double build its double formula, so a model's
+inputs, times, table contents and window order, are the build's), the IR has none of the moved double operations
+(with `-fmath=host` the float imports `pdlang_expf` / `pdlang_logf` / `pdlang_cosf` / `pdlang_powf`), hvcc mode's
+IR is unchanged by the flag.
+
+The new kernels' worst single errors by `kernel_err.c`'s method (2^22 inputs; `ctl_kernel_err.c` in the evidence)
+and their limits (`single:<kernel>` in `harness/inexact/limits.tsv`, about twice each): `line` (|s|, |t| <= 1000,
+segments of 1 .. 10000 ms) relative 1.57e-4 with tolerance.py's 1e-3 floor, 3.3e-7 of the peak absolute (limits
+3.2e-4, 6.6e-4 at a peak of 1000); `tabread4` (a table within [-1, 1]) 1.6e-7 (3.2e-7); `array sum` (at most 64
+points within [-1, 1]) 3.95e-6 (8e-6); `array quantile` one index, at 9 of 2^22 draws (1); env~ (1024 / 512 and
+256 / 128 windows, constant and sinusoidal inputs) 1.15e-5 dB (2.3e-5). The probes (`harness/testdata/precision-ctl/`,
+13: the six control acoustic objects judged by their signal objects' rows, `line`, `tabread4`, `array sum`,
+`array quantile`, env~, control `expr` and `expr~` `pow` judged by `single:pow`) pass in both pd modes, with and
+without `-fmath=host`. `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default rows) differs on 107 rows
+(214 comparisons, driver and thumbv7em), and `libpd,libpd+precision=single` on the same 107, each holding a moved
+object (`--tag`: 102 in the row's own file, the five FascinationMachine rows in an abstraction; the signal half
+alone: 18).
+
+thumbv7em (`--target=thumbv7em-none-eabihf -O2`): undefined `__aeabi_d*` symbols / relocations per probe, without
+and with `-fprecision=single` (with `-fmath=host` as well: the same counts), and in brackets the relocations in the
+queue's dispatch (`pdlang_q_p0`, where the control objects run; for `line` and `expr~` in `pdlang_process`, for
+env~ in `pdlang_init` + `pdlang_process`):
+
+| Probe | libpd double | libpd single | pdlang double | pdlang single |
+|---|---|---|---|---|
+| ppreccl_mtof, _ftom, _dbtorms, _dbtopow | 5 / 20 (8) | 5 / 14 (2) | 7-8 / 18 (6) | 7 / 12 (0) |
+| ppreccl_rmstodb, _powtodb | 6 / 22 (10) | 5 / 14 (2) | 8 / 20 (8) | 7 / 12 (0) |
+| ppreccl_line | 8 / 117 (105) | 8 / 93 (81) | 10 / 67 (54) | 9 / 33 (20) |
+| ppreccl_tabread4 | 6 / 28 (16) | 5 / 14 (2) | 8 / 26 (14) | 7 / 12 (0) |
+| ppreccl_arrsum | 5 / 37 (25) | 5 / 14 (2) | 8 / 35 (23) | 7 / 12 (0) |
+| ppreccl_arrquant | 6 / 34 (22) | 5 / 14 (2) | 9 / 32 (20) | 7 / 12 (0) |
+| ppreccl_env | 8 / 59 (38 + 11) | 6 / 17 (4 + 3) | 9 / 57 (48 + 8) | 8 / 15 (14 + 0) |
+| ppreccl_expr | 5 / 16 (4) | 5 / 14 (2) | 7 / 14 (2) | 7 / 12 (0) |
+| ppreccl_sigexpr | 2 / 8 (6) | 2 / 2 (0) | 2 / 8 (6) | 2 / 2 (0) |
+
+What is left under the flag is time: in pdlang mode `pdlang_init`'s 12 (the sample rate's clock constants) and
+`pdlang_send_message`'s one; in libpd mode as well the queue's insert at a double Pd time (`pdlang_q_ins`, 7), the
+metro's re-arm (`pdlang_q_p0`, 2) and `pdlang_process`'s tick clock (3); `line`'s 20 / 81 are its times (`pl_since`
+per tick, the done test, the re-arm's rounding up, the two conversions to float). Evidence: the loop repo's
+`evidence/cycle200/w1-precctl/` (`precision_ctl_run.log`, `ctl_kernel_err.c` / `.tsv`, the irdiff logs).
+
+S4 is done. Under the flag, in both pd modes: `vd~` / `delread4~` take the binary32 interpolation (`PdVd::float`,
+`vd-float`'s kernel) in libpd mode too, and Pd's `x_sr = s_sr * 0.001` of `vd~` and `delread~` (`delay.rs`
+`pd_srms_ir`, from `pd_head_ir` and `build.rs` `bgm_vd_tables`) is the float product `sr * 0.001f`; `tabread4~`
+with an onset sums `in + onset` in float (`tabsig_sample_len`); `tabosc4~` keeps `x_phase` and `dphase` as floats,
+`dphase` in table points split by a floor and renormalised at each tick end by its whole turns (`tabosc_sample_single`),
+and a phase message stores the float (`tabosc_apply`); `vcf~`'s ampcorrect is `2.0f - 2.0f / (q + 2.0f)`
+(`pd_vcf_qcoefs_direct`); `hip~`'s coefficient is `1.0f - (f * (float)(2 * 3.14159)) / sr` (`eval.rs` `pd_hip_coef`).
+`vcf~`'s table index needs no change: the emitted tabfudge (`pd_vcf_tabfudge_split`) is integer and float only, and
+`pd_vcf_tabfudge_f64` (section 5.2's table) is a test-only model. The JIT equals a Rust f32 model of each moved kernel
+bit for bit, the moved kernels' IR holds no double value, hvcc mode's IR is the same with the flag and without
+(`lower/delay/precision_tests.rs`). The default build's IR is unchanged (`irdiff_mode.sh` hvcc, libpd and pdlang vs
+the parent: 0 of 6926 comparisons differ each). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
+rows) differs on 129 rows (258 comparisons, driver and thumbv7em), and `--modes libpd,libpd+precision=single` on the
+same 129: S3's signal half's 18 and 111 that hold an S4 object (106 in the row's file, 5 FascinationMachine rows in
+an abstraction); every one holds a moved object (`--tag`). With S3's control half and S5 also built, the number of
+moved rows is not measured on the merged tree.
+
+The probes (`harness/testdata/precision-dsp/`, one per kernel, a `.spec` beside each) pass their `single:` limits in
+both pd modes, with and without `-fmath=host` (the same renders: these kernels import nothing). The kernels' errors
+by `kernel_err.c`'s method over each probe's domain (2^22 inputs; a phase by simulating one second of it), against the
+default build's:
+
+| Kernel (probe domain) | kernel's worst error | probe (both pd modes) | limit |
+|---|---|---|---|
+| tabread4~ (findex 8000..8100; onset 30..8030, a 256-point cosine table) | 5.99e-6 abs (the float index's ulp, 2^-10 at 8000) | 5.57e-6 / 5.99e-6 abs | max_abs 1.2e-5 |
+| tabosc4~ (2048 points, 48 kHz) | per step 0.035 cents at 110 Hz, 0.0060 at 441.3 (up to `sr 2^-24 / f` relative; 0.080 at 55 Hz); over a second 0.0076 / 0.0040 cents | 0.0079 / 0.0042 cents | max_cents 0.071 |
+| vd~ (441.3 Hz cosine, 10..50 ms) | 1.41e-5 abs, nearly all the float `x_sr` (the binary32 interpolation alone 6.0e-8) | 3.07e-5 abs, SER 106.0 dB (the window over the line's start step) | SER 100 dB, max_abs 6.2e-5 |
+| vcf~ (q 0.01..100) | ampcorrect relative 1.19e-7, so an output SER of 138.5 dB | SER 140.9 / 142.6 dB | SER 132 dB |
+| hip~ (0..20 kHz at 48 kHz) | coefficient 1.08e-7 abs | SER 144.6 dB (cutoff steps 5..7845 Hz), 127.9 dB (88 Hz) | SER 121 dB, max_abs 3.8e-6 |
+
+The limits are about twice the kernel's worst error where it bounds the probe's output measure (`tabread4~`'s abs,
+`tabosc4~`'s cents at the slowest probe tone, `vcf~`'s SER); `vd~`'s and `hip~`'s output errors depend on the input
+(a delay error times the input's slope; a coefficient error through the filter's recursion), so theirs are twice the
+probe's measurement (SER less 6.02 dB). A `tabosc4~` tone below about 100 Hz has no clear fundamental in
+tolerance.py's 4096-sample pitch window (55 Hz measures 0.0086 cents with `--pitch-win 16384`). At 48 kHz `sr * 0.001f`
+is 48.0000038 (`(float)(sr * 0.001)` is 48), so `vd~` moves in pdlang mode too, and by more than the interpolation
+does in libpd mode; at 44.1 kHz the two products are the same float.
+
+thumbv7em, undefined `__aeabi_d*` symbols / relocations against them (all; in `pdlang_process`, `pdlang_init`), without
+and with `-fprecision=single` (with `-fmath=host` as well: the same counts):
+
+| Probe | libpd: double | libpd: single | pdlang: double | pdlang: single |
+|---|---|---|---|---|
+| pprecds_tr4 (tabread4~ with an onset) | 8 / 19 (15, 4) | 5 / 7 (3, 4) | 11 / 26 (12, 14) | 8 / 14 (0, 14) |
+| pprecds_tabosc (tabosc4~) | 6 / 37 (33, 4) | 5 / 7 (3, 4) | 9 / 44 (30, 14) | 8 / 14 (0, 14) |
+| pprecds_vd (vd~, delread4~, delread~) | 5 / 19 (14, 5) | 2 / 3 (0, 3) | 3 / 5 (0, 5) | 2 / 3 (0, 3) |
+| pprecds_vcf (vcf~, q messages) | 7 / 20 (7, 4) | 6 / 16 (3, 4) | 9 / 18 (4, 14) | 8 / 14 (0, 14) |
+| pprecds_hip (hip~, cutoff messages) | 6 / 21 (7, 5) | 5 / 14 (3, 2) | 9 / 19 (4, 15) | 7 / 12 (0, 12) |
+
+Under the flag pdlang mode's `pdlang_process` calls no `__aeabi_d*` function. What is left is time and the ABI
+(section 5.2's third kind): libpd mode's double logical time (3 relocations per tick in `pdlang_process`, and the
+queue's `pdlang_q_ins` / `pdlang_q_p0` in a probe with messages), `pdlang_init`'s double sample rate, and pdlang mode's
+sample clock at init. Not in section 5.2's table and left double: `lop~`'s `x_conversion = (2 * 3.14159) / sr`
+(`eval.rs` `pd_lop_conv`, once per init). Evidence: the loop repo's `evidence/cycle200/w2-precdsp/`
+(`precision_dsp_run.sh` / `.log`, `dsp_kernel_err.c` / `.tsv`, the irdiff logs).
+
+Left: S6 (the `__aeabi_d*` census); the leg runs the `single` specs, report-only, with no `single` patch-level limits
+yet (section 6).
 
 ## 6. Unknowns
 
