@@ -537,6 +537,9 @@ impl<'a> QSim<'a> {
         if let QV::K(x) = f {
             return Ok(QV::K(if line_of(*x, nl).is_some() { 1.0 } else { 0.0 }));
         }
+        if nl == 0 {
+            return Ok(QV::K(0.0));
+        }
         let g = self.bin(n, out, BinOp::Gt, f.clone(), QV::K(-1.0))?;
         let h = self.bin(n, out, BinOp::Lt, f.clone(), QV::K(nl as f32))?;
         self.bin(n, out, BinOp::Mul, g, h)
