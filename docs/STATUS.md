@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 197
+Last updated: cycle 198
 
 ## Legend
 
@@ -318,7 +318,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
-| `value` `v` in libpd / pdlang mode: no name (rename inlet), `send`, a symbol, a name that is not one plain symbol | refused |
+| `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
@@ -344,7 +344,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `text tolist`, `text search` (keys, relations, `range`), `text sequence` (`-g`, `-w`, `line` `step` `bang`) over a read-only text | PASS |
 | `text` in libpd / pdlang mode: a writer, the pointer outside `print`, a name inlet, a bang into `get`, `sequence`'s `auto` / `tempo` | refused |
 | `makefilename` (libpd / pdlang): glibc's strings of a constant, of an analysed bounded float or of a finite symbol set, as ids | PASS |
-| `makefilename` (libpd / pdlang): an open input, `set`, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
+| `makefilename` (libpd / pdlang): an open input, a run-time `set` format, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
+| `makefilename` `set` among the constant `set <format>` boxes connected to it (libpd / pdlang): a format cell, each message dispatched | PASS |
+| A run-time send name (libpd / pdlang): a nameless `s` right inlet, a `;` target `$k`, a nameless `v` name inlet, a switch over bound names | PASS |
+| A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
 
 ## Rollup
 

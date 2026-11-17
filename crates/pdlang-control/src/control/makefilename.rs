@@ -34,9 +34,16 @@
 //! only, and a made symbol's id lives in the queue's table): a patch with the box goes to the queue, even when
 //! every input is a constant loadbang message.
 //!
+//! `set <format>` (`makefilename_set`, step S5 part 2a; docs/DESIGN-control-runtime.md section 68) switches among the
+//! formats the box can hold: its creation format and those of the constant `set <format>` message boxes connected
+//! to it ([`QSim::mkfn_formats`]). With more than one, a cell holds the current format's index (`set` stores it,
+//! 0 at creation) and every other message is a `QCond::BitsEq` chain over the formats, each format's strings
+//! interned at compile time (one lookup table per format). The analysis's domains are the box's, shared by its
+//! formats.
+//!
 //! Refused by name: an open input (a float the analysis does not bound, or that may be NaN or past the int range,
-//! an id it does not bound), a set above the cap, two conversions, `set` (part 2, with the send-name and
-//! table-name switches), a float conversion or `%s` of a run-time float (S7 / Q6, S6), a pointer conversion (the
+//! an id it does not bound), a set above the cap, two conversions, a `set` whose format does not come from a
+//! constant `set <format>` box (a run-time format) or without one symbol, a float conversion or `%s` of a run-time float (S7 / Q6, S6), a pointer conversion (the
 //! string would be an address), a format glibc reads differently from Pd's scan (`%5-d`, `%Ld`, a trailing `%`), a
 //! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string `print` would escape and
 //! every other selector (Pd posts "no method"). A list is its first atom's message (`obj_list`: the rest go to
@@ -85,9 +92,15 @@ pub(crate) const PD_MKFN_ARG_REFUSAL: &str =
     "a `makefilename` whose format argument is a number, or with more than one argument, is not lowered (vanilla \
      Pd takes one symbol)";
 
-/// `set` (step S5 part 2).
-pub(crate) const PD_MKFN_SET_REFUSAL: &str =
-    "`set` into `makefilename` (it changes the format at run time) is not lowered in libpd / pdlang mode";
+/// A `set` whose format is not one of the box's constant `set <format>` message boxes (a run-time format).
+pub(crate) const PD_MKFN_SET_RT_REFUSAL: &str =
+    "a `set` into `makefilename` whose format does not come from a constant `set <format>` message box connected to \
+     it (a run-time format) is not lowered in libpd / pdlang mode";
+
+/// A `set` without one symbol argument (Pd's `A_SYMBOL` method posts "bad arguments").
+pub(crate) const PD_MKFN_SET_ARG_REFUSAL: &str =
+    "a `set` into `makefilename` whose argument is not one symbol (vanilla Pd posts \"bad arguments\") is not \
+     lowered";
 
 /// A message makefilename has no method for.
 pub(crate) const PD_MKFN_MSG_REFUSAL: &str =
@@ -648,11 +661,14 @@ fn needs_escape(s: &str) -> bool {
     })
 }
 
-/// The kinds of run-time input a box's lookup takes: a float (into an integer conversion) or an id (into `%s`).
+/// The kinds of run-time input the analysis bounds: a float (into an integer conversion), an id (into `%s`), or the
+/// id that names a send's target (the send-name switches of symvals.rs: part `k` of a message box's `;` parts, 0 for
+/// a `send` or a `value`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum MkKind {
     F,
     Id,
+    Name(u16),
 }
 
 /// The intervals of each box's run-time inputs, from the last probe generation ([`mkfn_domains`]).
@@ -730,7 +746,7 @@ pub(crate) fn mkfn_domains(
 }
 
 /// The integers `(int) f` takes for every non-NaN `f` of `iv` (None: open, NaN or past `lim`).
-fn int_span(iv: &Iv, lim: f64) -> Option<(i64, i64)> {
+pub(super) fn int_span(iv: &Iv, lim: f64) -> Option<(i64, i64)> {
     if iv.nan || iv.empty() || !(iv.lo > -lim - 1.0 && iv.hi < lim) {
         return None;
     }
@@ -758,10 +774,101 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let f = box_format(n).map_err(|w| cerr(n, w))?;
         if inlet != 0 {
             return Err(cerr(n, PD_MKFN_MSG_REFUSAL));
         }
+        let fmts = self.mkfn_formats(n)?;
+        if let [QAtom::Sym(s), rest @ ..] = msg {
+            if s == "set" {
+                return match rest {
+                    [QAtom::Sym(x)] => match fmts.iter().position(|(r, _)| r == x) {
+                        Some(_) if fmts.len() == 1 => Ok(()),
+                        Some(k) => {
+                            let c = self.cell(node, 0.0);
+                            self.push(out, QStmt::Store(c, QV::K(k as f32)))
+                        }
+                        None => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
+                    },
+                    [QAtom::Id(_)] => Err(cerr(n, PD_MKFN_SET_RT_REFUSAL)),
+                    _ => Err(cerr(n, PD_MKFN_SET_ARG_REFUSAL)),
+                };
+            }
+        }
+        if fmts.len() == 1 {
+            return self.mkfn_one(node, n, &fmts[0].1, 0, msg, out, depth);
+        }
+        // `makefilename_set` among the constant formats: the format cell's index selects each format's lowering.
+        let c = self.cell(node, 0.0);
+        let sel = self.let_(out, QE::Load(c))?;
+        let mut chain: Vec<QStmt> = Vec::new();
+        for (k, (_, f)) in fmts.iter().enumerate().rev() {
+            let mut b = Vec::new();
+            self.mkfn_one(node, n, f, k, msg, &mut b, depth)?;
+            if k + 1 == fmts.len() {
+                chain = b;
+                continue;
+            }
+            chain = vec![QStmt::If(
+                QCond::BitsEq(sel.clone(), (k as f32).to_bits()),
+                b,
+                chain,
+            )];
+            self.nstmt += 1;
+        }
+        for s in chain {
+            self.push(out, s)?;
+        }
+        Ok(())
+    }
+
+    /// The formats box `n` can hold: its creation format, then the format of each constant `set <format>` message
+    /// box connected to its inlet, each once (Pd's `makefilename_set`; a second conversion is Pd's "invalid format
+    /// string" post).
+    fn mkfn_formats(&self, n: &Node) -> Result<Vec<(String, MkFmt)>, String> {
+        let raw0 = match n.args.as_slice() {
+            [Arg::Sym(s)] if !s.is_empty() => s.clone(),
+            _ => "file.%d".to_string(),
+        };
+        let mut v = vec![(raw0, box_format(n).map_err(|w| cerr(n, w))?)];
+        for e in &self.p.edges {
+            if e.dst_node != n.index || e.dst_inlet != 0 {
+                continue;
+            }
+            let Some(m) = self.p.node(e.src_node) else {
+                continue;
+            };
+            if m.kind != NodeKind::Placeholder || m.name != "msg" {
+                continue;
+            }
+            let x = match m.body.as_slice() {
+                [s, x]
+                    if s == "set" && x.parse::<f64>().is_err() && super::super::plain_symbol(x) =>
+                {
+                    x.clone()
+                }
+                _ => continue,
+            };
+            if !v.iter().any(|(r, _)| *r == x) {
+                let f = parse_format(&x).map_err(|w| cerr(n, w))?;
+                v.push((x, f));
+            }
+        }
+        Ok(v)
+    }
+
+    /// A message (not `set`) into box `n` under its format `f`, the box's format `fk` (module doc).
+    #[allow(clippy::too_many_arguments)]
+    fn mkfn_one(
+        &mut self,
+        node: usize,
+        n: &Node,
+        f: &MkFmt,
+        fk: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let f = f.clone();
         let k = |r: Result<String, &'static str>| r.map(sym_msg).map_err(|w| cerr(n, w));
         // A list (`pd_defaultlist`: empty = bang, one atom its method; more: `obj_list`, whose first atom goes to
         // the float or symbol method, the rest to inlets the box has not) is the message of its first atom.
@@ -781,18 +888,17 @@ impl<'a> QSim<'a> {
         let m = match msg {
             [] | [QAtom::Bang] => k(mkfn_bang(&f))?,
             [QAtom::Sym(s)] if s == "bang" => k(mkfn_bang(&f))?,
-            [QAtom::Sym(s), ..] if s == "set" => return Err(cerr(n, PD_MKFN_SET_REFUSAL)),
             [QAtom::F(QV::K(x))] => k(mkfn_float(&f, *x))?,
             [QAtom::Sym(s), QAtom::F(QV::K(x))] if s == "float" => k(mkfn_float(&f, *x))?,
-            [QAtom::F(v)] => return self.mkfn_rt_float(node, n, &f, v, out, depth),
+            [QAtom::F(v)] => return self.mkfn_rt_float(node, n, &f, fk, v, out, depth),
             [QAtom::Sym(s), QAtom::F(v)] if s == "float" => {
-                return self.mkfn_rt_float(node, n, &f, v, out, depth)
+                return self.mkfn_rt_float(node, n, &f, fk, v, out, depth)
             }
             [QAtom::Sym(s)] if s == "symbol" => k(mkfn_symbol(&f, ""))?,
             [QAtom::Sym(s), a, ..] if s == "symbol" => match a {
                 QAtom::Sym(x) => k(mkfn_symbol(&f, x))?,
                 QAtom::Id(v) if f.accept == Accept::Str => {
-                    return self.mkfn_rt_id(node, n, &f, v, out, depth)
+                    return self.mkfn_rt_id(node, n, &f, fk, v, out, depth)
                 }
                 QAtom::Id(_) => k(mkfn_symbol(&f, ""))?,
                 _ => return Err(cerr(n, PD_MKFN_MSG_REFUSAL)),
@@ -808,7 +914,7 @@ impl<'a> QSim<'a> {
     /// A probe generation's recording of a run-time input `v` of box `node` (module doc): the value, read from the
     /// box's recording table so the analysis finds it, and the output id it stands for (the interval of the ids
     /// of the box's table when its domain is known, otherwise any value).
-    fn mkfn_probe(
+    pub(super) fn mkfn_probe(
         &mut self,
         node: usize,
         kind: MkKind,
@@ -851,11 +957,13 @@ impl<'a> QSim<'a> {
         )
     }
 
-    /// The table of box `node`'s strings `strs` (entry `k` the string of input `lo + k`), registered once per box.
+    /// The table of box `node`'s strings `strs` (entry `k` the string of input `lo + k`) under its format `fk`,
+    /// registered once per box and format.
     fn mkfn_table(
         &mut self,
         n: &Node,
         kind: MkKind,
+        fk: usize,
         lo: i64,
         strs: Vec<String>,
     ) -> Result<MkTab, String> {
@@ -872,7 +980,11 @@ impl<'a> QSim<'a> {
             *ids.iter().min().expect("a string"),
             *ids.iter().max().expect("a string"),
         );
-        let key = format!("\0mkfn\0{}\0{:?}", n.index, kind);
+        let key = if fk == 0 {
+            format!("\0mkfn\0{}\0{:?}", n.index, kind)
+        } else {
+            format!("\0mkfn\0{}\0{:?}\0{}", n.index, kind, fk)
+        };
         let t = self.pd_array_table(key, ids.iter().map(|i| *i as f32).collect());
         Ok(MkTab {
             t,
@@ -884,12 +996,15 @@ impl<'a> QSim<'a> {
         })
     }
 
-    /// A run-time float `v` into box `n`'s integer conversion: the lookup on `(int) v` (module doc).
+    /// A run-time float `v` into box `n`'s integer conversion (its format `fk`): the lookup on `(int) v` (module
+    /// doc).
+    #[allow(clippy::too_many_arguments)]
     fn mkfn_rt_float(
         &mut self,
         node: usize,
         n: &Node,
         f: &MkFmt,
+        fk: usize,
         v: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -929,7 +1044,7 @@ impl<'a> QSim<'a> {
                     .map(|i| mkfn_float(f, i as f32))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|w| cerr(n, w))?;
-                Some(self.mkfn_table(n, MkKind::F, a, strs)?)
+                Some(self.mkfn_table(n, MkKind::F, fk, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_CAP_REFUSAL)),
             _ if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_OPEN_REFUSAL)),
@@ -969,12 +1084,14 @@ impl<'a> QSim<'a> {
         self.mkfn_send(node, &tb, id, out, depth)
     }
 
-    /// A run-time id `v` into box `n`'s `%s`: the lookup on the id (module doc).
+    /// A run-time id `v` into box `n`'s `%s` (its format `fk`): the lookup on the id (module doc).
+    #[allow(clippy::too_many_arguments)]
     fn mkfn_rt_id(
         &mut self,
         node: usize,
         n: &Node,
         f: &MkFmt,
+        fk: usize,
         v: &QV,
         out: &mut Vec<QStmt>,
         depth: usize,
@@ -994,7 +1111,7 @@ impl<'a> QSim<'a> {
                     .map(|s| mkfn_symbol(f, s))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|w| cerr(n, w))?;
-                Some(self.mkfn_table(n, MkKind::Id, a, strs)?)
+                Some(self.mkfn_table(n, MkKind::Id, fk, a, strs)?)
             }
             Some(_) if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_CAP_REFUSAL)),
             _ if !self.mkfn.probe => return Err(cerr(n, PD_MKFN_OPEN_REFUSAL)),

@@ -218,10 +218,16 @@ impl ControlPlan {
             if let Some((n, why)) = patch
                 .nodes
                 .iter()
+                .filter(|n| !super::symvals::is_pd_value_switch(patch, n))
                 .find_map(|n| pd_value_shape_refusal(patch, n).map(|w| (n, w)))
             {
                 return Err(cerr(n, why));
             }
+            return tabw_queue_plan(patch);
+        }
+        // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`):
+        // the queue switches on the name's id (symvals.rs).
+        if patch.compat.follows_pd() && super::symvals::pd_name_switches(patch) {
             return tabw_queue_plan(patch);
         }
         // Cycle 157 (w1-arrayread, D5): a libpd / pdlang-mode patch with an `array` box goes to the run-time queue on

@@ -3,7 +3,8 @@
 The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
 keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`),
-step S2 (`control/text.rs`) and step S5 part 1 (`control/makefilename.rs`).
+step S2 (`control/text.rs`), step S5 part 1 (`control/makefilename.rs`) and part 2a (the send-name switches in
+`control/symvals.rs`, `makefilename`'s `set`).
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
 abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
@@ -289,10 +290,25 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     input past the int range, a string past 1000 bytes or with a byte past ASCII, a run-time string `print` would
     escape (a space, `;`, `,`, `\`, `$` and a digit), another selector. Probes:
     `harness/testdata/mkfn-cycle197/probes` (p197, the `vanobj-pd` leg); unit tests: `control/makefilename_tests.rs`.
-    Left (part 2 and later): `set` among constant formats (section 57's re-target); the send-name and table-name
-    switches (`s` right inlet, `;` `$1`, `v` name, `set $1` into readers, `array` / `text` name inlets); a run-time
-    string `print` escapes (a second, escaped copy in the table, section 1); a domain through `div` or a value
-    object; open inputs (S6) and run-time float formats (S7).
+    Left (part 2 and later): a run-time string `print` escapes (a second, escaped copy in the table, section 1); a
+    domain through `div` or a value object; open inputs (S6) and run-time float formats (S7).
+  - **Part 2a (done).** docs/DESIGN-control-runtime.md section 68; `control/symvals.rs`'s module doc. The send-name
+    switch over a run-time id whose id range the queue's analysis bounds: a nameless `s`'s right inlet (`send_new`'s
+    symbol inlet: a cell holding the name's id, the empty symbol first), a message box's `;` target `$k`
+    (`binbuf_eval`: local part, then each part's `,` messages; an id naming no receive is Pd's "no such object" post
+    as a print line) and a nameless `v`'s name inlet (`value_symbol2`: a named `value`'s cell, or the box's own
+    `vcommon`, 0 on every re-bind); each case today's constant-name send, any other id nothing for `s`.
+    `makefilename`'s `set` among the constant `set <format>` boxes connected to it: a format cell, each format's
+    strings interned at compile time. Refused by name: an id from an open set (unbounded, or a range past 4096
+    ids), a range holding a name a table / `text` / delay line / `catch~` / `send~` / unsent `value` binds, a
+    non-symbol into the right inlet or name inlet, a `;` target `$k` that is no symbol, a `value` re-bind another
+    object sees (a send to a name the box can take that no named `value` binds, two such boxes), a format `set`
+    from a non-constant source, `set` without one symbol. A run-time re-bind of `throw~` stays refused (the queue
+    drives no `throw~`). Probes: `harness/testdata/mkfn-cycle198/probes` (p198, the `vanobj-pd` leg, one copying
+    ELSE pvoc~'s `%s-$1` send name in an abstraction); unit tests: `control/sendname_tests.rs`.
+  - **Part 2b (left).** The table-name switches: `set $1` into readers (`tabread`, `tabread~`, `tabwrite`, ...),
+    `array` / `text` name inlets from any id (section 60's candidate tables generalised from constant `symbol`
+    boxes to an analysed id range).
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)
