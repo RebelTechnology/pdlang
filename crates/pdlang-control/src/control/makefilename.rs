@@ -198,10 +198,8 @@ fn literal(s: &str) -> Result<String, &'static str> {
     let mut o = String::with_capacity(s.len());
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
-        if c == '%' {
-            if it.next() != Some('%') {
-                return Err(PD_MKFN_SPEC_REFUSAL);
-            }
+        if c == '%' && it.next() != Some('%') {
+            return Err(PD_MKFN_SPEC_REFUSAL);
         }
         o.push(c);
     }
