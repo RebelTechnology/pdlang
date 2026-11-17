@@ -257,6 +257,39 @@ Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate r
 - FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s). Evidence:
   `35ea9b65:harness/evidence/fmpdgate-cycle130/`.
 
+## Inexact build flags
+
+`-fmath=host` and `-fprecision=single` (in `libpd` / `pdlang` mode) make a build inexact: its output cannot match the
+mode's reference bit for bit, by design. The rule:
+
+* A build is named by its spec, `mode[+flag...]`. A spec with `fmath=host`, or with `fprecision=single` in a pd mode,
+  is inexact; every other spec, the default build of every mode included, is exact. `hvcc+fprecision=single` is hvcc
+  mode itself (hvcc mode is single precision).
+* An exact build runs the exact gates of this document (the SNR cluster, the deviations above), unchanged. An inexact
+  build never does: it runs only the tolerance leg, which compares its render with the default build of the same
+  mode by `harness/inexact/tolerance.py` (SER, max absolute / relative error, pitch error in cents, phase, spectrum)
+  against per-kernel limits (`harness/inexact/limits.tsv`). The default build never takes the tolerance path.
+* An inexact build's kernels are not deviations: they are not listed in "pdlang-mode deviations" and need not meet
+  90 dB against libpd; a pitch kernel is held to cents, an amplitude kernel to relative error.
+
+The design (the leg's rows and references, the limits and their margins, `-fprecision=single`'s sites, CLI and build
+steps) is [DESIGN-inexact.md](DESIGN-inexact.md). The measured kernels (`harness/inexact/kernel_err.c`, 2^22 inputs
+per domain, against Pd's double expression; `-fmath=host` with OwlProgram's kernels as the OWL host maps them,
+`harness/inexact/owl_hostmath.c`, on the firmware's table sizes and on OwlProgram's fallback tables):
+
+| Object (domain) | `-fmath=host`, firmware tables (pow 2048, log 16384) | fallback tables (pow 64, log 256) | `-fprecision=single` |
+|---|---|---|---|
+| mtof~ (MIDI 0..127) | 0.303 cents | 9.39 cents | 7.3e-4 cents |
+| ftom~ (8.18 Hz..12.5 kHz) | 0.0534 cents | 3.38 cents | 1.4e-3 cents |
+| dbtorms~ (0..120 dB) | rel 1.75e-4 (1.5e-3 dB) | rel 5.4e-3 (0.047 dB) | rel 9.8e-7 |
+| rmstodb~ (1e-5..10) | 2.7e-4 dB | 0.017 dB | 1.2e-5 dB |
+| exp~ ([-10, 10]) | rel 1.75e-4 | rel 5.4e-3 | as Pd (rel 6.0e-8) |
+| `expr~ pow($v1, 1.5)` ([1e-6, 1]) | rel 2.18e-4 | rel 8.2e-3 | as Pd (rel 6.0e-8) |
+| `expr~ sin($v1)` ([-pi, pi]) | abs 1.9e-5 (CMSIS, no table) | abs 1.9e-5 | abs 3.3e-8 (Pd 3.0e-8) |
+
+The firmware-table numbers are within 10% of the operator's pedal measurement (mtof~ 0.30, ftom~ 0.05 cents, exp
+1.7e-4) except pow, whose inner log is the log table on the device (DESIGN-inexact.md section 3).
+
 ## The OWL target and the device flags (was: the `owl` mode)
 
 > **Redesign 2026-11-17 (ESC13).** Owl is no longer a compat mode. The OWL build is `pdlang` (or `hvcc`)
@@ -271,14 +304,14 @@ Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate r
 > its own or to libm. pdlang embeds no table data. Default (no flag): inline libm / intrinsics, unchanged.
 > What moves: §2.1 of DESIGN-owl-mode.md measures each kernel's error vs libm (`fast_powf` 40.9 dB, etc.) —
 > that is the spec for what the OWL wrapper's mapping produces. Gate: tolerance (max error, cents), not
-> exact parity (backlog `4c5379f4`). Backlog `8438fc51`.
+> exact parity ("Inexact build flags" above). Backlog `8438fc51`.
 >
 > **`-fprecision=single`** — single-precision floats. **hvcc mode already implies `-fprecision=single`**
 > (hvcc mode is single-precision today), so the flag only changes the pd modes (`libpd` / `pdlang`), whose
 > default is double. The win is on the Cortex-M4F, which has no double FPU, so `mtof~` / `ftom~` /
 > `dbtorms~` / `rmstodb~` and the control mtof / expr paths stop issuing soft-double `__aeabi_*` calls (cf.
 > the `vd-float` deviation). Results move off the reference in the last bits — the same trade hvcc mode
-> makes. Gate: tolerance, as above. Backlog `a0ed1915`.
+> makes. Gate: tolerance, as above; design in [DESIGN-inexact.md](DESIGN-inexact.md) section 5. Backlog `a0ed1915`.
 
 The text below is the OLD fork-pinned `owl` mode, superseded:
 
