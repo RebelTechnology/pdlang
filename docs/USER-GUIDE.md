@@ -256,6 +256,49 @@ The gate also renders the same patch the way the project's test harness does (`p
 `harness/pdlang_param_shim.c`) with the same parameter values at the same times, and requires the file this program wrote to be
 identical to it, byte for byte, on native and on wasm32.
 
+## Maths from the host (`-fmath=host`)
+
+By default an object computes its transcendental maths with libm (or LLVM's inline expansion of it). With `-fmath=host` it
+calls functions of the host instead, so a device can use its own kernels: OWL's firmware, for example, has table-driven
+`exp` / `log` / `pow` whose tables it loads at run time, which an object could not embed. The contract:
+
+* **Names and signatures.** For each libm function exp, exp2, expm1, log, log2, log10, log1p, pow, sin, cos, tan, asin,
+  acos, atan, atan2, sinh, cosh, tanh, asinh, acosh, atanh, cbrt, erf and erfc, the float version `<name>f` becomes
+  `float pdlang_<name>f(float)` and the double one `double pdlang_<name>(double)` (`pow` and `atan2` take two arguments);
+  each has the libm function's signature and meaning. hvcc mode computes in float (`pdlang_expf`, ...); `libpd` / `pdlang`
+  mode also call double ones where vanilla Pd computes in double (`mtof~`, `ftom~`, `dbtorms~`, the control maths:
+  `pdlang_exp`, `pdlang_log`, `pdlang_pow`, ...). `-emit-header` declares every one the object calls, after the hooks.
+* **What stays inline.** sqrt, fabs, floor, ceil, trunc, round, rint, nearbyint, copysign, fma, fmod and min / max: they
+  are exact, so there is nothing for a host to do better.
+* **What the object assumes.** Each import is declared `nounwind willreturn nofree nosync memory(inaccessiblemem: read)`:
+  it returns, does not unwind (no C++ exception), frees and synchronises nothing, and reads only memory the object cannot
+  see (the host's tables) and writes none (not `errno` either). The object may therefore keep its state in registers across
+  a call and drop a call whose result it does not use. LLVM does not know the names, so it never folds a call, even on a
+  constant argument. A value the compiler computes itself (the control values of the start-up schedule, e.g. a
+  `[loadbang]` into `[mtof]`) is computed when compiling, never by the host.
+* **The libm map.** `examples/host-c/hostmath_libm.c` defines every import as its libm function. Linked with it, an
+  object built with `-fmath=host` renders exactly what the default build renders (`harness/hostmath_check.sh` checks it
+  in every mode).
+* `-fcompat=owl` refuses the flag (owl mode calls OwlProgram's kernels by their own names). The OWL build is
+  `-fcompat=hvcc` or `pdlang` with `--target=thumbv7em-none-eabihf -fmath=host` and the OWL wrapper's map
+  ([DESIGN-owl-mode.md](DESIGN-owl-mode.md) "Maths on the device").
+
+For example, the signal maths objects of a test probe in hvcc mode need two imports; the header lists them and the libm
+map compiles as plain C:
+
+```sh gate
+pdlang -c -fcompat=hvcc -fmath=host -emit-header harness/testdata/hostmath/phm_acoustic.pd -o "$OUT/acoustic.o"
+grep 'pdlang_.*(float' "$OUT/acoustic.h"
+cc -O2 -c -o "$OUT/hostmath_libm.o" examples/host-c/hostmath_libm.c
+```
+
+```text gate-expect
+float pdlang_expf(float);
+float pdlang_logf(float);
+```
+
+Link the host program with both objects and `-lm`: `cc -o host main.c acoustic.o hostmath_libm.o -lm`.
+
 ## The ABI from the host's side
 
 The contract is [STATE-ABI.md](STATE-ABI.md); this section is the host's view, with the lines of `main.c` that do it. `main.c` is

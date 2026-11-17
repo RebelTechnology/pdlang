@@ -24,6 +24,23 @@
 > superseded and scheduled for removal per the backlog items above. Read §1–§6 below as history, not the
 > current target.
 
+## Maths on the device
+
+The OWL build gets its maths from the host: `pdlang -c --target=thumbv7em-none-eabihf -fcompat=pdlang|hvcc -fmath=host`
+(CLI.md `-fmath=`; the contract is USER-GUIDE.md "Maths from the host" and STATE-ABI.md "Maths imports"). The object then
+leaves `pdlang_<libm name>` undefined for each transcendental function it uses (hvcc mode: `pdlang_expf`, `pdlang_logf`,
+`pdlang_powf`, `pdlang_sinf`, ...; the pd modes also the double `pdlang_exp`, `pdlang_log`, `pdlang_pow` of `mtof~`,
+`ftom~`, `dbtorms~` and the control maths), and the OWL wrapper, OwlProgram branch `feature/pdlang`
+`PdlangSource/PdlangPatch.cpp`, maps them to OwlProgram's kernels: `pdlang_expf` -> `fast_expf`, `pdlang_powf` ->
+`fast_powf`, `pdlang_logf` -> `fast_logf`, `pdlang_sinf` / `pdlang_cosf` -> `arm_sin_f32` / `arm_cos_f32` (section 2.1's
+table; a double import through the float kernel, or libm, as the wrapper chooses), whose tables the firmware provides at
+run time. pdlang embeds no table. At `feature/pdlang` 7b2f97c the wrapper has no such map yet (it defines the ABI's
+weak entry points and the EHABI stubs only), so an `-fmath=host` object does not link there until it does. The
+undefined symbols of the six operator rows (mtof~, ftom~, dbtorms~, `expr~ pow`, `expr~ sin`, exp~, in pdlang and hvcc
+mode) are the imports and no libm name; without the flag they are libm's. Because the device's kernels are not libm,
+such a build is checked with tolerances, not bit-exactly (backlog 4c5379f4); with the libm map
+(`examples/host-c/hostmath_libm.c`) it is the default build's output exactly (`harness/hostmath_check.sh`).
+
 What `-fcompat=owl` must match, what that reference is made of, and the ordered steps that build and check it. This is
 DEL6's (on-device OWL) mode: the loop repo's GOALS.md modes table row `owl` | OwlProgram's fast maths | OwlProgram's
 hvcc fork | tracked, and DEL6's acceptance check "`-fcompat=owl` matches the OwlProgram hvcc fork's output on those

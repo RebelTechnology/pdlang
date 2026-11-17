@@ -5,9 +5,12 @@
 //! module itself, so a patch without host messages has no `pdlang_send_message` in its header
 //! and a patch that prints has `pdlang_host_print`. A `pdlang_*` function with external linkage
 //! that this table does not know is an error (the table is the one place a new ABI symbol is
-//! documented for C), never a silent omission.
+//! documented for C), never a silent omission. The one family outside the table is
+//! `-fmath=host`'s maths imports (`pdlang_expf`, ...), declared with their libm prototypes
+//! (`pdlang_codegen::compile::hostmath::host_prototype`).
 
 use inkwell::module::{Linkage, Module};
+use pdlang_codegen::compile::hostmath;
 
 /// Which side defines a symbol.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -138,6 +141,7 @@ pub(crate) fn guard(stem: &str) -> String {
 pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
+    let mut maths: Vec<(String, String)> = Vec::new();
     for f in module.get_functions() {
         let name = f.get_name().to_string_lossy().to_string();
         if !name.starts_with("pdlang_") || name == "pdlang_render" {
@@ -147,6 +151,13 @@ pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<
         let local = matches!(f.get_linkage(), Linkage::Internal | Linkage::Private);
         if local {
             continue;
+        }
+        // `-fmath=host`'s maths imports (`pdlang_expf`, ...): their prototypes are libm's.
+        if !defined {
+            if let Some(p) = hostmath::host_prototype(&name) {
+                maths.push((name, p));
+                continue;
+            }
         }
         match TABLE.iter().find(|e| e.0 == name) {
             Some(e) if (e.1 == Side::Export) == defined => {
@@ -174,6 +185,7 @@ pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<
     let order = |e: &&Entry| TABLE.iter().position(|t| t.0 == e.0).unwrap_or(usize::MAX);
     exports.sort_by_key(order);
     imports.sort_by_key(order);
+    maths.sort();
 
     let g = guard(stem);
     let mut h = String::new();
@@ -203,6 +215,15 @@ pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<
         for e in &imports {
             h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
         }
+    }
+    if !maths.is_empty() {
+        h.push_str(
+            "/* -fmath=host: the host must define these maths functions, each with the result of the\n * libm function of the name without 'pdlang_' (or its own approximation of it). Each is\n * pure: it reads no memory the object can see and writes none. */\n\n",
+        );
+        for (_, p) in &maths {
+            h.push_str(&format!("{};\n", p));
+        }
+        h.push('\n');
     }
     h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     h.push_str(&format!("#endif /* {g} */\n"));
