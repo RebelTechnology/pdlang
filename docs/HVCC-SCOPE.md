@@ -46,18 +46,22 @@ K = methods hvcc does not skip).
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
 | Message Objects | 108 | 108 | 106 | 2 |
-| Signal Objects | 67 | 67 | 62 | 5 |
+| Signal Objects | 67 | 67 | 63 | 4 |
 | Cyclone | 26 | 26 | 26 | 0 |
 | Other externals | 3 | 2 | 1 | 1 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **198** | **8** |
+| **total** | **214** | **206** | **199** | **7** |
 
-Of the 198 lowered rows, 195 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
+Of the 199 lowered rows, 196 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
 hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
-writes; gated in `tabsig-hv`, 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md). `bitsafe~` / `cyclone/bitsafe~`
+writes; gated in `tabsig-hv`, 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md). `tabosc4~` lowers as
+libs/pd/tabosc4~.pd builds it (a front-end split into the abstraction's `phasor~` and a reader of `phase * (n - 2)`
+with linear interpolation, `lower/eval/tabsig.rs` `expand_hv_tabosc`; over a table nothing writes or one top-level
+`tabwrite~` writes; the frequency as a message, a signal or a receive, the phase inlet; gated in `tabsig-hv` by the
+`harness/testdata/hvtabosc-cycle192/` probes, inf dB native and wasm). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
 gated by test_bitsafe and the `harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
 native and wasm). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
@@ -65,12 +69,11 @@ none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/a
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (8 rows), by cause
+## 3. Where pdlang refuses what hvcc compiles (7 rows), by cause
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
-| signal-rate table objects | `tabosc4~` | "signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` writes its table from the signal loop at run time" | B88 (tables); D7's next step |
-| | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
+| signal-rate table objects | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
 | control that reads a signal | `bang~` | "control that reads a signal is outside the static loadbang schedule" | B97 |
 | | `samplerate~` | "value computation is not modelled by the static loadbang schedule" | B97 (proposed; B-OP10 lists `samplerate~` for the pd modes only) |
 | run-time messages into the signal graph | `hilbert~` | "message edge from `msg` into the signal-only object `biquad~` inlet 0" (its loadbang coefficient lists) | B13 (run-time coefficient messages into filters) |
@@ -107,10 +110,14 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    still refused, each with its cause), and `tabwrite~` with the readers over the table it writes (cycle 165, D7 step 3
    second part: one writer per table at the top level, its readers all before it or all after it in hvcc's signal
    order; a `set`, a second writer, a writer in a sub-patch, an `@hv_table` and readers on both sides are refused, each
-   with its cause). Next `tabosc4~` and `tabplay~` (its done-bang outlet also needs B97's signal-to-control edge). The
-   pd modes already lower all five over constant and run-time tables (cycles 146, 160, 161, gated in `tabsig-pd` /
-   `vanobj-pd`); hvcc mode needs hvcc's own semantics (C3: matched against hvcc). B-OP7's `tabwrite~` loopers: the
-   plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
+   with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a table of fewer
+   than 2 points, a signal into the phase inlet are refused, each with its cause). Next `tabplay~`: every use sends it
+   a message (`bang`, a float onset, `stop`), refused today as "a message edge into a signal-only object"; it needs
+   libs/pd/tabplay~.pd's control part on the run-time queue (`__switchcase set bang stop`, the onset `__var` clamped by
+   `max 0` / `min` (n - 1), the `slice 1 2` length), `__tabread_stoppable~f` in the signal loop, and for its done-bang
+   outlet B97's signal-to-control edge. The pd modes already lower all five over constant and run-time tables (gated in
+   `tabsig-pd` / `vanobj-pd`); hvcc mode needs hvcc's own semantics (C3: matched against hvcc). B-OP7's `tabwrite~`
+   loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
 2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge, `pd
    @hv_obj`), measured by `plib` / `plib-gate`, not by this census (its probes take no host input).
 3. **Control that reads a signal**: `bang~`, `samplerate~` (B97), which also finishes `tabplay~`.

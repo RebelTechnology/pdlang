@@ -246,7 +246,7 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | hvcc | 137 | 180 | 0 | 0 |
 | fed inlets | libpd | 140 | 177 | 0 | 0 |
 | fed inlets | pdlang | 140 | 177 | 0 | 0 |
-| args | hvcc | 165 | 152 | 0 | 0 |
+| args | hvcc | 166 | 151 | 0 | 0 |
 | args | libpd | 182 | 135 | 0 | 0 |
 | args | pdlang | 182 | 135 | 0 | 0 |
 
@@ -495,7 +495,7 @@ Class gaps (libpd mode lowers neither probe): 129 of 317 created rows.
 | `osc~` |  | signal | sc | s | yes | 1 | no | refused | refused | refused | `osc~ 440` | lowered | lowered | lowered | no |
 | `vcf~` |  | signal | ssc | ss | yes | 13 | no | lowered | lowered | lowered | `vcf~ 1` | lowered | lowered | lowered | no |
 | `noise~` |  | signal | c | s | yes | 4 | no | refused | refused | refused | `noise~` | refused | lowered | lowered | no |
-| `tabosc4~` |  | signal | sc | s | yes |  |  | refused | refused | refused | `tabosc4~ p145t` | refused | lowered | lowered | no |
+| `tabosc4~` |  | signal | sc | s | yes |  |  | refused | refused | refused | `tabosc4~ p145t` | lowered | lowered | lowered | no |
 | `soundfiler` |  | control | c | cc | no |  |  | refused | refused | refused | `soundfiler` | refused | refused | refused | yes |
 | `readsf~` |  | signal | c | sc | no |  |  | refused | refused | refused | `readsf~` | refused | refused | refused | yes |
 | `writesf~` |  | signal | s | - | no |  |  | refused | refused | refused | `writesf~` | refused | refused | refused | yes |
