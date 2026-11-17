@@ -34,9 +34,16 @@
 //! only, and a made symbol's id lives in the queue's table): a patch with the box goes to the queue, even when
 //! every input is a constant loadbang message.
 //!
+//! `set <format>` (`makefilename_set`, step S5 part 2a; docs/DESIGN-control-runtime.md section 68) switches among the
+//! formats the box can hold: its creation format and those of the constant `set <format>` message boxes connected
+//! to it ([`QSim::mkfn_formats`]). With more than one, a cell holds the current format's index (`set` stores it,
+//! 0 at creation) and every other message is a `QCond::BitsEq` chain over the formats, each format's strings
+//! interned at compile time (one lookup table per format). The analysis's domains are the box's, shared by its
+//! formats.
+//!
 //! Refused by name: an open input (a float the analysis does not bound, or that may be NaN or past the int range,
-//! an id it does not bound), a set above the cap, two conversions, `set` (part 2, with the send-name and
-//! table-name switches), a float conversion or `%s` of a run-time float (S7 / Q6, S6), a pointer conversion (the
+//! an id it does not bound), a set above the cap, two conversions, a `set` whose format does not come from a
+//! constant `set <format>` box (a run-time format) or without one symbol, a float conversion or `%s` of a run-time float (S7 / Q6, S6), a pointer conversion (the
 //! string would be an address), a format glibc reads differently from Pd's scan (`%5-d`, `%Ld`, a trailing `%`), a
 //! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string `print` would escape and
 //! every other selector (Pd posts "no method"). A list is its first atom's message (`obj_list`: the rest go to

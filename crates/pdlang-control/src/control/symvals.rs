@@ -38,6 +38,17 @@
 //! * passed on unchanged by a `spigot` (`__if`), a `send` and the case outlets of a `sel`.
 //! * `makefilename` (symvals/makefilename.rs): `%s` of an id from a finite set is a lookup of the formatted
 //!   strings' ids; its outputs are ids of this table too.
+//! * a send name (step S5 part 2a; docs/DESIGN-control-runtime.md section 68): a nameless `s` / `send` with a
+//!   connected right inlet ([`QSim::pd_send_switch`]: `send_new`'s symbol inlet on `x_sym`, the empty symbol
+//!   first), a message box's `;` target `$k` ([`pd_semi_parts`], [`QSim::pd_semi_box`]: `binbuf_eval`, src/m_binbuf.c)
+//!   and a nameless `value`'s name inlet ([`QSim::pd_value_switch`]: `value_symbol2`). The name's id is bounded by
+//!   the queue's domain analysis (makefilename.rs, `MkKind::Name`) and switched on (`QCond::BitsEq`) over the
+//!   candidates in its range, each case the constant-name send ([`QSim::send_to_name`]); any other id sends nothing
+//!   from a `send` (`if (x->x_sym->s_thing)`) and is the "no such object" post of a `;` part. A `value`'s
+//!   candidates are the named `value`s' cells; any other name is the box's own `vcommon`, made at 0 by every re-bind.
+//!   Refused by name: an id from an open set, a range holding a name another kind of object binds (a table, a text,
+//!   a delay line, `catch~`, `send~`, an unsent `value`), a non-symbol into the name inlets, a `;` target `$k` that is
+//!   no symbol, a `value` re-bind another object sees.
 //!
 //! No lowered object schedules a message holding an id ([`super::QShape::I`] is built): `del` / `metro` send bangs and a
 //! symbol `pipe` stays refused. A run-time symbol that spells `bang`, `float`, `symbol` or `list` used as a
@@ -68,7 +79,8 @@ pub(crate) const PD_SYMBOL: &str = "@hv __pd_symbol";
 /// A run-time symbol reaching an object that does not lower one.
 pub(crate) const QUEUE_SYMID_REFUSAL: &str = "a run-time symbol (a `symbol` box's stored value) into this object is \
      not lowered by the run-time queue (under -fcompat=libpd or pdlang it is lowered into `symbol`, `sel` / `select`, \
-     `route`, `print`, `trigger`, `pack`, `spigot`, `send`, `makefilename` and a message box)";
+     `route`, `print`, `trigger`, `pack`, `spigot`, `send`, `makefilename`, a nameless `value`'s name inlet and a \
+     message box)";
 
 /// A `[symbol]` creation argument that is a nonzero number: Pd's `A_SYMBOL` argument is "bad arguments" (only a 0, an
 /// unfilled `$` argument, reads as the empty symbol), so the box is not created.

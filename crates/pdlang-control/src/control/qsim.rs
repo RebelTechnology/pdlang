@@ -173,8 +173,7 @@ pub(super) struct QSim<'a> {
     /// the tables recording them (symvals/makefilename.rs).
     pub(super) mkfn: super::symvals::makefilename::MkSim,
     /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
-    /// binds; symvals.rs [`QSim::pd_value_switch`]); each `makefilename` a constant `set` re-targets -> its
-    /// format cell.
+    /// binds; symvals.rs [`QSim::pd_value_switch`]).
     pub(super) name_cells: HashMap<usize, u32>,
 }
 

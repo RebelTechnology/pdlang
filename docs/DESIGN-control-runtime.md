@@ -3282,3 +3282,38 @@ stays refused; release irdiff, hvcc mode, 0 differing).
 Semantics, refusals and Pd citations: `control/makefilename.rs`'s module doc. Probes:
 `harness/testdata/mkfn-cycle197/probes` (p197, `vanobj-pd`); unit tests: `control/makefilename_tests.rs` and the
 glibc table `harness/testdata/mkfn-cycle197/glibc_rows.tsv` (made by `glibc_rows.c` beside it).
+
+## 68. Send-name switches and `makefilename`'s `set` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2a)
+
+A libpd / pdlang-mode patch with a send-name switch (`symvals::pd_name_switches`: a nameless `s` / `send` with a
+connected right inlet, a message box with a `;` target `$k`, a nameless `value` with a connected name inlet) goes to
+the run-time queue (plan.rs, as `makefilename`), and the queue's domain analysis (section 67) runs for it too. hvcc
+mode is unchanged (release irdiff, hvcc mode, 0 differing).
+
+- **The id's set.** The id that names the target is recorded in the probe generations (`MkKind::Name(k)`, `k` the
+  `;` part, 0 for a `send` or a `value`), so the analysis bounds it to an id range of the plan's symbol table; an
+  unbounded range or one wider than `MKFN_SET_CAP` is "an id from an open set" (`PD_NAME_OPEN_REFUSAL`). A probe
+  generation switches over every candidate.
+- **The switch.** `If (QCond::BitsEq(id, k))` over the candidates whose ids lie in the range, in id order, each
+  case the constant-name send (`QSim::send_to_name`, the `s` arm's body: the name's receives in bus order, a list
+  into a table's name). A `send`'s candidates are the names its patch's receives bind; any other id sends nothing
+  (`send_*`'s `if (x->x_sym->s_thing)`). A `;` part's other ids of the range are Pd's `binbuf_eval` post, a print
+  line `error: <name>: no such object`. A range holding a name a table, `text`, delay line, `catch~`, `send~` or a
+  `value` without a `vcommon` receive binds is refused (`PD_NAME_BIND_REFUSAL`): Pd would send to that object.
+- **`send`.** One cell holds the name's id, 0 (the empty symbol, `x_sym = &s_`) at creation; a symbol (or a
+  one-symbol list) into the right inlet stores it (`symbolinlet_new`).
+- **`;` targets.** A box with a `$k` target is read as `binbuf_eval` reads it (`symvals::pd_semi_parts`, the box
+  left by `lower_pd_sends`): its local messages to the outlet, then each part's messages (`,` keeps the target) to
+  its target; `$k` comes from the incoming message (`pd_dollar_args`), a constant symbol is a constant target.
+- **`value`.** A cell holds the id of the box's name and a private cell its own `vcommon`: a name a named `value`
+  binds shares that name's cell (`pd_value_cell_node`); any other name is a `vcommon` only this box holds, made at 0
+  by `value_get` and freed by `value_release` when the box leaves it, so every `symbol` into the name inlet sets the
+  private cell to 0. A re-bind another object would see (a send to such a name, a second switched nameless `value`)
+  is refused (`PD_VALUE_REBIND_REFUSAL`).
+- **`makefilename` `set`.** The formats a box can hold are its creation format and those of the constant `set
+  <format>` message boxes connected to it (`mkfn_formats`); with more than one, a cell holds the current format's
+  index (`set` stores it) and every other message is a `QCond::BitsEq` chain over the formats, each format's own
+  constant message or lookup table. Any other `set` (a run-time format) is `PD_MKFN_SET_RT_REFUSAL`.
+
+Semantics, refusals and Pd citations: `control/symvals.rs` and `control/makefilename.rs`'s module docs. Probes:
+`harness/testdata/mkfn-cycle198/probes` (p198, `vanobj-pd`); unit tests: `control/sendname_tests.rs`.
