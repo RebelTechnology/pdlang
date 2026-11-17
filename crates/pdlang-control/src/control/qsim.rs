@@ -1,5 +1,6 @@
 //! Run-time queue path: the evaluator `QSim` that builds the dispatch program.
 
+use super::symvals::{pd_pack_has_sym_slot, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL};
 use super::{
     binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
     float_obj_value, hv_hash_str, is_bang_obj, is_expr_obj, is_hv_prim, is_pd_array_box,
@@ -233,7 +234,7 @@ pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into
 const SYMBOL_HASH_NOTE: &str = "symbol";
 
 impl<'a> QSim<'a> {
-    fn node(&self, i: usize) -> Result<&'a Node, String> {
+    pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
         self.pos
             .get(&i)
             .map(|k| &self.p.nodes[*k])
@@ -344,7 +345,7 @@ impl<'a> QSim<'a> {
         })
     }
 
-    fn bin(
+    pub(super) fn bin(
         &mut self,
         n: &Node,
         out: &mut Vec<QStmt>,
@@ -786,6 +787,12 @@ impl<'a> QSim<'a> {
         if n.name == PD_SYMBOL && n.kind == NodeKind::Object {
             return self.pd_symbol_q(node, n, inlet, msg, out, depth);
         }
+        if n.name == PD_SEL1 && n.kind == NodeKind::Object {
+            return self.pd_sel1_q(node, n, inlet, msg, out, depth);
+        }
+        if n.name == HV_PACK && self.p.compat.follows_pd() && pd_pack_has_sym_slot(n) {
+            return self.pd_pack_q(node, n, inlet, msg, out, depth);
+        }
         if n.kind == NodeKind::Placeholder {
             return self.send_msg_box(node, n, msg, out, depth);
         }
@@ -897,6 +904,13 @@ impl<'a> QSim<'a> {
             if sp.local.is_empty() {
                 return Err(cerr(n, "an empty message box is not supported"));
             }
+            // libpd / pdlang mode: `$k` names argument k of a symbol message or of one holding a run-time symbol
+            // (symvals.rs `pd_dollar_args`); any other message keeps hvcc's indexing of its atoms.
+            let args = if self.p.compat.follows_pd() {
+                super::symvals::pd_dollar_args(msg)
+            } else {
+                msg
+            };
             for part in sp.local {
                 let body = parse_msg_tokens(n, &part, true)?;
                 let mut m = Vec::with_capacity(body.len());
@@ -906,12 +920,7 @@ impl<'a> QSim<'a> {
                         BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
                         BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),
                         BoxAtom::Lit(MAtom::Sym(s)) => m.push(QAtom::Sym(s)),
-                        // A `$k` of a message holding a run-time symbol (Pd's `$1` of `symbol x` is `x`) is S1
-                        // part 2: refused whichever atom it names.
-                        BoxAtom::Dollar(_) if msg.iter().any(|a| matches!(a, QAtom::Id(_))) => {
-                            return Err(cerr(n, QUEUE_SYMID_REFUSAL))
-                        }
-                        BoxAtom::Dollar(k) => match msg.get(k - 1) {
+                        BoxAtom::Dollar(k) => match args.get(k - 1) {
                             Some(x) => m.push(x.clone()),
                             None => {
                                 return Err(cerr(
@@ -919,7 +928,7 @@ impl<'a> QSim<'a> {
                                     &format!(
                                     "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
                                     k,
-                                    msg.len()
+                                    args.len()
                                 ),
                                 ))
                             }
@@ -2071,18 +2080,26 @@ impl<'a> QSim<'a> {
         let nm = n.name.as_str();
         match nm {
             "t" | "trigger" => {
-                let casts = trigger_casts(n)?;
-                // A run-time symbol passes only to the bang and float outlets (symvals.rs).
-                if msg.iter().any(|a| matches!(a, QAtom::Id(_)))
-                    && casts.iter().any(|c| !matches!(c, Cast::B | Cast::F))
+                // libpd / pdlang mode lowers Pd's `s` outlet (symvals.rs); hvcc mode keeps the queue's refusal.
+                let casts = if self.p.compat.follows_pd() {
+                    super::msg::trigger_casts_s(n)?
+                } else {
+                    trigger_casts(n)?
+                };
+                // A message whose selector is a run-time symbol is `trigger_anything`: only `a` and `b` convert it.
+                if matches!(msg.first(), Some(QAtom::Id(_)))
+                    && casts.iter().any(|c| !matches!(c, Cast::A | Cast::B))
                 {
-                    return Err(cerr(n, QUEUE_SYMID_REFUSAL));
+                    return Err(cerr(n, PD_TRIGGER_ANY_REFUSAL));
                 }
                 for k in (0..casts.len()).rev() {
                     match casts[k] {
                         Cast::A => self.emit(node, k, msg, out, depth)?,
                         Cast::B => self.emit(node, k, &[QAtom::Bang], out, depth)?,
-                        // Cycle 72: trigger_casts never yields `s` (the queue keeps its refusal).
+                        Cast::S if self.p.compat.follows_pd() => {
+                            self.pd_trigger_s(n, k, msg, out, depth)?
+                        }
+                        // hvcc mode: trigger_casts never yields `s` (the queue keeps its refusal).
                         Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
                         Cast::F => {
                             // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, Pd's `trigger_list` float outlet
@@ -2313,6 +2330,17 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let route = n.name.ends_with(" route");
+        // libpd / pdlang mode: Pd's `route` on a symbol message or a run-time selector (symvals.rs); `sel` has no
+        // method for a run-time selector.
+        if self.p.compat.follows_pd() {
+            if route {
+                if self.pd_route_sym(n, msg, out, depth)? {
+                    return Ok(());
+                }
+            } else if matches!(msg[0], QAtom::Id(_)) {
+                return Err(cerr(n, PD_SEL_ANY_REFUSAL));
+            }
+        }
         let hsym = hv_hash_str(SYMBOL_HASH_NOTE);
         match &msg[0] {
             QAtom::F(QV::L(_)) => {
