@@ -1,6 +1,6 @@
 //! The public driver: `pdlang [options] <file.pd>` (PLAN D108, D57; docs/CLI.md).
 //!
-//! clang's conventions: `-c` (default) / `-S` / `-emit-llvm`, `-o`, `--target=`, `-O0..-O3`,
+//! clang's conventions: `-c` (default) / `-S` / `-emit-llvm`, `-o`, `--target=`, `-march=`, `-O0..-O3`,
 //! `-g`, `-MD` / `-MF`, `--help`, `--version`, errors as `file:line:col: error: message` on
 //! standard error with exit 1, nothing printed on success, and no output file after a failure.
 //!
@@ -185,16 +185,25 @@ fn report(ds: &[Diagnostic], json: bool, err: &mut dyn Write) {
 
 /// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it and the
 /// mid-end run at `opt` (for the outputs `lib.rs` has no function for: assembly, bitcode, textual
-/// IR). Call it once per module: the pipeline changes the module.
-fn stamp(module: &Module, target: Target, opt: u8) -> Result<TargetMachine, String> {
+/// IR). `cpu` is the native target's `-march=<cpu>` ([`Options::cpu`]). Call it once per module:
+/// the pipeline changes the module.
+fn stamp(
+    module: &Module,
+    target: Target,
+    cpu: Option<&str>,
+    opt: u8,
+) -> Result<TargetMachine, String> {
     let (triple, cpu, features, level, reloc) = match target {
-        Target::Native => (
-            TargetMachine::get_default_triple(),
-            TargetMachine::get_host_cpu_name().to_string(),
-            TargetMachine::get_host_cpu_features().to_string(),
-            OptimizationLevel::Aggressive,
-            RelocMode::PIC,
-        ),
+        Target::Native => {
+            let (cpu, features) = pdlang_codegen::native_cpu_features(cpu);
+            (
+                TargetMachine::get_default_triple(),
+                cpu,
+                features,
+                OptimizationLevel::Aggressive,
+                RelocMode::PIC,
+            )
+        }
         Target::Wasm => (
             TargetMachine::normalize_triple(&TargetTriple::create("wasm32-unknown-unknown")),
             "generic".to_string(),
@@ -228,8 +237,8 @@ fn opt_level(o: &Options) -> u8 {
 /// Stamp the module for `target`, run the mid-end at `opt`, then the target's code generator
 /// once, so the IR printed afterwards is the optimised IR and carries what code generation adds
 /// (the `target-features` attributes): the same text `render-emit-ctx*` writes to its `.ll`.
-fn prepare_ir(module: &Module, target: Target, opt: u8) -> Result<(), String> {
-    let tm = stamp(module, target, opt)?;
+fn prepare_ir(module: &Module, target: Target, cpu: Option<&str>, opt: u8) -> Result<(), String> {
+    let tm = stamp(module, target, cpu, opt)?;
     tm.write_to_memory_buffer(module, FileType::Object)
         .map(|_| ())
         .map_err(|e| format!("could not generate code: {}", e))
@@ -583,14 +592,15 @@ fn emit_all(
     };
 
     let opt = opt_level(o);
+    let cpu = o.cpu.as_deref();
     match &dest.main {
         None => {
             // Standard output: `-S` only (the option parser checked it).
             let text = if o.emit_llvm {
-                prepare_ir(module, o.target, opt)?;
+                prepare_ir(module, o.target, cpu, opt)?;
                 module.print_to_string().to_string()
             } else {
-                let tm = stamp(module, o.target, opt)?;
+                let tm = stamp(module, o.target, cpu, opt)?;
                 let buf = tm
                     .write_to_memory_buffer(module, FileType::Assembly)
                     .map_err(|e| format!("could not generate assembly: {}", e))?;
@@ -606,23 +616,23 @@ fn emit_all(
             staged.push(s);
             match (o.action, o.emit_llvm) {
                 (Action::Object, false) => {
-                    compile::emit_object(module, compile_target(o.target), &tmp, opt)
+                    compile::emit_object(module, compile_target(o.target), &tmp, opt, cpu)
                         .map(|_| ())
                         .map_err(|e| format!("could not generate code: {}", e))?
                 }
                 (Action::Object, true) => {
-                    prepare_ir(module, o.target, opt)?;
+                    prepare_ir(module, o.target, cpu, opt)?;
                     if !module.write_bitcode_to_path(&tmp) {
                         return Err(format!("cannot write bitcode to '{}'", path));
                     }
                 }
                 (Action::Assembly, false) => {
-                    let tm = stamp(module, o.target, opt)?;
+                    let tm = stamp(module, o.target, cpu, opt)?;
                     tm.write_to_file(module, FileType::Assembly, &tmp)
                         .map_err(|e| format!("could not generate assembly: {}", e))?;
                 }
                 (Action::Assembly, true) => {
-                    prepare_ir(module, o.target, opt)?;
+                    prepare_ir(module, o.target, cpu, opt)?;
                     std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
                         .map_err(|e| format!("cannot write '{}': {}", path, e))?;
                 }

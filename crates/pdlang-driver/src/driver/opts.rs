@@ -33,6 +33,9 @@ pub(crate) struct Options {
     pub(crate) action: Action,
     pub(crate) emit_llvm: bool,
     pub(crate) target: Target,
+    /// `-march=<cpu>` (the last one wins): the native target's LLVM CPU, with that CPU's default
+    /// features. `None` = the host's CPU and features (no flag, or `-march=native`).
+    pub(crate) cpu: Option<String>,
     /// `-O<n>`: the mid-end level (`pdlang_codegen::midend`); `None` means -O2 (docs/CLI.md).
     pub(crate) opt_level: Option<u8>,
     /// `-g`: accepted and recorded; no debug information is emitted yet.
@@ -124,6 +127,9 @@ OPTIONS:
                           first as hvcc's -p (hvcc). A <dir> that does not exist is ignored.
   --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F, hard float), or the
                           host triple (the default).
+  -march=<cpu>            The CPU of the host target: an LLVM CPU name (x86-64, haswell, ...)
+                          with its own default features, or native (the default: this host's
+                          CPU and features). Not with another --target.
   -O0, -O1, -O2, -O3      The LLVM IR optimisation level. -O0 runs no optimisation
                           pipeline; -O1..-O3 run LLVM's default<O1>..<O3>. The default is -O2.
   -g                      Accepted. No debug information is emitted yet.
@@ -193,6 +199,7 @@ const KNOWN: &[&str] = &[
     "-o",
     "-I",
     "--target=",
+    "-march=",
     "-O0",
     "-O1",
     "-O2",
@@ -243,6 +250,50 @@ pub(crate) fn parse_target(value: &str, host_triple: &str) -> Result<Target, Usa
             )],
         }),
     }
+}
+
+/// The CPU a `-march=<value>` selects for `target` ([`Options::cpu`]): `None` for `native`, else
+/// the LLVM CPU name. As clang: a CPU outside [`pdlang_codegen::X86_64_CPUS`] is "unknown target
+/// CPU" with the valid values in a note (on a host that is not x86_64 every name but `native` is
+/// unknown); `-march=` with the wasm32 or thumbv7em target is "unsupported option" (their CPU is
+/// fixed: generic, cortex-m4). The internal `render-emit-*` commands share it.
+pub(crate) fn parse_march(
+    value: &str,
+    target: Target,
+    host_triple: &str,
+) -> Result<Option<String>, UsageError> {
+    let other = match target {
+        Target::Native => None,
+        Target::Wasm => Some("wasm32-unknown-unknown"),
+        Target::Arm => Some(pdlang_codegen::ARM_TRIPLE),
+    };
+    if let Some(triple) = other {
+        return Err(err(format!(
+            "unsupported option '-march=' for target '{}'",
+            triple
+        )));
+    }
+    if value == "native" {
+        return Ok(None);
+    }
+    let x86_64 = host_triple.starts_with("x86_64-");
+    if x86_64 && pdlang_codegen::X86_64_CPUS.contains(&value) {
+        return Ok(Some(value.to_string()));
+    }
+    Err(UsageError {
+        message: format!("unknown target CPU '{}'", value),
+        notes: vec![if x86_64 {
+            format!(
+                "valid target CPU values are: {}",
+                pdlang_codegen::X86_64_CPUS.join(", ")
+            )
+        } else {
+            format!(
+                "pdlang knows the CPU names of x86_64 hosts only; on this host ({}) the value is native",
+                host_triple
+            )
+        }],
+    })
 }
 
 fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
@@ -299,6 +350,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         action: Action::Object,
         emit_llvm: false,
         target: Target::Native,
+        cpu: None,
         opt_level: None,
         debug: false,
         verbose: false,
@@ -315,6 +367,8 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         no_finite_math: false,
     };
     let mut inputs: Vec<String> = Vec::new();
+    // `-march=<cpu>`, the last one; checked against the target after every option is read.
+    let mut march: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -357,6 +411,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("--target=") => {
                 o.target = parse_target(&a["--target=".len()..], host_triple)?
             }
+            _ if a.starts_with("-march=") => march = Some(a["-march=".len()..].to_string()),
             _ if a.starts_with("--max-sample-rate=") => {
                 o.max_sample_rate = Some(parse_hz(&a["--max-sample-rate=".len()..])?)
             }
@@ -421,6 +476,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             })
         }
     }
+    if let Some(v) = &march {
+        o.cpu = parse_march(v, o.target, host_triple)?;
+    }
     if o.depfile_path.is_some() && !o.depfile {
         return Err(err("'-MF' needs '-MD'"));
     }
@@ -450,6 +508,11 @@ fn quoted(v: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
+
+/// `-march=<cpu>`: the parse, `native`, an unknown CPU, a non-host target.
+#[cfg(test)]
+#[path = "march_tests.rs"]
+mod march_tests;
 
 #[cfg(test)]
 mod tests {

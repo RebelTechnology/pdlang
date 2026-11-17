@@ -14,7 +14,7 @@
 //! (`stamp` / `prepare_ir` in `crates/pdlang-driver/src/driver/mod.rs`).
 
 use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
-use crate::{emit_arm_object_opt, emit_native_object_opt, emit_object_for_triple_opt};
+use crate::{emit_arm_object_opt, emit_native_object_cpu, emit_object_for_triple_opt};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
@@ -159,14 +159,26 @@ pub fn build<'ctx, E>(
 }
 
 /// Emit `module` to an object file at `out` for `target` at mid-end level `opt`; returns the
-/// triple used.
-pub fn emit_object(module: &Module, target: Target, out: &Path, opt: u8) -> Result<String, String> {
-    match target {
-        Target::Native => emit_native_object_opt(module, out, opt),
-        Target::Wasm => {
+/// triple used. `cpu` is the native target's `-march=<cpu>` (`None` = the host's CPU and
+/// features, [`crate::native_cpu_features`]); the wasm32 and thumbv7em targets have a fixed CPU
+/// and refuse one.
+pub fn emit_object(
+    module: &Module,
+    target: Target,
+    out: &Path,
+    opt: u8,
+    cpu: Option<&str>,
+) -> Result<String, String> {
+    match (target, cpu) {
+        (Target::Native, _) => emit_native_object_cpu(module, out, opt, cpu),
+        (_, Some(c)) => Err(format!(
+            "a CPU ('{}') is selectable for the native target only",
+            c
+        )),
+        (Target::Wasm, None) => {
             emit_object_for_triple_opt(module, out, "wasm32-unknown-unknown", "generic", "", opt)
         }
-        Target::Arm => emit_arm_object_opt(module, out, opt),
+        (Target::Arm, None) => emit_arm_object_opt(module, out, opt),
     }
 }
 

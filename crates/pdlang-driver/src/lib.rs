@@ -25,7 +25,8 @@
 //! hard-float CC). Options, anywhere after the command:
 //! `--noise-seed s1[,s2..]` (the seeds hvcc baked into its `cRandom_init` calls,
 //! one per `noise~` in file order) and `--max-sample-rate[=]<hz>` (the compile-time
-//! capacity of every `delwrite~` table; default 96000, 48000 on ARM).
+//! capacity of every `delwrite~` table; default 96000, 48000 on ARM), and the public driver's
+//! `-fcompat=`, `-O<n>`, `-I` and `-march=<cpu>` (the native commands only: the object's CPU).
 //!
 //! Any first argument that is not one of those commands goes to the driver, which handles
 //! `--help` (stdout, exit 0), no arguments (an error, exit 1) and an unknown command (an
@@ -56,7 +57,7 @@ pub fn main_entry() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd|pdlang|owl] [-I <dir>]...\n\
+     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd|pdlang|owl] [-I <dir>]... [-march=<cpu>]\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -285,6 +286,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `-march=<cpu>`, anywhere in the argv, as the public driver: the native object's CPU.
+    let (args, cpu) = match split_march(&args, target) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     let default_sr = match target {
         Target::Arm => DEFAULT_MAX_SR_ARM,
         _ => DEFAULT_MAX_SR,
@@ -370,7 +379,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     };
     println!("== graph-walk module verified OK ==");
 
-    match compile::emit_object(&module, target, &obj, opt) {
+    match compile::emit_object(&module, target, &obj, opt, cpu.as_deref()) {
         Ok(triple) => println!(
             "== emitted {} object: {} (triple {}) ==",
             match target {
@@ -493,6 +502,43 @@ fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), S
         }
     }
     Ok((rest, compat.unwrap_or_default()))
+}
+
+/// Strip every `-march=<cpu>` from the argv (the public driver's spelling, clang's; the last one
+/// wins). The CPU of the native object (`driver::opts::parse_march`: `None` = the host's, also for
+/// `-march=native`); an unknown CPU, or any `-march=` on the `-wasm` / `-arm` commands, is a usage
+/// error in the driver's words.
+fn split_march(args: &[String], target: Target) -> Result<(Vec<String>, Option<String>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut march: Option<&str> = None;
+    for a in args {
+        match a.strip_prefix("-march=") {
+            Some(v) => march = Some(v),
+            None => rest.push(a.clone()),
+        }
+    }
+    let Some(v) = march else {
+        return Ok((rest, None));
+    };
+    let host = inkwell::targets::TargetMachine::get_default_triple()
+        .as_str()
+        .to_string_lossy()
+        .to_string();
+    let target = match target {
+        Target::Native => driver::opts::Target::Native,
+        Target::Wasm => driver::opts::Target::Wasm,
+        Target::Arm => driver::opts::Target::Arm,
+    };
+    match driver::opts::parse_march(v, target, &host) {
+        Ok(cpu) => Ok((rest, cpu)),
+        Err(e) => {
+            let mut s = format!("pdlang: error: {}", e.message);
+            for n in &e.notes {
+                s.push_str(&format!("\npdlang: note: {}", n));
+            }
+            Err(s)
+        }
+    }
 }
 
 /// Strip `--noise-seed <s1[,s2..]>` (or `--noise-seed=<..>`) from the argv.
