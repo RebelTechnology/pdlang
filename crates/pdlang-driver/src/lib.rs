@@ -342,6 +342,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         include: &include,
         // No fast-math flag here: the mode's default (on only in owl mode), as the driver's.
         finite_math_only: compat == pdparse::CompatMode::Owl,
+        // The render commands always take libm's maths (the public driver's `-fmath=host` is not theirs).
+        math_host: false,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated

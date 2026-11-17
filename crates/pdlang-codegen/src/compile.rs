@@ -22,6 +22,8 @@ use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
 
+pub mod hostmath;
+
 /// The module name every compile gives its module.
 pub(crate) const MODULE_NAME: &str = "pdlang_graph";
 
@@ -65,6 +67,9 @@ pub struct Request<'a> {
     /// default): in hvcc and owl mode every `llvm.maxnum.f32` / `llvm.minnum.f32` call gets the
     /// `nnan` flag ([`mark_minmax_nnan`]); the pd modes ignore it.
     pub finite_math_only: bool,
+    /// `-fmath=host`: every transcendental maths call becomes a call to its host import
+    /// (`pdlang_expf`, ...; [`hostmath::import_host_maths`]). `false`: libm / LLVM intrinsics.
+    pub math_host: bool,
 }
 
 /// The intrinsics that `finite_math_only` marks `nnan`.
@@ -147,6 +152,9 @@ pub fn build<'ctx, E>(
     if req.finite_math_only && req.compat.follows_hvcc() {
         mark_minmax_nnan(&module);
     }
+    if req.math_host {
+        hostmath::import_host_maths(&module);
+    }
     if let Err(e) = module.verify() {
         return Err(Failure::Verify(e.to_string()));
     }
@@ -200,6 +208,7 @@ mod tests {
             abi,
             include: &[],
             finite_math_only: false,
+            math_host: false,
         }
     }
 

@@ -1093,3 +1093,121 @@ fn fast_math_is_unused_in_the_pd_modes() {
         );
     }
 }
+
+/// An `expr~` with pow, sin and atan2 on an `osc~`, and a `mtof~` (hvcc mode: powf, sinf, atan2f,
+/// expf; the pd modes: pow, sinf, atan2, exp).
+const HOSTMATH: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n\
+                        #X obj 30 60 expr~ pow($v1 \\, 1.5) + sin($v1) + atan2($v1 \\, 2);\n\
+                        #X obj 230 60 mtof~;\n#X obj 30 100 dac~;\n\
+                        #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n";
+
+/// `-fmath=host`: the optimised IR calls the `pdlang_*` imports and no transcendental libm
+/// function or intrinsic, the header declares each import with libm's prototype after the hooks;
+/// `-fmath=libm` is the default IR and header; a bad value and owl mode are usage errors.
+#[test]
+fn fmath_host_calls_the_imports_and_the_header_declares_them() {
+    let d = Dir::new("hostmath");
+    let pd = d.write("p_hm.pd", HOSTMATH);
+    let ir = |args: &[&str]| {
+        let mut a = vec!["-S", "-emit-llvm", "-o", "-", pd.as_str()];
+        a.extend_from_slice(args);
+        let (rc, out, err) = drive(&a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", args);
+        out
+    };
+    let header = |args: &[&str]| {
+        let h = d.p("p_hm.h");
+        let e = format!("-emit-header={}", h);
+        let mut a = vec!["-c", e.as_str(), "-o", "p_hm.o", pd.as_str()];
+        let o = d.p("p_hm.o");
+        a[3] = o.as_str();
+        a.extend_from_slice(args);
+        let (rc, out, err) = drive(&a);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{:?}", args);
+        std::fs::read_to_string(&h).unwrap()
+    };
+    let libm = [
+        "@powf(",
+        "@sinf(",
+        "@atan2f(",
+        "@expf(",
+        "@pow(",
+        "@atan2(",
+        "@exp(",
+        "@llvm.pow.",
+        "@llvm.exp.",
+        "@llvm.sin.",
+    ];
+    for (mode, imports) in [
+        (
+            "-fcompat=hvcc",
+            &[
+                "float pdlang_atan2f(float, float);",
+                "float pdlang_expf(float);",
+                "float pdlang_powf(float, float);",
+                "float pdlang_sinf(float);",
+            ][..],
+        ),
+        (
+            "-fcompat=pdlang",
+            &[
+                "double pdlang_atan2(double, double);",
+                "double pdlang_exp(double);",
+                "double pdlang_pow(double, double);",
+                "float pdlang_sinf(float);",
+            ][..],
+        ),
+    ] {
+        let off = ir(&[mode]);
+        assert_eq!(ir(&[mode, "-fmath=libm"]), off, "{}", mode);
+        assert_eq!(ir(&[mode, "-fmath=host", "-fmath=libm"]), off, "{}", mode);
+        assert!(libm.iter().any(|n| off.contains(n)), "{}: {}", mode, off);
+        let on = ir(&[mode, "-fmath=host"]);
+        for n in libm {
+            assert!(!on.contains(n), "{}: {} left\n{}", mode, n, on);
+        }
+        for p in imports {
+            let name = p.split(['(', ' ']).nth(1).unwrap();
+            assert!(
+                on.contains(&format!("@{}(", name)),
+                "{}: {}\n{}",
+                mode,
+                name,
+                on
+            );
+        }
+        let h_off = header(&[mode]);
+        assert!(!h_off.contains("-fmath=host"), "{}", h_off);
+        let h = header(&[mode, "-fmath=host"]);
+        let at = h
+            .find("/* -fmath=host: the host must define these maths functions")
+            .unwrap_or_else(|| panic!("{}", h));
+        assert!(h.find("void pdlang_process(").unwrap() < at, "{}", h);
+        let block: Vec<&str> = h[at..]
+            .lines()
+            .skip_while(|l| !l.is_empty())
+            .skip(1)
+            .take_while(|l| !l.is_empty())
+            .collect();
+        assert_eq!(block, imports, "{}: {}", mode, h);
+    }
+    let (rc, _, err) = drive(&["-fmath=fastest", &pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err.lines().collect::<Vec<_>>(),
+        vec![
+            "pdlang: error: invalid value 'fastest' in '-fmath=fastest'",
+            "pdlang: note: the values are: libm (the default) and host",
+        ]
+    );
+    let (rc, _, err) = drive(&["-fcompat=owl", "-fmath=host", &pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.starts_with(
+            "pdlang: error: invalid argument '-fmath=host' not allowed with '-fcompat=owl'\n"
+        ),
+        "{}",
+        err
+    );
+    assert!(!std::path::Path::new(&d.p("x.o")).exists());
+}

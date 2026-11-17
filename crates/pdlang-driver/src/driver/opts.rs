@@ -65,6 +65,9 @@ pub(crate) struct Options {
     pub(crate) finite_math: Option<String>,
     /// Whether the last of those flags was a `-fno-*` form: it turns off owl mode's default.
     pub(crate) no_finite_math: bool,
+    /// `-fmath=host` (the last `-fmath=` wins; default `libm`): the transcendental maths calls
+    /// the host's `pdlang_*` imports (`pdlang_codegen::compile::hostmath`).
+    pub(crate) math_host: bool,
 }
 
 impl Options {
@@ -155,6 +158,11 @@ OPTIONS:
                           modes ignore it with a warning. Off by default (on with
                           -fcompat=owl); -fno-fast-math and -fno-finite-math-only turn it off
                           (the last flag wins).
+  -fmath=<libm|host>      Where the transcendental maths (exp, log, pow, sin, cos, ...) comes
+                          from: libm and LLVM's intrinsics, inline (the default), or the host:
+                          the object calls pdlang_<libm name> (pdlang_expf, pdlang_pow, ...),
+                          with libm's signature, and the host defines each one (-emit-header
+                          declares them). Not with -fcompat=owl.
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -210,6 +218,7 @@ const KNOWN: &[&str] = &[
     "-emit-header",
     "-fdiagnostics-format=",
     "-fcompat=",
+    "-fmath=",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -326,6 +335,21 @@ pub(crate) fn compat_error(value: &str) -> String {
     }
 }
 
+/// The value of `-fmath=<v>`: `libm` (false) or `host` (true).
+fn parse_math(value: &str) -> Result<bool, UsageError> {
+    match value {
+        "libm" => Ok(false),
+        "host" => Ok(true),
+        v => Err(UsageError {
+            message: format!("invalid value '{}' in '-fmath={}'", v, v),
+            notes: vec!["the values are: libm (the default) and host".to_string()],
+        }),
+    }
+}
+
+/// The note under `-fmath=host` with `-fcompat=owl`.
+const MATH_OWL_NOTE: &str = "owl mode calls OwlProgram's kernels itself; for the OWL build use -fcompat=hvcc or pdlang with -fmath=host and the host's maths map";
+
 fn parse_hz(value: &str) -> Result<u32, UsageError> {
     let hz: u32 = value.trim().parse().map_err(|e| {
         err(format!(
@@ -365,6 +389,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         include: Vec::new(),
         finite_math: None,
         no_finite_math: false,
+        math_host: false,
     };
     let mut inputs: Vec<String> = Vec::new();
     // `-march=<cpu>`, the last one; checked against the target after every option is read.
@@ -443,6 +468,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("-fcompat=") => {
                 o.compat = parse_compat(&a["-fcompat=".len()..])?;
             }
+            _ if a.starts_with("-fmath=") => o.math_host = parse_math(&a["-fmath=".len()..])?,
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
                 o.output = Some(a[2..].to_string());
@@ -478,6 +504,12 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
     }
     if let Some(v) = &march {
         o.cpu = parse_march(v, o.target, host_triple)?;
+    }
+    if o.math_host && o.compat == pdlang_front::pdparse::CompatMode::Owl {
+        return Err(UsageError {
+            message: "invalid argument '-fmath=host' not allowed with '-fcompat=owl'".to_string(),
+            notes: vec![MATH_OWL_NOTE.to_string()],
+        });
     }
     if o.depfile_path.is_some() && !o.depfile {
         return Err(err("'-MF' needs '-MD'"));
@@ -804,6 +836,7 @@ mod tests {
             "-ffinite-math-only",
             "-fno-fast-math",
             "-fno-finite-math-only",
+            "-fmath=<libm|host>",
             "--max-sample-rate",
             "--noise-seed",
             "--random-seed",
@@ -817,5 +850,47 @@ mod tests {
             HELP.lines().all(|l| l.len() <= 100),
             "a help line is too long"
         );
+    }
+
+    /// `-fmath=`: `libm` by default, `host` turns the imports on, the last one wins, in every mode
+    /// but owl and with every target; another value is clang's "invalid value" with the values in a
+    /// note; with `-fcompat=owl` (either order) a usage error.
+    #[test]
+    fn fmath_is_parsed() {
+        let host = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).math_host
+        };
+        assert!(!host(&[]));
+        assert!(!host(&["-fmath=libm"]));
+        assert!(host(&["-fmath=host"]));
+        assert!(!host(&["-fmath=host", "-fmath=libm"]));
+        assert!(host(&["-fmath=libm", "-fmath=host"]));
+        for m in ["hvcc", "libpd", "pdlang"] {
+            let c = format!("-fcompat={m}");
+            assert!(host(&[c.as_str(), "-fmath=host"]), "{m}");
+            for t in ["--target=wasm32", "--target=thumbv7em-none-eabihf"] {
+                assert!(host(&[c.as_str(), t, "-fmath=host"]), "{m} {t}");
+            }
+        }
+        let e = p(&["-fmath=fast", "x.pd"]).expect_err("bad value");
+        assert_eq!(e.message, "invalid value 'fast' in '-fmath=fast'");
+        assert_eq!(e.notes, vec!["the values are: libm (the default) and host"]);
+        let e = p(&["-fmath=", "x.pd"]).expect_err("empty value");
+        assert_eq!(e.message, "invalid value '' in '-fmath='");
+        for a in [
+            ["-fcompat=owl", "-fmath=host"],
+            ["-fmath=host", "-fcompat=owl"],
+        ] {
+            let e = p(&[a[0], a[1], "x.pd"]).expect_err("owl refuses it");
+            assert_eq!(
+                e.message,
+                "invalid argument '-fmath=host' not allowed with '-fcompat=owl'"
+            );
+            assert_eq!(e.notes, vec![MATH_OWL_NOTE]);
+        }
+        assert!(!host(&["-fcompat=owl", "-fmath=libm"]));
+        assert_eq!(suggestion("--fmath"), Some("-fmath="));
     }
 }
