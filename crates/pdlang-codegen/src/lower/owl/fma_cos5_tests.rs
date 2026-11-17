@@ -1,5 +1,7 @@
 //! Owl mode's fma split (`split_owl_fma`, O4), the fork's 5th-order `cos~` (`owl-cos5`, O6) and
 //! `bp~`'s `pow 2` as `fast_powf` (`owl-pow`), against hvcc mode on the same patch.
+// 6.28319 is the patches' literal (`cos~.pd`), not f32::consts::TAU.
+#![allow(clippy::approx_constant)]
 
 use super::split_owl_fma;
 use crate::lower::build_module_from_graph;
