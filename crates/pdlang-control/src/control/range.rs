@@ -190,8 +190,32 @@ impl Iv {
                     _ => Iv::TOP,
                 }
             }
+            BinOp::ModBi | BinOp::PdModUni => Iv::int_mod(op, a, b),
             _ => Iv::TOP,
         }
+    }
+
+    /// `%` (`ModBi`: `(int) f % (int) k`, 0 for `(int) k == 0`; C's remainder, the sign of `f`) and Pd's `mod`
+    /// (`PdModUni`: `n2 = |(int) k|`, 0 -> 1, the remainder made non-negative) over intervals, for a divisor
+    /// inside the int range (otherwise TOP): every remainder is below the largest `|(int) k|` in magnitude, and
+    /// `%`'s is non-negative for a dividend in `[0, 2^31)`. Neither is NaN.
+    fn int_mod(op: BinOp, a: &Iv, b: &Iv) -> Iv {
+        let lim = 2_147_483_648.0;
+        if b.nan || b.empty() || !(b.lo > -lim && b.hi < lim) {
+            return Iv::TOP;
+        }
+        let m = b.lo.trunc().abs().max(b.hi.trunc().abs());
+        // The int remainder's largest magnitude, as the f32 it rounds to (above 2^24 that may be `m` itself).
+        let top = (((m - 1.0).max(0.0)) as f32) as f64;
+        if op == BinOp::PdModUni {
+            return Iv::range(0.0, top);
+        }
+        let lo = if !a.nan && !a.empty() && a.lo >= 0.0 && a.hi < lim {
+            0.0
+        } else {
+            -top
+        };
+        Iv::range(lo, top)
     }
 }
 

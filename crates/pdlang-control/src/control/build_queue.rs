@@ -1,5 +1,8 @@
 //! Shared dispatch bodies and `build_queue`, the run-time queue path's entry point.
 
+use super::symvals::makefilename::{
+    is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
+};
 use super::{
     assume_param_range, binop_always_stateful, binop_of, c_float_literal, cerr, delay_slot_count,
     env_args, exclusive_pairs, expand_queue, host_params, host_send_of, hv_hash_str, init_class,
@@ -524,6 +527,8 @@ struct BqCtx {
     tab_defs: HashMap<String, Vec<f32>>,
     arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
     mtab_init: HashMap<String, Vec<f32>>,
+    /// The pd-mode `makefilename` domains the generation reads ([`bq_mkfn_domains`]), probe or final.
+    mkfn: MkSim,
 }
 
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
@@ -547,7 +552,7 @@ fn build_queue_with(
     let (delays, delay_of, pd_pipe) = bq_delays(patch, &g)?;
     let inits = bq_inits(patch, &g)?;
     let (rand_init, tab_defs, arr_spec, mtab_init) = bq_tables(patch)?;
-    let c = BqCtx {
+    let mut c = BqCtx {
         g,
         b,
         host_names,
@@ -562,8 +567,10 @@ fn build_queue_with(
         tab_defs,
         arr_spec,
         mtab_init,
+        mkfn: MkSim::default(),
     };
-    let (pass0, shared) = bq_passes(patch, &c)?;
+    let syms = bq_mkfn_domains(patch, &mut c, &params)?;
+    let (pass0, shared) = bq_passes(patch, &c, syms)?;
     bq_finish(patch, &c, pass0, shared, params, plain_host)
 }
 
@@ -976,8 +983,71 @@ fn bq_tables(
     Ok((rand_init, tab_defs, arr_spec, mtab_init))
 }
 
-/// Phase 10: the generation, run twice ([`bq_pass`]); pass 1's shared program is checked against pass 0's.
-fn bq_passes<'q>(patch: &Patch, c: &'q BqCtx) -> Result<(BqPass<'q>, SharedPlan), String> {
+/// Rule I's declared ranges: receiver hash -> [min, max] of every PARAMETER_IN entry with a finite range (empty
+/// under the internal opt-out PDLANG_ASSUME_PARAM_RANGE=0).
+fn bq_param_ranges(params: &[HostParam]) -> HashMap<u32, (f32, f32)> {
+    if !assume_param_range() {
+        return HashMap::new();
+    }
+    params
+        .iter()
+        .filter(|p| p.ptype == 0 && p.min.is_finite() && p.max.is_finite() && p.min <= p.max)
+        .map(|p| (p.hash, (p.min, p.max)))
+        .collect()
+}
+
+/// Phase 9b (libpd / pdlang mode, a patch with a `makefilename`): the domains of each box's run-time inputs
+/// (symvals/makefilename.rs), from probe generations of pass 0 and Rule I's interval analysis over each, until
+/// they are stable; the symbol table the last probe made, which the generation starts from (every id keeps its
+/// value). Any other patch: nothing is run, the default table.
+fn bq_mkfn_domains(
+    patch: &Patch,
+    c: &mut BqCtx,
+    params: &[HostParam],
+) -> Result<super::SymTab, String> {
+    let mut syms = super::SymTab::default();
+    if !patch.compat.follows_pd() || !c.g.p.nodes.iter().any(is_pd_mkfn_box) {
+        return Ok(syms);
+    }
+    let ranges = bq_param_ranges(params);
+    let mut doms = MkDoms::default();
+    let mut stable = false;
+    for _ in 0..MKFN_ROUNDS {
+        c.mkfn = MkSim {
+            probe: true,
+            doms: doms.clone(),
+            probe_tabs: HashMap::new(),
+        };
+        let (sim, sig_cells, osc_cells, _envs, snaps) = bq_pass(patch, c, 0, syms.clone())?;
+        let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
+        let facts = super::range_facts(&sim.targets, &sim.cells, &ext, &ranges);
+        let nd = mkfn_domains(&sim.targets, &sim.mkfn.probe_tabs, facts.as_ref());
+        syms = sim.syms.clone();
+        if nd == doms {
+            stable = true;
+            break;
+        }
+        doms = nd;
+    }
+    if !stable {
+        // A chain that never settles: its run-time symbols are open.
+        doms.retain(|(_, k), _| *k == MkKind::F);
+    }
+    c.mkfn = MkSim {
+        probe: false,
+        doms,
+        probe_tabs: HashMap::new(),
+    };
+    Ok(syms)
+}
+
+/// Phase 10: the generation, run twice ([`bq_pass`]) from the symbol table `syms0`; pass 1's shared program is
+/// checked against pass 0's.
+fn bq_passes<'q>(
+    patch: &Patch,
+    c: &'q BqCtx,
+    syms0: super::SymTab,
+) -> Result<(BqPass<'q>, SharedPlan), String> {
     // Cycle 74 (w1-fm10, B77 (b)): two passes of the SAME generation. Pass 0 = the flat program (as before, bounded
     // by MAX_QUEUE_FLAT_STMTS): every analysis below reads it, every refusal is its own. Pass 1 = MEMO mode: each
     // (node, inlet, message) send generated once as a proc; `share_plan` then outlines the procs reached from two
@@ -987,7 +1057,10 @@ fn bq_passes<'q>(patch: &Patch, c: &'q BqCtx) -> Result<(BqPass<'q>, SharedPlan)
     let mut shared: Option<SharedPlan> = None;
     for pass in 0..2 {
         // Pass 1 gives every symbol pass 0's id (the shared bodies hold the same constants).
-        let syms = pass0.as_ref().map(|p| p.0.syms.clone()).unwrap_or_default();
+        let syms = pass0
+            .as_ref()
+            .map(|p| p.0.syms.clone())
+            .unwrap_or_else(|| syms0.clone());
         let (sim, sig_cells, osc_cells, envs, snaps) = bq_pass(patch, c, pass, syms)?;
         if pass == 0 {
             pass0 = Some((sim, sig_cells, osc_cells, envs, snaps));
@@ -1103,6 +1176,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         init_gen: false,
         syms: super::SymTab::default(),
         text_cells: HashMap::new(),
+        mkfn: c.mkfn.clone(),
     }
 }
 
@@ -1813,15 +1887,7 @@ fn bq_delay_bounds(
     // finite range); cycle 79: the default (the host contract), None only under the internal opt-out
     // PDLANG_ASSUME_PARAM_RANGE=0 (Rule I is not called).
     let ranges: Option<HashMap<u32, (f32, f32)>> = if assume_param_range() {
-        Some(
-            params
-                .iter()
-                .filter(|p| {
-                    p.ptype == 0 && p.min.is_finite() && p.max.is_finite() && p.min <= p.max
-                })
-                .map(|p| (p.hash, (p.min, p.max)))
-                .collect(),
-        )
+        Some(bq_param_ranges(params))
     } else {
         None
     };

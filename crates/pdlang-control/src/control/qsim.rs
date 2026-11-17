@@ -169,6 +169,9 @@ pub(super) struct QSim<'a> {
     pub(super) syms: super::SymTab,
     /// Each pd-mode `text get` with a connected field inlet -> its first cell (`x_f1`, `x_f2`; symvals/text.rs).
     pub(super) text_cells: HashMap<usize, u32>,
+    /// The pd-mode `makefilename` state: the domains of each box's run-time inputs and, in a probe generation,
+    /// the tables recording them (symvals/makefilename.rs).
+    pub(super) mkfn: super::symvals::makefilename::MkSim,
 }
 
 /// `atom_string` of a symbol atom (src/m_atom.c:83-109): a backslash before each `;`, `,`, `\`, space and a `$`
@@ -829,6 +832,10 @@ impl<'a> QSim<'a> {
         // libpd / pdlang mode's read-only `text` (x_text.c; symvals/text.rs).
         if self.p.compat.follows_pd() && super::symvals::text::is_pd_text_box(n) {
             return self.pd_text_q(node, n, inlet, msg, out, depth);
+        }
+        // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
+        if self.p.compat.follows_pd() && super::symvals::makefilename::is_pd_mkfn_box(n) {
+            return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
         // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c). Cycle 162
         // (w1-ctltr4): and `tabread4`.

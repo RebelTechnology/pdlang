@@ -762,6 +762,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if super::symvals::text::is_pd_text_box(n) && patch.compat.follows_pd() {
             continue;
         }
+        // And `makefilename` over finite input sets (symvals/makefilename.rs refuses each input it does not build
+        // by name); hvcc mode keeps the class refused.
+        if super::symvals::makefilename::is_pd_mkfn_box(n) && patch.compat.follows_pd() {
+            continue;
+        }
         // Cycle 158 (w1-mtab, D5 / B88): and a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
         // refuse a box naming no table of the patch, an `array define` table included). Cycle 162: `tabread4` too.
         if n.kind == NodeKind::Object
