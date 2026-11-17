@@ -7,7 +7,7 @@
 //! what `text_nthline` (x_text.c:229-248) finds: the atoms up to a terminator, the last unterminated run of atoms
 //! one more line, two terminators in a row an empty line. A box naming the text reads it:
 //!
-//! * `text get` (`text_get_float`, x_text.c:813-865): a float `f` reads line `(int) f`. With a negative field
+//! * `text get` (`text_get_float`, x_text.c:813-857): a float `f` reads line `(int) f`. With a negative field
 //!   number (`x_f1 < 0`, the default -1) the right outlet first sends 1 for a line ended by `,` and 0 otherwise,
 //!   then the left outlet the whole line; a line past the end (or a negative one) sends 2 and an empty list. With a
 //!   field number `x_f1 >= 0` it sends `x_f2` atoms (default 1) from field `x_f1`, nothing for a line past the end,
@@ -32,7 +32,8 @@
 //! `write`; `text set` / `insert` / `delete` / `fromlist`; a send to the text's name), the pointer outlet into
 //! anything but `print` and `-s` pointer clients, the name inlets, `text tolist` / `search` / `sequence` (part 2),
 //! a client of no text or of a name two texts define, contents with `$` atoms, and every message Pd posts an error
-//! for. The one difference from Pd that remains: a field request past a line's end or a negative field count from
+//! for (a bang into `text get`, which has only a float method: `pd_defaultbang` -> `pd_defaultanything`'s "no
+//! method for 'bang'", src/m_class.c:298-308). The one difference from Pd that remains: a field request past a line's end or a negative field count from
 //! a run-time field inlet outputs nothing, as in Pd, but without Pd's error post (a constant request that can be
 //! past the end of some line is refused).
 
