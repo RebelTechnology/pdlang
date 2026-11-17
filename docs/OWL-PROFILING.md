@@ -7,7 +7,8 @@ apart:
   only Cortex-M4 numbers that count as measured. Section 8 is the latest full run (cycle 171): on-device
   cycles/sample and, for the first time, on-device audio parity (USB capture).
 - **Static estimates** (section 5), produced in the build image without hardware: `llvm-mca -mcpu=cortex-m4`,
-  soft-float call counts and thumbv7em `.text`. They are upper or lower bounds and never a cycle count.
+  soft-float call counts and thumbv7em `.text`. They are upper or lower bounds and never a cycle count. Section 9 is
+  the soft-double census: every `__aeabi_*` double call site of an object, per function, Pd object and rate.
 
 `docs/BENCH.md` has the full method and the x86-64 numbers for each change. This file summarises the Cortex-M4 side
 and points there. Update it whenever a new pedal run or a new Cortex-M4 estimate comes in.
@@ -390,3 +391,154 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
 **Compile time.** `s1_timepasses.sh`: `opt M4 -passes="$PIPE" -disable-output -time-passes p.O0.ll` (the mid-end, by
 pass), `-time-trace -time-trace-file=t.json` (Chrome trace), `llc M4 -O2 -filetype=obj -time-passes p.bc` (the code
 generator). fm1 pdlang mode, thumbv7em: 655 ms in all, mid-end 0.21 s, code generation 0.34 s.
+
+## 9. The soft-double census (static, pdlang 3e309732)
+
+Which software double-precision calls a thumbv7em object still makes, by function, Pd object and rate, in the default
+build and under `-fprecision=single` (`docs/DESIGN-inexact.md` section 5, step S6). It is a count of call sites, not
+of calls executed, and no cycle count: the pedal measures what the sites cost (section 9.4). Evidence: the loop repo's
+`evidence/cycle201/w4-aeabi/` (`census.log`, `census/` with the TSVs and `summary.txt`, the `diff_*.tsv` per set,
+`per_function.tsv`, `post.sh`).
+
+### 9.1 Method
+
+`ci/container.sh run python3 harness/aeabi_census.py --pdlang <release pdlang> --out <dir> --jobs 8` (self-test
+`harness/test_aeabi_census.py`; `--help` has the rules). Each row is built twice per spec with the public driver,
+`pdlang -c` and `pdlang -S -emit-llvm`, both `--target=thumbv7em-none-eabihf -O2 -fcompat=<mode> [flags]`:
+
+- **Count.** `llvm-objdump -dr` of the object: the relocations against a soft-double helper, per function and
+  symbol. The helpers are every `__aeabi_d*` and the conversions to double (`__aeabi_f2d`, `__aeabi_i2d`,
+  `__aeabi_ui2d`, `__aeabi_l2d`, `__aeabi_ul2d`). `docs/DESIGN-inexact.md` 5.4's S3-S5 tables count `__aeabi_d*`
+  only, which leaves out `__aeabi_f2d`; the census gives both (pprecds_vd, libpd mode: 14 + 5 `__aeabi_d*`, as S4's
+  table, plus 8 + 1 `__aeabi_f2d`).
+- **Attribution.** The `-O2` IR keeps the value names the lowering gives (`pdvd0_fr64` is vd~ 0's, `pl.since` control
+  `line`'s, `q.pa` the queue's tick time). Each double IR operation is mapped to the helper the Arm soft-float
+  lowering calls for it (`fadd double` -> `__aeabi_dadd`, `fcmp one` -> `dcmplt` + `dcmpgt`, `fptoui.sat` -> `d2uiz`
+  + `dcmpge` + `dcmpgt`) and named to an object class by its name (the tool's `CLASSES`, each with its source site),
+  else by a named operand or user. A function's relocations of one helper are attributed when the IR's sites of that
+  pair have the same count, or all have one class (the code generator merges or splits calls); otherwise they are
+  counted unattributed, with the IR's candidate classes beside them. On these rows every double site got a class
+  (26,588 by its own name, 134 through an operand or user), and the IR's count equals the object's on all but 472 of
+  the 11,250 (row, spec, function, helper) pairs.
+- **Rate.** `init` (`pdlang_init`), `message` (a queue function `pdlang_q_*`, `pdlang_send_message`, queue code
+  inlined into `pdlang_process`, the static schedule's event loop), and in `pdlang_process` / `pdlang_process_in`
+  `sample` (in the lowering's per-sample loop `i.body`), `block` (in another loop: once per 64-sample tick) or `call`
+  (once per process call). A message-rate site runs when its message comes; on the pedal the wrapper sends every
+  declared parameter every block, so a site a parameter drives runs once per device block.
+- **Rows.** 275, all built in every spec: the sweep corpus (`harness/corpus.txt` with its `@anchors`, 206 rows), the
+  49 plibpd gate patches (`harness/plib/gate-patches.txt`), FascinationMachine I-V and the 15 device-kit probes
+  (`harness/testdata/owl-devtest/probes/`). 6 specs: libpd and pdlang mode, each default, `+fprecision=single` and
+  `+fprecision=single+fmath=host`. 1,650 builds in 51 s (8 jobs).
+
+Run on master 3e309732. A change of this cycle to vd~ / delread~'s `x_sr` under the flag (`delay.rs` `pd_srms_ir`)
+is not in it; it moves at most `pdlang_init`'s count of the rows with a vd~ or delread~.
+
+### 9.2 Per spec and function
+
+Rows with any soft-double call in `pdlang_process` / `pdlang_process_in` (of 275), and the relocations per function
+summed over the rows (all helpers; `__aeabi_d*` only in brackets). The queue is `pdlang_q_ins`, `pdlang_q_run`, the
+`pdlang_q_p<N>` dispatch functions and `pdlang_send_message`.
+
+| Spec | rows | pdlang_process + _in | queue | pdlang_init |
+|---|---|---|---|---|
+| libpd | 121 | 1584 (1244) | 2864 (2312) | 1187 (1000) |
+| libpd+fprecision=single | 90 | 705 (662) | 2180 (1885) | 881 (751) |
+| libpd+fprecision=single+fmath=host | 90 | 705 (662) | 2176 (1881) | 881 (751) |
+| pdlang | 55 | 673 (533) | 1621 (1125) | 2096 (1819) |
+| pdlang+fprecision=single | 33 | 252 (224) | 838 (655) | 1790 (1570) |
+| pdlang+fprecision=single+fmath=host | 33 | 250 (222) | 834 (651) | 1790 (1570) |
+
+The queue's split under the flag (libpd / pdlang mode): `pdlang_q_ins` 441 / 0 (pdlang mode's sample clock inserts
+without double), `pdlang_q_run` 573 / 310, `pdlang_q_p<N>` 992 / 470, `pdlang_send_message` 174 / 58.
+`-fmath=host` moves 2-4 sites in all (osc~'s conv and `line~`'s tick count, merged differently by the code
+generator).
+
+`pdlang_process` + queue relocations by rate (`?` unattributed):
+
+| Spec | sample | block | call | message | ? |
+|---|---|---|---|---|---|
+| libpd | 713 | 282 | 6 | 3083 | 364 |
+| libpd+fprecision=single | 0 | 182 | 0 | 2484 | 219 |
+| pdlang | 167 | 99 | 6 | 1845 | 177 |
+| pdlang+fprecision=single | 0 | 0 | 0 | 1024 | 66 |
+
+Under the flag no row calls a soft-double helper per sample, in either mode. Per sample in the default build: vd~
+(libpd mode, 546 sites in 27 rows: 11 per vd~) and mtof~ .. powtodb~ (167 in 18 rows, both modes). Per block: vcf~'s q
+coefficients (69 in 8 rows), hip~'s coefficient (28 in 3) and, in libpd mode only, the double logical time (below).
+
+### 9.3 What is left under `-fprecision=single`, per object class
+
+`pdlang_process` + queue sites (rows), each with its source site in `crates/pdlang-codegen/src/lower/` and
+`docs/DESIGN-inexact.md` 5.2's kind (2 control-rate maths, 3 time and the ABI):
+
+| Class (rate) | libpd single | pdlang single | Source | Kind |
+|---|---|---|---|---|
+| control `line`'s times (message) | 790 (12) | 383 (12) | `queue_gen.rs` `stmts`: `pl_since`, the done test, the re-arm, the two conversions to float | 3 |
+| `line~`'s tick count (message) | 142 (23) | 242 (23) | `rt.rs` `pd_nticks_val_ir`: `(float) sr` of the ABI's double sample rate, per message | 3 |
+| osc~ / phasor~ frequency message (message) | 125 (28) | 138 (31) | `kernels.rs` `pd_conv32` / `pd_conv43` from `freq_to_inc_pd`: Pd's `(float)(1. / sr)`, a `ddiv` and a `d2f` per message | 2 |
+| `random`'s range (message) | 179 (8) | 203 (8) | `queue_gen.rs` `stmts`: `(int)(range * state * 2^-32)` | 3 |
+| `pdlang_send_message`'s `delay_ms` (message) | 174 (58) | 58 (58) | `queue_init.rs` `build_queue_send` | 3 |
+| delay / pipe times (message) | 524 (29) | 0 | `queue_gen.rs` `stmts` (`pdmse`, `pdd`, `pds`: Pd's double logical time) | 3 |
+| the queue's insert (message) | 441 (63) | 0 | `queue_init.rs` `build_pd_list_fns` (`pdlang_q_ins`) | 3 |
+| the queue's due test (message) | 63 (63) | 0 | `queue_gen.rs` `build_queue_run_pd` | 3 |
+| `timer`, `print`'s time stamp (message) | 18 (8), 24 (1) | 0 | `queue_gen.rs` `stmts`, `rt.rs` `pd_print_ts_ir` | 3 |
+| the queue's tick time (block) | 125 (63) | 0 | `queue_init.rs` `emit_queue_delivery_pd`: `a + tpt` and the due compare in double, per tick | 3 |
+| the static schedule's tick time (block; message in its event loop) | 57 (27); 4 (3) | 0 | `abi.rs` `emit_static_dispatch` (`pd.a`, `pd.due`) | 3 |
+| unattributed | 219 | 66 | candidates: the message classes above; 7 relocations of one row (Lich_Margot_Chorus, libpd) also have the queue's tick time among them | - |
+
+The classes that still call per sample or per block under the flag, the candidates for a later step (none built
+here): **only libpd mode's double logical time**, the queue's tick time (`queue_init.rs` `emit_queue_delivery_pd`,
+2 calls per tick: `__aeabi_dadd`, `__aeabi_dcmplt`) and the static schedule's (`abi.rs` `emit_static_dispatch`: a
+`__aeabi_dadd` and one or two compares per tick). Both are section 5.2's third kind, kept by design: libpd mode keeps Pd's double time, and pdlang mode's sample
+clock already has none. pdlang mode under the flag has no soft-double site in `pdlang_process` outside message code.
+
+Two message-rate classes recompute a value fixed at init, so they could go in both modes and without the flag with no
+output change (not built; not a precision step): the osc~ / phasor~ conv (`1. / sr` per frequency message) and
+`line~`'s `(float) sr` (per `line~` message with a time). A parameter that drives an osc~ frequency or a `line~` runs
+them once per device block on the pedal.
+
+### 9.4 The pedal re-measure list (D16: the operator runs the pedal)
+
+The census removes no per-sample call from any pedal patch in pdlang mode: section 8.1's patches have none left there
+in the default build (cycles 136-159: vcf~'s table index, `vd-float`, the `tabread4~` split). So in pdlang mode the
+flag should move the pedal by its per-block and per-message sites only. A soft-double call costs about 94-160 cycles
+on the pedal (section 4), so a call per 64-sample tick is 1.5-2.5 cycles per sample, under the 35-cycle resolution
+unless there are many; a message-rate site costs per message it handles.
+
+pdlang mode, `-fcompat=pdlang` vs `-fcompat=pdlang -fprecision=single` (the build of section 8.1, with the flag),
+against section 8.1's pdlang-mode cycles/sample:
+
+| Patch | Sites the flag removes (per function: `pdlang_process` + queue) | 8.1 pdlang mode |
+|---|---|---|
+| Jet_Engine | 10 per block (vcf~'s q coefficients, 2 vcf~): about 15-25 cycles/sample, at the resolution | 1645 (47%) |
+| messydelay | 72 per message (control `line`'s value) | 1540 (44%) |
+| Lich_Margot_Chorus | 72 per message (control `line`'s value) | 1785 (51%) |
+| ACID_Groovebox | 4 per message (control mtof) | 1435 (41%) |
+| Kick_Drum | 14 -> 6 message sites (control mtof's 7 go) | 1015 (29%) |
+| Fascination_III | 10 per block (vcf~), 78 + 24 per message (`line`'s value, control mtof) | not in 8.1; section 3, run 2: 131% |
+| Cloud_Delay, Flanjoe, Granular_Delay, PD_Phaser, Wavefolder, MonoLooper, GlitchyMonoLooper, PD_Sampler_Looper_tutorial, Desktop_Sampler | none in `pdlang_process` or the queue (only `pdlang_init`'s): the controls, expected unchanged within 3 points | 8.1's row |
+
+libpd mode, where the flag removes per-sample calls. Section 8.1 has no libpd-mode figures: build both
+`-fcompat=libpd` and `-fcompat=libpd -fprecision=single`. libpd mode with the flag has pdlang mode's `vd-float` kernel,
+so its figure is expected near section 8.1's pdlang-mode one; libpd mode's default is expected far above it, as pdlang
+mode was before `vd-float` (section 3, run 1: Cloud_Delay 160%).
+
+| Patch | Per-sample sites the flag removes | Also | 8.1 pdlang mode (the expected level) |
+|---|---|---|---|
+| Granular_Delay | 50 (vd~ x5) | - | 1995 (57%) |
+| Cloud_Delay | 44 (vd~ x4) | - | 1330 (38%) |
+| Lich_Margot_Chorus | 44 (vd~ x4) | 64 per message (`line`'s value) | 1785 (51%) |
+| PD_Phaser | 20 (vd~ x2) | - | 1050 (30%) |
+| Flanjoe | 20 (vd~ x2) | - | 1155 (33%) |
+| Jet_Engine | 0 | 10 per block (vcf~) | 1645 (47%) |
+
+Every libpd-mode build keeps 2 calls per tick (the queue's tick time, section 9.3) and the queue's double time per
+message. The 15 device-kit probes have no per-sample or per-block soft-double call in either mode, and the flag
+moves only their `pdlang_init` (e.g. pdev_delay 4 -> 1, pdev_hip 5 -> 1): they are the parity kit, not a speed
+probe for the flag; their pedal audio under the flag is judged by tolerance (`docs/DESIGN-inexact.md` section 1), not
+by 8.2's floor.
+
+Section 6's open questions, statically: Q1 (Kick_Drum, messydelay +45% / +19% over hvcc mode in pdlang mode) is not
+soft double per sample or per block: both have none in pdlang mode (14 and 135 message-rate sites). Q2 (Granular_Delay's
+13 per-sample soft-float calls in pdlang mode, cycle 139) is gone at 3e309732: no per-sample or per-block site (5
+message sites, 5 unattributed with message-rate candidates).
