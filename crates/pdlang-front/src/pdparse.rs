@@ -369,8 +369,9 @@ fn string_arg(class: &str, pos: usize) -> bool {
         | "throw~" | "catch~" | "table" | "array" | "tabread" | "tabwrite" | "tabread~"
         | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "declare" | "bng" | "tgl"
         | "toggle" | "nbx" | "hsl" | "vsl" | "hslider" | "vslider" | "hradio" | "vradio"
-        | "hdl" | "vdl" | "cnv" | "knob" | "symbol" | "list" | "route" | "sel" | "select"
-        | "pack" | "unpack" | "makefilename" | "t" | "trigger" => true,
+        | "hdl" | "vdl" | "cnv" | "knob" | "my_numbox" | "my_canvas" | "rdb" | "radiobut"
+        | "radiobutton" | "symbol" | "list" | "route" | "sel" | "select" | "pack" | "unpack"
+        | "makefilename" | "t" | "trigger" => true,
         "delwrite~" | "delread~" | "delread4~" | "vd~" => pos == 0,
         _ => false,
     }

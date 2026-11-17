@@ -59,9 +59,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
-        | "vradio" | "hdl" | "vdl" | "knob" => {
-            "runtime / host input is outside the static loadbang schedule"
-        }
+        | "vradio" | "knob" => "runtime / host input is outside the static loadbang schedule",
+        // Not lowered in any mode, on any route: Pd's old dial, with outputs of its own.
+        "hdl" | "vdl" => super::desugar::HDL_VDL_REFUSAL,
         "env~" | "snapshot~" | "threshold~" | "bang~" | "sig2float~" => {
             "control that reads a signal is outside the static loadbang schedule"
         }
