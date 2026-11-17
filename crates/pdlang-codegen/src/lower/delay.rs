@@ -127,8 +127,37 @@ pub(super) struct PdVd {
     /// pdlang's per-sample body has already stored this sample's `delwrite~` input when it evaluates this reader.
     pub(super) written: bool,
     /// Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: the interpolation's `1.-frac` term and
-    /// everything after it in binary32 instead of Pd's double (`pd_vd_ir`). False in libpd mode.
+    /// everything after it in binary32 instead of Pd's double (`pd_vd_ir`). In libpd mode only under
+    /// `-fprecision=single`.
     pub(super) float: bool,
+}
+
+/// `-fprecision=single` in a pd mode ([`crate::compile::lowering_precision`]): the delay and table kernels compute
+/// in binary32 where Pd computes in double (docs/DESIGN-inexact.md section 5.2).
+pub(super) fn single_precision() -> bool {
+    crate::compile::lowering_precision() == crate::compile::Precision::Single
+}
+
+/// Pd's `x_sr = sp[0]->s_sr * 0.001` (d_delay.c:277, 397: a double product rounded to `t_float`), from `srf`, the
+/// f32 sample rate; under `-fprecision=single` the float product `srf * 0.001f`. `names`: the IR names of the
+/// double path's widened rate, its product and the result.
+pub(super) fn pd_srms_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    srf: FloatValue<'ctx>,
+    names: [&str; 3],
+) -> FloatValue<'ctx> {
+    if single_precision() {
+        return builder
+            .build_float_mul(srf, f32t.const_float(0.001f32 as f64), names[2])
+            .unwrap();
+    }
+    let f64t = f32t.get_context().f64_type();
+    let sr64 = builder.build_float_ext(srf, f64t, names[0]).unwrap();
+    let srms64 = builder
+        .build_float_mul(sr64, f64t.const_float(0.001), names[1])
+        .unwrap();
+    builder.build_float_trunc(srms64, f32t, names[2]).unwrap()
 }
 
 /// The single `<name>` arg of a `vd~` / `delread4~` (hard errors for every
@@ -911,6 +940,8 @@ pub(super) fn pd_size_ir<'ctx>(
 /// pd_delay_samples` (bounded by `size - 2`, which is `c_n` unless the ring was capped by a sample rate above the
 /// compile-time maximum), `r0 = D == 0 ? 0 : size - D`. Pd's round half up is computed exactly in float32:
 /// `trunc(y) + (y - trunc(y) >= 0.5)` for `y = max(sr_ms * ms, 0)` (a negative `y` clamps to the minimum either way).
+/// Under `-fprecision=single` `sr_ms` is the float product ([`pd_srms_ir`]); the rounding is the same, as the float
+/// sum `0.5f + y` truncates to the same integer (it rounds only above 2^22, where `y` is an integer).
 #[allow(clippy::too_many_arguments)]
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_head_ir<'ctx>(
@@ -924,16 +955,16 @@ pub(super) fn pd_head_ir<'ctx>(
     k: usize,
 ) -> IntValue<'ctx> {
     let b = builder;
-    let f64t = f32t.get_context().f64_type();
-    let sr64 = b
-        .build_float_ext(srf, f64t, &format!("pdelr{}_sr64", k))
-        .unwrap();
-    let srms64 = b
-        .build_float_mul(sr64, f64t.const_float(0.001), &format!("pdelr{}_srms64", k))
-        .unwrap();
-    let srms = b
-        .build_float_trunc(srms64, f32t, &format!("pdelr{}_srms", k))
-        .unwrap();
+    let srms = pd_srms_ir(
+        b,
+        f32t,
+        srf,
+        [
+            &format!("pdelr{}_sr64", k),
+            &format!("pdelr{}_srms64", k),
+            &format!("pdelr{}_srms", k),
+        ],
+    );
     let y = b
         .build_float_mul(
             srms,
@@ -1191,7 +1222,8 @@ pub(super) fn pd_vd_ir<'ctx>(
     let t5 = b.build_float_sub(b3, vd, &nm("t5")).unwrap();
     let nh = b.build_float_add(t4, t5, &nm("nh")).unwrap();
     if p.mode.float {
-        // Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float`: the same terms in the same order, in
+        // Cycle 139 (w2-vdfloat, B125): the pdlang-mode deviation `vd-float` (and either pd mode under
+        // `-fprecision=single`): the same terms in the same order, in
         // binary32 (`1 - frac` is exact in binary32, the rest rounds once per operation; no soft-float double calls
         // on Cortex-M4). 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md.
         let om = b
@@ -1665,7 +1697,8 @@ impl DelayPlan {
                 Some(PdVd {
                     writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
                     written: false,
-                    float: patch.compat.deviates("vd-float"),
+                    // `-fprecision=single` takes the binary32 kernel in libpd mode too.
+                    float: patch.compat.deviates("vd-float") || single_precision(),
                 })
             } else {
                 None
