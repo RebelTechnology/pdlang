@@ -64,15 +64,15 @@ pub struct Request<'a> {
     pub abi: Abi,
     /// Cycle 165 (B132): the `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
     pub include: &'a [String],
-    /// The fast-math state (C4: the user's `-ffast-math` / `-ffinite-math-only`, or owl mode's
-    /// default): in hvcc and owl mode every `llvm.maxnum.f32` / `llvm.minnum.f32` call gets the
-    /// `nnan` flag ([`mark_minmax_nnan`]); the pd modes ignore it.
+    /// The fast-math state (C4: the user's `-ffast-math` / `-ffinite-math-only`): in hvcc mode
+    /// every `llvm.maxnum.f32` / `llvm.minnum.f32` call gets the `nnan` flag
+    /// ([`mark_minmax_nnan`]); the pd modes ignore it.
     pub finite_math_only: bool,
     /// `-fmath=host`: every transcendental maths call becomes a call to its host import
     /// (`pdlang_expf`, ...; [`hostmath::import_host_maths`]). `false`: libm / LLVM intrinsics.
     pub math_host: bool,
     /// `-fprecision=`: set on the patch after the load; [`Precision::Single`] computes the pd modes'
-    /// double maths in binary32 (docs/DESIGN-inexact.md section 5). hvcc and owl mode ignore it.
+    /// double maths in binary32 (docs/DESIGN-inexact.md section 5). hvcc mode ignores it.
     pub precision: Precision,
 }
 
@@ -274,9 +274,7 @@ mod tests {
     }
 
     /// `finite_math_only` in hvcc mode: `nnan` on every maxnum / minnum call and nothing else
-    /// (the texts are equal with the flag removed); the pd modes ignore it; owl mode's IR is hvcc
-    /// mode's, with the flag and without, on the patch with a `phasor~` for its `osc~` (owl mode
-    /// splits `osc~`'s fused multiply-adds, O4).
+    /// (the texts are equal with the flag removed); the pd modes ignore it.
     #[test]
     fn finite_math_only_marks_minmax_nnan_in_hvcc_mode_only() {
         let off = ir(CompatMode::Hvcc, false);
@@ -290,16 +288,6 @@ mod tests {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             assert_eq!(ir(mode, true), ir(mode, false), "{:?}", mode);
         }
-        let phasor = MINMAX.replace("osc~ 440", "phasor~ 440");
-        for fmo in [true, false] {
-            assert_eq!(
-                ir_of(&phasor, CompatMode::Owl, fmo),
-                ir_of(&phasor, CompatMode::Hvcc, fmo),
-                "{}",
-                fmo
-            );
-        }
-        assert!(!ir(CompatMode::Owl, false).contains("llvm.fma.f32"));
     }
 
     /// Both ABIs build and verify; the check sees the patch with the request's seeds and mode.

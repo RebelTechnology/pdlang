@@ -337,11 +337,10 @@ fn param_info_only_when_needed() {
     assert!(r.get_function("pdlang_param_info").is_none());
 }
 
-/// Owl mode's `owl-param` reaches the exported descriptor: the same patch's `pdlang_param_info`
-/// in hvcc mode (key order, default (max - min) / 2, raw) and in owl mode (the fork's order,
-/// default 0, no raw; the send with no attributes).
+/// hvcc mode's reading of `@owl` reaches the exported descriptor: `pdlang_param_info` in key
+/// order, default (max - min) / 2, the `@owl` value as raw.
 #[test]
-fn param_info_in_owl_mode() {
+fn param_info_of_owl_attributes_in_hvcc_mode() {
     type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 print p;\n#X obj 0 0 loadbang;\n\
               #X obj 0 0 r Pot_A @owl A;\n#X obj 0 0 r Pot_B @owl B 0 10;\n\
@@ -397,18 +396,6 @@ fn param_info_in_owl_mode() {
             "Pot_C 0 0 1 0.5 C",
             "Pot_D 0 0 1 0.5 D",
             "Out 1 0 1 0.5 F",
-        ]
-    );
-    assert_eq!(
-        read(pdparse::CompatMode::Owl),
-        [
-            "Pot_B 0 0 10 0 ",
-            "Button_1 0 0 1 0 ",
-            "Pot_C 0 0 1 0 ",
-            "Button_2 0 0 1 0 ",
-            "Pot_D 0 0 1 0 ",
-            "Pot_A 0 0 1 0 ",
-            "Out 1 0 0 0 ",
         ]
     );
 }

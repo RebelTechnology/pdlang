@@ -75,8 +75,6 @@ mod queue_init;
 use queue_init::*;
 mod queue_gen;
 use queue_gen::*;
-// `-fcompat=owl`'s maths kernels (O1-O3): the built module's libm calls retargeted to OwlProgram's.
-mod owl;
 // Cycle 155 (w1-switch, D5): `switch~` without reblocking in libpd / pdlang mode.
 mod switch;
 

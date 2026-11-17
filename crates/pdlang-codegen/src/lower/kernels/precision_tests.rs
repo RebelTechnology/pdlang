@@ -290,8 +290,8 @@ fn single_ramp_bit_exact() {
 
 /// The IR per object and pd mode: one `nobuiltin` call to the float `expf` / `logf`, no double maths call, one
 /// `fpext` and one `fptrunc` fewer than the double kernel's, no fast-math flag; with `-fmath=host` the call is `pdlang_expf` /
-/// `pdlang_logf` and no `pdlang_exp` / `pdlang_log` is declared. hvcc and owl mode: the same IR with the flag
-/// and without.
+/// `pdlang_logf` and no `pdlang_exp` / `pdlang_log` is declared. hvcc mode: the same IR with the flag and
+/// without.
 #[test]
 fn single_ir_shape() {
     for obj in OBJS {
@@ -341,14 +341,13 @@ fn single_ir_shape() {
                 "{mode:?} {obj}\n{d}"
             );
         }
-        for mode in [CompatMode::Hvcc, CompatMode::Owl] {
-            for host in [false, true] {
-                assert_eq!(
-                    ir(&text, mode, Precision::Single, host),
-                    ir(&text, mode, Precision::Double, host),
-                    "{mode:?} {obj} host={host}"
-                );
-            }
+        for host in [false, true] {
+            let mode = CompatMode::Hvcc;
+            assert_eq!(
+                ir(&text, mode, Precision::Single, host),
+                ir(&text, mode, Precision::Double, host),
+                "{mode:?} {obj} host={host}"
+            );
         }
     }
 }

@@ -232,7 +232,9 @@ also exactly the rows of `harness/baselines/plibpd-*.json`), FascinationMachine 
 (`harness/testdata/owl-devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
-`(init ..)` = init-only tables under 1 KB; `x` = the mode refuses the patch. K = 1024 bytes.
+`(init ..)` = init-only tables under 1 KB; `x` = the mode refuses the patch. K = 1024 bytes. The `owl` column is the
+measured build's `-fcompat=owl`, a mode the compiler no longer has (equal to the `hvcc` column on every row but `_Lich_Melsputter`); the OWL
+build is now `pdlang` or `hvcc` mode with the device flags (DESIGN-compat.md "The OWL target and the device flags").
 
 | row | gate | hvcc | libpd | pdlang | owl |
 |---|---|---|---|---|---|
@@ -336,7 +338,7 @@ SlowCollapse).
 
 **OWL Genius placement** (`summarize.py` `place`: the operator's first-fit heap over an EMPTY heap: ITCM 56K, DTCM
 80K, D1 512K, SDRAM 8M; the firmware's own allocations are not modelled; hot, then control, then the large blocks
-smallest first, init last). pdlang mode, every row whose ctx does not fit ITCM today (hvcc and owl mode: `table.md`):
+smallest first, init last). pdlang mode, every row whose ctx does not fit ITCM today (hvcc mode: `table.md`):
 
 | row | ctx today | hot+ctl | large blocks (region) | SDRAM today -> split |
 |---|---|---|---|---|

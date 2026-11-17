@@ -1,6 +1,5 @@
 //! Run-time queue path: libs/pd abstraction templates and the queue expansion.
 
-use super::params::midi_lib_in;
 use super::pd_symbol_tmpl;
 use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
@@ -322,7 +321,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         let pd_line = (x.name == "line" && p.compat.follows_pd())
             .then(|| pd_line_creation(&x))
             .flatten();
-        let t = match (queue_lib(&x.name), midi_lib_in(&x.name, p.compat)) {
+        let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0)), &x)?
             }

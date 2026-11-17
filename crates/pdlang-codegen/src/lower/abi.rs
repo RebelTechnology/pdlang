@@ -77,7 +77,7 @@ enum BlkKind {
 /// B111 (K7): the block loop for this control plan, or `None` for the per-sample loop. Cycle 141: gated on the mode
 /// passed in ([`CtlRt::mode`]), no longer on libpd mode read off the plan's shape; the shape still decides which plans
 /// of a mode can take it.
-/// - hvcc and owl mode: never (it waits for B113).
+/// - hvcc mode: never (it waits for B113).
 /// - libpd mode (cycle 140, unchanged): a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
 ///   and no timed plan (`cl.timed`; cycle 146: the pd modes' timed path delivers at the start of the tick holding each
 ///   event's Pd time, but it is still excluded here: the block loop's header has no timed delivery (the per-sample one
@@ -87,7 +87,7 @@ enum BlkKind {
 fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
     use pdlang_front::pdparse::CompatMode;
     match cl.mode {
-        CompatMode::Hvcc | CompatMode::Owl => None,
+        CompatMode::Hvcc => None,
         CompatMode::Libpd => {
             let q_libpd = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_none());
             let q_ok = q_libpd.unwrap_or(true);

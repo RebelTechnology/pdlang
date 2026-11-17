@@ -38,9 +38,8 @@ is delivered), pdlang follows the reference that `-fcompat=` names ([CLI.md](CLI
 vanilla Pd 0.56-5's kernels and rules, measured against libpd, with room for faster kernels that stay virtually
 indistinguishable from it (none yet, so today it is `-fcompat=libpd` exactly; [DESIGN-compat.md](DESIGN-compat.md)).
 **To get hvcc's output** (for example to match an existing OWL or Daisy build), add `-fcompat=hvcc` to the command line;
-the hvcc comparisons above are made in that mode. `-fcompat=owl` is hvcc mode for the OWL pedal with `-ffast-math` on by
-default and OwlProgram's maths kernels in place of libm's (link with OwlProgram, "What you need to link and run your
-program" below). The commands in this guide use the default.
+the hvcc comparisons above are made in that mode. There is no separate OWL mode: the OWL pedal's build is a mode with
+the device flags ("Compiling for the OWL" below). The commands in this guide use the default.
 
 **pdlang is not**
 * a Pure Data runtime or editor: it does not open a patch at run time and it has no GUI;
@@ -118,12 +117,12 @@ one) or an LLVM without static libraries will fail to build.
 The image has all three. `build.sh` of the example below reads `WASI_SDK` (default `/opt/wasi-sdk`) and `ARM_GNU_BIN` (the
 directory of `arm-none-eabi-gcc`) if your tools are elsewhere.
 
-**An `-fcompat=owl` object** also needs OwlProgram's library: in owl mode a patch's sin, cos, exp, pow, log and sqrt call
-OwlProgram's kernels (`arm_sin_f32`, `arm_cos_f32`, `fast_expf`, `fast_powf`, `fast_logf`, `arm_sqrtf`), as hvcc's C does in
-OwlProgram's build, and the object leaves each one it uses undefined. Link it with OwlProgram's `Libraries/libowlprg.a`
-(it defines all six; the exp, pow and log kernels read the tables OwlProgram's start-up code installs with
-`fast_pow_set_table` / `fast_log_set_table`); without it the link fails with those symbols undefined. A native or wasm32
-owl object needs the same functions built from OwlProgram's sources for that target, and its host installs the tables.
+**Compiling for the OWL.** The OWL pedal's build is `-fcompat=pdlang` (or `-fcompat=hvcc` to match an hvcc build) with
+the device flags: `--target=thumbv7em-none-eabihf -fmath=host -fprecision=single -ffast-math`. `-fmath=host` makes the
+object call the host's `pdlang_*` maths imports, which OwlProgram's wrapper maps to its own kernels ("Maths from the
+host" below); `-fprecision=single` computes in binary32 where vanilla Pd computes in double, so the Cortex-M4F's
+single-precision FPU does the work; `-ffast-math` lets it compute `max~` / `min~` / `clip~` inline in hvcc mode (the pd
+modes ignore it with a warning). `-fcompat=owl` is refused with a note that names these flags.
 
 ## Compile a patch
 
@@ -284,9 +283,8 @@ calls functions of the host instead, so a device can use its own kernels: OWL's 
 * **The libm map.** `examples/host-c/hostmath_libm.c` defines every import as its libm function. Linked with it, an
   object built with `-fmath=host` renders exactly what the default build renders (`harness/hostmath_check.sh` checks it
   in every mode).
-* `-fcompat=owl` refuses the flag (owl mode calls OwlProgram's kernels by their own names). The OWL build is
-  `-fcompat=hvcc` or `pdlang` with `--target=thumbv7em-none-eabihf -fmath=host` and the OWL wrapper's map
-  ([DESIGN-owl-mode.md](DESIGN-owl-mode.md) "Maths on the device").
+* Every mode and target accepts the flag. The OWL build uses it with the OWL wrapper's map ("Compiling for the OWL"
+  above; [DESIGN-owl-mode.md](DESIGN-owl-mode.md) "Maths on the device").
 
 For example, the signal maths objects of a test probe in hvcc mode need two imports; the header lists them and the libm
 map compiles as plain C:
@@ -486,8 +484,8 @@ What you cannot do yet, or that differs from what you may expect:
 * **Sample rates below 8 kHz.** The compile-time proofs that bound some timed control (delays, `metro`) hold for 8 kHz and
   above; below it, two events that are close in time may be ordered differently from hvcc's (STATE-ABI.md, "Timed plans below the
   sample-rate floor").
-* **Numbers.** pdlang computes maths functions with the target's standard library (`libm`), so link with `-lm` (in
-  `-fcompat=owl` sin, cos, exp, pow, log and sqrt are OwlProgram's kernels instead, see "What you need to link"). Results can differ
+* **Numbers.** pdlang computes maths functions with the target's standard library (`libm`), so link with `-lm` (with
+  `-fmath=host` the host's functions instead, "Maths from the host"). Results can differ
   from hvcc's in the last bits where hvcc uses its own approximations; they are measured with the 90 dB bar, not required to be
   identical. Native, wasm32 and ARM use different libms, so the same patch can differ slightly between them (the example's two
   files above are bit-identical; that is not promised for every patch).

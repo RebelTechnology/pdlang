@@ -101,9 +101,7 @@ pub(super) fn biquad_args_mode(
 /// float r <= 1 (exhaustive, 1065353216 values, evidence section 2), and r is
 /// always in [0, 1] here; the hvcc `f > 0 ? .. : 0` guard is kept as a select.
 /// The `/ qq` divide-by-zero guard is omitted: qq >= 0.001f by construction.
-/// With `owl_pow` (owl mode's `owl-pow`) the `pow 2` is the call `llvm.pow.f32(r, 2.0)`, which
-/// `owl::retarget_owl_maths` makes OwlProgram's `fast_powf(r, 2.0f)`, the function the fork's
-/// `HV_BINOP_POW` calls there (`libs/pd/bp~.pd:42`); `fast_powf` is not `r * r`.
+/// `_unused` is ignored (every caller passes `false`).
 /// Returns `(b0, a1, a2)`; b1 = b2 = 0 (biquad inlets 2/3 unconnected).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bp_coeffs_ir<'ctx>(
@@ -115,7 +113,7 @@ pub(super) fn bp_coeffs_ir<'ctx>(
     fc: f32,
     q: f32,
     i: usize,
-    owl_pow: bool,
+    _unused: bool,
 ) -> (FloatValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>) {
     let zero = f32t.const_float(0.0);
     let one = f32t.const_float(1.0);
@@ -168,21 +166,7 @@ pub(super) fn bp_coeffs_ir<'ctx>(
     let rneg = builder.build_float_mul(onemr, neg1, &n("rneg")).unwrap();
     let r = builder.build_float_add(rneg, one, &n("r")).unwrap();
     // pow 2 (guarded exactly like hvcc's HV_BINOP_POW: f > 0 ? powf(f, k) : 0).
-    let rsq = if owl_pow {
-        let pow_fn = module.get_function("llvm.pow.f32").unwrap_or_else(|| {
-            let ty = f32t.fn_type(&[f32t.into(), f32t.into()], false);
-            module.add_function("llvm.pow.f32", ty, None)
-        });
-        builder
-            .build_call(pow_fn, &[r.into(), two.into()], &n("rsq"))
-            .unwrap()
-            .try_as_basic_value()
-            .basic()
-            .unwrap()
-            .into_float_value()
-    } else {
-        builder.build_float_mul(r, r, &n("rsq")).unwrap()
-    };
+    let rsq = builder.build_float_mul(r, r, &n("rsq")).unwrap();
     let rpos = builder
         .build_float_compare(inkwell::FloatPredicate::OGT, r, zero, &n("rpos"))
         .unwrap();
@@ -328,19 +312,14 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
 /// patch and emitted directly here (the outer `FmaPlan` still governs a `*~`
 /// feeding cos~'s inlet: only a fan-in cascade add there fuses). Constants are
 /// hvcc's C `float` literals, parsed as f32 (`6.28319f`, ..) - exact in f64.
-///
-/// In owl mode (`owl-cos5`, docs/DESIGN-owl-mode.md O6) the body is the OwlProgram hvcc fork's
-/// `libs/pd/cos~.pd` instead, a 5th-order series: the same `wrap~` .. `*~ 6.28319` = x, x2, x3,
-/// x5 (objects 9, 2, 0, 1 of that file), `*~ 0.166667` (8) on x3 into `-~` (7) inlet 1, and
-/// `*~ 0.00784314` (11) on x5 whose single edge lands on `+~` (6), the outlet: one fused term,
-/// `fma(x5, 0.00784314, x - x3 * 0.166667)`. Its x5 is keyed apart from the 9th-order tree's x9,
-/// so [`cos_expansion_input`] never takes it for that tree.
+/// `_compat` is ignored: every mode builds this tree (libpd mode lowers its root as Pd's table,
+/// [`cos_expansion_input`]).
 // 6.28319 is hvcc's literal (cos~.pd:2), deliberately NOT f32::consts::TAU.
 #[allow(clippy::approx_constant)]
 pub(super) fn cos_expansion(
     cos_index: usize,
     input: Signal,
-    compat: pdparse::CompatMode,
+    _compat: pdparse::CompatMode,
 ) -> Signal {
     let k = |j: usize| cos_inner_key(cos_index, j);
     let b = Box::new;
@@ -355,12 +334,6 @@ pub(super) fn cos_expansion(
     let x = Signal::Mul(k(5), b(c), sc(6.28319_f32));
     let x2 = Signal::Mul(k(6), b(x.clone()), sig(&x));
     let x3 = Signal::Mul(k(7), b(x.clone()), sig(&x2));
-    if compat.owl("owl-cos5") {
-        let x5 = Signal::Mul(k(11), b(x3.clone()), sig(&x2));
-        let t3 = Signal::Mul(k(12), b(x3), sc(0.166667_f32));
-        let s1 = Signal::Sub(k(13), b(x), sig(&t3));
-        return Signal::Fma(cos_index, b(x5), sc(0.00784314_f32), sig(&s1));
-    }
     let x5 = Signal::Mul(k(8), b(x3.clone()), sig(&x2));
     let x7 = Signal::Mul(k(9), b(x5.clone()), sig(&x2));
     let x9 = Signal::Mul(k(10), b(x7.clone()), sig(&x2));
