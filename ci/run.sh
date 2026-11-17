@@ -235,6 +235,8 @@ quick () {
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_owl_rows_cmp.py: owl_rows_cmp.py's per-row verdict / aN / natH / descN compare on committed rows)"
   python3 "$HARNESS/test_owl_rows_cmp.py" || fail "harness/test_owl_rows_cmp.py failed"
+  say "harness self-test (harness/test_owl_lab.py: owl_lab.py's arguments, draw-seed pin copy, flag rewrite, render / trace compares on fixtures)"
+  python3 "$HARNESS/test_owl_lab.py" || fail "harness/test_owl_lab.py failed"
   say "harness check (harness/check_march_cpus.sh --self-test: X86_64_CPUS vs the image clang's -march note, then a planted missing + extra name)"
   sh "$HARNESS/check_march_cpus.sh" --self-test || fail "harness/check_march_cpus.sh --self-test failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"

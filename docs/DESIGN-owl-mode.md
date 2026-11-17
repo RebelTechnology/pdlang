@@ -235,6 +235,17 @@ Measured here on the host (`EV/fork_plib.txt`): the fork (host `python2.7`, Jinj
 - The fork's output for a patch with an order-sensitive signal graph is a distribution over builds, not one value
   (the pin above): an `owl`-mode match against the pinned draw is a match against one valid fork build.
 
+The draws check (`harness/owl/owl_lab.py draws`, `harness/owl/README.md` section 4) judges a row against more than
+the pinned draw: the oracle is rebuilt with draws 1..N (a copy of the pin with `SEED = K`), a `random` / `noise~`
+row's pdlang side with each draw's seeds mapped to their boxes, and each draw is compared as the report compares
+draw 1; a row is `MATCH (draw K)` when some draw K reaches the report's bar. The report itself still judges draw 1
+only, and the draws are never stored. Measured with 12 draws: PD_Phaser MATCH on draws 4, 7 and 11 (142.8 dB; draw 1
+3.5), `_LICH_Margot_Chorus` on draws 4 and 7 (audio inf, trace equal; draw 1 20.8 dB and a trace that differs only
+in the order of two same-timestamp sends), Liches_Brew_v1 on draws 5, 6 and 7 of 8 (104.5 / 94.7 / 90.9 dB, trace
+equal). A row that reaches the bar on no draw (Granular_Delay: best draw 2, 61.7 dB) differs by more than the draw:
+there, the flags mode of the same tool rebuilds the oracle with one of OWL_FLAGS dropped or a flag added
+(PdSineOscTest: 81.5 dB with `-ffast-math`, 146.8 without it, 144.1 with `-fno-associative-math`).
+
 ### Fitting the image (the change step S1a makes)
 
 The image has no Python 2 (`pdlang-ci:c31` is Ubuntu 24.04; `docker run --rm pdlang-ci:c31 which python2.7` finds
