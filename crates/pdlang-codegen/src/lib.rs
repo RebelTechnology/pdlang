@@ -123,15 +123,127 @@ pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String>
     emit_native_object_opt(module, out, 0)
 }
 
+/// The CPU names `-march=` accepts on an x86_64 host: clang's list for x86_64 (its "valid target
+/// CPU values" note, LLVM 23). LLVM itself has no check a caller can run: an unknown name only
+/// warns ("'<cpu>' is not a recognized processor for this target (ignoring processor)") and the
+/// x86_64 backend then aborts the process ("64-bit code requested on a subtarget that doesn't
+/// support it"), so the driver refuses a name outside this list first.
+pub const X86_64_CPUS: &[&str] = &[
+    "nocona",
+    "core2",
+    "penryn",
+    "bonnell",
+    "atom",
+    "silvermont",
+    "slm",
+    "goldmont",
+    "goldmont-plus",
+    "tremont",
+    "nehalem",
+    "corei7",
+    "westmere",
+    "sandybridge",
+    "corei7-avx",
+    "ivybridge",
+    "core-avx-i",
+    "haswell",
+    "core-avx2",
+    "broadwell",
+    "skylake",
+    "skylake-avx512",
+    "skx",
+    "cascadelake",
+    "cooperlake",
+    "cannonlake",
+    "icelake-client",
+    "rocketlake",
+    "icelake-server",
+    "tigerlake",
+    "sapphirerapids",
+    "alderlake",
+    "raptorlake",
+    "meteorlake",
+    "arrowlake",
+    "arrowlake-s",
+    "lunarlake",
+    "gracemont",
+    "pantherlake",
+    "wildcatlake",
+    "novalake",
+    "sierraforest",
+    "grandridge",
+    "graniterapids",
+    "graniterapids-d",
+    "emeraldrapids",
+    "clearwaterforest",
+    "diamondrapids",
+    "knl",
+    "knm",
+    "k8",
+    "athlon64",
+    "athlon-fx",
+    "opteron",
+    "k8-sse3",
+    "athlon64-sse3",
+    "opteron-sse3",
+    "amdfam10",
+    "barcelona",
+    "btver1",
+    "btver2",
+    "bdver1",
+    "bdver2",
+    "bdver3",
+    "bdver4",
+    "znver1",
+    "znver2",
+    "znver3",
+    "znver4",
+    "znver5",
+    "znver6",
+    "c86-4g-m4",
+    "c86-4g-m6",
+    "c86-4g-m7",
+    "c86-4g-m8",
+    "x86-64",
+    "x86-64-v2",
+    "x86-64-v3",
+    "x86-64-v4",
+];
+
+/// The CPU name and feature string of a native TargetMachine: the host's CPU and features for
+/// `None` (`-march=native` or no flag), else the named LLVM CPU with its own default features
+/// (an empty feature string), as clang's `-march=<cpu>`. `x86-64` is the x86_64 baseline
+/// (SSE2, no FMA), the CPU a gcc build with no `-march` targets.
+pub fn native_cpu_features(cpu: Option<&str>) -> (String, String) {
+    match cpu {
+        None => (
+            TargetMachine::get_host_cpu_name().to_string(),
+            TargetMachine::get_host_cpu_features().to_string(),
+        ),
+        Some(c) => (c.to_string(), String::new()),
+    }
+}
+
 /// [`emit_native_object`] at mid-end level `opt` (0..3, see [`midend::run`]).
 pub fn emit_native_object_opt(module: &Module, out: &Path, opt: u8) -> Result<String, String> {
+    emit_native_object_cpu(module, out, opt, None)
+}
+
+/// [`emit_native_object_opt`] for the CPU `cpu` ([`native_cpu_features`]; `None` = the host's).
+pub fn emit_native_object_cpu(
+    module: &Module,
+    out: &Path,
+    opt: u8,
+    cpu: Option<&str>,
+) -> Result<String, String> {
     let triple = TargetMachine::get_default_triple();
     let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
+    let (cpu_name, features) = native_cpu_features(cpu);
     let tm = target
         .create_target_machine(
             &triple,
-            &TargetMachine::get_host_cpu_name().to_string(),
-            &TargetMachine::get_host_cpu_features().to_string(),
+            &cpu_name,
+            &features,
             // cycle 6b (D24 option c): backend OptimizationLevel::Aggressive governs
             // SelectionDAG / instruction selection only. The IR mid-end is
             // `midend::run` below (cycle 113, B114). Native emit path only; the
