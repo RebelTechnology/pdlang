@@ -2880,7 +2880,12 @@ fn floor_split<'ctx>(
     let f = builder
         .build_signed_int_to_float(i, f32t, &format!("{}_flf", nm))
         .unwrap();
-    (i, builder.build_float_sub(x, f, &format!("{}_fr", nm)).unwrap())
+    (
+        i,
+        builder
+            .build_float_sub(x, f, &format!("{}_fr", nm))
+            .unwrap(),
+    )
 }
 
 /// [`tabosc_sample`] under `-fprecision=single`: d_osc.c's `tabosc4_tilde_perform` in binary32. Pd's double
@@ -2925,10 +2930,7 @@ fn tabosc_sample_single<'ctx>(
         }
     };
     let ld = |p: PointerValue<'ctx>, nm: &str| {
-        builder
-            .build_load(f32t, p, nm)
-            .unwrap()
-            .into_float_value()
+        builder.build_load(f32t, p, nm).unwrap().into_float_value()
     };
     let xphp = word(TABOSC_XPH, "to_xphp");
     let dphp = word(TABOSC_DPH, "to_dphp");

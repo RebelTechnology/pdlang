@@ -2014,6 +2014,8 @@ mod pdvdband_cycle132_tests;
 
 #[cfg(test)]
 mod pdvdfloat_cycle139_tests;
+#[cfg(test)]
+mod precision_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;
