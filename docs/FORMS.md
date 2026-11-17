@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 140 | 177 | 0 | 0 |
 | fed inlets | pdlang | 140 | 177 | 0 | 0 |
 | args | hvcc | 166 | 151 | 0 | 0 |
-| args | libpd | 182 | 135 | 0 | 0 |
-| args | pdlang | 182 | 135 | 0 | 0 |
+| args | libpd | 186 | 131 | 0 | 0 |
+| args | pdlang | 186 | 131 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 129 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 125 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -405,7 +405,7 @@ Class gaps (libpd mode lowers neither probe): 129 of 317 created rows.
 | `netsend` |  | control | c | cc | no |  |  | refused | refused | refused | `netsend` | refused | refused | refused | yes |
 | `netreceive` |  | control | c | cc | no |  |  | refused | refused | refused | `netreceive` | refused | refused | refused | yes |
 | `file` |  | control | cc | cc | no |  |  | refused | refused | refused | `file` | refused | refused | refused | yes |
-| `text` |  | control | c | cc | no |  |  | refused | refused | refused | `text` | refused | refused | refused | yes |
+| `text` |  | control | c | cc | no |  |  | refused | refused | refused | `text` | refused | lowered | lowered | no |
 | `qlist` |  | control | c | cc | no |  |  | refused | refused | refused | `qlist` | refused | refused | refused | yes |
 | `textfile` |  | control | c | cc | no |  |  | refused | refused | refused | `textfile` | refused | refused | refused | yes |
 | `openpanel` |  | control | c | c | no |  |  | refused | refused | refused | `openpanel` | refused | refused | refused | yes |
@@ -560,13 +560,13 @@ Class gaps (libpd mode lowers neither probe): 129 of 317 created rows.
 | `scalar d` | scalar define | structure | c | c | no |  |  | refused | refused | refused | `scalar d` | refused | refused | refused | yes |
 | `snake~ in` | snake_in~ | signal | ss | s | no |  |  | refused | refused | refused | `snake~ in` | refused | refused | refused | yes |
 | `snake~ out` | snake_out~ | signal | s | ss | no |  |  | refused | refused | refused | `snake~ out` | refused | refused | refused | yes |
-| `text define` |  | control | c | cc | no |  |  | refused | refused | refused | `text define p145x` | refused | refused | refused | yes |
-| `text d` | text define | control | c | cc | no |  |  | refused | refused | refused | `text d p145x` | refused | refused | refused | yes |
+| `text define` |  | control | c | cc | no |  |  | refused | refused | refused | `text define p145x` | refused | lowered | lowered | no |
+| `text d` | text define | control | c | cc | no |  |  | refused | refused | refused | `text d p145x` | refused | lowered | lowered | no |
 | `text get` |  | control | cccc | cc | no |  |  | refused | refused | refused | `text get p145x` | refused | refused | refused | yes |
 | `text set` |  | control | cccc | - | no |  |  | refused | refused | refused | `text set p145x` | refused | refused | refused | yes |
 | `text insert` |  | control | ccc | - | no |  |  | refused | refused | refused | `text insert p145x` | refused | refused | refused | yes |
 | `text delete` |  | control | cc | - | no |  |  | refused | refused | refused | `text delete p145x` | refused | refused | refused | yes |
-| `text size` |  | control | cc | c | no |  |  | refused | refused | refused | `text size p145x` | refused | refused | refused | yes |
+| `text size` |  | control | cc | c | no |  |  | refused | refused | refused | `text size p145x` | refused | lowered | lowered | no |
 | `text tolist` |  | control | cc | c | no |  |  | refused | refused | refused | `text tolist p145x` | refused | refused | refused | yes |
 | `text fromlist` |  | control | cc | - | no |  |  | refused | refused | refused | `text fromlist p145x` | refused | refused | refused | yes |
 | `text search` |  | control | cc | c | no |  |  | refused | refused | refused | `text search p145x` | refused | refused | refused | yes |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (129): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `text`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text define`, `text d`, `text get`, `text set`, `text insert`, `text delete`, `text size`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
+Class gaps (125): `page`, `savestate`, `my_canvas`, `my_numbox`, `rdb`, `radiobut`, `radiobutton`, `hdl`, `vdl`, `hslider`, `vslider`, `toggle`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `makefilename`, `fswap`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `log~`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `slop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text get`, `text set`, `text insert`, `text delete`, `text tolist`, `text fromlist`, `text search`, `text sequence`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -657,7 +657,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `netsend`: `netsend` (object 4): class `netsend` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `netreceive`: `netreceive` (object 4): class `netreceive` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
 - `file`: `file` (object 4): class `file` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `text`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
 - `qlist`: `qlist` (object 4): class `qlist` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `textfile`: `textfile` (object 4): class `textfile` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `openpanel`: `openpanel` (object 4): class `openpanel` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
@@ -760,17 +760,17 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `scalar d`: `scalar` (object 4): class `scalar` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `snake~ in`: unsupported object class 'snake~': pdlang does not lower it yet
 - `snake~ out`: unsupported object class 'snake~': pdlang does not lower it yet
-- `text define`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text d`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text get`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text set`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text insert`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text delete`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text size`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text tolist`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text fromlist`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text search`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `text sequence`: `text` (object 4): class `text` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `text define`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
+- `text d`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
+- `text get`: `text` (object 4): a `text get` / `text size` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mode
+- `text set`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text insert`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text delete`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text size`: `text` (object 4): a `text get` / `text size` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mode
+- `text tolist`: `text` (object 4): `text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode
+- `text fromlist`: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text search`: `text` (object 4): `text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode
+- `text sequence`: `text` (object 4): `text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode
 
 First args-probe refusal per object, libpd mode (the tsv has every mode):
 
@@ -823,7 +823,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `netsend` (`netsend`): refused: `netsend` (object 4): is not a supported control target
 - `netreceive` (`netreceive`): refused: `netreceive` (object 4): is not a supported control target
 - `file` (`file`): refused: `file` (object 4): is not a supported control target
-- `text` (`text`): refused: `text` (object 4): is not a supported control target
 - `qlist` (`qlist`): refused: `qlist` (object 4): is not a supported control target
 - `textfile` (`textfile`): refused: `textfile` (object 4): is not a supported control target
 - `openpanel` (`openpanel`): refused: `openpanel` (object 4): is not a supported control target
@@ -898,17 +897,14 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `scalar d` (`scalar d`): refused: `scalar` (object 4): is not a supported control target
 - `snake~ in` (`snake~ in`): refused: unsupported object class 'snake~': pdlang does not lower it yet
 - `snake~ out` (`snake~ out`): refused: unsupported object class 'snake~': pdlang does not lower it yet
-- `text define` (`text define p145x`): refused: `text` (object 4): is not a supported control target
-- `text d` (`text d p145x`): refused: `text` (object 4): is not a supported control target
-- `text get` (`text get p145x`): refused: `text` (object 4): is not a supported control target
-- `text set` (`text set p145x`): refused: `text` (object 4): is not a supported control target
-- `text insert` (`text insert p145x`): refused: `text` (object 4): is not a supported control target
-- `text delete` (`text delete p145x`): refused: `text` (object 4): is not a supported control target
-- `text size` (`text size p145x`): refused: `text` (object 4): is not a supported control target
-- `text tolist` (`text tolist p145x`): refused: `text` (object 4): is not a supported control target
-- `text fromlist` (`text fromlist p145x`): refused: `text` (object 4): is not a supported control target
-- `text search` (`text search p145x`): refused: `text` (object 4): is not a supported control target
-- `text sequence` (`text sequence p145x`): refused: `text` (object 4): is not a supported control target
+- `text get` (`text get p145x`): refused: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
+- `text set` (`text set p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text insert` (`text insert p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text delete` (`text delete p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text tolist` (`text tolist p145x`): refused: `text` (object 4): `text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode
+- `text fromlist` (`text fromlist p145x`): refused: `text` (object 4): `text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered in libpd / pdlang mode (only a text no message
+- `text search` (`text search p145x`): refused: `text` (object 4): `text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode
+- `text sequence` (`text sequence p145x`): refused: `text` (object 4): `text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode
 
 Not created (13; Pd's source names them, Pd does not create them as a box):
 
