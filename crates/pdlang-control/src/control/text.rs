@@ -901,9 +901,6 @@ fn written_client_refusal(
         TextBox::Tolist(_) | TextBox::Sequence { .. } if written => {
             Some(PD_TEXT_WRITTEN_READER_REFUSAL)
         }
-        TextBox::Get { .. } if written && (fed(1) || fed(2)) => {
-            Some(PD_TEXT_WRITTEN_READER_REFUSAL)
-        }
         _ => None,
     }
 }
@@ -2539,6 +2536,11 @@ impl<'a> QSim<'a> {
             (TextBox::Get { f1, f2, .. }, 0) => {
                 self.tx_get_q(node, n, name, (*f1, *f2), msg, out, depth)
             }
+            (TextBox::Get { f1, f2, .. }, 1 | 2) => {
+                let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+                let c = self.text_get_cells(node, *f1, *f2);
+                self.push(out, QStmt::Store(c + inlet as u32 - 1, f))
+            }
             (TextBox::Set { f1, .. } | TextBox::Insert { f1, .. }, 1) => {
                 let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
                 let c = self.text_box_cells(node, &[*f1]);
@@ -2790,6 +2792,17 @@ impl<'a> QSim<'a> {
         let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
         let c = self.tx_cells(n, name)?;
         let shapes = self.tx_shapes(name);
+        let fed = self
+            .p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == node && matches!(e.dst_inlet, 1 | 2));
+        if fed {
+            let cf = self.text_get_cells(node, f1, f2);
+            let v1 = self.let_(out, QE::Load(cf))?;
+            let v2 = self.let_(out, QE::Load(cf + 1))?;
+            return self.tx_get_dyn(node, n, name, &c, &shapes, &f, (v1, v2), out, depth);
+        }
         let whole = f1 < 0.0;
         let (sf, nf) = (x86_cvtt(f1), x86_cvtt(f2));
         if !whole
@@ -2834,6 +2847,201 @@ impl<'a> QSim<'a> {
                 s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
                 s.emit(node, 0, &[QAtom::Bang], o, depth)
             },
+        )
+    }
+
+    /// `text get` of a written text whose field number `v1` and count `v2` are the cells its inlets 1 and 2 set
+    /// (`text_get_float`, x_text.c:813-857): `v1 < 0` the whole line, as [`Self::tx_get_q`]; else, when the line
+    /// exists, `v2` atoms from field `v1` if they fit the line and `v2` is not negative, else nothing (Pd posts).
+    #[allow(clippy::too_many_arguments)]
+    fn tx_get_dyn(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        c: &TxCells,
+        shapes: &[TxShape],
+        f: &QV,
+        (v1, v2): (QV, QV),
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let c = *c;
+        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let ok = self.tx_line_ok(n, f, &cnt, out)?;
+        let whole = self.bin(n, out, BinOp::Lt, v1.clone(), QV::K(0.0))?;
+        let w2 = whole.clone();
+        self.text_if(
+            ok,
+            out,
+            |s, o| {
+                if shapes.is_empty() {
+                    return Ok(());
+                }
+                let i = s.tx_line_ix(f, o)?;
+                let sv = s.let_(o, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+                s.text_if(
+                    w2,
+                    o,
+                    |s, o| {
+                        let terms = shapes.iter().map(|x| if x.1 { 1.0 } else { 0.0 }).collect();
+                        let t = s.tx_per_shape(name, "wterm", terms, &sv, o)?;
+                        s.emit(node, 1, &[QAtom::F(t)], o, depth)?;
+                        s.tx_dispatch(n, &sv, shapes.len(), o, |s, q, o| {
+                            let m = s.tx_line_msg(n, &c, &shapes[q].0, &i, 0, o)?;
+                            s.emit(node, 0, &m, o, depth)
+                        })
+                    },
+                    |s, o| s.tx_fields(node, n, name, &c, shapes, &i, &sv, (&v1, &v2), o, depth),
+                )
+            },
+            |s, o| {
+                s.text_if(
+                    whole,
+                    o,
+                    |s, o| {
+                        s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
+                        s.emit(node, 0, &[QAtom::Bang], o, depth)
+                    },
+                    |_, _| Ok(()),
+                )
+            },
+        )
+    }
+
+    /// `v2` atoms of line `i` (shape index `sv`) from field `v1` (`v1 >= 0`): nothing for a negative count or a
+    /// request past the line's end. The count is a chain over `0 ..= W` (the widest shape); for each count a rodata
+    /// table maps (shape, first field) to the window's atom types, and the window's atoms are the cells from the
+    /// line's field `v1`.
+    #[allow(clippy::too_many_arguments)]
+    fn tx_fields(
+        &mut self,
+        node: usize,
+        n: &Node,
+        name: &str,
+        c: &TxCells,
+        shapes: &[TxShape],
+        i: &QV,
+        sv: &QV,
+        (v1, v2): (&QV, &QV),
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let maxw = shapes.iter().map(|s| s.0.len()).max().unwrap_or(0);
+        // `startfield` / `nfield` as ints, clamped above to `maxw + 1` (past every line, so a clamped request stays
+        // out of range).
+        let top = (maxw + 2) as u32;
+        let int_of = |s: &mut Self, v: &QV, o: &mut Vec<QStmt>| -> Result<QV, String> {
+            match v {
+                QV::K(x) => Ok(QV::K(x86_cvtt(*x).clamp(0, top as i32 - 1) as f32)),
+                _ => s.let_(o, QE::PdIdx(top, v.clone())),
+            }
+        };
+        // Every (count, window types) the shapes can give, and per count the window index of (shape, first field).
+        let stride = maxw + 1;
+        let mut cases: Vec<(usize, Vec<Vec<bool>>, Vec<f32>)> = Vec::new();
+        let mut total = 0;
+        for k in 0..=maxw {
+            let mut wins: Vec<Vec<bool>> = Vec::new();
+            let mut sel = vec![0.0f32; shapes.len() * stride];
+            for (q, (ty, _)) in shapes.iter().enumerate() {
+                for s0 in 0..=ty.len() {
+                    if s0 + k > ty.len() {
+                        break;
+                    }
+                    let w = ty[s0..s0 + k].to_vec();
+                    let j = match wins.iter().position(|x| *x == w) {
+                        Some(j) => j,
+                        None => {
+                            wins.push(w);
+                            wins.len() - 1
+                        }
+                    };
+                    sel[q * stride + s0] = j as f32;
+                }
+            }
+            total += wins.len();
+            cases.push((k, wins, sel));
+        }
+        if total > TEXT_SHAPE_CAP {
+            return Err(cerr(n, PD_TEXT_SHAPE_CAP_REFUSAL));
+        }
+        let pos_n = self.bin(n, out, BinOp::Gt, v2.clone(), QV::K(-1.0))?;
+        let c = *c;
+        self.text_if(
+            pos_n,
+            out,
+            |s, o| {
+                let sf = int_of(s, v1, o)?;
+                let nf = int_of(s, v2, o)?;
+                let lens = shapes.iter().map(|x| x.0.len() as f32).collect();
+                let len = s.tx_per_shape(name, "wlen", lens, sv, o)?;
+                let end = s.bin(n, o, BinOp::Add, sf.clone(), nf.clone())?;
+                let fits = s.bin(n, o, BinOp::Lte, end, len)?;
+                s.text_if(
+                    fits,
+                    o,
+                    |s, o| {
+                        let row = s.bin(n, o, BinOp::Mul, sv.clone(), QV::K(stride as f32))?;
+                        let at = s.bin(n, o, BinOp::Add, row, sf.clone())?;
+                        let base = s.tx_at(n, &c, i, 0, o)?;
+                        let first = s.bin(n, o, BinOp::Add, base, sf.clone())?;
+                        s.tx_count_chain(node, n, name, &c, &nf, &at, &first, cases, o, depth)
+                    },
+                    |_, _| Ok(()),
+                )
+            },
+            |_, _| Ok(()),
+        )
+    }
+
+    /// The window dispatch of [`Self::tx_fields`] for each count of `cases` (a chain on the run-time count `nf`,
+    /// the last case its else): the window index from the count's table at `at`, its atoms the cells from `first`.
+    #[allow(clippy::too_many_arguments)]
+    fn tx_count_chain(
+        &mut self,
+        node: usize,
+        n: &Node,
+        name: &str,
+        c: &TxCells,
+        nf: &QV,
+        at: &QV,
+        first: &QV,
+        mut cases: Vec<(usize, Vec<Vec<bool>>, Vec<f32>)>,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if let QV::K(k) = nf {
+            cases.retain(|x| x.0 == *k as usize);
+        }
+        let (k, wins, sel) = cases.remove(0);
+        let mut a = Vec::new();
+        let wv = if wins.len() > 1 {
+            let t = self.text_table(name, &format!("wwin{}", k), sel);
+            self.let_(&mut a, QE::TabRead(t, at.clone()))?
+        } else {
+            QV::K(0.0)
+        };
+        self.tx_dispatch(n, &wv, wins.len(), &mut a, |s, q, o| {
+            let mut atoms = Vec::with_capacity(wins[q].len());
+            for (j, is_sym) in wins[q].iter().enumerate() {
+                let ix = s.bin(n, o, BinOp::Add, first.clone(), QV::K(j as f32))?;
+                let v = s.let_(o, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+                atoms.push(if *is_sym { QAtom::Id(v) } else { QAtom::F(v) });
+            }
+            s.emit(node, 0, &list_msg(atoms), o, depth)
+        })?;
+        if cases.is_empty() {
+            for st in a {
+                self.push(out, st)?;
+            }
+            return Ok(());
+        }
+        let mut b = Vec::new();
+        self.tx_count_chain(node, n, name, c, nf, at, first, cases, &mut b, depth)?;
+        self.push(
+            out,
+            QStmt::If(QCond::BitsEq(nf.clone(), (k as f32).to_bits()), a, b),
         )
     }
 
