@@ -36,9 +36,10 @@ fn every_alias_takes_its_targets_name_in_the_pd_modes_only() {
         ("radiobut", "hradio"),
         ("radiobutton", "hradio"),
         ("fswap", "swap"),
-        ("page", "pd"),
+        // A lone `page` box (an empty sub-canvas) keeps its name and refusal, like a lone `pd` box.
+        ("page", "page"),
     ];
-    assert_eq!(PD_CLASS_ALIASES, &want[..]);
+    assert_eq!(PD_CLASS_ALIASES, &want[..want.len() - 1]);
     for mode in MODES {
         for (alias, target) in want {
             let p = else_knob_as_knob(&pt(&format!("#X obj 10 10 {} 1;\n", alias), mode));

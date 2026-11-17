@@ -46,10 +46,13 @@ other subcommand rows (`list`, `array` and `text` forms). How many of them each 
 leg's line `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (below). On project master 8f9b2175
 (cycle 152), libpd and pdlang mode lowered 174 of the 241; the 67 they did not lower then:
 
-- GUI aliases pdlang does not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
-  `vdl` `hslider` `vslider` `toggle`; and `vu`.
+- GUI aliases pdlang did not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
+  `vdl` `hslider` `vslider` `toggle`; and `vu`. libpd and pdlang mode now read each alias as its target (a `page`
+  sub-canvas as a `pd` one) and a bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` box as Pd's defaults; `hdl` / `vdl`,
+  Pd's old dial (its outputs are lists, not `hradio` / `vradio`'s floats), stay refused with a reason of their own.
 - Control: `value` `v` `makefilename` `trace` `fswap` `bag` `poly` `clone` `sysexin` `oscparse` `oscformat`
   `fudiparse` `fudiformat`; `array` and its 10 subcommand rows; `text` and its 11 subcommand rows; `tabread4`.
+  (`fswap` is now read as `swap` in libpd and pdlang mode.)
 - Signal: `switch~` `samplerate~` `bang~` `vline~` `vsnapshot~` `tabsend~` `tabreceive~` `fft~` `ifft~` `rfft~`
   `rifft~` `framp~` `lop~` (a signal cutoff) `slop~` `log~` `rsqrt~` `q8_rsqrt~` `print~`.
 

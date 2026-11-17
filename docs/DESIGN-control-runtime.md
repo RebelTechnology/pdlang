@@ -912,6 +912,18 @@ send name, which pd2hv ignores) = host input; its copy with that box replaced by
 own) MATCHES, so every named IEM GUI, knob and floatatom works through its generated send / receive. Probes g51a-d
 MATCH (goldens first, hvN=G), n51 rejected. test_poly: `poly` itself (B52).
 
+**Vanilla aliases and bare boxes (libpd / pdlang mode).** Before `desugar_gui`, the first front-end pass
+(`else_knob_as_knob` -> `pd_class_aliases`, desugar.rs) gives every box of a vanilla Pd alias its target's class:
+`toggle` -> `tgl`, `hslider` -> `hsl`, `vslider` -> `vsl`, `my_numbox` -> `nbx`, `my_canvas` -> `cnv`, `rdb` /
+`radiobut` / `radiobutton` -> `hradio`, `fswap` -> `swap` (Pd's `class_addcreator`: the same `_new`, the same
+arguments). An iemgui box with no creation arguments then takes the record of the state Pd's `_new` gives it
+(`PD_BARE_IEMGUI`: names `empty`, init clear, a slider's range 0..127, an `nbx`'s -1e+37..1e+37, a radio's 8 cells, a
+`tgl`'s nonzero 1), so the rest of this section applies to it unchanged. The loader reads a sub-canvas closed by
+`#X restore x y page` as a `pd` one (`pdtree::pd_page_restores`). `hdl` / `vdl` (`dial_new`: the radio with `x_compat`,
+whose bang / float send `(index, 1)` lists, after an `(old index, 0)` list when the index changes) keep their names and
+are refused with `HDL_VDL_REFUSAL`. hvcc mode keeps every such box as written (hvcc has none of these names). Probes:
+`harness/testdata/guialias-cycle202/` (the `vanobj-pd` leg).
+
 ## 20. Receives with no in-patch sender (D102), `list store` `send`, the `symbol` hash name (cycle 52, B19 step 15)
 
 Quotes: `harness/testdata/hostrecv-cycle52/hvcc_quotes.txt` (`quotes.py`, 21 blocks, stale 0) and the GENERATED C of

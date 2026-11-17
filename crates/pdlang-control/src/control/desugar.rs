@@ -237,9 +237,10 @@ fn else_knob_rename(patch: &Patch) -> Patch {
 /// same creation arguments (Pd 0.56-5, pure-data f009fd8d): `toggle` (src/g_toggle.c:381), `hslider` / `vslider`
 /// (src/g_slider.c:769-771; `slider_new` makes a name starting with 'v' vertical), `my_canvas` (src/g_mycanvas.c:338),
 /// `my_numbox` (src/g_numbox.c:761), `rdb` / `radiobut` / `radiobutton` (src/g_radio.c:686-690: `radio_new`, horizontal
-/// since the name does not start with 'v'), `fswap` (src/x_connective.c) and `page` (src/g_canvas.c:2188:
-/// `subcanvas_new`, like `pd`). `hdl` / `vdl` are not here: `dial_new` sets the radio's `x_compat`, which changes what
-/// it sends ([`HDL_VDL_REFUSAL`]).
+/// since the name does not start with 'v') and `fswap` (src/x_connective.c). `page` (src/g_canvas.c:2188:
+/// `subcanvas_new`, like `pd`) is read as `pd` where it closes a sub-canvas (`pdtree::pd_page_restores`); a lone `page`
+/// box, an empty sub-canvas, keeps its refusal like a lone `pd` one. `hdl` / `vdl` are not here: `dial_new` sets the
+/// radio's `x_compat`, which changes what it sends ([`HDL_VDL_REFUSAL`]).
 pub(crate) const PD_CLASS_ALIASES: &[(&str, &str)] = &[
     ("toggle", "tgl"),
     ("hslider", "hsl"),
@@ -250,7 +251,6 @@ pub(crate) const PD_CLASS_ALIASES: &[(&str, &str)] = &[
     ("radiobut", "hradio"),
     ("radiobutton", "hradio"),
     ("fswap", "swap"),
-    ("page", "pd"),
 ];
 
 /// The record an iemgui box with no creation arguments stands for: each `*_new` takes its defaults when the argument
