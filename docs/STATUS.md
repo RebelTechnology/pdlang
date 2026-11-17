@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 199
+Last updated: cycle 200
 
 ## Legend
 
@@ -343,8 +343,11 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `text get` `text size` as Pd's x_text.c over a read-only `text define -k`: lines, fields, out-of-range lines, a shape dispatch | PASS |
 | `text tolist`, `text search` (keys, relations, `range`), `text sequence` (`-g`, `-w`, `line` `step` `bang`) over a read-only text | PASS |
 | `text set` `insert` `delete`, `text define` `clear` (libpd / pdlang): a written text in cells, its line shapes a fixpoint, 64 lines | PASS |
+| `text define` `set` / `addline` from a message box (libpd / pdlang): its symbol atoms `;` / `,` (`\\\;` in the file) end lines | PASS |
+| A message box's symbol atom `;` / `,` (libpd / pdlang): one atom of its message, printed `\;` / `\,` as Pd's `print` | PASS |
+| A written text (libpd / pdlang): `text search` (keys, relations, `range`), `text get` with its field number / count from inlets | PASS |
 | `text` in libpd / pdlang mode: `fromlist`, `sort`, the pointer outside `print`, a name inlet, `sequence`'s `auto` / `tempo` | refused |
-| A written text (libpd / pdlang): `tolist` `search` `sequence`, a `get` field inlet, more than 64 shapes, `-k` lines past 64 | refused |
+| A written text (libpd / pdlang): `tolist`, `sequence`, more than 64 shapes, `-k` lines past 64 | refused |
 | `makefilename` (libpd / pdlang): glibc's strings of a constant, of an analysed bounded float or of a finite symbol set, as ids | PASS |
 | `makefilename` (libpd / pdlang): an open input, a run-time `set` format, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
 | `makefilename` `set` among the constant `set <format>` boxes connected to it (libpd / pdlang): a format cell, each message dispatched | PASS |
