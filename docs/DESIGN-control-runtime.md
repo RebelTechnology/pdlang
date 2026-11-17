@@ -3175,3 +3175,27 @@ first case first, the reject outlet passing it on; `print` reads its string from
 dispatch, `QSim::takes_sym_id` refuses a message holding an id at every object that does not lower one
 (`QUEUE_SYMID_REFUSAL`), so no other lowering sees one. Semantics, refusals and probes: `control/symvals.rs`'s module
 doc and docs/DESIGN-symbols.md section 5.
+
+## 64. Run-time symbol relays in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S1 part 2)
+
+The pd-mode queue passes a run-time symbol through more of Pd's message objects; hvcc mode is unchanged (release
+irdiff, hvcc mode: 0 differing). In `QSim` (`control/qsim.rs`, the code in `control/symvals.rs`):
+
+- **Message boxes.** `send_msg_box` reads `$k` from `symvals::pd_dollar_args`: a `symbol` message's argument, or a
+  message holding an id without its selector (Pd's `message_symbol` / `message_list`). A `$1` that is an id at the
+  head of the result makes a message whose selector is a run-time symbol (`QAtom::Id` at element 0).
+- **`trigger`.** The pd modes take the casts with `s` (`msg::trigger_casts_s`); an `s` outlet sends
+  `symbol <first atom>` (`QSim::pd_trigger_s`). A message with a run-time selector converts only to `a` / `b`.
+- **`route`.** Before hvcc's `__switchcase` logic, `QSim::pd_route_sym` takes a `symbol` message (a `symbol`
+  argument's case receives `symbol x`, sent from its `__slice`'s outlet so the slice does not drop the selector;
+  otherwise the reject outlet) and a run-time selector (`sel_id`'s compare chain over the symbol arguments, each case
+  through its `__slice`, which `takes_sym_id` admits only inside a `route`). A run-time selector into `sel` is refused.
+- **Expansions** (`control/queue_libs.rs`, pd modes): a `pack` with a symbol slot is `symvals::pd_pack_tmpl` (hvcc's
+  `__pack` shape with `s` slot arguments; `QSim::pd_pack_q` keeps a cell per slot, a symbol slot's initial value the
+  id of `symbol`), and a one-argument `sel` / `select` whose right inlet is connected is `@hv __pd_sel1`
+  (`symvals::pd_sel1_tmpl`, `QSim::pd_sel1_q`: one cell, a run-time `==` against it). Every other `pack` and `sel`
+  keeps its expansion, so their IR is unchanged.
+
+No new state kind: the cells are ordinary 4r cells holding an f32 (a float or an id's value), and no queue payload
+changes, since none of these objects schedules a message. Probes: `harness/testdata/symvalues-cycle194/probes`
+(p194, `vanobj-pd`); unit tests: `control/symvals_tests.rs`.

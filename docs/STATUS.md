@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 193
+Last updated: cycle 194
 
 ## Legend
 
@@ -335,7 +335,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `array` re-target in libpd / pdlang mode: from a non-message box, a non-`symbol`, no table, a resized table, a `-s` struct box | refused |
 | A table written at run time in libpd / pdlang mode: `tabreceive~`, a relayed `set`, a signal object over a resized one, a signal sub-patch | refused |
 | A run-time symbol (libpd / pdlang): an id into a static table, held by `symbol`, compared by `sel`, printed, through `t b` `t f` `spigot` `s` | PASS |
-| A run-time symbol (libpd / pdlang) into `t s` `t a`, `pack`, a `$1` message box, `route`, or any other object | refused |
+| A run-time symbol (libpd / pdlang) through `t s` `t a`, `pack s`, a `$1` message box, `route` (also a run-time selector) | PASS |
+| `$1` of a constant `symbol x`, `route` on a symbol message, a one-argument `sel`'s right inlet (libpd / pdlang), as Pd's | PASS |
+| A run-time symbol (libpd / pdlang) into `unpack`, `f`, a float `pack` slot, or a run-time selector into `sel` / `t f` | refused |
 
 ## Rollup
 

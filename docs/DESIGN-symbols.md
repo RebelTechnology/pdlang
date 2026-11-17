@@ -2,7 +2,7 @@
 
 The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
-keeps its refusals (section 3). The build steps are section 5; step S1 part 1 is built (`crates/pdlang-control/src/control/symvals.rs`).
+keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`).
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
 abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
@@ -209,13 +209,27 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     through `trigger`'s bang and float outlets (a symbol is 0), `spigot`, `send` and a message box without `$`. Every
     other object refuses a run-time symbol with `QUEUE_SYMID_REFUSAL`, `route` with its own text. Probes:
     `harness/testdata/symvalues-cycle193/probes` (p193, the `vanobj-pd` leg); unit tests:
-    `control/symvals_tests.rs`. The empty symbol is never printed by a probe: Pd's print ends the line with the
-    separator before it (`symbol `), and `harness/plibpd.py` strips Pd's trace lines only.
-  - **Part 2.** `t s` / `t a` (a `symbol` cast of an id, an `a` outlet passing it), `pack s` (a slot cell holding an
-    id), `$1` relays in message boxes (Pd's `$1` of `symbol x` is `x`: a message box's `$k` over a message holding an
-    id), a run-time-selector `route` (a message whose selector is an id; `route` matching `symbol` for a symbol
-    message), `sel1`'s right symbol inlet (a pd-mode one-argument `sel` drops whatever reaches it, as hvcc's does),
-    and a scheduled message holding an id (`QShape::I` is built; no lowered object schedules one yet).
+    `control/symvals_tests.rs`. A printed empty symbol ends Pd's line with the separator before it (`symbol `);
+    `harness/plibpd.py` strips the trailing space on both sides of the trace.
+  - **Part 2 (done).** `t s` (`trigger_list`: `atom_getsymbol` of the first atom, `float` for a float, `symbol` for
+    no atom) and `t a` (the message as it is); `pack` with a symbol slot (`pack_new`: a cell per slot, a symbol slot
+    initially the symbol `symbol`, its float / symbol inlets, `pack_float` / `pack_symbol` / `obj_list` /
+    `pack_anything`, the output list with `list` before a leading symbol); a message box's `$k` names argument k
+    of a symbol message or of one holding an id (`message_symbol` / `message_list`, src/g_text.c), so `$1` of a
+    run-time or constant `symbol x` is `x` and `[$1 ...(` makes it the next message's selector; a run-time
+    selector into `route` (`route_anything`: compared with each symbol argument, a case sending the rest), into
+    `[symbol]` (stores it, `pdsymbol_anything`), `t a` / `t b` and `print`; `route` on a constant or run-time symbol
+    message (`route_list` with one symbol atom via `pd_defaultsymbol`: a `symbol` argument matches, otherwise the
+    reject outlet); a pd-mode one-argument `sel` with its right inlet connected (`@hv __pd_sel1`: a cell holding the
+    compared float or id that inlet sets, `select_new`'s `floatinlet_new` / `symbolinlet_new`). No lowered object
+    schedules a message holding an id: `del` / `metro` send bangs, a symbol `pipe` stays refused (backlog B105), so
+    `QShape::I` is still built only. Probes: `harness/testdata/symvalues-cycle194/probes` (p194, the `vanobj-pd`
+    leg). Left: a run-time id into `unpack`, `f` / `float`, a float `pack` slot, `list` objects, `value`, a send name
+    or a table name (S5) stays refused (`QUEUE_SYMID_REFUSAL`); a run-time selector into `sel` or a `trigger` float
+    or symbol outlet (Pd posts) is refused; a run-time symbol spelling `bang`, `float`, `symbol` or `list` used as a
+    selector is an ordinary selector here, where Pd's `pd_typedmess` calls that method; a constant message with
+    another selector (`foo 1`, `list a b`) keeps hvcc's `$k` indexing of its atoms (Pd drops the selector); the
+    reject outlet of `route` sends a one-symbol list as `symbol x`, which every lowered consumer reads alike.
 - **S2 read-only `text`.** `text define -k` / never-written texts as rodata; `text get` (line and field forms),
   `size`, `search`, `tolist`, `sequence -g` over them, with line-shape dispatch; `click` / `close` dropped. (13 ELSE
   boxes; the note-name tables.)

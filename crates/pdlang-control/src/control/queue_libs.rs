@@ -335,6 +335,26 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             {
                 pd_symbol_tmpl(&x)?
             }
+            // A pd-mode `pack` with a symbol slot holds run-time symbols (symvals.rs).
+            (None, None)
+                if x.kind == NodeKind::Object
+                    && p.compat.follows_pd()
+                    && super::symvals::pd_pack_has_sym(&x) =>
+            {
+                super::symvals::pd_pack_tmpl(&x)?
+            }
+            // A pd-mode one-argument `sel` with its right inlet connected sets the compared value there.
+            (None, None)
+                if x.kind == NodeKind::Object
+                    && p.compat.follows_pd()
+                    && matches!(x.name.as_str(), "sel" | "select")
+                    && x.args.len() == 1
+                    && p.edges
+                        .iter()
+                        .any(|e| e.dst_node == x.index && e.dst_inlet == 1) =>
+            {
+                super::symvals::pd_sel1_tmpl(&x)
+            }
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
             // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
