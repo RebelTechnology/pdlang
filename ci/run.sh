@@ -239,7 +239,7 @@ quick () {
   python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
   say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
-  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds three committed probes from specs, one with an #A record, + its errors)"
+  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds four committed probes from specs, one with an #A record, one with an array, + its errors)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
   python3 "$HARNESS/test_inexact.py" || fail "harness/test_inexact.py failed"

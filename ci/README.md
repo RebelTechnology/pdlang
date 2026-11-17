@@ -317,7 +317,7 @@ sysroot's libc debug sections).
   script's header.
 - `python3 harness/mkprobe.py SPEC [-o OUT.pd]`: a probe `.pd` from a spec of labelled boxes and
   `LABEL:OUT -> LABEL:IN` connections, so no `#X connect` index is written by hand (an `#A` line below a box
-  writes its data record, e.g. a `text define -k`'s contents); it refuses an unknown label or a port past a
+  writes its data record, e.g. a `text define -k`'s contents or an `array` box's table, filled at load); it refuses an unknown label or a port past a
   known class's outlets / inlets. Format: `--help` and `harness/README.md`; `harness/test_mkprobe.py`
   (`quick`) checks it.
 - `plib_report.py --show-diff` appends the differing descriptor and trace lines of each `descN` / `natH` DIFF row.
