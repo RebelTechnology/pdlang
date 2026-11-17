@@ -172,8 +172,8 @@ OPTIONS:
                           pdlang mode): double, as Pd (the default), or single: binary32, Pd's
                           formula with float constants and the float libm function. Faster on
                           a single-precision FPU (Cortex-M4F); the output is close to Pd's, not
-                          exact. Implemented for the signal mtof~, ftom~, dbtorms~, rmstodb~,
-                          dbtopow~ and powtodb~. hvcc mode is single precision already:
+                          exact. Time (the queue's, line's, delays') stays double. hvcc mode is
+                          single precision already:
                           single changes nothing there and double is an error.
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
