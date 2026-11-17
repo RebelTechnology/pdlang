@@ -73,3 +73,4 @@ block), exports a block table (size, alignment, access estimate), and lets the h
 hosts allocate the blocks back-to-back and behave as today. This keeps every property of section 1 (caller-owned, no
 globals, no internal allocation) and changes only placement, so output stays bit-exact. It is the mechanism the
 ESC14 symbol-pool / text storage would use to live outside the hot ctx.
+The design (block model, ABI, code sites, per-patch measurements, build steps): `docs/DESIGN-memory.md`.
