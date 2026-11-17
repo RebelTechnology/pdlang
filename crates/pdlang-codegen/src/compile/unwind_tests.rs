@@ -1,9 +1,10 @@
 //! A thumbv7em object references no ARM EHABI personality routine (`__aeabi_unwind_cpp_pr0` /
-//! `pr1`): [`mark_nounwind`](super::mark_nounwind) on the finished module makes every unwind
-//! entry `EXIDX_CANTUNWIND`, so a bare-metal link pulls in no unwinder.
+//! `pr1`): [`mark_nounwind`](crate::midend::mark_nounwind), run on every module the mid-end
+//! sees, makes every unwind entry `EXIDX_CANTUNWIND`, so a bare-metal link pulls in no unwinder.
 
 use super::*;
 use crate::init_all_targets;
+use inkwell::attributes::{Attribute, AttributeLoc};
 
 /// `examples/host-c/tone.pd` (a parameter `r`, `osc~`, `*~`, `dac~`, a `print`): without the
 /// attribute its objects reference `pr0` and `pr1` at -O0 and `pr1` at -O2, in every mode.
@@ -51,16 +52,21 @@ fn thumbv7em_objects_reference_no_unwind_personality() {
     assert_eq!(checked, 24);
 }
 
-/// Every function of the module is `nounwind` after [`build`], declarations included, and a
+/// After an emit (the mid-end at -O0 runs no pipeline) every function of the module is
+/// `nounwind`, declarations included (`-fmath=host`'s imports, `pdlang_host_print`), and a
 /// second marking finds nothing left to mark.
 #[test]
-fn build_marks_every_function_nounwind() {
+fn emit_marks_every_function_nounwind() {
+    init_all_targets();
     let ctx = Context::create();
     let mut r = req(TONE, Abi::Ctx);
     r.math_host = true;
     let (m, _) = build(&ctx, &r, |_, _| -> Result<(), ()> { Ok(()) })
         .ok()
         .expect("tone.pd builds");
+    let out = std::env::temp_dir().join(format!("pdlang_unwind_all_{}.o", std::process::id()));
+    emit_object(&m, Target::Arm, &out, 0, None).expect("thumbv7em emit");
+    let _ = std::fs::remove_file(&out);
     let kind = Attribute::get_named_enum_kind_id("nounwind");
     let mut n = 0;
     for f in m.get_functions() {
@@ -72,7 +78,7 @@ fn build_marks_every_function_nounwind() {
         n += 1;
     }
     assert!(n >= 3, "ctx module has {} functions", n);
-    assert_eq!(mark_nounwind(&m), 0);
+    assert_eq!(crate::midend::mark_nounwind(&m), 0);
 }
 
 fn req(text: &str, abi: Abi) -> Request<'_> {

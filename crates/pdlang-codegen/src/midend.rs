@@ -23,6 +23,7 @@
 //! The `TargetMachine` passed in must be the one the module is then emitted with, so the pipeline
 //! sees the target's data layout and cost model (the module is stamped for it first).
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::TargetMachine;
@@ -46,8 +47,32 @@ pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
     }
 }
 
-/// Run the mid-end on `module` for `tm` at `level` (`0` leaves the module untouched). Every target
-/// gets the same pipeline ([`pipeline`]).
+/// Mark every function `module` defines or declares `nounwind`, keeping the attribute where a
+/// function already has it; returns how many functions were marked. pdlang's code never unwinds
+/// (no exceptions, no `invoke`), and its imports are C functions. Without the attribute LLVM must
+/// assume a function may throw: on thumbv7em its ARM EHABI unwind entry then names a personality
+/// routine (`__aeabi_unwind_cpp_pr0` / `pr1`), an undefined symbol that pulls libgcc's unwinder
+/// and `abort` into a bare-metal link; with it the entry is `EXIDX_CANTUNWIND`. On the host it
+/// drops the `.eh_frame` entries of the object's functions; the wasm32 object does not change.
+/// Nothing but the function attributes changes.
+pub fn mark_nounwind(module: &Module) -> usize {
+    let kind = Attribute::get_named_enum_kind_id("nounwind");
+    let attr = module.get_context().create_enum_attribute(kind, 0);
+    let mut marked = 0;
+    for f in module.get_functions() {
+        if f.get_enum_attribute(AttributeLoc::Function, kind).is_none() {
+            f.add_attribute(AttributeLoc::Function, attr);
+            marked += 1;
+        }
+    }
+    marked
+}
+
+/// Run the mid-end on `module` for `tm` at `level`. Every output of every target (object,
+/// assembly, bitcode, textual IR) passes here just before its code generator, so the one
+/// module-level step all of them share runs first, at every level: [`mark_nounwind`] (what
+/// `-S -emit-llvm` prints is what the object is built from). Then `0` runs no pipeline and the
+/// other levels the same pipeline on every target ([`pipeline`]).
 ///
 /// Cycle 122 (B115 part 2a): the 32-bit Arm search re-roll of cycle 116 (`reroll_searches`, which
 /// turned the run-time queue's straight-line first-free node searches into a loop) is gone: since
@@ -55,6 +80,7 @@ pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
 /// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
 /// skipped stay straight-line.
 pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
+    mark_nounwind(module);
     let Some(passes) = pipeline(level) else {
         return Ok(());
     };
@@ -159,14 +185,27 @@ mod tests {
             }
         }
     }
-    /// -O0 runs no pass: the IR is the IR master emits.
+    /// -O0 runs no pass: the IR is the lowering's, with only `nounwind` added to the one function
+    /// that lacked it (the intrinsics have it already).
     #[test]
-    fn o0_leaves_ir_unchanged() {
+    fn o0_leaves_ir_unchanged_but_nounwind() {
         let ctx = Context::create();
         let m = osc_module(&ctx);
         let before = m.print_to_string().to_string();
         run(&m, &host_tm(), 0).unwrap();
-        assert_eq!(m.print_to_string().to_string(), before);
+        let after = m.print_to_string().to_string();
+        let want = before
+            .replace(
+                "define void @pdlang_render(ptr %0, double %1, i32 %2, i32 %3) {",
+                "; Function Attrs: nounwind\ndefine void @pdlang_render(ptr %0, double %1, i32 %2, i32 %3) #1 {",
+            )
+            .replace(
+                "speculatable willreturn memory(none) }\n",
+                "speculatable willreturn memory(none) }\nattributes #1 = { nounwind }\n",
+            );
+        assert_ne!(want, before, "the expected edit applies");
+        assert_eq!(after, want);
+        assert_eq!(mark_nounwind(&m), 0, "every function is nounwind");
     }
 
     /// -O2 promotes every alloca of the render loop (mem2reg / SROA), on all three targets, keeps the

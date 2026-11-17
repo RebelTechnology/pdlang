@@ -116,9 +116,9 @@ pub fn emit_object_for_triple_opt(
 }
 
 /// Emit `module` to a native object file at `out` via the host TargetMachine.
-/// Returns the host triple used. Runs no mid-end (-O0): the plain `emit_*` functions emit the
-/// lowering's IR as-is, which the IR locks (unit tests, committed `harness/testdata/pdlang_render*`
-/// refs) pin. The product paths (driver, `render-emit-*`) call the `_opt` variants.
+/// Returns the host triple used. Runs no pipeline (-O0): the plain `emit_*` functions emit the
+/// lowering's IR with only `nounwind` added ([`midend::mark_nounwind`]), which the IR locks (unit
+/// tests, committed `harness/testdata/pdlang_render*` refs) pin. The product paths (driver, `render-emit-*`) call the `_opt` variants.
 pub fn emit_native_object(module: &Module, out: &Path) -> Result<String, String> {
     emit_native_object_opt(module, out, 0)
 }
