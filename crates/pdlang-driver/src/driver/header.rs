@@ -10,7 +10,6 @@
 //! (`pdlang_codegen::compile::hostmath::host_prototype`).
 
 use inkwell::module::{Linkage, Module};
-use inkwell::targets::TargetMachine;
 use pdlang_codegen::compile::hostmath;
 
 /// Which side defines a symbol.
@@ -205,30 +204,10 @@ fn target_check(triple: &str) -> String {
     h
 }
 
-/// The header for `module`, compiled from the patch `patch_name`, for the module's triple (the
-/// host's when the module has none yet: the native target stamps the module only when it runs
-/// the mid-end).
+/// The header for `module`, compiled from the patch `patch_name`. The target section
+/// ([`target_check`]) is for the module's triple; a module with no triple yet (no output has
+/// stamped it) gets none.
 pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
-    let triple = module.get_triple();
-    let triple = triple.as_str().to_string_lossy();
-    let triple = if triple.is_empty() {
-        TargetMachine::get_default_triple()
-            .as_str()
-            .to_string_lossy()
-            .to_string()
-    } else {
-        triple.to_string()
-    };
-    generate_for(module, &triple, patch_name, stem)
-}
-
-/// [`generate`] for the object of target triple `triple`.
-pub(crate) fn generate_for(
-    module: &Module,
-    triple: &str,
-    patch_name: &str,
-    stem: &str,
-) -> Result<String, String> {
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
     let mut maths: Vec<(String, String)> = Vec::new();
@@ -287,7 +266,11 @@ pub(crate) fn generate_for(
     h.push_str(&format!(
         "#ifndef {g}\n#define {g}\n\n#include <stdint.h>\n\n"
     ));
-    h.push_str(&target_check(triple));
+    let triple = module.get_triple();
+    let triple = triple.as_str().to_string_lossy();
+    if !triple.is_empty() {
+        h.push_str(&target_check(&triple));
+    }
     h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
     let mut seen_types: Vec<&str> = Vec::new();
     for e in exports.iter().chain(imports.iter()) {

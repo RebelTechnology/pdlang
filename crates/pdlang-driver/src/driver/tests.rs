@@ -926,45 +926,27 @@ fn target_check_lines(h: &str) -> Vec<&str> {
     panic!("unbalanced target check:\n{}", h)
 }
 
-/// `-emit-header` defines `PDLANG_TARGET_TRIPLE` as the object's triple (the host's with no
-/// `--target`) and, for an architecture it knows, stops a C compile for another one with an
-/// `#error` naming both, unless `PDLANG_NO_TARGET_CHECK` is defined.
-#[test]
-fn emit_header_names_the_target_and_checks_the_architecture() {
-    let d = Dir::new("header_target");
-    let pd = d.write("ptarget.pd", HELLO);
-    let (rc, out, err) = drive(&["-c", "-emit-header", &pd, "-o", &d.p("ptarget.o")]);
-    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
-    let h = std::fs::read_to_string(d.p("ptarget.h")).unwrap();
-    let host = TargetMachine::get_default_triple()
-        .as_str()
-        .to_string_lossy()
-        .to_string();
-    assert!(
-        h.contains(&format!("\n#define PDLANG_TARGET_TRIPLE \"{}\"\n", host)),
-        "{}",
-        h
-    );
-    if host.starts_with("x86_64-") {
-        let check = target_check_lines(&h);
-        assert_eq!(check[1], "#if !(defined(__x86_64__))", "{}", h);
-        assert!(check.contains(&format!("#error \"pdlang: the object of this header was compiled for {}, but this C compile is for thumbv7em with the hard-float calling convention\"", host).as_str()), "{}", h);
-    }
-    // The check comes before the declarations it guards.
-    let at = |s: &str| h.find(s).unwrap_or_else(|| panic!("{} in\n{}", s, h));
-    assert!(at("PDLANG_TARGET_TRIPLE") < at("int32_t pdlang_ctx_size(void);"));
-}
-
-/// The check of each target's header: the object's condition, then one `#error` per other
-/// architecture naming the object's triple and the compile's architecture, then "another
-/// architecture"; a triple of an architecture the table does not know gets the macro only.
-#[test]
-fn header_target_check_of_each_triple() {
+/// The header of a module of target triple `triple` (none: a module no output has stamped).
+fn header_for(triple: Option<&str>) -> String {
     let ctx = inkwell::context::Context::create();
     let m = ctx.create_module("m");
+    if let Some(t) = triple {
+        m.set_triple(&TargetTriple::create(t));
+    }
+    header::generate(&m, "p.pd", "p").unwrap()
+}
+
+/// The header of a module with a triple defines `PDLANG_TARGET_TRIPLE` and, for an
+/// architecture it knows, checks it before the declarations: the object's condition, then one
+/// `#error` per other architecture naming the object's triple and the compile's architecture,
+/// then "another architecture"; a triple of an architecture the table does not know gets the
+/// macro only, and a module with no triple neither.
+#[test]
+fn header_target_check_of_each_triple() {
     let arm = "thumbv7em-unknown-none-eabihf";
-    let h = header::generate_for(&m, arm, "p.pd", "p").unwrap();
+    let h = header_for(Some(arm));
     assert!(h.contains(&format!("#define PDLANG_TARGET_TRIPLE \"{}\"", arm)));
+    assert!(h.find("PDLANG_NO_TARGET_CHECK") < h.find("#ifdef __cplusplus"));
     let check = target_check_lines(&h);
     assert_eq!(
         check[..4],
@@ -996,7 +978,7 @@ fn header_target_check_of_each_triple() {
         ("arm64-apple-macosx14.0.0", "defined(__aarch64__)"),
         ("wasm32-unknown-unknown", "defined(__wasm32__)"),
     ] {
-        let h = header::generate_for(&m, triple, "p.pd", "p").unwrap();
+        let h = header_for(Some(triple));
         let check = target_check_lines(&h);
         assert_eq!(check[1], format!("#if !({})", cond), "{}", triple);
         assert_eq!(
@@ -1007,9 +989,10 @@ fn header_target_check_of_each_triple() {
         );
         assert_eq!(check.iter().filter(|l| l.starts_with("#error")).count(), 6);
     }
-    let h = header::generate_for(&m, "riscv64-unknown-linux-gnu", "p.pd", "p").unwrap();
+    let h = header_for(Some("riscv64-unknown-linux-gnu"));
     assert!(h.contains("#define PDLANG_TARGET_TRIPLE \"riscv64-unknown-linux-gnu\""));
     assert!(!h.contains("PDLANG_NO_TARGET_CHECK"), "{}", h);
+    assert!(!header_for(None).contains("PDLANG_TARGET_TRIPLE"));
 }
 
 /// Cycle 165 (B132): an `[osc~ <hz>] -> [outlet~]` abstraction at `<d>/<sub>/pinc_v.pd`; its path.
