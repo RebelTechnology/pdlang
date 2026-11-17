@@ -52,9 +52,8 @@ pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
 /// (no exceptions, no `invoke`), and its imports are C functions. Without the attribute LLVM must
 /// assume a function may throw: on thumbv7em its ARM EHABI unwind entry then names a personality
 /// routine (`__aeabi_unwind_cpp_pr0` / `pr1`), an undefined symbol that pulls libgcc's unwinder
-/// and `abort` into a bare-metal link; with it the entry is `EXIDX_CANTUNWIND`. On the host it
-/// drops the `.eh_frame` entries of the object's functions; the wasm32 object does not change.
-/// Nothing but the function attributes changes.
+/// and `abort` into a bare-metal link; with it the entry is `EXIDX_CANTUNWIND`. The wasm32 object
+/// does not change. Nothing but the function attributes changes.
 pub fn mark_nounwind(module: &Module) -> usize {
     let kind = Attribute::get_named_enum_kind_id("nounwind");
     let attr = module.get_context().create_enum_attribute(kind, 0);
@@ -70,9 +69,11 @@ pub fn mark_nounwind(module: &Module) -> usize {
 
 /// Run the mid-end on `module` for `tm` at `level`. Every output of every target (object,
 /// assembly, bitcode, textual IR) passes here just before its code generator, so the one
-/// module-level step all of them share runs first, at every level: [`mark_nounwind`] (what
-/// `-S -emit-llvm` prints is what the object is built from). Then `0` runs no pipeline and the
-/// other levels the same pipeline on every target ([`pipeline`]).
+/// module-level step they share runs first, at every level: for a device target (any triple but
+/// the host's: wasm32, thumbv7em), [`mark_nounwind`], so what `-S -emit-llvm` prints is what the
+/// object is built from. A host object keeps LLVM's default, its `.eh_frame` entries: a C++ host
+/// may throw from a hook the object calls (`pdlang_host_print`, ...) through it. Then `0` runs no
+/// pipeline and the other levels the same pipeline on every target ([`pipeline`]).
 ///
 /// Cycle 122 (B115 part 2a): the 32-bit Arm search re-roll of cycle 116 (`reroll_searches`, which
 /// turned the run-time queue's straight-line first-free node searches into a loop) is gone: since
@@ -80,7 +81,9 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
 /// skipped stay straight-line.
 pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
-    mark_nounwind(module);
+    if tm.get_triple() != TargetMachine::get_default_triple() {
+        mark_nounwind(module);
+    }
     let Some(passes) = pipeline(level) else {
         return Ok(());
     };
@@ -185,15 +188,16 @@ mod tests {
             }
         }
     }
-    /// -O0 runs no pass: the IR is the lowering's, with only `nounwind` added to the one function
-    /// that lacked it (the intrinsics have it already).
+    /// -O0 runs no pass: for the host the IR is the IR master emits; for wasm32 and thumbv7em it is
+    /// the lowering's with only `nounwind` added to the one function that lacked it (the
+    /// intrinsics have it already).
     #[test]
-    fn o0_leaves_ir_unchanged_but_nounwind() {
+    fn o0_leaves_ir_unchanged_but_nounwind_on_a_device() {
         let ctx = Context::create();
         let m = osc_module(&ctx);
         let before = m.print_to_string().to_string();
         run(&m, &host_tm(), 0).unwrap();
-        let after = m.print_to_string().to_string();
+        assert_eq!(m.print_to_string().to_string(), before);
         let want = before
             .replace(
                 "define void @pdlang_render(ptr %0, double %1, i32 %2, i32 %3) {",
@@ -204,8 +208,20 @@ mod tests {
                 "speculatable willreturn memory(none) }\nattributes #1 = { nounwind }\n",
             );
         assert_ne!(want, before, "the expected edit applies");
-        assert_eq!(after, want);
-        assert_eq!(mark_nounwind(&m), 0, "every function is nounwind");
+        for tm in [
+            tm_for("wasm32-unknown-unknown", "generic", ""),
+            tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+        ] {
+            let m = osc_module(&ctx);
+            run(&m, &tm, 0).unwrap();
+            assert_eq!(
+                m.print_to_string().to_string(),
+                want,
+                "{:?}",
+                tm.get_triple()
+            );
+            assert_eq!(mark_nounwind(&m), 0, "every function is nounwind");
+        }
     }
 
     /// -O2 promotes every alloca of the render loop (mem2reg / SROA), on all three targets, keeps the
