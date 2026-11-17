@@ -295,7 +295,8 @@ fn body(ir: &str, renames: &[(&str, &str)]) -> Vec<String> {
 }
 
 /// Owl mode's IR of the signal patch is hvcc mode's with exactly the O1-O3 callees renamed
-/// (`log10f`'s multiply aside), and hvcc mode's IR names no OwlProgram kernel.
+/// (`log10f`'s multiply aside) and `osc~`'s fused terms split (O4, [`split_fma_line`]), and hvcc
+/// mode's IR names no OwlProgram kernel.
 #[test]
 fn lowered_signal_maths_call_owlprograms_kernels_in_owl_mode_only() {
     let hv = ir(SIGNAL, CompatMode::Hvcc);
@@ -355,6 +356,8 @@ fn lowered_signal_maths_call_owlprograms_kernels_in_owl_mode_only() {
         if logs.contains(&def) {
             want.push(l);
             want.push(format!("  {}.k = fmul float {}, {}", def, k, def));
+        } else if let Some(split) = split_fma_line(&l) {
+            want.extend(split);
         } else {
             want.push(logs.iter().fold(l, |l, v| rename_value(&l, v)));
         }
@@ -364,6 +367,27 @@ fn lowered_signal_maths_call_owlprograms_kernels_in_owl_mode_only() {
     for (g, w) in got.iter().zip(&want) {
         assert_eq!(g, w, "owl:\n{}\nhvcc:\n{}", owl, hv);
     }
+}
+
+/// An hvcc-mode `%v = call float @llvm.fma.f32(float a, float b, float c)` as owl mode's fma split
+/// writes it (`split_owl_fma`): `%v.m = fmul contract float a, b` and
+/// `%v = fadd contract float %v.m, c`. `None` for every other line.
+fn split_fma_line(line: &str) -> Option<[String; 2]> {
+    let (def, rest) = line
+        .trim_start()
+        .split_once(" = call float @llvm.fma.f32(")?;
+    let args: Vec<&str> = rest
+        .strip_suffix(')')?
+        .split(", ")
+        .map(|a| a.strip_prefix("float ").expect("a float operand"))
+        .collect();
+    let [a, b, c] = args[..] else {
+        panic!("three operands: {}", line);
+    };
+    Some([
+        format!("  {}.m = fmul contract float {}, {}", def, a, b),
+        format!("  {} = fadd contract float {}.m, {}", def, def, c),
+    ])
 }
 
 /// `line` with every whole-token use of the value `v` (e.g. `%log10f3`) read as `v.k`.
