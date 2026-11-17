@@ -806,9 +806,6 @@ impl<'a> QSim<'a> {
         }
         // A run-time symbol reaches only the objects that lower one (symvals.rs).
         if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !self.takes_sym_id(n, inlet) {
-            if self.p.compat.follows_pd() && super::symvals::is_rebind_obj(n) {
-                return Err(cerr(n, super::symvals::PD_REBIND_REFUSAL));
-            }
             return Err(cerr(n, QUEUE_SYMID_REFUSAL));
         }
         if n.name == PD_SYMBOL && n.kind == NodeKind::Object {

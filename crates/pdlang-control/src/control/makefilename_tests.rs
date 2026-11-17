@@ -301,7 +301,7 @@ fn every_input_and_format_that_is_not_built_is_refused_by_name() {
             (counter("mod 6", "%s", m), PD_MKFN_STR_RT_REFUSAL),
             (counter("mod 6", "%p", m), PD_MKFN_PTR_REFUSAL),
             (counter("mod 6", "%3d", m), PD_MKFN_ESCAPE_REFUSAL),
-            (once("set %d", "%s", m), PD_MKFN_SET_REFUSAL),
+            (once("set 5", "%s", m), PD_MKFN_SET_ARG_REFUSAL),
             (once("foo 1", "%d", m), PD_MKFN_MSG_REFUSAL),
             (once("foo", "%d", m), PD_MKFN_MSG_REFUSAL),
             (once("1e10", "%d", m), PD_MKFN_RANGE_REFUSAL),

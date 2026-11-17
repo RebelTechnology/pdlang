@@ -50,6 +50,10 @@ use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, 
 #[path = "symvals_tests.rs"]
 mod symvals_tests;
 
+#[cfg(test)]
+#[path = "sendname_tests.rs"]
+mod sendname_tests;
+
 /// Read-only `text` (step S2 part 1): its lines' symbols are ids of this table.
 #[path = "text.rs"]
 pub(super) mod text;
@@ -700,12 +704,6 @@ pub(crate) const PD_SEMI_DEST_REFUSAL: &str =
     "a message box `;` target `$k` whose argument is not a symbol, or past the incoming message's atoms (vanilla Pd \
      posts \"symbol needed as message destination\" or \"not enough arguments supplied\"), is not lowered";
 
-/// A run-time symbol into an object whose `set` re-binds a name (the receivers of a name are compile-time).
-pub(crate) const PD_REBIND_REFUSAL: &str =
-    "a run-time symbol into `throw~`, `receive~`, `send~`, `catch~`, `delread~`, `delread4~` / `vd~` or `delwrite~` \
-     (its `set` re-binds the object at run time; which objects a name binds is compile-time) is not lowered in libpd \
-     / pdlang mode";
-
 /// A message other than `symbol` into a nameless `value`'s name inlet.
 pub(crate) const PD_VALUE_NAME_MSG_REFUSAL: &str =
     "a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode";
@@ -799,24 +797,6 @@ pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
     p.nodes
         .iter()
         .any(|n| is_pd_send_switch(p, n) || is_pd_value_switch(p, n) || pd_semi_parts(n).is_some())
-}
-
-/// Is `n` an object whose `set` re-binds it to another name ([`PD_REBIND_REFUSAL`])?
-pub(super) fn is_rebind_obj(n: &Node) -> bool {
-    n.kind == NodeKind::Object
-        && matches!(
-            n.name.as_str(),
-            "throw~"
-                | "receive~"
-                | "r~"
-                | "send~"
-                | "s~"
-                | "catch~"
-                | "delread~"
-                | "delread4~"
-                | "vd~"
-                | "delwrite~"
-        )
 }
 
 /// The cases of a switch on a run-time name id: (id, name) of each name it selects, and (id, string) of each other id
