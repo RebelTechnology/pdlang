@@ -219,7 +219,7 @@ pub(crate) fn retarget_owl_maths(module: &Module, compat: CompatMode) -> usize {
 /// Split every `llvm.fma.f32(a, b, c)` call of `module` into `fmul contract a, b` and
 /// `fadd contract` of the product and `c` (the module doc's fma split), when `compat.owl` turns
 /// on `owl-fma-split`. The sum takes the call's name, the product that name with `.m`; the
-/// intrinsic's declaration goes. Returns how many calls were split.
+/// intrinsic's declaration goes with its last call. Returns how many calls were split.
 pub(crate) fn split_owl_fma(module: &Module, compat: CompatMode) -> usize {
     if !compat.owl("owl-fma-split") {
         return 0;
@@ -260,8 +260,12 @@ pub(crate) fn split_owl_fma(module: &Module, compat: CompatMode) -> usize {
         call.replace_all_uses_with(&s);
         call.erase_from_basic_block();
     }
-    // SAFETY: every call of the intrinsic was just erased; nothing else refers to it.
-    unsafe { fma.delete() };
+    // A module with no fused multiply-add keeps the declaration the builder always makes, as in
+    // hvcc mode.
+    if !calls.is_empty() {
+        // SAFETY: every call of the intrinsic was just erased; nothing else refers to it.
+        unsafe { fma.delete() };
+    }
     calls.len()
 }
 
