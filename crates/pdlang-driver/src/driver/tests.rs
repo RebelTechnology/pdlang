@@ -1211,3 +1211,84 @@ fn fmath_host_calls_the_imports_and_the_header_declares_them() {
     );
     assert!(!std::path::Path::new(&d.p("x.o")).exists());
 }
+
+/// `-fprecision=`: in hvcc and owl mode `single` is the default IR (hvcc mode is single precision) and
+/// `double` a usage error that writes nothing; in the pd modes `double` is the default IR, and `single` moves
+/// the signal mtof~'s double `exp` to the float `expf` (with `-fmath=host`: `pdlang_expf`, no `pdlang_exp`);
+/// a bad value is clang's "invalid value" with the values in a note.
+#[test]
+fn fprecision_single_is_hvcc_modes_ir_and_moves_the_pd_modes_mtof() {
+    let d = Dir::new("precision");
+    let pd = d.write("p_prec.pd", HOSTMATH);
+    let ir = |args: &[&str]| {
+        let mut a = vec!["-S", "-emit-llvm", "-o", "-", pd.as_str()];
+        a.extend_from_slice(args);
+        let (rc, out, err) = drive(&a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", args);
+        out
+    };
+    for mode in ["-fcompat=hvcc", "-fcompat=owl"] {
+        let off = ir(&[mode]);
+        assert_eq!(ir(&[mode, "-fprecision=single"]), off, "{}", mode);
+        assert_eq!(
+            ir(&[mode, "-fprecision=double", "-fprecision=single"]),
+            off,
+            "{}",
+            mode
+        );
+        let o = d.p("x.o");
+        let (rc, out, err) = drive(&[mode, "-fprecision=double", &pd, "-o", &o]);
+        let m = &mode["-fcompat=".len()..];
+        assert_eq!(
+            (rc, out.as_str(), err.as_str()),
+            (
+                1,
+                "",
+                format!(
+                    "pdlang: error: '-fprecision=double' is not supported with '-fcompat={m}': {m} mode is \
+                     single precision\n"
+                )
+                .as_str()
+            )
+        );
+        assert!(!std::path::Path::new(&o).exists());
+    }
+    assert_eq!(
+        ir(&["-fcompat=hvcc", "-fprecision=single", "-fmath=host"]),
+        ir(&["-fcompat=hvcc", "-fmath=host"])
+    );
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let off = ir(&[mode]);
+        assert_eq!(ir(&[mode, "-fprecision=double"]), off, "{}", mode);
+        assert_eq!(
+            ir(&[mode, "-fprecision=single", "-fprecision=double"]),
+            off,
+            "{}",
+            mode
+        );
+        assert!(off.contains("@exp(double"), "{}: {}", mode, off);
+        let on = ir(&[mode, "-fprecision=single"]);
+        assert!(
+            !on.contains("@exp(double") && on.contains("@expf(float"),
+            "{}: {}",
+            mode,
+            on
+        );
+        let host = ir(&[mode, "-fprecision=single", "-fmath=host"]);
+        assert!(
+            host.contains("@pdlang_expf(float") && !host.contains("@pdlang_exp("),
+            "{}: {}",
+            mode,
+            host
+        );
+    }
+    let (rc, _, err) = drive(&["-fprecision=half", &pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err.lines().collect::<Vec<_>>(),
+        vec![
+            "pdlang: error: invalid value 'half' in '-fprecision=half'",
+            "pdlang: note: the values are: double (the default) and single",
+        ]
+    );
+}

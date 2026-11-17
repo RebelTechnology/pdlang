@@ -344,6 +344,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         finite_math_only: compat == pdparse::CompatMode::Owl,
         // The render commands always take libm's maths (the public driver's `-fmath=host` is not theirs).
         math_host: false,
+        // And Pd's double where Pd computes in double (the driver's `-fprecision=` is not theirs either).
+        precision: compile::Precision::Double,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated

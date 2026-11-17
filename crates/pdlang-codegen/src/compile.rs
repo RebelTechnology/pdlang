@@ -18,6 +18,7 @@ use crate::{emit_arm_object_opt, emit_native_object_cpu, emit_object_for_triple_
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
+pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
@@ -70,6 +71,35 @@ pub struct Request<'a> {
     /// `-fmath=host`: every transcendental maths call becomes a call to its host import
     /// (`pdlang_expf`, ...; [`hostmath::import_host_maths`]). `false`: libm / LLVM intrinsics.
     pub math_host: bool,
+    /// `-fprecision=`: set on the patch after the load; [`Precision::Single`] computes the pd modes'
+    /// double maths in binary32 (docs/DESIGN-inexact.md section 5). hvcc and owl mode ignore it.
+    pub precision: Precision,
+}
+
+thread_local! {
+    /// The precision of the lowering running on this thread ([`with_lowering_precision`]).
+    static LOWERING_PRECISION: std::cell::Cell<Precision> = const { std::cell::Cell::new(Precision::Double) };
+}
+
+/// The precision the pd-mode kernels of the lowering running on this thread compute in: what
+/// [`build`] took from the patch (`Precision::single_in` its mode) for its lowering call, `Double`
+/// outside one. The entry points `lower::build_*_module_from_graph_opts` take no precision of their
+/// own, so a direct call of one (the unit tests) lowers in double unless it runs inside
+/// [`with_lowering_precision`].
+pub(crate) fn lowering_precision() -> Precision {
+    LOWERING_PRECISION.with(|c| c.get())
+}
+
+/// Run `f` with [`lowering_precision`] = `p`, then restore the previous value (on a panic too).
+pub(crate) fn with_lowering_precision<R>(p: Precision, f: impl FnOnce() -> R) -> R {
+    struct Restore(Precision);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOWERING_PRECISION.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(LOWERING_PRECISION.with(|c| c.replace(p)));
+    f()
 }
 
 /// The intrinsics that `finite_math_only` marks `nnan`.
@@ -140,12 +170,21 @@ pub fn build<'ctx, E>(
             .map_err(Failure::Load)?;
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
+    patch.precision = req.precision;
     check(&patch, &info).map_err(Failure::Check)?;
     let lower = match req.abi {
         Abi::Render => build_module_from_graph_opts,
         Abi::Ctx => build_ctx_module_from_graph_opts,
     };
-    let module = match lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr) {
+    let precision = if patch.precision.single_in(patch.compat) {
+        Precision::Single
+    } else {
+        Precision::Double
+    };
+    let lowered = with_lowering_precision(precision, || {
+        lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+    });
+    let module = match lowered {
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
     };
@@ -209,6 +248,7 @@ mod tests {
             include: &[],
             finite_math_only: false,
             math_host: false,
+            precision: Precision::Double,
         }
     }
 
