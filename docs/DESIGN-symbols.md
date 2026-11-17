@@ -2,7 +2,8 @@
 
 The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
-keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`).
+keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`),
+and step S2 part 1 (`control/text.rs`).
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
 abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
@@ -232,7 +233,25 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     reject outlet of `route` sends a one-symbol list as `symbol x`, which every lowered consumer reads alike.
 - **S2 read-only `text`.** `text define -k` / never-written texts as rodata; `text get` (line and field forms),
   `size`, `search`, `tolist`, `sequence -g` over them, with line-shape dispatch; `click` / `close` dropped. (13 ELSE
-  boxes; the note-name tables.)
+  boxes; the note-name tables.) Split in two parts:
+  - **Part 1 (done).** `crates/pdlang-control/src/control/text.rs` (its module doc; docs/DESIGN-control-runtime.md
+    section 65). The front end gives a `text define` the `#A set ...` record after it (Pd binds `#A` to the text or
+    array created last); its lines are `text_nthline`'s. `text define` / `text d` / `text` with no subcommand: `-k`
+    and a name, `click` / `close` do nothing, a bang's pointer only into `print` (`(pointer)`). `text get` (a float
+    reads line `(int) f`; the whole line with its terminator first, 2 and an empty list past the end; the field
+    number / count from the arguments or the float inlets) and `text size` (bang: the lines; float: a line's atoms,
+    -1 past the end). A run-time line is a lookup in rodata tables (`QueuePlan::tables`: the atoms' values, a symbol
+    as its id, each line's offset, length, terminator and shape index) and a dispatch on the shape index to one
+    fixed-shape message per shape (symbols as `QAtom::Id`); a constant line is a constant message. `TEXT_SHAPE_CAP`
+    (64, Q3) caps a text's line shapes and a reader's dispatch. Refused by name: every writer (`text define`'s
+    `clear` / `set` / `addline` / `sort` / `read` / `write`, `text set` / `insert` / `delete` / `fromlist`, a send
+    to the text's name), the pointer outside `print` and `-s` clients, the name inlets, a client of no text or of a
+    name two texts define, `$` contents, every message Pd posts for (a bang into `text get`, a constant field
+    request past a line's end). Probes: `harness/testdata/text-cycle195/probes` (p195, the `vanobj-pd` leg); unit
+    tests: `control/text_tests.rs`. Left: `text tolist`, `text search`, `text sequence` (part 2, refused by
+    `PD_TEXT_PART2_REFUSAL`); a whole-line read at a run-time line also builds the past-the-end path (2 and an
+    empty list), so a consumer that refuses a bang (`[$2 $1(`) refuses the reader; a field request past a line's
+    end from a run-time field inlet outputs nothing as Pd does but without Pd's error post.
 - **S3 written `text`, one shape set.** The 4r binbuf, `text set` / `insert` / `delete`, `text define`'s `clear` /
   `set` / `addline`, readers over it; the shape fixpoint with its cap; refusals named. (The bulk: 117 boxes of stacks,
   deques, stores.)

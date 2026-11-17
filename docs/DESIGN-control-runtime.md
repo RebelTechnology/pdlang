@@ -3199,3 +3199,24 @@ irdiff, hvcc mode: 0 differing). In `QSim` (`control/qsim.rs`, the code in `cont
 No new state kind: the cells are ordinary 4r cells holding an f32 (a float or an id's value), and no queue payload
 changes, since none of these objects schedules a message. Probes: `harness/testdata/symvalues-cycle194/probes`
 (p194, `vanobj-pd`); unit tests: `control/symvals_tests.rs`.
+
+## 65. Read-only `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S2 part 1)
+
+A libpd / pdlang-mode patch with a `text` box takes the run-time queue (`ControlPlan::build`, after the `array`
+route), once `text::pd_text_shape_refusal` has refused every shape it does not build by name; the class check
+admits the class in the pd modes only, so hvcc mode is unchanged (release irdiff, hvcc mode: 0 differing).
+
+- **Contents.** The front end (`pdtree.rs`, the flat record parse) gives the `#A` record after a `text define` to
+  that node's `body` (`set` first); `text::text_lines` splits it at `\;` / `\,` as Pd's `text_nthline` finds lines.
+- **No state.** A read-only text is rodata: `QSim::pd_text_q` registers, per text and only where a run-time read
+  needs them, `QueuePlan::tables` holding every line atom's value (a float, or a symbol's id in `QueuePlan::syms`),
+  each line's first atom, length and terminator, and each line's (or each field window's) shape index. Only a
+  `text get` whose field inlets are connected holds two 4r cells (`x_f1`, `x_f2`).
+- **A read.** A constant line is a constant message. A run-time line `f` is tested as `f > -1 && f < lines` (Pd's
+  int truncation), the line index is a `QE::PdIdx`, and the reader dispatches with `QCond::BitsEq` on the shape
+  index it reads to one message per shape, each atom a `QE::TabRead` of the value table (`QAtom::Id` for a symbol).
+  A field request computes `startfield + nfield <= length` at run time; a run-time count dispatches on the count
+  first. `TEXT_SHAPE_CAP` bounds the shapes of a text and of one reader's dispatch.
+
+Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle195/probes`
+(p195, `vanobj-pd`); unit tests: `control/text_tests.rs`.
