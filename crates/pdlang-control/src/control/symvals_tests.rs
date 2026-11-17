@@ -1,0 +1,325 @@
+//! Run-time symbol values on the pd-mode queue (symvals.rs): the static table, `[symbol]`'s cell, `sel` on ids and
+//! the refusals that name every other consumer. Run through `desugar_gui` and `ControlPlan::build` on the queue's
+//! reference machine; the renders against libpd are the `vanobj-pd` leg's p193 probes
+//! (harness/testdata/symvalues-cycle193/probes).
+use super::super::*;
+use super::*;
+use crate::pdparse::CompatMode;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+const PROBES: &str = concat!(
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+    "/harness/testdata/symvalues-cycle193/probes"
+);
+
+fn pt(body: &str, mode: CompatMode) -> Patch {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+    p.compat = mode;
+    p
+}
+
+fn probe(row: &str, mode: CompatMode) -> Patch {
+    let path = format!("{}/{}/{}.pd", PROBES, row, row);
+    let text = std::fs::read_to_string(&path).expect("probe file");
+    let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+    p.compat = mode;
+    p
+}
+
+fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
+    ControlPlan::build(&desugar_gui(p))
+}
+
+fn queue(p: &Patch) -> QueuePlan {
+    build(p)
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a run-time queue plan")
+}
+
+/// The plan's prints as `label: atoms` on its reference machine (48 kHz, `samples`), without times.
+fn prints(q: &QueuePlan, samples: u64) -> Vec<String> {
+    q.run(48000.0, samples)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".to_string(),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+/// The run-time queue's refusal of `p` (the static schedule's own refusal of the metro is the outer diagnostic).
+fn refusal(p: &Patch) -> String {
+    match build_queue(&desugar_gui(p)) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a refusal"),
+    }
+}
+
+/// A metro (10 ms) whose tick first stores the next of `symbol foo` / `bar` / `baz` into `[symbol]`'s right inlet
+/// (object 3), then bangs it (object 3 outlet 0 is free for the caller's `tail`, its objects numbered from 15).
+fn cell_patch(tail: &str, mode: CompatMode) -> Patch {
+    let body = format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 t b b;\n#X obj 0 0 symbol;\n#X obj 0 0 f;\n\
+         #X obj 0 0 + 1;\n#X obj 0 0 mod 3;\n#X obj 0 0 sel 0 1 2;\n#X msg 0 0 symbol foo;\n\
+         #X msg 0 0 symbol bar;\n#X msg 0 0 symbol baz;\n#X obj 0 0 sig~;\n#X obj 0 0 *~ 0.05;\n#X obj 0 0 dac~;\n\
+         #X obj 0 0 r pin;\n{}\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 4 1;\n\
+         #X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 7 1 9 0;\n#X connect 7 2 10 0;\n\
+         #X connect 8 0 3 1;\n#X connect 9 0 3 1;\n#X connect 10 0 3 1;\n#X connect 2 0 3 0;\n\
+         #X connect 6 0 11 0;\n#X connect 11 0 12 0;\n#X connect 12 0 13 0;\n",
+        tail
+    );
+    pt(&body, mode)
+}
+
+#[test]
+fn the_table_starts_with_the_empty_symbol_and_gives_one_id_per_string_in_first_use_order() {
+    let mut t = SymTab::default();
+    assert!(
+        t.names().is_empty(),
+        "no id given: no table (unchanged layout)"
+    );
+    assert_eq!(t.intern("b"), 1);
+    assert_eq!(t.intern(""), 0, "id 0 is the empty symbol");
+    assert_eq!(t.intern("a"), 2);
+    assert_eq!(t.intern("b"), 1, "equal strings are one id");
+    assert_eq!(t.intern("a"), 2);
+    assert_eq!(t.names(), ["", "b", "a"]);
+    let mut e = SymTab::default();
+    assert_eq!(e.intern(""), 0);
+    assert_eq!(e.names(), [""]);
+}
+
+#[test]
+fn a_symbol_cell_stores_on_its_right_inlet_and_outputs_the_id_on_a_bang() {
+    for m in PD_MODES {
+        let p = cell_patch("#X obj 0 0 print s;\n#X connect 3 0 15 0;\n", m);
+        let q = queue(&p);
+        // The table: the empty symbol, then each string once, in the order the generation first needs them (the
+        // `sel 0 1 2` cases are generated last case first).
+        assert_eq!(q.syms, ["", "baz", "bar", "foo"], "{:?}", m);
+        let pr = prints(&q, 48000 * 6 / 100);
+        assert_eq!(
+            pr[..5],
+            [
+                "s: symbol foo",
+                "s: symbol bar",
+                "s: symbol baz",
+                "s: symbol foo",
+                "s: symbol bar"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn sel_compares_ids_and_its_reject_outlet_passes_the_id_on() {
+    // `sel bar foo`: case 0 bar, case 1 foo, the reject outlet 2 into a print; `baz` is no case.
+    let tail = "#X obj 0 0 sel bar foo;\n#X obj 0 0 print hb;\n#X obj 0 0 print hf;\n#X obj 0 0 print rej;\n\
+                #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 15 1 17 0;\n#X connect 15 2 18 0;\n";
+    for m in PD_MODES {
+        let q = queue(&cell_patch(tail, m));
+        let pr = prints(&q, 48000 * 4 / 100);
+        assert_eq!(
+            pr[..4],
+            ["hf: bang", "hb: bang", "rej: symbol baz", "hf: bang"],
+            "{:?}",
+            m
+        );
+        // The dispatch compares the stored id with each case's id as f32 bits, the first case first.
+        let ids: Vec<u32> = ["bar", "foo"]
+            .iter()
+            .map(|s| q.syms.iter().position(|x| x == s).expect("in the table") as u32)
+            .collect();
+        let mut seen = Vec::new();
+        fn walk(b: &[QStmt], seen: &mut Vec<u32>) {
+            for s in b {
+                if let QStmt::If(c, a, e) = s {
+                    if let QCond::BitsEq(QV::L(_), h) = c {
+                        seen.push(*h);
+                    }
+                    walk(a, seen);
+                    walk(e, seen);
+                }
+            }
+        }
+        for t in &q.targets {
+            walk(&t.body, &mut seen);
+        }
+        let want: Vec<u32> = ids.iter().map(|k| (*k as f32).to_bits()).collect();
+        assert!(
+            seen.windows(2).any(|w| w == want.as_slice()),
+            "{:?}: {:?} in {:?}",
+            m,
+            want,
+            seen
+        );
+    }
+}
+
+#[test]
+fn a_sel_whose_first_argument_is_a_float_rejects_every_symbol_and_a_float_argument_of_a_symbol_sel_is_empty(
+) {
+    // `sel 1 2` never matches a symbol; `sel baz 0`'s float case is the empty symbol, which the cell never holds.
+    let tail = "#X obj 0 0 sel 1 2;\n#X obj 0 0 print f1;\n#X obj 0 0 print f2;\n#X obj 0 0 print frej;\n\
+                #X obj 0 0 sel baz 0;\n#X obj 0 0 print hbaz;\n#X obj 0 0 print hempty;\n#X obj 0 0 print srej;\n\
+                #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 15 1 17 0;\n#X connect 15 2 18 0;\n\
+                #X connect 3 0 19 0;\n#X connect 19 0 20 0;\n#X connect 19 1 21 0;\n#X connect 19 2 22 0;\n";
+    for m in PD_MODES {
+        let q = queue(&cell_patch(tail, m));
+        let pr = prints(&q, 48000 * 3 / 100);
+        assert_eq!(
+            pr[..6],
+            [
+                "frej: symbol foo",
+                "srej: symbol foo",
+                "frej: symbol bar",
+                "srej: symbol bar",
+                "frej: symbol baz",
+                "hbaz: bang"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn a_made_symbol_equal_to_a_constant_takes_the_constants_case() {
+    // p193k_rejchain: `sel a` -> reject -> `sel b` -> reject -> another `[symbol]` -> print.
+    for m in PD_MODES {
+        let q = queue(&probe("p193k_rejchain", m));
+        let pr = prints(&q, 48000 * 5 * 9 / 1000);
+        assert_eq!(
+            pr[..5],
+            [
+                "a: bang",
+                "b: bang",
+                "rest: symbol c",
+                "rest: symbol d",
+                "a: bang"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn a_symbol_cells_left_inlet_follows_pds_methods() {
+    // p193f_any: a float stores `float`, `foo 1 2` stores `foo`, `list a` stores `a`, `list 1 2` stores `list`.
+    for m in PD_MODES {
+        let q = queue(&probe("p193f_any", m));
+        let pr = prints(&q, 48000 * 5 / 100);
+        assert_eq!(
+            pr[..10],
+            [
+                "s: symbol float",
+                "isfloat: bang",
+                "s: symbol foo",
+                "isfoo: bang",
+                "s: symbol a",
+                "isa: bang",
+                "s: symbol list",
+                "islist: bang",
+                "s: symbol bar",
+                "rej: symbol bar"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn every_other_consumer_of_a_run_time_symbol_is_refused_by_name() {
+    let cases = [
+        ("#X obj 0 0 t a;\n", "`t`", QUEUE_SYMID_REFUSAL),
+        ("#X msg 0 0 \\$1;\n", "`msg`", QUEUE_SYMID_REFUSAL),
+        (
+            "#X obj 0 0 route symbol;\n",
+            "`@hv __switchcase route`",
+            QUEUE_SYMID_ROUTE_REFUSAL,
+        ),
+        (
+            "#X obj 0 0 pack f f;\n",
+            "`@hv __pack`",
+            QUEUE_SYMID_REFUSAL,
+        ),
+        ("#X obj 0 0 f;\n", "`@hv __var`", QUEUE_SYMID_REFUSAL),
+    ];
+    for m in PD_MODES {
+        for (obj, name, why) in cases {
+            let tail = format!(
+                "{}#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
+                obj
+            );
+            let e = build_queue(&desugar_gui(&cell_patch(&tail, m)))
+                .err()
+                .unwrap_or_else(|| panic!("{:?} {}: lowered", m, obj));
+            assert!(
+                e.contains(name) && e.contains(why),
+                "{:?} {}: {}",
+                m,
+                obj,
+                e
+            );
+        }
+    }
+}
+
+#[test]
+fn a_symbol_cell_refuses_what_vanilla_pd_does_not_create_or_posts_about() {
+    for m in PD_MODES {
+        // A float into the right (symbol) inlet: Pd posts "inlet: expected 'symbol'".
+        let e = refusal(&cell_patch(
+            "#X msg 0 0 5;\n#X connect 2 0 15 0;\n#X connect 15 0 3 1;\n",
+            m,
+        ));
+        assert!(e.contains(PD_SYMBOL_IN1_REFUSAL), "{:?}: {}", m, e);
+        // `symbol 5` as a message: Pd's A_SYMBOL method posts "bad arguments".
+        let e = refusal(&cell_patch(
+            "#X msg 0 0 symbol 5;\n#X connect 2 0 15 0;\n#X connect 15 0 3 0;\n",
+            m,
+        ));
+        assert!(e.contains(PD_SYMBOL_MSG_REFUSAL), "{:?}: {}", m, e);
+        // A nonzero number as the creation argument: Pd does not create the box.
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 symbol 5;\n#X obj 0 0 print s;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            m,
+        );
+        let e = refusal(&p);
+        assert!(e.contains(PD_SYMBOL_ARG_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_its_refusal_and_a_plan_without_a_run_time_symbol_has_no_table() {
+    let e = refusal(&cell_patch(
+        "#X obj 0 0 print s;\n#X connect 3 0 15 0;\n",
+        CompatMode::Hvcc,
+    ));
+    assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
+    for m in PD_MODES {
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 print n;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+             #X connect 2 0 4 0;\n",
+            m,
+        );
+        assert!(queue(&p).syms.is_empty(), "{:?}", m);
+    }
+}

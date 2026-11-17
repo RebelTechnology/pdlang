@@ -30,6 +30,7 @@ use super::{
     QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_REMOTE_REFUSAL,
     QUEUE_SIZE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
+use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -162,6 +163,9 @@ pub(super) struct QSim<'a> {
     /// Cycle 122 (w3-tablelist): `true` while the init target (the loadbang chain) is generated: only there is a
     /// list sent to a table's name (libpd / pdlang, Pd's `garray_list`) folded into the table's contents.
     pub(super) init_gen: bool,
+    /// The static symbol table of the run-time symbols ([`super::SymTab`], the plan's `syms`); pass 1 starts from pass
+    /// 0's, so both give every string the same id.
+    pub(super) syms: super::SymTab,
 }
 
 /// Cycle 122 (w3-tablelist): a queue message sent to a table's name as Pd's `garray_list` sees it: `None` when it
@@ -207,6 +211,9 @@ enum QKAtom {
     S(String),
     K(u32),
     P(u32),
+    /// A run-time symbol ([`QAtom::Id`]) as the index of its parameter, as `P`; a constant id's bits.
+    I(u32),
+    IK(u32),
 }
 
 /// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms) -> proc, the procs, and which are being built.
@@ -585,12 +592,13 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => QShape::B,
                 QAtom::Sym(s) => QShape::S(s.clone()),
                 QAtom::F(_) => QShape::F,
+                QAtom::Id(_) => QShape::I,
             })
             .collect();
         let pay: Vec<QV> = msg
             .iter()
             .filter_map(|a| match a {
-                QAtom::F(v) => Some(v.clone()),
+                QAtom::F(v) | QAtom::Id(v) => Some(v.clone()),
                 _ => None,
             })
             .collect();
@@ -644,19 +652,22 @@ impl<'a> QSim<'a> {
         }
         // Cycle 74 (w1-fm10, B77 (b)), pass 2: the send's exact key; its run-time floats become the parameters.
         let mut args: Vec<u32> = Vec::new();
+        let mut param = |l: &u32| match args.iter().position(|x| x == l) {
+            Some(i) => i as u32,
+            None => {
+                args.push(*l);
+                (args.len() - 1) as u32
+            }
+        };
         let key: Vec<QKAtom> = msg
             .iter()
             .map(|a| match a {
                 QAtom::Bang => QKAtom::B,
                 QAtom::Sym(s) => QKAtom::S(s.clone()),
                 QAtom::F(QV::K(k)) => QKAtom::K(k.to_bits()),
-                QAtom::F(QV::L(l)) => QKAtom::P(match args.iter().position(|x| x == l) {
-                    Some(i) => i as u32,
-                    None => {
-                        args.push(*l);
-                        (args.len() - 1) as u32
-                    }
-                }),
+                QAtom::F(QV::L(l)) => QKAtom::P(param(l)),
+                QAtom::Id(QV::K(k)) => QKAtom::IK(k.to_bits()),
+                QAtom::Id(QV::L(l)) => QKAtom::I(param(l)),
             })
             .collect();
         let key = (node, inlet, key);
@@ -679,6 +690,9 @@ impl<'a> QSim<'a> {
                     .iter()
                     .map(|a| match a {
                         QAtom::F(QV::L(l)) => QAtom::F(QV::L(
+                            args.iter().position(|x| x == l).expect("param") as u32,
+                        )),
+                        QAtom::Id(QV::L(l)) => QAtom::Id(QV::L(
                             args.iter().position(|x| x == l).expect("param") as u32,
                         )),
                         a => a.clone(),
@@ -764,6 +778,13 @@ impl<'a> QSim<'a> {
         }
         if msg.is_empty() {
             return Err(cerr(n, "an empty message (internal)"));
+        }
+        // A run-time symbol reaches only the objects that lower one (symvals.rs).
+        if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !self.takes_sym_id(n, inlet) {
+            return Err(cerr(n, QUEUE_SYMID_REFUSAL));
+        }
+        if n.name == PD_SYMBOL && n.kind == NodeKind::Object {
+            return self.pd_symbol_q(node, n, inlet, msg, out, depth);
         }
         if n.kind == NodeKind::Placeholder {
             return self.send_msg_box(node, n, msg, out, depth);
@@ -885,6 +906,11 @@ impl<'a> QSim<'a> {
                         BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
                         BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),
                         BoxAtom::Lit(MAtom::Sym(s)) => m.push(QAtom::Sym(s)),
+                        // A `$k` of a message holding a run-time symbol (Pd's `$1` of `symbol x` is `x`) is S1
+                        // part 2: refused whichever atom it names.
+                        BoxAtom::Dollar(_) if msg.iter().any(|a| matches!(a, QAtom::Id(_))) => {
+                            return Err(cerr(n, QUEUE_SYMID_REFUSAL))
+                        }
                         BoxAtom::Dollar(k) => match msg.get(k - 1) {
                             Some(x) => m.push(x.clone()),
                             None => {
@@ -1130,7 +1156,7 @@ impl<'a> QSim<'a> {
                 for i in (0..width.min(msg.len())).rev() {
                     match &msg[i] {
                         QAtom::F(v) => self.push(out, QStmt::Store(cells[i], v.clone()))?,
-                        QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                        QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                         QAtom::Bang => {}
                     }
                 }
@@ -1143,7 +1169,7 @@ impl<'a> QSim<'a> {
             }
             return match &msg[0] {
                 QAtom::F(v) => self.push(out, QStmt::Store(cells[inlet], v.clone())),
-                QAtom::Sym(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                 QAtom::Bang => Ok(()),
             };
         }
@@ -1258,6 +1284,9 @@ impl<'a> QSim<'a> {
                     QAtom::F(v) => PdAtom::F(v.clone()),
                     QAtom::Bang => PdAtom::Bang,
                     QAtom::Sym(s) => PdAtom::Sym(s.clone()),
+                    QAtom::Id(_) => {
+                        unreachable!("a run-time symbol is refused before (takes_sym_id)")
+                    }
                 })
                 .collect();
             return match pd_random_msg(inlet, &pm, QV::K(0.0)) {
@@ -1381,7 +1410,7 @@ impl<'a> QSim<'a> {
                     v.clone()
                 }
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
-                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
             // Cycle 82 (B90, quotes82 P01-P05 P10): `[f $1]` stores element 0 and forwards the WHOLE list; the
             // cBinop_k `[* 6.28319]` takes a FLOAT element 1 as its operand for this message only (nothing
@@ -1410,7 +1439,7 @@ impl<'a> QSim<'a> {
                     v.clone()
                 }
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
-                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
             // Cycle 82 (B90 audit): a list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
             // Cycle 83 (B91, quotes83 L04 L12 L14): lop~: hz2rad's right-connected `[*]` (a cBinop) STORES it as
@@ -1566,7 +1595,7 @@ impl<'a> QSim<'a> {
                     return self.push(out, QStmt::Store(c + 2, QV::K(2.0)));
                 }
                 QAtom::Sym(s) if s == "set" => return Err(cerr(n, PD_TABPLAY_SET_REFUSAL)),
-                QAtom::Sym(_) => return Err(cerr(n, PD_TABPLAY_MSG_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, PD_TABPLAY_MSG_REFUSAL)),
             };
             let arg = |k: usize| match atoms.get(k) {
                 Some(QAtom::F(x)) => x.clone(),
@@ -1700,7 +1729,7 @@ impl<'a> QSim<'a> {
                 QAtom::Sym(s) if s == "set" || s == "clear" => {
                     return Err(cerr(n, PD_BIQUAD_SET_REFUSAL))
                 }
-                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                 QAtom::F(_) => msg,
             };
             let v: Vec<QV> = (0..5)
@@ -1786,7 +1815,7 @@ impl<'a> QSim<'a> {
                         self.push(out, QStmt::If(QCond::NonZero(lt), neg, rest))
                     }
                     QAtom::Bang => Ok(()),
-                    QAtom::Sym(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                    QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                 };
             }
             let q = match &msg[0] {
@@ -1795,7 +1824,7 @@ impl<'a> QSim<'a> {
                     v.clone()
                 }
                 QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
-                QAtom::Sym(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
             // Cycle 83 (B91, quotes83 L05 L19 L20 L28): `[f $1]` forwards the WHOLE list into `[moses 1e-05]`.
             // moses' inlet 1 is unconnected in vcf~.pd, so hv2ir prunes it (L28) and `[>= $1]` is a cBinop_k: a
@@ -2043,6 +2072,12 @@ impl<'a> QSim<'a> {
         match nm {
             "t" | "trigger" => {
                 let casts = trigger_casts(n)?;
+                // A run-time symbol passes only to the bang and float outlets (symvals.rs).
+                if msg.iter().any(|a| matches!(a, QAtom::Id(_)))
+                    && casts.iter().any(|c| !matches!(c, Cast::B | Cast::F))
+                {
+                    return Err(cerr(n, QUEUE_SYMID_REFUSAL));
+                }
                 for k in (0..casts.len()).rev() {
                     match casts[k] {
                         Cast::A => self.emit(node, k, msg, out, depth)?,
@@ -2295,12 +2330,13 @@ impl<'a> QSim<'a> {
                 self.switch_at(n, msg, 0, route, &mut b, depth)?;
                 self.push(out, QStmt::If(QCond::BitsEq(v, hsym), a, b))
             }
+            QAtom::Id(_) => Err(cerr(n, QUEUE_SYMID_REFUSAL)),
             first => {
                 let h0 = match first {
                     QAtom::Bang => 0xFFFF_FFFF,
                     QAtom::Sym(s) => hv_hash_str(s),
                     QAtom::F(QV::K(v)) => v.to_bits(),
-                    QAtom::F(QV::L(_)) => unreachable!(),
+                    QAtom::F(QV::L(_)) | QAtom::Id(_) => unreachable!(),
                 };
                 let idx = if h0 == hsym { 1 } else { 0 };
                 if idx >= msg.len() {
@@ -2340,6 +2376,8 @@ impl<'a> QSim<'a> {
             .map(|a| case_hash(n, a))
             .collect::<Result<_, _>>()?;
         match &msg[idx] {
+            QAtom::Id(_) if route => Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL)),
+            QAtom::Id(v) => self.sel_id(n, msg, &v.clone(), out, depth),
             QAtom::F(QV::L(l)) => {
                 // run time: the first case whose hash equals the float's bits
                 let v = QV::L(*l);
@@ -2361,7 +2399,7 @@ impl<'a> QSim<'a> {
                     QAtom::Bang => 0xFFFF_FFFF,
                     QAtom::Sym(s) => hv_hash_str(s),
                     QAtom::F(QV::K(v)) => v.to_bits(),
-                    QAtom::F(QV::L(_)) => unreachable!(),
+                    QAtom::F(QV::L(_)) | QAtom::Id(_) => unreachable!(),
                 };
                 for (i, hc) in hashes.iter().enumerate() {
                     if *hc == h {
@@ -2753,6 +2791,8 @@ pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
             "list" | "float" => Some(first_f(&msg[1..])),
             _ => None,
         },
+        // A run-time selector is refused before it reaches a trigger (takes_sym_id).
+        Some(QAtom::Id(_)) => None,
     }
 }
 

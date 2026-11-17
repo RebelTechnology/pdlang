@@ -1,5 +1,6 @@
 //! Run-time queue path: libs/pd abstraction templates and the queue expansion.
 
+use super::pd_symbol_tmpl;
 use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
     pd_line_creation, pd_line_text, pd_metro_creation_ms, pd_metro_text, queue_tabread, table_defs,
@@ -328,6 +329,12 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 lib_template(PD_TIMER_TEXT, &x)?
             }
             (Some(src), _) => lib_template(src, &x)?,
+            // A pd-mode `symbol` is Pd's, a cell holding a run-time symbol (symvals.rs).
+            (None, None)
+                if x.name == "symbol" && x.kind == NodeKind::Object && p.compat.follows_pd() =>
+            {
+                pd_symbol_tmpl(&x)?
+            }
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
             // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not
