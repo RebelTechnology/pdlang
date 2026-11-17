@@ -283,10 +283,11 @@ fn hv_refusals_name_their_cause() {
     }
 }
 
-/// `tabosc4~` keeps its hvcc-mode text. Cycle 165 (w1-hvtabwrite): `tabwrite~` left it (lowered in hvcc mode:
-/// `hvtabwrite_cycle165_tests`); this patch, a loadbang bang into one recording a constant, now lowers.
+/// The other hvcc-mode table objects: `tabwrite~` lowers (`hvtabwrite_cycle165_tests`), this patch a loadbang bang
+/// into one recording a constant; `tabosc4~` lowers too (`hvtabosc_tests`), and this patch, a bang and a signal both
+/// into its frequency inlet, is refused with its own text naming both sources.
 #[test]
-fn hv_other_signal_tables_keep_their_text() {
+fn hv_other_signal_tables_lower_or_name_the_cause() {
     for obj in ["tabwrite~ t", "tabosc4~ t"] {
         let pd = format!(
             "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n\
@@ -303,9 +304,14 @@ fn hv_other_signal_tables_keep_their_text() {
         }
         let e = refusal(&pd);
         assert!(
-            e.contains("signal-rate table objects are not lowered by pdlang"),
+            e.starts_with(&format!("`tabosc4~` (node 2): {HV_TABOSC_REFUSAL}: both a signal (node 1) and a message (node 0) reach its frequency inlet")),
             "{obj}: {e}"
         );
+        // the signal alone lowers
+        let pd = pd.replace("#X connect 0 0 2 0;\n", "");
+        if let Err(e) = lower(&pd, pdparse::CompatMode::Hvcc) {
+            panic!("{obj}: {e}");
+        }
     }
 }
 

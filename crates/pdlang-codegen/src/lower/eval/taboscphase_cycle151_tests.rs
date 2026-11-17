@@ -238,7 +238,7 @@ fn queue_has_the_phase_cells() {
 
 /// What stays refused, each with its own reason: a signal into inlet 1, a symbol message into it (Pd: bad arguments),
 /// `set`, a float frequency over a table written first (B112 (a), cycle 152), several names, a sub-patch; hvcc mode
-/// keeps its text.
+/// lowers a message-driven phase inlet as libs/pd/tabosc4~.pd (its phasor's phase inlet, `hvtabosc_tests`).
 #[test]
 fn phase_refusals_and_hvcc() {
     let arr = array(35);
@@ -310,8 +310,7 @@ fn phase_refusals_and_hvcc() {
             assert!(e.contains(who), "{mode:?} {why}: {e}");
         }
     }
-    // hvcc mode: a phase-driven tabosc4~ is still refused (hvcc has no tabosc4~).
-    let e = build(&phase_patch("loadbang", "0.25"), pdparse::CompatMode::Hvcc)
-        .expect_err("hvcc refuses");
-    assert!(e.contains("tabosc4~"), "{e}");
+    // hvcc mode: hvcc's tabosc4~, the message into its phasor's phase.
+    build(&phase_patch("loadbang", "0.25"), pdparse::CompatMode::Hvcc)
+        .unwrap_or_else(|e| panic!("hvcc mode lowers: {e}"));
 }

@@ -1,7 +1,7 @@
 //! Cycle 148 (w1-tabosc, D5 step 2b): the pd-mode `tabosc4~` through the JIT of the ctx module in both pd modes
 //! against the scalar model `tabosc_ref_tick` (d_osc.c's perform as libpd.a computes it, a tick at a time); wrong
 //! variants (the interpolation's outer stage in f32, no tick-end renormalisation) that must differ; Pd's table-size
-//! rule; the float frequency inlet; the refusals; hvcc mode unchanged.
+//! rule; the float frequency inlet; the refusals; hvcc mode builds hvcc's own tabosc4~ (`hvtabosc_tests`).
 use super::tabsig::*;
 use crate::lower::*;
 
@@ -210,7 +210,8 @@ fn tabosc_float_frequency_is_the_scalar() {
     }
 }
 
-/// The unmodelled cases are refused with a named reason (TABSIG_REFUSAL's prefix); hvcc mode keeps its text.
+/// The unmodelled cases are refused with a named reason (TABSIG_REFUSAL's prefix); hvcc mode lowers the swept
+/// patch as libs/pd/tabosc4~.pd (`hvtabosc_tests`).
 #[test]
 fn tabosc_refusals_and_hvcc() {
     let arr = array(35, &vals(35));
@@ -291,9 +292,9 @@ fn tabosc_refusals_and_hvcc() {
             "{mode:?} queue set: {e}"
         );
     }
-    // hvcc mode: still refused (the walk's text, unchanged from a09d6007: harness/testdata/tabosc-cycle148/compile.txt).
-    let e = build(&swept(35, 100.0, 0.0), pdparse::CompatMode::Hvcc).expect_err("hvcc refuses");
-    assert!(e.contains("driven by `tabosc4~`"), "{e}");
+    // hvcc mode: hvcc's tabosc4~.
+    build(&swept(35, 100.0, 0.0), pdparse::CompatMode::Hvcc)
+        .unwrap_or_else(|e| panic!("hvcc mode lowers: {e}"));
 }
 
 /// A `tabwrite~`-written table (readers first: the reader's source created last) is read from the run-time slot:

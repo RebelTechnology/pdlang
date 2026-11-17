@@ -260,7 +260,8 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
 /// `queue_refusal_census`) takes the patch through this list, in this order. `checks` runs between
 /// `lower_hv_init` and the first message-edge drop (the graph walk passes [`graph_checks`]; the queue reports
 /// pass none); `warn` gets each stderr warning text at the point it is found (the graph walk prints it, the
-/// queue reports drop it). An `Err` is the first refusal of `lower_switches`, `lower_hv_init` or `checks`.
+/// queue reports drop it). An `Err` is the first refusal of `lower_switches`, `lower_hv_init`, `checks` or
+/// `expand_hv_tabosc`.
 pub(super) fn front_end_passes(
     patch: &Patch,
     checks: &dyn Fn(&Patch) -> Result<(), String>,
@@ -279,6 +280,8 @@ pub(super) fn front_end_passes(
     let ek = super::switch::lower_switches(&ek)?;
     let hvi = pdlang_control::control::lower_hv_init(&ek)?;
     checks(&hvi)?;
+    // hvcc mode: each `tabosc4~` is split into libs/pd/tabosc4~.pd's `phasor~` and its table reader (or refused).
+    let hvi = super::eval::tabsig::expand_hv_tabosc(&hvi)?;
     let cyc = pdlang_control::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
@@ -1367,7 +1370,7 @@ fn bgm_tabs(
                     .iter()
                     .filter(|r| {
                         r.kind == pdparse::NodeKind::Object
-                            && matches!(r.name.as_str(), "tabread~" | "tabread4~")
+                            && matches!(r.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
                             && !r.args.is_empty()
                             && r.args.first() == w.args.first()
                     })

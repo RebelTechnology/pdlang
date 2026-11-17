@@ -732,8 +732,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
-        // and its table where the walk reaches it (eval/tabsig.rs `hv_table`).
-        if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+        // and its table where the walk reaches it (eval/tabsig.rs `hv_table`). And `tabosc4~`: lower's front end checks
+        // it and splits off its `phasor~` (eval/tabsig.rs `expand_hv_tabosc`), the rest is a reader.
+        if n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
+        {
             continue;
         }
         // Cycle 165 (w1-hvtabwrite, D7 step 3): and `tabwrite~` (the queue drives a message-driven one, lower checks

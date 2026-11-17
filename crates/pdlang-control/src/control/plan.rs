@@ -750,16 +750,25 @@ impl ControlPlan {
             return Ok(());
         }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` in lower (or refuses them
-        // with their cause, lower/eval/tabsig.rs `hv_table`); `tabwrite~` / `tabosc4~` keep this text.
+        // with their cause, lower/eval/tabsig.rs `hv_table`).
         // Cycle 165 (w1-hvtabwrite): a `tabwrite~` no message reaches never writes (libs/pd/tabwrite~.pd starts
         // stopped): lower checks it (`hv_tabw_table`) and its table is read-only; a message-driven one takes the
         // queue above.
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
             return Ok(());
         }
-        if n.kind == NodeKind::Object && matches!(n.name.as_str(), "tabread~" | "tabread4~") {
+        // An hvcc-mode `tabosc4~` reaches here as lower's front end splits it (lower/eval/tabsig.rs
+        // `expand_hv_tabosc`): its `phasor~` takes the inlets, the `tabosc4~` node reads the table.
+        if n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
+        {
             // A table the control layer writes at run time is refused here, naming the reader (hvcc's reader
             // takes the table's size once, at load; reading the written ctx table is a later step).
+            let prefix = if n.name == "tabosc4~" {
+                super::msg::HV_TABOSC_REFUSAL
+            } else {
+                HV_TABREAD_REFUSAL
+            };
             if let Some(Arg::Sym(t)) = n.args.first() {
                 if let Some(w) = patch.nodes.iter().find(|w| {
                     w.kind == NodeKind::Object
@@ -770,7 +779,7 @@ impl ControlPlan {
                         n,
                         &format!(
                             "{}: table `{}`: a control `{}` writes it (node {})",
-                            HV_TABREAD_REFUSAL, t, w.name, w.index
+                            prefix, t, w.name, w.index
                         ),
                     ));
                 }
