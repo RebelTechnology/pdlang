@@ -318,11 +318,12 @@ symbols (`nm -u`) / relocations against them (`llvm-objdump -r`) per probe, with
 
 Under the flag `pdlang_process` calls no `__aeabi_d*` function; the two left (`__aeabi_ddiv`, `__aeabi_d2f`) are
 `pdlang_init`'s, once per init. The calls are `expf` / `logf` (`pdlang_expf` / `pdlang_logf` with `-fmath=host`).
-Evidence: the loop repo's `evidence/cycle199/` (the irdiff logs, `precision_run.log`, `arm_perfn.log`,
+Evidence: the loop repo's `evidence/cycle199/w2-precflag/` (the irdiff logs, `precision_run.log`, `arm_perfn.log`,
 `single_sweep.c` / `.tsv`).
 
 Left: S3's control half (`queue_gen.rs` `pd_acoustic`, the control mtof .. rmstodb) is still double under the flag,
-and so is every other site of section 5.2 (S4, S5); S1's leg does not run the `single` spec yet.
+and so is every other site of section 5.2 (S4, S5); the leg runs the `single` spec with `fmath=host` but has no
+`single` patch-level limits yet (section 6).
 
 ## 6. Unknowns
 
@@ -339,4 +340,13 @@ and so is every other site of section 5.2 (S4, S5); S1's leg does not run the `s
   hvcc mode's `vcf~` / `osc~` paths, and windows near silence where the pitch estimate is weak.
 - The patch-level SER limits hold only the leg's 1 s render and plibpd's events: a frequency error drifts the
   oscillators' phase, so a longer render or other events would give a lower SER from the same kernels.
-- `fprecision=single` has no patch-level limits: the flag is not built yet (S2), so its first run is still to come.
+- `fprecision=single` has no patch-level limits. Its first run (`ci/run.sh inexact --spec
+  libpd+fprecision=single+fmath=host`): the seven probes PASS their `host:` limits, the 16 selected library rows
+  and FascinationMachine I-V are UNSET; their measures equal the `libpd+fmath=host` run's, as none of those rows
+  uses a signal object S3 has moved. A spec without `fmath=host` (`libpd+fprecision=single`) reports every
+  probe and FascinationMachine row LIBM-LEFT (the single build calls `expf` / `logf` directly) and selects no
+  library row, since the selection reads `pdlang_*` imports.
+- A row whose patch-level limit was set from a near-0 dB SER and no tonal window (FascinationMachine I at 1 s,
+  FmPerc, Kick_Drum: SER -0.05 to 3.6 dB) passes almost any output: the limit records the drift, it cannot catch
+  a regression on that row. Gating such a row needs a measure that holds over the render (per-window SER over the
+  first windows, a spectral envelope).

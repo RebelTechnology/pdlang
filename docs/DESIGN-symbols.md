@@ -288,7 +288,10 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   a line's end, a `text delete` or field write past the end. Probes: `harness/testdata/text-cycle199/probes`
   (p199, the `vanobj-pd` leg; `p199a_stack` copies ELSE stack.pd's push / pop pattern); unit tests:
   `control/text3_tests.rs`. Left (S4): `text search` / `sequence` / `tolist` over a written text, a run-time field
-  number into `text get` / `text set`, `sort`, and a command-line option for the line capacity.
+  number into `text get` / `text set`, `sort`, and a command-line option for the line capacity. Not reached from
+  a patch file yet: a message box can only end `set` / `addline` atoms with an escaped `\;` / `\,` (`\\\;` in the
+  file), which the front end reads as a separator (a `;` remote send, or a `\\` symbol), so such a box is refused;
+  only `clear` and an empty `set` reach a written text from a patch, and the restore is covered by unit tests.
 - **S4 written `text`, the rest.** `text search`'s match forms over run-time contents, `sort`, `text sequence`
   without `-g` (needs S5's send-name switch: if S5 is not done, its refusal stays), `fromlist` / `tolist` where the
   length is compile-time.
