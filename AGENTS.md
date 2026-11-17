@@ -157,7 +157,7 @@ Tests, probes and evidence:
   A loadbang-only `line -> sig~` or an `env~ -> sig~` probe is refused by the static route although the queue builds it
   (`dev queue-diag`: `queue: OK`). An unconnected `[r pin]` does not send either to the queue; `[r pin] -> [print]` sends the
   `line` probe, and only an `[r pin]` that feeds a `sig~` (the probe's own or another) sends the `env~` probe, in both pd
-  modes (measured: the loop's evidence `cycle201-worker3-xmom5qk0/rpin/`).
+  modes (measured: the loop repo's `evidence/cycle201/w3-owlharn/rpin/`).
 - A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: Pd's console
   posts enter the trace like a [print] line, and only the by-value compare drops them.
 - `harness/plibpd.py` renders 94 host blocks of 512 frames at 48 kHz (`HOST`, `NBLK`: 48128 frames), so a hand-written
