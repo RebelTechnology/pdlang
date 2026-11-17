@@ -55,11 +55,10 @@ pub(super) struct Sim<'a> {
     pub(super) pack_vals: HashMap<usize, Vec<MAtom>>,
     /// Cycle 44: each `__list`'s `o->list` (`cList_init`: a lone bang).
     pub(super) lists: HashMap<usize, Vec<MAtom>>,
-    /// Cycle 47: each `__random`'s `o->state` once a `seed` set it (absent: hvcc's
-    /// compile-time Python seed, not reproducible).
+    /// Each `__random`'s `o->state` once a draw or a `seed` set it (absent: its box's entry in `rand_init`).
     pub(super) rand_state: HashMap<usize, u32>,
-    /// Cycle 63 (B54): each user `random` box's build-seeded initial state ([`random_seed_map`] of the
-    /// patch as given; empty without `--random-seed`): an output before any `seed` starts from it.
+    /// Each user `random` box's initial state ([`random_seed_map`] of the patch as given: the `--random-seed`
+    /// value or the default, one per box): an output before any `seed` starts from it.
     pub(super) rand_init: HashMap<usize, u32>,
     /// Cycle 116 (w1-pdrandom): each pd-mode `random`'s `x_f` once a message set it (absent: the creation arg).
     pub(super) pd_rand_f: HashMap<usize, f32>,
@@ -1171,13 +1170,14 @@ impl<'a> Sim<'a> {
             // Cycle 47: cRandom_onMessage (HvControlRandom.c:27-46). Inlet 0, any
             // message: state = (u32)((u64 state * 279470273) % 4294967291), out
             // `(float)(state >> 9) * 0.00000011920929f`. Inlet 1, element 0 a float:
-            // state = (hv_uint32_t) f. The initial state is hvcc's compile-time Python
-            // seed (HLangRandom.reduce, unseeded): an output before a seed is refused.
+            // state = (hv_uint32_t) f. hvcc's initial state is a compile-time Python
+            // seed (HLangRandom.reduce, unseeded); pdlang starts each user box at its
+            // `random_seed_map` entry (supplied or default). A `__random` with no user box
+            // behind it has no seed: an output before a `seed` is refused.
             match inlet {
                 0 => {
                     let st = match self.rand_state.get(&node) {
                         Some(s) => *s,
-                        // Cycle 63 (B54): the build's seed for this box, when the caller supplied it.
                         None => match self
                             .syn_origin
                             .get(&node)

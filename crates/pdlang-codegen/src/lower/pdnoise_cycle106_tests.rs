@@ -127,11 +127,26 @@ fn pd_mode_seed_is_raw_state() {
     assert_eq!(bits(&chan(&out, 0)[..6]), MODEL_SEED12345.to_vec());
 }
 
-/// hvcc mode is unchanged: it still needs a seed, keeps hvcc's generator and has no pd marker.
+/// A shorter seed list sets the first noise~ objects; the rest keep Pd's creation-order state.
+#[test]
+fn pd_mode_shorter_seed_list_defaults_the_rest() {
+    let out = jit(TWO, CompatMode::Libpd, Some(&[12345]), 1);
+    assert_eq!(bits(&chan(&out, 0)[..6]), MODEL_SEED12345.to_vec());
+    assert_eq!(bits(&chan(&out, 1)[..6]), MODEL[1].1.to_vec());
+    let e = ir(TWO, CompatMode::Libpd, Some(&[1, 2, 3])).expect_err("longer list");
+    assert!(
+        e.contains("patch has 2 noise~ object(s) but 3 noise seed(s) were supplied"),
+        "{e}"
+    );
+}
+
+/// hvcc mode keeps hvcc's generator and has no pd marker; without a seed it takes the default
+/// `pd_noise_init_state(0)` through `cRandom_init`, the IR of the explicit default list.
 #[test]
 fn hvcc_mode_unchanged() {
-    let e = ir(ONE, CompatMode::Hvcc, None).expect_err("hvcc mode needs a seed");
-    assert!(e.contains("no seed was supplied"), "{e}");
+    let d = ir(ONE, CompatMode::Hvcc, None).expect("hvcc mode defaults the seed");
+    let dflt = [i64::from(pd_noise_init_state(0))];
+    assert_eq!(d, ir(ONE, CompatMode::Hvcc, Some(&dflt)).expect("builds"));
     let h = ir(ONE, CompatMode::Hvcc, Some(&[7])).expect("builds");
     assert!(
         !h.contains("pdnoise") && !h.contains(PD_NOISE_MD),

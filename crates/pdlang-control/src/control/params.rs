@@ -1516,18 +1516,18 @@ pub(super) fn coupled_queue_eligible_c62(patch: &Patch) -> bool {
 
 /// Cycle 63 (B54 / B70): a coupled patch the static path refused that the run-time queue may now lower: it
 /// is queue-eligible with the cycle-63 targets and has a queue-driven `line~` / `bp~` centre frequency, or
-/// a `random` with the build's seeds supplied. A queue error keeps the static text unchanged (B26).
+/// a `random` (every box has a seed, supplied or default: [`random_seed_map`]). A queue error keeps the static
+/// text unchanged (B26).
 pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
     coupled_queue_eligible(patch)
         && (patch
             .nodes
             .iter()
             .any(|n| q_line_target(patch, n) || q_bp_target(patch, n))
-            || ((patch.random_seeds.is_some() || patch.compat.follows_pd())
-                && patch
-                    .nodes
-                    .iter()
-                    .any(|n| n.kind == NodeKind::Object && n.name == "random"))
+            || patch
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Object && n.name == "random")
             // Cycle 70 (w1-fm6, Rule I): a `vcf~` q driven on ANY control route (a delay's output, a loadbang
             // msg, ...), not only a host parameter: hvcc runs the same q chain whatever sends the message
             // (quotes fm6-cycle70 [C1]-[C7]; judge probe j69b).
@@ -1607,11 +1607,10 @@ pub(super) fn c63_vcf_only_entry(patch: &Patch) -> bool {
             .nodes
             .iter()
             .any(|n| q_line_target(patch, n) || q_bp_target(patch, n) || q_phasor_target(patch, n))
-        && !((patch.random_seeds.is_some() || patch.compat.follows_pd())
-            && patch
-                .nodes
-                .iter()
-                .any(|n| n.kind == NodeKind::Object && n.name == "random"))
+        && !patch
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "random")
 }
 
 /// Cycle 64 (B70): the largest `env~` window lowered (its state is 3 * window words of the queue block).
@@ -1834,66 +1833,62 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
     v.into_iter().map(|x| x.1).collect()
 }
 
-/// Cycle 63 (B54): each user `random` box's initial `__random` state from the build's seeds
-/// (`cRandom_init`: `state = seed != 0 ? seed : 1`, an int into a hv_uint32_t, quotes [R4]); empty
-/// without seeds. A seed count other than the box count, or a seed outside C's int, is an error.
+/// Each user `random` box's initial state, keyed by box: every box has one in every mode. The rank-k box (file
+/// order, [`random_boxes`]: Pd's creation order) takes seed k of `--random-seed` when the list has one, else the
+/// default `pd_random_init_state(k)`, the state Pd's k-th `random` starts at in a fresh process. A list longer than
+/// the box count is an error naming both counts; a shorter one seeds the first boxes.
 ///
-/// Cycle 116 (w1-pdrandom, D2): under `-fcompat=libpd` / `pdlang` every box gets its state, Pd's `x_state`:
-/// without seeds, the rank-k box (file order = Pd's creation order, as noise~'s cycle-106 rule) starts at
-/// [`pd_random_init_state`]`(k)` (a fresh Pd process); with `--random-seed` (the same count rule) seed k is box k's
-/// raw state, as Pd's `seed` sets it (an int or unsigned int, kept modulo 2^32).
+/// hvcc mode: the seed goes through `cRandom_init` (`state = seed != 0 ? seed : 1`, an int into a hv_uint32_t,
+/// quotes fire1-cycle63 [R4]); a supplied seed outside C's int is an error. hvcc itself draws a fresh seed per
+/// build, so the default stands in for that draw; it is below 2^31 (`makeseed` masks it), so it fits the int.
+///
+/// `-fcompat=libpd` / `pdlang`: the seed is box k's raw `x_state`, as Pd's `seed` sets it (an int or unsigned
+/// int, kept modulo 2^32).
 pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, String> {
-    if patch.compat.follows_pd() {
-        let boxes = random_boxes(patch);
-        if let Some(seeds) = &patch.random_seeds {
-            if seeds.len() != boxes.len() {
-                return Err(format!(
-                    "patch has {} random object(s) but {} random seed(s) were supplied",
-                    boxes.len(),
-                    seeds.len()
-                ));
-            }
-            let mut m = HashMap::new();
-            for (b, s) in boxes.iter().zip(seeds) {
-                if *s < i32::MIN as i64 || *s > u32::MAX as i64 {
-                    return Err(format!(
-                        "random seed {} is not a C int or unsigned int (Pd's `random` state is an unsigned int)",
-                        s
-                    ));
-                }
-                m.insert(*b, *s as u32);
-            }
-            return Ok(m);
-        }
-        return Ok(boxes
-            .iter()
-            .enumerate()
-            .map(|(k, b)| (*b, pd_random_init_state(k)))
-            .collect());
-    }
-    let seeds = match &patch.random_seeds {
-        None => return Ok(HashMap::new()),
-        Some(s) => s,
-    };
     let boxes = random_boxes(patch);
-    if seeds.len() != boxes.len() {
+    let seeds: &[i64] = patch.random_seeds.as_deref().unwrap_or(&[]);
+    if seeds.len() > boxes.len() {
         return Err(format!(
             "patch has {} random object(s) but {} random seed(s) were supplied",
             boxes.len(),
             seeds.len()
         ));
     }
+    let pd = patch.compat.follows_pd();
     let mut m = HashMap::new();
-    for (b, s) in boxes.iter().zip(seeds) {
-        let s32 = i32::try_from(*s).map_err(|_| {
-            format!(
-                "random seed {} is not a C int (cRandom_init takes an int)",
-                s
-            )
-        })?;
-        m.insert(*b, if s32 != 0 { s32 as u32 } else { 1 });
+    for (k, b) in boxes.iter().enumerate() {
+        let state = match seeds.get(k) {
+            Some(s) if pd => {
+                if *s < i32::MIN as i64 || *s > u32::MAX as i64 {
+                    return Err(format!(
+                        "random seed {} is not a C int or unsigned int (Pd's `random` state is an unsigned int)",
+                        s
+                    ));
+                }
+                *s as u32
+            }
+            Some(s) => hv_random_init(i32::try_from(*s).map_err(|_| {
+                format!(
+                    "random seed {} is not a C int (cRandom_init takes an int)",
+                    s
+                )
+            })?),
+            None if pd => pd_random_init_state(k),
+            // Two's complement of the u32; the default is below 2^31, so this is its value.
+            None => hv_random_init(pd_random_init_state(k) as i32),
+        };
+        m.insert(*b, state);
     }
     Ok(m)
+}
+
+/// hvcc's `cRandom_init(o, seed)`: `state = seed != 0 ? seed : 1` (an int into a hv_uint32_t).
+fn hv_random_init(seed: i32) -> u32 {
+    if seed != 0 {
+        seed as u32
+    } else {
+        1
+    }
 }
 
 /// Cycle 59 / 60: the plan of a run-time queue whose `sig~` / `osc~` cells the signal walk reads (the signal walk
@@ -2000,3 +1995,7 @@ mod host_param_owl_tests;
 #[cfg(test)]
 #[path = "midiin_owl_tests.rs"]
 mod midiin_owl_tests;
+
+#[cfg(test)]
+#[path = "hvseed_default_tests.rs"]
+mod hvseed_default_tests;

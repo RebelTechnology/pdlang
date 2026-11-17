@@ -27,25 +27,30 @@ fn all_stmts(q: &QueuePlan) -> Vec<QStmt> {
     v
 }
 
-/// [R4] + [R5]: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a wrong
-/// count or a non-int seed is an error; no seeds = an empty map (every earlier path).
+/// [R4] + [R5]: one seed per user `random` box in file order; 0 becomes 1; a negative C int wraps to u32; a longer
+/// list or a non-int seed is an error; a missing seed is the default `pd_random_init_state(k)`.
 #[test]
 fn random_seed_map_follows_c_random_init() {
     let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
-    assert!(random_seed_map(&pp(body, None)).unwrap().is_empty());
+    let m = random_seed_map(&pp(body, None)).unwrap();
+    assert_eq!(m.len(), 2);
+    assert_eq!(m[&0], pd_random_init_state(0));
+    assert_eq!(m[&1], pd_random_init_state(1));
     let m = random_seed_map(&pp(body, Some(vec![0, -969670115]))).unwrap();
     assert_eq!(m[&0], 1);
     assert_eq!(m[&1], (-969670115i32) as u32);
-    assert!(random_seed_map(&pp(body, Some(vec![3])))
+    let m = random_seed_map(&pp(body, Some(vec![3]))).unwrap();
+    assert_eq!((m[&0], m[&1]), (3, pd_random_init_state(1)));
+    assert!(random_seed_map(&pp(body, Some(vec![3, 4, 5])))
         .unwrap_err()
-        .contains("2 random object(s) but 1"));
+        .contains("patch has 2 random object(s) but 3 random seed(s) were supplied"));
     assert!(random_seed_map(&pp(body, Some(vec![3, 1 << 40])))
         .unwrap_err()
         .contains("not a C int"));
 }
 
 /// p63a's shape: a metro-driven `random` on the queue draws from the build seed ([R4]), a constant `seed` resets it
-/// by bits; the reference machine prints the transcribed draws. Without seeds the queue keeps QUEUE_OBJ_REFUSAL.
+/// by bits; the reference machine prints the transcribed draws. Without seeds the box starts at the default seed.
 #[test]
 fn random_on_the_queue_draws_from_the_build_seed() {
     let body =
@@ -75,8 +80,16 @@ fn random_on_the_queue_draws_from_the_build_seed() {
         })
         .collect();
     assert_eq!(got, want);
-    let e = build_queue(&pp(body, None)).unwrap_err();
-    assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+    let d = build_queue(&pp(body, None)).unwrap();
+    let explicit = build_queue(&pp(body, Some(vec![pd_random_init_state(0) as i64]))).unwrap();
+    assert_eq!(
+        d.cells[d.rand_cells[0] as usize].to_bits(),
+        pd_random_init_state(0)
+    );
+    assert_eq!(
+        format!("{:?}", d.run(48000.0, 100)),
+        format!("{:?}", explicit.run(48000.0, 100))
+    );
     let seeded = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X msg 0 0 seed 3;\n#X obj 0 0 random 9;\n\
                       #X obj 0 0 print R;\n#X obj 0 0 t b b;\n#X connect 0 0 1 0;\n#X connect 1 0 5 0;\n\
                       #X connect 5 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 3 0;\n#X connect 3 0 4 0;\n";
@@ -86,14 +99,15 @@ fn random_on_the_queue_draws_from_the_build_seed() {
         .any(|s| matches!(s, QStmt::SetBits { bits: 3, .. })));
 }
 
-/// The static path folds a build-seeded `random` at compile time (m47_r01's shape now lowers with seeds; without
-/// them it keeps RANDOM_SEED_REFUSAL).
+/// The static path folds a build-seeded `random` at compile time (m47_r01's shape); without seeds it folds the
+/// default seed, the same plan as the explicit default list.
 #[test]
 fn static_random_uses_the_build_seed() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 random 100;\n#X obj 0 0 print R;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let e = ControlPlan::build(&pp(body, None)).unwrap_err();
-    assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+    let d = ControlPlan::build(&pp(body, None)).unwrap();
+    let explicit = ControlPlan::build(&pp(body, Some(vec![pd_random_init_state(0) as i64])));
+    assert_eq!(format!("{:?}", d), format!("{:?}", explicit.unwrap()));
     assert!(
         ControlPlan::build(&pp(body, Some(vec![5]))).is_ok(),
         "{:?}",

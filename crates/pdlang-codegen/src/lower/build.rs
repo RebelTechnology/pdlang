@@ -1645,10 +1645,11 @@ fn bgm_noise_inits(
     {
         all_noise.sort_by_key(|i| patch.nesting[i].1);
     }
-    // Supplied seeds must match the patch's noise~ count even when no noise~
-    // is reachable (a stray seed list is a caller mistake, not silently dropped).
+    // A supplied list longer than the patch's noise~ count is refused even when no noise~ is
+    // reachable (a stray seed is a caller mistake, not silently dropped). A shorter list seeds the
+    // first noise~ objects; the rest take the default below.
     if let Some(seeds) = noise_seeds {
-        if seeds.len() != all_noise.len() {
+        if seeds.len() > all_noise.len() {
             return Err(format!(
                 "patch has {} noise~ object(s) but {} noise seed(s) were supplied",
                 all_noise.len(),
@@ -1656,45 +1657,31 @@ fn bgm_noise_inits(
             ));
         }
     }
-    let noise_inits: Vec<i32> = if noises_order.is_empty() {
-        Vec::new()
-    } else if pd_noise {
-        // Pd mode: no seed is needed. Without --noise-seed, the k-th noise~ Pd creates in a fresh
-        // process starts at 307 * 1319^(k+1); a supplied seed is that noise~'s raw state, as Pd's
-        // `seed <n>` message sets it (`x_val = (int)f`, d_osc.c:406-410).
-        noises_order
-            .iter()
-            .map(|ni| {
-                let rank = all_noise
-                    .iter()
-                    .position(|a| a == ni)
-                    .expect("noise~ node listed");
-                match noise_seeds {
-                    Some(s) => s[rank] as i32,
-                    None => pd_noise_init_state(rank),
-                }
-            })
-            .collect()
-    } else {
-        let seeds = noise_seeds.ok_or_else(|| {
-            format!(
-                "patch has {} noise~ object(s) but no seed was supplied: hvcc draws a fresh \
-                 `random` seed per build, so pdlang needs the build's seed(s) explicitly \
-                 (--noise-seed s1[,s2..], file order; read them from hvcc's generated C)",
-                all_noise.len()
-            )
-        })?;
-        noises_order
-            .iter()
-            .map(|ni| {
-                let rank = all_noise
-                    .iter()
-                    .position(|a| a == ni)
-                    .expect("noise~ node listed");
-                hv_noise_init_state(seeds[rank])
-            })
-            .collect()
+    // The seed of rank k: the k-th listed one, else the default `pd_noise_init_state(k)`, the state
+    // Pd's k-th `noise_new` in a fresh process starts at (307 * 1319^(k+1)).
+    let seed_of = |rank: usize| -> i64 {
+        noise_seeds
+            .and_then(|s| s.get(rank).copied())
+            .unwrap_or_else(|| i64::from(pd_noise_init_state(rank)))
     };
+    let noise_inits: Vec<i32> = noises_order
+        .iter()
+        .map(|ni| {
+            let rank = all_noise
+                .iter()
+                .position(|a| a == ni)
+                .expect("noise~ node listed");
+            if pd_noise {
+                // Pd mode: the seed is the noise~'s raw state, as Pd's `seed <n>` message sets it
+                // (`x_val = (int)f`, d_osc.c:406-410); the default is Pd's own start state.
+                seed_of(rank) as i32
+            } else {
+                // hvcc mode: hvcc draws a fresh seed per build; the default stands in for that
+                // draw and goes through `cRandom_init` like a supplied one.
+                hv_noise_init_state(seed_of(rank))
+            }
+        })
+        .collect();
     Ok((pd_noise, noise_inits))
 }
 

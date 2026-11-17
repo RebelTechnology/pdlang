@@ -175,16 +175,24 @@ fn random_seed_conversion_bounds() {
     assert_eq!(random_seed_of(f32::NAN), None);
 }
 
-/// An output before any `seed` depends on hvcc's compile-time Python seed: refused;
-/// an undefined seed conversion is refused too.
+/// An output before any `seed` draws from the default seed (`pd_random_init_state(0)` for the first box), as if
+/// it had been listed; an undefined seed conversion is refused.
 #[test]
 fn random_unseeded_or_bad_seed_refused() {
     let unseeded = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n\
                         #X obj 10 40 random 10;\n#X obj 10 70 print;\n\
                         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let e = build(unseeded).unwrap_err();
-    assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
-    assert!(e.contains("inside `random`"), "{}", e);
+    let mut explicit = parse_patch(unseeded).unwrap();
+    explicit.random_seeds = Some(vec![pd_random_init_state(0) as i64]);
+    let (_, f) = random_step(pd_random_init_state(0));
+    assert_eq!(
+        prints(unseeded),
+        vec![format!("print: {}", (f * 10.0).floor())]
+    );
+    assert_eq!(
+        format!("{:?}", build(unseeded).unwrap()),
+        format!("{:?}", ControlPlan::build(&explicit).unwrap())
+    );
     let neg = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 seed -5;\n\
                    #X obj 10 50 random 10;\n#X obj 10 70 print;\n\
                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
