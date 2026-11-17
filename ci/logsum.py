@@ -12,6 +12,9 @@ details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
 lines; a log with no verdict line shows only its last 15 non-empty lines (cycle 157).
+Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
+total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
+`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`), kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
 import gzip
@@ -30,8 +33,13 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time |"
                      # its count of rows moved vs the baseline (the per-row `moved` lines are not kept)
                      r"^plibpd moved \(\S+\): \d+ row\(s\) changed vs |"
-                     # the FascinationMachine vs libpd leg (harness/fmpd.py): failure count, time
+                     # the FascinationMachine vs libpd leg (harness/fmpd.py): moved total, failure count, time
+                     r"^fmpd moved \(\S+\): \d+ row\(s\) changed vs |"
                      r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time )")
+# a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals):
+# kept outside the cap, since a Definition of Done cites them and a `full` run's summary is longer than it
+TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
+                   r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure")
 # a pdcheck crash line: `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
 # a row a gated pdref / plibpd / fmpd leg failed on (harness/pdref_baseline.py, plibpd.py, fmpd.py)
@@ -70,8 +78,17 @@ def summarise(lines, cap=60):
         if x not in seen:
             seen.add(x)
             uniq.append(x)
-    if len(uniq) > cap:
-        uniq = uniq[:cap // 2] + [f"... {len(uniq) - cap} lines cut (grep the log) ..."] + uniq[-cap // 2:]
+    rest = [k for k, x in enumerate(uniq) if not TOTAL.match(x)]
+    if len(rest) > cap:  # cut the middle of the other lines; every total line stays, in log order
+        cut = set(rest[cap // 2:len(rest) - cap // 2])
+        kept, marked = [], False
+        for k, x in enumerate(uniq):
+            if k not in cut:
+                kept.append(x)
+            elif not marked:
+                kept.append(f"... {len(cut)} lines cut (grep the log) ...")
+                marked = True
+        uniq = kept
     if not uniq:  # show why the run stopped (e.g. docker's last words), cut like every other line
         tail = [x[:200] for x in lines if x.strip()][-TAIL:]
         return ["(no verdict lines found: the run probably stopped early; tail the log)",
@@ -111,7 +128,24 @@ def self_test():
               "plibpd gate (pdlang): NEWERR Roto: was audible, now error: PDLANG: boom",
               "plibpd gate (pdlang): 3 failure(s), 1 improvement(s) vs harness/baselines/plibpd-pdlang.json",
               "plibpd gate wall time (pdlang): 90 s"]
+    # a `full`-sized log: 100 leg verdicts with every gated leg's totals in the middle
+    totals = ["pdref-baseline mode=libpd: held=193 improved=0 fell=0 listed=0 still-low=54 new=0 missing=0",
+              "pdref-baseline mode=pdlang: held=190 improved=0 fell=0 listed=0 still-low=57 new=0 missing=0",
+              "plibpd moved (libpd): 0 row(s) changed vs harness/baselines/plibpd-libpd.json",
+              "plibpd (libpd): 45 rows: 32 audible", "plibpd gate (libpd): 0 failure(s), 0 improvement(s)",
+              "plibpd moved (pdlang): 2 row(s) changed vs harness/baselines/plibpd-pdlang.json",
+              "plibpd (pdlang): 45 rows: 32 audible", "plibpd gate (pdlang): 0 failure(s), 0 improvement(s)",
+              "fmpd moved (libpd): 1 row(s) changed vs harness/baselines/fmpd-libpd.json",
+              "fmpd gate (libpd): 0 failure(s), 0 improvement(s)"]
+    long_log = ([f"leg a{n:02d}: PASS" for n in range(50)] + totals[:5] + [f"leg b{n:02d}: PASS" for n in range(10)]
+                + totals[5:] + [f"leg c{n:02d}: PASS" for n in range(40)])
+    long_out = summarise(long_log)
     checks = [
+        ("a log longer than the cap keeps every per-leg total line, in log order, and cuts the rest's middle",
+         long_out if [x for x in long_out if x in totals] == totals else ["(totals out of order)"],
+         totals + ["leg a00: PASS", "leg a29: PASS", "... 40 lines cut (grep the log) ...", "leg c10: PASS",
+                   "leg c39: PASS"],
+         ["leg a30: PASS", "leg b05: PASS", "leg c09: PASS", "(totals out of order)"]),
         ("a finished report-only pdref run is summarised, not a false alarm",
          summarise(report_only),
          ["pdref summary: 250 renders", "  banded by worst-channel snr(pd,pdlang): inf: 127",
