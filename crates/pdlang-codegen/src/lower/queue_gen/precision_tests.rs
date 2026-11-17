@@ -189,6 +189,9 @@ fn counter_patch(pre: &str, src: &[&str], obj: &str) -> String {
     s
 }
 
+/// `(input, output)` value pairs.
+type Pairs = Vec<(f32, f32)>;
+
 /// The `(i, o)` pairs of a [`counter_patch`] run.
 fn pairs(p: &[(String, f32)]) -> Vec<(f32, f32)> {
     let (i, o) = (printed(p, "i"), printed(p, "o"));
@@ -268,11 +271,7 @@ const EDGES: [&str; 36] = [
 
 /// The `(i, o)` pairs of `obj` fed every [`EDGES`] value (a table read by the counter) and of a ramp
 /// `n * k - c` over its range.
-fn ctl_runs(
-    obj: &str,
-    mode: CompatMode,
-    precision: Precision,
-) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
+fn ctl_runs(obj: &str, mode: CompatMode, precision: Precision) -> (Pairs, Pairs) {
     let edges = counter_patch(&array("pev", &EDGES), &["tabread pev"], obj);
     let (k, c) = match obj {
         "mtof" => ("1.37", "2000"),
