@@ -1,5 +1,5 @@
 //! Run-time symbol values on the libpd / pdlang mode run-time queue (docs/DESIGN-symbols.md sections 1, 2 and 5,
-//! step S1 part 1).
+//! step S1).
 //!
 //! A symbol made while the patch runs is a 32-bit id into the plan's static symbol table ([`SymTab`],
 //! [`super::QueuePlan::syms`]): the strings of the patch's constant symbols that reach a symbol consumer, each once,
@@ -12,17 +12,35 @@
 //!   `pdsymbol_new`); a bang outputs it, a `symbol` message stores and outputs, any other selector stores the
 //!   selector and outputs it (`pdsymbol_anything`; a float is `anything` of `float`, `pd_defaultfloat`; a list goes
 //!   through `pd_defaultlist`: empty = bang, one symbol = `symbol`, otherwise `anything` of `list`); the right inlet
-//!   is a symbol inlet (`symbolinlet_new`): a `symbol` message (or a one-symbol list) stores without output.
+//!   is a symbol inlet (`symbolinlet_new`): a `symbol` message (or a one-symbol list) stores without output. A
+//!   message whose selector is a run-time symbol stores that symbol.
 //! * `sel` / `select` ([`QSim::sel_id`]): a run-time symbol is compared with the id of each argument
 //!   (`sel2_symbol`, `sel1_symbol`: `s == x_atom.a_w.w_symbol`) when the first argument is a symbol (a float
 //!   argument of such a box is the empty symbol, `atom_getsymbolarg`); a box whose first argument is a float rejects
-//!   every symbol. The reject outlet passes the id on (`outlet_symbol`).
+//!   every symbol. The reject outlet passes the id on (`outlet_symbol`). A one-argument box with its right inlet
+//!   connected is [`PD_SEL1`]: a cell holding the compared float or id, set by that inlet (`floatinlet_new` /
+//!   `symbolinlet_new` in `select_new`), compared with one run-time `==`; a message of the other type rejects.
+//! * `route` ([`QSim::pd_route_sym`]): a message whose selector is a run-time symbol is `route_anything`: the
+//!   selector against each symbol argument, a case sending the rest (its `__slice`), the reject outlet the whole
+//!   message. A symbol message (constant or run-time) is `route_list` with one symbol atom (`route` has no symbol
+//!   method, `pd_defaultsymbol`): it matches a `symbol` argument and is sent as `symbol x`, else it is rejected.
+//! * `trigger`: an `s` outlet sends `atom_getsymbol` of the first atom (`trigger_list`: a float is `float`, no atom
+//!   `symbol`), an `a` outlet the message; bang and float outlets as for any message (a symbol reads as 0,
+//!   `atom_getfloat`). A message with another selector converts only to `a` and `b` (`trigger_anything`).
+//! * `pack` with a symbol slot ([`pd_pack_tmpl`], [`QSim::pd_pack_q`]): one cell per slot, a symbol slot holding an
+//!   id, initially the symbol `symbol` (`pack_new`); `pack_float` / `pack_symbol` / `obj_list` / `pack_anything`
+//!   into the left inlet, a float or symbol inlet for each other slot; the output is the list of the slots (with the
+//!   `list` selector when the first slot is a symbol; one symbol slot is `symbol x`).
+//! * a message box's `$k` ([`pd_dollar_args`]): argument k of a symbol message or of a message holding a run-time
+//!   symbol, its selector dropped (`message_symbol` / `message_list`, src/g_text.c), so `$1` of `symbol x` is `x`
+//!   and `[$1 ...(` makes the symbol the next message's selector.
 //! * `print`: the id's string as a `type 2` atom (the IR reads it from the table).
-//! * passed on unchanged by `trigger`'s bang and float outlets (a symbol reads as 0, `atom_getfloat`), a `spigot`
-//!   (`__if`), a `send` and the case outlets of a `sel`, and as the trigger of a message box without `$`.
+//! * passed on unchanged by a `spigot` (`__if`), a `send` and the case outlets of a `sel`.
 //!
-//! Every other consumer refuses a run-time symbol by name ([`QUEUE_SYMID_REFUSAL`]): `t s` / `t a`, `pack s`, `$1` in
-//! a message box and a run-time-selector `route` are step S1 part 2.
+//! No lowered object schedules a message holding an id ([`super::QShape::I`] is built): `del` / `metro` send bangs and a
+//! symbol `pipe` stays refused. A run-time symbol that spells `bang`, `float`, `symbol` or `list` used as a
+//! selector is an ordinary selector here, where Pd's `pd_typedmess` would call that method. Every other consumer
+//! refuses a run-time symbol by name ([`QUEUE_SYMID_REFUSAL`]).
 
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
 
@@ -390,16 +408,16 @@ impl<'a> QSim<'a> {
         }
         let is_sym: Vec<bool> = n.args.iter().map(pack_sym_arg).collect();
         let mut cells = Vec::with_capacity(width);
-        for i in 0..width {
+        for (i, (a, s)) in n.args.iter().zip(&is_sym).enumerate() {
             if let Some(c) = self.pack_cells.get(&(node, i)) {
                 cells.push(*c);
                 continue;
             }
             // `pack_new`: a symbol slot starts as the symbol `symbol`, a float slot as its argument.
-            let init = if is_sym[i] {
+            let init = if *s {
                 self.syms.intern("symbol") as f32
             } else {
-                n.args[i].as_num().unwrap_or(0.0) as f32
+                super::c_float_literal(a.as_num().unwrap_or(0.0))
             };
             let c = self.cells.len() as u32;
             self.cells.push(init);

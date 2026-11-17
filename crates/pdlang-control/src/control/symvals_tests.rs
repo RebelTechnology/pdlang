@@ -27,6 +27,18 @@ fn probe(row: &str, mode: CompatMode) -> Patch {
     p
 }
 
+/// A probe of step S1 part 2 (harness/testdata/symvalues-cycle194/probes).
+fn probe194(row: &str, mode: CompatMode) -> Patch {
+    let path = format!(
+        "{}/../../symvalues-cycle194/probes/{}/{}.pd",
+        PROBES, row, row
+    );
+    let text = std::fs::read_to_string(&path).expect("probe file");
+    let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+    p.compat = mode;
+    p
+}
+
 fn build(p: &Patch) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&desugar_gui(p))
 }
@@ -246,19 +258,18 @@ fn a_symbol_cells_left_inlet_follows_pds_methods() {
 #[test]
 fn every_other_consumer_of_a_run_time_symbol_is_refused_by_name() {
     let cases = [
-        ("#X obj 0 0 t a;\n", "`t`", QUEUE_SYMID_REFUSAL),
-        ("#X msg 0 0 \\$1;\n", "`msg`", QUEUE_SYMID_REFUSAL),
-        (
-            "#X obj 0 0 route symbol;\n",
-            "`@hv __switchcase route`",
-            QUEUE_SYMID_ROUTE_REFUSAL,
-        ),
         (
             "#X obj 0 0 pack f f;\n",
             "`@hv __pack`",
             QUEUE_SYMID_REFUSAL,
         ),
         ("#X obj 0 0 f;\n", "`@hv __var`", QUEUE_SYMID_REFUSAL),
+        // `unpack`'s slices would make a lone symbol atom a selector.
+        (
+            "#X obj 0 0 unpack f f;\n",
+            "`@hv __slice`",
+            QUEUE_SYMID_REFUSAL,
+        ),
     ];
     for m in PD_MODES {
         for (obj, name, why) in cases {
@@ -303,6 +314,206 @@ fn a_symbol_cell_refuses_what_vanilla_pd_does_not_create_or_posts_about() {
         );
         let e = refusal(&p);
         assert!(e.contains(PD_SYMBOL_ARG_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+/// `cell_patch` with `tail`, its prints over `ms` milliseconds in both pd modes.
+fn cell_prints(tail: &str, ms: u64) -> Vec<Vec<String>> {
+    PD_MODES
+        .iter()
+        .map(|m| prints(&queue(&cell_patch(tail, *m)), 48000 * ms / 1000))
+        .collect()
+}
+
+#[test]
+fn a_trigger_s_outlet_casts_and_an_a_outlet_passes_a_run_time_symbol() {
+    // `t a s b f` on the cell's `symbol <id>`, outlets right to left; `t s` of a float reads `float`, of a bang
+    // `symbol` (Pd's `trigger_list`).
+    let tail = "#X obj 0 0 t a s b f;\n#X obj 0 0 print a;\n#X obj 0 0 print s;\n#X obj 0 0 print b;\n\
+                #X obj 0 0 print f;\n#X obj 0 0 t s s;\n#X obj 0 0 print ns;\n#X obj 0 0 print bs;\n\
+                #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 15 1 17 0;\n#X connect 15 2 18 0;\n\
+                #X connect 15 3 19 0;\n#X connect 4 0 20 0;\n#X connect 20 1 21 0;\n#X obj 0 0 t s;\n\
+                #X connect 2 0 23 0;\n#X connect 23 0 22 0;\n";
+    for pr in cell_prints(tail, 15) {
+        assert_eq!(
+            pr[..6],
+            [
+                "ns: symbol float",
+                "bs: symbol symbol",
+                "f: 0",
+                "b: bang",
+                "s: symbol foo",
+                "a: symbol foo"
+            ],
+            "{:?}",
+            pr
+        );
+    }
+}
+
+#[test]
+fn a_pack_symbol_slot_holds_a_run_time_symbol_and_starts_as_symbol() {
+    // `pack f s`: the counter into the left inlet outputs the slot before the tick's bang stores the new id.
+    let tail = "#X obj 0 0 pack f s;\n#X obj 0 0 print p;\n#X obj 0 0 pack s;\n#X obj 0 0 print one;\n\
+                #X connect 4 0 15 0;\n#X connect 3 0 15 1;\n#X connect 15 0 16 0;\n#X connect 3 0 17 0;\n\
+                #X connect 17 0 18 0;\n";
+    for pr in cell_prints(tail, 25) {
+        assert_eq!(
+            pr[..5],
+            [
+                "p: 0 symbol",
+                "one: symbol foo",
+                "p: 1 foo",
+                "one: symbol bar",
+                "p: 2 bar"
+            ],
+            "{:?}",
+            pr
+        );
+    }
+}
+
+#[test]
+fn a_message_boxs_dollar_names_the_symbol_message_argument() {
+    // Pd's `$1` of `symbol x` is `x`: `symbol $1` relays it, `$1 7` makes `x` the selector, `7 $1` a list.
+    let tail = "#X msg 0 0 symbol \\$1;\n#X obj 0 0 print sd;\n#X msg 0 0 \\$1 7;\n#X obj 0 0 print a7;\n\
+                #X msg 0 0 7 \\$1;\n#X obj 0 0 print f7;\n\
+                #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 3 0 17 0;\n#X connect 17 0 18 0;\n\
+                #X connect 3 0 19 0;\n#X connect 19 0 20 0;\n";
+    for pr in cell_prints(tail, 5) {
+        assert_eq!(
+            pr[..3],
+            ["sd: symbol foo", "a7: foo 7", "f7: 7 foo"],
+            "{:?}",
+            pr
+        );
+    }
+}
+
+#[test]
+fn a_constant_symbol_messages_dollar_is_its_argument_in_the_pd_modes_and_hvccs_atom_in_hvcc_mode() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X msg 0 0 symbol foo;\n#X msg 0 0 \\$1;\n\
+                #X obj 0 0 print d;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                #X connect 3 0 4 0;\n";
+    for m in PD_MODES {
+        assert_eq!(prints(&queue(&pt(body, m)), 480)[0], "d: foo", "{:?}", m);
+    }
+    assert_eq!(
+        prints(&queue(&pt(body, CompatMode::Hvcc)), 480)[0],
+        "d: symbol"
+    );
+}
+
+#[test]
+fn route_matches_a_run_time_selector_and_symbol_for_a_symbol_message() {
+    // `$1 5` makes the id the selector: `route foo bar` sends the rest (`5`), the reject outlet the whole message.
+    // `symbol <id>` into `route symbol` matches `symbol`; `route foo` rejects it (its selector is `symbol`).
+    let tail = "#X msg 0 0 \\$1 5;\n#X obj 0 0 route foo bar;\n#X obj 0 0 print rf;\n#X obj 0 0 print rb;\n\
+                #X obj 0 0 print rr;\n#X obj 0 0 route symbol;\n#X obj 0 0 print rs;\n#X obj 0 0 route foo;\n\
+                #X obj 0 0 print xr;\n\
+                #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n#X connect 16 1 18 0;\n\
+                #X connect 16 2 19 0;\n#X connect 3 0 20 0;\n#X connect 20 0 21 0;\n#X connect 3 0 22 0;\n\
+                #X connect 22 1 23 0;\n";
+    for pr in cell_prints(tail, 25) {
+        assert_eq!(
+            pr[..9],
+            [
+                "rf: 5",
+                "rs: symbol foo",
+                "xr: symbol foo",
+                "rb: 5",
+                "rs: symbol bar",
+                "xr: symbol bar",
+                "rr: baz 5",
+                "rs: symbol baz",
+                "xr: symbol baz"
+            ],
+            "{:?}",
+            pr
+        );
+    }
+}
+
+#[test]
+fn a_one_argument_sels_right_inlet_sets_the_compared_value() {
+    // p194k_sel1f: `sel 1`'s right inlet set to 0 / 2 by the counter, `sel foo`'s to `foo` by a constant.
+    for m in PD_MODES {
+        let pr = prints(&queue(&probe194("p194k_sel1f", m)), 48000 * 33 / 1000);
+        assert_eq!(
+            pr[..6],
+            [
+                "smiss: symbol bar",
+                "fhit: bang",
+                "fmiss: 1",
+                "shit: bang",
+                "fhit: bang",
+                "smiss: symbol bar"
+            ],
+            "{:?}: {:?}",
+            m,
+            pr
+        );
+    }
+    // p194g_sel1: the right inlet set by a run-time id.
+    for m in PD_MODES {
+        let pr = prints(&queue(&probe194("p194g_sel1", m)), 48000 * 17 / 1000);
+        assert_eq!(
+            pr[..3],
+            ["sr: symbol foo", "fhit: bang", "hit: bang"],
+            "{:?}: {:?}",
+            m,
+            pr
+        );
+    }
+}
+
+#[test]
+fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
+    let cases = [
+        // A run-time selector into `sel` (no method) and into a `trigger` float outlet.
+        (
+            "#X msg 0 0 \\$1;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n\
+             #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n",
+            PD_SEL_ANY_REFUSAL,
+        ),
+        (
+            "#X msg 0 0 \\$1;\n#X obj 0 0 t b f;\n#X obj 0 0 print o;\n\
+             #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 1 17 0;\n",
+            PD_TRIGGER_ANY_REFUSAL,
+        ),
+        // `t s` of another selector.
+        (
+            "#X msg 0 0 foo 1;\n#X obj 0 0 t s;\n#X obj 0 0 print o;\n\
+             #X connect 2 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n",
+            PD_TRIGGER_S_REFUSAL,
+        ),
+        // A symbol into a `pack` float slot; a pointer slot.
+        (
+            "#X obj 0 0 pack f s;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
+            PD_PACK_MSG_REFUSAL,
+        ),
+        (
+            "#X obj 0 0 pack s p;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
+            PD_PACK_ARG_REFUSAL,
+        ),
+        // A bang into a one-argument `sel` with its right inlet connected.
+        (
+            "#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n#X connect 3 0 15 1;\n\
+             #X connect 15 0 16 0;\n",
+            PD_SEL1_MSG_REFUSAL,
+        ),
+        // A list of a run-time float and a run-time symbol into `route` (hvcc's hash test on the float).
+        (
+            "#X obj 0 0 pack f s;\n#X obj 0 0 route 1;\n#X obj 0 0 print o;\n#X connect 4 0 15 0;\n\
+             #X connect 3 0 15 1;\n#X connect 15 0 16 0;\n#X connect 16 1 17 0;\n",
+            QUEUE_SYMID_ROUTE_REFUSAL,
+        ),
+    ];
+    for m in PD_MODES {
+        for (tail, why) in cases {
+            let e = refusal(&cell_patch(tail, m));
+            assert!(e.contains(why), "{:?} {}: {}", m, tail, e);
+        }
     }
 }
 
