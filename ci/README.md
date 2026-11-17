@@ -93,6 +93,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
+| `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only, not in `full`: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4): the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a `pdlang_*` import and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. | no | ~30 s per spec warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
 | `paramvec [param_vectors.py args]` | Host parameters and descriptors vs hvcc. | yes | |
 | `fm-gate`, `plib-gate [plib_report.py args]`, `forms-gate` | The FascinationMachine / OWL library / form-inventory parity legs vs hvcc. | yes | ~2 min (`forms-gate`) |
