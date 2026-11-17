@@ -1,5 +1,6 @@
 //! Run-time queue path: libs/pd abstraction templates and the queue expansion.
 
+use super::params::midi_lib_in;
 use super::pd_symbol_tmpl;
 use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
@@ -38,7 +39,7 @@ pub(super) fn lib_template(src: &str, n: &Node) -> Result<Tmpl, String> {
 /// Cycle 54: `zero_default` = pd2hv's reading of a `\$k` that has neither a creation arg nor an
 /// `@hv_arg` default: "0" (`PdParser.__resolve_object_args`, quotes [A1]); the abstraction then
 /// takes as many args as its highest `\$k` (the MIDI input objects, which declare no `@hv_arg`).
-fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, String> {
+pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, String> {
     let mut recs: Vec<Vec<String>> = Vec::new();
     let mut cur = String::new();
     for li in src.lines() {
@@ -89,7 +90,12 @@ fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Result<Tmpl, St
     }
     let mut nargs = defaults.iter().map(|(k, _)| *k).max().unwrap_or(0);
     if zero_default {
-        for t in &recs {
+        // A message box's `\$k` is the k-th element of the message it receives, never a creation arg: pd2hv
+        // resolves `\$k` in object boxes only (`PdParser.__resolve_object_args`), so `#X msg` records are skipped.
+        for t in recs
+            .iter()
+            .filter(|t| t.get(1).map(|s| s.as_str()) != Some("msg"))
+        {
             for tok in t.iter().skip(2) {
                 let mut rest = tok.as_str();
                 while let Some(i) = rest.find("\\$") {
@@ -316,7 +322,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         let pd_line = (x.name == "line" && p.compat.follows_pd())
             .then(|| pd_line_creation(&x))
             .flatten();
-        let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
+        let t = match (queue_lib(&x.name), midi_lib_in(&x.name, p.compat)) {
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0)), &x)?
             }

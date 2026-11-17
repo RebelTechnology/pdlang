@@ -269,7 +269,8 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
 /// library, made by `lower::owl::retarget_owl_maths` over the built module; `owl-fma-split` (O4)
 /// and `owl-cos5` (O6) are asked where the lowering builds a fused multiply-add and `cos~`'s tree;
 /// `owl-param` (O9) where the control layer reads an extern receive / send and builds the
-/// parameter descriptor (`control::params`).
+/// parameter descriptor (`control::params`); `owl-midi-in` (O8) where it picks the libs/pd text a
+/// MIDI input object is spliced from (`control::params::midi_lib_in`).
 pub(crate) const OWL_KERNELS: &[Deviation] = &[
     Deviation {
         name: "owl-sin",
@@ -306,6 +307,10 @@ pub(crate) const OWL_KERNELS: &[Deviation] = &[
     Deviation {
         name: "owl-param",
         kernel: "@owl / @hv_param descriptor: pdowl.py's attributes, Python 2 dict order",
+    },
+    Deviation {
+        name: "owl-midi-in",
+        kernel: "notein / ctlin / bendin / pgmin / touchin / midiin: the fork's libs/pd bodies",
     },
 ];
 
@@ -1443,6 +1448,7 @@ mod tests {
             "owl-fma-split",
             "owl-cos5",
             "owl-param",
+            "owl-midi-in",
         ];
         let names: Vec<&str> = OWL_KERNELS.iter().map(|d| d.name).collect();
         assert_eq!(names, kernels);
