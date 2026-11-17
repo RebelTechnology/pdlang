@@ -265,8 +265,34 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
 /// The one table of `owl`-mode differences from hvcc mode. Each entry is one row of
 /// docs/DESIGN-owl-mode.md section 4's O-table that has an `OWL_KERNELS` name (e.g. `owl-sin`: the
 /// lowering calls OwlProgram's `arm_sin_f32` in place of `sinf`), with the kernel it changes; a
-/// lowering site asks [`CompatMode::owl`]. Empty: `owl` mode is hvcc mode plus default fast maths.
-pub(crate) const OWL_KERNELS: &[Deviation] = &[];
+/// lowering site asks [`CompatMode::owl`]. The six maths kernels (O1-O3) are calls into OwlProgram's
+/// library, made by `lower::owl::retarget_owl_maths` over the built module.
+pub(crate) const OWL_KERNELS: &[Deviation] = &[
+    Deviation {
+        name: "owl-sin",
+        kernel: "sinf / llvm.sin.f32 -> arm_sin_f32",
+    },
+    Deviation {
+        name: "owl-cos",
+        kernel: "cosf / llvm.cos.f32 -> arm_cos_f32",
+    },
+    Deviation {
+        name: "owl-exp",
+        kernel: "expf / llvm.exp.f32 -> fast_expf",
+    },
+    Deviation {
+        name: "owl-pow",
+        kernel: "powf / llvm.pow.f32 -> fast_powf",
+    },
+    Deviation {
+        name: "owl-log",
+        kernel: "logf / log2f / log10f -> hvcc's constant * fast_logf",
+    },
+    Deviation {
+        name: "owl-sqrt",
+        kernel: "sqrtf / llvm.sqrt.f32 (hv_sqrt_f) -> arm_sqrtf",
+    },
+];
 
 impl CompatMode {
     /// Parse the value of `-fcompat=<v>`: `hvcc`, `libpd`, `pdlang` or `owl`; anything else (the old
@@ -1376,9 +1402,10 @@ mod tests {
     }
 
     /// `owl` parses, follows hvcc's rules (not Pd's), deviates by no pdlang-mode deviation, and its
-    /// difference table is empty, so `owl(..)` is false in every mode.
+    /// difference table lists the six maths kernels, so `owl(..)` is true for exactly those names
+    /// and only in owl mode.
     #[test]
-    fn owl_mode_follows_hvcc_with_an_empty_table() {
+    fn owl_mode_follows_hvcc_with_the_maths_kernels() {
         assert_eq!(CompatMode::parse("owl"), Some(CompatMode::Owl));
         assert_eq!(CompatMode::parse("OWL"), None);
         let all = [
@@ -1391,9 +1418,16 @@ mod tests {
         let pd: Vec<bool> = all.iter().map(|m| m.follows_pd()).collect();
         assert_eq!(hvcc, [true, false, false, true]);
         assert_eq!(pd, [false, true, true, false]);
-        assert!(OWL_KERNELS.is_empty());
+        let kernels = [
+            "owl-sin", "owl-cos", "owl-exp", "owl-pow", "owl-log", "owl-sqrt",
+        ];
+        let names: Vec<&str> = OWL_KERNELS.iter().map(|d| d.name).collect();
+        assert_eq!(names, kernels);
         for m in all {
-            for name in ["owl-sin", "owl-cos5", "osc-1word", ""] {
+            for name in kernels {
+                assert_eq!(m.owl(name), m == CompatMode::Owl, "{m:?} {name}");
+            }
+            for name in ["owl-cos5", "owl-fma-split", "osc-1word", "owl", ""] {
                 assert!(!m.owl(name), "{m:?} {name}");
             }
         }
