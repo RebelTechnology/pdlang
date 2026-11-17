@@ -29,7 +29,7 @@ dir, never the project tree.
 | `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. Required: there is no default. |
 | `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only. Unset (or absent) means not mounted, with a note, and those legs then fail saying so. |
 | `PDLANG_PLIB_SRC` | `plib`, `plib-gate`, `plibpd`, `plibpd-gate`, `full` | The OWL patch library, mounted read-only; same rule. |
-| `PDLANG_OWLPROG_SRC` | `harness/owl/fork_ref.sh` (the `owl` mode's reference); `harness/inexact/build_owl_hostmath.sh` (the `-fmath=host` OWL map, any OwlProgram checkout with `LibSource/fastpow.c`; without it `full`'s `inexact-gate` leg says SKIPPED) | An OwlProgram checkout whose `master` is b995f4c and whose `Tools/hvcc` (the hvcc fork) is at 548f94c, mounted read-only at `C_OWLPROG`; same rule (unset or absent: not mounted, a note, and `fork_ref.sh` stops with exit 2). |
+| `PDLANG_OWLPROG_SRC` | `harness/inexact/build_owl_hostmath.sh` (the `-fmath=host` OWL map, any OwlProgram checkout with `LibSource/fastpow.c`; without it `full`'s `inexact-gate` leg says SKIPPED) | An OwlProgram checkout, mounted read-only at `C_OWLPROG`; same rule (unset or absent: not mounted, a note). |
 | `PDLANG_REFCACHE_DIR` | all | The hvcc reference store (`harness/refcache.py`, `docs/TOOLCHAIN.md`), mounted read-write and created when missing; an unusable store makes the harness behave as `off` with one warning. One summary line per run. Required unless `PDLANG_REFCACHE=off`. `harness/pd_src.sh` keeps Pd's source beside it (`PDLANG_PD_SRC`, default `pure-data-f009fd8d` in the store's parent directory). |
 | `PDLANG_REFCACHE` | all | `on` (default), `verify` or `off` (nothing mounted). |
 | `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c32`. |
@@ -81,7 +81,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py`, `harness/test_owl_rows_cmp.py`, `harness/test_owl_lab.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -317,18 +317,10 @@ sysroot's libc debug sections).
   script's header.
 - `python3 harness/mkprobe.py SPEC [-o OUT.pd]`: a probe `.pd` from a spec of labelled boxes and
   `LABEL:OUT -> LABEL:IN` connections, so no `#X connect` index is written by hand (an `#A` line below a box
-  writes its data record, e.g. a `text define -k`'s contents); it refuses an unknown label or a port past a
+  writes its data record, e.g. a `text define -k`'s contents or an `array` box's table, filled at load); it refuses an unknown label or a port past a
   known class's outlets / inlets. Format: `--help` and `harness/README.md`; `harness/test_mkprobe.py`
   (`quick`) checks it.
-- `python3 harness/owl/owl_rows_cmp.py A B`: two owl-mode plib reports (logs or files of their row lines)
-  row by row: every row whose verdict, `aN`, `natH` or `descN` moved, then the counts per verdict, of moved
-  rows and of `descN=DIFF` rows. Report-only, any host; `harness/test_owl_rows_cmp.py` (`quick`) checks it.
-- `ci/container.sh run python3 harness/owl/owl_lab.py draws|flags|row --rows SEO... --pdlang BIN` (needs
-  `PDLANG_OWLPROG_SRC`): owl-row attribution. `draws [--draws N]` judges each row against fork draws 1..N of the
-  oracle (`MATCH (draw K)`), `flags --drop=F|--add=F` against the oracle built with other flags, `row` keeps the
-  report's work dirs; `cmp-audio` / `cmp-trace` compare two renders / traces. The store is never used
-  (`PDLANG_REFCACHE=off`). `harness/owl/README.md` section 4; `harness/test_owl_lab.py` (`quick`) checks it.
-  `plib_report.py --show-diff` appends the differing descriptor and trace lines of each `descN` / `natH` DIFF row.
+- `plib_report.py --show-diff` appends the differing descriptor and trace lines of each `descN` / `natH` DIFF row.
 - `ci/container.sh run sh harness/check_march_cpus.sh`: is `pdlang_codegen::X86_64_CPUS` (the `-march`
   list) the note the image's clang prints for an unknown x86_64 CPU? Prints each missing / extra name and
   exits 1 on any (2 outside the image, or when clang's version is not `llvm-config`'s); run it on an LLVM

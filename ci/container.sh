@@ -14,8 +14,8 @@
 #     legs; skipped with a note when unset or absent)
 #   * the OWL patch library $PDLANG_PLIB_SRC (read-only; `ci/run.sh plib` and the library legs; skipped
 #     with a note when unset or absent)
-#   * the OwlProgram checkout $PDLANG_OWLPROG_SRC (read-only; its Tools/hvcc is the hvcc fork the `owl`
-#     mode's reference runs, harness/owl/fork_ref.sh; skipped with a note when unset or absent)
+#   * the OwlProgram checkout $PDLANG_OWLPROG_SRC (read-only; its maths sources build the inexact leg's
+#     `-fmath=host` OWL map, harness/inexact/build_owl_hostmath.sh; skipped with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
 # These five inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE
@@ -143,9 +143,9 @@ run () {
   else
     echo "ci/container.sh: note: OWL patch library PDLANG_PLIB_SRC=${PLIB_SRC:-(unset)} absent, not mounted" >&2
   fi
-  # The OwlProgram checkout, READ-ONLY (its Tools/hvcc fork and HeavySource files are read in place,
-  # never copied into the tree); skipped with a note when PDLANG_OWLPROG_SRC is unset or absent
-  # (harness/owl/fork_ref.sh then stops).
+  # The OwlProgram checkout, READ-ONLY (its files are read in place, never copied into the tree);
+  # skipped with a note when PDLANG_OWLPROG_SRC is unset or absent (harness/inexact/build_owl_hostmath.sh
+  # then stops).
   local owlprog=()
   if [ -n "$OWLPROG_SRC" ] && [ -d "$OWLPROG_SRC" ]; then
     owlprog=(-v "$OWLPROG_SRC:$C_OWLPROG:ro")
