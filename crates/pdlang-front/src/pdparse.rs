@@ -266,7 +266,8 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
 /// docs/DESIGN-owl-mode.md section 4's O-table that has an `OWL_KERNELS` name (e.g. `owl-sin`: the
 /// lowering calls OwlProgram's `arm_sin_f32` in place of `sinf`), with the kernel it changes; a
 /// lowering site asks [`CompatMode::owl`]. The six maths kernels (O1-O3) are calls into OwlProgram's
-/// library, made by `lower::owl::retarget_owl_maths` over the built module.
+/// library, made by `lower::owl::retarget_owl_maths` over the built module; `owl-fma-split` (O4)
+/// and `owl-cos5` (O6) are asked where the lowering builds a fused multiply-add and `cos~`'s tree.
 pub(crate) const OWL_KERNELS: &[Deviation] = &[
     Deviation {
         name: "owl-sin",
@@ -291,6 +292,14 @@ pub(crate) const OWL_KERNELS: &[Deviation] = &[
     Deviation {
         name: "owl-sqrt",
         kernel: "sqrtf / llvm.sqrt.f32 (hv_sqrt_f) -> arm_sqrtf",
+    },
+    Deviation {
+        name: "owl-fma-split",
+        kernel: "hv_fma_f: llvm.fma.f32 -> fmul contract + fadd contract",
+    },
+    Deviation {
+        name: "owl-cos5",
+        kernel: "cos~: the fork's t - t^3 * 0.166667 + t^5 * 0.00784314",
     },
 ];
 
@@ -1419,7 +1428,14 @@ mod tests {
         assert_eq!(hvcc, [true, false, false, true]);
         assert_eq!(pd, [false, true, true, false]);
         let kernels = [
-            "owl-sin", "owl-cos", "owl-exp", "owl-pow", "owl-log", "owl-sqrt",
+            "owl-sin",
+            "owl-cos",
+            "owl-exp",
+            "owl-pow",
+            "owl-log",
+            "owl-sqrt",
+            "owl-fma-split",
+            "owl-cos5",
         ];
         let names: Vec<&str> = OWL_KERNELS.iter().map(|d| d.name).collect();
         assert_eq!(names, kernels);
@@ -1427,7 +1443,7 @@ mod tests {
             for name in kernels {
                 assert_eq!(m.owl(name), m == CompatMode::Owl, "{m:?} {name}");
             }
-            for name in ["owl-cos5", "owl-fma-split", "osc-1word", "owl", ""] {
+            for name in ["owl-cos3", "osc-1word", "owl", ""] {
                 assert!(!m.owl(name), "{m:?} {name}");
             }
         }

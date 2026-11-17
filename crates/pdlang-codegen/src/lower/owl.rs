@@ -1,4 +1,8 @@
-//! `-fcompat=owl`'s maths kernels O1-O3 (docs/DESIGN-owl-mode.md section 4): every libm call and
+//! `-fcompat=owl`'s module rewrites (docs/DESIGN-owl-mode.md section 4): the maths kernels O1-O3
+//! ([`retarget_owl_maths`]) and the fma split O4 ([`split_owl_fma`]). The owl rows built where
+//! the lowering emits them are listed after the table.
+//!
+//! O1-O3: every libm call and
 //! LLVM maths intrinsic the lowering emits for sin, cos, exp, pow, log and sqrt becomes a call to
 //! the function OwlProgram's `ARM_CORTEX` build calls in its place (its `HeavySource/HvUtils.h`
 //! `hv_*_f` macros and `LibSource/basicmaths.h`'s `#define`s), resolved at link time by
@@ -12,6 +16,24 @@
 //! | `owl-pow` | `powf`, `llvm.pow.f32` | `fast_powf` |
 //! | `owl-log` | `logf`; `log2f`; `log10f` | `fast_logf`; `1.442695040888963f * fast_logf`; `0.434294481903252f * fast_logf` |
 //! | `owl-sqrt` | `sqrtf`, `llvm.sqrt.f32` | `arm_sqrtf` |
+//! | `owl-fma-split` | `llvm.fma.f32(a, b, c)` | `fmul contract a, b` then `fadd contract` of it and `c` |
+//!
+//! Two more rows change what the lowering builds, not a call it emitted: `owl-cos5` (O6), the
+//! fork's 5th-order `cos~` series (`filters::cos_expansion`), and `owl-pow` also makes `bp~`'s
+//! coefficient `pow 2` an `llvm.pow.f32(r, 2.0)` call (`filters::bp_coeffs_ir`; hvcc mode
+//! emits `r * r`), which the rule above then retargets.
+//!
+//! The fma split: OwlProgram's `HeavySource/HvUtils.h:283-284` defines `hv_fma_f(a, b, c)` as
+//! `((a*b)+c)` under `ARM_CORTEX`, built with `-ffast-math` (`compile.mk:10`), so a fused
+//! multiply-add of hvcc's C is two operations that GCC may contract. Every `llvm.fma.f32` an
+//! hvcc-mode module holds stands for one `__hv_fma_f` (`HvMath.h:673`, HV_SIMD_NONE
+//! `hv_fma_f`) of hvcc's C: the `__fma~f` that `fma_replacement` (`HeavyGraph.py:634`) makes of a
+//! `*~` whose single edge lands on a `+~` (`Signal::Fma`, the two fused terms of `cos~`, the two
+//! of `osc~.pd`'s series in `kernels::osc_sample` and the signal-rate `osc~`, the one of
+//! `czero~` / `czero_rev~`) and `vd~`'s interpolation (`libs/pd/vd~.pd`); no other lowering
+//! emits it. So every one is split, with LLVM's `contract` flag on both halves, which lets LLVM
+//! fuse them again where it finds that faster: it does on an x86-64 host CPU with FMA, it does not
+//! for thumbv7em (Cortex-M4's `vfma.f32` is marked slow), where GCC under `-ffast-math` does.
 //!
 //! The log constants are hvcc's (`HvControlUnop.c:40-41`, `HvMath.h:100`), each multiplied in
 //! front of the call as the C writes it. hvcc's `__log2~f` is already lowered as
@@ -38,7 +60,9 @@
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::module::{Linkage, Module};
-use inkwell::values::{CallSiteValue, FunctionValue, InstructionOpcode, InstructionValue};
+use inkwell::values::{
+    CallSiteValue, FastMathFlags, FunctionValue, InstructionOpcode, InstructionValue,
+};
 use pdlang_front::pdparse::CompatMode;
 
 /// hvcc's `1.442695040888963f` (`__hv_log2_f`, `HV_UNOP_LOG2`) as binary32.
@@ -193,5 +217,61 @@ pub(crate) fn retarget_owl_maths(module: &Module, compat: CompatMode) -> usize {
     n
 }
 
+/// Split every `llvm.fma.f32(a, b, c)` call of `module` into `fmul contract a, b` and
+/// `fadd contract` of the product and `c` (the module doc's fma split), when `compat.owl` turns
+/// on `owl-fma-split`. The sum takes the call's name, the product that name with `.m`; the
+/// intrinsic's declaration goes with its last call. Returns how many calls were split.
+pub(crate) fn split_owl_fma(module: &Module, compat: CompatMode) -> usize {
+    if !compat.owl("owl-fma-split") {
+        return 0;
+    }
+    let Some(fma) = module.get_function("llvm.fma.f32") else {
+        return 0;
+    };
+    let calls = calls_to(module, fma);
+    let builder = module.get_context().create_builder();
+    for &call in &calls {
+        let arg = |i: u32| {
+            call.get_operand(i)
+                .and_then(|o| o.value())
+                .expect("llvm.fma.f32 has three float operands")
+                .into_float_value()
+        };
+        let (a, b, c) = (arg(0), arg(1), arg(2));
+        let name = call
+            .get_name()
+            .and_then(|s| s.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        // The sum takes the call's name, so the call gives it up first.
+        call.set_name("").expect("a call's name can be cleared");
+        builder.position_before(&call);
+        let m = builder
+            .build_float_mul(a, b, &format!("{}.m", name))
+            .expect("fmul");
+        let s = builder.build_float_add(m, c, &name).expect("fadd");
+        let (m, s) = (
+            m.as_instruction().expect("an fmul instruction"),
+            s.as_instruction().expect("an fadd instruction"),
+        );
+        for inst in [m, s] {
+            inst.set_fast_math_flags(FastMathFlags::AllowContract)
+                .expect("a float operation takes fast-math flags");
+        }
+        call.replace_all_uses_with(&s);
+        call.erase_from_basic_block();
+    }
+    // A module with no fused multiply-add keeps the declaration the builder always makes, as in
+    // hvcc mode.
+    if !calls.is_empty() {
+        // SAFETY: every call of the intrinsic was just erased; nothing else refers to it.
+        unsafe { fma.delete() };
+    }
+    calls.len()
+}
+
 #[cfg(test)]
 mod retarget_tests;
+
+#[cfg(test)]
+mod fma_cos5_tests;
