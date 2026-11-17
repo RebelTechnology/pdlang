@@ -167,6 +167,8 @@ pub(super) struct QSim<'a> {
     /// The static symbol table of the run-time symbols ([`super::SymTab`], the plan's `syms`); pass 1 starts from pass
     /// 0's, so both give every string the same id.
     pub(super) syms: super::SymTab,
+    /// Each pd-mode `text get` with a connected field inlet -> its first cell (`x_f1`, `x_f2`; symvals/text.rs).
+    pub(super) text_cells: HashMap<usize, u32>,
 }
 
 /// Cycle 122 (w3-tablelist): a queue message sent to a table's name as Pd's `garray_list` sees it: `None` when it
@@ -808,6 +810,10 @@ impl<'a> QSim<'a> {
         // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.follows_pd() && is_pd_array_box(n) {
             return self.pd_array_q(node, n, inlet, msg, out, depth);
+        }
+        // libpd / pdlang mode's read-only `text` (x_text.c; symvals/text.rs).
+        if self.p.compat.follows_pd() && super::symvals::text::is_pd_text_box(n) {
+            return self.pd_text_q(node, n, inlet, msg, out, depth);
         }
         // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c). Cycle 162
         // (w1-ctltr4): and `tabread4`.
@@ -2832,7 +2838,7 @@ pub(crate) const PD_ARRAY_MSG_REFUSAL: &str =
 
 impl<'a> QSim<'a> {
     /// Cycle 157: register a constant table of the plan under `key` (a name no patch table can have) and its index.
-    fn pd_array_table(&mut self, key: String, data: Vec<f32>) -> u32 {
+    pub(super) fn pd_array_table(&mut self, key: String, data: Vec<f32>) -> u32 {
         if let Some(i) = self.tab_idx.get(&key) {
             return *i;
         }

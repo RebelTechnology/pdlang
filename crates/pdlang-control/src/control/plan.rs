@@ -227,6 +227,14 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
+        // A libpd / pdlang-mode patch with a `text` box goes to the run-time queue too (its readers' lookups are
+        // queue dispatches, symvals/text.rs); each box's shape refusal comes first.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(super::symvals::text::is_pd_text_box) {
+            if let Some((n, why)) = super::symvals::text::pd_text_shape_refusal(patch) {
+                return Err(cerr(n, &why));
+            }
+            return tabw_queue_plan(patch);
+        }
         // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
         // a table written at run time lives in queue cells), or with a control `tabread` (Pd's index clamp,
         // `tabread_float`) in a patch that sends no list to a table's name: the static schedule has no table targets

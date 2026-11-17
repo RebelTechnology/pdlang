@@ -1102,6 +1102,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         pd_pipe: pd_pipe.clone(),
         init_gen: false,
         syms: super::SymTab::default(),
+        text_cells: HashMap::new(),
     }
 }
 

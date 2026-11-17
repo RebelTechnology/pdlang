@@ -225,6 +225,26 @@ fn num(t: Option<&Token>) -> Option<f64> {
     }
 }
 
+/// Does a `text` box with these atoms after the class make a `text define` (`text_new`, x_text.c: no atom, a first
+/// atom that is not a symbol, or the subcommand `define` / `d`)?
+pub fn is_text_define_args(first: Option<&str>) -> bool {
+    match first {
+        None => true,
+        Some(s) => s == "define" || s == "d" || s.parse::<f64>().is_ok(),
+    }
+}
+
+/// Is `it` a `text define` box ([`is_text_define_args`]), the owner of the `#A` record after it?
+fn item_is_text_define(it: &Item) -> bool {
+    match &it.kind {
+        ItemKind::Obj {
+            class: Some(c),
+            args,
+        } => c.text == "text" && is_text_define_args(args.first().map(|t| t.text.as_str())),
+        _ => false,
+    }
+}
+
 impl PdFile {
     /// Build the tree. Never panics, never fails: problems are [`PdFile::diags`].
     pub fn parse(path: &str, text: &str) -> PdFile {
@@ -435,14 +455,27 @@ impl PdFile {
                 }
             } else if w0.as_deref() == Some("#A") {
                 let cur = *stack.last().expect("open canvas");
-                match canvases[cur].arrays.last_mut() {
-                    Some(a) => a.data.push(ri),
-                    None => diags.push(diag(
-                        Severity::Warning,
-                        pos,
-                        "orphan-array-data",
-                        "`#A` data row with no `#X array` before it in its canvas".to_string(),
-                    )),
+                // Pd binds `#A` to the text define or array created last (`text_define_new` binds it, x_text.c);
+                // a text define's `-k` contents are its `#A set ...` record.
+                let text_rec = canvases[cur]
+                    .items
+                    .iter()
+                    .rev()
+                    .find(|it| item_is_text_define(it))
+                    .map(|it| it.rec);
+                let array_rec = canvases[cur].arrays.last().map(|a| a.rec);
+                if matches!((text_rec, array_rec), (Some(t), a) if a.is_none_or(|a| t > a)) {
+                    // the text define's contents: the control layer reads them from its node.
+                } else {
+                    match canvases[cur].arrays.last_mut() {
+                        Some(a) => a.data.push(ri),
+                        None => diags.push(diag(
+                            Severity::Warning,
+                            pos,
+                            "orphan-array-data",
+                            "`#A` data row with no `#X array` before it in its canvas".to_string(),
+                        )),
+                    }
                 }
             } else {
                 diags.push(diag(
@@ -2724,6 +2757,8 @@ mod legacy {
         let mut patch = Patch::default();
         let mut node_index: usize = 0;
         let mut saw_canvas = false;
+        // The `text define` node an `#A` record sets (index into `patch.nodes`).
+        let mut a_owner: Option<usize> = None;
         for (record, raw) in segs {
             let seg = strip_width(raw.trim());
             if seg.is_empty() {
@@ -2809,6 +2844,9 @@ mod legacy {
                             } else {
                                 Vec::new()
                             };
+                            if name == "text" && is_text_define_args(toks.get(5).copied()) {
+                                a_owner = Some(patch.nodes.len());
+                            }
                             patch.nodes.push(Node {
                                 index: node_index,
                                 kind: NodeKind::Object,
@@ -2846,6 +2884,9 @@ mod legacy {
                             });
                         }
                         other if is_non_node_x_record(other, compat) => {
+                            if other == "array" {
+                                a_owner = None;
+                            }
                             patch.ignored_records += 1;
                         }
                         "restore"
@@ -2882,6 +2923,12 @@ mod legacy {
                     }
                 }
                 "#A" => {
+                    // A `text define`'s `-k` contents (Pd binds `#A` to the text define or array created last): the
+                    // record's atoms after `#A` become its node's body (a later `#A set` replaces them, as
+                    // `text_define_set` clears first).
+                    if let Some(i) = a_owner {
+                        patch.nodes[i].body = toks[1..].iter().map(|t| (*t).to_string()).collect();
+                    }
                     patch.ignored_records += 1;
                 }
                 other => {
