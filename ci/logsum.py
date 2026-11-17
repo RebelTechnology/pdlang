@@ -6,8 +6,8 @@
 
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), a report-only pdref run's band counts, the gated
-pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd, cycle 122) tallies
-and FELL / TRACE / NEWERR / MISSING rows, every failing cargo test name, the `failures:`
+pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd, cycle 122) tallies,
+its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING rows, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
@@ -28,6 +28,8 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"^pdref-baseline mode=|^pdref gate wall time |"
                      # the driven OWL library leg (harness/plibpd.py): tallies, failure count, time
                      r"^plibpd \(\S+\): \d+ rows|^plibpd gate \(\S+\): \d+ failure|^plibpd gate wall time |"
+                     # its count of rows moved vs the baseline (the per-row `moved` lines are not kept)
+                     r"^plibpd moved \(\S+\): \d+ row\(s\) changed vs |"
                      # the FascinationMachine vs libpd leg (harness/fmpd.py): failure count, time
                      r"^fmpd gate \(\S+\): \d+ failure|^fmpd gate wall time )")
 # a pdcheck crash line: `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
@@ -99,6 +101,8 @@ def self_test():
              "RESULT: FAIL (1 row(s) ...)", "pdref gate wall time (libpd): 41 s",
              "x.pd crash pdlang mul: exit 101: boom"]
     plibpd = ["Jet_Engine                            67.08 audible  0/0 same           ch=67.08/70.00",
+              "plibpd moved (pdlang): Jet_Engine: audible 95.00 dB -> audible 67.08 dB",
+              "plibpd moved (pdlang): 1 row(s) changed vs harness/baselines/plibpd-pdlang.json",
               "plibpd (pdlang): 45 rows: 32 audible (21 >= 90 dB), 8 silent on both sides, 5 refused, 0 error; ...",
               "plibpd gate (pdlang): MOVED Kick: 97.20 -> 96.00 dB",
               "plibpd gate (pdlang): IMPROVED Flanjoe: was 51.55 dB, now 142.48 dB",
@@ -120,11 +124,13 @@ def self_test():
           " baseline=pdref-pd.json",
           "RESULT: FAIL", "pdref gate wall time (libpd): 41 s", "x.pd crash pdlang mul: exit 101: boom"],
          ["IMPROVED m3"]),
-        ("the driven OWL library leg (plibpd, cycle 122): tallies, failing rows, count and time; improvements not",
+        ("the driven OWL library leg (plibpd): tallies, moved-row total, failing rows, count and time; "
+         "improvements and per-row moved lines not",
          summarise(plibpd),
          ["plibpd (pdlang): 45 rows:", "plibpd gate (pdlang): FELL Jet_Engine:", "plibpd gate (pdlang): TRACE addi:",
+          "plibpd moved (pdlang): 1 row(s) changed vs harness/baselines/plibpd-pdlang.json",
           "plibpd gate (pdlang): NEWERR Roto:", "plibpd gate (pdlang): 3 failure(s)", "plibpd gate wall time (pdlang): 90 s"],
-         ["IMPROVED Flanjoe", "MOVED Kick"]),
+         ["IMPROVED Flanjoe", "MOVED Kick", "plibpd moved (pdlang): Jet_Engine:"]),
         ("every `RESULT ` line passes through (cycle 133), whatever follows; `RESULTS` and indented ones do not",
          summarise(["=== a new tier ===", "RESULT variants: 2 specs, 0 changed", "RESULT      : SKIP (no hvcc)",
                     "RESULT newtier (pdlang): 3 rows held", "RESULTS.md written", "  RESULT inner: x", "noise"]),

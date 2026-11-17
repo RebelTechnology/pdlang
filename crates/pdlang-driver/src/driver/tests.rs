@@ -1048,7 +1048,7 @@ fn owl_mode_is_hvcc_mode_with_fast_math_by_default() {
 }
 
 /// In the pd modes (the default `pdlang` included) the flags change nothing and the driver says the
-/// flag given is unused, as clang words it, with a note naming the mode it acts in.
+/// flag given is unused, as clang words it, with a note naming the modes it acts in.
 #[test]
 fn fast_math_is_unused_in_the_pd_modes() {
     let d = Dir::new("fastmathpd");
@@ -1074,7 +1074,7 @@ fn fast_math_is_unused_in_the_pd_modes() {
                         flag
                     ),
                     format!(
-                        "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
+                        "pdlang: note: '{}' has an effect only with '-fcompat=hvcc' or '-fcompat=owl'",
                         flag
                     ),
                 ],

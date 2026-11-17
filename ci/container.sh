@@ -34,6 +34,8 @@
 # `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
 # in the worktree or $SCRATCH_DIR, the container's read-write mounts),
 # BENCH_WARMUP, BENCH_REPS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
+# PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
+# unset when that fails; harness/owl/devtest/build.sh writes it to its manifest),
 # PDLANG_CARGO_JOBS (N in the $SCRATCH_DIR/cargo_home/config.toml `[build] jobs = N` written when that
 # file is missing, default 4; an existing file is never changed), DOCKER (the docker command, default docker).
 set -euo pipefail
@@ -101,6 +103,12 @@ run () {
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
+  # The worktree's commit, read on the host: git inside the container cannot read a linked worktree's
+  # metadata (it lies outside the mounts). Unset when the host's git cannot name it.
+  local commit
+  if commit="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" && [ -n "$commit" ]; then
+    envs+=(-e "PDLANG_COMMIT=$commit")
+  fi
   # The hvcc reference store, READ-WRITE, plus the image ID (part of every cache key).
   # PDLANG_REFCACHE=off mounts nothing. An unusable store is not an error: the harness behaves as
   # `off` with one warning line (harness/refcache.py).
