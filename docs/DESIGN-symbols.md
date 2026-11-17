@@ -3,7 +3,7 @@
 The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
 keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`),
-and step S2 part 1 (`control/text.rs`).
+step S2 (`control/text.rs`) and step S5 part 1 (`control/makefilename.rs`).
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
 abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
@@ -274,7 +274,25 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
 - **S5 `makefilename` over finite sets.** Compile-time formatting matched to glibc, the domain from constants,
   creation arguments, finite ids and the interval analysis; `set` among constant formats; the send-name and
   table-name switches for its consumers (`s` right inlet, `;` `$1`, `v` name, `set $1` into readers, `array` name
-  inlets from any id). (30 of the 43 ELSE boxes.)
+  inlets from any id). (30 of the 43 ELSE boxes.) Split in two parts:
+  - **Part 1 (done).** docs/DESIGN-control-runtime.md section 67; `control/makefilename.rs`'s module doc. Pd's
+    `_formatscan` (one conversion, `%%`, the accept type per letter, `l`) and glibc's strings for `d i c o u x X f F
+    e E g G s` with flags, width, precision and `h` / `hh` / `l` / `ll`, pinned against the image's glibc
+    (`harness/testdata/mkfn-cycle197/glibc_rows.tsv`, from `glibc_rows.c`); Pd's float / symbol / bang methods (a
+    float clamped and truncated, `%s` of a float its `%g`, a symbol into a number conversion 0, NONE and a bang into
+    `%s` the format itself, an empty string nothing, a list its first atom). A constant input is a constant
+    message; a run-time float into an integer conversion, and a run-time id into `%s`, a lookup over the domain the
+    interval analysis bounds it to (probe generations until stable; Rule I bounds `%` and `mod` by their divisor),
+    one rodata table of ids per box, at most `MKFN_SET_CAP` (4096, Q3) strings. The output reaches every consumer of
+    a run-time id (S1). Refused by name: an open input, a set above the cap, two conversions, `set`, a float
+    conversion or `%s` of a run-time float (S7 / S6), `%p`, `%a`, a format glibc reads apart from Pd's scan, an
+    input past the int range, a string past 1000 bytes or with a byte past ASCII, a run-time string `print` would
+    escape (a space, `;`, `,`, `\`, `$` and a digit), another selector. Probes:
+    `harness/testdata/mkfn-cycle197/probes` (p197, the `vanobj-pd` leg); unit tests: `control/makefilename_tests.rs`.
+    Left (part 2 and later): `set` among constant formats (section 57's re-target); the send-name and table-name
+    switches (`s` right inlet, `;` `$1`, `v` name, `set $1` into readers, `array` / `text` name inlets); a run-time
+    string `print` escapes (a second, escaped copy in the table, section 1); a domain through `div` or a value
+    object; open inputs (S6) and run-time float formats (S7).
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)

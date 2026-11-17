@@ -36,6 +36,8 @@
 //!   and `[$1 ...(` makes the symbol the next message's selector.
 //! * `print`: the id's string as a `type 2` atom (the IR reads it from the table).
 //! * passed on unchanged by a `spigot` (`__if`), a `send` and the case outlets of a `sel`.
+//! * `makefilename` (symvals/makefilename.rs): `%s` of an id from a finite set is a lookup of the formatted
+//!   strings' ids; its outputs are ids of this table too.
 //!
 //! No lowered object schedules a message holding an id ([`super::QShape::I`] is built): `del` / `metro` send bangs and a
 //! symbol `pipe` stays refused. A run-time symbol that spells `bang`, `float`, `symbol` or `list` used as a

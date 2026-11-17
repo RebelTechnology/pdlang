@@ -64,7 +64,8 @@ in ELSE's abstractions:
 3. The `array` subcommands (`size` `define` `set` `get` `max` `sum`): ~140 boxes.
 4. The `text` subcommands (`get` `define` `size` `set` `search` `delete` `fromlist` `tolist` `insert` `sequence`):
    ~130 boxes.
-5. `makefilename`: 43 boxes, 14 abstractions.
+5. `makefilename`: 43 boxes, 14 abstractions. Lowered in libpd / pdlang mode over finite input sets (constants, a
+   float the queue's interval analysis bounds, a finite symbol set); an open input and `set` stay refused.
 
 Items 4 and 5 (and a connected `symbolatom`) need symbol values made at run time; their census, design and build
 steps are `docs/DESIGN-symbols.md`.

@@ -3252,3 +3252,33 @@ unchanged: release irdiff, hvcc mode, 0 differing).
 
 Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle196/probes`
 (p196, `vanobj-pd`); unit tests: `control/text2_tests.rs`.
+
+## 67. `makefilename` over finite input sets in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 1)
+
+A libpd / pdlang-mode patch with a `makefilename` goes to the run-time queue (plan.rs, as `text`): the static
+loadbang schedule carries floats and constant symbols only, and a made symbol is an id of the queue's symbol table
+(section 63), so a box fed only by constant loadbang messages takes the queue too. hvcc mode is unchanged (the class
+stays refused; release irdiff, hvcc mode, 0 differing).
+
+- **Strings.** Every string is made by the compiler with glibc's `sprintf` rules (`makefilename::mkfn_float` /
+  `mkfn_symbol` / `mkfn_bang` after Pd's `_formatscan`), pinned by a unit test against a table the image's glibc
+  printed. A constant input (a float, a symbol, a bang, a one-atom or longer list's first atom) is the constant
+  `symbol` message of its string; an empty string sends nothing.
+- **Domains.** A run-time input's set comes from Rule I's interval analysis (section 41's `range_facts`), run on
+  probe generations before the plan's two passes (`build_queue::bq_mkfn_domains`): a probe records each box's input
+  value with a `QE::TabRead` of a recording table, the analysis gives its interval per box (the join over every
+  site), and the next probe gives a box whose domain is known an output in the interval of its strings' ids (a
+  `QE::PdIdx` plus the lowest id), so a `makefilename %s` fed by another box gets a finite id set one round later.
+  The rounds stop when the domains are stable (`MKFN_ROUNDS`, 8; an id domain that never settles is open); the plan
+  starts from the last probe's symbol table, so every id keeps its value. Rule I bounds `%` and Pd's `mod` by
+  their divisor (`Iv::int_mod`), which makes a counter's `% 60` / `mod 1000` finite.
+- **Lookup.** An integer conversion of a float in `[lo, hi]` reads the id of the string of `(int) f` from one
+  rodata table per box (`QueuePlan::tables`, at most `MKFN_SET_CAP` = 4096 entries): `QE::PdIdx` of `f - lo` for a
+  non-negative range (a negative `f` clamps to entry 0, as `%u`'s 0 and `(int)` of `-1 < f < 0`), the difference
+  of the clamped indices of `f` and `-f` otherwise. `%s` of an id reads the string of each id in the analysed id
+  range the same way; a number conversion of an id is the constant string of 0. A table holding the empty string
+  sends under `QCond::BitsEq` on id 0.
+
+Semantics, refusals and Pd citations: `control/makefilename.rs`'s module doc. Probes:
+`harness/testdata/mkfn-cycle197/probes` (p197, `vanobj-pd`); unit tests: `control/makefilename_tests.rs` and the
+glibc table `harness/testdata/mkfn-cycle197/glibc_rows.tsv` (made by `glibc_rows.c` beside it).

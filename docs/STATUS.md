@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 196
+Last updated: cycle 197
 
 ## Legend
 
@@ -121,6 +121,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread4` | table read (4-point interpolation) | subset | pd only | pd only |
 | `array` (`define` `size` `set` `sum` `get` `max` `min` `quantile` `random`) | table declaration, reads and writes | subset | pd only | pd only |
 | `text` (`define` `d` `get` `size` `tolist` `search` `sequence`) | read-only text | subset | pd only | pd only |
+| `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `tgl` | toggle | subset | trace | trace |
@@ -342,6 +343,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `text get` `text size` as Pd's x_text.c over a read-only `text define -k`: lines, fields, out-of-range lines, a shape dispatch | PASS |
 | `text tolist`, `text search` (keys, relations, `range`), `text sequence` (`-g`, `-w`, `line` `step` `bang`) over a read-only text | PASS |
 | `text` in libpd / pdlang mode: a writer, the pointer outside `print`, a name inlet, a bang into `get`, `sequence`'s `auto` / `tempo` | refused |
+| `makefilename` (libpd / pdlang): glibc's strings of a constant, of an analysed bounded float or of a finite symbol set, as ids | PASS |
+| `makefilename` (libpd / pdlang): an open input, `set`, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
 
 ## Rollup
 
@@ -350,7 +353,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 86 of 87 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 116 of 118 listed |
+| Control objects whose Parser cell is not `none` | 117 of 119 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
