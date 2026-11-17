@@ -13,9 +13,12 @@ use super::{
 // (harness/testdata/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
 // ---------------------------------------------------------------------------------------------
 
-/// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the IEM GUIs pd2hv
-/// wires to a `send` / `receive` (`popmenu` is not lowered: its library body is not a `float`).
-const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
+/// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the GUIs pd2hv
+/// wires to a `send` / `receive`. The index counts the atoms after the class name (pd2hv's
+/// `obj_args = line[5:]`, PdParser.py:355-357, read as `obj_args[send_index]` /
+/// `obj_args[recv_index]` at PdParser.py:579-587, hvcc 6fa166d). `popmenu` is the one class whose
+/// send index is above its receive index: `"popmenu": (7, 6)` (PdParser.py:575).
+pub(super) const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
     ("nbx", 6, 7),
     ("vsl", 6, 7),
     ("hsl", 6, 7),
@@ -24,11 +27,18 @@ const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
     ("bng", 4, 5),
     ("tgl", 2, 3),
     ("knob", 5, 6),
+    ("popmenu", 7, 6),
 ];
 
 /// The classes whose library body is `inlet -> float 0 -> outlet` (libs/pd/nbx.pd, hsl.pd,
-/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd [G8] [G9]).
-const GUI_FLOAT_LIBS: &[&str] = &["nbx", "hsl", "vsl", "hradio", "vradio", "knob"];
+/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd [G8] [G9], and libs/else/popmenu.pd, a
+/// byte-identical copy of knob.pd at hvcc 6fa166d).
+pub(super) const GUI_FLOAT_LIBS: &[&str] =
+    &["nbx", "hsl", "vsl", "hradio", "vradio", "knob", "popmenu"];
+
+/// The GUI classes lowered in hvcc mode only. In libpd / pdlang mode `popmenu` is ELSE's compiled
+/// object, not an abstraction: it keeps its "not lowered" refusal there.
+const GUI_HVCC_ONLY: &[&str] = &["popmenu"];
 
 /// One GUI name as pd2hv reads it: the "no name" token (`empty` for an IEM GUI, `-` for a
 /// floatatom) -> `Ok(None)`; a plain symbol -> `Ok(Some)`; anything pdlang does not prove (a
@@ -183,18 +193,31 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
-/// Cycle 86 (B78, batch 16 kn17 kn18; quotes86 DL31-DL35): pd2hv resolves `else/knob` through its sub-directory
-/// rule to libs/else/knob.pd, the SAME file a plain `knob` resolves to, with the same GUI send / receive argument
-/// indices: the box is a `knob`. Renamed before every other rewrite; a patch without one is returned unchanged.
+/// pd2hv resolves `else/knob` and `else/popmenu` through its sub-directory rule to libs/else/knob.pd and
+/// libs/else/popmenu.pd, the SAME files a plain `knob` / `popmenu` resolves to, with the same GUI send / receive
+/// argument indices (quotes86 DL31-DL35; PdParser.py:573-576 at hvcc 6fa166d): the box is a `knob` / `popmenu`.
+/// `else/knob` is renamed in every mode, `else/popmenu` in hvcc mode only (in libpd / pdlang mode it is ELSE's
+/// compiled object and keeps its own refusal, [`GUI_HVCC_ONLY`]). Renamed before every other rewrite; a patch
+/// without one is returned unchanged.
 pub fn else_knob_as_knob(patch: &Patch) -> Patch {
-    let is_ek = |n: &Node| n.kind == NodeKind::Object && n.name == "else/knob";
-    if !patch.nodes.iter().any(is_ek) {
+    let hv = patch.compat.follows_hvcc();
+    let rename = |n: &Node| -> Option<&'static str> {
+        if n.kind != NodeKind::Object {
+            return None;
+        }
+        match n.name.as_str() {
+            "else/knob" => Some("knob"),
+            "else/popmenu" if hv => Some("popmenu"),
+            _ => None,
+        }
+    };
+    if !patch.nodes.iter().any(|n| rename(n).is_some()) {
         return patch.clone();
     }
     let mut p = patch.clone();
     for n in p.nodes.iter_mut() {
-        if is_ek(n) {
-            n.name = "knob".to_string();
+        if let Some(to) = rename(n) {
+            n.name = to.to_string();
         }
     }
     p
@@ -1166,8 +1189,8 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 /// was, so its pre-cycle-51 refusal fires unchanged (B26).
 /// * `floatatom` ([G2]: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
 ///   initialises that `__var` to 0.0, measured in gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
-/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob` ([G8] [G9]: `inlet -> float 0 -> outlet`; no
-///   limits, no init flag, no clamping) -> `float 0`.
+/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode ([G8] [G9]:
+///   `inlet -> float 0 -> outlet`; no limits, no init flag, no clamping) -> `float 0`.
 /// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
 ///   cleared here (the names become the `send` / `receive` below).
 /// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
@@ -1880,6 +1903,9 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
+        if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {
+            continue;
+        }
         let names = match (n.kind, n.name.as_str()) {
             (NodeKind::Object, c) => match GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == c) {
                 Some((_, si, ri)) => {
@@ -1979,7 +2005,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 // its generated `receive` is then a host-less receive the control layer lowers
                 // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
                 // Cycle 100 (w2-qin, B-OP7: quadsine's `hsl ... \$0-a \$0-ra` sliders; quotes `harness/testdata/qin-cycle100/
-                // hvcc_quotes100b.txt` QI05-QI10): an IEM VALUE GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `knob`, the library body
+                // hvcc_quotes100b.txt` QI05-QI10): an IEM VALUE GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `knob` `popmenu`, the library body
                 // `inlet -> float 0 -> outlet`) is kept whatever its output reaches. pd2hv adds the GUI's `receive` unconditionally
                 // (QI10); since cycle 93 a receive nothing sends to is a host receiver on the run-time queue (`plain_host_recvs_all`),
                 // so the old reason to keep the GUI as a refused `hsl` (the receive would never fire) no longer holds. On a path that
@@ -2327,3 +2353,7 @@ pub(super) fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) 
     }
     ok
 }
+
+#[cfg(test)]
+#[path = "desugar_popmenu_tests.rs"]
+mod desugar_popmenu_tests;
