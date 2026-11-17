@@ -1709,7 +1709,13 @@ tabsig_hv () {
 #         field arguments and the field number / count inlets), `text size` (bang and float,
 #         an empty text), `text d`, `click` / `close`, the pointer into `print`, a note-name
 #         table (an ELSE pattern) and the lines' symbols relayed through `$k`, `t a` and `route`
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes}"
+#   p196  read-only `text`'s whole-text clients (docs/DESIGN-symbols.md S2 part 2): `text tolist`
+#         (`;` / `,` as `\;` / `\,`, an empty and a one-symbol text); `text search` at constant and
+#         run-time keys (`=`, `>`, `<`, `near`, two keys, a symbol key from `pack s f`, `range`
+#         constant and run-time); `text sequence` without `-g` (`line`, `step`, `bang`, `stop`,
+#         `args`, a `,` line, run-time `line $1`), with `-g` (receivers in bus order, waits) and
+#         `-w sym` / `-w n`; a note-name lookup by `text search` + `text get` (an ELSE pattern)
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
   t0=$(date +%s)
@@ -1726,18 +1732,18 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195; do
+    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       [ "$pn" -ge 8 ] || fail "vanobj-pd: $pn $p probes in $VANOBJ_PD_PROBES, want at least 8"
     done
-    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 / p169 / p170 / p190 / p191 / p193 / p194 / p195 probes, each inf dB vs libpd with a line-exact trace)"
+    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 / p169 / p170 / p190 / p191 / p193 / p194 / p195 / p196 probes, each inf dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^(p15[45789]|p16[0123679]|p170|p19[01345])|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[01345])[^ ]* +inf audible " "$w/plibpd.log")
-    nt=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[01345])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195; do
+    grep -E "^(p15[45789]|p16[0123679]|p170|p19[013456])|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[013456])[^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[013456])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
+    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       pa=$(grep -cE "^$p[^ ]* +inf audible " "$w/plibpd.log")
       pt=$(grep -cE "^$p[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
@@ -1746,12 +1752,12 @@ vanobj_pd_run () {  # $1 = pdlang binary
     echo "vanobj-pd ($mode): probes audible and inf dB vs libpd: $na of $n"
     echo "vanobj-pd ($mode): probes with a line-exact trace vs libpd: $nt of $n"
     [ $rc -eq 0 ] || fail "vanobj-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[0123679]|p170|p19[01345])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[0123679]|p170|p19[01345])[^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[0123679]|p170|p19[013456])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[0123679]|p170|p19[013456])[^ ]* +inf audible "; \
       fail "vanobj-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay and p195 read-only text probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
+  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay, p195 read-only text and p196 whole-text client (text tolist / search / sequence) probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
 }
 
 vanobj_pd () {
