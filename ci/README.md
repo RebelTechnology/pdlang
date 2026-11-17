@@ -81,7 +81,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_irdiff_mode.sh`) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` among them, and `harness/test_irdiff_mode.sh`: its stderr compare and library-prefix selector) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -297,10 +297,15 @@ sysroot's libc debug sections).
 
 - `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base pdlang> <branch pdlang> [out] [--sel REGEX | --all]`:
   is a branch's IR in one `-fcompat` mode identical to a base build's, on the rows holding a selected
-  object (default the queue objects)? Each `DIFF` line ends `tag=own|abs|none` (the row's own file
+  object (default the queue objects; a name matches after an optional library prefix, so `--sel popmenu`
+  selects `else/popmenu`)? Each `DIFF` line ends `tag=own|abs|none` (the row's own file
   holds the object / only an abstraction it uses / neither). A comparison whose stderr differs only in
   the class lists of a `... is driven by `<class>`, expected <list> (<list> scope)` refusal (they grow
   with each newly lowered class) counts as identical, and the summary's `same-errlist=N` says how many;
-  `harness/test_irdiff_mode.sh` (fake pdlang binaries, `quick`) checks it. Exit 0 identical, 1 some row differs,
+  `harness/test_irdiff_mode.sh` (fake pdlang binaries, `quick`) checks it and the prefix match. Exit 0 identical, 1 some row differs,
   2 outside the image or a binary that does not run. `bash harness/irdiff_mode.sh --tag [--sel REGEX
   | --all] PATCH...` prints only the tags (any host, no pdlang). See the script's header.
+- `python3 harness/mkprobe.py SPEC [-o OUT.pd]`: a probe `.pd` from a spec of labelled boxes and
+  `LABEL:OUT -> LABEL:IN` connections, so no `#X connect` index is written by hand; it refuses an unknown
+  label or a port past a known class's outlets / inlets. Format: `--help` and `harness/README.md`;
+  `harness/test_mkprobe.py` (`quick`) checks it.
