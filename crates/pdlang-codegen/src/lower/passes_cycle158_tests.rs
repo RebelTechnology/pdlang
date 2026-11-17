@@ -148,6 +148,8 @@ const GUIS: &[&str] = &[
     "vradio",
     "knob",
     "else/knob",
+    "popmenu",
+    "else/popmenu",
     "floatatom",
 ];
 
