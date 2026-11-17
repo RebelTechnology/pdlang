@@ -1767,11 +1767,12 @@ fn emit_thr_flush<'ctx>(
 /// after every state cell was allocated in ctx and initialised. This:
 /// 1. stores every k-rate init constant (osc~/phasor~ inc; lop~ k, b; hip~ b, g;
 ///    bp~ b0, a1, a2) into its own ctx slot — the VALUES computed by the
-///    unchanged init sequence above, so no arithmetic changes — and returns;
+///    unchanged init sequence above, so no arithmetic changes — and returns; the
+///    layout is then final (`StateAlloc::finish` gives each non-hot block its offset);
 /// 2. emits `void pdlang_process(void* ctx, float* out, i32 n)`: re-derives every
 ///    slot pointer from its own `ctx` param, loads the constants once, then runs
 ///    the SAME per-sample body (`emit_block_loop`, block_base = 0, bs = n);
-/// 3. emits `i32 pdlang_ctx_size(void)` returning the slot total (16-byte units).
+/// 3. emits `i32 pdlang_ctx_size(void)` returning the end of the last ctx block (16-byte units).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_ctx_process<'ctx>(
     ctx: &'ctx Context,

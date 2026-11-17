@@ -99,7 +99,8 @@ pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
 /// void    pdlang_process(void *ctx, float *out, int32_t n); /* one block */
 /// ```
 /// Every cell that is an `alloca` in `pdlang_render` lives in the host-owned
-/// ctx (flat 4-byte slots, allocation order — docs/STATE-ABI.md); `pdlang_init`
+/// ctx (4-byte slots in allocation order, each slot of 1 KB or more a block after the hot block —
+/// docs/STATE-ABI.md "Ctx layout"); `pdlang_init`
 /// runs today's exact init instruction sequence and stores the k-rate constants
 /// in ctx; `pdlang_process` runs the shared per-sample body for one block
 /// (`out[0..n)` = L, `out[n..2n)` = R). No arithmetic differs from the render
