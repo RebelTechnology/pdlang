@@ -66,6 +66,9 @@ in ELSE's abstractions:
    ~130 boxes.
 5. `makefilename`: 43 boxes, 14 abstractions.
 
+Items 4 and 5 (and a connected `symbolatom`) need symbol values made at run time; their census, design and build
+steps are `docs/DESIGN-symbols.md`.
+
 Then `clone` (18), `slop~` (18), `vu` (15), `tabsend~` / `tabreceive~` (18), `rfft~` / `rifft~` (13), `samplerate~`
 (8), `vline~`, `bang~`, `bag`.
 
