@@ -539,8 +539,23 @@ relocations in `pdlang_init`, the default build's). Evidence: the loop repo's `e
 (`precision_dsp_run.sh` / `.log`, `dsp_kernel_err.c` / `.tsv`, the irdiff logs) and, for `x_sr` and the vd~ row,
 `evidence/cycle201/` (w1-precgate: the same files re-run, `irdiff_libpd.log`, `irdiff_pdlang.log`).
 
-The tolerance leg gates the four pd-mode `fprecision=single` specs (section 4.3). Left: S6 (the `__aeabi_d*`
-census).
+S6 is done (on project master 3e309732, where vd~ / delread~'s `x_sr` was still the float product; the double
+product in `pdlang_init` above adds at most `pdlang_init` relocations to the rows with a vd~ / delread~):
+`harness/aeabi_census.py` builds the sweep corpus, the plibpd gate patches, FascinationMachine I-V and the 15
+device-kit probes (275 rows) in libpd and pdlang mode, default, `+fprecision=single` and
+`+fprecision=single+fmath=host`, and counts each object's soft-double relocations (every `__aeabi_d*` and the
+conversions to double, `__aeabi_f2d` included, which the S3-S5 tables above leave out) per function, Pd object (by
+the IR's value names) and rate. Under the flag no row calls a soft-double helper per sample in either mode (default:
+vd~ in libpd mode, 546 sites in 27 rows; mtof~ .. powtodb~, 167 in 18). Per block only libpd mode's double logical
+time is left (the queue's tick time, `queue_init.rs` `emit_queue_delivery_pd`, and the static schedule's, `abi.rs`
+`emit_static_dispatch`: section 5.2's third kind). Everything else left is per message or per init: control `line`'s
+times, `random`'s range, delay and pipe times, the queue's insert and `pdlang_send_message` (the third kind),
+`line~`'s `(float) sr` per message and osc~ / phasor~'s `1. / sr` per frequency message (both a value fixed at init,
+recomputed). The tables, the attribution method and the pedal re-measure list are in `docs/OWL-PROFILING.md`
+section 9; evidence: the loop repo's `evidence/cycle201/w4-aeabi/`.
+
+The tolerance leg gates the four pd-mode `fprecision=single` specs (section 4.3). Left: the pedal's own numbers for
+the flag (`docs/OWL-PROFILING.md` 9.4).
 
 ## 6. Unknowns
 

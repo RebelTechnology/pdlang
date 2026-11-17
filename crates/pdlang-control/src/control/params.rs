@@ -14,7 +14,6 @@ use super::{
     QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_TABSET_REFUSAL,
     QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
-use crate::pdparse::CompatMode;
 
 // ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
 //
@@ -109,14 +108,6 @@ fn ext_err(n: &Node, why: &str) -> String {
 /// is an ERROR; Python's `\w` also takes non-ASCII letters, which pdlang refuses).
 fn extern_name_ok(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
-/// [`extern_decl`]: every mode reads an extern declaration the same way, so `_compat` is ignored.
-pub(crate) fn extern_decl_in(
-    n: &Node,
-    _compat: CompatMode,
-) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
-    extern_decl(n)
 }
 
 /// Cycle 58: pd2hv's extern declaration of a control `r` / `receive` / `s` / `send` ([P1] [P3]

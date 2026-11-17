@@ -1,6 +1,6 @@
 //! Run-time queue diagnostics, host events and the MIDI input / output objects.
 
-use super::params::extern_decl_in;
+use super::params::extern_decl;
 use super::{
     bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg, qbus_name,
     split_msg, Arg, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG,
@@ -204,7 +204,7 @@ pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
     let mut out: Vec<(usize, String, bool)> = Vec::new();
     for n in &p.nodes {
         if !is_recv_obj(n)
-            || !matches!(extern_decl_in(n, p.compat), Ok(None))
+            || !matches!(extern_decl(n), Ok(None))
             || !p.edges.iter().any(|e| e.src_node == n.index)
         {
             continue;

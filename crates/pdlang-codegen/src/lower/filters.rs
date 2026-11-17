@@ -101,7 +101,6 @@ pub(super) fn biquad_args_mode(
 /// float r <= 1 (exhaustive, 1065353216 values, evidence section 2), and r is
 /// always in [0, 1] here; the hvcc `f > 0 ? .. : 0` guard is kept as a select.
 /// The `/ qq` divide-by-zero guard is omitted: qq >= 0.001f by construction.
-/// `_unused` is ignored (every caller passes `false`).
 /// Returns `(b0, a1, a2)`; b1 = b2 = 0 (biquad inlets 2/3 unconnected).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bp_coeffs_ir<'ctx>(
@@ -113,7 +112,6 @@ pub(super) fn bp_coeffs_ir<'ctx>(
     fc: f32,
     q: f32,
     i: usize,
-    _unused: bool,
 ) -> (FloatValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>) {
     let zero = f32t.const_float(0.0);
     let one = f32t.const_float(1.0);
@@ -312,15 +310,10 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
 /// patch and emitted directly here (the outer `FmaPlan` still governs a `*~`
 /// feeding cos~'s inlet: only a fan-in cascade add there fuses). Constants are
 /// hvcc's C `float` literals, parsed as f32 (`6.28319f`, ..) - exact in f64.
-/// `_compat` is ignored: every mode builds this tree (libpd mode lowers its root as Pd's table,
-/// [`cos_expansion_input`]).
+/// Every mode builds this tree (libpd mode lowers its root as Pd's table, [`cos_expansion_input`]).
 // 6.28319 is hvcc's literal (cos~.pd:2), deliberately NOT f32::consts::TAU.
 #[allow(clippy::approx_constant)]
-pub(super) fn cos_expansion(
-    cos_index: usize,
-    input: Signal,
-    _compat: pdparse::CompatMode,
-) -> Signal {
+pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     let k = |j: usize| cos_inner_key(cos_index, j);
     let b = Box::new;
     let sig = |s: &Signal| BinRight::Signal(Box::new(s.clone()));

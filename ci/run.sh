@@ -106,6 +106,7 @@
 #                     # tolerance.py against the kernel or patch-level limits; one verdict per row + a summary
 #   ci/run.sh inexact-gate
 #                     # GATED, a leg of `full`: the same leg with --gate on pdlang, libpd and hvcc +fmath=host
+#                     # and pdlang, libpd +fprecision=single (with and without +fmath=host)
 #                     # (skipped, said so, without PDLANG_OWLPROG_SRC)
 #   ci/run.sh midivec [midi_vectors.py args]
 #                     # GATED, a leg of `full`: harness/midi_vectors.py, hvcc's tests/test_midi.py events into
@@ -241,6 +242,8 @@ quick () {
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
   say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds four committed probes from specs, one with an #A record, one with an array, + its errors)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
+  say "harness self-test (harness/test_aeabi_census.py: aeabi_census.py's helper map, loops / rates, attribution on committed objdump + IR)"
+  python3 "$HARNESS/test_aeabi_census.py" || fail "harness/test_aeabi_census.py failed"
   say "harness self-test (harness/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
   python3 "$HARNESS/test_inexact.py" || fail "harness/test_inexact.py failed"
   say "harness self-test (harness/inexact/test_leg.py: the inexact leg's spec rule, nm -u selection on a fixture, rows, patch-level limits and verdicts)"
@@ -438,7 +441,7 @@ full () {
   cli_hygiene
   example_run "$BIN"
   hostmath_run "$BIN"
-  inexact_gate_run "$BIN"  # -fmath=host (pdlang, libpd, hvcc) vs the default build, within the tolerance limits
+  inexact_gate_run "$BIN"  # -fmath=host / -fprecision=single vs the default build, within the tolerance limits
   ref_cmps
   parity "native" "$NATIVE_CAND"
   parity_wasm
@@ -2150,12 +2153,13 @@ inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; r
 }
 
 # inexact gate, a leg of `full`: the tolerance leg (harness/inexact/leg.py --gate) on the specs of
-# leg.py's GATED_SPECS (pdlang, libpd and hvcc +fmath=host; the fprecision=single specs stay report-only), each
+# leg.py's GATED_SPECS (pdlang, libpd and hvcc +fmath=host; pdlang and libpd +fprecision=single, with and without
+# +fmath=host), each
 # row against its kernel limits (probes) or its patch-level limit (library and FM rows; a row without one that is
 # not REPORT_ONLY is NO-LIMIT). FAILS on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT or a runner error.
 # Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the leg; without $PDLANG_FM_SRC /
 # $PDLANG_PLIB_SRC leg.py says so and runs the other rows.
-INEXACT_GATE_SPECS="pdlang+fmath=host libpd+fmath=host hvcc+fmath=host"
+INEXACT_GATE_SPECS="pdlang+fmath=host libpd+fmath=host hvcc+fmath=host pdlang+fprecision=single libpd+fprecision=single pdlang+fprecision=single+fmath=host libpd+fprecision=single+fmath=host"
 inexact_gate_run () {
   local bin="$1" t0 rc=0 r spec
   t0=$(date +%s)

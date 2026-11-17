@@ -1938,7 +1938,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            Ok(cos_expansion(src.index, input, patch.compat))
+            Ok(cos_expansion(src.index, input))
         }
         "sqrt~" => {
             // hvcc's masked `sqrt~` (cycle 28, see `Signal::SqrtPos`): ONE signal

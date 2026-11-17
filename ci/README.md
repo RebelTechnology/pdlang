@@ -93,7 +93,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
-| `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
+| `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host` and `hvcc+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` it says SKIPPED. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
 | `paramvec [param_vectors.py args]` | Host parameters and descriptors vs hvcc. | yes | |
@@ -130,8 +130,9 @@ In order, each leg failing the tier:
    `docs/OBJECTS.md` is what `harness/gen_objects.py` generates from `docs/STATUS.md`
    (`python3 harness/gen_objects.py > docs/OBJECTS.md` after editing STATUS). Then `hostmath`
    (`-fmath=host` with the libm map renders the default build byte for byte) and `inexact-gate`
-   (`-fmath=host` with the OWL map within the tolerance limits, pdlang, libpd and hvcc mode; skipped
-   without `PDLANG_OWLPROG_SRC`, `fprecision=single` report-only; `docs/DESIGN-inexact.md` section 4).
+   (`-fmath=host` with the OWL map within the tolerance limits, pdlang, libpd and hvcc mode, and
+   `-fprecision=single` in pdlang and libpd mode, with and without `-fmath=host`; skipped without
+   `PDLANG_OWLPROG_SRC`; `docs/DESIGN-inexact.md` section 4).
 5. [Committed refs](#committed-refs): `-O0` emits of the three candidates vs `harness/testdata/pdlang_render*`.
 6. SNR-cluster parity on `test-osc.pd`, ≥ 90 dB: native = `harness/harness.py --n 1 --candidate`
    (vs hvcc built with gcc 13.3); wasm = `harness/emcc_oracle.py --n 1 --candidate

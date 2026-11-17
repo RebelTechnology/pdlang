@@ -2768,7 +2768,7 @@ fn jit_bp_coeffs(fc: f32, q: f32, sr: f64) -> (f32, f32, f32) {
             "nz",
         )
         .unwrap();
-    let (b0, a1, a2) = bp_coeffs_ir(&m, &b, f32t, sr_f, sr_nz, fc, q, 0, false);
+    let (b0, a1, a2) = bp_coeffs_ir(&m, &b, f32t, sr_f, sr_nz, fc, q, 0);
     let i64t = ctx.i64_type();
     for (k, v) in [b0, a1, a2].into_iter().enumerate() {
         store_at(&b, f32t, out, i64t.const_int(k as u64, false), v);

@@ -2222,7 +2222,7 @@ fn bgm_filt_hv<'ctx>(
                 .expect("bp~ slot node exists (interned by resolve_signal)");
             let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
             debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
-            let (b0, a1, a2) = bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i, false);
+            let (b0, a1, a2) = bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i);
             let cell = |s: &str| {
                 let p = st.alloc(&builder, f32t.into(), &format!("bp{}_{}", i, s));
                 builder.build_store(p, zero).unwrap();
