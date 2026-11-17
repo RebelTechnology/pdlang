@@ -723,7 +723,8 @@ thread_local! {
 }
 
 /// Cycle 120: Pd's k-rate `vcf~` coefficients from q (d_osc.h:144-145): qinv = q > 0 ? 1 / q : 0 and
-/// ampcorrect = (float)(2. - 2. / ((double)q + 2.)). Returns (qinv, ampcorrect).
+/// ampcorrect = (float)(2. - 2. / ((double)q + 2.)); under `-fprecision=single` ampcorrect is the float
+/// `2.0f - 2.0f / (q + 2.0f)`. Returns (qinv, ampcorrect).
 pub(super) fn pd_vcf_qcoefs_direct<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -741,6 +742,13 @@ pub(super) fn pd_vcf_qcoefs_direct<'ctx>(
         .build_select(qpos, qdiv, zero, "pdvcf_qinv")
         .unwrap()
         .into_float_value();
+    if crate::compile::lowering_precision() == crate::compile::Precision::Single {
+        let two = f32t.const_float(2.0);
+        let q2 = builder.build_float_add(q, two, "pdvcf_q2").unwrap();
+        let dv = builder.build_float_div(two, q2, "pdvcf_dv").unwrap();
+        let amp = builder.build_float_sub(two, dv, "pdvcf_amp").unwrap();
+        return (qinv, amp);
+    }
     let qd = builder.build_float_ext(q, f64t, "pdvcf_qd").unwrap();
     let q2 = builder
         .build_float_add(qd, f64t.const_float(2.0), "pdvcf_q2")

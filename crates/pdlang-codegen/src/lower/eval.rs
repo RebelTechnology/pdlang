@@ -1420,6 +1420,7 @@ pub(super) fn pd_lop_coef<'ctx>(
 
 /// Cycle 122 (w2-pdlop): sighip_ft1's coefficient (d_filter.c:38-46) as the reference computes it: `f = maxss(f, 0)`,
 /// `c = (float)(1 - ((double)f * (2*3.14159)) / (double)x_sr)`, then `minss 1`, `maxss 0`. `srf` is Pd's `x_sr` (f32).
+/// Under `-fprecision=single` the same formula in binary32: `1.0f - (f * (float)(2*3.14159)) / x_sr`.
 pub(super) fn pd_hip_coef<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1427,8 +1428,25 @@ pub(super) fn pd_hip_coef<'ctx>(
     srf: FloatValue<'ctx>,
     name: &str,
 ) -> FloatValue<'ctx> {
-    let f64t = f32t.get_context().f64_type();
     let f = pd_maxss(builder, hz, f32t.const_float(0.0), &format!("{}_f", name));
+    if super::delay::single_precision() {
+        let m = builder
+            .build_float_mul(
+                f,
+                f32t.const_float(PD_FILT_TWOPI as f32 as f64),
+                &format!("{}_m", name),
+            )
+            .unwrap();
+        let w = builder
+            .build_float_div(m, srf, &format!("{}_w", name))
+            .unwrap();
+        let c = builder
+            .build_float_sub(f32t.const_float(1.0), w, &format!("{}_c0", name))
+            .unwrap();
+        let c = pd_minss(builder, c, f32t.const_float(1.0), &format!("{}_mn", name));
+        return pd_maxss(builder, c, f32t.const_float(0.0), name);
+    }
+    let f64t = f32t.get_context().f64_type();
     let fd = builder
         .build_float_ext(f, f64t, &format!("{}_fd", name))
         .unwrap();

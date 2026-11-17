@@ -3211,7 +3211,6 @@ fn bgm_vd_tables<'ctx>(
     del_rt: &mut DelayRt<'ctx>,
 ) {
     let BgmIr {
-        ctx,
         builder,
         st,
         f32t,
@@ -3235,12 +3234,12 @@ fn bgm_vd_tables<'ctx>(
             del_rt.s1k = Some(sr1k);
         }
         if any_pd {
-            let f64t = ctx.f64_type();
-            let sr64 = builder.build_float_ext(srf, f64t, "pdvd_sr64").unwrap();
-            let srms = builder
-                .build_float_mul(sr64, f64t.const_float(0.001), "pdvd_srms64")
-                .unwrap();
-            del_rt.pd_srv = Some(builder.build_float_trunc(srms, f32t, "pdvd_srv").unwrap());
+            del_rt.pd_srv = Some(super::delay::pd_srms_ir(
+                &builder,
+                f32t,
+                srf,
+                ["pdvd_sr64", "pdvd_srms64", "pdvd_srv"],
+            ));
             let tick = st.alloc(&builder, i32t.into(), "pdvd_tick");
             builder.build_store(tick, i32t.const_zero()).unwrap();
             del_rt.pd_tick = Some(tick);
