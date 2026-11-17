@@ -54,6 +54,15 @@ within 3e-6 cents of the true pitch on float32 tones from 110 Hz to 15 kHz, 0.00
 negative-frequency image enters the window's main lobe (a longer `--pitch-win` moves that edge down). The bias is
 the same on two renders of one tone, so their difference resolves finer still.
 
+Magnitude spectrum (`mag_min_db`, `tolerance.mag_report`): per window of 4096 samples (hop 4096), the SER of the two
+renders' BH7 magnitude spectra, `10 log10(max(sum R^2, P) / sum (R - C)^2)` with P 1e-6 of the reference's loudest
+window's `sum R^2` (a near-silent window is judged against the render's level); the measure is the worst window.
+The phase is dropped, so a small frequency error, which drifts an oscillator's phase over the render, keeps it
+constant where the sample-wise SER falls window after window (`harness/test_inexact.py`: a tone 0.3 cents sharp
+has a per-window SER of 25, 17, 13, 10 dB and a magnitude SER of 43 dB in each window), while the error still moves
+it, linearly (30 times the frequency error: 29.5 dB lower; an amplitude error of 1e-3: 60 dB). Partials closer than
+BH7's main lobe (8 bins) interfere by their phase difference, so a patch of beating partials holds a lower value.
+
 Verdict: `--limits harness/inexact/limits.tsv --kernel NAME...` (the loosest limit of each measure over the
 named kernels) gives PASS when every checked measure holds on every channel; a cents limit on a channel with no
 tonal window is reported unchecked, never passed. A pitch error moves the sample-wise measures without bound (one
@@ -125,8 +134,9 @@ an OWL build of an hvcc patch calls libm's `atan2f`, and so does the map. exp2 a
 
 ## 4. The tolerance leg
 
-`ci/run.sh inexact [--spec SPEC] [--rows FILE]` (`harness/inexact/leg.py`, report-only, not in `full`; self-test
-`harness/inexact/test_leg.py` in `quick`). It builds the OWL map (`build_owl_hostmath.sh` from
+`ci/run.sh inexact [--spec SPEC] [--rows FILE]` (`harness/inexact/leg.py`, report-only; self-test
+`harness/inexact/test_leg.py` in `quick`), and `full`'s leg `inexact-gate` (`leg.py --gate` on `pdlang+fmath=host`,
+`libpd+fmath=host` and `hvcc+fmath=host`, leg.py's `GATED_SPECS`; section 4.3). It builds the OWL map (`build_owl_hostmath.sh` from
 `PDLANG_OWLPROG_SRC`), then renders each row twice with one pdlang binary through the public driver (`pdlang -c`,
 which takes the `-f` flags; the `render-emit-*` commands do not): the candidate under SPEC (default
 `pdlang+fmath=host`) and the reference under the default spec of the same mode (the inexact flags dropped, any
@@ -135,13 +145,23 @@ are OwlProgram's kernels on the firmware-size tables. Both objects are linked wi
 (the ctx ABI) and run on the same event script twice: the audio run, judged by `tolerance.py` per channel, and the
 print / host-send trace run, compared line by line and reported (`trace N/N exact` or the first differing line):
 a trace line that carries a maths result may move, any other must not. A spec's flags are its driver options
-without the dash for the inexact flags (`fmath=host` is `-fmath=host`) and `-f<flag>` for any other, as
-`irdiff_mode.sh` (`fast-math` is `-ffast-math`). An exact spec is refused (exit 2); a spec whose flag the driver
-refuses is reported `UNSUPPORTED` row by row with the driver's error (`libpd+fprecision=single` until S2:
-`pdlang: error: unknown argument: '-fprecision=single'`). Verdicts: PASS, FAIL, UNSET (no patch-level limit),
-REFUSED (the mode's default build refuses the patch), UNSUPPORTED, NO-IMPORT (a probe whose candidate imports
-nothing), LIBM-LEFT (a transcendental libm call left in the candidate), ERROR; the leg exits 1 on a FAIL, ERROR,
-NO-IMPORT or LIBM-LEFT row. About 30 s per spec warm (debug pdlang, 8 jobs).
+without the dash for the inexact flags (`fmath=host` is `-fmath=host`; the leading `f` is optional, `math=host`
+names the same flag) and `-f<flag>` for any other (`fast-math` is `-ffast-math`); `irdiff_mode.sh --modes` reads a
+spec the same way (`harness/test_irdiff_mode.sh` checks both on the same specs). An exact spec is refused (exit 2);
+a spec whose flag the driver refuses is reported `UNSUPPORTED` row by row with the driver's error. Verdicts: PASS,
+FAIL, UNSET (no patch-level limit), REFUSED (the mode's default build refuses the patch), UNSUPPORTED, NO-IMPORT
+(`fmath=host`: a probe whose candidate imports nothing), LIBM-LEFT (`fmath=host`: a transcendental libm call left
+in the candidate), ERROR, and under `--gate` NO-LIMIT (a library or FM row without a patch-level limit that is not
+one of leg.py's `REPORT_ONLY`, so a row that newly imports a maths function cannot pass unjudged); the leg exits 1
+on a FAIL, ERROR, NO-IMPORT, LIBM-LEFT or NO-LIMIT row. A spec without `fmath=host` (`libpd+fprecision=single`)
+calls the float libm functions by design: it has neither NO-IMPORT nor LIBM-LEFT, and selects the library rows by
+their libm calls. About 30 s per spec warm (debug pdlang, 8 jobs); the gate's three specs about 100 s.
+
+Not the device's map (the leg's header line says so; work dir `<spec>+<perturbation>`): `--owl-tables fallback`
+(OwlProgram's fallback tables from start-up), `--err-scale K` (every import with a kernel returns `libm + K (kernel -
+libm)` at its own width) and `--libm NAME,...` (those imports call libm). The first two are the negative control of
+section 4.3, the third a diagnosis (section 4.4). They link a generated C file ahead of `libowl_hostmath.a`
+(`--allow-multiple-definition`: its definitions win).
 
 ### 4.1 Rows
 
@@ -157,7 +177,8 @@ NO-IMPORT or LIBM-LEFT row. About 30 s per spec warm (debug pdlang, 8 jobs).
   output held to all its kernel's measures. The events are plibpd's generated process lines (no receiver), 94 x 512
   frames.
 - The OWL library: the plibpd gate rows (`harness/plib/gate-patches.txt`) whose candidate object has an undefined
-  `pdlang_*` symbol other than the host hooks (`nm -u`), with plibpd's driven events and audio input. The selection
+  `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
+  call), with plibpd's driven events and audio input. The selection
   is by the object, never a list: a value the static schedule computes at compile time (exact, in Rust) is no
   import, while the device's build would call its kernel. In pdlang and libpd mode it selects 16 rows: the 15 of the
   source scan (5_oscillator, Fascination_I / III / IV / V, Liches_Brew_v1, ACID_Groovebox, sawcv8stamp,
@@ -190,27 +211,66 @@ row's audio error (SER -1.6 dB) already shows. Logs: `inexact_<spec>.log` in the
 
 ### 4.3 Patch-level limits
 
-`harness/testdata/inexact/patch-limits.tsv`, one line per `<spec>/<row>` (`limits.tsv`'s format), from the first
-run's `leg.py --write-patch-limits` (twice each measured error: SER less 6.02 dB rounded down, 200 dB for identical
-renders; the loud bands' difference and the cents over tonal windows doubled, two digits up). For pdlang and libpd
-`+fmath=host`, whose numbers are equal row for row, every library and FM row passes them. The errors are large
-because each row's import sets a frequency (control mtof into `osc~` / `phasor~` / `fm~`, `pow~` as a pitch CV):
-the candidate's oscillators drift in phase and the SER falls window after window over the second (`segser.txt` in
-the evidence: e.g. FmPerc 19, 13, 8, 4 ... dB per 4096 samples, sawcv8stamp 32 to 17 dB), so the SER bound only
-holds this render length and these events. The pitch error where a window is tonal is the mtof~ kernel's (FmPerc,
-Kick_Drum, FmDroneDelay 0.29-0.30 cents against host:mtof~'s measured 0.303; Fascination_I and IV 0.10,
-Fascination_V 0.0008); Fascination_III's 0.88 cents are a sideband of its `fm~` abstraction (a sideband's error is
-the carrier's plus a multiple of the modulator's). Encrypter and Filtremolo differ only in the first one or two
-windows; Jet_Engine and ACID_Groovebox render identically (the import's result does not reach the output under the
-leg's events). hvcc+fmath=host has no patch limits, so its rows are UNSET: its pitch errors (11 cents on
-Fascination_V and FascinationMachineV, 64 cents on one Filtremolo window, with powf and cosf imported) are far
-above the kernels' and their cause is not found (section 6).
+`harness/testdata/inexact/patch-limits.tsv`, one line per `<spec>/<row>` (`limits.tsv`'s format), for the three
+gated specs, from `leg.py --write-patch-limits` at pdlang 2360e7bf (propose(): twice each measured error, so SER
+and `mag_min_db` less 6.02 dB rounded down, 200 dB for identical renders; the loud bands' difference and the cents
+over tonal windows doubled, two digits up). pdlang and libpd `+fmath=host` are equal row for row; their SER,
+spectrum and cents limits are the first run's (pdlang 2adced49), which this run reproduces.
+
+What the limits measure. In most rows the import's error sets a frequency (control mtof into `osc~` / `phasor~` /
+`fm~`, `pow~` as a pitch CV; in hvcc mode also vcf~'s centre, section 4.4), so the candidate's oscillators drift in
+phase and the sample-wise SER falls window after window (FmPerc 19, 13, 8, 4 ... dB per 4096 samples), down to a
+near-0 dB whole-render SER (FascinationMachine I, FmPerc, Kick_Drum) that almost any output passes. The phase-free
+measures hold over the render: the magnitude-spectrum SER (section 2; FmPerc 20-44 dB per window, no trend), the cents where a window is tonal (FmPerc, Kick_Drum, FmDroneDelay 0.29-0.30 cents, the mtof~ kernel's
+0.303; Fascination_III's 0.88 cents are an `fm~` sideband's, the carrier's error plus a multiple of the
+modulator's) and the loud bands' level difference. They are what a regression breaks; the SER limits stay, as a
+bound for this render length and these events only.
+
+The negative control (the loop repo's `evidence/cycle200/`, w3-tolgate: `negctl1_<spec>_<perturbation>.log`, and
+`README.md` for the rest of 4.3 and 4.4): the leg on the committed limits with the
+fallback tables (`--owl-tables fallback`: exp / pow / log errors about 30 times the firmware tables', section 3)
+and with every kernel's error times 10 (`--err-scale 10`). Every library and FM row of the three specs FAILs at
+least one of the two on a phase-free measure, magnitude SER, cents or loud bands (e.g. pdlang+fmath=host
+Fascination_I: magnitude SER 27.6 dB, 1.8 with the fallback tables, 8.3 x10; FmPerc 20.2 / 7.1 / 8.2 dB and 0.29 /
+9.4 / 2.9 cents; FascinationMachine I's loud bands 0.84 / 5.1 / 3.4 dB against its 1.7 dB limit), except where the
+import's result does not reach the output: Jet_Engine and ACID_Groovebox in the pd modes and FascinationMachine II in
+hvcc mode render identically under every map (their limits ask for identical renders, so an import that starts to
+reach the output fails them). The rows whose import is only sin / cos (CMSIS-DSP's table, which no table set
+changes) pass the fallback run and FAIL x10: Encrypter (the pd modes' table imports do not reach its output; its
+first window differs by its sin / cos), and in hvcc mode Fascination_V, grstlzr, Jet_Engine, ACID_Groovebox,
+Encrypter and FascinationMachine V (vcf~'s cos~).
+
+Report-only, no line (leg.py's `REPORT_ONLY`): Liches_Brew_v1 in every spec, whose output diverges from the
+reference within 0.3 s under any map and whose measures neither control moves (magnitude SER -0.7 dB firmware,
+-0.6 fallback, -0.7 x10), and hvcc+fmath=host Harmonic_Sweep (two vcf~), whose first three windows already differ
+in their spectrum with the device's map (magnitude SER 3 dB) and which passes x10. Under `--gate` any other row
+without a line is NO-LIMIT.
 
 References, in order of arrival: (1) the default build's render, native (this leg); (2) the pedal's own render of
 the same build (D6: the operator runs it); (3) OwlProgram's mainline-hvcc build of the patch, the device's current
-maths (hvcc mode with OwlProgram's `-ffast-math` macros), compared with `hvcc+fmath=host`. The leg is report-only;
-it can gate once the hvcc rows are explained. `-fprecision=single` uses the same leg and rows with the `single:`
-limits; its rows need patch-level limits of their own from their first run.
+maths (hvcc mode with OwlProgram's `-ffast-math` macros), compared with `hvcc+fmath=host`. `-fprecision=single`
+uses the same leg and rows with the `single:` limits; it stays report-only (its kernels still move: S3 to S5), and
+its rows need patch-level limits of their own.
+
+### 4.4 hvcc mode's vcf~ under `-fmath=host`
+
+hvcc+fmath=host's library and FM rows had pitch errors of 11-64 cents (Fascination_V, FascinationMachine V,
+Filtremolo), where the kernels give at most 0.3. Each import mapped to libm in turn (`leg.py --libm`; the evidence's
+`dod2_libm-powf.log`, `dod2_libm-cosf.log`): with `powf` exact, Fascination_V and FascinationMachine V keep their
+11.3-14.2 cents and Filtremolo drops from 64 to 3 cents; with `cosf` exact, Fascination_V and FascinationMachine V
+fall to 0.0002-0.0009 cents (SER 92-99 dB) and grstlzr, Jet_Engine, ACID_Groovebox and Encrypter render
+identically. So control `mtof` through `pdlang_powf` explains most of Filtremolo's error and none of the 11-cent
+rows, and `cosf` explains the rest; windows near silence are ruled out by the probe below.
+
+The `cosf` is hvcc's `vcf~.pd` (hvcc mode keeps hvcc's graph, C3): the pole's cosine comes from `cos~` of the centre
+and its sine from `sqrt~(1 - cos^2)`, so an absolute cosine error `dc` moves the pole angle `w` (radians per
+sample) by `dc / sin w`, a relative error `dc / (w sin w)`: about `1731 dc / w^2` cents. arm_cos_f32 (CMSIS-DSP's
+512-point table with linear interpolation) errs by up to 1.9e-5, so the resonance moves by 46 cents at 100 Hz,
+13.4 at 300 Hz, 0.84 at 1200 Hz (the map's cosine at each centre through the pole formula, `vcf_predict.c`); a
+unit step ringing vcf~ at q 1000 under hvcc+fmath=host measures 13.4 and 0.845 cents (`dod2_vcf/`). An OWL build
+of an hvcc patch calls arm_cos_f32 there too, so this is the device's error, not pdlang's: the hvcc rows take patch
+limits from their run like the others (Fascination_V 29 cents, Filtremolo 130, FascinationMachine V 23). The pd
+modes' vcf~ reads Pd's cosine table and imports nothing.
 
 ## 5. `-fprecision=single`
 
@@ -287,8 +347,8 @@ message names `-fcompat=owl`); `pdlang_front::pdparse::Precision` rides on the p
 `compile::build` lowers under it (`compile::lowering_precision`, `Single` only in a pd mode), so the lowering's
 entry points keep their signature. The default build's IR is unchanged (`irdiff_mode.sh` hvcc, libpd and pdlang
 vs the parent: 0 of 6894 comparisons differ each), and hvcc / owl mode's IR with `-fprecision=single` is the
-default's. `irdiff_mode.sh` passes a spec's `+flag` as `-f<flag>`, so the spec is written
-`pdlang+precision=single` (and `pdlang+math=host`); section 1's `fprecision=single` names the same build.
+default's. `irdiff_mode.sh` and the leg read a spec alike (section 4): `pdlang+fprecision=single` and
+`pdlang+precision=single` name the same build.
 
 S3's signal half is done: `kernels::pd_acoustic_single_f32` is the six signal objects' Pd formula in binary32
 (`harness/inexact/kernel_err.c`'s `single` case; the JIT equals it bit for bit at every branch edge and on a
@@ -322,8 +382,8 @@ Evidence: the loop repo's `evidence/cycle199/w2-precflag/` (the irdiff logs, `pr
 `single_sweep.c` / `.tsv`).
 
 Left: S3's control half (`queue_gen.rs` `pd_acoustic`, the control mtof .. rmstodb) is still double under the flag,
-and so is every other site of section 5.2 (S4, S5); the leg runs the `single` spec with `fmath=host` but has no
-`single` patch-level limits yet (section 6).
+and so is every other site of section 5.2 (S4, S5); the leg runs the `single` specs, report-only, with no `single`
+patch-level limits yet (section 6).
 
 ## 6. Unknowns
 
@@ -334,19 +394,18 @@ and so is every other site of section 5.2 (S4, S5); the leg runs the `single` sp
   with `%u` / `%e`); the operator's numbers agree within 10% (section 3), which supports it but does not prove it.
 - OwlProgram's mainline-hvcc build of a patch, the device's current maths, is not yet a reference of the leg
   (section 4.3's reference (3)), so `hvcc+fmath=host` is only compared with pdlang's own hvcc mode.
-- The hvcc+fmath=host library and FM rows' pitch errors (11-64 cents where the kernels give at most 0.3) are not
-  explained; those rows have no patch-level limit. Candidates not yet checked: hvcc mode's control `mtof` through
-  `pdlang_powf` (fast_powf is 2^(y log2 x) with the log table, so its error grows with the exponent), `cosf` in
-  hvcc mode's `vcf~` / `osc~` paths, and windows near silence where the pitch estimate is weak.
-- The patch-level SER limits hold only the leg's 1 s render and plibpd's events: a frequency error drifts the
-  oscillators' phase, so a longer render or other events would give a lower SER from the same kernels.
-- `fprecision=single` has no patch-level limits. Its first run (`ci/run.sh inexact --spec
+- The patch-level limits hold the leg's 1 s render and plibpd's events. The SER limits would fall on a longer
+  render (a frequency error drifts the oscillators' phase); the phase-free ones (magnitude SER, cents, loud bands)
+  should not, but no longer render has measured them.
+- The negative control shows each gated row's limits break under a 10-30 times larger kernel error; how small a
+  regression they catch is not measured per row (the magnitude SER moves linearly with a frequency error, so a
+  limit 6 dB under the measured value catches about twice the error).
+- Liches_Brew_v1 (every spec) and hvcc+fmath=host Harmonic_Sweep stay report-only: their output differs from the
+  reference within a few windows under the device's map, and neither control moves their measures (section 4.3).
+  A measure for such a row (a per-window bound over the first windows only, or the trace of the decision that
+  flips) is not built.
+- `fprecision=single` has no patch-level limits and is report-only. Its first run (`ci/run.sh inexact --spec
   libpd+fprecision=single+fmath=host`): the seven probes PASS their `host:` limits, the 16 selected library rows
   and FascinationMachine I-V are UNSET; their measures equal the `libpd+fmath=host` run's, as none of those rows
-  uses a signal object S3 has moved. A spec without `fmath=host` (`libpd+fprecision=single`) reports every
-  probe and FascinationMachine row LIBM-LEFT (the single build calls `expf` / `logf` directly) and selects no
-  library row, since the selection reads `pdlang_*` imports.
-- A row whose patch-level limit was set from a near-0 dB SER and no tonal window (FascinationMachine I at 1 s,
-  FmPerc, Kick_Drum: SER -0.05 to 3.6 dB) passes almost any output: the limit records the drift, it cannot catch
-  a regression on that row. Gating such a row needs a measure that holds over the render (per-window SER over the
-  first windows, a spectral envelope).
+  uses a signal object S3 has moved. A spec without `fmath=host` (`libpd+fprecision=single`) calls `expf` /
+  `logf` by design: it has no LIBM-LEFT or NO-IMPORT verdict and selects the library rows by their libm calls.

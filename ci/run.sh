@@ -100,10 +100,13 @@
 #                     # hvcc mode vs hvcc (>= 90 dB); vanilla Pd objects (value, switch~, array, run-time tables)
 #                     # vs libpd (inf dB, traces line-exact)
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
-#                     # REPORT-ONLY, NOT in `full`: harness/inexact/leg.py, the tolerance leg of the inexact build
-#                     # flags (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
+#                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
+#                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
 #                     # pdlang+fmath=host, linked with the OWL map) vs the default spec of its mode, judged by
 #                     # tolerance.py against the kernel or patch-level limits; one verdict per row + a summary
+#   ci/run.sh inexact-gate
+#                     # GATED, a leg of `full`: the same leg with --gate on pdlang, libpd and hvcc +fmath=host
+#                     # (skipped, said so, without PDLANG_OWLPROG_SRC)
 #   ci/run.sh midivec [midi_vectors.py args]
 #                     # GATED, a leg of `full`: harness/midi_vectors.py, hvcc's tests/test_midi.py events into
 #                     # hvcc (native + emcc) and pdlang (pdlang_send_message, native + wasm) line-exact vs
@@ -439,6 +442,7 @@ full () {
   cli_hygiene
   example_run "$BIN"
   hostmath_run "$BIN"
+  inexact_gate_run "$BIN"  # -fmath=host (pdlang, libpd, hvcc) vs the default build, within the tolerance limits
   ref_cmps
   parity "native" "$NATIVE_CAND"
   parity_wasm
@@ -1749,7 +1753,7 @@ tabsig_hv () {
 #         reads, run-time symbols written and read back into `sel`
 VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes $HARNESS/testdata/mkfn-cycle198/probes $HARNESS/testdata/text-cycle199/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
+  local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -1764,18 +1768,24 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196 p197 p198 p199; do
+    # the probe prefixes (`p154`, ...): every leading `p<digits>` of a probe file in $VANOBJ_PD_PROBES, so a new
+    # probe dir is counted without a list to edit
+    prefixes=$(sed 's|.*/||; s|^\(p[0-9]*\).*|\1|' "$rows" | sort -u | tr '\n' ' ')
+    prefixes=${prefixes% }
+    [ -n "$prefixes" ] || fail "vanobj-pd: no probe in $VANOBJ_PD_PROBES"
+    pre="^(${prefixes// /|})"
+    for p in $prefixes; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       [ "$pn" -ge 8 ] || fail "vanobj-pd: $pn $p probes in $VANOBJ_PD_PROBES, want at least 8"
     done
-    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 / p169 / p170 / p190 / p191 / p193 / p194 / p195 / p196 / p197 / p198 / p199 probes, each inf dB vs libpd with a line-exact trace)"
+    say "vanobj-pd ($mode): harness/plibpd.py ($n ${prefixes// / / } probes, each inf dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^(p15[45789]|p16[0123679]|p170|p19[013456789])|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[013456789])[^ ]* +inf audible " "$w/plibpd.log")
-    nt=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[013456789])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196 p197 p198 p199; do
+    grep -E "$pre|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "$pre[^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "$pre[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
+    for p in $prefixes; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       pa=$(grep -cE "^$p[^ ]* +inf audible " "$w/plibpd.log")
       pt=$(grep -cE "^$p[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
@@ -1784,12 +1794,12 @@ vanobj_pd_run () {  # $1 = pdlang binary
     echo "vanobj-pd ($mode): probes audible and inf dB vs libpd: $na of $n"
     echo "vanobj-pd ($mode): probes with a line-exact trace vs libpd: $nt of $n"
     [ $rc -eq 0 ] || fail "vanobj-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[0123679]|p170|p19[013456789])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[0123679]|p170|p19[013456789])[^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "$pre" "$w/plibpd.log" | grep -vE "$pre[^ ]* +inf audible "; \
       fail "vanobj-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay, p195 read-only text, p196 whole-text client (text tolist / search / sequence), p197 makefilename, p198 send-name switch / makefilename set and p199 written text probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
+  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay, p195 read-only text, p196 whole-text client (text tolist / search / sequence), p197 makefilename, p198 send-name switch / makefilename set and p199 written text probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each; the prefixes counted, from the probe files: $prefixes)"
 }
 
 vanobj_pd () {
@@ -2121,15 +2131,63 @@ hostmath_run () {
     || fail "hostmath: an -fmath=host render differs from the default build's, or a libm call is left"
 }
 
-# inexact: REPORT-ONLY, NOT in `full`: the tolerance leg of the inexact build flags (docs/DESIGN-inexact.md
-# section 4, harness/inexact/leg.py). cargo build, the OWL map (harness/inexact/build_owl_hostmath.sh from
-# $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then each row rendered with the inexact spec
-# (default pdlang+fmath=host; the candidate linked with the map) and the default spec of its mode, judged by
-# tolerance.py against the kernel limits (probes) or the row's patch-level limit (library and FM rows). Args go
-# to leg.py (--spec SPEC, --rows FILE, --json OUT, ...). FAILS on a runner error, or a row FAIL / ERROR /
-# NO-IMPORT / LIBM-LEFT.
+# inexact: REPORT-ONLY (`full` runs inexact_gate_run below): the tolerance leg of the inexact build flags
+# (docs/DESIGN-inexact.md section 4, harness/inexact/leg.py). cargo build, the OWL map
+# (harness/inexact/build_owl_hostmath.sh from $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then
+# each row rendered with the inexact spec (default pdlang+fmath=host; the candidate linked with the map) and the
+# default spec of its mode, judged by tolerance.py against the kernel limits (probes) or the row's patch-level limit
+# (library and FM rows). Args go to leg.py (--spec SPEC, --rows FILE, --json OUT, the negative control's
+# --owl-tables fallback / --err-scale K, ...). FAILS on a runner error, or a row FAIL / ERROR / NO-IMPORT /
+# LIBM-LEFT.
+inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; rc 1 when OwlProgram is not mounted
+  local map="$SCRATCH_DIR/pdlang_inexact/owlmap"
+  mkdir -p "$map"
+  [ -n "${PDLANG_OWLPROG_SRC:-}" ] && [ -d "$PDLANG_OWLPROG_SRC" ] || return 1
+  say "inexact: the OWL -fmath=host map (harness/inexact/build_owl_hostmath.sh, $PDLANG_OWLPROG_SRC)"
+  sh "$HARNESS/inexact/build_owl_hostmath.sh" "$map" > "$map/build.log" 2>&1 \
+    || { tail -n 20 "$map/build.log"; fail "inexact: build_owl_hostmath.sh failed ($map/build.log)"; }
+}
+
+# inexact gate, a leg of `full`: the tolerance leg (harness/inexact/leg.py --gate) on the specs of
+# leg.py's GATED_SPECS (pdlang, libpd and hvcc +fmath=host; the fprecision=single specs stay report-only), each
+# row against its kernel limits (probes) or its patch-level limit (library and FM rows; a row without one that is
+# not REPORT_ONLY is NO-LIMIT). FAILS on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT or a runner error.
+# Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the leg; without $PDLANG_FM_SRC /
+# $PDLANG_PLIB_SRC leg.py says so and runs the other rows.
+INEXACT_GATE_SPECS="pdlang+fmath=host libpd+fmath=host hvcc+fmath=host"
+inexact_gate_run () {
+  local bin="$1" t0 rc=0 r spec
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  if ! inexact_map; then
+    say "inexact gate: SKIPPED: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map for the -fmath=host specs"
+    return 0
+  fi
+  for spec in $INEXACT_GATE_SPECS; do
+    say "inexact gate ($spec): harness/inexact/leg.py --gate"
+    python3 "$HARNESS/inexact/leg.py" --bin "$bin" --hostmath "$SCRATCH_DIR/pdlang_inexact/owlmap/libowl_hostmath.a" \
+      --work "$SCRATCH_DIR/pdlang_inexact_gate" --spec "$spec" --gate
+    r=$?
+    [ $rc -eq 0 ] && rc=$r
+  done
+  echo "inexact gate wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "inexact gate: a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT, or a runner error (leg.py rc=$rc; rows above)"
+  echo "inexact gate: PASS ($INEXACT_GATE_SPECS)"
+}
+
+inexact_gate () {  # the inexact-gate tier: cargo build + `full`'s inexact gate leg
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  inexact_gate_run "$BIN"
+  say "inexact-gate tier: done"
+}
+
 inexact () {
-  local t0 rc map
+  local t0 rc
   t0=$(date +%s)
   versions
   cd "$SRC" || fail "cannot cd to $SRC"
@@ -2138,16 +2196,9 @@ inexact () {
   BIN="$CARGO_TARGET_DIR/debug/pdlang"
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
-  map="$SCRATCH_DIR/pdlang_inexact/owlmap"
-  mkdir -p "$map"
-  if [ -n "${PDLANG_OWLPROG_SRC:-}" ] && [ -d "$PDLANG_OWLPROG_SRC" ]; then
-    say "inexact: the OWL -fmath=host map (harness/inexact/build_owl_hostmath.sh, $PDLANG_OWLPROG_SRC)"
-    sh "$HARNESS/inexact/build_owl_hostmath.sh" "$map" > "$map/build.log" 2>&1 \
-      || { tail -n 20 "$map/build.log"; fail "inexact: build_owl_hostmath.sh failed ($map/build.log)"; }
-  else
-    say "inexact: note: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: an fmath=host spec stops"
-  fi
-  say "inexact: harness/inexact/leg.py (report-only)"
+  inexact_map || say "inexact: note: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: an fmath=host spec stops"
+  local map="$SCRATCH_DIR/pdlang_inexact/owlmap"
+  say "inexact: harness/inexact/leg.py (report-only unless --gate)"
   python3 "$HARNESS/inexact/leg.py" --bin "$BIN" --hostmath "$map/libowl_hostmath.a" \
     --work "$SCRATCH_DIR/pdlang_inexact" "$@"
   rc=$?
@@ -2225,6 +2276,7 @@ case "${1:-}" in
   tabsig-hv) shift; tabsig_hv "$@" ;;
   vanobj-pd) shift; vanobj_pd "$@" ;;
   inexact) shift; inexact "$@" ;;
+  inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|inexact [--spec SPEC] [--rows FILE] [leg.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

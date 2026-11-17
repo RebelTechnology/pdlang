@@ -16,7 +16,10 @@ where the summary points, never whole.
 
 It must exit 0. It covers fmt, clippy and the unit tests, the corpus sweep
 (native, wasm and ARM against hvcc), the forms, control, MIDI and parameter
-vectors, the OWL patch library gate, the user guide and examples, and the check
+vectors, the OWL patch library gate, the user guide and examples, the
+`-fmath=host` builds against the default build (the libm map byte for byte; the
+OWL map within the tolerance limits of `docs/DESIGN-inexact.md` section 4, in
+pdlang, libpd and hvcc mode, skipped without `PDLANG_OWLPROG_SRC`), and the check
 that `docs/OBJECTS.md` matches `docs/STATUS.md`.
 
 ## 2. The hvcc reference store, checked cold (D105)
