@@ -677,6 +677,10 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
             }
         }
     }
+    // A pd-mode send-name switch (symvals.rs) may send to every name a receive binds.
+    if p.compat.follows_pd() && super::symvals::pd_name_switches(p) {
+        senders.extend(bus.keys().cloned());
+    }
     Ok((
         BqBuses {
             send_name,
@@ -1006,7 +1010,9 @@ fn bq_mkfn_domains(
     params: &[HostParam],
 ) -> Result<super::SymTab, String> {
     let mut syms = super::SymTab::default();
-    if !patch.compat.follows_pd() || !c.g.p.nodes.iter().any(is_pd_mkfn_box) {
+    if !patch.compat.follows_pd()
+        || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_switches(&c.g.p))
+    {
         return Ok(syms);
     }
     let ranges = bq_param_ranges(params);
@@ -1177,6 +1183,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         syms: super::SymTab::default(),
         text_cells: HashMap::new(),
         mkfn: c.mkfn.clone(),
+        name_cells: HashMap::new(),
     }
 }
 

@@ -172,6 +172,10 @@ pub(super) struct QSim<'a> {
     /// The pd-mode `makefilename` state: the domains of each box's run-time inputs and, in a probe generation,
     /// the tables recording them (symvals/makefilename.rs).
     pub(super) mkfn: super::symvals::makefilename::MkSim,
+    /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
+    /// binds; symvals.rs [`QSim::pd_value_switch`]); each `makefilename` a constant `set` re-targets -> its
+    /// format cell.
+    pub(super) name_cells: HashMap<usize, u32>,
 }
 
 /// `atom_string` of a symbol atom (src/m_atom.c:83-109): a backslash before each `;`, `,`, `\`, space and a `$`
@@ -802,6 +806,9 @@ impl<'a> QSim<'a> {
         }
         // A run-time symbol reaches only the objects that lower one (symvals.rs).
         if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !self.takes_sym_id(n, inlet) {
+            if self.p.compat.follows_pd() && super::symvals::is_rebind_obj(n) {
+                return Err(cerr(n, super::symvals::PD_REBIND_REFUSAL));
+            }
             return Err(cerr(n, QUEUE_SYMID_REFUSAL));
         }
         if n.name == PD_SYMBOL && n.kind == NodeKind::Object {
@@ -925,6 +932,12 @@ impl<'a> QSim<'a> {
             if n.name != "msg" {
                 return Err(cerr(n, QUEUE_OBJ_REFUSAL));
             }
+            // libpd / pdlang mode: a box with a `;` target `$k` is Pd's `binbuf_eval` (symvals.rs).
+            if self.p.compat.follows_pd() {
+                if let Some(parts) = super::symvals::pd_semi_parts(n) {
+                    return self.pd_semi_box(node, n, parts, msg, out, depth);
+                }
+            }
             let sp = split_msg(n)?;
             if !sp.remote.is_empty() {
                 return Err(cerr(n, QUEUE_REMOTE_REFUSAL));
@@ -940,37 +953,48 @@ impl<'a> QSim<'a> {
                 msg
             };
             for part in sp.local {
-                let body = parse_msg_tokens(n, &part, true)?;
-                let mut m = Vec::with_capacity(body.len());
-                for a in body {
-                    match a {
-                        BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
-                        BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
-                        BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),
-                        BoxAtom::Lit(MAtom::Sym(s)) => m.push(QAtom::Sym(s)),
-                        BoxAtom::Dollar(k) => match args.get(k - 1) {
-                            Some(x) => m.push(x.clone()),
-                            None => {
-                                return Err(cerr(
-                                    n,
-                                    &format!(
-                                    "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
-                                    k,
-                                    args.len()
-                                ),
-                                ))
-                            }
-                        },
-                    }
-                }
-                if m.is_empty() {
-                    return Err(cerr(n, "an empty message box is not supported"));
-                }
+                let m = self.box_atoms(n, &part, args)?;
                 self.emit(node, 0, &m, out, depth)?;
             }
             return Ok(());
         }
         unreachable!("send_msg_box: not a message box")
+    }
+
+    /// One message of box `n` (its tokens `part`), `$k` read from `args`.
+    pub(super) fn box_atoms(
+        &self,
+        n: &Node,
+        part: &[String],
+        args: &[QAtom],
+    ) -> Result<Vec<QAtom>, String> {
+        let body = parse_msg_tokens(n, part, true)?;
+        let mut m = Vec::with_capacity(body.len());
+        for a in body {
+            match a {
+                BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
+                BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),
+                BoxAtom::Lit(MAtom::Stop) => m.push(QAtom::Sym("stop".into())),
+                BoxAtom::Lit(MAtom::Sym(s)) => m.push(QAtom::Sym(s)),
+                BoxAtom::Dollar(k) => match args.get(k - 1) {
+                    Some(x) => m.push(x.clone()),
+                    None => {
+                        return Err(cerr(
+                            n,
+                            &format!(
+                                "`${}` beyond the incoming {}-atom message (hv_assert in hvcc)",
+                                k,
+                                args.len()
+                            ),
+                        ))
+                    }
+                },
+            }
+        }
+        if m.is_empty() {
+            return Err(cerr(n, "an empty message box is not supported"));
+        }
+        Ok(m)
     }
 
     /// libpd / pdlang mode's `value` / `v` and its `vcommon` receiver.
@@ -987,6 +1011,10 @@ impl<'a> QSim<'a> {
         // Cycle 154 (w1-value, D5): libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
         // NAME, 0 at creation, held by the name's first-created box.
+        // libpd / pdlang mode: a nameless `value` whose name inlet is connected (symvals.rs).
+        if self.p.compat.follows_pd() && super::symvals::is_pd_value_switch(self.p, n) {
+            return self.pd_value_switch(node, n, inlet, msg, out, depth);
+        }
         if self.p.compat.follows_pd() && (is_pd_value_box(n) || nm == PD_VCOMMON) {
             if let Some(why) = pd_value_shape_refusal(self.p, n) {
                 return Err(cerr(n, why));
@@ -2165,6 +2193,10 @@ impl<'a> QSim<'a> {
                 self.push(out, QStmt::Print { label, atoms })
             }
             "s" | "send" => {
+                // libpd / pdlang mode: a nameless send whose right inlet sets its name (symvals.rs).
+                if self.p.compat.follows_pd() && super::symvals::is_pd_send_switch(self.p, n) {
+                    return self.pd_send_switch(node, n, inlet, msg, out, depth);
+                }
                 // Cycle 55: an extern MIDI output send calls the host's hook FIRST, then the
                 // in-patch receivers of its name (ControlSend.get_C_impl, quotes [G1]).
                 if let Some((hash, k)) = self.host_send.get(&node).cloned() {
@@ -2228,42 +2260,50 @@ impl<'a> QSim<'a> {
                         _ => return Err(cerr(n, PARAM_SEND_SHAPE_REFUSAL)),
                     }
                 }
-                let rs = self
-                    .send_name
-                    .get(&node)
-                    .and_then(|nm| self.bus.get(nm))
-                    .cloned()
-                    .unwrap_or_default();
-                // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
-                // `garray_list`. A list of constants in the loadbang chain is folded into the table's contents
-                // (the run-time copy is taken at its first run-time read, after init); any other form is refused.
-                if self.p.compat.follows_pd() {
-                    let nm = self.send_name.get(&node).cloned().unwrap_or_default();
-                    if self.tab_defs.contains_key(&nm) {
-                        if let Some(atoms) = q_table_list_atoms(msg) {
-                            if !rs.is_empty() {
-                                return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
-                            }
-                            let ks: Option<Vec<f32>> = atoms.into_iter().collect();
-                            let ks = match ks {
-                                Some(k) if self.init_gen => k,
-                                _ => return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL)),
-                            };
-                            if self.tab_idx.contains_key(&nm) {
-                                return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
-                            }
-                            let t = self.tab_defs.get_mut(&nm).expect("table");
-                            pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr(n, w))?;
-                        }
-                    }
+                match self.send_name.get(&node).cloned() {
+                    Some(nm) => self.send_to_name(n, &nm, msg, out, depth),
+                    None => Ok(()),
                 }
-                for r in rs {
-                    self.emit(r, 0, msg, out, depth)?;
-                }
-                Ok(())
             }
             _ => Err(cerr(n, QUEUE_OBJ_REFUSAL)),
         }
+    }
+
+    /// A message `msg` sent by `n` to the name `nm`: each receive of the name, in bus order (a pd-mode send
+    /// switch's case, symvals.rs, is this send too).
+    pub(super) fn send_to_name(
+        &mut self,
+        n: &Node,
+        nm: &str,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let rs = self.bus.get(nm).cloned().unwrap_or_default();
+        // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
+        // `garray_list`. A list of constants in the loadbang chain is folded into the table's contents
+        // (the run-time copy is taken at its first run-time read, after init); any other form is refused.
+        if self.p.compat.follows_pd() && self.tab_defs.contains_key(nm) {
+            if let Some(atoms) = q_table_list_atoms(msg) {
+                if !rs.is_empty() {
+                    return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+                }
+                let ks: Option<Vec<f32>> = atoms.into_iter().collect();
+                let ks = match ks {
+                    Some(k) if self.init_gen => k,
+                    _ => return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL)),
+                };
+                if self.tab_idx.contains_key(nm) {
+                    return Err(cerr(n, PD_TABLIST_READ_REFUSAL));
+                }
+                let t = self.tab_defs.get_mut(nm).expect("table");
+                pd_garray_list(t, ks[0], &ks[1..]).map_err(|w| cerr(n, w))?;
+            }
+        }
+        for r in rs {
+            self.emit(r, 0, msg, out, depth)?;
+        }
+        Ok(())
     }
 
     /// `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c), the model's

@@ -155,6 +155,14 @@ impl SymTab {
     pub fn names(&self) -> &[String] {
         &self.names
     }
+
+    /// The id of `s` if it has one (no id is given).
+    pub fn get(&self, s: &str) -> Option<u32> {
+        if self.names.is_empty() {
+            return s.is_empty().then_some(0);
+        }
+        self.ids.get(s).copied()
+    }
 }
 
 /// The pd-mode queue expansion of `[symbol]`: its two inlets and its outlet around one [`PD_SYMBOL`] holding the
@@ -571,6 +579,8 @@ impl<'a> QSim<'a> {
                 && text::is_pd_text_box(n)
                 && matches!(text::text_box(n), Ok(text::TextBox::Search { .. })))
             || makefilename::is_pd_mkfn_box(n)
+            // a nameless `value`'s name inlet (its name switch)
+            || (inlet == 1 && is_pd_value_switch(self.p, n))
             || nm == "t"
             || nm == "trigger"
             || (matches!(nm, "s" | "send")
@@ -662,6 +672,548 @@ impl<'a> QSim<'a> {
         }
         for s in chain {
             self.push(out, s)?;
+        }
+        Ok(())
+    }
+}
+
+/// A message other than a symbol into a nameless `send`'s right inlet (Pd's symbol inlet posts "inlet: expected
+/// 'symbol'").
+pub(crate) const PD_SEND_IN1_REFUSAL: &str =
+    "a message other than a symbol into the right inlet of a nameless `send` (vanilla Pd posts \"inlet: expected \
+     'symbol'\") is not lowered";
+
+/// A run-time name id whose set the queue's interval analysis does not bound.
+pub(crate) const PD_NAME_OPEN_REFUSAL: &str =
+    "a run-time symbol naming a send target (a nameless `send`'s name, a `;` target `$k`, a nameless `value`'s \
+     name) whose ids the queue's interval analysis does not bound to a finite set of at most 4096 (an id from an \
+     open set) is not lowered in libpd / pdlang mode";
+
+/// A run-time name that may name something other than receives and `value`s.
+pub(crate) const PD_NAME_BIND_REFUSAL: &str =
+    "a run-time send target that may name a table, array, text, delay line, `catch~`, `send~` or a `value` no \
+     in-patch `send` names (vanilla Pd sends to that object) is not lowered in libpd / pdlang mode";
+
+/// A `;` target `$k` that is not a symbol (Pd posts "$k: symbol needed as message destination" or "not enough
+/// arguments supplied").
+pub(crate) const PD_SEMI_DEST_REFUSAL: &str =
+    "a message box `;` target `$k` whose argument is not a symbol, or past the incoming message's atoms (vanilla Pd \
+     posts \"symbol needed as message destination\" or \"not enough arguments supplied\"), is not lowered";
+
+/// A run-time symbol into an object whose `set` re-binds a name (the receivers of a name are compile-time).
+pub(crate) const PD_REBIND_REFUSAL: &str =
+    "a run-time symbol into `throw~`, `receive~`, `send~`, `catch~`, `delread~`, `delread4~` / `vd~` or `delwrite~` \
+     (its `set` re-binds the object at run time; which objects a name binds is compile-time) is not lowered in libpd \
+     / pdlang mode";
+
+/// A message other than `symbol` into a nameless `value`'s name inlet.
+pub(crate) const PD_VALUE_NAME_MSG_REFUSAL: &str =
+    "a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode";
+
+/// A nameless `value` whose re-binding is seen by another object.
+pub(crate) const PD_VALUE_REBIND_REFUSAL: &str =
+    "a nameless `value` whose name inlet may give it a name no named `value` binds while the patch sends to that \
+     name, or with another such `value` (the re-bind creates a `vcommon` other objects reach), is not lowered in \
+     libpd / pdlang mode";
+
+/// A `;` part's target in a pd-mode message box: a constant name or argument `$k`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SemiTo {
+    Name(String),
+    Arg(usize),
+}
+
+/// A pd-mode message box with a `$k` `;` target, split as Pd's `binbuf_eval` (src/m_binbuf.c) reads it: the local
+/// messages (before the first `;`, split at `,`), then per `;` part its target and messages (split at `,`; the
+/// target holds until the next `;`).
+pub(crate) type SemiParts = (Vec<Vec<String>>, Vec<(SemiTo, Vec<Vec<String>>)>);
+
+/// The parts of a message box with a `;` target `$k` ([`SemiParts`]); `None` for every other box (no `;`, a `;` or
+/// `,` glued to a token, no `$k` target, a target neither a plain name nor `$k`), which keeps its lowering
+/// (desugar.rs `lower_pd_sends` makes constant targets `[s <name>]`).
+pub(crate) fn pd_semi_parts(n: &Node) -> Option<SemiParts> {
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return None;
+    }
+    let toks: Vec<String> = n.body.iter().map(|t| t.replace("\\$", "$")).collect();
+    if !toks.iter().any(|t| t == "\\;")
+        || toks
+            .iter()
+            .any(|t| (t.contains(';') && t != "\\;") || (t.contains(',') && t != "\\,"))
+    {
+        return None;
+    }
+    let msgs = |g: &[String]| -> Vec<Vec<String>> {
+        g.split(|t| t == "\\,")
+            .filter(|m| !m.is_empty())
+            .map(|m| m.to_vec())
+            .collect()
+    };
+    let mut groups = toks.split(|t| t == "\\;");
+    let local = msgs(groups.next()?);
+    let mut rem = Vec::new();
+    let mut dollar = false;
+    for g in groups {
+        let Some((r, m)) = g.split_first() else {
+            continue;
+        };
+        let k = r
+            .strip_prefix('$')
+            .filter(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
+            .and_then(|d| d.parse::<usize>().ok());
+        let to = match k {
+            Some(k) if k >= 1 => {
+                dollar = true;
+                SemiTo::Arg(k)
+            }
+            _ if super::plain_symbol(r) && r.parse::<f64>().is_err() => SemiTo::Name(r.clone()),
+            _ => return None,
+        };
+        rem.push((to, msgs(m)));
+    }
+    dollar.then_some((local, rem))
+}
+
+/// Is `n` a nameless `s` / `send` with a connection into its right inlet (Pd's `send_new` gives it a symbol inlet
+/// on its name)?
+pub(crate) fn is_pd_send_switch(p: &super::Patch, n: &Node) -> bool {
+    super::is_send_obj(n)
+        && n.args.is_empty()
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+}
+
+/// Is `n` a nameless `value` / `v` with a connection into its name inlet (`value_new`'s `symbol2` inlet)?
+pub(crate) fn is_pd_value_switch(p: &super::Patch, n: &Node) -> bool {
+    super::is_pd_value_box(n)
+        && n.args.is_empty()
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
+}
+
+/// Does a pd-mode patch hold a send-name switch: a nameless `send` or `value` with a connected name inlet, or a
+/// message box with a `;` target `$k`? (Such a patch goes to the run-time queue, which bounds the ids.)
+pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
+    p.nodes
+        .iter()
+        .any(|n| is_pd_send_switch(p, n) || is_pd_value_switch(p, n) || pd_semi_parts(n).is_some())
+}
+
+/// Is `n` an object whose `set` re-binds it to another name ([`PD_REBIND_REFUSAL`])?
+pub(super) fn is_rebind_obj(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(
+            n.name.as_str(),
+            "throw~"
+                | "receive~"
+                | "r~"
+                | "send~"
+                | "s~"
+                | "catch~"
+                | "delread~"
+                | "delread4~"
+                | "vd~"
+                | "delwrite~"
+        )
+}
+
+/// The cases of a switch on a run-time name id: (id, name) of each name it selects, and (id, string) of each other id
+/// of its domain.
+type NameCases = (Vec<(u32, String)>, Vec<(u32, String)>);
+
+impl<'a> QSim<'a> {
+    /// The names the patch's receives bind (a send to one is today's constant-name send), sorted.
+    fn bound_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .bus
+            .iter()
+            .filter(|(_, r)| !r.is_empty())
+            .map(|(k, _)| k.clone())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// The names Pd binds by another object: tables and arrays, `text define`, delay lines, `catch~`, `send~`, and
+    /// a `value` that has no `vcommon` receive (no in-patch `send` names it).
+    fn other_bound_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.tab_defs.keys().cloned().collect();
+        for n in &self.p.nodes {
+            if n.kind != NodeKind::Object {
+                continue;
+            }
+            let syms: Vec<&String> = n
+                .args
+                .iter()
+                .filter_map(|a| match a {
+                    Arg::Sym(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            let name = match (n.name.as_str(), syms.first()) {
+                ("delwrite~" | "catch~" | "send~" | "s~" | "table", Some(s)) => Some((*s).clone()),
+                ("text" | "array", Some(d)) if *d == "define" || *d == "d" => syms
+                    .iter()
+                    .skip(1)
+                    .find(|s| !s.starts_with('-'))
+                    .map(|s| (*s).clone()),
+                ("value" | "v", Some(s)) if !self.bus.contains_key(*s) => Some((*s).clone()),
+                _ => None,
+            };
+            v.extend(name);
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// The ids box `node`'s run-time name `v` (input `kind`) can take, as an id range: in a probe generation the
+    /// value is recorded and every id is possible (`None`); otherwise the analysis's domain, refused when open.
+    fn name_span(
+        &mut self,
+        n: &Node,
+        node: usize,
+        kind: makefilename::MkKind,
+        v: &QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<Option<(u32, u32)>, String> {
+        if self.mkfn.probe {
+            self.mkfn_probe(node, kind, v, None, out)?;
+            return Ok(None);
+        }
+        let nsyms = self.syms.names().len() as i64;
+        self.mkfn
+            .doms
+            .get(&(node, kind))
+            .and_then(|iv| makefilename::int_span(iv, 4_294_967_296.0))
+            .filter(|(a, b)| {
+                *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
+            })
+            .map(|(a, b)| Some((a as u32, b as u32)))
+            .ok_or_else(|| cerr(n, PD_NAME_OPEN_REFUSAL))
+    }
+
+    /// The cases of a send-name switch on `v` over the names in `names` ([`NameCases`]; module doc).
+    fn name_cases(
+        &mut self,
+        n: &Node,
+        node: usize,
+        kind: makefilename::MkKind,
+        v: &QV,
+        names: &[String],
+        out: &mut Vec<QStmt>,
+    ) -> Result<NameCases, String> {
+        let Some((a, b)) = self.name_span(n, node, kind, v, out)? else {
+            let c = names
+                .iter()
+                .map(|s| (self.syms.intern(s), s.clone()))
+                .collect();
+            return Ok((c, Vec::new()));
+        };
+        let inr = |id: u32| (a..=b).contains(&id);
+        let cases: Vec<(u32, String)> = names
+            .iter()
+            .filter_map(|s| self.syms.get(s).filter(|i| inr(*i)).map(|i| (i, s.clone())))
+            .collect();
+        let rest = (a..=b)
+            .filter(|i| !cases.iter().any(|(c, _)| c == i))
+            .map(|i| (i, self.syms.names()[i as usize].clone()))
+            .collect();
+        Ok((cases, rest))
+    }
+
+    /// Refuse a send switch whose domain holds a name another object binds ([`PD_NAME_BIND_REFUSAL`]).
+    fn name_bind_check(&self, n: &Node, rest: &[(u32, String)]) -> Result<(), String> {
+        let other = self.other_bound_names();
+        if rest.iter().any(|(_, s)| other.contains(s)) {
+            return Err(cerr(n, PD_NAME_BIND_REFUSAL));
+        }
+        Ok(())
+    }
+
+    /// A chain `if v == id_k { cases[k] } else ...` of the bodies in `cases`, pushed to `out`.
+    fn id_chain(
+        &mut self,
+        v: &QV,
+        cases: Vec<(u32, Vec<QStmt>)>,
+        mut last: Vec<QStmt>,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        for (id, body) in cases.into_iter().rev() {
+            last = vec![QStmt::If(
+                super::QCond::BitsEq(v.clone(), (id as f32).to_bits()),
+                body,
+                last,
+            )];
+            self.nstmt += 1;
+        }
+        for s in last {
+            self.push(out, s)?;
+        }
+        Ok(())
+    }
+
+    /// A pd-mode nameless `send` with a connected right inlet (Pd's `send_new`, `send_*`, src/x_connective.c): a cell
+    /// holding the id of its name (initially the empty symbol, `x_sym = &s_`), stored by a symbol into the right
+    /// inlet; a message into the left inlet is a switch on the id over the names the patch's receives bind, each case
+    /// the constant-name send; any other id sends nothing (`if (x->x_sym->s_thing)`).
+    pub(super) fn pd_send_switch(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let c = self.cell(node, 0.0);
+        match inlet {
+            1 => {
+                let a = one_sym(msg).ok_or_else(|| cerr(n, PD_SEND_IN1_REFUSAL))?;
+                let v = self.sym_qv(&a);
+                self.push(out, QStmt::Store(c, v))
+            }
+            0 => {
+                let v = self.let_(out, QE::Load(c))?;
+                let names = self.bound_names();
+                let (cases, rest) =
+                    self.name_cases(n, node, makefilename::MkKind::Name(0), &v, &names, out)?;
+                self.name_bind_check(n, &rest)?;
+                let mut bodies = Vec::with_capacity(cases.len());
+                for (id, s) in cases {
+                    let mut b = Vec::new();
+                    self.send_to_name(n, &s, msg, &mut b, depth)?;
+                    bodies.push((id, b));
+                }
+                self.id_chain(&v, bodies, Vec::new(), out)
+            }
+            _ => Err(cerr(n, &format!("`send` has no inlet {}", inlet))),
+        }
+    }
+
+    /// Pd's "%s: no such object" post of `binbuf_eval` for a `;` target nobody binds, as a print line.
+    fn semi_post(&mut self, name: &str, out: &mut Vec<QStmt>) -> Result<(), String> {
+        let atoms = [&format!("{}:", name), "no", "such", "object"]
+            .iter()
+            .map(|s| QAtom::Sym(s.to_string()))
+            .collect();
+        self.push(
+            out,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )
+    }
+
+    /// The messages `ms` of one `;` part to the constant target `name` (`binbuf_eval`: its receivers, else the post).
+    fn semi_send(
+        &mut self,
+        n: &Node,
+        name: &str,
+        ms: &[Vec<QAtom>],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if self.bus.get(name).is_some_and(|r| !r.is_empty()) || self.tab_defs.contains_key(name) {
+            for m in ms {
+                self.send_to_name(n, name, m, out, depth)?;
+            }
+            return Ok(());
+        }
+        if self.other_bound_names().iter().any(|s| s == name) {
+            return Err(cerr(n, PD_NAME_BIND_REFUSAL));
+        }
+        self.semi_post(name, out)
+    }
+
+    /// A pd-mode message box with a `;` target `$k` ([`pd_semi_parts`]; `binbuf_eval`): its local messages to its
+    /// outlet, then each `;` part's messages to its target, `$k` read from the incoming message ([`pd_dollar_args`]);
+    /// a run-time target is a switch on its id over the names the receives bind, any other id of its domain Pd's
+    /// "no such object" post.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pd_semi_box(
+        &mut self,
+        node: usize,
+        n: &Node,
+        parts: SemiParts,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (local, rem) = parts;
+        let args = pd_dollar_args(msg).to_vec();
+        for part in &local {
+            let m = self.box_atoms(n, part, &args)?;
+            self.emit(node, 0, &m, out, depth)?;
+        }
+        for (j, (to, parts)) in rem.iter().enumerate() {
+            let ms = parts
+                .iter()
+                .map(|p| self.box_atoms(n, p, &args))
+                .collect::<Result<Vec<_>, _>>()?;
+            let to = match to {
+                SemiTo::Name(s) => SymIn::K(s.clone()),
+                SemiTo::Arg(k) => match args.get(k - 1) {
+                    Some(QAtom::Sym(s)) => SymIn::K(s.clone()),
+                    Some(QAtom::Id(v)) => SymIn::Id(v.clone()),
+                    _ => return Err(cerr(n, PD_SEMI_DEST_REFUSAL)),
+                },
+            };
+            let v = match to {
+                SymIn::K(s) => {
+                    self.semi_send(n, &s, &ms, out, depth)?;
+                    continue;
+                }
+                SymIn::Id(v) => v,
+            };
+            let names = self.bound_names();
+            let kind = makefilename::MkKind::Name(j as u16);
+            let (cases, rest) = self.name_cases(n, node, kind, &v, &names, out)?;
+            self.name_bind_check(n, &rest)?;
+            let mut bodies = Vec::with_capacity(cases.len() + rest.len());
+            for (id, s) in cases {
+                let mut b = Vec::new();
+                for m in &ms {
+                    self.send_to_name(n, &s, m, &mut b, depth)?;
+                }
+                bodies.push((id, b));
+            }
+            for (id, s) in rest {
+                let mut b = Vec::new();
+                self.semi_post(&s, &mut b)?;
+                bodies.push((id, b));
+            }
+            bodies.sort_by_key(|(id, _)| *id);
+            self.id_chain(&v, bodies, Vec::new(), out)?;
+        }
+        Ok(())
+    }
+
+    /// A pd-mode nameless `value` with a connected name inlet (`value_new`, `value_symbol2`, `value_get` /
+    /// `value_release`, src/x_connective.c): a cell holding the id of its name (initially the empty symbol) and a
+    /// private cell. A name some named `value` binds shares that name's cell; any other name is a `vcommon` only this
+    /// box holds, created at 0 when the box takes the name and freed when it leaves it, so the private cell is set to
+    /// 0 by every `symbol` into the name inlet. A bang or float is a switch on the id over the named `value`s' names,
+    /// the private cell otherwise.
+    pub(super) fn pd_value_switch(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let sel = self.cell(node, 0.0);
+        let own = match self.name_cells.get(&node) {
+            Some(c) => *c,
+            None => {
+                let c = self.cells.len() as u32;
+                self.cells.push(0.0);
+                self.name_cells.insert(node, c);
+                c
+            }
+        };
+        if inlet == 1 {
+            let a = match msg {
+                [QAtom::Sym(s)] if s == "symbol" => QAtom::Sym(String::new()),
+                [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_)), ..] if s == "symbol" => {
+                    a.clone()
+                }
+                _ => return Err(cerr(n, PD_VALUE_NAME_MSG_REFUSAL)),
+            };
+            let v = self.sym_qv(&a);
+            self.push(out, QStmt::Store(sel, v))?;
+            return self.push(out, QStmt::Store(own, QV::K(0.0)));
+        }
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`value` has no inlet {}", inlet)));
+        }
+        if matches!(msg.first(), Some(QAtom::Sym(s)) if s == "send") {
+            return Err(cerr(n, super::PD_VALUE_SEND_REFUSAL));
+        }
+        let body: &[QAtom] = match msg {
+            [QAtom::Sym(s), rest @ ..] if s == "list" => rest,
+            _ => msg,
+        };
+        let store = match body {
+            [] | [QAtom::Bang] => None,
+            [QAtom::F(v), ..] => Some(v.clone()),
+            _ => return Err(cerr(n, super::PD_VALUE_SYMBOL_REFUSAL)),
+        };
+        let mut shared: Vec<String> = self
+            .p
+            .nodes
+            .iter()
+            .filter_map(super::desugar::pd_value_name)
+            .collect();
+        shared.sort();
+        shared.dedup();
+        let id = self.let_(out, QE::Load(sel))?;
+        let (cases, rest) =
+            self.name_cases(n, node, makefilename::MkKind::Name(0), &id, &shared, out)?;
+        if !self.mkfn.probe {
+            self.value_rebind_check(n, &rest)?;
+        }
+        // The cell each case reads or writes, then the private cell.
+        let mut cells: Vec<(u32, u32)> = Vec::with_capacity(cases.len());
+        for (k, s) in &cases {
+            let cn = super::pd_value_cell_node(self.p, s, node);
+            cells.push((*k, self.cell(cn, 0.0)));
+        }
+        let op = |s: &mut Self, c: u32| -> Result<Vec<QStmt>, String> {
+            let mut b = Vec::new();
+            match &store {
+                Some(v) => s.push(&mut b, QStmt::Store(c, v.clone()))?,
+                None => {
+                    let x = s.let_(&mut b, QE::Load(c))?;
+                    s.emit(node, 0, &[QAtom::F(x)], &mut b, depth)?;
+                }
+            }
+            Ok(b)
+        };
+        let mut bodies = Vec::with_capacity(cells.len());
+        for (k, c) in cells {
+            bodies.push((k, op(self, c)?));
+        }
+        let last = op(self, own)?;
+        self.id_chain(&id, bodies, last, out)
+    }
+
+    /// Refuse a nameless `value` switch whose re-binding another object sees ([`PD_VALUE_REBIND_REFUSAL`]): `rest` are
+    /// the names of its domain no named `value` binds.
+    fn value_rebind_check(&self, n: &Node, rest: &[(u32, String)]) -> Result<(), String> {
+        let p = self.p;
+        let others = p
+            .nodes
+            .iter()
+            .filter(|m| m.index != n.index && is_pd_value_switch(p, m))
+            .count();
+        let mut sent: Vec<String> = Vec::new();
+        let mut any_name = false;
+        for m in &p.nodes {
+            if is_pd_send_switch(p, m) || pd_semi_parts(m).is_some() {
+                any_name = true;
+            } else if super::is_send_obj(m) {
+                match m.args.first() {
+                    Some(Arg::Sym(s)) => sent.push(s.clone()),
+                    None => sent.push(String::new()),
+                    _ => {}
+                }
+            } else if super::is_seq_msg(m) {
+                if let Ok(sp) = super::split_msg(m) {
+                    sent.extend(sp.remote.into_iter().map(|(r, _)| r));
+                }
+            }
+        }
+        let seen = rest
+            .iter()
+            .any(|(_, s)| any_name || sent.iter().any(|x| x == s));
+        if others > 0 || seen {
+            return Err(cerr(n, PD_VALUE_REBIND_REFUSAL));
         }
         Ok(())
     }
