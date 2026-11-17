@@ -92,10 +92,10 @@ pub fn host_name(name: &str) -> Option<String> {
 /// `name` is not one ([`host_name`]'s result).
 pub fn host_prototype(name: &str) -> Option<String> {
     let rest = name.strip_prefix(HOST_PREFIX)?;
-    let (base, single) = libm_of(rest)?;
-    if host_name(rest).as_deref() != Some(name) || rest.starts_with("llvm.") {
+    if rest.starts_with("llvm.") {
         return None;
     }
+    let (base, single) = libm_of(rest)?;
     let t = if single { "float" } else { "double" };
     let params = if BINARY.contains(&base) {
         format!("{t}, {t}")
