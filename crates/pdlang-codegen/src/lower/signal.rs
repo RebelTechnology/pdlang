@@ -197,6 +197,10 @@ pub(super) struct FilterInstance<'ctx> {
     /// (f32 constants folded from the creation q, `vcf_q_values`); the sr-dependent `6.28319 / sr` is `k`
     /// (persisted to a ctx slot like every init-time value). See `FilterKind::Vcf`, `vcf_coef_key`.
     pub(super) vc: Option<[FloatValue<'ctx>; 3]>,
+    /// `FilterKind::PdTab` only: the word index, from `ym_ptr`, of the table's first point. It is
+    /// `eval::tabsig::TABW_BUF` (the points follow the header in one slot) except in `pdlang_process` for a
+    /// table whose points are their own ctx block (`StateAlloc::tabw_pts`); `TABW_BUF` for every other kind.
+    pub(super) tabw_pts: u64,
 }
 
 /// A signal expression the graph walk lowers per sample: the value feeding one

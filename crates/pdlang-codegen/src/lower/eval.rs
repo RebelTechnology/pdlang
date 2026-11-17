@@ -952,7 +952,7 @@ pub(super) fn eval_node<'ctx>(
                     builder,
                     i32t,
                     lops[s].ym_ptr,
-                    i32t.const_int(tabsig::TABW_BUF as u64, false),
+                    i32t.const_int(lops[s].tabw_pts, false),
                     "tr_buf",
                 )),
                 // Cycle 160 (w1-mtabsig, B88): a table a control `tabwrite` / `array set` writes at run time is read
@@ -972,7 +972,7 @@ pub(super) fn eval_node<'ctx>(
                     builder,
                     i32t,
                     lops[s].ym_ptr,
-                    i32t.const_int(tabsig::TABW_BUF as u64, false),
+                    i32t.const_int(lops[s].tabw_pts, false),
                     "to_buf",
                 )),
                 // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.
@@ -1000,7 +1000,7 @@ pub(super) fn eval_node<'ctx>(
                     builder,
                     i32t,
                     lops[s].ym_ptr,
-                    i32t.const_int(tabsig::TABW_BUF as u64, false),
+                    i32t.const_int(lops[s].tabw_pts, false),
                     "tp_buf",
                 )),
                 // Cycle 161 (w1-mtabosc, B88): a table a control object writes at run time, from its queue cells.

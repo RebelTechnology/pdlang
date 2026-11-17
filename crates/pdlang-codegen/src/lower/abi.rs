@@ -9,7 +9,7 @@ use super::{
     FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
     OscInstance, PointerValue, QueueRt, ReadKind, SendRecvPlan, Signal, StateAlloc, ThrRt, TimedRt,
 };
-use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt};
+use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES};
 
 /// The graph-level inputs of the per-sample body (shared render/ctx).
 pub(super) struct SampleGraph<'a> {
@@ -1060,6 +1060,7 @@ pub(super) fn emit_block_loop<'ctx>(
             builder,
             lops[tw.slot].ym_ptr,
             tw.data.len() as u64,
+            lops[tw.slot].tabw_pts,
             x,
             cmd,
             &format!("hvtabw{}", i),
@@ -1496,6 +1497,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 func,
                 lops[tw.slot].ym_ptr,
                 tw.data.len() as u64,
+                lops[tw.slot].tabw_pts,
                 x,
                 cmd,
                 &format!("tabw{}", i),
@@ -1508,10 +1510,17 @@ pub(super) fn emit_block_loop<'ctx>(
                 .find(|(n, _)| *n == tw.node)
                 .map(|(_, w)| qwc(builder, qrt.unwrap().base, *w, &format!("tabw{}_sel", i)))
                 .expect("a re-targeted writer has a selector cell");
-            let mut slots: Vec<(inkwell::values::PointerValue<'ctx>, u64)> =
-                vec![(lops[tw.slot].ym_ptr, tw.data.len() as u64)];
+            let mut slots: Vec<(inkwell::values::PointerValue<'ctx>, u64, u64)> = vec![(
+                lops[tw.slot].ym_ptr,
+                tw.data.len() as u64,
+                lops[tw.slot].tabw_pts,
+            )];
             for a in &tw.alts {
-                slots.push((lops[a.slot].ym_ptr, a.data.len() as u64));
+                slots.push((
+                    lops[a.slot].ym_ptr,
+                    a.data.len() as u64,
+                    lops[a.slot].tabw_pts,
+                ));
             }
             super::eval::tabsig::tabw_sample_sel(
                 module,
@@ -1551,6 +1560,7 @@ pub(super) fn emit_block_loop<'ctx>(
             builder,
             lops[tw.slot].ym_ptr,
             tw.data.len() as u64,
+            lops[tw.slot].tabw_pts,
             x,
             cmd,
             &format!("hvtabw{}", i),
@@ -1877,6 +1887,8 @@ pub(super) fn emit_ctx_process<'ctx>(
         })
         .unwrap_or_default();
     builder.build_return(None).unwrap();
+    // Every slot is allocated: the blocks' offsets are final.
+    st.finish();
 
     // 2. pdlang_process(ctx, out, n). Cycle 61 (B66): a patch with an `adc~` (hvcc numInputBuffers
     // > 0) gets `pdlang_process_in(ctx, in, out, n)` INSTEAD (the host must supply its input,
@@ -1907,11 +1919,13 @@ pub(super) fn emit_ctx_process<'ctx>(
     pctx.set_name("ctx");
     out.set_name("out");
     n.set_name("n");
+    let offs = st.slot_byte_offs();
     let pp: Vec<PointerValue> = st
         .slots
         .borrow()
         .iter()
-        .map(|(_, name, _, off, _)| ctx_slot_ptr(builder, pctx, *off, name))
+        .zip(&offs)
+        .map(|(s, off)| ctx_slot_ptr(builder, pctx, (*off / CTX_SLOT_BYTES) as usize, &s.name))
         .collect();
     let remap = |p: PointerValue<'ctx>| pp[st.index_of(p)];
     let load_f = |slot: usize, name: &str| -> FloatValue<'ctx> {
@@ -2099,6 +2113,11 @@ pub(super) fn emit_ctx_process<'ctx>(
                 }),
                 // Cycle 69: compile-time constants only (valid in any function of the module).
                 vc: f.vc,
+                tabw_pts: if f.kind == FilterKind::PdTab {
+                    st.tabw_pts(f.ym_ptr)
+                } else {
+                    f.tabw_pts
+                },
             }
         })
         .collect();
@@ -2223,7 +2242,9 @@ pub(super) fn emit_ctx_process<'ctx>(
             let entry = ctx.append_basic_block(mf, "entry");
             builder.position_at_end(entry);
             let c = mf.get_nth_param(0).unwrap().into_pointer_value();
-            let off = |p: PointerValue<'ctx>| st.slots.borrow()[st.index_of(p)].3;
+            let off = |p: PointerValue<'ctx>| {
+                (st.slot_byte_off(st.index_of(p)) / CTX_SLOT_BYTES) as usize
+            };
             let q = cl.queue.as_ref().expect("queue");
             let nowp = ctx_slot_ptr(builder, c, off(cl.now), "ctl_now");
             let base = ctx_slot_ptr(builder, c, off(q.base), "q_state");

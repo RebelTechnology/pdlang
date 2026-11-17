@@ -2132,6 +2132,7 @@ fn bgm_filt_hv<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::Hip => {
@@ -2210,6 +2211,7 @@ fn bgm_filt_hv<'ctx>(
                 g: Some(g),
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::Bp => {
@@ -2251,6 +2253,7 @@ fn bgm_filt_hv<'ctx>(
                     a2,
                 }),
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         _ => unreachable!("bgm_filt_hv: {:?}", kind),
@@ -2301,6 +2304,7 @@ fn bgm_filt_user<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::BiquadArgs | FilterKind::PdBiquad => {
@@ -2350,6 +2354,7 @@ fn bgm_filt_user<'ctx>(
                     a2: k(a2),
                 }),
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::PdRPole => {
@@ -2371,6 +2376,7 @@ fn bgm_filt_user<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::PdCPole => {
@@ -2396,6 +2402,7 @@ fn bgm_filt_user<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::CPole
@@ -2430,6 +2437,7 @@ fn bgm_filt_user<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::Vcf => {
@@ -2477,6 +2485,7 @@ fn bgm_filt_user<'ctx>(
                     f32t.const_float(qv[1] as f64),
                     f32t.const_float(qv[2] as f64),
                 ]),
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         _ => unreachable!("bgm_filt_user: {:?}", kind),
@@ -2558,6 +2567,7 @@ fn bgm_filt_pd<'ctx>(
                 g,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::PdVcf => {
@@ -2617,6 +2627,7 @@ fn bgm_filt_pd<'ctx>(
                 g: None,
                 bq: None,
                 vc: Some([f32t.const_float(*fc as f64), zero, zero]),
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::Samphold => {
@@ -2635,6 +2646,7 @@ fn bgm_filt_pd<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         _ => unreachable!("bgm_filt_pd: {:?}", kind),
@@ -2694,6 +2706,7 @@ fn bgm_filt_tab<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::PdTabOsc => {
@@ -2736,6 +2749,7 @@ fn bgm_filt_tab<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::PdTabPlay => {
@@ -2771,6 +2785,7 @@ fn bgm_filt_tab<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         FilterKind::PdTab => {
@@ -2792,25 +2807,36 @@ fn bgm_filt_tab<'ctx>(
                 &tw.alts[disc as usize - 1].data
             };
             let w = tabsig::TABW_BUF + cdata.len();
-            let base = match st.ctxp {
+            // Ctx ABI: a table of 256 points or more has its points in their own ctx block (`pts`), the
+            // header staying a hot slot (`StateAlloc::alloc_tabw`); else header and points are one slot.
+            let (base, pts) = match st.ctxp {
                 None => {
                     let aty = i32t.array_type(w as u32);
                     let g = module.add_global(aty, None, &format!("pdlang_tabw{}_st", i));
                     g.set_linkage(Linkage::Internal);
                     g.set_initializer(&aty.const_zero());
                     g.set_alignment(16);
-                    g.as_pointer_value()
+                    (g.as_pointer_value(), None)
                 }
-                Some(c) => st.alloc_words(&builder, c, i32t.into(), &format!("pdtabw{}_st", i), w),
+                Some(c) => st.alloc_tabw(&builder, c, &format!("pdtabw{}_st", i), cdata.len()),
             };
-            builder
-                .build_memset(
-                    base,
-                    4,
-                    module.get_context().i8_type().const_zero(),
-                    i32t.const_int(w as u64 * CTX_SLOT_BYTES, false),
-                )
-                .unwrap();
+            let zero_words = |p: PointerValue<'ctx>, words: usize| {
+                builder
+                    .build_memset(
+                        p,
+                        4,
+                        module.get_context().i8_type().const_zero(),
+                        i32t.const_int(words as u64 * CTX_SLOT_BYTES, false),
+                    )
+                    .unwrap();
+            };
+            match pts {
+                None => zero_words(base, w),
+                Some(p) => {
+                    zero_words(base, tabsig::TABW_BUF);
+                    zero_words(p, cdata.len());
+                }
+            }
             let wp = |k: usize, nm: &str| {
                 tabsig::tabw_word(&builder, i32t, base, i32t.const_int(k as u64, false), nm)
             };
@@ -2847,7 +2873,7 @@ fn bgm_filt_tab<'ctx>(
                 let g = tabsig::table_global(&module, f32t, &ts);
                 builder
                     .build_memcpy(
-                        wp(tabsig::TABW_BUF, "pdtabw_buf0"),
+                        pts.unwrap_or_else(|| wp(tabsig::TABW_BUF, "pdtabw_buf0")),
                         4,
                         g,
                         4,
@@ -2864,6 +2890,7 @@ fn bgm_filt_tab<'ctx>(
                 g: None,
                 bq: None,
                 vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
             }
         }
         _ => unreachable!("bgm_filt_tab: {:?}", kind),

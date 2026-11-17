@@ -23,29 +23,42 @@ pub(super) enum StateAbi {
 /// an f32 or i32 (osc~/phasor~ phase + inc, filter cells + coefficients, noise~
 /// LCG, s~/r~ var), so the layout is a flat array of 4-byte slots.
 pub(super) const CTX_SLOT_BYTES: u64 = 4;
-/// Host allocation alignment (and size granularity) of the ctx (STATE-ABI.md).
+/// Host allocation alignment (and size granularity) of the ctx (STATE-ABI.md), and of every block in it.
 const CTX_ALIGN: u64 = 16;
+/// A slot of this many 4-byte words (1 KB) or more is its own block (docs/DESIGN-memory.md 2.1); every
+/// smaller slot is in the hot block, block 0.
+pub(super) const BLOCK_MIN_WORDS: usize = 256;
+
+/// One ctx slot (ctx ABI): its name, pointer in `pdlang_init`, block, first word inside its block and size in
+/// 4-byte words. Pointers are opaque, so its element type lives on each load / store, not here.
+pub(super) struct Slot<'ctx> {
+    pub(super) name: String,
+    pub(super) ptr: PointerValue<'ctx>,
+    pub(super) block: usize,
+    pub(super) word: usize,
+    pub(super) words: usize,
+}
 
 /// The ONE state allocator (PLAN R13): every per-object state cell is created
 /// through `alloc`, so the render ABI gets the historical entry-block `alloca`
 /// (same type, same name => byte-identical IR) and the ctx ABI gets a slot in
-/// the host-owned context at the next 4-byte offset.
+/// the host-owned context.
+///
+/// Ctx layout (docs/DESIGN-memory.md 2.1, 2.2): a slot of [`BLOCK_MIN_WORDS`] or more is a block of its own,
+/// every other slot is in the hot block (block 0) at the next 4-byte word. The hot block comes first, then
+/// every other block in allocation order, each at the next 16-byte boundary and padded to a multiple of 16.
+/// A hot slot's offset is final when it is allocated; a block's offset is known only once the last hot slot
+/// is, so its pointer in `pdlang_init` is built with offset 0 and given its offset by [`Self::finish`].
 pub(super) struct StateAlloc<'ctx> {
     /// `Some(ctx)` (the `i8*` param of the current function) in the ctx ABI.
     pub(super) ctxp: Option<PointerValue<'ctx>>,
-    /// Ctx ABI only: (type, name, pointer-in-pdlang_init, first word, words) per
-    /// slot, in slot order. Every cell is one 4-byte word except a delay table
-    /// buffer (cycle 32), one slot of `capacity + 1` words.
-    #[allow(clippy::type_complexity)]
-    pub(super) slots: std::cell::RefCell<
-        Vec<(
-            BasicTypeEnum<'ctx>,
-            String,
-            PointerValue<'ctx>,
-            usize,
-            usize,
-        )>,
-    >,
+    /// Ctx ABI only: every slot, in allocation order.
+    pub(super) slots: std::cell::RefCell<Vec<Slot<'ctx>>>,
+    /// Ctx ABI only: (header slot, points slot) of each written table whose points are their own block
+    /// ([`Self::alloc_tabw`]).
+    tabw_split: std::cell::RefCell<Vec<(usize, usize)>>,
+    /// Set by [`Self::finish`]: the layout is final, no slot may be added.
+    finished: std::cell::Cell<bool>,
 }
 
 impl<'ctx> StateAlloc<'ctx> {
@@ -53,6 +66,8 @@ impl<'ctx> StateAlloc<'ctx> {
         StateAlloc {
             ctxp,
             slots: std::cell::RefCell::new(Vec::new()),
+            tabw_split: std::cell::RefCell::new(Vec::new()),
+            finished: std::cell::Cell::new(false),
         }
     }
 
@@ -69,21 +84,182 @@ impl<'ctx> StateAlloc<'ctx> {
         }
     }
 
-    /// Ctx ABI: one slot of `words` consecutive 4-byte words at the next offset.
+    /// Ctx ABI: one slot of `words` consecutive 4-byte words of element type `_ty`: its own block when it
+    /// has [`BLOCK_MIN_WORDS`] or more, else at the hot block's next word.
     pub(super) fn alloc_words(
         &self,
         builder: &Builder<'ctx>,
         c: PointerValue<'ctx>,
-        ty: BasicTypeEnum<'ctx>,
+        _ty: BasicTypeEnum<'ctx>,
         name: &str,
         words: usize,
     ) -> PointerValue<'ctx> {
-        let off = self.words();
-        let p = ctx_slot_ptr(builder, c, off, name);
-        self.slots
-            .borrow_mut()
-            .push((ty, name.to_string(), p, off, words));
+        self.alloc_slot(builder, c, name, words, words < BLOCK_MIN_WORDS)
+    }
+
+    /// Ctx ABI: one slot of `words` words, in the hot block when `hot`, else its own block.
+    fn alloc_slot(
+        &self,
+        builder: &Builder<'ctx>,
+        c: PointerValue<'ctx>,
+        name: &str,
+        words: usize,
+        hot: bool,
+    ) -> PointerValue<'ctx> {
+        assert!(
+            !self.finished.get(),
+            "ctx slot {} allocated after the layout is final",
+            name
+        );
+        let (block, word) = if hot {
+            (0, self.hot_words())
+        } else {
+            (self.blocks(), 0)
+        };
+        // A block's offset is set by `finish`; a hot slot's is final now.
+        let p = ctx_slot_ptr(builder, c, word, name);
+        self.slots.borrow_mut().push(Slot {
+            name: name.to_string(),
+            ptr: p,
+            block,
+            word,
+            words,
+        });
         p
+    }
+
+    /// `n` cells of type `ty` that stay in the hot block whatever their size (the queue block, `q_state`,
+    /// until it is split): as [`Self::alloc_array`] otherwise.
+    pub(super) fn alloc_hot_array(
+        &self,
+        builder: &Builder<'ctx>,
+        ty: inkwell::types::IntType<'ctx>,
+        name: &str,
+        n: usize,
+    ) -> PointerValue<'ctx> {
+        match self.ctxp {
+            None => entry_alloca(builder, ty.array_type(n as u32), name),
+            Some(c) => self.alloc_slot(builder, c, name, n, true),
+        }
+    }
+
+    /// Ctx ABI: a written table's slot `name` (eval/tabsig.rs `TABW_*`) of `n` points: (header, points).
+    /// With fewer than [`BLOCK_MIN_WORDS`] points it is one hot slot of `TABW_BUF + n` words and `points` is
+    /// `None`; else its `TABW_BUF`-word header is a hot slot and its points are their own block, the slot
+    /// `<name>_pts` (see [`Self::tabw_pts`]).
+    pub(super) fn alloc_tabw(
+        &self,
+        builder: &Builder<'ctx>,
+        c: PointerValue<'ctx>,
+        name: &str,
+        n: usize,
+    ) -> (PointerValue<'ctx>, Option<PointerValue<'ctx>>) {
+        use super::eval::tabsig::TABW_BUF;
+        if n < BLOCK_MIN_WORDS {
+            return (self.alloc_slot(builder, c, name, TABW_BUF + n, true), None);
+        }
+        let h = self.alloc_slot(builder, c, name, TABW_BUF, true);
+        let p = self.alloc_slot(builder, c, &format!("{}_pts", name), n, false);
+        let (hi, pi) = (self.index_of(h), self.index_of(p));
+        self.tabw_split.borrow_mut().push((hi, pi));
+        (h, Some(p))
+    }
+
+    /// Ctx ABI, once the layout is final: the word index, from a written table's header `hdr` (its pointer
+    /// in `pdlang_init`), of its first point: `TABW_BUF` when the points follow the header in one slot, else
+    /// the distance in words to its points block. Every index the kernels form from the header at or past
+    /// `TABW_BUF` adds this instead, so it addresses the points block.
+    pub(super) fn tabw_pts(&self, hdr: PointerValue<'ctx>) -> u64 {
+        let hi = self.index_of(hdr);
+        let split = self
+            .tabw_split
+            .borrow()
+            .iter()
+            .find(|(h, _)| *h == hi)
+            .copied();
+        match split {
+            None => super::eval::tabsig::TABW_BUF as u64,
+            Some((h, p)) => (self.slot_byte_off(p) - self.slot_byte_off(h)) / CTX_SLOT_BYTES,
+        }
+    }
+
+    /// Ctx ABI: the number of blocks so far (the hot block counts from the start).
+    pub(super) fn blocks(&self) -> usize {
+        // Blocks are numbered in allocation order, so the last non-hot slot holds the highest.
+        1 + self
+            .slots
+            .borrow()
+            .iter()
+            .rev()
+            .find(|s| s.block != 0)
+            .map_or(0, |s| s.block)
+    }
+
+    /// Ctx ABI: the 4-byte words allocated so far in the hot block.
+    fn hot_words(&self) -> usize {
+        self.slots
+            .borrow()
+            .iter()
+            .filter(|s| s.block == 0)
+            .map(|s| s.words)
+            .sum()
+    }
+
+    /// Ctx ABI: (byte offset, bytes) of each block in the back-to-back layout, block order: each starts at
+    /// the end of the one before and is a multiple of [`CTX_ALIGN`] bytes (the hot block may be empty).
+    pub(super) fn block_layout(&self) -> Vec<(u64, u64)> {
+        let mut words = vec![0usize; self.blocks()];
+        for s in self.slots.borrow().iter() {
+            words[s.block] += s.words;
+        }
+        let mut off = 0;
+        words
+            .iter()
+            .map(|w| {
+                let size = (*w as u64 * CTX_SLOT_BYTES).div_ceil(CTX_ALIGN) * CTX_ALIGN;
+                let at = off;
+                off += size;
+                (at, size)
+            })
+            .collect()
+    }
+
+    /// Ctx ABI: the byte offset in the ctx of every slot, slot order (its block's offset plus its place in
+    /// the block).
+    pub(super) fn slot_byte_offs(&self) -> Vec<u64> {
+        let lay = self.block_layout();
+        self.slots
+            .borrow()
+            .iter()
+            .map(|s| lay[s.block].0 + s.word as u64 * CTX_SLOT_BYTES)
+            .collect()
+    }
+
+    /// Ctx ABI: the byte offset in the ctx of slot `i`.
+    pub(super) fn slot_byte_off(&self, i: usize) -> u64 {
+        let s = &self.slots.borrow()[i];
+        self.block_layout()[s.block].0 + s.word as u64 * CTX_SLOT_BYTES
+    }
+
+    /// Ctx ABI: the layout is final (no slot is allocated after this): every non-hot slot's pointer in
+    /// `pdlang_init` gets its block's offset. A module with only hot slots is left as it was built.
+    pub(super) fn finish(&self) {
+        self.finished.set(true);
+        let lay = self.block_layout();
+        #[cfg(test)]
+        layout_tests::record(self, &lay);
+        for s in self.slots.borrow().iter().filter(|s| s.block != 0) {
+            let gep = s
+                .ptr
+                .as_instruction()
+                .expect("a ctx slot pointer is a GEP instruction on the ctx parameter");
+            let llctx = s.ptr.get_type().get_context();
+            let off = llctx.i32_type().const_int(lay[s.block].0, false);
+            assert!(
+                gep.set_operand(1, off),
+                "ctx slot GEP has an offset operand"
+            );
+        }
     }
 
     /// A pointer to `n` consecutive 4-byte cells of type `ty` (cycle 35: the
@@ -113,24 +289,19 @@ impl<'ctx> StateAlloc<'ctx> {
         }
     }
 
-    /// Ctx ABI: 4-byte words allocated so far.
-    fn words(&self) -> usize {
-        self.slots.borrow().iter().map(|s| s.4).sum()
-    }
-
     /// Ctx ABI: the slot index of a pointer this allocator returned in pdlang_init.
     pub(super) fn index_of(&self, p: PointerValue<'ctx>) -> usize {
         self.slots
             .borrow()
             .iter()
-            .position(|(_, _, q, _, _)| *q == p)
+            .position(|s| s.ptr == p)
             .expect("pointer was allocated by this StateAlloc")
     }
 
-    /// Ctx ABI: bytes the host must allocate (whole 16-byte units, at least one).
+    /// Ctx ABI: bytes the host must allocate: the end of the last block (whole 16-byte units, at least one).
     pub(super) fn ctx_size(&self) -> u64 {
-        let raw = self.words() as u64 * CTX_SLOT_BYTES;
-        raw.div_ceil(CTX_ALIGN).max(1) * CTX_ALIGN
+        let end = self.block_layout().last().map_or(0, |(o, s)| o + s);
+        end.max(CTX_ALIGN)
     }
 }
 
@@ -2475,3 +2646,8 @@ pub(super) fn build_ctl_rt<'ctx>(
 #[cfg(test)]
 #[path = "pdtimed_cycle146_tests.rs"]
 mod pdtimed_cycle146_tests;
+
+// The ctx's block layout (`StateAlloc`): blocks, offsets, the written-table split.
+#[cfg(test)]
+#[path = "rt/layout_tests.rs"]
+mod layout_tests;

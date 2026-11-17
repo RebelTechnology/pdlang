@@ -595,7 +595,8 @@ pub(super) fn build_queue_init<'ctx>(
     let f32t = llctx.f32_type();
     let msk = queue_ms_consts(q);
     let lay = QLayout::of(q, msk.len());
-    let base = st.alloc_array(builder, i32t, "q_state", lay.words);
+    // The queue block stays in the ctx's hot block whatever its size (docs/DESIGN-memory.md 2.1).
+    let base = st.alloc_hot_array(builder, i32t, "q_state", lay.words);
     let st_i = |w: usize, v: IntValue<'ctx>, nm: &str| {
         builder.build_store(qwc(builder, base, w, nm), v).unwrap();
     };
