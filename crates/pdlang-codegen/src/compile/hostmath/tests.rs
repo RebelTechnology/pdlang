@@ -2,7 +2,7 @@
 //! leave alone, and through `compile::build` on a patch of each mode.
 
 use super::*;
-use crate::compile::{build, Abi, Request};
+use crate::compile::{build, Abi, Precision, Request};
 use inkwell::context::Context;
 use inkwell::values::{BasicMetadataValueEnum, CallSiteValue, InstructionOpcode};
 use pdlang_front::pdparse::CompatMode;
@@ -232,6 +232,16 @@ const MATHS: &str = "#N canvas 0 0 450 300 12;\n\
 
 /// The module `compile::build` makes of `text` in `compat`, as text, with `-fmath=host` or not.
 fn ir_of(text: &str, compat: CompatMode, math_host: bool) -> String {
+    ir_of_precision(text, compat, math_host, Precision::Double)
+}
+
+/// [`ir_of`] with `-fprecision=` as well.
+fn ir_of_precision(
+    text: &str,
+    compat: CompatMode,
+    math_host: bool,
+    precision: Precision,
+) -> String {
     let ctx = Context::create();
     let req = Request {
         path: "phostmath_test.pd",
@@ -244,6 +254,7 @@ fn ir_of(text: &str, compat: CompatMode, math_host: bool) -> String {
         include: &[],
         finite_math_only: false,
         math_host,
+        precision,
     };
     let (m, _) = build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .unwrap_or_else(|_| panic!("the maths patch builds in {:?}", compat));

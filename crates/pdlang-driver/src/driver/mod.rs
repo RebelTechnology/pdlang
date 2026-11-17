@@ -465,6 +465,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         include: &o.include,
         finite_math_only: o.finite_math_only(),
         math_host: o.math_host,
+        precision: o.precision(),
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.

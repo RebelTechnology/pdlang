@@ -1801,6 +1801,9 @@ pub(super) fn libm_call_f32<'ctx>(
 /// A NaN input takes the `comiss` branches (mtof~ / dbtopow~ / dbtorms~ clamp it to M, ftom~ -1500,
 /// powtodb~ / rmstodb~ 0). libpd.a's 4-wide main loop calls glibc's libmvec `_ZGVbN2v_exp` / `_ZGVbN2v_log`
 /// rather than `exp` / `log`; after the rounding to float the two agree on every probe measured (RESULTS.md).
+///
+/// Under `-fprecision=single` ([`crate::compile::lowering_precision`]) the kernel is
+/// [`pd_acoustic_single_f32`] instead.
 pub(super) fn pd_acoustic_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -1808,6 +1811,9 @@ pub(super) fn pd_acoustic_f32<'ctx>(
     op: UnOp,
     x: FloatValue<'ctx>,
 ) -> FloatValue<'ctx> {
+    if crate::compile::lowering_precision() == crate::compile::Precision::Single {
+        return pd_acoustic_single_f32(module, builder, f32t, op, x);
+    }
     use inkwell::FloatPredicate as FP;
     use pdlang_control::control::pd_acoustic_k as K;
     let b = builder;
@@ -1864,6 +1870,91 @@ pub(super) fn pd_acoustic_f32<'ctx>(
         _ => unreachable!("pd_acoustic_f32 called with {:?}", op),
     }
 }
+
+/// The binary32 constants of [`pd_acoustic_single_f32`]: each double of `control::pd_acoustic_k`
+/// rounded to float, as C rounds `.0577622650f` or `(float)(LOGTEN * 0.05)` (the unit tests check
+/// the literal ones against their decimal text).
+pub(super) fn pd_acoustic_k_f32(bits: u64) -> f32 {
+    f64::from_bits(bits) as f32
+}
+
+/// `-fprecision=single`: [`pd_acoustic_f32`]'s d_math.c forms in binary32 throughout, Pd's formula with
+/// float constants, the float libm function (`expf` / `logf`, `nobuiltin`; `-fmath=host` makes them
+/// `pdlang_expf` / `pdlang_logf`) and float arithmetic in Pd's order, no flags (C4); the compares and
+/// clamps are the double kernel's:
+/// - mtof~: `x <= -1500` -> 0; else `B * expf(A * (x < 1499 ? x : 1499))`.
+/// - ftom~: `x > 0` ? `B * logf(A * x)` : -1500.
+/// - powtodb~ / rmstodb~: `x <= 0` -> 0; else `r = 100 + K * logf(x)`, `r > 0 ? r : 0`.
+/// - dbtopow~ / dbtorms~: `x <= 0` -> 0; else `expf(K * ((x < M ? x : M) - 100))` (M = 870 / 485).
+///
+/// These are `harness/inexact/kernel_err.c`'s `single` case (docs/DESIGN-inexact.md section 3), whose
+/// worst errors set the `single:` limits of `harness/inexact/limits.tsv`.
+pub(super) fn pd_acoustic_single_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    op: UnOp,
+    x: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as FP;
+    use pdlang_control::control::pd_acoustic_k as K;
+    let b = builder;
+    let kf = |v: f32| f32t.const_float(v.into());
+    let kb = |bits: u64| kf(pd_acoustic_k_f32(bits));
+    let sel = |c, p: FloatValue<'ctx>, q: FloatValue<'ctx>| {
+        b.build_select(c, p, q, "pdsa_s")
+            .unwrap()
+            .into_float_value()
+    };
+    let cmp =
+        |p: FP, v: FloatValue<'ctx>, k: f32| b.build_float_compare(p, v, kf(k), "pdsa_c").unwrap();
+    let clamp = |m: f32| sel(cmp(FP::OLT, x, m), x, kf(m));
+    let mul = |p, q| b.build_float_mul(p, q, "pdsa_m").unwrap();
+    let name = match op.intrinsic() {
+        "exp" => "expf",
+        _ => "logf",
+    };
+    let call = |v: FloatValue<'ctx>| libm_call_f32(module, b, f32t, name, &[v]);
+    match op {
+        UnOp::PdMtof => {
+            let lo = cmp(FP::OLE, x, -1500.0);
+            let e = call(mul(kb(K::MTOF_A), clamp(1499.0)));
+            sel(lo, kf(0.0), mul(kb(K::MTOF_B), e))
+        }
+        UnOp::PdFtom => {
+            let pos = cmp(FP::OGT, x, 0.0);
+            let l = call(mul(kb(K::FTOM_A), x));
+            sel(pos, mul(kb(K::FTOM_B), l), kf(-1500.0))
+        }
+        UnOp::PdPowtodb | UnOp::PdRmstodb => {
+            let kk = if op == UnOp::PdPowtodb {
+                K::POWTODB_K
+            } else {
+                K::RMSTODB_K
+            };
+            let le = cmp(FP::OLE, x, 0.0);
+            let l = mul(kb(kk), call(x));
+            let r = b.build_float_add(kf(100.0), l, "pdsa_a").unwrap();
+            sel(le, kf(0.0), sel(cmp(FP::OGT, r, 0.0), r, kf(0.0)))
+        }
+        UnOp::PdDbtopow | UnOp::PdDbtorms => {
+            let (m, kk) = if op == UnOp::PdDbtopow {
+                (870.0, K::DBTOPOW_K)
+            } else {
+                (485.0, K::DBTORMS_K)
+            };
+            let le = cmp(FP::OLE, x, 0.0);
+            let d = b.build_float_sub(clamp(m), kf(100.0), "pdsa_b").unwrap();
+            sel(le, kf(0.0), call(mul(kb(kk), d)))
+        }
+        _ => unreachable!("pd_acoustic_single_f32 called with {:?}", op),
+    }
+}
+
+/// `-fprecision=single`'s signal acoustic kernels: IR shape, constants, values and the default build unchanged.
+#[cfg(test)]
+#[path = "kernels/precision_tests.rs"]
+mod precision_tests;
 
 /// store `val` to `base[idx]` (f32).
 pub(super) fn store_at<'ctx>(

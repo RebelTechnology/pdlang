@@ -185,6 +185,10 @@ pub struct Patch {
     /// the lowering as one value. `Pdlang` is the default since cycle 112 (D1); `Hvcc` is the output
     /// every cycle before 104 produced.
     pub compat: CompatMode,
+    /// `-fprecision=<double|single>` (docs/DESIGN-inexact.md section 5), carried to the lowering as
+    /// `compat` is: the floating-point width of the maths the pd modes compute in double as Pd does.
+    /// hvcc mode ignores it (it is single precision already).
+    pub precision: Precision,
     /// Cycle 153 (w1-taboscmark, B88): the indices of the `sig~ 0` nodes `lower::eval::tabsig::tabosc_scalar_inlets`
     /// inserted in front of a pd-mode `tabosc4~` (Pd's scalar frequency inlet); empty for every other patch. Pd's
     /// DSP-order model drops exactly these nodes (they are no Pd object), never a user's own `sig~ 0`. Every
@@ -217,6 +221,35 @@ pub enum CompatMode {
     /// differences listed in [`OWL_KERNELS`] (queried with [`CompatMode::owl`]), and the driver's
     /// fast-math state on by default.
     Owl,
+}
+
+/// The `-fprecision=<double|single>` switch (docs/DESIGN-inexact.md section 5): where Pd computes in
+/// double, `Double` keeps Pd's double (the default, the exact build) and `Single` computes in binary32
+/// (Pd's formula with float constants, the float libm function, float arithmetic in Pd's order; an
+/// inexact build in the pd modes, judged by tolerance). hvcc and owl mode are binary32 throughout
+/// whatever it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Precision {
+    #[default]
+    Double,
+    Single,
+}
+
+impl Precision {
+    /// Parse the value of `-fprecision=<v>`: `double` or `single`; anything else is `None`.
+    pub fn parse(v: &str) -> Option<Precision> {
+        match v {
+            "double" => Some(Precision::Double),
+            "single" => Some(Precision::Single),
+            _ => None,
+        }
+    }
+
+    /// Whether a pd-mode (`mode.follows_pd()`) kernel computes in binary32 where Pd uses double:
+    /// `Single` in libpd or pdlang mode; never in hvcc / owl mode (their kernels are hvcc's).
+    pub fn single_in(self, mode: CompatMode) -> bool {
+        self == Precision::Single && mode.follows_pd()
+    }
 }
 
 /// Cycle 111 (D1 step 2): one pdlang-mode deviation from libpd, a faster kernel that stays virtually

@@ -68,9 +68,18 @@ pub(crate) struct Options {
     /// `-fmath=host` (the last `-fmath=` wins; default `libm`): the transcendental maths calls
     /// the host's `pdlang_*` imports (`pdlang_codegen::compile::hostmath`).
     pub(crate) math_host: bool,
+    /// `-fprecision=<double|single>`, the last one; `None` = not given (double in the pd modes).
+    /// [`Options::precision`] is the resolved value.
+    pub(crate) precision_flag: Option<pdlang_front::pdparse::Precision>,
 }
 
 impl Options {
+    /// The precision the compile uses: the last `-fprecision=`, else `double` (which hvcc and owl
+    /// mode ignore: they are single precision throughout).
+    pub(crate) fn precision(&self) -> pdlang_front::pdparse::Precision {
+        self.precision_flag.unwrap_or_default()
+    }
+
     /// The fast-math state the compile uses: on by `-ffast-math` / `-ffinite-math-only`, or by
     /// default in owl mode unless a later `-fno-fast-math` / `-fno-finite-math-only` turned it off.
     pub(crate) fn finite_math_only(&self) -> bool {
@@ -163,6 +172,14 @@ OPTIONS:
                           the object calls pdlang_<libm name> (pdlang_expf, pdlang_pow, ...),
                           with libm's signature, and the host defines each one (-emit-header
                           declares them). Not with -fcompat=owl.
+  -fprecision=<double|single>
+                          The width of the maths that vanilla Pd computes in double (libpd and
+                          pdlang mode): double, as Pd (the default), or single: binary32, Pd's
+                          formula with float constants and the float libm function. Faster on
+                          a single-precision FPU (Cortex-M4F); the output is close to Pd's, not
+                          exact. Implemented for the signal mtof~, ftom~, dbtorms~, rmstodb~,
+                          dbtopow~ and powtodb~. hvcc and owl mode are single precision already:
+                          single changes nothing there and double is an error.
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
@@ -221,6 +238,7 @@ const KNOWN: &[&str] = &[
     "-fdiagnostics-format=",
     "-fcompat=",
     "-fmath=",
+    "-fprecision=",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -349,6 +367,22 @@ fn parse_math(value: &str) -> Result<bool, UsageError> {
     }
 }
 
+/// The value of `-fprecision=<v>`: `double` or `single`.
+fn parse_precision(value: &str) -> Result<pdlang_front::pdparse::Precision, UsageError> {
+    pdlang_front::pdparse::Precision::parse(value).ok_or_else(|| UsageError {
+        message: format!("invalid value '{}' in '-fprecision={}'", value, value),
+        notes: vec!["the values are: double (the default) and single".to_string()],
+    })
+}
+
+/// The error for `-fprecision=double` in hvcc or owl mode (`mode` is the `-fcompat=` value).
+fn precision_double_error(mode: &str) -> UsageError {
+    err(format!(
+        "'-fprecision=double' is not supported with '-fcompat={}': {} mode is single precision",
+        mode, mode
+    ))
+}
+
 /// The note under `-fmath=host` with `-fcompat=owl`.
 const MATH_OWL_NOTE: &str = "owl mode calls OwlProgram's kernels itself; for the OWL build use -fcompat=hvcc or pdlang with -fmath=host and the host's maths map";
 
@@ -392,6 +426,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         finite_math: None,
         no_finite_math: false,
         math_host: false,
+        precision_flag: None,
     };
     let mut inputs: Vec<String> = Vec::new();
     // `-march=<cpu>`, the last one; checked against the target after every option is read.
@@ -471,6 +506,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
                 o.compat = parse_compat(&a["-fcompat=".len()..])?;
             }
             _ if a.starts_with("-fmath=") => o.math_host = parse_math(&a["-fmath=".len()..])?,
+            _ if a.starts_with("-fprecision=") => {
+                o.precision_flag = Some(parse_precision(&a["-fprecision=".len()..])?)
+            }
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
                 o.output = Some(a[2..].to_string());
@@ -512,6 +550,14 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             message: "invalid argument '-fmath=host' not allowed with '-fcompat=owl'".to_string(),
             notes: vec![MATH_OWL_NOTE.to_string()],
         });
+    }
+    if o.precision_flag == Some(pdlang_front::pdparse::Precision::Double) && o.compat.follows_hvcc()
+    {
+        let mode = match o.compat {
+            pdlang_front::pdparse::CompatMode::Owl => "owl",
+            _ => "hvcc",
+        };
+        return Err(precision_double_error(mode));
     }
     if o.depfile_path.is_some() && !o.depfile {
         return Err(err("'-MF' needs '-MD'"));
@@ -839,6 +885,7 @@ mod tests {
             "-fno-fast-math",
             "-fno-finite-math-only",
             "-fmath=<libm|host>",
+            "-fprecision=<double|single>",
             "--max-sample-rate",
             "--noise-seed",
             "--random-seed",
@@ -894,5 +941,93 @@ mod tests {
         }
         assert!(!host(&["-fcompat=owl", "-fmath=libm"]));
         assert_eq!(suggestion("--fmath"), Some("-fmath="));
+    }
+
+    /// `-fprecision=`: `double` by default, `single` or `double` as given, the last one wins, with
+    /// every target and with `-fmath=host` / `-ffast-math`; another value is clang's "invalid value"
+    /// with the values in a note; `double` in hvcc or owl mode (either order) is refused, `single`
+    /// there is accepted.
+    #[test]
+    fn fprecision_is_parsed() {
+        use pdlang_front::pdparse::Precision::{Double, Single};
+        let prec = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            let o = opts(&v);
+            (o.precision_flag, o.precision())
+        };
+        assert_eq!(prec(&[]), (None, Double));
+        assert_eq!(prec(&["-fprecision=double"]), (Some(Double), Double));
+        assert_eq!(prec(&["-fprecision=single"]), (Some(Single), Single));
+        assert_eq!(
+            prec(&["-fprecision=single", "-fprecision=double"]),
+            (Some(Double), Double)
+        );
+        assert_eq!(
+            prec(&["-fprecision=double", "-fprecision=single"]),
+            (Some(Single), Single)
+        );
+        for m in ["libpd", "pdlang"] {
+            let c = format!("-fcompat={m}");
+            for t in ["--target=wasm32", "--target=thumbv7em-none-eabihf"] {
+                for p in ["-fprecision=single", "-fprecision=double"] {
+                    let o = opts(&[c.as_str(), t, p, "-fmath=host", "-ffast-math", "x.pd"]);
+                    assert_eq!(
+                        o.precision() == Single,
+                        p.ends_with("single"),
+                        "{m} {t} {p}"
+                    );
+                    assert!(o.math_host);
+                }
+            }
+        }
+        for m in ["hvcc", "owl"] {
+            let c = format!("-fcompat={m}");
+            assert_eq!(prec(&[c.as_str(), "-fprecision=single"]).1, Single);
+            assert_eq!(prec(&[c.as_str()]), (None, Double));
+            let want = format!(
+                "'-fprecision=double' is not supported with '-fcompat={m}': {m} mode is single precision"
+            );
+            for a in [
+                [c.as_str(), "-fprecision=double"],
+                ["-fprecision=double", c.as_str()],
+            ] {
+                let e = p(&[a[0], a[1], "x.pd"]).expect_err("hvcc mode refuses double");
+                assert_eq!(e.message, want);
+                assert!(e.notes.is_empty());
+            }
+            // The last -fprecision= is the one refused or accepted.
+            let e = p(&[
+                c.as_str(),
+                "-fprecision=single",
+                "-fprecision=double",
+                "x.pd",
+            ])
+            .expect_err("the last one is double");
+            assert_eq!(e.message, want);
+            assert_eq!(
+                prec(&[c.as_str(), "-fprecision=double", "-fprecision=single"]).1,
+                Single
+            );
+        }
+        assert_eq!(
+            p(&["-fcompat=hvcc", "-fprecision=double", "x.pd"])
+                .expect_err("hvcc")
+                .message,
+            "'-fprecision=double' is not supported with '-fcompat=hvcc': hvcc mode is single precision"
+        );
+        for v in ["half", "", "Single", "float"] {
+            let a = format!("-fprecision={v}");
+            let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
+            assert_eq!(
+                e.message,
+                format!("invalid value '{v}' in '-fprecision={v}'")
+            );
+            assert_eq!(
+                e.notes,
+                vec!["the values are: double (the default) and single"]
+            );
+        }
+        assert_eq!(suggestion("--fprecision"), Some("-fprecision="));
     }
 }
