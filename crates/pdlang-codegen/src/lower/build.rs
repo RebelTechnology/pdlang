@@ -479,6 +479,11 @@ fn build_graph_module_inner<'ctx>(
         &ctl_rt,
         sigs,
     );
+    // Owl mode's maths kernels (docs/DESIGN-owl-mode.md O1-O3): renamed here, before the mid-end
+    // runs, so it never folds or rewrites the libm names the lowering emitted.
+    if patch.compat == pdparse::CompatMode::Owl {
+        super::owl::retarget_owl_maths(&module, patch.compat);
+    }
     Ok(module)
 }
 
