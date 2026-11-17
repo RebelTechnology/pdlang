@@ -2100,15 +2100,6 @@ fm_gate () {
   say "fm-gate tier: PASS"
 }
 
-# example tier, also a leg of `full` (docs/USER-GUIDE.md): the user guide is RUN, not just written. examples/check_example.py
-#  * runs every `sh gate` / `sh gate-fail` block of docs/USER-GUIDE.md from the repo root with `pdlang` = $bin (the host program of
-#    examples/host-c built for native, wasm32 (run under wasmtime) and thumbv7em (linked) by the guide's own commands), compares each
-#    `text gate-expect` block with the command's output, and checks that a gate-fail command exits 1 and writes no output file;
-#  * compares the audio the native and the wasm32 host programs wrote, byte for byte, with the harness path on the same patch,
-#    parameter events and block count (pdlang render-emit-ctx[-wasm] + harness/pdlang_param_shim.c), plus the print trace, and
-#    requires a render with other parameter values to differ (so the comparison cannot pass vacuously);
-#  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from docs/STATUS.md) and checks that a stale copy fails.
-# Regenerate the page after editing docs/STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
 # hostmath leg of `full`: -fmath=host with the libm map (examples/host-c/hostmath_libm.c) renders exactly what the
 # default build renders, every probe of harness/testdata/hostmath/ in every mode (harness/hostmath_check.sh).
 hostmath_run () {
@@ -2118,6 +2109,15 @@ hostmath_run () {
     || fail "hostmath: an -fmath=host render differs from the default build's, or a libm call is left"
 }
 
+# example tier, also a leg of `full` (docs/USER-GUIDE.md): the user guide is RUN, not just written. examples/check_example.py
+#  * runs every `sh gate` / `sh gate-fail` block of docs/USER-GUIDE.md from the repo root with `pdlang` = $bin (the host program of
+#    examples/host-c built for native, wasm32 (run under wasmtime) and thumbv7em (linked) by the guide's own commands), compares each
+#    `text gate-expect` block with the command's output, and checks that a gate-fail command exits 1 and writes no output file;
+#  * compares the audio the native and the wasm32 host programs wrote, byte for byte, with the harness path on the same patch,
+#    parameter events and block count (pdlang render-emit-ctx[-wasm] + harness/pdlang_param_shim.c), plus the print trace, and
+#    requires a render with other parameter values to differ (so the comparison cannot pass vacuously);
+#  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from docs/STATUS.md) and checks that a stale copy fails.
+# Regenerate the page after editing docs/STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
 example_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)

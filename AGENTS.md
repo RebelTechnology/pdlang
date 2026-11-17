@@ -154,6 +154,8 @@ Tests, probes and evidence:
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path, so `pow.pd`
   shadows `pow` for every other probe.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
+  The lowering folds `*~ 0` and drops what feeds only it: a probe that checks the code emitted upstream of the
+  carrier also wires that code to `dac~` another way.
   A loadbang-only `line -> sig~` probe is refused by the static route although the queue builds it: an idle `[r pin]` sends it to the queue.
 - A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: Pd's console
   posts enter the trace like a [print] line, and only the by-value compare drops them.
