@@ -1,5 +1,5 @@
 //! Cycle 116 (w1-pdrandom, D2): Pd's `random` under libpd / pdlang on the static, timed and run-time-queue paths
-//! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random` and its seed requirement (C3). The renders vs
+//! (`pdrandom.rs`, x_misc.c:42-99); hvcc mode keeps hvcc's `__random` (C3). The renders vs
 //! libpd are `35ea9b65:harness/evidence/pdrandom-cycle116/`.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -100,7 +100,7 @@ fn static_messages_follow_pd() {
 }
 
 /// With `--random-seed`, seed k is box k's raw state in the pd modes (no 0 -> 1 mapping); the count rule is hvcc
-/// mode's.
+/// mode's: a shorter list defaults the rest, a longer one is an error.
 #[test]
 fn supplied_seed_is_the_raw_state() {
     let body = "#X obj 0 0 random 5;\n#X obj 0 0 random 7;\n#X obj 0 0 print;\n";
@@ -111,9 +111,13 @@ fn supplied_seed_is_the_raw_state() {
         (m[&0], m[&1]),
         (pd_random_init_state(0), pd_random_init_state(1))
     );
-    assert!(random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3])))
-        .unwrap_err()
-        .contains("2 random object(s) but 1"));
+    let m = random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3]))).unwrap();
+    assert_eq!((m[&0], m[&1]), (3, pd_random_init_state(1)));
+    assert!(
+        random_seed_map(&pp(body, CompatMode::Libpd, Some(vec![3, 4, 5])))
+            .unwrap_err()
+            .contains("patch has 2 random object(s) but 3 random seed(s) were supplied")
+    );
 }
 
 /// The timed path (a `delay` before the draw): the draws keep Pd's state.
@@ -206,18 +210,26 @@ fn queue_seed_values() {
     assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
 }
 
-/// hvcc mode (C3): an unseeded `random` keeps its refusals on both paths and never builds `__pd_random`.
+/// hvcc mode: an unseeded `random` keeps hvcc's `__random`, seeded through `cRandom_init` with the default seed
+/// (the plan equals the explicit default list's) on both paths, and never builds `__pd_random`.
 #[test]
 fn hvcc_mode_unchanged() {
     let st = "#X obj 0 0 loadbang;\n#X obj 0 0 random 100;\n#X obj 0 0 print R;\n\
               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let e = ControlPlan::build(&pp(st, CompatMode::Hvcc, None)).unwrap_err();
-    assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+    let dflt = Some(vec![pd_random_init_state(0) as i64]);
+    assert_eq!(
+        format!("{:?}", ControlPlan::build(&pp(st, CompatMode::Hvcc, None))),
+        format!(
+            "{:?}",
+            ControlPlan::build(&pp(st, CompatMode::Hvcc, dflt.clone()))
+        )
+    );
     let q =
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 random 1000;\n#X obj 0 0 print R;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
-    let e = build_queue(&pp(q, CompatMode::Hvcc, None)).unwrap_err();
-    assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+    let d = build_queue(&pp(q, CompatMode::Hvcc, None)).unwrap();
+    let e = build_queue(&pp(q, CompatMode::Hvcc, dflt)).unwrap();
+    assert_eq!(format!("{:?}", d), format!("{:?}", e));
     let q = build_queue(&pp(q, CompatMode::Hvcc, Some(vec![12345]))).unwrap();
     assert!(!q.targets.iter().any(|t| t
         .body

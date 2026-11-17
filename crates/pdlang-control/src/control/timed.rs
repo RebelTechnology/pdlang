@@ -88,7 +88,8 @@ const TIMED_NEW: [&str; 14] = [
     LIB_LOADBANG_TIE_REFUSAL,
 ];
 
-/// Cycle 47: a `random` output that depends on hvcc's compile-time seed.
+/// A `__random` output that depends on hvcc's compile-time seed. Every user `random` box has a seed (supplied or
+/// default, `random_seed_map`), so this is left for a `__random` with no user box behind it.
 pub(crate) const RANDOM_SEED_REFUSAL: &str =
     "a `random` that outputs before a `seed` message has set \
      its state: hvcc seeds every `__random` at compile time with Python's unseeded \

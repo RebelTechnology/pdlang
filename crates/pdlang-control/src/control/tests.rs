@@ -985,10 +985,13 @@ fn ctlmath_refusals() {
     );
     // the remaining value-computation classes keep their old text (B26);
     // cycle 43: `f` into a print is lowered, `list` stays refused. Cycle 47: `random` is
-    // libs/pd/random.pd now; an output before any `seed` is refused for its real cause
-    // (hvcc's build-dependent compile-time seed; no corpus-errors row carried the old text).
-    let e = one("random 4", "1").unwrap_err();
-    assert!(e.contains(RANDOM_SEED_REFUSAL), "{}", e);
+    // libs/pd/random.pd now; an output before any `seed` draws from the box's default seed
+    // (`pd_random_init_state(0)` through `cRandom_init`).
+    let (_, f) = random_step(pd_random_init_state(0));
+    assert_eq!(
+        prints(&one("random 4", "1").unwrap().unwrap()),
+        vec![format!("print: {}", (f * 4.0).floor())]
+    );
     assert_eq!(prints(&one("f", "1").unwrap().unwrap()), vec!["print: 1"]);
 }
 

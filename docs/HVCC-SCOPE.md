@@ -31,8 +31,9 @@ Two verdicts on the same probe file: **hvcc** = `hvcc.compile_dataflow` in the i
 its first error; Python's `random` pinned so the cRandom_init seeds are fixed) and **hvcc mode** = `pdlang
 -fcompat=hvcc -c` (`lowered`, `refused: <first error line>`, `unknown` or `error`). A probe the static route refuses
 is compiled again with vanilla.py's idle `[r pin]` queue variant (`lowered: on the run-time queue route only`: `log`),
-and a refusal for a missing noise~ / random seed again with the seeds of hvcc's own C (`lowered: with hvcc's seeds`:
-`noise~`, `random`), so a lowered row means pdlang compiles the probe, not that its output was compared (the suites
+and a refusal for a missing noise~ / random seed again with the seeds of hvcc's own C (`lowered: with hvcc's seeds`;
+no row needs it now that hvcc mode seeds an unseeded `noise~` / `random` with its default, docs/CLI.md
+`--noise-seed`), so a lowered row means pdlang compiles the probe, not that its output was compared (the suites
 below compare output).
 
 **The suites table** (`35ea9b65:harness/evidence/hvscope-cycle162/leg_counts.py`, from this cycle's leg logs in
@@ -52,8 +53,8 @@ K = methods hvcc does not skip).
 | Supported Abstractions | 10 | 3 | 3 | 0 |
 | **total** | **214** | **206** | **200** | **6** |
 
-Of the 200 lowered rows, 197 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
-hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
+Of the 200 lowered rows, 199 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
+run-time queue route. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it

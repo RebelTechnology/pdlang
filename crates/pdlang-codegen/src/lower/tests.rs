@@ -2570,25 +2570,96 @@ fn two_noises_get_two_slots_seeded_in_file_order() {
     assert_ne!(jit_render_blocks(&m2, 32, 2), out);
 }
 
-/// Missing seed / wrong seed count are honest hard errors; noise-free patches
-/// still build unseeded (byte-identical path), but reject a stray seed list.
+/// A missing seed is the default `pd_noise_init_state(k)` (the same IR as the explicit default list); a shorter
+/// list defaults the rest; a longer list is a hard error naming both counts; noise-free patches still build
+/// unseeded (byte-identical path), but reject a stray seed list.
 #[test]
 fn noise_missing_or_mismatched_seed_is_error() {
     let ctx = Context::create();
+    let ir_of = |p: &Patch, s: Option<&[i64]>| {
+        build_module_from_graph_seeded(&ctx, "m", p, s)
+            .unwrap()
+            .print_to_string()
+            .to_string()
+    };
     let patch = pdparse::parse_patch_hvcc(TEST_NOISE_PD).unwrap();
-    let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("noise~") && err.contains("no seed"), "{}", err);
+    let d0 = i64::from(pd_noise_init_state(0));
+    let d1 = i64::from(pd_noise_init_state(1));
+    assert_eq!(
+        build_module_from_graph(&ctx, "m", &patch)
+            .unwrap()
+            .print_to_string()
+            .to_string(),
+        ir_of(&patch, Some(&[d0]))
+    );
     let err = build_module_from_graph_seeded(&ctx, "m", &patch, Some(&[1, 2])).unwrap_err();
     assert!(
-        err.contains("1 noise~") && err.contains("2 noise seed"),
+        err.contains("patch has 1 noise~ object(s) but 2 noise seed(s) were supplied"),
         "{}",
         err
     );
     let p2 = pdparse::parse_patch_hvcc(TEST_NOISE2_ASYM_PD).unwrap();
-    assert!(build_module_from_graph_seeded(&ctx, "m", &p2, Some(&[1])).is_err());
+    assert_eq!(ir_of(&p2, Some(&[1])), ir_of(&p2, Some(&[1, d1])));
+    assert_eq!(ir_of(&p2, None), ir_of(&p2, Some(&[d0, d1])));
+    assert_ne!(ir_of(&p2, Some(&[1])), ir_of(&p2, None));
     let osc = pdparse::parse_patch_hvcc(TEST_OSC_PD).unwrap();
     assert!(build_module_from_graph(&ctx, "m", &osc).is_ok());
     assert!(build_module_from_graph_seeded(&ctx, "m", &osc, Some(&[1])).is_err());
+}
+
+/// hvcc mode without seeds: `noise~` at the top level and in an abstraction instantiated twice, and a metro-driven
+/// `random` (top level and in the abstraction) setting `osc~` frequencies, build and render exactly as with the
+/// explicit default lists (`pd_noise_init_state(k)` / the control crate's `pd_random_init_state(k)`, file order).
+#[test]
+fn hvcc_default_seeds_render_as_the_explicit_default_lists() {
+    let dir = std::env::temp_dir().join(format!("pdlang_hvseed_lower_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let abs = "#N canvas 0 0 300 200 10;\n#X obj 0 0 inlet;\n#X obj 0 0 random 300;\n#X obj 0 0 + 200;\n\
+               #X obj 0 0 osc~;\n#X obj 0 0 noise~;\n#X obj 0 0 *~ 0.1;\n#X obj 0 0 +~;\n#X obj 0 0 outlet~;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 6 0;\n\
+               #X connect 4 0 5 0;\n#X connect 5 0 6 1;\n#X connect 6 0 7 0;\n";
+    std::fs::write(dir.join("phvseedl_voice.pd"), abs).unwrap();
+    let root = "#N canvas 0 0 400 300 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 2;\n#X obj 0 0 phvseedl_voice;\n\
+                #X obj 0 0 noise~;\n#X obj 0 0 phvseedl_voice;\n#X obj 0 0 random 100;\n#X obj 0 0 osc~;\n\
+                #X obj 0 0 dac~;\n#X obj 0 0 *~ 0.2;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 1 0 4 0;\n#X connect 1 0 5 0;\n#X connect 5 0 6 0;\n#X connect 2 0 7 0;\n\
+                #X connect 3 0 8 0;\n#X connect 8 0 7 0;\n#X connect 4 0 7 1;\n#X connect 6 0 7 1;\n";
+    let path = dir.join("phvseedl_root.pd");
+    let load = |rs: Option<Vec<i64>>| {
+        let mut p = pdlang_front::pdtree::load_patch_file(path.to_str().unwrap(), root)
+            .map(pdparse::hvcc_mode)
+            .expect("loads");
+        p.random_seeds = rs;
+        p
+    };
+    let noise_dflt: Vec<i64> = (0..3).map(|k| i64::from(pd_noise_init_state(k))).collect();
+    // `pd_random_init_state` (control/pdrandom.rs): Pd's `makeseed` sequence, the default the control crate uses.
+    let rand_dflt: Vec<i64> = {
+        let mut s: u32 = 1_489_853_723;
+        (0..3)
+            .map(|_| {
+                s = s.wrapping_mul(435_898_247).wrapping_add(938_284_287);
+                i64::from(s & 0x7fff_ffff)
+            })
+            .collect()
+    };
+    let ctx = Context::create();
+    let render = |p: &Patch, ns: Option<&[i64]>| {
+        let m = build_module_from_graph_seeded(&ctx, "m", p, ns).expect("lowers");
+        let ir = m.print_to_string().to_string();
+        (ir, jit_render_blocks(&m, 64, 8))
+    };
+    let (ir_none, out_none) = render(&load(None), None);
+    let (ir_expl, out_expl) = render(&load(Some(rand_dflt)), Some(&noise_dflt));
+    assert_eq!(ir_none, ir_expl);
+    assert_eq!(
+        out_none.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        out_expl.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    assert!(out_none.iter().any(|v| *v != 0.0));
+    let (ir_other, _) = render(&load(Some(vec![1, 2, 3])), Some(&[4, 5, 6]));
+    assert_ne!(ir_none, ir_other);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Any edge into noise~ ("set state") is a hard error; creation args are

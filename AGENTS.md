@@ -133,7 +133,8 @@ References and parity:
   `PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh` and pass it as `--pdsrc` (cycle 165 w1).
 - A Pd kernel's reference is the `-ffast-math` `/opt/libpd/lib/libpd.a` in the image:
   `ci/container.sh run sh -c 'ar x /opt/libpd/lib/libpd.a <obj>.o && objdump -d <obj>.o'`.
-- ACID_Groovebox in hvcc mode needs `--random-seed=1,2,3 --noise-seed=1,2`; a bench checksum is not a whole-patch output proof.
+- ACID_Groovebox compiles in hvcc mode with no seed option (the default seeds); the bench and llvm-tools scripts
+  pass explicit seeds, `--random-seed=1,2,3 --noise-seed=1,2`. A bench checksum is not a whole-patch output proof.
 - A pd-mode kernel change checks `bash ci/gate.sh plibpd-gate` (`harness/plibpd.py --baseline`, both pd modes), and stops
   blocked with a fallen row pinned (fallen: a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
 - A change that adds pd-mode queue cells runs `bash ci/gate.sh fmpd-gate` right after its first queue change.
