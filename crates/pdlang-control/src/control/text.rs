@@ -1,5 +1,5 @@
-//! Read-only `text` on the libpd / pdlang mode run-time queue (docs/DESIGN-symbols.md section 2 "text", step S2
-//! part 1; docs/DESIGN-control-runtime.md section 65). hvcc has no `text` (the class stays refused there).
+//! Read-only `text` on the libpd / pdlang mode run-time queue (docs/DESIGN-symbols.md section 2 "text", step S2;
+//! docs/DESIGN-control-runtime.md sections 65 and 66). hvcc has no `text` (the class stays refused there).
 //!
 //! A `text define` whose contents no message writes is a constant: its `#A set ...` record (the `-k` contents, read
 //! into the node's body by the front end; `text_define_set` / `binbuf_restore`, src/x_text.c and src/m_binbuf.c at
@@ -18,6 +18,29 @@
 //! * `text define` (x_text.c:2205-2229): `click` / `close` open and close the editor window, which libpd has not:
 //!   nothing. A bang sends a pointer to the text: lowered only into `print`, which prints `(pointer)`
 //!   (`print_pointer`, src/x_interface.c).
+//! * `text tolist` (`text_tolist_bang`, x_text.c:1183-1192): a bang sends the whole binbuf as one constant list, its
+//!   terminators the symbols `;` / `,` (`binbuf_addbinbuf`, m_binbuf.c:301-346), which Pd's `print` writes as `\;`
+//!   / `\,` (`atom_string`; the queue's pd-mode `print` escapes a constant symbol argument alike).
+//! * `text search` (`text_search_list` / `text_search_range`, x_text.c:1253-1487): a list (a float, `symbol x`)
+//!   is compared, atom `j` against key `j`'s field (past the last key, the next fields with the last relation),
+//!   with every line Pd walks ([`search_lines`]: the last atom of an unterminated text is left out); a symbol must
+//!   be equal, a float pass `=`, `>`, `>=`, `<`, `<=` or `near`. Of the matching lines the first wins unless a later
+//!   one is better by the first key whose relation decides ([`search_verdict`]); the outlet sends its number or
+//!   -1. Constant atoms are searched at compile time ([`search_const`]); run-time ones (floats, ids) unroll the
+//!   lines: a line whose fields have the wrong types or cannot pass is dropped at compile time, the rest compare at
+//!   run time, the best line in a cell. `range onset n` (two numbers) sets two cells that every search of a patch
+//!   holding a `range` message reads.
+//! * `text sequence` (x_text.c:1517-1830): the state (`x_onset`, `x_lastto`, `x_eaten`) is one of a finite set the
+//!   compiler walks ([`seq_states`]: from the end, where the box starts, and each line start `line` sets), held as
+//!   an index in a cell; each state's `text_sequence_doit` step ([`seq_doit`]) is a constant message out of the
+//!   main outlet (a `,` line making the next one led by its first symbol), out of the wait outlet (`-w sym`, `-w n`,
+//!   leading numbers under `-g`; a wait stops a `bang`), to every `receive` of the line's first symbol (`-g`, Pd's
+//!   bus order) or the end outlet's bang. Every step moves to a later state, so `bang` / a list (`x_loop` until a
+//!   wait or the end) is one pass over the states in order, with a second cell holding the state the loop is at;
+//!   `step` is one dispatch on the state, `line` a store (a lookup at a run-time line), `stop` ends a loop, `args`
+//!   does nothing (no `$` contents). Refused by name: `auto`, `tempo` and `-t` (the clock), a box whose line output
+//!   can reach it again in the same message (not through a `delay` / `pipe`: Pd's loop would read the onset that
+//!   sets), a `-g` name with no `receive` or bound by another object, a constant `line` past the end.
 //!
 //! The lines' shapes (the atom types of each) are fixed at compile time. A line read at a run-time number is a
 //! lookup in rodata tables ([`super::super::QueuePlan::tables`]): every atom's value in one table (a float, or a
@@ -30,12 +53,13 @@
 //!
 //! Every other use is refused by name: a writer (`text define`'s `clear`, `set`, `addline`, `sort`, `read`,
 //! `write`; `text set` / `insert` / `delete` / `fromlist`; a send to the text's name), the pointer outlet into
-//! anything but `print` and `-s` pointer clients, the name inlets, `text tolist` / `search` / `sequence` (part 2),
-//! a client of no text or of a name two texts define, contents with `$` atoms, and every message Pd posts an error
-//! for (a bang into `text get`, which has only a float method: `pd_defaultbang` -> `pd_defaultanything`'s "no
-//! method for 'bang'", src/m_class.c:298-308). The one difference from Pd that remains: a field request past a line's end or a negative field count from
-//! a run-time field inlet outputs nothing, as in Pd, but without Pd's error post (a constant request that can be
-//! past the end of some line is refused).
+//! anything but `print` and `-s` pointer clients, the name inlets, a client of no text or of a name two texts
+//! define, contents with `$` atoms, and every message Pd posts an error for (a bang into `text get`, which has only
+//! a float method: `pd_defaultbang` -> `pd_defaultanything`'s "no method for 'bang'", src/m_class.c:298-308; a
+//! float into `text tolist`; fewer atoms than `text search` has keys; a relation other than `=` on a symbol). The
+//! differences from Pd that remain, both without Pd's error post but otherwise as Pd: a field request past a line's
+//! end or a negative field count from a run-time field inlet outputs nothing; a run-time `line` number past the end
+//! moves `text sequence` to the end (a constant request or line that can be past the end is refused).
 
 use super::super::{
     cerr, x86_cvtt, Arg, BinOp, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
@@ -44,6 +68,10 @@ use super::super::{
 #[cfg(test)]
 #[path = "text_tests.rs"]
 mod text_tests;
+
+#[cfg(test)]
+#[path = "text2_tests.rs"]
+mod text2_tests;
 
 /// The most line shapes a text may have, and the most fixed-shape messages one reader dispatches over: above it the
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
@@ -54,9 +82,44 @@ pub(crate) const PD_TEXT_WRITER_BOX_REFUSAL: &str =
     "`text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered \
      in libpd / pdlang mode (only a text no message writes is)";
 
-/// `text tolist`, `text search`, `text sequence`: the next step.
-pub(crate) const PD_TEXT_PART2_REFUSAL: &str =
-    "`text tolist`, `text search` and `text sequence` are not lowered yet in libpd / pdlang mode";
+/// `text sequence`'s `auto` (it plays the text on a clock, which the queue does not lower here).
+pub(crate) const PD_TEXT_SEQ_AUTO_REFUSAL: &str =
+    "`auto` into `text sequence` (it plays the text on the object's own clock) is not lowered in libpd / pdlang mode";
+
+/// `text sequence`'s `tempo` message and `-t` flag (they set the clock `auto` plays on).
+pub(crate) const PD_TEXT_SEQ_TEMPO_REFUSAL: &str =
+    "`tempo` into `text sequence`, or its `-t` flag (the units of the clock `auto` plays on), is not lowered in \
+     libpd / pdlang mode";
+
+/// A `text sequence` whose output can reach the box again while it plays (Pd's loop then reads the new onset).
+pub(crate) const PD_TEXT_SEQ_REENTRY_REFUSAL: &str =
+    "a `text sequence` whose line output (its left outlet, or the receivers of a `-g` line's name) can reach the \
+     box again in the same message (not through a `delay` or `pipe`) is not lowered in libpd / pdlang mode";
+
+/// A `-g` line naming no receiver, or a name something else binds (Pd posts "no such object", or sends it there).
+pub(crate) const PD_TEXT_SEQ_TARGET_REFUSAL: &str =
+    "a `text sequence -g` line whose first symbol names no `receive` of the patch (vanilla Pd posts \"no such \
+     object\"), or a name a table, text, `value` or signal object also binds, is not lowered in libpd / pdlang mode";
+
+/// A constant `line` number past the text's lines (Pd posts "line number out of range").
+pub(crate) const PD_TEXT_SEQ_LINE_REFUSAL: &str =
+    "a constant `line` number into `text sequence` past the text's last line, or a message `line` with an \
+     argument that is not one number (vanilla Pd posts), is not lowered in libpd / pdlang mode";
+
+/// `text search` given fewer keys than it has (Pd posts "need %d keys").
+pub(crate) const PD_TEXT_SEARCH_KEYS_REFUSAL: &str =
+    "a list into `text search` with fewer atoms than its keys (vanilla Pd posts \"need N keys\"), or a `range` \
+     message that is not two numbers, is not lowered in libpd / pdlang mode";
+
+/// A symbol key compared with `>`, `<` or `near` (Pd posts "only exact matches allowed for symbols").
+pub(crate) const PD_TEXT_SEARCH_SYMOP_REFUSAL: &str =
+    "a symbol into a `text search` key compared by `>`, `>=`, `<`, `<=` or `near` against a symbol field (vanilla \
+     Pd posts \"only exact matches allowed for symbols\") is not lowered in libpd / pdlang mode";
+
+/// A `text tolist` / `search` / `sequence` with no text name.
+pub(crate) const PD_TEXT_CLIENT_NO_NAME_REFUSAL: &str =
+    "a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing \
+     until its name inlet names one) is not lowered in libpd / pdlang mode";
 
 /// A first argument of `text` that is no subcommand (Pd posts "unknown function" and makes no object).
 pub(crate) const PD_TEXT_SUB_REFUSAL: &str =
@@ -163,6 +226,49 @@ pub(crate) enum TextBox {
     Get { name: String, f1: f32, f2: f32 },
     /// `text size NAME`.
     Size(String),
+    /// `text tolist NAME`.
+    Tolist(String),
+    /// `text search NAME [keys]`: each key's field and relation (`text_search_new`).
+    Search { name: String, keys: Vec<SearchKey> },
+    /// `text sequence NAME [-g] [-w sym | -w n]`.
+    Sequence { name: String, cfg: SeqCfg },
+}
+
+/// A `text search` relation (`KB_EQ` .. `KB_NEAR`, x_text.c:1230-1235).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum KeyOp {
+    Eq,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Near,
+}
+
+/// One `text search` key: the field it compares and how.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SearchKey {
+    pub(crate) field: usize,
+    pub(crate) op: KeyOp,
+}
+
+/// A `text sequence`'s flags (`text_sequence_new`, x_text.c:1517-1584): `-g` (lines sent to the name their first
+/// symbol names), the wait symbol of `-w sym` and the leading-number count of `-w n` (`-g`: 0x40000000).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SeqCfg {
+    pub(crate) global: bool,
+    pub(crate) wait_sym: Option<String>,
+    pub(crate) wait_n: usize,
+}
+
+impl SeqCfg {
+    /// The outlets: the main outlet (not `-g`), the wait outlet (`-g` or a wait form), the end outlet.
+    fn outlets(&self) -> (Option<usize>, Option<usize>, usize) {
+        let main = (!self.global).then_some(0);
+        let k = usize::from(!self.global);
+        let wait = (self.global || self.wait_sym.is_some() || self.wait_n > 0).then_some(k);
+        (main, wait, k + usize::from(wait.is_some()))
+    }
 }
 
 /// The `text` box `n` (its subcommand and arguments), or why it is refused.
@@ -227,36 +333,131 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
             })
         }
         "set" | "insert" | "delete" | "fromlist" => Err(PD_TEXT_WRITER_BOX_REFUSAL),
-        "tolist" | "search" | "sequence" => Err(PD_TEXT_PART2_REFUSAL),
+        "tolist" | "search" | "sequence" => {
+            let (name, rest) = match rest.first() {
+                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
+                Some(Arg::Sym(s)) => (s.clone(), &rest[1..]),
+                _ => return Err(PD_TEXT_CLIENT_NO_NAME_REFUSAL),
+            };
+            match sub {
+                // `text_tolist_new`: extra arguments post.
+                "tolist" if rest.is_empty() => Ok(TextBox::Tolist(name)),
+                "tolist" => Err(PD_TEXT_ARGS_REFUSAL),
+                "search" => Ok(TextBox::Search {
+                    name,
+                    keys: search_keys(rest)?,
+                }),
+                _ => Ok(TextBox::Sequence {
+                    name,
+                    cfg: seq_cfg(rest)?,
+                }),
+            }
+        }
         _ => Err(PD_TEXT_SUB_REFUSAL),
     }
+}
+
+/// `text_search_new`'s keys (x_text.c:1259-1299): each number a key on field `(int) f` (0 below 0), its relation
+/// the `>` / `>=` / `<` / `<=` / `near` before it (`=` by default); no number is one key on field 0. An unknown or a
+/// second relation posts (refused); a trailing relation is ignored, as in Pd.
+fn search_keys(rest: &[Arg]) -> Result<Vec<SearchKey>, &'static str> {
+    let mut keys = Vec::new();
+    let mut next: Option<KeyOp> = None;
+    for a in rest {
+        match a {
+            Arg::Num(v) => {
+                let v = *v as f32;
+                let field = if v > 0.0 { x86_cvtt(v) } else { 0 };
+                if field < 0 {
+                    return Err(PD_TEXT_ARGS_REFUSAL);
+                }
+                keys.push(SearchKey {
+                    field: field as usize,
+                    op: next.take().unwrap_or(KeyOp::Eq),
+                });
+            }
+            Arg::Sym(s) => {
+                if next.is_some() {
+                    return Err(PD_TEXT_ARGS_REFUSAL);
+                }
+                next = Some(match s.as_str() {
+                    ">" => KeyOp::Gt,
+                    ">=" => KeyOp::Ge,
+                    "<" => KeyOp::Lt,
+                    "<=" => KeyOp::Le,
+                    "near" => KeyOp::Near,
+                    _ => return Err(PD_TEXT_ARGS_REFUSAL),
+                });
+            }
+        }
+    }
+    if keys.is_empty() {
+        keys.push(SearchKey {
+            field: 0,
+            op: KeyOp::Eq,
+        });
+    }
+    Ok(keys)
+}
+
+/// `text_sequence_new`'s flags after the name (x_text.c:1528-1582): `-w sym` / `-w n` (a negative count is 0), `-g`;
+/// `-t` (the clock's tempo), an unknown flag, an extra argument and `-g` with a numeric `-w` post or are refused.
+fn seq_cfg(rest: &[Arg]) -> Result<SeqCfg, &'static str> {
+    let mut cfg = SeqCfg {
+        global: false,
+        wait_sym: None,
+        wait_n: 0,
+    };
+    let mut i = 0;
+    while let Some(Arg::Sym(s)) = rest.get(i) {
+        if !s.starts_with('-') {
+            break;
+        }
+        let left = rest.len() - i;
+        match s.as_str() {
+            "-w" if left >= 2 => {
+                match &rest[i + 1] {
+                    Arg::Sym(w) => {
+                        cfg.wait_sym = Some(w.clone());
+                        cfg.wait_n = 0;
+                    }
+                    Arg::Num(v) => {
+                        cfg.wait_sym = None;
+                        cfg.wait_n = x86_cvtt(*v as f32).max(0) as usize;
+                    }
+                }
+                i += 2;
+            }
+            "-g" => {
+                cfg.global = true;
+                i += 1;
+            }
+            "-t" if left >= 3 => return Err(PD_TEXT_SEQ_TEMPO_REFUSAL),
+            _ => return Err(PD_TEXT_ARGS_REFUSAL),
+        }
+    }
+    if i < rest.len() || (cfg.global && cfg.wait_n > 0) {
+        return Err(PD_TEXT_ARGS_REFUSAL);
+    }
+    if cfg.global {
+        cfg.wait_n = 0x4000_0000;
+    }
+    Ok(cfg)
 }
 
 /// The lines of a `text define`'s contents: its `#A set ...` record's atoms (the node's body, `set` first), split
 /// as `text_nthline` finds lines. `\;` / `\,` are the terminators (`binbuf_restore` turns the symbols `;` / `,`
 /// into them).
 pub(crate) fn text_lines(body: &[String]) -> Result<Vec<TxLine>, &'static str> {
-    let atoms = match body.split_first() {
-        None => return Ok(Vec::new()),
-        Some((s, rest)) if s == "set" => rest,
-        Some(_) => return Err(PD_TEXT_CONTENTS_REFUSAL),
-    };
     let mut lines = Vec::new();
     let mut cur: Vec<TxAtom> = Vec::new();
-    for t in atoms {
-        match t.as_str() {
-            "\\;" | "\\," => lines.push(TxLine {
+    for a in text_raw(body)? {
+        match a {
+            Raw::A(x) => cur.push(x),
+            Raw::Semi | Raw::Comma => lines.push(TxLine {
                 atoms: std::mem::take(&mut cur),
-                comma: t == "\\,",
+                comma: a == Raw::Comma,
             }),
-            _ if t.contains('$') || t.contains('\\') || t == "," || t == ";" => {
-                return Err(PD_TEXT_CONTENTS_REFUSAL)
-            }
-            _ => match t.parse::<f64>() {
-                Ok(v) if v.is_finite() => cur.push(TxAtom::F(v as f32)),
-                Ok(_) => return Err(PD_TEXT_CONTENTS_REFUSAL),
-                Err(_) => cur.push(TxAtom::S(t.clone())),
-            },
         }
     }
     if !cur.is_empty() {
@@ -266,6 +467,40 @@ pub(crate) fn text_lines(body: &[String]) -> Result<Vec<TxLine>, &'static str> {
         });
     }
     Ok(lines)
+}
+
+/// One atom of a text's binbuf as Pd holds it: a float or symbol, or a `;` / `,` terminator (`A_SEMI` / `A_COMMA`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Raw {
+    A(TxAtom),
+    Semi,
+    Comma,
+}
+
+/// The binbuf of a `text define`'s contents (its `#A set ...` record, `set` first): `\;` / `\,` are the terminators
+/// (`binbuf_restore` turns the symbols `;` / `,` into them); `$` atoms, non-finite numbers and escapes are refused.
+pub(crate) fn text_raw(body: &[String]) -> Result<Vec<Raw>, &'static str> {
+    let atoms = match body.split_first() {
+        None => return Ok(Vec::new()),
+        Some((s, rest)) if s == "set" => rest,
+        Some(_) => return Err(PD_TEXT_CONTENTS_REFUSAL),
+    };
+    let mut v = Vec::with_capacity(atoms.len());
+    for t in atoms {
+        v.push(match t.as_str() {
+            "\\;" => Raw::Semi,
+            "\\," => Raw::Comma,
+            _ if t.contains('$') || t.contains('\\') || t == "," || t == ";" => {
+                return Err(PD_TEXT_CONTENTS_REFUSAL)
+            }
+            _ => match t.parse::<f64>() {
+                Ok(v) if v.is_finite() => Raw::A(TxAtom::F(v as f32)),
+                Ok(_) => return Err(PD_TEXT_CONTENTS_REFUSAL),
+                Err(_) => Raw::A(TxAtom::S(t.clone())),
+            },
+        });
+    }
+    Ok(v)
 }
 
 /// The distinct shapes of `lines`, in order of first use, and each line's shape index.
@@ -315,6 +550,17 @@ pub(crate) fn text_named(patch: &Patch, name: &str) -> Result<Vec<TxLine>, &'sta
         .ok_or(PD_TEXT_NOT_FOUND_REFUSAL)
 }
 
+/// The binbuf of the text `name` defines in `patch` ([`text_raw`]), or why a client of it is refused.
+pub(crate) fn text_named_raw(patch: &Patch, name: &str) -> Result<Vec<Raw>, &'static str> {
+    let defs = text_defs(patch).map_err(|(_, w)| w)?;
+    let n = defs
+        .into_iter()
+        .find(|(m, _, _)| m == name)
+        .map(|(_, n, _)| n)
+        .ok_or(PD_TEXT_NOT_FOUND_REFUSAL)?;
+    text_raw(&n.body)
+}
+
 /// Does a message box send to `name` (a `;` target)?
 fn msg_sends_to(n: &Node, name: &str) -> bool {
     n.kind == NodeKind::Placeholder
@@ -362,10 +608,17 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
                 continue;
             }
             TextBox::Get { .. } => 3,
-            TextBox::Size(_) => 1,
+            TextBox::Size(_)
+            | TextBox::Tolist(_)
+            | TextBox::Search { .. }
+            | TextBox::Sequence { .. } => 1,
         };
         let name = match &b {
-            TextBox::Get { name, .. } | TextBox::Size(name) => name,
+            TextBox::Get { name, .. }
+            | TextBox::Size(name)
+            | TextBox::Tolist(name)
+            | TextBox::Search { name, .. }
+            | TextBox::Sequence { name, .. } => name,
             TextBox::Define(_) => unreachable!(),
         };
         if !defs.iter().any(|(m, _, _)| m == name) {
@@ -409,6 +662,63 @@ fn list_msg(atoms: Vec<QAtom>) -> Vec<QAtom> {
     }
 }
 
+/// A bang, `bang` or an empty `list` (`pd_defaultlist` calls the bang method).
+fn is_bang_msg(msg: &[QAtom]) -> bool {
+    matches!(msg, [QAtom::Bang]) || matches!(msg, [QAtom::Sym(s)] if s == "bang" || s == "list")
+}
+
+/// `text_tolist_bang` (x_text.c:1183-1192): the whole binbuf as one list, its terminators the symbols `;` / `,`
+/// (`binbuf_addbinbuf`, src/m_binbuf.c:301-346).
+pub(crate) fn tolist_msg(raw: &[Raw]) -> Vec<QAtom> {
+    list_msg(
+        raw.iter()
+            .map(|a| match a {
+                Raw::A(TxAtom::F(v)) => QAtom::F(QV::K(*v)),
+                Raw::A(TxAtom::S(s)) => QAtom::Sym(s.clone()),
+                Raw::Semi => QAtom::Sym(";".into()),
+                Raw::Comma => QAtom::Sym(",".into()),
+            })
+            .collect(),
+    )
+}
+
+/// The atoms of a message into `text search`'s list method: a list as it is, a float or `symbol x` as one atom
+/// (`pd_defaultfloat` / `pd_defaultsymbol`), a bang as none; `None` for any other selector (Pd posts "no method").
+fn search_args(msg: &[QAtom]) -> Option<Vec<QAtom>> {
+    match msg {
+        [QAtom::Bang] => Some(Vec::new()),
+        [QAtom::F(_), ..] => Some(msg.to_vec()),
+        [QAtom::Sym(s), rest @ ..] if s == "list" => Some(rest.to_vec()),
+        [QAtom::Sym(s), QAtom::F(v)] if s == "float" => Some(vec![QAtom::F(v.clone())]),
+        [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "symbol" => {
+            Some(vec![a.clone()])
+        }
+        [QAtom::Sym(s)] if s == "bang" => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// Does any message box of `patch` hold the word `range` (one that can reach a `text search` as its `range`
+/// method)? Then every search reads its onset and range from cells; otherwise they are 0 and all lines.
+fn search_range_dyn(patch: &Patch) -> bool {
+    patch
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::Placeholder && n.body.iter().any(|t| t == "range"))
+}
+
+/// `text_search_range`'s int (x_text.c:1482-1487) of a constant: 0x7ffffff at or above 2^31, 0 below 0, else
+/// `(int) f` (x86's INT_MIN for NaN).
+fn search_range_int(f: f32) -> f32 {
+    if f >= 2147483648.0 {
+        134217727.0
+    } else if f < 0.0 {
+        0.0
+    } else {
+        x86_cvtt(f) as f32
+    }
+}
+
 /// The constant message of `atoms`.
 fn const_msg(atoms: &[TxAtom]) -> Vec<QAtom> {
     list_msg(
@@ -426,6 +736,395 @@ fn const_msg(atoms: &[TxAtom]) -> Vec<QAtom> {
 fn line_of(f: f32, nl: usize) -> Option<usize> {
     let k = x86_cvtt(f);
     (k >= 0 && (k as usize) < nl).then_some(k as usize)
+}
+
+/// The lines `text_search_list` walks (x_text.c:1324-1333): each terminator ends one, and so does the binbuf's last
+/// atom, which is then not part of its line (`thisn = i - thisstart`): an unterminated last line is one atom shorter
+/// for `text search` than for `text get`.
+pub(crate) fn search_lines(raw: &[Raw]) -> Vec<Vec<TxAtom>> {
+    let n = raw.len();
+    let mut v = Vec::new();
+    let mut start = 0;
+    for (i, a) in raw.iter().enumerate() {
+        if !matches!(a, Raw::A(_)) || i + 1 == n {
+            v.push(
+                raw[start..i]
+                    .iter()
+                    .filter_map(|a| match a {
+                        Raw::A(x) => Some(x.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            );
+            start = i + 1;
+        }
+    }
+    v
+}
+
+/// The field and relation `text_search_list` compares input atom `j` with: key `j`'s, past the last key the field
+/// after the previous one with the last key's relation (x_text.c:1391-1394).
+pub(crate) fn search_key_at(keys: &[SearchKey], j: usize) -> SearchKey {
+    match keys.get(j) {
+        Some(k) => *k,
+        None => {
+            let l = keys[keys.len() - 1];
+            SearchKey {
+                field: l.field + (j + 1 - keys.len()),
+                op: l.op,
+            }
+        }
+    }
+}
+
+/// The verdict of one key when a matching line meets the best line so far (x_text.c:1407-1461): 1 replace, -1 keep
+/// the best, 0 the next key decides. `a` is the input atom's value.
+pub(crate) fn search_verdict(op: KeyOp, thisv: f32, bestv: f32, a: f32) -> i32 {
+    let order = |x: f32, y: f32| -> i32 {
+        if x < y {
+            1
+        } else if x > y {
+            -1
+        } else {
+            0
+        }
+    };
+    match op {
+        KeyOp::Eq => 0,
+        KeyOp::Gt | KeyOp::Ge => order(thisv, bestv),
+        KeyOp::Lt | KeyOp::Le => order(bestv, thisv),
+        KeyOp::Near => {
+            if thisv >= a && bestv >= a {
+                order(thisv, bestv)
+            } else if thisv <= a && bestv <= a {
+                order(bestv, thisv)
+            } else {
+                let (mut d1, mut d2) = (thisv - a, bestv - a);
+                if d1 < 0.0 {
+                    d1 = -d1;
+                }
+                if d2 < 0.0 {
+                    d2 = -d2;
+                }
+                order(d1, d2)
+            }
+        }
+    }
+}
+
+/// Does float field value `v` pass relation `op` against the input value `a` (x_text.c:1342-1373; `near` always)?
+/// Pd fails a line on the negated relation (`<=` for `>`), so a NaN input passes every relation but `=`.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+pub(crate) fn search_passes(op: KeyOp, v: f32, a: f32) -> bool {
+    match op {
+        KeyOp::Eq => v == a,
+        KeyOp::Gt => !(v <= a),
+        KeyOp::Ge => !(v < a),
+        KeyOp::Lt => !(v >= a),
+        KeyOp::Le => !(v > a),
+        KeyOp::Near => true,
+    }
+}
+
+/// `text_search_list` over constant input atoms `args` (x_text.c:1306-1480): the best matching line of `lines`
+/// ([`search_lines`]) from line `onset`, at most `range` lines, or -1. A symbol compared by a relation other than
+/// `=` is refused (Pd posts).
+pub(crate) fn search_const(
+    lines: &[Vec<TxAtom>],
+    keys: &[SearchKey],
+    args: &[TxAtom],
+    onset: i64,
+    range: i64,
+) -> Result<i32, &'static str> {
+    let mut best: Option<usize> = None;
+    for (k, line) in lines.iter().enumerate() {
+        let k64 = k as i64;
+        if k64 < onset {
+            continue;
+        }
+        if k64 >= onset + range {
+            break;
+        }
+        let mut ok = true;
+        for (j, a) in args.iter().enumerate() {
+            let key = search_key_at(keys, j);
+            match (line.get(key.field), a) {
+                (Some(TxAtom::F(v)), TxAtom::F(x)) => {
+                    if !search_passes(key.op, *v, *x) {
+                        ok = false;
+                        break;
+                    }
+                }
+                (Some(TxAtom::S(v)), TxAtom::S(x)) => {
+                    if key.op != KeyOp::Eq {
+                        return Err(PD_TEXT_SEARCH_SYMOP_REFUSAL);
+                    }
+                    if v != x {
+                        ok = false;
+                        break;
+                    }
+                }
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        match best {
+            None => best = Some(k),
+            Some(b) => {
+                for (j, a) in args.iter().enumerate() {
+                    let key = search_key_at(keys, j);
+                    if let (Some(TxAtom::F(t)), Some(TxAtom::F(bv)), TxAtom::F(x)) =
+                        (line.get(key.field), lines[b].get(key.field), a)
+                    {
+                        match search_verdict(key.op, *t, *bv, *x) {
+                            1 => {
+                                best = Some(k);
+                                break;
+                            }
+                            -1 => break,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(best.map_or(-1, |b| b as i32))
+}
+
+/// Where `text sequence` stands (`x_onset`, `x_lastto`, `x_eaten`); `onset` is `None` past the end (0x7fffffff),
+/// where the other two no longer matter (only `line` leaves it, and it clears both).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct SeqState {
+    pub(crate) onset: Option<usize>,
+    pub(crate) lastto: Option<String>,
+    pub(crate) eaten: bool,
+}
+
+impl SeqState {
+    pub(crate) const END: SeqState = SeqState {
+        onset: None,
+        lastto: None,
+        eaten: false,
+    };
+}
+
+/// What one `text_sequence_doit` sends: nothing, a message out of an outlet, or a message to every receiver of a
+/// name (`-g`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SeqOut {
+    Nothing,
+    Out(usize, Vec<QAtom>),
+    Send(String, Vec<QAtom>),
+}
+
+/// One `text_sequence_doit` (x_text.c:1586-1735) from `st` over the binbuf `raw`: what it sends, the state after it,
+/// and whether it ends a `bang`'s loop (a wait or the end: `x_loop = 0`).
+pub(crate) fn seq_doit(
+    raw: &[Raw],
+    cfg: &SeqCfg,
+    st: &SeqState,
+) -> Result<(SeqOut, SeqState, bool), &'static str> {
+    let (main, wait_out, end_out) = cfg.outlets();
+    let n = raw.len();
+    let onset = match st.onset {
+        Some(o) if o < n => o,
+        _ => return Ok((SeqOut::Out(end_out, vec![QAtom::Bang]), SeqState::END, true)),
+    };
+    let term = |a: &Raw| !matches!(a, Raw::A(_));
+    let is_f = |a: &Raw| matches!(a, Raw::A(TxAtom::F(_)));
+    let wait = st.lastto.is_none()
+        && match &raw[onset] {
+            Raw::A(TxAtom::F(_)) => cfg.wait_n > 0 && !st.eaten,
+            Raw::A(TxAtom::S(s)) => cfg.wait_sym.as_deref() == Some(s.as_str()),
+            _ => false,
+        };
+    let (mut i, mut first, mut eatsemi, mut gotcomma) = (onset, onset, 1, false);
+    let eaten;
+    if wait {
+        if is_f(&raw[onset]) {
+            while i < n && i < onset + cfg.wait_n && is_f(&raw[i]) {
+                i += 1;
+            }
+            eatsemi = 0;
+        } else {
+            while i < n && !term(&raw[i]) {
+                i += 1;
+            }
+            first = onset + 1;
+        }
+        eaten = true;
+    } else {
+        while i < n && !term(&raw[i]) {
+            i += 1;
+        }
+        eaten = false;
+        gotcomma = i < n && raw[i] == Raw::Comma;
+    }
+    let outvec: Vec<TxAtom> = raw[first..i]
+        .iter()
+        .filter_map(|a| match a {
+            Raw::A(x) => Some(x.clone()),
+            _ => None,
+        })
+        .collect();
+    let next_onset = i + eatsemi;
+    let mut next = SeqState {
+        onset: (next_onset < n).then_some(next_onset),
+        lastto: st.lastto.clone(),
+        eaten,
+    };
+    let q = |v: &[TxAtom]| -> Vec<QAtom> {
+        v.iter()
+            .map(|a| match a {
+                TxAtom::F(x) => QAtom::F(QV::K(*x)),
+                TxAtom::S(s) => QAtom::Sym(s.clone()),
+            })
+            .collect()
+    };
+    let out = if wait {
+        next.lastto = None;
+        let w = wait_out.ok_or(PD_TEXT_MSG_REFUSAL)?;
+        SeqOut::Out(w, list_msg(q(&outvec)))
+    } else if let Some(m) = main {
+        let mut atoms = q(&outvec);
+        if let Some(t) = &st.lastto {
+            atoms.insert(0, QAtom::Sym(t.clone()));
+        }
+        if !gotcomma {
+            next.lastto = None;
+        } else if st.lastto.is_none() {
+            if let Some(TxAtom::S(s)) = outvec.first() {
+                next.lastto = Some(s.clone());
+            }
+        }
+        SeqOut::Out(m, list_msg(atoms))
+    } else if !outvec.is_empty() {
+        let (to, left) = match &st.lastto {
+            Some(t) => (t.clone(), &outvec[..]),
+            None => match &outvec[0] {
+                TxAtom::S(s) => (s.clone(), &outvec[1..]),
+                // `bug("text sequence 2")`: a leading number is always a wait under `-g`.
+                TxAtom::F(_) => return Err(PD_TEXT_MSG_REFUSAL),
+            },
+        };
+        next.lastto = gotcomma.then(|| to.clone());
+        let msg = match left.split_first() {
+            Some((TxAtom::S(sel), rest)) => typed_msg(sel, q(rest)).ok_or(PD_TEXT_MSG_REFUSAL)?,
+            _ => list_msg(q(left)),
+        };
+        SeqOut::Send(to, msg)
+    } else {
+        SeqOut::Nothing
+    };
+    if next.onset.is_none() {
+        next = SeqState::END;
+    }
+    Ok((out, next, wait))
+}
+
+/// The message `typedmess(to, sel, rest)` delivers to a receiver (`pd_typedmess`, src/m_class.c): `bang` drops its
+/// arguments, `float` takes its first number (0 for none), `symbol` one symbol, `list` the list; any other selector
+/// is the message as it is. A `float` / `symbol` Pd would post for is `None`.
+fn typed_msg(sel: &str, rest: Vec<QAtom>) -> Option<Vec<QAtom>> {
+    match sel {
+        "bang" => Some(vec![QAtom::Bang]),
+        "float" => match rest.first() {
+            None => Some(vec![QAtom::F(QV::K(0.0))]),
+            Some(QAtom::F(v)) => Some(vec![QAtom::F(v.clone())]),
+            _ => None,
+        },
+        "symbol" => match rest.as_slice() {
+            [QAtom::Sym(_)] => {
+                let mut m = vec![QAtom::Sym("symbol".into())];
+                m.extend(rest);
+                Some(m)
+            }
+            _ => None,
+        },
+        "list" => Some(list_msg(rest)),
+        _ => {
+            let mut m = vec![QAtom::Sym(sel.to_string())];
+            m.extend(rest);
+            Some(m)
+        }
+    }
+}
+
+/// One state of a sequence with its step: what it sends, the index of the state after it, whether it stops a loop.
+pub(crate) type SeqStep = (SeqState, SeqOut, usize, bool);
+
+/// The states a `text sequence` over `raw` can reach (from the end, where it starts, and from every line start
+/// `line` sets), ordered by onset with the end last, each with its [`seq_doit`] step, and the state of each of the
+/// `lines` line starts: every step moves to a later state, so a `bang`'s loop is one pass over them in this order.
+pub(crate) fn seq_states(
+    raw: &[Raw],
+    lines: usize,
+    cfg: &SeqCfg,
+) -> Result<(Vec<SeqStep>, Vec<usize>), &'static str> {
+    let starts = line_starts(raw, lines);
+    let mut todo: Vec<SeqState> = starts
+        .iter()
+        .map(|&o| SeqState {
+            onset: Some(o),
+            lastto: None,
+            eaten: false,
+        })
+        .collect();
+    todo.push(SeqState::END);
+    let mut seen: std::collections::BTreeMap<SeqState, (SeqOut, SeqState, bool)> =
+        std::collections::BTreeMap::new();
+    while let Some(s) = todo.pop() {
+        if seen.contains_key(&s) {
+            continue;
+        }
+        let (o, nx, wait) = seq_doit(raw, cfg, &s)?;
+        let stop = wait || s == SeqState::END;
+        todo.push(nx.clone());
+        seen.insert(s, (o, nx, stop));
+    }
+    // Onset order (the end, `None`, sorts first in `Option`'s order: move it last).
+    let mut order: Vec<SeqState> = seen.keys().cloned().collect();
+    order.sort_by_key(|s| (s.onset.is_none(), s.onset, s.lastto.clone(), s.eaten));
+    let ix = |s: &SeqState| order.iter().position(|x| x == s).expect("state");
+    let steps: Vec<SeqStep> = order
+        .iter()
+        .map(|s| {
+            let (o, nx, stop) = seen[s].clone();
+            (s.clone(), o, ix(&nx), stop)
+        })
+        .collect();
+    let line_ix = starts
+        .iter()
+        .map(|&o| {
+            ix(&SeqState {
+                onset: Some(o),
+                lastto: None,
+                eaten: false,
+            })
+        })
+        .collect();
+    Ok((steps, line_ix))
+}
+
+/// Each line's first atom in the binbuf (`text_nthline`'s `start`, x_text.c:229-248), for `lines` lines.
+fn line_starts(raw: &[Raw], lines: usize) -> Vec<usize> {
+    let mut v = Vec::with_capacity(lines);
+    let mut cnt = 0;
+    for (i, a) in raw.iter().enumerate() {
+        if cnt == v.len() && v.len() < lines {
+            v.push(i);
+        }
+        if !matches!(a, Raw::A(_)) {
+            cnt += 1;
+        }
+    }
+    v
 }
 
 /// The flat rodata layout of a text: every line atom's value in line order, and each line's first atom.
@@ -455,6 +1154,28 @@ impl<'a> QSim<'a> {
             TextBox::Get { name, f1, f2 } => {
                 let lines = text_named(self.p, &name).map_err(|w| cerr(n, w))?;
                 self.pd_text_get_q(node, n, &name, &lines, (f1, f2), inlet, msg, out, depth)
+            }
+            TextBox::Tolist(name) => {
+                if inlet != 0 {
+                    return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
+                }
+                if !is_bang_msg(msg) {
+                    return Err(cerr(n, PD_TEXT_MSG_REFUSAL));
+                }
+                let raw = text_named_raw(self.p, &name).map_err(|w| cerr(n, w))?;
+                self.emit(node, 0, &tolist_msg(&raw), out, depth)
+            }
+            TextBox::Search { name, keys } => {
+                if inlet != 0 {
+                    return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
+                }
+                self.pd_text_search_q(node, n, &name, &keys, msg, out, depth)
+            }
+            TextBox::Sequence { name, cfg } => {
+                if inlet != 0 {
+                    return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
+                }
+                self.pd_text_seq_q(node, n, &name, &cfg, msg, out, depth)
             }
         }
     }
@@ -987,5 +1708,492 @@ impl<'a> QSim<'a> {
             }
         }
         self.emit(node, 0, &list_msg(atoms), out, depth)
+    }
+
+    /// A client's scratch cells (`init` their values at start), allocated once per box.
+    fn text_box_cells(&mut self, node: usize, init: &[f32]) -> u32 {
+        if let Some(c) = self.text_cells.get(&node) {
+            return *c;
+        }
+        let c = self.cells.len() as u32;
+        self.cells.extend_from_slice(init);
+        self.text_cells.insert(node, c);
+        c
+    }
+
+    /// `text search` (module doc): its `range` method, or a search for the best line matching the input atoms.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_text_search_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        keys: &[SearchKey],
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let dynr = search_range_dyn(self.p);
+        // Cells: the best line so far, `x_onset`, `x_range` (0 and 0x7fffffff at creation).
+        let c = self.text_box_cells(node, &[-1.0, 0.0, 2147483648.0]);
+        if let [QAtom::Sym(s), rest @ ..] = msg {
+            if s == "range" {
+                let [QAtom::F(a), QAtom::F(b)] = rest else {
+                    return Err(cerr(n, PD_TEXT_SEARCH_KEYS_REFUSAL));
+                };
+                if !dynr {
+                    return Err(cerr(n, "a `range` the patch scan did not see (internal)"));
+                }
+                for (k, v) in [(1, a), (2, b)] {
+                    self.text_range_store(n, c + k, v, out)?;
+                }
+                return Ok(());
+            }
+        }
+        let args = search_args(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        if args.len() < keys.len() {
+            return Err(cerr(n, PD_TEXT_SEARCH_KEYS_REFUSAL));
+        }
+        let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
+        let slines = search_lines(&raw);
+        let consts: Option<Vec<TxAtom>> = args
+            .iter()
+            .map(|a| match a {
+                QAtom::F(QV::K(v)) => Some(TxAtom::F(*v)),
+                QAtom::Sym(s) => Some(TxAtom::S(s.clone())),
+                _ => None,
+            })
+            .collect();
+        if let (Some(k), false) = (&consts, dynr) {
+            let r = search_const(&slines, keys, k, 0, 0x7fff_ffff).map_err(|w| cerr(n, w))?;
+            return self.emit(node, 0, &[QAtom::F(QV::K(r as f32))], out, depth);
+        }
+        let lines = text_named(self.p, name).map_err(|w| cerr(n, w))?;
+        self.push(out, QStmt::Store(c, QV::K(-1.0)))?;
+        let range = if dynr {
+            let lo = self.let_(out, QE::Load(c + 1))?;
+            let r = self.let_(out, QE::Load(c + 2))?;
+            let hi = self.bin(n, out, BinOp::Add, lo.clone(), r)?;
+            Some((lo, hi))
+        } else {
+            None
+        };
+        // The lines that can match at all (a field of each input atom's type), in order.
+        let mut cands: Vec<usize> = Vec::new();
+        for (k, line) in slines.iter().enumerate() {
+            let mut conds: Vec<QCond> = Vec::new();
+            let mut can = true;
+            for (j, a) in args.iter().enumerate() {
+                let key = search_key_at(keys, j);
+                match (line.get(key.field), a) {
+                    (Some(TxAtom::F(v)), QAtom::F(x)) => {
+                        let v = *v;
+                        match x {
+                            QV::K(x) => can &= search_passes(key.op, v, *x),
+                            QV::L(_) => {
+                                // Pass when nonzero (`=`), or when the failing relation is zero.
+                                let (op, fail) = match key.op {
+                                    KeyOp::Eq => (BinOp::Eq, false),
+                                    KeyOp::Gt => (BinOp::Lte, true),
+                                    KeyOp::Ge => (BinOp::Lt, true),
+                                    KeyOp::Lt => (BinOp::Gte, true),
+                                    KeyOp::Le => (BinOp::Gt, true),
+                                    KeyOp::Near => continue,
+                                };
+                                let t = self.bin(n, out, op, QV::K(v), x.clone())?;
+                                conds.push(if fail {
+                                    QCond::BitsEq(t, 0.0f32.to_bits())
+                                } else {
+                                    QCond::NonZero(t)
+                                });
+                            }
+                        }
+                    }
+                    (Some(TxAtom::S(s)), QAtom::Sym(_) | QAtom::Id(_)) => {
+                        if key.op != KeyOp::Eq {
+                            return Err(cerr(n, PD_TEXT_SEARCH_SYMOP_REFUSAL));
+                        }
+                        match a {
+                            QAtom::Sym(x) => can &= x == s,
+                            QAtom::Id(v) => {
+                                let id = self.syms.intern(s) as f32;
+                                match v {
+                                    QV::K(x) => can &= *x == id,
+                                    QV::L(_) => conds.push(QCond::BitsEq(v.clone(), id.to_bits())),
+                                }
+                            }
+                            _ => unreachable!(),
+                        }
+                    }
+                    _ => can = false,
+                }
+                if !can {
+                    break;
+                }
+            }
+            if !can {
+                continue;
+            }
+            if let Some((lo, hi)) = &range {
+                let below = self.bin(n, out, BinOp::Lt, QV::K(k as f32), lo.clone())?;
+                let past = self.bin(n, out, BinOp::Gte, QV::K(k as f32), hi.clone())?;
+                conds.push(QCond::BitsEq(below, 0.0f32.to_bits()));
+                conds.push(QCond::BitsEq(past, 0.0f32.to_bits()));
+            }
+            let mut body = Vec::new();
+            if cands.is_empty() {
+                self.push(&mut body, QStmt::Store(c, QV::K(k as f32)))?;
+            } else {
+                let b = self.let_(&mut body, QE::Load(c))?;
+                let first = vec![QStmt::Store(c, QV::K(k as f32))];
+                let mut other = Vec::new();
+                self.text_search_better(
+                    n, name, &lines, &slines, keys, &args, k, &cands, &b, c, &mut other,
+                )?;
+                self.push(
+                    &mut body,
+                    QStmt::If(QCond::BitsEq(b, (-1.0f32).to_bits()), first, other),
+                )?;
+            }
+            for cd in conds.into_iter().rev() {
+                body = vec![QStmt::If(cd, body, Vec::new())];
+                self.nstmt += 1;
+            }
+            for st in body {
+                self.push(out, st)?;
+            }
+            cands.push(k);
+        }
+        let v = self.let_(out, QE::Load(c))?;
+        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+    }
+
+    /// Replace the best line `b` (one of `cands`) by line `k` when `k` is better: the first key whose verdict is not
+    /// 0 decides ([`search_verdict`], as f32 arithmetic on 0 / 1 compares), a tie keeps `b`.
+    #[allow(clippy::too_many_arguments)]
+    fn text_search_better(
+        &mut self,
+        n: &Node,
+        name: &str,
+        lines: &[TxLine],
+        slines: &[Vec<TxAtom>],
+        keys: &[SearchKey],
+        args: &[QAtom],
+        k: usize,
+        cands: &[usize],
+        b: &QV,
+        c: u32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let mut verdicts: Vec<QV> = Vec::new();
+        for (j, a) in args.iter().enumerate() {
+            let key = search_key_at(keys, j);
+            let (Some(TxAtom::F(t)), QAtom::F(a)) = (slines[k].get(key.field), a) else {
+                continue;
+            };
+            if key.op == KeyOp::Eq {
+                continue;
+            }
+            let thisv = QV::K(*t);
+            let bestv = if let [c0] = cands {
+                match slines[*c0].get(key.field) {
+                    Some(TxAtom::F(x)) => QV::K(*x),
+                    _ => return Err(cerr(n, "a search candidate of another type (internal)")),
+                }
+            } else {
+                let flat = self.text_flat(lines);
+                let offs: Vec<f32> = flat.off.iter().map(|x| *x as f32).collect();
+                let to = self.text_table(name, "off", offs);
+                let tv = self.text_table(name, "vals", flat.vals);
+                let o = self.let_(out, QE::TabRead(to, b.clone()))?;
+                let ix = self.bin(n, out, BinOp::Add, o, QV::K(key.field as f32))?;
+                self.let_(out, QE::TabRead(tv, ix))?
+            };
+            let v = self.text_verdict(n, key.op, thisv, bestv, a.clone(), out)?;
+            verdicts.push(v);
+        }
+        // r = v_0 decides unless 0, then v_1 ...: r = v_j + (1 - v_j * v_j) * r from the last key back.
+        let mut r = QV::K(0.0);
+        for v in verdicts.into_iter().rev() {
+            let sq = self.bin(n, out, BinOp::Mul, v.clone(), v.clone())?;
+            let w = self.bin(n, out, BinOp::Sub, QV::K(1.0), sq)?;
+            let wr = self.bin(n, out, BinOp::Mul, w, r)?;
+            r = self.bin(n, out, BinOp::Add, v, wr)?;
+        }
+        let better = self.bin(n, out, BinOp::Gt, r, QV::K(0.0))?;
+        self.text_if(
+            better,
+            out,
+            |s, o| s.push(o, QStmt::Store(c, QV::K(k as f32))),
+            |_, _| Ok(()),
+        )
+    }
+
+    /// [`search_verdict`] at run time: 1, -1 or 0.
+    fn text_verdict(
+        &mut self,
+        n: &Node,
+        op: KeyOp,
+        thisv: QV,
+        bestv: QV,
+        a: QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        let ord = |s: &mut Self, x: QV, y: QV, o: &mut Vec<QStmt>| -> Result<QV, String> {
+            let lt = s.bin(n, o, BinOp::Lt, x.clone(), y.clone())?;
+            let gt = s.bin(n, o, BinOp::Gt, x, y)?;
+            s.bin(n, o, BinOp::Sub, lt, gt)
+        };
+        match op {
+            KeyOp::Eq => Ok(QV::K(0.0)),
+            KeyOp::Gt | KeyOp::Ge => ord(self, thisv, bestv, out),
+            KeyOp::Lt | KeyOp::Le => ord(self, bestv, thisv, out),
+            KeyOp::Near => {
+                let both = |s: &mut Self, rel: BinOp, o: &mut Vec<QStmt>| -> Result<QV, String> {
+                    let p = s.bin(n, o, rel, thisv.clone(), a.clone())?;
+                    let q = s.bin(n, o, rel, bestv.clone(), a.clone())?;
+                    s.bin(n, o, BinOp::Mul, p, q)
+                };
+                let c1 = both(self, BinOp::Gte, out)?;
+                let c2 = both(self, BinOp::Lte, out)?;
+                let x = ord(self, thisv.clone(), bestv.clone(), out)?;
+                let y = ord(self, bestv.clone(), thisv.clone(), out)?;
+                let d1 = self.bin(n, out, BinOp::Sub, thisv.clone(), a.clone())?;
+                let d2 = self.bin(n, out, BinOp::Sub, bestv.clone(), a.clone())?;
+                let d1 = self.text_abs(d1, out)?;
+                let d2 = self.text_abs(d2, out)?;
+                let z = ord(self, d1, d2, out)?;
+                // c1 * x + (1 - c1) * (c2 * y + (1 - c2) * z)
+                let c2y = self.bin(n, out, BinOp::Mul, c2.clone(), y)?;
+                let nc2 = self.bin(n, out, BinOp::Sub, QV::K(1.0), c2)?;
+                let nc2z = self.bin(n, out, BinOp::Mul, nc2, z)?;
+                let inner = self.bin(n, out, BinOp::Add, c2y, nc2z)?;
+                let c1x = self.bin(n, out, BinOp::Mul, c1.clone(), x)?;
+                let nc1 = self.bin(n, out, BinOp::Sub, QV::K(1.0), c1)?;
+                let rest = self.bin(n, out, BinOp::Mul, nc1, inner)?;
+                self.bin(n, out, BinOp::Add, c1x, rest)
+            }
+        }
+    }
+
+    /// `|v|` (Pd's `if (d < 0) d = -d`: equal for every compare).
+    fn text_abs(&mut self, v: QV, out: &mut Vec<QStmt>) -> Result<QV, String> {
+        match v {
+            QV::K(x) => Ok(QV::K(if x < 0.0 { -x } else { x })),
+            _ => self.let_(out, QE::Un(super::super::UnOp::Abs, v)),
+        }
+    }
+
+    /// `text_search_range`'s store of one float into cell `c` (x_text.c:1485-1486): see [`search_range_int`].
+    fn text_range_store(
+        &mut self,
+        n: &Node,
+        c: u32,
+        f: &QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        if let QV::K(x) = f {
+            return self.push(out, QStmt::Store(c, QV::K(search_range_int(*x))));
+        }
+        let big = self.bin(n, out, BinOp::Gte, f.clone(), QV::K(2147483648.0))?;
+        let nan = self.bin(n, out, BinOp::Neq, f.clone(), f.clone())?;
+        let f = f.clone();
+        self.text_if(
+            big,
+            out,
+            |s, o| s.push(o, QStmt::Store(c, QV::K(134217727.0))),
+            |s, o| {
+                s.text_if(
+                    nan,
+                    o,
+                    |s, o| s.push(o, QStmt::Store(c, QV::K(-2147483648.0))),
+                    |s, o| {
+                        // `(int) f` clamped below at 0 (PdIdx's top, 0x7ffffff, gives every compare with a line
+                        // number the int's answer).
+                        let v = s.let_(o, QE::PdIdx(134217728, f.clone()))?;
+                        s.push(o, QStmt::Store(c, v))
+                    },
+                )
+            },
+        )
+    }
+
+    /// `text sequence` (module doc): `line`, `step`, `stop`, `args` and the list method (`bang`), over the states
+    /// [`seq_states`] finds, held as an index in a cell.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_text_seq_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        cfg: &SeqCfg,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
+        let nl = text_named(self.p, name).map_err(|w| cerr(n, w))?.len();
+        let (steps, line_ix) = seq_states(&raw, nl, cfg).map_err(|w| cerr(n, w))?;
+        let end = (steps.len() - 1) as f32;
+        self.text_seq_check(node, n, cfg, &steps)?;
+        // Cells: the state index (the end at creation), and the state a `bang`'s loop runs at (-1: stopped).
+        let c = self.text_box_cells(node, &[end, -1.0]);
+        let sel = match msg {
+            [QAtom::Sym(s), ..] => s.as_str(),
+            _ => "list",
+        };
+        match (sel, msg.len()) {
+            ("step", 1) => {
+                self.push(out, QStmt::Store(c + 1, QV::K(-1.0)))?;
+                let s = self.let_(out, QE::Load(c))?;
+                let mut chain: Vec<QStmt> = Vec::new();
+                for (i, (_, o, nx, _)) in steps.iter().enumerate().rev() {
+                    let mut a = Vec::new();
+                    self.push(&mut a, QStmt::Store(c, QV::K(*nx as f32)))?;
+                    self.text_seq_out(node, n, o, &mut a, depth)?;
+                    self.nstmt += 1;
+                    chain = vec![QStmt::If(
+                        QCond::BitsEq(s.clone(), (i as f32).to_bits()),
+                        a,
+                        chain,
+                    )];
+                }
+                for st in chain {
+                    self.push(out, st)?;
+                }
+                Ok(())
+            }
+            ("line", 1 | 2) => {
+                let f = match msg.get(1) {
+                    None => QV::K(0.0),
+                    Some(QAtom::F(v)) => v.clone(),
+                    Some(_) => return Err(cerr(n, PD_TEXT_SEQ_LINE_REFUSAL)),
+                };
+                if let QV::K(x) = f {
+                    let k = line_of(x, nl).ok_or_else(|| cerr(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
+                    return self.push(out, QStmt::Store(c, QV::K(line_ix[k] as f32)));
+                }
+                // A run-time line past the end: the end, as in Pd, without its post (module doc).
+                let ok = self.text_in_range(n, &f, nl, out)?;
+                let tab: Vec<f32> = line_ix.iter().map(|x| *x as f32).collect();
+                let what = format!("seq{}", node);
+                self.text_if(
+                    ok,
+                    out,
+                    |s, o| {
+                        let l = s.text_line_ix(&f, nl, o)?;
+                        let t = s.text_table(name, &what, tab);
+                        let v = s.let_(o, QE::TabRead(t, l))?;
+                        s.push(o, QStmt::Store(c, v))
+                    },
+                    |s, o| s.push(o, QStmt::Store(c, QV::K(end))),
+                )
+            }
+            ("stop", 1) => self.push(out, QStmt::Store(c + 1, QV::K(-1.0))),
+            ("args", _) => Ok(()),
+            ("auto", _) => Err(cerr(n, PD_TEXT_SEQ_AUTO_REFUSAL)),
+            ("tempo", _) => Err(cerr(n, PD_TEXT_SEQ_TEMPO_REFUSAL)),
+            ("list" | "bang" | "float" | "symbol", _) => {
+                // `text_sequence_list`: `x_loop = 1`, then a step at a time until a wait or the end stops it; the
+                // states are in onset order, so one pass over them in order is the loop.
+                let s0 = self.let_(out, QE::Load(c))?;
+                self.push(out, QStmt::Store(c + 1, s0))?;
+                for (i, (_, o, nx, stop)) in steps.iter().enumerate() {
+                    let l = self.let_(out, QE::Load(c + 1))?;
+                    let mut a = Vec::new();
+                    self.push(&mut a, QStmt::Store(c, QV::K(*nx as f32)))?;
+                    let live = if *stop { -1.0 } else { *nx as f32 };
+                    self.push(&mut a, QStmt::Store(c + 1, QV::K(live)))?;
+                    self.text_seq_out(node, n, o, &mut a, depth)?;
+                    self.push(
+                        out,
+                        QStmt::If(QCond::BitsEq(l, (i as f32).to_bits()), a, Vec::new()),
+                    )?;
+                }
+                Ok(())
+            }
+            _ => Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+        }
+    }
+
+    /// The message one sequence step sends: out of an outlet, or to every receiver of a `-g` line's name.
+    fn text_seq_out(
+        &mut self,
+        node: usize,
+        n: &Node,
+        o: &SeqOut,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        match o {
+            SeqOut::Nothing => Ok(()),
+            SeqOut::Out(k, m) => self.emit(node, *k, m, out, depth),
+            SeqOut::Send(to, m) => {
+                for r in self.text_seq_receivers(n, to)? {
+                    self.emit(r, 0, m, out, depth)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The receivers of a `-g` line's name, in Pd's bus order; refused when none, or when something other than a
+    /// `receive` binds the name.
+    fn text_seq_receivers(&self, n: &Node, to: &str) -> Result<Vec<usize>, String> {
+        let rs = self.bus.get(to).cloned().unwrap_or_default();
+        let other = self.tab_defs.contains_key(to)
+            || text_defs(self.p).is_ok_and(|d| d.iter().any(|(m, _, _)| m == to))
+            || self.p.nodes.iter().any(|m| {
+                m.kind == NodeKind::Object
+                    && matches!(
+                        m.name.as_str(),
+                        "value" | "v" | "s~" | "send~" | "catch~" | "delwrite~" | "table" | "array"
+                    )
+                    && m.args.iter().any(|a| matches!(a, Arg::Sym(x) if x == to))
+            });
+        if rs.is_empty() || other {
+            return Err(cerr(n, PD_TEXT_SEQ_TARGET_REFUSAL));
+        }
+        Ok(rs)
+    }
+
+    /// Refuse a sequence whose line output can reach the box again in the same message (module doc): a walk from
+    /// its left outlet (or the receivers of its `-g` names) along wires and sends, stopping at a `delay` / `pipe`.
+    fn text_seq_check(
+        &self,
+        node: usize,
+        n: &Node,
+        cfg: &SeqCfg,
+        steps: &[SeqStep],
+    ) -> Result<(), String> {
+        let mut todo: Vec<(usize, usize)> = Vec::new();
+        if let (Some(m), _, _) = cfg.outlets() {
+            todo.push((node, m));
+        }
+        for (_, o, _, _) in steps {
+            if let SeqOut::Send(to, _) = o {
+                for r in self.text_seq_receivers(n, to)? {
+                    todo.push((r, 0));
+                }
+            }
+        }
+        let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        while let Some(src) = todo.pop() {
+            for (d, _) in self.out.get(&src).cloned().unwrap_or_default() {
+                if d == node {
+                    return Err(cerr(n, PD_TEXT_SEQ_REENTRY_REFUSAL));
+                }
+                if !seen.insert(d) || self.delay_of.contains_key(&d) {
+                    continue;
+                }
+                if let Some(nm) = self.send_name.get(&d) {
+                    for r in self.bus.get(nm).cloned().unwrap_or_default() {
+                        todo.push((r, 0));
+                    }
+                }
+                todo.extend(self.out.keys().filter(|(s, _)| *s == d).copied());
+            }
+        }
+        Ok(())
     }
 }

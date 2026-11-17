@@ -251,9 +251,13 @@ fn every_other_use_is_refused_by_name() {
     refuses(&r("text insert \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
     refuses(&r("text delete \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
     refuses(&r("text fromlist \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
-    refuses(&r("text tolist \\$0-t"), PD_TEXT_PART2_REFUSAL);
-    refuses(&r("text search \\$0-t"), PD_TEXT_PART2_REFUSAL);
-    refuses(&r("text sequence \\$0-t"), PD_TEXT_PART2_REFUSAL);
+    // The whole-text clients (text2_tests.rs): a float into `text tolist` (bang only), `text sequence`'s `auto`.
+    refuses(&r("text tolist \\$0-t"), PD_TEXT_MSG_REFUSAL);
+    refuses(&r("text tolist"), PD_TEXT_CLIENT_NO_NAME_REFUSAL);
+    refuses(
+        &r("text sequence \\$0-t -t 1 msec"),
+        PD_TEXT_SEQ_TEMPO_REFUSAL,
+    );
     refuses(&r("text frobnicate \\$0-t"), PD_TEXT_SUB_REFUSAL);
     refuses(&r("text get"), PD_TEXT_NO_NAME_REFUSAL);
     refuses(&r("text size"), PD_TEXT_NO_NAME_REFUSAL);

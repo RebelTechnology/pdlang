@@ -248,10 +248,23 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     to the text's name), the pointer outside `print` and `-s` clients, the name inlets, a client of no text or of a
     name two texts define, `$` contents, every message Pd posts for (a bang into `text get`, a constant field
     request past a line's end). Probes: `harness/testdata/text-cycle195/probes` (p195, the `vanobj-pd` leg); unit
-    tests: `control/text_tests.rs`. Left: `text tolist`, `text search`, `text sequence` (part 2, refused by
-    `PD_TEXT_PART2_REFUSAL`); a whole-line read at a run-time line also builds the past-the-end path (2 and an
-    empty list), so a consumer that refuses a bang (`[$2 $1(`) refuses the reader; a field request past a line's
-    end from a run-time field inlet outputs nothing as Pd does but without Pd's error post.
+    tests: `control/text_tests.rs`. Left: a whole-line read at a run-time line also builds the past-the-end path
+    (2 and an empty list), so a consumer that refuses a bang (`[$2 $1(`) refuses the reader; a field request past
+    a line's end from a run-time field inlet outputs nothing as Pd does but without Pd's error post.
+  - **Part 2 (done).** docs/DESIGN-control-runtime.md section 66; `control/text.rs`'s module doc. `text tolist` (a
+    bang: the binbuf as one constant list, `;` / `,` as symbols, printed `\;` / `\,` as Pd's `atom_string`);
+    `text search` (`text_search_new`'s keys: field numbers, `>` `>=` `<` `<=` `near`, several keys, the next
+    fields past the last key; `text_search_list`'s walk, its best-match rule and -1; the `range` method; constant
+    atoms searched at compile time, run-time floats and ids by unrolled lines and a best-line cell); `text
+    sequence` over a read-only text, with and without `-g`, `-w sym` / `-w n` (the waits need no clock: a wait
+    stops a `bang`), `line`, `step`, `bang` / a list, `stop`, `args` (the box's reachable states are compile-time,
+    their steps constant messages; `-g` sends to each `receive` of the line's name in bus order). Refused by
+    name: `auto`, `tempo` and `-t` (the clock `auto` plays on), a sequence whose line output reaches it again in
+    one message, a `-g` name without a `receive` or bound by another object, a constant `line` past the end,
+    fewer search atoms than keys, a relation on a symbol field, a float into `text tolist`. Probes:
+    `harness/testdata/text-cycle196/probes` (p196, the `vanobj-pd` leg); unit tests: `control/text2_tests.rs`.
+    Left: `auto` / `tempo` (a clock on the queue, as `del`'s, with `x_nextdelay`); a run-time `line` past the end
+    moves to the end without Pd's post; every writer (S3 / S4).
 - **S3 written `text`, one shape set.** The 4r binbuf, `text set` / `insert` / `delete`, `text define`'s `clear` /
   `set` / `addline`, readers over it; the shape fixpoint with its cap; refusals named. (The bulk: 117 boxes of stacks,
   deques, stores.)

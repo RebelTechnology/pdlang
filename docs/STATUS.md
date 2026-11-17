@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 195
+Last updated: cycle 196
 
 ## Legend
 
@@ -120,7 +120,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread` `tabwrite` | table I/O | subset | trace | trace |
 | `tabread4` | table read (4-point interpolation) | subset | pd only | pd only |
 | `array` (`define` `size` `set` `sum` `get` `max` `min` `quantile` `random`) | table declaration, reads and writes | subset | pd only | pd only |
-| `text` (`define` `d` `get` `size`) | read-only text | subset | pd only | pd only |
+| `text` (`define` `d` `get` `size` `tolist` `search` `sequence`) | read-only text | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `tgl` | toggle | subset | trace | trace |
@@ -340,7 +340,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `$1` of a constant `symbol x`, `route` on a symbol message, a one-argument `sel`'s right inlet (libpd / pdlang), as Pd's | PASS |
 | A run-time symbol (libpd / pdlang) into `unpack`, `f`, a float `pack` slot, or a run-time selector into `sel` / `t f` | refused |
 | `text get` `text size` as Pd's x_text.c over a read-only `text define -k`: lines, fields, out-of-range lines, a shape dispatch | PASS |
-| `text` in libpd / pdlang mode: a writer, the pointer outside `print`, a name inlet, `tolist` `search` `sequence`, a bang into `get` | refused |
+| `text tolist`, `text search` (keys, relations, `range`), `text sequence` (`-g`, `-w`, `line` `step` `bang`) over a read-only text | PASS |
+| `text` in libpd / pdlang mode: a writer, the pointer outside `print`, a name inlet, a bang into `get`, `sequence`'s `auto` / `tempo` | refused |
 
 ## Rollup
 

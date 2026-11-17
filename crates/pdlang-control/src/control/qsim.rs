@@ -171,6 +171,21 @@ pub(super) struct QSim<'a> {
     pub(super) text_cells: HashMap<usize, u32>,
 }
 
+/// `atom_string` of a symbol atom (src/m_atom.c:83-109): a backslash before each `;`, `,`, `\`, space and a `$`
+/// followed by a digit.
+fn pd_atom_string_sym(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut o = String::with_capacity(s.len());
+    for (i, ch) in c.iter().enumerate() {
+        let dollar = *ch == '$' && c.get(i + 1).is_some_and(|d| d.is_ascii_digit());
+        if matches!(ch, ';' | ',' | '\\' | ' ') || dollar {
+            o.push('\\');
+        }
+        o.push(*ch);
+    }
+    o
+}
+
 /// Cycle 122 (w3-tablelist): a queue message sent to a table's name as Pd's `garray_list` sees it: `None` when it
 /// writes nothing (a bang, one atom, another selector); otherwise its atoms, the start index first, `None` for a
 /// run-time value (a symbol element reads as 0, `atom_getfloat`).
@@ -2128,13 +2143,19 @@ impl<'a> QSim<'a> {
                     return Err(cerr(n, &format!("print has no inlet {}", inlet)));
                 }
                 let label = print_label(n)?;
-                self.push(
-                    out,
-                    QStmt::Print {
-                        label,
-                        atoms: msg.to_vec(),
-                    },
-                )
+                let mut atoms = msg.to_vec();
+                if self.p.compat.follows_pd() {
+                    // Pd's `print` writes each argument with `atom_string` (src/m_atom.c:83-109), which puts a
+                    // backslash before a `;`, `,`, `\`, space or `$` + digit of a symbol (`text tolist`'s
+                    // terminators); the selector is written as it is.
+                    let first = usize::from(matches!(atoms.first(), Some(QAtom::Sym(_))));
+                    for a in atoms.iter_mut().skip(first) {
+                        if let QAtom::Sym(s) = a {
+                            *s = pd_atom_string_sym(s);
+                        }
+                    }
+                }
+                self.push(out, QStmt::Print { label, atoms })
             }
             "s" | "send" => {
                 // Cycle 55: an extern MIDI output send calls the host's hook FIRST, then the
