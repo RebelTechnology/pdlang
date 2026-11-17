@@ -507,6 +507,29 @@ Cortex-M4F lacks; `+vfp4d16sp` (= the cortex-m4 default FPU) is correct. Native 
 wasm bytes are unaffected (`wasm32-unknown-unknown` is already normalized).
 Not run on hardware or an emulator (D16; no `qemu-system-arm` here).
 
+## Maths imports: `-fmath=host`
+
+With `-fmath=host` (any mode but owl, any target) the object DECLARES, never defines, one host function for each
+transcendental maths function it calls, and calls it where the default build calls libm or an LLVM maths intrinsic:
+
+```c
+float  pdlang_<name>f(float x);            /* for <name>f and llvm.<name>.f32 */
+double pdlang_<name>(double x);            /* for <name>  and llvm.<name>.f64 */
+float  pdlang_powf(float x, float y);      double pdlang_pow(double x, double y);
+float  pdlang_atan2f(float y, float x);    double pdlang_atan2(double y, double x);
+```
+
+`<name>` is one of exp, exp2, expm1, log, log2, log10, log1p, pow, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh,
+tanh, asinh, acosh, atanh, cbrt, erf, erfc (`pdlang_codegen::compile::hostmath::HOST_MATHS`; the intrinsics are those of
+`HOST_INTRINSICS`). Each must return what the libm function of the same name returns, or the host's approximation of it.
+The declarations carry `nounwind willreturn nofree nosync memory(inaccessiblemem: read)`: the host's function may read
+memory the object cannot see (its own tables) and must not write memory the object can see, `errno` included, unwind,
+or block. The calls run inside `pdlang_init` and `pdlang_process` (coefficients, control maths on the run-time queue,
+per-sample kernels), on the caller's thread. Values the compiler computes while compiling (the static start-up schedule)
+never call the host. `-emit-header` declares each import the object calls, after the hooks; the object leaves each
+undefined, so a link without them fails with the names. `examples/host-c/hostmath_libm.c` defines every one as its libm
+function (the output is then the default build's, byte for byte: `harness/hostmath_check.sh`).
+
 ## Control output: the `pdlang_host_print` import (cycle 39, task 39.1)
 
 A module whose static control schedule contains a `print` (hvcc `HLangPrint.py` → `__print`,
