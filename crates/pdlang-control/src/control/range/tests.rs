@@ -244,3 +244,84 @@ fn flush_gives_up_only_in_target_0() {
     assert_eq!(r, Ok(()));
     assert_eq!(w.stores[&4], Iv::k(1.0));
 }
+
+/// `%` (`ModBi`) and Pd's `mod` (`PdModUni`) over intervals: below the largest `|(int) k|` in magnitude, `%`
+/// non-negative for a dividend in `[0, 2^31)`, Pd's `mod` always; never NaN; TOP for a divisor that may be NaN or
+/// past the int range. Sound for `rt_binop` over a grid of points of each pair of intervals.
+#[test]
+fn int_mod_bounds_the_remainder_by_the_divisor() {
+    assert_eq!(
+        Iv::bin(BinOp::ModBi, &iv(0.0, 1e9), &Iv::k(60.0)),
+        iv(0.0, 59.0)
+    );
+    // A dividend past the int range converts to INT_MIN (x86's cvttss2si): a negative remainder.
+    assert_eq!(
+        Iv::bin(BinOp::ModBi, &iv(0.0, INF), &Iv::k(60.0)),
+        iv(-59.0, 59.0)
+    );
+    assert_eq!(
+        Iv::bin(BinOp::ModBi, &Iv::TOP, &Iv::k(60.0)),
+        iv(-59.0, 59.0)
+    );
+    assert_eq!(
+        Iv::bin(BinOp::ModBi, &iv(-5.0, 5.0), &iv(-3.5, 2.0)),
+        iv(-2.0, 2.0)
+    );
+    assert_eq!(
+        Iv::bin(BinOp::ModBi, &iv(0.0, 9.0), &Iv::k(0.5)),
+        iv(0.0, 0.0)
+    );
+    assert_eq!(
+        Iv::bin(BinOp::PdModUni, &Iv::TOP, &Iv::k(-7.0)),
+        iv(0.0, 6.0)
+    );
+    assert_eq!(
+        Iv::bin(BinOp::PdModUni, &Iv::TOP, &Iv::k(0.0)),
+        iv(0.0, 0.0)
+    );
+    for op in [BinOp::ModBi, BinOp::PdModUni] {
+        assert_eq!(Iv::bin(op, &iv(0.0, 9.0), &iv(1.0, INF)), Iv::TOP);
+        assert_eq!(Iv::bin(op, &iv(0.0, 9.0), &Iv::TOP), Iv::TOP);
+    }
+    let ivs = [
+        (0.0, 1e9),
+        (-1e10, 1e10),
+        (-3.5, -0.25),
+        (0.0, f32::INFINITY),
+        (7.0, 7.0),
+    ];
+    let divs = [
+        (60.0, 60.0),
+        (-3.5, 2.0),
+        (0.0, 0.5),
+        (1.0, 1000.0),
+        (-1e9, -2.0),
+    ];
+    for op in [BinOp::ModBi, BinOp::PdModUni] {
+        for (alo, ahi) in ivs {
+            for (blo, bhi) in divs {
+                let r = Iv::bin(op, &iv(alo as f64, ahi as f64), &iv(blo as f64, bhi as f64));
+                for i in 0..=8 {
+                    for j in 0..=8 {
+                        let x = if ahi.is_infinite() {
+                            [alo, 1e20, ahi][i % 3]
+                        } else {
+                            alo + (ahi - alo) * i as f32 / 8.0
+                        };
+                        let y = blo + (bhi - blo) * j as f32 / 8.0;
+                        let z = rt_binop(op, x, y) as f64;
+                        assert!(
+                            r.lo <= z && z <= r.hi,
+                            "{:?} {} {} = {} not in {:?}",
+                            op,
+                            x,
+                            y,
+                            z,
+                            r
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

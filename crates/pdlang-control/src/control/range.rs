@@ -205,10 +205,11 @@ impl Iv {
             return Iv::TOP;
         }
         let m = b.lo.trunc().abs().max(b.hi.trunc().abs());
+        // The int remainder's largest magnitude, as the f32 it rounds to (above 2^24 that may be `m` itself).
+        let top = (((m - 1.0).max(0.0)) as f32) as f64;
         if op == BinOp::PdModUni {
-            return Iv::range(0.0, (m - 1.0).max(0.0));
+            return Iv::range(0.0, top);
         }
-        let top = (m - 1.0).max(0.0);
         let lo = if !a.nan && !a.empty() && a.lo >= 0.0 && a.hi < lim {
             0.0
         } else {

@@ -178,7 +178,8 @@ impl ControlPlan {
                 ));
             }
             // A pd-mode `makefilename` whose argument or format is refused, before any route.
-            if let Some((n, why)) = super::symvals::makefilename::pd_mkfn_shape_refusal(&patch.nodes)
+            if let Some((n, why)) =
+                super::symvals::makefilename::pd_mkfn_shape_refusal(&patch.nodes)
             {
                 return Err(cerr(n, why));
             }

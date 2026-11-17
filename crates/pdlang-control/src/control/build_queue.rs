@@ -1,5 +1,8 @@
 //! Shared dispatch bodies and `build_queue`, the run-time queue path's entry point.
 
+use super::symvals::makefilename::{
+    is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
+};
 use super::{
     assume_param_range, binop_always_stateful, binop_of, c_float_literal, cerr, delay_slot_count,
     env_args, exclusive_pairs, expand_queue, host_params, host_send_of, hv_hash_str, init_class,
@@ -20,9 +23,6 @@ use super::{
     QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
     QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
-};
-use super::symvals::makefilename::{
-    is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
 };
 
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------

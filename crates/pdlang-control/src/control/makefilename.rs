@@ -42,8 +42,8 @@
 //! of more than one atom and every other selector (Pd posts "no method").
 
 use super::super::{
-    cerr, Arg, BinOp, HashMap, Iv, Node, NodeKind, QAtom, QCond, QSim, QStmt, QTarget, RangeFacts, QE,
-    QV,
+    cerr, Arg, BinOp, HashMap, Iv, Node, NodeKind, QAtom, QCond, QSim, QStmt, QTarget, RangeFacts,
+    QE, QV,
 };
 
 #[cfg(test)]
@@ -429,7 +429,11 @@ fn fmt_float(sp: &Spec, x: f64) -> String {
     let a = x.abs();
     if !a.is_finite() {
         let t = if a.is_nan() { "nan" } else { "inf" };
-        let t = if upper { t.to_uppercase() } else { t.to_string() };
+        let t = if upper {
+            t.to_uppercase()
+        } else {
+            t.to_string()
+        };
         return pad_num(sp, sign, "", t, false);
     }
     let p = sp.prec.unwrap_or(6);
@@ -566,14 +570,22 @@ pub(crate) fn mkfn_float(f: &MkFmt, x: f32) -> Result<String, &'static str> {
     };
     match f.accept {
         Accept::Int => {
-            let lim = if f.long { 9.223_372e18 } else { 2_147_483_648.0 };
+            let lim = if f.long {
+                9.223_372e18
+            } else {
+                2_147_483_648.0
+            };
             if !(x > -lim - 1.0 && x < lim) {
                 return Err(PD_MKFN_RANGE_REFUSAL);
             }
             finish(f, fmt_intval(f, sp, x.trunc() as i64))
         }
         Accept::UInt => {
-            let lim = if f.long { 1.844_674_4e19 } else { 4_294_967_296.0 };
+            let lim = if f.long {
+                1.844_674_4e19
+            } else {
+                4_294_967_296.0
+            };
             if x.is_nan() || x >= lim {
                 return Err(PD_MKFN_RANGE_REFUSAL);
             }
@@ -668,7 +680,11 @@ struct MkTab {
 }
 
 /// Every probe recording ([`MkSim::probe_tabs`]) in `body`: (box, kind, the recorded value).
-fn probe_reads(body: &[QStmt], tabs: &HashMap<u32, (usize, MkKind)>, out: &mut Vec<(usize, MkKind, QV)>) {
+fn probe_reads(
+    body: &[QStmt],
+    tabs: &HashMap<u32, (usize, MkKind)>,
+    out: &mut Vec<(usize, MkKind, QV)>,
+) {
     for s in body {
         match s {
             QStmt::Let(_, QE::TabRead(t, v)) => {
@@ -699,7 +715,12 @@ pub(crate) fn mkfn_domains(
         for (n, k, v) in reads {
             let iv = match (&v, facts) {
                 (QV::K(x), _) => Iv::k(*x),
-                (QV::L(l), Some(f)) => f.loc.get(ti).and_then(|m| m.get(l)).cloned().unwrap_or(Iv::TOP),
+                (QV::L(l), Some(f)) => f
+                    .loc
+                    .get(ti)
+                    .and_then(|m| m.get(l))
+                    .cloned()
+                    .unwrap_or(Iv::TOP),
                 (QV::L(_), None) => Iv::TOP,
             };
             let e = d.entry((n, k)).or_insert(Iv::EMPTY);
@@ -775,7 +796,14 @@ impl<'a> QSim<'a> {
     /// A probe generation's recording of a run-time input `v` of box `node` (module doc): the value, read from the
     /// box's recording table so the analysis finds it, and the output id it stands for (the interval of the ids
     /// of the box's table when its domain is known, otherwise any value).
-    fn mkfn_probe(&mut self, node: usize, kind: MkKind, v: &QV, tab: Option<(u32, u32)>, out: &mut Vec<QStmt>) -> Result<QV, String> {
+    fn mkfn_probe(
+        &mut self,
+        node: usize,
+        kind: MkKind,
+        v: &QV,
+        tab: Option<(u32, u32)>,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
         let key = format!("\0mkfn-probe\0{}\0{:?}", node, kind);
         let t = self.pd_array_table(key, vec![0.0]);
         self.mkfn.probe_tabs.insert(t, (node, kind));
@@ -790,7 +818,14 @@ impl<'a> QSim<'a> {
     }
 
     /// Send the id `id` read from box `node`'s table `tb` (nothing when it is the empty string's).
-    fn mkfn_send(&mut self, node: usize, tb: &MkTab, id: QV, out: &mut Vec<QStmt>, depth: usize) -> Result<(), String> {
+    fn mkfn_send(
+        &mut self,
+        node: usize,
+        tb: &MkTab,
+        id: QV,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         let m = [QAtom::Sym("symbol".into()), QAtom::Id(id.clone())];
         if !tb.has_empty {
             return self.emit(node, 0, &m, out, depth);
@@ -798,11 +833,20 @@ impl<'a> QSim<'a> {
         let mut b = Vec::new();
         self.emit(node, 0, &m, &mut b, depth)?;
         self.nstmt += 1;
-        self.push(out, QStmt::If(QCond::BitsEq(id, 0f32.to_bits()), Vec::new(), b))
+        self.push(
+            out,
+            QStmt::If(QCond::BitsEq(id, 0f32.to_bits()), Vec::new(), b),
+        )
     }
 
     /// The table of box `node`'s strings `strs` (entry `k` the string of input `lo + k`), registered once per box.
-    fn mkfn_table(&mut self, n: &Node, kind: MkKind, lo: i64, strs: Vec<String>) -> Result<MkTab, String> {
+    fn mkfn_table(
+        &mut self,
+        n: &Node,
+        kind: MkKind,
+        lo: i64,
+        strs: Vec<String>,
+    ) -> Result<MkTab, String> {
         let mut ids = Vec::with_capacity(strs.len());
         let mut has_empty = false;
         for s in &strs {
@@ -860,7 +904,13 @@ impl<'a> QSim<'a> {
             .doms
             .get(&(node, MkKind::F))
             .and_then(|iv| int_span(iv, lim))
-            .map(|(a, b)| if f.accept == Accept::UInt { (a.max(0), b.max(0)) } else { (a, b) });
+            .map(|(a, b)| {
+                if f.accept == Accept::UInt {
+                    (a.max(0), b.max(0))
+                } else {
+                    (a, b)
+                }
+            });
         let tb = match span {
             Some((a, b)) if ((b - a) as usize) < MKFN_SET_CAP => {
                 let strs = (a..=b)
@@ -874,7 +924,13 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         if self.mkfn.probe {
-            let id = self.mkfn_probe(node, MkKind::F, v, tb.as_ref().map(|t| (t.min_id, t.max_id)), out)?;
+            let id = self.mkfn_probe(
+                node,
+                MkKind::F,
+                v,
+                tb.as_ref().map(|t| (t.min_id, t.max_id)),
+                out,
+            )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
             return self.emit(node, 0, &m, out, depth);
         }
@@ -933,7 +989,13 @@ impl<'a> QSim<'a> {
             _ => None,
         };
         if self.mkfn.probe {
-            let id = self.mkfn_probe(node, MkKind::Id, v, tb.as_ref().map(|t| (t.min_id, t.max_id)), out)?;
+            let id = self.mkfn_probe(
+                node,
+                MkKind::Id,
+                v,
+                tb.as_ref().map(|t| (t.min_id, t.max_id)),
+                out,
+            )?;
             let m = [QAtom::Sym("symbol".into()), QAtom::Id(id)];
             return self.emit(node, 0, &m, out, depth);
         }
