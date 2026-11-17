@@ -48,11 +48,11 @@ K = methods hvcc does not skip).
 | Message Objects | 108 | 108 | 106 | 2 |
 | Signal Objects | 67 | 67 | 63 | 4 |
 | Cyclone | 26 | 26 | 26 | 0 |
-| Other externals | 3 | 2 | 1 | 1 |
+| Other externals | 3 | 2 | 2 | 0 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **199** | **7** |
+| **total** | **214** | **206** | **200** | **6** |
 
-Of the 199 lowered rows, 196 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
+Of the 200 lowered rows, 197 lower plainly, `log` only on the run-time queue route and `noise~` / `random` only with
 hvcc's seeds. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
@@ -64,12 +64,16 @@ with linear interpolation, `lower/eval/tabsig.rs` `expand_hv_tabosc`; over a tab
 `harness/testdata/hvtabosc-cycle192/` probes, inf dB native and wasm). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
 gated by test_bitsafe and the `harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
-native and wasm). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
+native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,
+the same body as `knob`; the GUI send name is argument 7, the receive name argument 6, PdParser.py:575-587 at 6fa166d;
+`control/desugar.rs` `GUI_NAME_ARGS` and `else_knob_as_knob`; hvcc mode only: in the pd modes it is ELSE's compiled
+object and stays refused; the `harness/testdata/popmenu-cycle194/` probes, inf dB native and wasm, traces equal to
+hvcc's on the host-parameter oracle). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
 none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (7 rows), by cause
+## 3. Where pdlang refuses what hvcc compiles (6 rows), by cause
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
@@ -78,7 +82,6 @@ object", pdlang `unknown`). They need the user's abstraction or model; pdlang re
 | | `samplerate~` | "value computation is not modelled by the static loadbang schedule" | B97 (proposed; B-OP10 lists `samplerate~` for the pd modes only) |
 | run-time messages into the signal graph | `hilbert~` | "message edge from `msg` into the signal-only object `biquad~` inlet 0" (its loadbang coefficient lists) | B13 (run-time coefficient messages into filters) |
 | control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop ..., and the voice tables ... are written and read at run time by control `tabwrite` / `tabread`" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
-| | `else/popmenu` | "is not a supported control target" (hvcc converts it to `[f ]` like `else/knob`, which pdlang lowers) | none: a new D7 item (with the GUI value objects of cycle 51) |
 | symbol values | `symbolatom` | "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] ...: a symbol-valued `__var`" | B78 (the symbol families BF-8 / BF-16) |
 
 ## 4. The suites table
@@ -126,7 +129,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needs two run-time queue
    shapes in hvcc mode first: a synchronous counting loop through a `spigot` (libs/pd/poly.pd's `pd count`) and control
    `tabwrite` / `tabread` of `$0`-named tables written at run time; then poly.pd's body can be spliced like the other
-   queue abstractions and test_poly joins `ctlvec-pdlang` (B131). Then `symbolatom` (B78), `else/popmenu`.
+   queue abstractions and test_poly joins `ctlvec-pdlang` (B131). Then `symbolatom` (B78). `else/popmenu` is done
+   (section 2).
 6. **Gate the census**: done in cycle 163 (D7 step 2): the `hvcc-scope` leg (`hvcc_scope_run` in `ci/run.sh`, from
    `35ea9b65:harness/evidence/hvscope-cycle162/hvscope-leg.patch`) is a leg of `full`, so a row that moves is seen; D7's
    acceptance is this page with every refused row gone or listed.
