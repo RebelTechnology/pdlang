@@ -4,15 +4,16 @@ use super::{
     build_queue, bus_name, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
     host_send_of, hv_hash_str, is_recv_obj, is_send_obj, is_signal_obj, pd_random_init_state,
     plain_symbol, rt_binop, Arg, BTreeMap, BTreeSet, BinOp, ControlPlan, Edge, HashMap, Node,
-    NodeKind, Patch, PhasorMode, QueuePlan, EXPR_QUEUE_REFUSAL, HOST_SEND_ANY_SHAPE_REFUSAL,
-    HOST_SEND_SHAPE_REFUSAL, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT, LIB_CTLIN, LIB_CTLOUT,
-    LIB_MIDIIN, LIB_MIDIOUT, LIB_MIDIREALTIMEIN, LIB_NOTEIN, LIB_NOTEOUT, LIB_PGMIN, LIB_PGMOUT,
-    LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT, MIDI_OUT_SIGNAL_REFUSAL,
-    MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_PIPE_FLUSH_REFUSAL,
-    PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL,
-    QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
-    QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_TABSET_REFUSAL,
-    QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
+    NodeKind, Patch, PhasorMode, QueuePlan, SynOrigin, EXPR_QUEUE_REFUSAL,
+    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HVCC_REJECTS, LIB_BENDIN, LIB_BENDOUT,
+    LIB_CTLIN, LIB_CTLOUT, LIB_MIDIIN, LIB_MIDIOUT, LIB_MIDIREALTIMEIN, LIB_NOTEIN, LIB_NOTEOUT,
+    LIB_PGMIN, LIB_PGMOUT, LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT,
+    MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
+    MIDI_SIGNAL_REFUSAL, OWL_BENDIN, OWL_CTLIN, OWL_MIDIIN, OWL_NOTEIN, OWL_PGMIN, OWL_TOUCHIN,
+    PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL,
+    QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL,
+    QUEUE_PERIOD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL,
+    QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
 use crate::pdparse::CompatMode;
 
@@ -920,6 +921,63 @@ pub(super) fn midi_lib(name: &str) -> Option<&'static str> {
         "polytouchout" => LIB_POLYTOUCHOUT,
         _ => return None,
     })
+}
+
+/// The libs/pd text a MIDI object of class `name` is spliced from in `compat`: under owl mode's `owl-midi-in`
+/// (docs/DESIGN-owl-mode.md O8) the hvcc fork's `notein` / `ctlin` / `bendin` / `pgmin` / `touchin` / `midiin`
+/// (`OWL_*`), every other class and mode hvcc's ([`midi_lib`]). The fork has no `polytouchin` /
+/// `midirealtimein` (F12), so those keep hvcc's text.
+pub(super) fn midi_lib_in(name: &str, compat: CompatMode) -> Option<&'static str> {
+    if compat.owl("owl-midi-in") {
+        let fork = match name {
+            "notein" => Some(OWL_NOTEIN),
+            "ctlin" => Some(OWL_CTLIN),
+            "bendin" => Some(OWL_BENDIN),
+            "pgmin" => Some(OWL_PGMIN),
+            "touchin" => Some(OWL_TOUCHIN),
+            "midiin" => Some(OWL_MIDIIN),
+            _ => None,
+        };
+        if fork.is_some() {
+            return fork;
+        }
+    }
+    midi_lib(name)
+}
+
+/// The fewest floats a host message must carry for the host target of a receiver name whose receivers are `rs` (nodes
+/// of the expanded patch `p`, `origin` = the MIDI object each spliced node came from): 1, unless one of them is the
+/// `r __hv_<x>in` of a body [`midi_lib_in`] took from the hvcc fork, whose message boxes read the host message's
+/// atoms by `\$k` (notein's `\$3 \$1`, ctlin's `\$2 \$3 \$1`, bendin's `\$2 \$1`): then the highest `k`. hvcc's C
+/// reads a `\$k` past the message's end without a check (`msg_setElementToFrom`, an `hv_assert` only), so a shorter
+/// message has no defined result there; pdlang builds no target for it, and `pdlang_send_message` answers 0 for that
+/// float count, as for any count a receiver was not compiled for.
+#[allow(dead_code)]
+pub(super) fn midi_host_min_floats(p: &Patch, origin: &SynOrigin, rs: &[usize]) -> u32 {
+    let mut k0 = 1;
+    for r in rs {
+        let Some((_, class)) = origin.get(r) else {
+            continue;
+        };
+        let Some(src) = midi_lib_in(class, p.compat) else {
+            continue;
+        };
+        if Some(src) == midi_lib(class) {
+            continue;
+        }
+        for rec in src.split(";\n") {
+            let t: Vec<&str> = rec.split_whitespace().collect();
+            if t.get(1) != Some(&"msg") {
+                continue;
+            }
+            for tok in t.iter().skip(4) {
+                if let Some(k) = tok.strip_prefix("\\$").and_then(|d| d.parse::<u32>().ok()) {
+                    k0 = k0.max(k);
+                }
+            }
+        }
+    }
+    k0
 }
 
 /// Cycle 54: a patch with a MIDI input object goes to the run-time queue path; only when no edge
@@ -1939,3 +1997,7 @@ pub(crate) const MAX_QUEUE_TARGETS: usize = 256;
 #[cfg(test)]
 #[path = "host_param_owl_tests.rs"]
 mod host_param_owl_tests;
+
+#[cfg(test)]
+#[path = "midiin_owl_tests.rs"]
+mod midiin_owl_tests;
