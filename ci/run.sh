@@ -1719,7 +1719,13 @@ tabsig_hv () {
 #         constant and run-time); `text sequence` without `-g` (`line`, `step`, `bang`, `stop`,
 #         `args`, a `,` line, run-time `line $1`), with `-g` (receivers in bus order, waits) and
 #         `-w sym` / `-w n`; a note-name lookup by `text search` + `text get` (an ELSE pattern)
-VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes}"
+#   p197  `makefilename` over finite input sets (docs/DESIGN-symbols.md S5 part 1): ELSE chrono's
+#         clock digits (`%.2d` of `% 60` / `div 60`, `%.3d` of `mod 1000`), colour bytes (`%02x`,
+#         `0x%X`, `%#o`), constant floats, symbols and bangs into every conversion kind and a plain
+#         format, a made symbol taking a constant's `sel` case, a `%s` chain over ids, `%s-sr` of a
+#         `[symbol]` cell into `t s` / `pack s` / `$1` / `route`, negative and fractional inputs
+#         (`%+d`, `%03d|`, `%u`), empty strings (`%.0d`), a run-time id into number conversions
+VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt
   t0=$(date +%s)
@@ -1736,18 +1742,18 @@ vanobj_pd_run () {  # $1 = pdlang binary
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
       done
     done
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196; do
+    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196 p197; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       [ "$pn" -ge 8 ] || fail "vanobj-pd: $pn $p probes in $VANOBJ_PD_PROBES, want at least 8"
     done
-    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 / p169 / p170 / p190 / p191 / p193 / p194 / p195 / p196 probes, each inf dB vs libpd with a line-exact trace)"
+    say "vanobj-pd ($mode): harness/plibpd.py ($n p154 / p155 / p157 / p158 / p159 / p160 / p161 / p162 / p163 / p166 / p167 / p169 / p170 / p190 / p191 / p193 / p194 / p195 / p196 / p197 probes, each inf dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
-    grep -E "^(p15[45789]|p16[0123679]|p170|p19[013456])|^plibpd \(" "$w/plibpd.log"
-    na=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[013456])[^ ]* +inf audible " "$w/plibpd.log")
-    nt=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[013456])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
-    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196; do
+    grep -E "^(p15[45789]|p16[0123679]|p170|p19[0134567])|^plibpd \(" "$w/plibpd.log"
+    na=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[0134567])[^ ]* +inf audible " "$w/plibpd.log")
+    nt=$(grep -cE "^(p15[45789]|p16[0123679]|p170|p19[0134567])[^ ]* +inf audible +([0-9]+)/\2 same " "$w/plibpd.log")
+    for p in p154 p155 p157 p158 p159 p160 p161 p162 p163 p166 p167 p169 p170 p190 p191 p193 p194 p195 p196 p197; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
       pa=$(grep -cE "^$p[^ ]* +inf audible " "$w/plibpd.log")
       pt=$(grep -cE "^$p[^ ]* +inf audible +([0-9]+)/\1 same " "$w/plibpd.log")
@@ -1756,7 +1762,7 @@ vanobj_pd_run () {  # $1 = pdlang binary
     echo "vanobj-pd ($mode): probes audible and inf dB vs libpd: $na of $n"
     echo "vanobj-pd ($mode): probes with a line-exact trace vs libpd: $nt of $n"
     [ $rc -eq 0 ] || fail "vanobj-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[0123679]|p170|p19[013456])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[0123679]|p170|p19[013456])[^ ]* +inf audible "; \
+    [ "$na" -eq "$n" ] || { grep -E "^(p15[45789]|p16[0123679]|p170|p19[0134567])" "$w/plibpd.log" | grep -vE "^(p15[45789]|p16[0123679]|p170|p19[0134567])[^ ]* +inf audible "; \
       fail "vanobj-pd ($mode): $((n - na)) probe(s) not audible at inf dB vs libpd ($w/plibpd.log)"; }
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
