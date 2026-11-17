@@ -3220,3 +3220,35 @@ admits the class in the pd modes only, so hvcc mode is unchanged (release irdiff
 
 Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle195/probes`
 (p195, `vanobj-pd`); unit tests: `control/text_tests.rs`.
+
+## 66. Whole-text clients of a read-only `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S2 part 2)
+
+`text tolist`, `text search` and `text sequence` over a read-only text, on the same route as section 65 (hvcc mode
+unchanged: release irdiff, hvcc mode, 0 differing).
+
+- **`text tolist`.** A bang emits one constant message: the binbuf's atoms, its terminators the symbols `;` / `,`
+  (`text::tolist_msg`). The pd-mode `print` arm writes a constant symbol argument as Pd's `atom_string` does (a
+  backslash before `;`, `,`, `\`, a space, `$` + digit), so the trace matches libpd's `\;` / `\,`.
+- **`text search`.** Constant input atoms (and no `range` message in the patch) are searched at compile time
+  (`text::search_const`, Pd's loop). Otherwise the dispatch unrolls the lines `text::search_lines` gives (Pd's walk:
+  the last atom of an unterminated text is left out): a line whose fields have the wrong types, or a constant key
+  cannot pass, is dropped; the others test their run-time keys (`QCond::NonZero` / `BitsEq` on compares, a symbol id
+  against the line's id) and update one 4r cell holding the best line. When an earlier line may already be best,
+  each deciding key's verdict (1 replace, -1 keep, 0 next key) is f32 arithmetic on 0 / 1 compares, the best line's
+  field read from the value table through the offset table (a constant when one line can be best). A patch holding
+  a message `range` gives every search two more cells, `x_onset` and `x_range` (`text_search_range`'s clamp, NaN as
+  x86's INT_MIN), tested per line.
+- **`text sequence`.** The compiler walks the states `(x_onset, x_lastto, x_eaten)` the box can reach
+  (`text::seq_states`: from the end and from each line start) and each state's `text_sequence_doit` step
+  (`text::seq_doit`): a constant message out of an outlet or to the receivers of a `-g` line's name (`bus`, Pd's
+  order). Every step moves to a later onset, so the list method's loop (`x_loop` until a wait or the end) is one
+  pass over the states in order; the box holds two 4r cells, the state index and the state the loop is at (-1:
+  stopped, as a wait, the end, `step` and `stop` leave it, so a message the wait or end outlet sends back into the
+  box reads what Pd's loop would). `step` is one `BitsEq` chain on the state; `line` a store (a constant line's
+  state, or a `QE::TabRead` of the line-to-state table under the range test). A line output that can reach the box
+  again in the same message is refused (a walk over wires and sends that stops at a `delay` / `pipe`). The front
+  end's port table (`pdtree::vanilla_ports`) gives `text sequence` its outlets from its flags, so a wire from a
+  `-w` box's end outlet is no bad connect.
+
+Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle196/probes`
+(p196, `vanobj-pd`); unit tests: `control/text2_tests.rs`.
