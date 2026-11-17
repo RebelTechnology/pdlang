@@ -229,8 +229,10 @@ quick () {
   python3 "$HARNESS/test_fmpd.py" || fail "harness/test_fmpd.py failed"
   say "harness self-test (harness/test_variants.py: variants.py's replacement count + Pd-identical checks, library never written, cycle 131)"
   python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
-  say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries)"
+  say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
+  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds two committed probes from specs + its errors)"
+  python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }

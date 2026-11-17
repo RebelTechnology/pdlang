@@ -418,13 +418,23 @@ Still below 90 dB among the rows S4 was expected to move:
   native render does not move, with or without `contract`; **unknown** (a `noise~` row: the seed mapping is one
   candidate).
 
-The fma split measures nothing natively as built: pdlang's native target is the host CPU, which has an FMA, so
-LLVM fuses each `contract` pair again, while the oracle's x86-64 baseline GCC build computes `(a*b)+c` with two
-roundings. Without `contract` (the experiment) FmPerc 83.1 -> 112.0, sawcv8stamp 58.8 -> 102.2, sawcvstnoamp
-56.3 -> 104.1, Liches_Brew_v1 61.9 -> 98.9 and Fascination_I 114.3 -> 129.7; grstlzr falls 139.9 -> 129.8. On the
-device the order is the other way: LLVM does not fuse the pair for thumbv7em (`EV4/arm_fma_count.out`: 0 fused
-instructions in Jet_Engine and PdSineOscTest, 13 and 8 with `llvm.fma`), while OwlProgram's GCC does
-(`EV4/gcc_fma_probe.out`: `vfma.f32`). Which of the two `owl` mode should follow is open.
+The native render targets the oracle's CPU. The oracle's C is built by GCC with `OWL_FLAGS` and no `-march`, for the
+x86-64 baseline, which has no FMA, so it computes `(a*b)+c` with two roundings. pdlang's native target was the host
+CPU, which has an FMA, so LLVM fused each `contract` pair again and the fma split measured nothing natively. The owl
+report now emits pdlang's side with `render-emit-ctx -march=x86-64` (`param_vectors.pdlang_owl_build`; the driver's
+`-march=<cpu>`, docs/CLI.md). The IR keeps `contract`. On a fused `*~` -> `+~` probe the owl object holds 5 FMA
+instructions with the host CPU and 0 with `-march=x86-64` (the loop's evidence dir
+`.10km/evidence/cycle195-worker2-p8v0rz1o/`, `fma_objdump.out`). The report on that tree, against the S4 rows
+(`plib-owl-march.log`, `owl_rows_cmp.out`), measures what the no-`contract` experiment measured: FmPerc
+83.1 -> 112.0 (now MATCH), sawcv8stamp 58.8 -> 102.2 (MATCH), sawcvstnoamp 56.3 -> 104.1 (MATCH), Liches_Brew_v1
+61.9 -> 98.9 and Fascination_I 114.3 -> 129.7. No MATCH row leaves MATCH, and no other row moves by more than 1.2 dB.
+grstlzr falls 139.9 -> 129.8 (still MATCH). The CPU is the only difference between the two runs, so the cause is
+the two roundings, now the same as the oracle's. That the fused render was closer leaves another difference between
+the two sides that the fusing happened to offset: GCC's `-O3 -ffast-math` reassociation of the fork's C is one
+candidate (named, not measured). On the device the order is the other way: LLVM does not fuse the pair for
+thumbv7em (`EV4/arm_fma_count.out`: 0 fused instructions in Jet_Engine and PdSineOscTest, 13 and 8 with
+`llvm.fma`), while OwlProgram's GCC does (`EV4/gcc_fma_probe.out`: `vfma.f32`). Which of the two `owl` mode should
+follow on the device is open.
 
 ### After step S5 part 1 (O9, the `@owl` descriptor)
 
