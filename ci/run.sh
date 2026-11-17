@@ -1767,7 +1767,7 @@ vanobj_pd_run () {  # $1 = pdlang binary
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay, p195 read-only text and p196 whole-text client (text tolist / search / sequence) probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
+  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay, p195 read-only text, p196 whole-text client (text tolist / search / sequence) and p197 makefilename probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each)"
 }
 
 vanobj_pd () {
