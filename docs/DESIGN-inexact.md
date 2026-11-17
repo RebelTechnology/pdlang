@@ -282,6 +282,48 @@ structure, Pd's double logical time). `pdlang` mode with the flag also keeps its
   (thumbv7em `llvm-objdump`) in the default and the `fprecision=single` build, each traced to its object and
   rate; the operator's pedal re-measure (D16).
 
+Status. S2 is done: the driver parses `-fprecision=` (last one wins) and refuses as 5.1 says (in owl mode the
+message names `-fcompat=owl`); `pdlang_front::pdparse::Precision` rides on the patch as `compat` does, and
+`compile::build` lowers under it (`compile::lowering_precision`, `Single` only in a pd mode), so the lowering's
+entry points keep their signature. The default build's IR is unchanged (`irdiff_mode.sh` hvcc, libpd and pdlang
+vs the parent: 0 of 6894 comparisons differ each), and hvcc / owl mode's IR with `-fprecision=single` is the
+default's. `irdiff_mode.sh` passes a spec's `+flag` as `-f<flag>`, so the spec is written
+`pdlang+precision=single` (and `pdlang+math=host`); section 1's `fprecision=single` names the same build.
+
+S3's signal half is done: `kernels::pd_acoustic_single_f32` is the six signal objects' Pd formula in binary32
+(`harness/inexact/kernel_err.c`'s `single` case; the JIT equals it bit for bit at every branch edge and on a
+dense ramp, `lower/kernels/precision_tests.rs`). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
+rows) differs on 18 rows (36 comparisons, driver and thumbv7em), each holding one of the six objects. The probes
+(`harness/testdata/precision/`: one per object on two ramps over its domain, and a tone probe judged in cents) pass
+their `single:` limits in both pd modes, with and without `-fmath=host` (the host build linked with the libm map
+renders what the plain single build renders). dbtopow~ and powtodb~ measure, by `kernel_err.c`'s method (2^22
+inputs; dbtopow~ over 0..120 dB, powtodb~ over power 1e-10..100), a relative 1.90e-6 (8.3e-6 dB of power) and
+1.23e-5 dB; their limits are `single:dbtopow~` relative 4e-6, spectrum 3.5e-5 dB, and `single:powtodb~` 2.5e-5 dB.
+A pitch kernel's sample-wise columns bound a probe of the object's own output, never a tone (a pitch error moves an
+oscillator's samples without bound, section 2), so the tone probe is judged by the two rows' cents alone.
+
+thumbv7em (`--target=thumbv7em-none-eabihf -O2`), the same in libpd and pdlang mode: undefined `__aeabi_d*`
+symbols (`nm -u`) / relocations against them (`llvm-objdump -r`) per probe, without and with
+`-fprecision=single` (with `-fmath=host` as well: the same counts):
+
+| Probe | double: symbols / relocations | single: symbols / relocations |
+|---|---|---|
+| pprec_mtof (mtof~) | 3 / 8 (6 in `pdlang_process`) | 2 / 2 |
+| pprec_ftom (ftom~) | 3 / 8 (6) | 2 / 2 |
+| pprec_dbtorms (dbtorms~) | 4 / 8 (6) | 2 / 2 |
+| pprec_dbtopow (dbtopow~) | 4 / 8 (6) | 2 / 2 |
+| pprec_rmstodb (exp~ -> rmstodb~) | 5 / 10 (8) | 2 / 2 |
+| pprec_powtodb (exp~ -> powtodb~) | 5 / 10 (8) | 2 / 2 |
+| pprec_tone (mtof~, ftom~ -> mtof~, osc~) | 4 / 10 (8) | 2 / 2 |
+
+Under the flag `pdlang_process` calls no `__aeabi_d*` function; the two left (`__aeabi_ddiv`, `__aeabi_d2f`) are
+`pdlang_init`'s, once per init. The calls are `expf` / `logf` (`pdlang_expf` / `pdlang_logf` with `-fmath=host`).
+Evidence: the loop repo's `evidence/cycle199/` (the irdiff logs, `precision_run.log`, `arm_perfn.log`,
+`single_sweep.c` / `.tsv`).
+
+Left: S3's control half (`queue_gen.rs` `pd_acoustic`, the control mtof .. rmstodb) is still double under the flag,
+and so is every other site of section 5.2 (S4, S5); S1's leg does not run the `single` spec yet.
+
 ## 6. Unknowns
 
 - The pedal's own render of a `-fmath=host` build has not been compared with the native map: the map compiles
