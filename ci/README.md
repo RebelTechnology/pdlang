@@ -81,7 +81,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_owl_rows_cmp.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare and library-prefix selector, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py`, `harness/test_owl_rows_cmp.py` and `harness/test_owl_lab.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare and library-prefix selector, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -313,6 +313,12 @@ sysroot's libc debug sections).
 - `python3 harness/owl/owl_rows_cmp.py A B`: two owl-mode plib reports (logs or files of their row lines)
   row by row: every row whose verdict, `aN`, `natH` or `descN` moved, then the counts per verdict, of moved
   rows and of `descN=DIFF` rows. Report-only, any host; `harness/test_owl_rows_cmp.py` (`quick`) checks it.
+- `ci/container.sh run python3 harness/owl/owl_lab.py draws|flags|row --rows SEO... --pdlang BIN` (needs
+  `PDLANG_OWLPROG_SRC`): owl-row attribution. `draws [--draws N]` judges each row against fork draws 1..N of the
+  oracle (`MATCH (draw K)`), `flags --drop=F|--add=F` against the oracle built with other flags, `row` keeps the
+  report's work dirs; `cmp-audio` / `cmp-trace` compare two renders / traces. The store is never used
+  (`PDLANG_REFCACHE=off`). `harness/owl/README.md` section 4; `harness/test_owl_lab.py` (`quick`) checks it.
+  `plib_report.py --show-diff` appends the differing descriptor and trace lines of each `descN` / `natH` DIFF row.
 - `ci/container.sh run sh harness/check_march_cpus.sh`: is `pdlang_codegen::X86_64_CPUS` (the `-march`
   list) the note the image's clang prints for an unknown x86_64 CPU? Prints each missing / extra name and
   exits 1 on any (2 outside the image, or when clang's version is not `llvm-config`'s); run it on an LLVM
