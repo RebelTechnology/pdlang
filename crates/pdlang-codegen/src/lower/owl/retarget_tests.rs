@@ -189,8 +189,9 @@ fn owl_mode_scales_log2f_and_log10f_by_hvccs_constants() {
     let ir = m.print_to_string().to_string();
     // LLVM prints a binary32 constant that has no short decimal form as `f0x<bits>`.
     let k = |v: f32| format!("f0x{:08X}", v.to_bits());
-    assert_eq!(OWL_LOG2_K, 1.442_695_040_888_963_f32);
-    assert_eq!(OWL_LOG10_K, 0.434_294_481_903_252_f32);
+    // hvcc's C literals, rounded once to binary32 as a C compiler rounds them.
+    assert_eq!(Ok(OWL_LOG2_K), "1.442695040888963".parse::<f32>());
+    assert_eq!(Ok(OWL_LOG10_K), "0.434294481903252".parse::<f32>());
     let lines: Vec<&str> = ir.lines().collect();
     for (name, kk) in [("log2f", OWL_LOG2_K), ("log10f", OWL_LOG10_K)] {
         let i = lines
