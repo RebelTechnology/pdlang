@@ -952,6 +952,7 @@ pub(super) fn midi_lib_in(name: &str, compat: CompatMode) -> Option<&'static str
 /// reads a `\$k` past the message's end without a check (`msg_setElementToFrom`, an `hv_assert` only), so a shorter
 /// message has no defined result there; pdlang builds no target for it, and `pdlang_send_message` answers 0 for that
 /// float count, as for any count a receiver was not compiled for.
+#[allow(dead_code)]
 pub(super) fn midi_host_min_floats(p: &Patch, origin: &SynOrigin, rs: &[usize]) -> u32 {
     let mut k0 = 1;
     for r in rs {
