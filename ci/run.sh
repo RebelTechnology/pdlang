@@ -99,6 +99,11 @@
 #                     # GATED, legs of `full`: Pd's table signal objects in the pd modes vs libpd (inf dB) and in
 #                     # hvcc mode vs hvcc (>= 90 dB); vanilla Pd objects (value, switch~, array, run-time tables)
 #                     # vs libpd (inf dB, traces line-exact)
+#   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
+#                     # REPORT-ONLY, NOT in `full`: harness/inexact/leg.py, the tolerance leg of the inexact build
+#                     # flags (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
+#                     # pdlang+fmath=host, linked with the OWL map) vs the default spec of its mode, judged by
+#                     # tolerance.py against the kernel or patch-level limits; one verdict per row + a summary
 #   ci/run.sh midivec [midi_vectors.py args]
 #                     # GATED, a leg of `full`: harness/midi_vectors.py, hvcc's tests/test_midi.py events into
 #                     # hvcc (native + emcc) and pdlang (pdlang_send_message, native + wasm) line-exact vs
@@ -239,6 +244,8 @@ quick () {
   python3 "$HARNESS/test_owl_lab.py" || fail "harness/test_owl_lab.py failed"
   say "harness self-test (harness/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
   python3 "$HARNESS/test_inexact.py" || fail "harness/test_inexact.py failed"
+  say "harness self-test (harness/inexact/test_leg.py: the inexact leg's spec rule, nm -u selection on a fixture, rows, patch-level limits and verdicts)"
+  python3 "$HARNESS/inexact/test_leg.py" || fail "harness/inexact/test_leg.py failed"
   say "harness check (harness/check_march_cpus.sh --self-test: X86_64_CPUS vs the image clang's -march note, then a planted missing + extra name)"
   sh "$HARNESS/check_march_cpus.sh" --self-test || fail "harness/check_march_cpus.sh --self-test failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
@@ -2109,6 +2116,41 @@ hostmath_run () {
     || fail "hostmath: an -fmath=host render differs from the default build's, or a libm call is left"
 }
 
+# inexact: REPORT-ONLY, NOT in `full`: the tolerance leg of the inexact build flags (docs/DESIGN-inexact.md
+# section 4, harness/inexact/leg.py). cargo build, the OWL map (harness/inexact/build_owl_hostmath.sh from
+# $PDLANG_OWLPROG_SRC, into $SCRATCH_DIR/pdlang_inexact/owlmap), then each row rendered with the inexact spec
+# (default pdlang+fmath=host; the candidate linked with the map) and the default spec of its mode, judged by
+# tolerance.py against the kernel limits (probes) or the row's patch-level limit (library and FM rows). Args go
+# to leg.py (--spec SPEC, --rows FILE, --json OUT, ...). FAILS on a runner error, or a row FAIL / ERROR /
+# NO-IMPORT / LIBM-LEFT.
+inexact () {
+  local t0 rc map
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  map="$SCRATCH_DIR/pdlang_inexact/owlmap"
+  mkdir -p "$map"
+  if [ -n "${PDLANG_OWLPROG_SRC:-}" ] && [ -d "$PDLANG_OWLPROG_SRC" ]; then
+    say "inexact: the OWL -fmath=host map (harness/inexact/build_owl_hostmath.sh, $PDLANG_OWLPROG_SRC)"
+    sh "$HARNESS/inexact/build_owl_hostmath.sh" "$map" > "$map/build.log" 2>&1 \
+      || { tail -n 20 "$map/build.log"; fail "inexact: build_owl_hostmath.sh failed ($map/build.log)"; }
+  else
+    say "inexact: note: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: an fmath=host spec stops"
+  fi
+  say "inexact: harness/inexact/leg.py (report-only)"
+  python3 "$HARNESS/inexact/leg.py" --bin "$BIN" --hostmath "$map/libowl_hostmath.a" \
+    --work "$SCRATCH_DIR/pdlang_inexact" "$@"
+  rc=$?
+  echo "inexact wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "inexact: rc=$rc (2 = a usage or runner error, 1 = a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT)"
+  say "inexact tier: done"
+}
+
 # example tier, also a leg of `full` (docs/USER-GUIDE.md): the user guide is RUN, not just written. examples/check_example.py
 #  * runs every `sh gate` / `sh gate-fail` block of docs/USER-GUIDE.md from the repo root with `pdlang` = $bin (the host program of
 #    examples/host-c built for native, wasm32 (run under wasmtime) and thumbv7em (linked) by the guide's own commands), compares each
@@ -2177,6 +2219,7 @@ case "${1:-}" in
   tabsig-pd) shift; tabsig_pd "$@" ;;
   tabsig-hv) shift; tabsig_hv "$@" ;;
   vanobj-pd) shift; vanobj_pd "$@" ;;
+  inexact) shift; inexact "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|inexact [--spec SPEC] [--rows FILE] [leg.py args]|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
