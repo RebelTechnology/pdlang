@@ -1,11 +1,12 @@
 //! `-fprecision=single`: the pd modes' delay and table kernels in binary32 (docs/DESIGN-inexact.md section 5.2,
 //! step S4). Through the JIT of the ctx module `compile::build` makes with `Precision::Single`, in both pd modes:
-//! `vd~` takes the binary32 interpolation (`vd-float`'s) in libpd mode too, with Pd's `x_sr` the float product
-//! `sr * 0.001f`; `tabread4~` with an onset sums `in + onset` in float; `tabosc4~` keeps its phase in float. Each
-//! equals a Rust f32 model of Pd's formula bit for bit. The init / message-rate coefficients (`vcf~`'s ampcorrect,
-//! `hip~`'s coefficient, the delay rings' `x_sr`) are checked as functions of their inputs. The IR of each kernel
-//! holds no double operation under the flag; hvcc mode's IR is the same with the flag and without, and the default
-//! build's kernels are the double ones.
+//! `vd~` takes the binary32 interpolation (`vd-float`'s) in libpd mode too, with Pd's `x_sr` the value Pd built
+//! with 32-bit floats computes, `(float)((double) sr * 0.001)`; `tabread4~` with an onset sums `in + onset` in
+//! float; `tabosc4~` keeps its phase in float. Each equals a Rust f32 model of Pd's formula bit for bit. The init /
+//! message-rate coefficients (`vcf~`'s ampcorrect, `hip~`'s coefficient, the delay rings' `x_sr`) are checked as
+//! functions of their inputs. The IR of each kernel holds no double operation under the flag (but `x_sr`'s product,
+//! once per init in `pdlang_init`); hvcc mode's IR is the same with the flag and without, and the default build's
+//! kernels are the double ones.
 use super::pdvd_cycle117_tests::{bits, pd_interp, vd_patch};
 use super::*;
 use crate::compile::{build, with_lowering_precision, Abi, Precision, Request};
@@ -172,14 +173,14 @@ fn cvt(x: f32) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // vd~ / delread4~
 
-/// Pd's `sigdelwrite_perform` + `sigvd_perform` under `-fprecision=single`: `x_sr = sr * 0.001f` and the binary32
-/// interpolation (`pdvd_cycle117_tests::pd_ref_in` with these two changes).
+/// Pd's `sigdelwrite_perform` + `sigvd_perform` under `-fprecision=single`: Pd's `x_sr` and the binary32
+/// interpolation (`pdvd_cycle117_tests::pd_ref_in` with that change).
 fn vd_single_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<f32> {
     let n = 64usize;
     let nsamps = pd_cn_at(sr, wms) as usize;
     let mut buf = vec![0f32; nsamps + 4];
     let mut phase = 4usize;
-    let srv = sr * 0.001f32;
+    let srv = (sr as f64 * 0.001) as f32;
     let zerodel: f32 = if writer_first { 0.0 } else { 64.0 };
     let limit = (nsamps - n) as f32;
     let mut out = vec![0f32; x.len()];
@@ -268,17 +269,14 @@ fn vd_single_is_the_binary32_kernel_in_both_pd_modes() {
                     nblk,
                 );
                 assert_eq!(bits(&x), bits(&xd), "{mode:?}: the input moved");
-                // pdlang mode's default is the binary32 kernel already: only the float `x_sr` can move it
-                // (at 48 kHz, not at 44.1 kHz, where both products round to the same float).
-                let srv_moved = sr * 0.001f32 != (sr as f64 * 0.001) as f32;
+                // pdlang mode's default is the binary32 kernel with Pd's `x_sr` already: the flag leaves it.
                 assert_eq!(
                     bits(&y) != bits(&yd),
-                    mode == CompatMode::Libpd || srv_moved,
+                    mode == CompatMode::Libpd,
                     "{mode:?} sr {sr} writer first {wf}"
                 );
-                // On the sine the moved samples stay within 3.9e-6 (measured; the interpolation's rounding
-                // and the float `x_sr`'s relative 8e-8 of the delay); the window over the line's start (0,
-                // then osc~'s 1) multiplies the delay's change by that step's slope: up to 6.4e-5 there.
+                // The moved samples differ by the binary32 interpolation's rounding only (the delay is the
+                // default build's).
                 let worst = |from: usize| {
                     y[from..]
                         .iter()
@@ -286,30 +284,73 @@ fn vd_single_is_the_binary32_kernel_in_both_pd_modes() {
                         .map(|(a, b)| (a - b).abs())
                         .fold(0f32, f32::max)
                 };
-                assert!(worst(0) < 1e-4, "{mode:?} sr {sr} writer first {wf}");
-                assert!(worst(1024) < 8e-6, "{mode:?} sr {sr} writer first {wf}");
+                assert!(
+                    worst(0) < 2.5e-7,
+                    "{mode:?} sr {sr} writer first {wf}: {}",
+                    worst(0)
+                );
             }
         }
     }
 }
 
-/// Pd's `x_sr = sp[0]->s_sr * 0.001` (vd~ and delread~): the double product rounded once by default, the float
-/// product `sr * 0.001f` under the flag; at 48 kHz the two differ (48 against 48.0000038).
+/// Pd's `x_sr = sp[0]->s_sr * 0.001` (vd~ and delread~): with and without the flag the double product rounded once,
+/// `(float)((double) sr * 0.001)`, what Pd built with 32-bit floats computes, at every integer rate 1 ..= 768000
+/// and a fractional one. The float product `sr * 0.001f` differs at 48 kHz (48.0000038 against 48).
 #[test]
-fn srms_is_the_float_product_under_the_flag() {
-    let srs: Vec<(f32, f32)> = [
-        8000.0f32, 22050.0, 32000.0, 44100.0, 48000.0, 88200.0, 96000.0, 192000.0, 12345.678,
-    ]
-    .iter()
-    .map(|s| (*s, 0.0))
-    .collect();
-    let single = kernel2(Precision::Single, &srs, srms_k);
-    let double = kernel2(Precision::Double, &srs, srms_k);
-    for ((sr, _), (s, d)) in srs.iter().zip(single.iter().zip(&double)) {
-        assert!(same(*s, sr * 0.001f32), "{sr}: {s}");
-        assert!(same(*d, (*sr as f64 * 0.001) as f32), "{sr}: {d}");
+fn srms_is_pds_float_build_value() {
+    let mut srs: Vec<(f32, f32)> = (1..=768000u32).map(|s| (s as f32, 0.0)).collect();
+    srs.push((12345.678, 0.0));
+    for precision in [Precision::Single, Precision::Double] {
+        let got = kernel2(precision, &srs, srms_k);
+        for ((sr, _), g) in srs.iter().zip(&got) {
+            assert!(
+                same(*g, (*sr as f64 * 0.001) as f32),
+                "{precision:?} {sr}: {g}"
+            );
+        }
     }
-    assert_ne!(single[4].to_bits(), double[4].to_bits());
+    assert_eq!((48000.0f64 * 0.001) as f32, 48.0);
+    assert_ne!(48000.0f32 * 0.001f32, 48.0);
+}
+
+/// `x_sr`'s double product is emitted on the init side only: `pdlang_process` of a vd~ / delread~ patch under the
+/// flag has no double value, and `pdlang_init`'s double values are the product's three (`_sr64`, `_srms64` and the
+/// truncation to `x_sr`).
+#[test]
+fn srms_double_is_init_only() {
+    let delread = "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 delwrite~ a 100;\n\
+                   #X obj 0 0 delread~ a 12.3;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                   #X connect 2 0 3 1;\n"
+        .to_string();
+    for (obj, text, prefix) in [
+        ("vd~", vd_patch(30.0, &MOVING, false, false), "%pdvd"),
+        ("delread~", delread, "%pdelr"),
+    ] {
+        for mode in MODES {
+            let s = ir(&text, mode, Precision::Single);
+            let mut func = String::new();
+            let mut init_doubles = 0;
+            for l in s.lines() {
+                if l.starts_with("define ") {
+                    func = l.to_string();
+                }
+                if !l.contains(prefix) || !l.contains("double") {
+                    continue;
+                }
+                assert!(
+                    func.contains("@pdlang_init("),
+                    "{mode:?} {obj}: {l} in {func}"
+                );
+                assert!(
+                    l.contains("_sr64") || l.contains("_srms64"),
+                    "{mode:?} {obj}: {l}"
+                );
+                init_doubles += 1;
+            }
+            assert!(init_doubles >= 3, "{mode:?} {obj}: {init_doubles}\n{s}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -597,7 +638,8 @@ fn shape_patches() -> Vec<(&'static str, String, &'static [&'static str])> {
     ]
 }
 
-/// Under the flag no value of a moved kernel is a double (no `fpext`, double op or `fptrunc`); by default each
+/// Under the flag no value of a moved kernel is a double (no `fpext`, double op or `fptrunc`) but `x_sr`'s init-time
+/// product; by default each
 /// kernel has double values. hvcc mode: the same IR with the flag and without.
 #[test]
 fn single_ir_has_no_double_in_the_moved_kernels() {
@@ -612,7 +654,11 @@ fn single_ir_has_no_double_in_the_moved_kernels() {
             let s = ir(&text, mode, Precision::Single);
             let ks = kernel_lines(&s);
             assert!(!ks.is_empty(), "{mode:?} {obj}: no kernel lines\n{s}");
-            for l in &ks {
+            // `x_sr`'s product stays double, once per init (`srms_double_is_init_only`).
+            for l in ks
+                .iter()
+                .filter(|l| !l.contains("_sr64") && !l.contains("_srms64"))
+            {
                 assert!(!l.contains("double"), "{mode:?} {obj}: {l}");
             }
             assert!(

@@ -139,19 +139,19 @@ pub(super) fn single_precision() -> bool {
 }
 
 /// Pd's `x_sr = sp[0]->s_sr * 0.001` (d_delay.c:277, 397: a double product rounded to `t_float`), from `srf`, the
-/// f32 sample rate; under `-fprecision=single` the float product `srf * 0.001f`. `names`: the IR names of the
-/// double path's widened rate, its product and the result.
+/// f32 sample rate. `names`: the IR names of the widened rate, its product and the result.
+///
+/// The same double product under `-fprecision=single`: it is what Pd built with 32-bit floats computes
+/// (`(float)((double) sr * 0.001)`, 48 at 48 kHz, where the float product `sr * 0.001f` is 48.0000038), and both
+/// callers (`build.rs`'s vd~ `pd_srv`, [`pd_head_ir`]) emit it on the init side (`pdlang_init`, or
+/// `pdlang_render`'s prologue), once per init: docs/DESIGN-inexact.md section 5.2's third kind. `pdlang_process`
+/// only loads the result.
 pub(super) fn pd_srms_ir<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     srf: FloatValue<'ctx>,
     names: [&str; 3],
 ) -> FloatValue<'ctx> {
-    if single_precision() {
-        return builder
-            .build_float_mul(srf, f32t.const_float(0.001f32 as f64), names[2])
-            .unwrap();
-    }
     let f64t = f32t.get_context().f64_type();
     let sr64 = builder.build_float_ext(srf, f64t, names[0]).unwrap();
     let srms64 = builder
@@ -940,8 +940,7 @@ pub(super) fn pd_size_ir<'ctx>(
 /// pd_delay_samples` (bounded by `size - 2`, which is `c_n` unless the ring was capped by a sample rate above the
 /// compile-time maximum), `r0 = D == 0 ? 0 : size - D`. Pd's round half up is computed exactly in float32:
 /// `trunc(y) + (y - trunc(y) >= 0.5)` for `y = max(sr_ms * ms, 0)` (a negative `y` clamps to the minimum either way).
-/// Under `-fprecision=single` `sr_ms` is the float product ([`pd_srms_ir`]); the rounding is the same, as the float
-/// sum `0.5f + y` truncates to the same integer (it rounds only above 2^22, where `y` is an integer).
+/// `sr_ms` is Pd's `x_sr` ([`pd_srms_ir`]), the same value under `-fprecision=single`.
 #[allow(clippy::too_many_arguments)]
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_head_ir<'ctx>(
