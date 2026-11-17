@@ -1,0 +1,250 @@
+# Run-time symbol values in libpd / pdlang mode
+
+The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
+subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
+keeps its refusals (section 3). Nothing here is built yet; the build steps are section 5.
+
+Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
+abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
+tables and the commit of every source it read are in the loop's evidence dir `.10km/evidence/cycle192-worker3-gfpb4k0g/`
+(`RESULTS.md`, `symcensus.py`, `run_census.sh`, `commits.txt`); the loop repo's `evidence/cycle192/` keeps the
+Curator's copy.
+
+## What the census found
+
+- **Use is ELSE only.** ELSE: 43 `makefilename` boxes in 14 abstractions, 132 `text` boxes in 18 (`get` 31, `define`
+  22, `size` 21, `set` 13, `search` 12, `delete` 10, `fromlist` 8, `tolist` 7, `insert` 5, `sequence` 3). The OWL
+  library, FascinationMachine and cyclone's abstraction: none of the three objects. hvcc's tests: 2 `symbolatom`, both
+  unconnected (inert: lowered today as a comment). pdlang's harness: 9 `symbolatom` probes.
+- **`makefilename`'s symbols go** out of the abstraction (11 boxes), into ELSE compiled objects (15), into `sel` (4),
+  into `makefilename` again (4), into a name (`s` right inlet, `v` name inlet, `set $1` into a table reader: 4), into
+  GUI properties (`color $1`, 6: no effect under libpd), into dynamic patching (`obj ... $1`, 2). None goes to `print`.
+- **Their set is mostly finite.** By hand at the use site: 30 of the 43 boxes format a bounded integer (clock digits
+  `%.2d` 00..59, `%.3d` 000..999, colours `%02x`) or a name known at load (`%s-$1` of `$0`, `%s-sr` of an array name);
+  9 turn any number into text (`%g`, `0x%X`, `1/%d`; open); 4 need the file system or dynamic patching (excluded).
+- **`text` is a data structure, not a symbol source.** 117 of the 132 boxes are stacks, deques, stores, sequencers,
+  presets and Markov tables written at run time from the patch; 13 read `-k` saved name tables (note and interval
+  names: symbols and numbers, read only except one); 2 read a text filled from a file. Every text name is a `$0-`
+  name but one (a creation argument), and only one name inlet is fed (by an `r`).
+- **These objects unblock no ELSE abstraction alone**: of the 14 + 18 abstractions only `any2symbol` uses vanilla
+  objects alone (the 2026-11-12 inventory's `abstractions.tsv`); the rest also need ELSE compiled objects.
+
+## Pd's rules (Pd 0.56-5, pure-data f009fd8d)
+
+- **Interning.** `gensym` (src/m_class.c, via `dogensym`) returns the one `t_symbol` for a string, found in a hash
+  table (djb2 hash) or created; a symbol is never freed. Equal strings are one pointer, so every comparison is a
+  pointer compare: `sel1_symbol` / `sel2_symbol` (src/x_connective.c) bang on `s == x_atom.a_w.w_symbol`;
+  `route_anything` matches the message's SELECTOR (`e->e_w.w_symbol == sel`), so `[route foo]` does not match
+  `symbol foo` (its selector is `symbol`) but matches a message whose selector is a run-time `foo`.
+- **Names.** A name is a symbol whose `s_thing` lists its bindings. `send_symbol` / `send_list` / ... (src/x_connective.c)
+  do nothing when `x_sym->s_thing` is empty; `send_new` gives a NAMELESS `[s]` a symbol inlet on `x_sym`.
+  `binbuf_eval` (src/m_binbuf.c) posts "%s: no such object" for a `;` target nobody binds.
+  `binbuf_realizedollsym` builds a symbol such as `$1-x` at run time from a message's arguments.
+- **makefilename.** `makefilename_scanformat` (src/x_connective.c, with `_formatscan`) accepts at most one conversion
+  (`%s`; `%f %F %g %G %e %E %a %A`; `%d %i %c`; `%o %u %x %X`; `%p`; flags `+- #.0-9hlL`, `l` = long); a second one is
+  "invalid format string" and the box then refuses every message. `makefilename_float` clamps to the int / long /
+  unsigned range and `sprintf`s into a `MAXPDSTRING` (1000) buffer; for `%s` it formats the float with `%g` first.
+  `makefilename_symbol` puts the symbol's name in a `%s` / `%p` format and 0 in a numeric one; `makefilename_bang`
+  uses 0. An empty result outputs nothing; otherwise `outlet_symbol(gensym(buf))`. `makefilename_set` replaces the
+  format. The default format is `file.%d` (`makefilename_new`).
+- **text.** `text_define_new` (src/x_text.c) binds the name (`-k` keeps the contents in the patch, saved as `#A set
+  ...`); the contents are a binbuf of atoms (floats, symbols, `;`, `,`; `$` atoms stay `A_DOLLAR` / `A_DOLLSYM`).
+  Every client finds the buffer by name at each message (`text_client_getbuf`; "text: couldn't find text buffer"
+  otherwise) and has a symbol inlet on the name (`text_get_new`'s `symbolinlet_new`). `text_get_float` outputs line
+  `n` (lines end at `;` or `,`, `text_nthline`) as a list of RUN-TIME LENGTH, and its terminator on the right outlet.
+  `text_sequence_doit` without `-g` sends each line to the receiver its first symbol names (`typedmess` on
+  `s_thing`). `text_new` dispatches the subcommand names; `text_define` also takes `clear`, `set`, `addline`, `sort`,
+  `send`, the editor's `click` / `close` and the file's `read` / `write`.
+- **symbolatom.** `canvas_symbolatom` (src/g_text.c) makes a `gatom` of flavour `A_SYMBOL`. `gatom_set` stores
+  `atom_getsymbol(argv)` (src/m_atom.c: a float becomes the symbol `float`) and `gatom_bang` outputs it on the outlet
+  and to the send name; `gatom_symbol` / `gatom_float` / `gatom_list` set and bang; its initial value is the empty
+  symbol (`gatom_getatom`).
+- **print.** `atom_string` (src/m_atom.c) writes a symbol with a backslash before `;` `,` `\` space and `$` + digit,
+  so a made symbol such as `a b` prints `a\ b`.
+
+## pdlang today (project master 68451e46)
+
+- A run-time message's atoms have a compile-time TYPE (`QAtom`, `crates/pdlang-control/src/control/queue.rs`): a
+  `QAtom::Sym` is a compile-time string; only floats (`QV`) are computed at run time. A scheduled message's shape
+  (`QShape`) names its constant symbols. A symbol stored by a value object is refused (`QUEUE_VALUE_REFUSAL`,
+  control/host.rs).
+- Run-time choice among constant symbols exists in one form: a box re-targeted by constant `symbol NAME` message boxes
+  holds the INDEX of its current table in a cell and dispatches under `QCond::BitsEq` (`pd_array_names`, prims.rs;
+  `QSim::pd_array_name_q`, qsim.rs; docs/DESIGN-control-runtime.md section 60; constant `set` re-targets, sections
+  57-59).
+- `print` passes each atom to the host as `pdlang_atom { type, f, s }` (docs/STATE-ABI.md "Control output"); a symbol
+  is a pointer to a NUL-terminated rodata string (`crates/pdlang-codegen/src/lower/queue_gen.rs`). The host formats.
+- `makefilename` is refused by `refused_reason` (control/msg.rs, "value computation is not modelled by the static
+  loadbang schedule"), `text` likewise, a connected `symbolatom` by `SYMBOLATOM_REFUSAL`.
+
+## 1. Representation
+
+**A symbol value is a 32-bit id**, held wherever a float would be (a 4r state cell, a queue node's payload word, a
+dispatch local), as BITS like the `rand_cells` of `QueuePlan`. Id `k` names the string `k` of the plan's symbol table.
+
+- **The static table** (every plan with a run-time symbol): every symbol the compiler can see the patch make, in a
+  fixed order: the constant symbols of the patch's messages and arguments that reach a symbol consumer, then the
+  outputs of every `makefilename` whose input set is finite (section 2). It is rodata: the strings and a `u32` offset
+  table, never ctx. Equal strings get one id, so Pd's pointer identity is id equality, and every comparison is an
+  integer compare.
+- **The pool** (only for a plan with an OPEN producer, step S6): `P` entries of `L` bytes in ctx, ids from the table's
+  size upward, filled by a run-time interner that first looks the string up in the static table (a compile-time
+  perfect hash or sorted search), then in the pool, then appends. A symbol made at run time that equals a constant
+  is therefore that constant's id, as `gensym` would make it. Pd never frees a symbol; neither does the pool. A pool
+  that is full cannot intern a new string: open question Q2.
+- **Formatting.** A finite `makefilename` is formatted by the compiler (Rust's exact formatting of the f32 widened to
+  f64, as glibc's `sprintf` is exact), never at run time. The open formatter (S6) does the integer conversions (`%d %i
+  %u %o %x %X %c` with flags, width, precision) and `%s` at run time; the float conversions (`%g %f %e %a`) at run time
+  need an exact binary-to-decimal conversion (no libc `snprintf` on Cortex-M) and are a separate step (S7) or stay
+  refused for an open input.
+- **print.** The host ABI is unchanged: a run-time symbol atom is `type 2` with `s` pointing into the table or the
+  pool. The STRING stored is the name; the escaping `atom_string` does for `print` is done when the string is made (a
+  second, escaped copy only for a string that needs one), so `harness/pdlang_print_shim.c` and the hosts stay as they
+  are.
+- **The empty symbol.** Id 0 is the empty string (a `symbolatom`'s initial value, `symbol` with no argument).
+
+## 2. Consumers: what each needs and what stays refused
+
+Each class names its census count (ELSE boxes with such an edge).
+
+| Consumer | Lowering | Stays refused |
+|---|---|---|
+| `sel` / `select` with symbol arguments (makefilename 4, text 12 with `route` / `==` / `!=` / `text search`) | `QCond` on the id against each argument's id; the reject outlet passes the id on | `==` / `!=` on a symbol (Pd: no method; a post) until a probe pins Pd's post |
+| `route` | a run-time SELECTOR (a message box `$1 ...` with a symbol `$1`, `text get` of a line starting with a symbol) compares ids; a `symbol x` message keeps today's lowering (selector `symbol`) | |
+| `print` (0 in ELSE, 7 harness probes) | the id's string as a `type 2` atom | |
+| `symbol`, `t s` / `t a`, `pack s`, `list` with symbol slots, `$1` in a message box | a cell or payload word holding the id; `QShape` gains a run-time symbol atom | a list of run-time LENGTH (below, `text`) |
+| a send name: nameless `[s]` right inlet, a `;` target `$1`, `v` name inlet (3) | a switch on the id over the names the patch binds (each case is today's constant-name send); any other id does what Pd does: nothing for `[s]`, the "no such object" post for `;` | a `[r]` / `value` / `throw~` re-bound at run time (changes the receivers of a name: the bus order, `pd_bind_serial`, is compile-time) |
+| a table / array / text name (`set $1` into a reader, an `array` / `text` name inlet; 2) | section 60's candidate tables generalised from constant `symbol` boxes to any id: a switch over the patch's tables of that kind; an unknown id is Pd's "couldn't find" post and no action | a name that is no table of the patch at all (dynamic creation) |
+| `makefilename` again (`%s`; 4) | finite: the compiler formats the product set; open: S6 | |
+| GUI properties (`color`, `label` ...; 6) | dropped: no effect under libpd (to be confirmed by a probe that libpd posts nothing) | |
+| file names and paths (`openpanel`, `soundfiler`, `text define read` / `write`) | none | excluded (docs/VANILLA-SCOPE.md "Files") |
+| dynamic patching (`obj`, `connect` messages to a canvas; 2) | none | excluded: needs the Pd editor |
+| a list leaving an abstraction (11 + 9) | whatever its consumer at the use site needs (pdlang inlines abstractions, so the use site decides) | |
+
+**makefilename.** Finite when its input set is: constants and creation arguments; a float whose run-time range the
+queue's interval analysis bounds to `n` integers (Rule I's `Iv` / `range_walk`, control/range.rs, extended to
+integer sets) for an integer conversion; a symbol id from a finite set for `%s`. Then the box is a lookup: `id =
+base + clamp(trunc(f)) - lo` under the analysis's range (a value outside it cannot reach the box: the analysis
+proves it). `set` with a constant format re-targets among finite formats as section 57 does among tables. A
+format with two conversions is refused (Pd refuses every message then). A finite set larger than a cap (Q3) is
+treated as open.
+
+**text.** The contents of one text (one name per instance after `$0`) are run-time state: a binbuf of atoms (a type
+word and a value word: f32 bits or a symbol id) with `;` / `,` atoms, a fill count, at most `C` atoms (Q1). Pd's
+`text get` outputs a list whose length is known only at run time, which pdlang's messages cannot carry. The design
+makes it compile-time again: **the shapes of a text's lines are a finite set the compiler computes** (the type vector
+of each line: the `-k` contents' lines, plus the fixed shape of every message any `text set` / `insert` / `fromlist`
+of that name receives, to a fixpoint through `text get` -> writer chains). A reader then dispatches on the line's
+stored shape index to the fixed-shape message of that shape. A text whose shape set is larger than a cap (Q3), or
+whose contents come from a file, is refused. Read-only texts (`-k` contents, no writer) need no ctx: their lines are
+rodata, and `text get` / `size` / `search` / `tolist` over them are lookups. `text sequence` without `-g` sends each
+line to the name its first symbol names: the send-name switch above. `text define`'s `click` / `close` (the editor
+window) do nothing under libpd; `read` / `write` stay refused; `clear` / `set` / `addline` / `sort` are writers.
+`text fromlist` and `text tolist` carry a whole text as one list: lowered only over a text whose total length is
+compile-time (read-only), otherwise refused until a run-time-length list exists (Q4).
+
+**symbolatom (pd modes).** A cell holding an id, initial 0 (the empty symbol): `symbol` / `float` (stores the id of
+`float`) / `list` set it and output it, `set` stores only, `bang` outputs it, to its outlet and its send name. Its
+receive name is a host input carrying a symbol (`pdlang_send_message` takes floats today: a host symbol needs an ABI
+addition, Q5); without that, a `symbolatom` fed only from the patch is built and one with a receive name is refused.
+
+## 3. ctx / state cost and hvcc mode
+
+In docs/STATE-ABI.md's terms, only a pd-mode queue plan with a run-time symbol changes; every other module is
+byte-identical (checked by the release irdiff of each step).
+
+| Item | Where | Words |
+|---|---|---|
+| static symbol table | rodata | 0 ctx (strings + one `u32` offset each) |
+| a symbol cell (`[symbol]`, a `pack s` slot, a re-targeted box's name, a `symbolatom`) | 4r, as bits | 1 each |
+| a run-time symbol atom of a queued message | the queue node's payload | 1 per atom (`max_pay` may grow) |
+| a makefilename over a finite set | rodata lookup | 0 (1 more if a `set` re-targets its format) |
+| a written text | 4r | `2 C + 2` (atoms, count, line shape indices) per text |
+| a read-only text | rodata | 0 |
+| the pool (S6, open producers only) | ctx after the 4r cells | `P * L / 4 + P` (e.g. P 256, L 64: 4352 words = 17 KiB, sized by option) |
+
+hvcc mode: no change. hvcc has no `makefilename` or `text` (docs/FORMS.md, both refused in every mode today), so they
+stay refused there (C3; C5 is met by the pd modes). hvcc DOES compile `symbolatom` (libs/pd/symbolatom.pd, a `__var`
+holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work with hvcc's hash representation
+(backlog B131 / B78 BF-16), not part of this design.
+
+## 4. How each step is checked
+
+- **Probes vs libpd**: `harness/testdata/<topic>/probes` (`p<topic>_....pd`, never an object's name), in the
+  `vanobj-pd` leg of `full`: inf dB vs libpd with a line-exact `print` trace in both pd modes. Every step's probes print
+  the symbols they make, so the trace checks the strings, the ids' identity (a made symbol equal to a constant takes
+  the constant's branch of a `sel`) and the order. A probe must not make Pd post (the trace would hold the post),
+  except a probe that pins one of Pd's posts on purpose ("no such object", "couldn't find").
+- **The formatter**: a unit test over a committed table of (format, input, glibc output) rows under
+  `harness/testdata/<topic>/`, the outputs made once by a C program in the image (glibc's `sprintf`), covering every
+  conversion, flag, width, precision, the clamps, `%%`, an empty result and the 1000-byte limit; plus probes vs libpd.
+- **Shape closure (text)**: unit tests of the shape fixpoint (finite, capped, refused) in `crates/pdlang-control`;
+  probes that write lines of several shapes and read them back in every order.
+- **Layout**: a release irdiff per step: hvcc mode identical; in the pd modes only the step's new probes differ.
+- **Scope**: the `vanilla-inv` leg's tsv rows (`harness/forms/vanilla-0.56-5.tsv`) move to `lowered` in the pd
+  modes; `docs/STATUS.md` rows and `docs/OBJECTS.md` in the same commit.
+- **Use**: after S2 and S5, re-run the census's use sites: ELSE abstractions cannot compile while their ELSE objects
+  are unknown, so each step also adds a probe that copies an ELSE usage pattern into vanilla objects (chrono's clock
+  digits, pvoc~'s `%s-$1` re-target, a stack / deque on `text`).
+
+## 5. Build steps (each one Worker task, in order of recorded use behind their prerequisite)
+
+- **S1 symbol values.** The id representation and the static table; `QShape` / `QAtom` with a run-time symbol atom;
+  symbol cells for `[symbol]`, `t s` / `t a`, `pack s`, `$1` relays; `sel` and run-time-selector `route` on ids;
+  `print` of an id; the source in S1 is a run-time choice among constant symbols (message boxes chosen by `sel` /
+  `spigot` / a metro, stored in `[symbol]`, banged later). Checks: probes, irdiff. Prerequisite of every other step.
+- **S2 read-only `text`.** `text define -k` / never-written texts as rodata; `text get` (line and field forms),
+  `size`, `search`, `tolist`, `sequence -g` over them, with line-shape dispatch; `click` / `close` dropped. (13 ELSE
+  boxes; the note-name tables.)
+- **S3 written `text`, one shape set.** The 4r binbuf, `text set` / `insert` / `delete`, `text define`'s `clear` /
+  `set` / `addline`, readers over it; the shape fixpoint with its cap; refusals named. (The bulk: 117 boxes of stacks,
+  deques, stores.)
+- **S4 written `text`, the rest.** `text search`'s match forms over run-time contents, `sort`, `text sequence`
+  without `-g` (needs S5's send-name switch: if S5 is not done, its refusal stays), `fromlist` / `tolist` where the
+  length is compile-time.
+- **S5 `makefilename` over finite sets.** Compile-time formatting matched to glibc, the domain from constants,
+  creation arguments, finite ids and the interval analysis; `set` among constant formats; the send-name and
+  table-name switches for its consumers (`s` right inlet, `;` `$1`, `v` name, `set $1` into readers, `array` name
+  inlets from any id). (30 of the 43 ELSE boxes.)
+- **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
+  over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
+  and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)
+- **S7 run-time float formats.** `%g %f %e %a` over an open input, exact (a binary-to-decimal conversion in the
+  module, no libc), checked against the glibc table. Only if the operator wants it (Q6).
+- **S8 `symbolatom` in the pd modes.** The gatom cell and its methods (section 2); its receive name with the host
+  symbol input if Q5 says so.
+
+The order follows recorded use (text 132 > makefilename 43 > symbolatom 0 in ELSE) after S1. S5 before S3 is the
+alternative if the operator weighs one makefilename box above one text box (Q7).
+
+## 6. Open questions for the operator
+
+- **Q1 text capacity.** Pd's binbuf grows without bound; a module has a fixed ctx. Options: (a) a per-text capacity
+  from a compile-time option (default e.g. 4096 atoms), a write past it is dropped and posted once; (b) a bound the
+  compiler proves (writes per period, as the pending-message proofs do), refused when unproven; (c) one shared arena.
+  Recommendation: (a), with the drop and its post documented in docs/DESIGN-compat.md as a known deviation and a probe
+  that pins it, because (b) fails on every stack / store whose size depends on the user.
+- **Q2 pool overflow.** Options: (a) a full pool makes further new strings the overflow id, printed as a fixed text,
+  with one post; (b) refuse every patch with an open producer unless `--symbol-pool=N` is given; (c) evict (not Pd).
+  Recommendation: (a) with an option for `P` and `L`, the default sized for the census's open uses (number-to-text
+  conversions), documented as a deviation.
+- **Q3 caps.** A finite symbol set or a text's shape set above a cap is treated as open / refused. Options: one cap
+  (e.g. 4096 symbols, 64 shapes) or per-target caps (smaller on Cortex-M). Recommendation: one cap now, measured on the
+  steps' probes; revisit with an OWL measurement.
+- **Q4 run-time-length lists.** `text tolist` / `fromlist` over written texts, `list` objects with run-time lengths,
+  `text get` of a whole line without a shape set all need messages whose length is known only at run time. Options:
+  (a) keep them refused (shape sets cover the census's stacks and stores); (b) a later design for vector messages in
+  the queue. Recommendation: (a) now, (b) as a backlog item when a measured patch needs it.
+- **Q5 host symbols.** `pdlang_send_message` carries floats. A `symbolatom`'s receive name (and any `[r]` a host
+  should send a symbol to) needs a host symbol input. Options: (a) add `pdlang_send_symbol(ctx, hash, delay, const char
+  *)` interning into the pool; (b) keep host input float-only and refuse a symbolatom with a receive name. Recommendation:
+  (b) until a host needs it (no census use).
+- **Q6 run-time float formats.** Options: (a) build S7 (exact binary-to-decimal in the module: code size on Cortex-M);
+  (b) keep `%g`-family over open inputs refused. Recommendation: (b): 4 of the census's 9 open boxes use `%g`
+  (any2symbol, unite; number-to-text conversions), the other 5 are integer conversions S6 covers; revisit when a
+  vanilla patch needs a run-time `%g`.
+- **Q7 priority.** These objects unblock no ELSE abstraction alone (all but `any2symbol` need ELSE compiled objects).
+  Options: (a) keep the recorded-use order (text, then makefilename); (b) build S1 + S5 first (smaller, makes the
+  symbol machinery testable on one object); (c) defer the whole design behind items that unblock whole patches.
+  Recommendation: (a) with S1 first, as written, since docs/VANILLA-SCOPE.md's rule counts an in-scope object done only
+  where patches using it compile, and the text forms are the larger share.
