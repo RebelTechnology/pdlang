@@ -73,6 +73,10 @@ mod text_tests;
 #[path = "text2_tests.rs"]
 mod text2_tests;
 
+#[cfg(test)]
+#[path = "text3_tests.rs"]
+mod text3_tests;
+
 /// The most line shapes a text may have, and the most fixed-shape messages one reader dispatches over: above it the
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
 pub(crate) const TEXT_SHAPE_CAP: usize = 64;
@@ -2781,7 +2785,8 @@ impl<'a> QSim<'a> {
             let c = self.text_box_cells(node, &[f1]);
             return self.let_(out, QE::Load(c));
         }
-        if !(f1 > -1.0) {
+        // A creation argument is a finite number: `(int) f1 < 0` is `f1 <= -1`.
+        if f1 <= -1.0 {
             return Err(cerr(n, PD_TEXT_WRITE_LINE_REFUSAL));
         }
         Ok(QV::K(f1))
