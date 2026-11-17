@@ -273,7 +273,7 @@ native build (section 3), per library row it touches; MIDI / message rows also k
 | O6 | `owl-cos5` | `cos~` builds the fork's tree (F1, the fork's `libs/pd/cos~.pd:2-37`): `t - t^3 * 0.166667 + t^5 * 0.00784314`, the last term fused as hvcc's `fma_replacement` fuses it (`*~ 0.00784314`, object 11, has one edge, into `+~` 6), then O4. `vcf~` is not affected: its cosine is the `pd @hv_obj __cos~f` box (`libs/pd/vcf~.pd:54-62`), libm `cosf`, so O1 | `lower/filters.rs` `cos_expansion` (called from `lower/resolve.rs:1941`), a second tree under `compat.owl("owl-cos5")`; `cos_expansion_input` (pd modes only) is untouched | C1 on the 9 `cos~` rows of F1 |
 | O7 | `owl-line-stop` | `line~` `stop`: `x = x + m; t = x` whatever `n` (F2) | `lower/queue_gen.rs` `QStmt::LineStop` (:1920) and `lower/rt.rs` `CtlOp::LineStop` (:2177) / `RtOp::Stop` | trace + C1 on probes with a `stop` after a finished ramp (no library row is known to send one) |
 | O8 | `owl-midi-in` | the fork's `notein` / `ctlin` / `bendin` / `pgmin` / `touchin` channel rules (F8) | the MIDI input lowering (`crates/pdlang-control/src/control/` MIDI couplings; `bash ci/where.sh notein`) | line-exact trace on the MIDI rows of F8 |
-| O9 | `owl-param` | `@owl` parsed as `pdowl.py` does (no `owl` -> `raw` token rewrite; default `None`, reported as 0 and not applied at init) | the parameter descriptor (`docs/STATE-ABI.md` "`@raw` / `@owl`" rules, `lower/abi.rs` param info) | descriptor equal to the fork's `getParameterInfo` and `Heavy_owl_constants.h` |
+| O9 | `owl-param` | **Built** (S5 part 1). `@owl` parsed as `pdowl.py` does (no `owl` -> `raw` token rewrite, the name kept as the fork's `owl` attribute; default `None`, reported as 0 and not applied at init; `@owl_min` / `@owl_max` / `@owl_default` / `@owl_param` in the list's fixed order); `@hv_param` without its `type`; the receivers in the fork's getParameterInfo order (a Python 2.7 dict of the sorted keys, `generators/ir2c/ir2c.py:128-131`); the sends with no attributes (`core/hv2ir/HIrSend.py:31-41`); `@raw` and a lone `@owl_param` refused | `crates/pdlang-control/src/control/params.rs` `extern_decl_in`, `parse_pd_owl_args`, `py27_dict_order`, `host_params` (`docs/STATE-ABI.md` "Host parameters", owl mode); the rodata `pdlang_param_info` is built from it unchanged | descriptor equal to the oracle's on every compiled row (51 of 51, section 5 "After step S5 part 1") |
 | O10 | `owl-gui-names` | a named GUI box neither sends nor receives (F10) | where pdlang wires GUI send / receive names (`bash ci/where.sh hsl`) | trace + C1 on Lich_DMTF, quadsine |
 | O11 | `owl-pack-symbol`, `owl-makenote` | F6, F7 | the control lowering of `pack` / `makenote` | trace on probes |
 | O12 | (no change) | `delwrite~` / `tabwrite~` `clear`, `tabplay~`, F12 objects: hvcc mode's behaviour, listed as "no fork reference" | - | report only |
@@ -387,8 +387,9 @@ The kernel-free rows (`aN` = SNR of pdlang's native render against the oracle's)
   O-row is proposed; the rows stay listed.
 - REFUSED: modulAtron, `_Lich_Randelope` (hvcc mode's refusals).
 
-The trace (`natH`) is equal on all 23 kernel-free rows. The descriptor (`descN`) differs on 16 of them: F11 / O9 (the
-fork's `@owl` descriptor: its own order, no `raw` name, default 0 where pdlang reports the mid-range), step S5.
+The trace (`natH`) is equal on all 23 kernel-free rows. The descriptor (`descN`) differed on 16 of them: F11 / O9 (the
+fork's `@owl` descriptor: its own order, no `raw` name, default 0 where pdlang reported the mid-range); O9 makes it
+equal on every compiled row ("After step S5 part 1" below).
 
 The rows that reach a table kernel (O1-O3 unbuilt: expected low until they are), `aN` in dB: 5_oscillator 11.2,
 ACID_Groovebox 58.0, FmPerc -2.7, Fascination_I 12.2, `_Lich_Melsputter` 2.6, Fascination_III 4.8, Fascination_IV 0.4,
@@ -425,6 +426,23 @@ device the order is the other way: LLVM does not fuse the pair for thumbv7em (`E
 instructions in Jet_Engine and PdSineOscTest, 13 and 8 with `llvm.fma`), while OwlProgram's GCC does
 (`EV4/gcc_fma_probe.out`: `vfma.f32`). Which of the two `owl` mode should follow is open.
 
+### After step S5 part 1 (O9, the `@owl` descriptor)
+
+The same report on the O9 tree, against the S4 rows: the loop's evidence dir
+`.10km/evidence/cycle195-worker1-g0kn7mbt/` (`plib_owl_branch.log`, compared in `owl_rows_cmp.txt`; both sides of
+every descriptor compare, before and after, in `desc_base/` and `desc_branch/`). The 23 rows with `descN=DIFF` had
+three causes, all the fork's descriptor: the order (ir2c's `filter_extern` rebuilds the sorted receiver dict as a
+Python 2 dict, so getParameterInfo lists the receivers in that dict's iteration order, not sorted), the `raw` name
+(the fork records `owl`, the oracle's `raw` column is empty) and the default (`None`, reported as 0); on the out
+entries a fourth, the fork's IR send carries no attributes (0 / 0 / 0). With O9 every compiled row has `descN=MATCH`
+(51 of 51), and 18 rows move to MATCH or MATCH-SILENT with their `aN` unchanged: 5_oscillator, FlynnsFrontier, the six
+Gate_Logic patches, Lich_DMTF, PhaseClocks, Wavefolder, `_LICH_2LFO_GATER`, `_LICH_ADSR_envelope`,
+`_LICH_VCA_and_LFO_vibratto`, `_Lich_Dual_sample_and_hold`, `_Lich_TanhOD_Hyperbolic_Tangent_Overdive`,
+`_Lich_tuplet_trigger_sequencer`, addi_seq. No row leaves MATCH and no `aN` moves. The five other rows of the 23 stay
+MISMATCH on their trace or render only: `_LICH_Margot_Chorus` (trace, 20.8 dB), `_Lich_Melsputter` (42.1 dB),
+Liches_Brew_v1 (trace, 61.9 dB), PdSineOscTest (81.5 dB, O5), MagusCVTrigger (trace; a MIDI row, O8 the likely cause, not measured). Summary: MATCH 28,
+MATCH-SILENT 7, REFUSED 19, MISMATCH 16.
+
 ## 6. Build steps
 
 Each step is one Worker task (about 100-150 tool calls), checked by the named check, in this order. S1a-S2 need no
@@ -437,7 +455,7 @@ compiler change; S3-S6 each change `src/` / `crates/` and keep hvcc mode's IR un
 | S2 | **Done**. Mode plumbing (section 4): `CompatMode::Owl`, `follows_hvcc()`, `OWL_KERNELS` (empty), the driver, `-ffast-math` default on; the check: `plib_report.py --oracle=owl --pdlang-mode=owl`, pdlang driven as the oracle (`harness/owl/pdlang_owl_shim.c`), seeds mapped where the fork draws them (`harness/owl/fork_seeds.py`, `owl_seeds`) | measured (section 5, "pdlang `-fcompat=owl` against the oracle"): 20 of the 23 kernel-free rows pdlang compiles >= 90 dB, the three falls named (PdSineOscTest: O4, step S4; MonoLooper, PD_Sampler_Looper_tutorial: the fork's signal order). Left: F13's deltas on 5_oscillator / sawcv8stamp / sawcvstnoamp until O2 is built; `_LICH_Margot_Chorus` unattributed; the descriptor rows (S5) |
 | S3 | O1-O3: `lower/owl.rs` `retarget_owl_maths`; the harness links OwlProgram's kernel sources into pdlang's renderer; thumbv7em link with `libowlprg.a`. **Part 1 done**: `OWL_KERNELS` lists `owl-sin` .. `owl-sqrt`; `retarget_owl_maths` renames every call the lowering emits (`sinf` / `llvm.sin.f32` -> `arm_sin_f32` ... ; `log2f` / `log10f` -> hvcc's constant times `fast_logf`) before the mid-end runs, the kernels declared `nounwind willreturn nofree nosync` with `memory(none)` (CMSIS) / `memory(read)` (the table kernels); hvcc-mode IR unchanged; of the 34 rows of `EV/kernel_use.txt`, the 20 pdlang compiles in owl mode have every kernel symbol they call undefined and defined (`T`) in `libowlprg.a`. The harness link of OwlProgram's kernel sources is built (`param_vectors.pdlang_owl_build`, step S2). Measured and left (part 2): the `owl` report rows that reach a kernel, measured with the kernels in; `bp~`'s `pow 2` is emitted as `r * r` (`lower/filters.rs` `bp_coeffs_ir`), not `fast_powf` (S4 builds it); values the static loadbang schedule computes at compile time take Rust's maths, not the kernels; at `-O2` an owl module loses what LLVM knows of libm (constant folding, the sqrt guard's `s != 0`, `nnan` spread, loop vectorisation of an intrinsic) | unit tests (each libm name rewritten, nothing else); the `owl` report rows that reach a table kernel reach >= 90 dB; an ARM link resolves every kernel symbol |
 | S4 | O4 and O6: the fma split and the fork's 5th-order `cos~`. **Done**: `OWL_KERNELS` adds `owl-fma-split` and `owl-cos5`; `lower/owl.rs` `split_owl_fma` makes every `llvm.fma.f32` `fmul contract` + `fadd contract`; `filters::cos_expansion` builds the fork's tree under `owl-cos5`; `bp~`'s `pow 2` is `llvm.pow.f32(r, 2.0)` under `owl-pow` (`filters::bp_coeffs_ir`), so `fast_powf`. Measured: unit tests (`lower/owl/fma_cos5_tests.rs`); hvcc-mode IR unchanged (6678 of 6678 comparisons identical); the `owl` report (section 5, "After step S4"): Roto 76.8 -> 151.5 dB, no MATCH row lost; Jet_Engine's thumbv7em object calls `fast_powf`, of the 20 kernel rows it compiles, the 19 that call a kernel have each one defined in `libowlprg.a` (`_Lich_TanhOD` calls none, as in S3). Left: whether O4 keeps `contract` (natively LLVM re-fuses on the host, on thumbv7em it does not and GCC does); PdSineOscTest (O5), PD_Phaser, Granular_Delay, Jet_Engine below 90 dB | the 9 `cos~` rows and the 53 fma rows >= 90 dB in the `owl` report; unit test of the series constants |
-| S5 | O7-O11: `line~` stop, MIDI channel rules, `@owl` descriptor, GUI names, `pack` / `makenote` | probes per rule (line-exact traces against the oracle, in `harness/testdata/owl/`), descriptor equality on every `@owl` row |
+| S5 | O7-O11: `line~` stop, MIDI channel rules, `@owl` descriptor, GUI names, `pack` / `makenote`. **Part 1 done** (O9, the `@owl` descriptor): `OWL_KERNELS` adds `owl-param`. Measured: unit tests (`control/host_param_owl_tests.rs`, `lower/host_param_tests.rs` `param_info_in_owl_mode`; hvcc mode's tests unchanged); hvcc-mode IR unchanged (6754 of 6754 comparisons identical); the `owl` report (section 5, "After step S5 part 1"): `descN=MATCH` on all 51 compiled rows (28 before), 18 rows to MATCH / MATCH-SILENT, no `aN` moved. Left: O7, O8, O10, O11 | probes per rule (line-exact traces against the oracle, in `harness/testdata/owl/`), descriptor equality on every `@owl` row |
 | S6 | `owl-gate`: the passing rows pinned (`harness/plib/gate-patches-owl.txt`), the leg in `ci/run.sh full`, `docs/DESIGN-compat.md` `owl` rows, `docs/CLI.md` / `docs/USER-GUIDE.md` | the gate passes and fails on a planted fall (mutation check, as `plib-gate`) |
 | S7 | Device (operator, D6): fork build (OwlProgram master) vs pdlang `owl` build of the same patches on the pedal, `docs/OWL-PROFILING.md` section 8.2 method; whether the firmware provides its own log / pow tables | median 50 ms-window SNR at the 16-bit transport floor on the timecoded tests; cycles/sample in `docs/BENCH.md` |
 
