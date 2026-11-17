@@ -244,11 +244,8 @@ fn probe_trace(pd: &str, m: CompatMode, events: &str) -> Vec<String> {
 /// Each `powlm` probe (`harness/testdata/owl-midi/`, every class with and without a channel argument, channels that
 /// match and that do not, the channel outlet) in both modes: owl mode's trace is the owl oracle's
 /// (`<probe>.owl.golden.txt`, the fork's build of the probe), hvcc mode's mainline hvcc's (`<probe>.hvcc.golden.txt`),
-/// line for line; the two differ on every probe. Needs `build_queue::bq_host_targets` to start each host receiver's
-/// targets at [`midi_host_min_floats`]: until it does, owl mode refuses the fork's bodies (a `\$3` past a 1-float
-/// host message).
+/// line for line; the two differ on every probe.
 #[test]
-#[ignore = "needs bq_host_targets to call midi_host_min_floats (a build_queue.rs hunk)"]
 fn probes_match_the_owl_oracle_and_hvcc() {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),

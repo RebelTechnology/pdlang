@@ -468,14 +468,14 @@ oracle's and mainline's traces are the goldens of the unit test `control/midiin_
 `probes_match_the_owl_oracle_and_hvcc`.
 
 Then the owl report on the O8 tree against the S5 part 1 rows (the cycle 195 Curator's `owl_report_rows.txt`): the
-loop's evidence dir `.10km/evidence/cycle196-worker1-znbclv65/` (`plib_owl_branch.log`, `owl_rows_cmp.out`). Two rows
+loop repo's `evidence/cycle196/w1/` (`plib_owl_branch.log`, `owl_rows_cmp.out`). Two rows
 move: MagusCVTrigger MISMATCH -> MATCH-SILENT (its trace was the `notein` rules), FmDroneDelay 49.3 -> 49.4 dB. FmPerc
 (112.0) and Kick_Drum (158.4) stay MATCH; no MATCH row leaves MATCH, no `aN` falls, and `descN=MATCH` on all 51
 compiled rows. Summary: MATCH 31, MATCH-SILENT 8, REFUSED 19, MISMATCH 12. The two MIDI rows still MISMATCH:
 
 - `_Lich_Melsputter` 42.1 dB (trace equal): not the MIDI inputs. Its twelve `ctlin <cc>` never see their controller
   under plib's events (cc 1 and 7); with every MIDI line removed from its events the row is still 42.1 dB
-  (`nomidi_owl.log`, `nomidi_corpus.sh`). Cause **unknown** (another task this cycle attributes it).
+  (`nomidi_owl.log`, `nomidi_corpus.sh`). Cause **unknown**.
 - FmDroneDelay 49.4 dB (trace equal): the fork's signal order, as MonoLooper's. Its `delwrite~ pippo` and two
   `vd~ pippo` run in the order read, write, read in mainline's process loop (and so in pdlang's) and read, read, write
   in the fork's (`fmdronedelay_order.txt`: the `__hv_tabread_if` / `__hv_tabwrite_f` calls of each `Heavy_*.cpp`), so
@@ -486,6 +486,53 @@ Not followed: the `$0` cost of the fork's MIDI bodies (pd2hv's `graph_from_file`
 `crates/pdlang-front/src/pdtree.rs` `HVCC_LIB_COST`, mainline's counts) may differ, which would renumber the `$0` of
 abstractions that follow a MIDI object in owl mode; a name built from `$0` is still matched consistently, so only a
 printed or host-addressed `$0` name could show it (**unknown**, not measured).
+
+### Attribution of the remaining MISMATCH rows
+
+Eight MISMATCH rows had no measured cause: Granular_Delay -2.3, PD_Phaser 3.5, Jet_Engine 87.8, `_LICH_Margot_Chorus`
+20.8 (trace differs), Liches_Brew_v1 98.9 (trace differs), Fascination_III 37.4, Fascination_V 78.1, PdSineOscTest
+81.5 dB. Each is now measured; `EV/` below is the loop repo's `evidence/cycle196/w3/` (`RESULTS.md` lists every run).
+The experiments rebuild one side at a time from a report run's work dirs (`EV/scripts/lab.py`, which reproduces each
+row's `aN`) and write nothing to the reference store. Two causes explain all eight:
+
+- **The fork's build draw.** `order_signal_objects` (the fork's `core/hv2ir/HeavyGraph.py:736-746`) walks the graph's
+  `objs` dict, which is keyed by the objects' random ids (`HeavyGraph.py:45`; `HeavyLangObject.py:29, 41`). Under
+  Python 2.7 a dict iterates in the order of its keys' hashes, so the process loop's order depends on the ids.
+  Mainline runs the same code under Python 3, where a dict keeps insertion order. The oracle's pin (`SEED = 1`) is one
+  draw. The same pin with other seeds (`EV/scripts/py27_env/`; seed 1 reproduces the oracle bit for bit) gives the
+  same process-loop calls in other orders (`EV/draw_order.txt`). Some draw of at most 12 matches pdlang
+  (`EV/draws_nonrandom.log`, `draws_random.log`):
+  - PD_Phaser: 142.8 dB on draws 4, 7 and 11. The order is the delay's write and read.
+  - `_LICH_Margot_Chorus`: audio inf and trace equal on draws 4 and 7. Its two `snapshot~` send `CV_OUT_1` and
+    `CV_OUT_2` at the same timestamp, in the process loop's order (`EV/traces.log`).
+  - Fascination_III: 127-130 dB on 5 of 8 draws.
+  - Fascination_V: 117-125 dB on 3 of 8 draws.
+  - Granular_Delay: 61.7 dB on draw 2.
+  - Liches_Brew_v1: on draw 5, the trace is equal and the audio 104.5 dB.
+
+  The random rows are rebuilt with each draw's seeds, mapped to their boxes. OwlProgram draws the ids from the OS, so
+  each pedal build is another draw: owl mode does not follow the oracle's draw (section 3). Pinning `HeavyGraph.objs`
+  to insertion order (mainline's order) fixes PD_Phaser, Fascination_V and Margot's audio, but not Fascination_III or
+  Margot's trace (`EV/draws_insertion_order.log`): other dicts keyed by id order the graph too.
+- **GCC's `-fassociative-math` on the fork's C.** The oracle's patch C was rebuilt under each of `-ffast-math`'s
+  sub-flags, with the kernels kept at `OWL_FLAGS` (`EV/flags.log`). Only `-fassociative-math` moves a render.
+  Without it, PdSineOscTest is 146.8 dB, Jet_Engine 153.5 dB and Liches_Brew_v1 inf; Granular_Delay's draw 2 is inf
+  (`EV/drawflags_granular.log`). One rewrite is located:
+  - In both rows, GCC computes the phasor step `(int)((x * k) * f2sc)` as `(int)((x * f2sc) * k)`. The state loads
+    (`f2sc` and a var read) go first, then the computed signal, then the constant.
+  - With that order written into the fork's C and `-fno-associative-math`, PdSineOscTest is 143.2 dB and Jet_Engine
+    110.6 dB (`EV/pdsineosctest-hand.diff`, `jet_engine-hand.diff`).
+  - PdSineOscTest also needs GCC's form of `osc~`'s series, `t + t3 * (t2 * k5 - k3)`, and its regrouping of the sum
+    of the three oscillators. With these, it is bit-exact.
+
+  LLVM's `reassoc` does not land on GCC's rewrites. With `reassoc nsz` on every FP instruction (an experiment,
+  `EV/plib_fmf_reassoc_nsz.cmp.txt`), no MATCH row is lost and Liches_Brew_v1 rises to 118.2 dB. But 16 rows fall
+  (Kick_Drum 158.4 -> 115.9, sawcv8stamp 102.2 -> 95.0), and PdSineOscTest and Jet_Engine do not move.
+
+Proposed: an O-row `owl-step-order` for the located rewrite (`lower/eval.rs` `eval_node`, the hvcc `Signal::OscSig`
+and `Signal::PhasorSig` arms: a `*~` input's product as GCC orders it), and in the harness, not the mode, a check
+against further draws for the rows the order moves. The remaining GCC rewrites are optimiser choices, not fork
+behaviour, and get no rule.
 
 ## 6. Build steps
 

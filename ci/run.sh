@@ -231,8 +231,12 @@ quick () {
   python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
   say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
-  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds two committed probes from specs + its errors)"
+  say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds three committed probes from specs, one with an #A record, + its errors)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
+  say "harness self-test (harness/test_owl_rows_cmp.py: owl_rows_cmp.py's per-row verdict / aN / natH / descN compare on committed rows)"
+  python3 "$HARNESS/test_owl_rows_cmp.py" || fail "harness/test_owl_rows_cmp.py failed"
+  say "harness check (harness/check_march_cpus.sh --self-test: X86_64_CPUS vs the image clang's -march note, then a planted missing + extra name)"
+  sh "$HARNESS/check_march_cpus.sh" --self-test || fail "harness/check_march_cpus.sh --self-test failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }
