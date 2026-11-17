@@ -3,7 +3,8 @@
 //! master f91522b6: `build_graph_module`'s, `queue_diag`'s and `queue_census`'s) on every loadable patch of
 //! harness/corpus.txt in all three modes, warnings included; the queue chains differ only on a `switch~` patch
 //! in a pd mode (they now run `lower_switches` as the graph walk does). Plus the D1c measurement:
-//! `control::lower_hv_init` on its own output, and on the chain's output, is a no-op.
+//! `control::lower_hv_init` on its own output, and on the chain's output, is a no-op. The hvcc-mode `tabosc4~`
+//! split (`expand_hv_tabosc`, added to the list later, after the checks) is added to the copies at its place.
 use super::*;
 use crate::lower::*;
 use pdlang_front::pdparse::CompatMode;
@@ -18,6 +19,7 @@ fn old_graph_chain(patch: &Patch, warns: &mut Vec<String>) -> Result<Patch, Stri
     pdlang_control::control::check_cyclone_bitwise_lets(&hvi)?;
     pdlang_control::control::check_pow_lets(&hvi)?;
     super::super::sigexpr::check_sig_expr_boxes(&hvi)?;
+    let hvi = super::super::eval::tabsig::expand_hv_tabosc(&hvi)?;
     let cyc = pdlang_control::control::drop_cyclone_bitwise_messages(&hvi);
     let (cyc, plain_warns) = pdlang_control::control::drop_plain_inlet_messages(&cyc);
     for w in &plain_warns {
@@ -39,6 +41,7 @@ fn old_graph_chain(patch: &Patch, warns: &mut Vec<String>) -> Result<Patch, Stri
 fn old_queue_chain(patch: &Patch) -> Result<Patch, String> {
     let ek = pdlang_control::control::else_knob_as_knob(patch);
     let hvi = pdlang_control::control::lower_hv_init(&ek)?;
+    let hvi = super::super::eval::tabsig::expand_hv_tabosc(&hvi)?;
     let cyc = pdlang_control::control::drop_cyclone_bitwise_messages(&hvi);
     let cyc = pdlang_control::control::drop_plain_inlet_messages(&cyc).0;
     let cyc = pdlang_control::control::insert_cyclone_cmp_vars(&cyc);

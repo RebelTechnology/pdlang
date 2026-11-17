@@ -25,22 +25,18 @@ pub(crate) const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolato
      class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
      which pdlang does not lower";
 
-/// Cycle 101 (w2-tabw, B-OP7, quotes `35ea9b65:harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`): why a signal-rate table object
-/// (`tabwrite~` `tabread~` `tabread4~` `tabosc4~`) is refused. In hvcc they are libs/pd abstractions around heavy objects that
-/// write (`__tabwrite_stoppable~f`, TW01-TW05) or read (`__tabread~if`, TW12 TW13) a table from the signal loop at run time;
-/// pdlang keeps tables as init-time contents read by the control layer only (docs/STATE-ABI.md 4s), so none is lowered.
-/// The shared "tables are outside the static loadbang schedule" text was misleading for them (BACKLOG B88 (d)): a `bang`
-/// from a `loadbang` into a `tabwrite~` IS on that schedule.
-pub(super) const SIGNAL_TABLE_REFUSAL: &str = "signal-rate table objects are not lowered by pdlang: hvcc's `tabwrite~` \
-     writes its table from the signal loop at run time (a `bang` or `start` sets the write head, `stop` or a `__delay` of the \
-     table's remaining length stops it) and `tabread~` / `tabread4~` / `tabosc4~` read it there, while pdlang's tables are \
-     init-time contents that only the control layer reads";
-
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
 /// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`).
 pub const HV_TABREAD_REFUSAL: &str =
     "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table \
      nothing writes, with no message into the reader";
+
+/// The diagnostic prefix of every hvcc-mode `tabosc4~` refusal: the control layer's (`plan.rs`, a table a control
+/// object writes) and lower's (`lower/eval/tabsig.rs` `HV_TABOSC_REFUSAL`, the same text, which a lower unit test
+/// checks against this one).
+pub(super) const HV_TABOSC_REFUSAL: &str =
+    "pdlang lowers `tabosc4~` in hvcc mode only as libs/pd/tabosc4~.pd builds it, over a patch table of at least \
+     2 points that nothing writes or that one top-level `tabwrite~` writes, with no `set` into it";
 
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
@@ -68,13 +64,8 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
             "control that reads a signal is outside the static loadbang schedule"
         }
         "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
-        // Cycle 101 (w2-tabw, B-OP7, quotes `35ea9b65:harness/evidence/tabw-cycle101/hvcc_quotes101b.txt` TW01-TW14): the
-        // signal-rate table objects get a true text (the shared one was misleading for them, B88 (d)).
-        // Cycle 164 (w1-hvtabread, D7 step 3): `tabread~` / `tabread4~` left this arm (lowered by lower in every mode,
-        // or refused there with their cause); the text is unchanged for the other classes.
-        // Cycle 165 (w1-hvtabwrite): `tabwrite~` left it too (the queue and lower lower it, or refuse it with its
-        // cause); `tabosc4~` keeps the text.
-        "tabosc4~" => SIGNAL_TABLE_REFUSAL,
+        // The signal-rate table objects (`tabread~` `tabread4~` `tabwrite~` `tabosc4~` `tabplay~`) are not here: lower
+        // lowers them or refuses each with its cause (lower/eval/tabsig.rs).
         "table" | "tabread" | "tabwrite" | "array" => {
             "tables are outside the static loadbang schedule"
         }

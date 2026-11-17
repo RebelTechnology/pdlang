@@ -3118,3 +3118,49 @@ loadbang (before DSP starts), a metro and host `[r pin]` / `[r pinb]`; a written
 and an `array define`. Each inf dB vs libpd with a line-exact trace in both pd modes. Unit tests:
 `crates/pdlang-control/src/control/arrsizesig_tests.rs` (the refusals, the plan entry) and
 `crates/pdlang-codegen/src/lower/eval/arrsizesig_tests.rs` (the JIT against the scalar models at each tick's length).
+
+## 62. hvcc-mode `tabosc4~` (D7)
+
+hvcc's `tabosc4~` is not Pd's 4-point oscillator. mainline hvcc 0.17.3's
+`interpreters/pd2hv/libs/pd/tabosc4~.pd` (read whole):
+
+- Inlet 0, `inlet -~>`, feeds a heavy `phasor` (no argument: frequency 0) and a `__switchcase set`; inlet 1, `inlet`,
+  feeds the phasor's phase inlet. The phasor is the one libs/pd/phasor~.pd builds: `__phasor~f` when a signal reaches
+  inlet 0, else `__phasor_k~f` (HLangPhasor.py). Its output is in [0, 1).
+- A `loadbang -1` -> `__var $1` -> `[table $1 size(` -> `system` -> `- 2` sets the right inlet of a `*~`: c =
+  phase * (n - 2), n the table's hvcc length. `__floor~f` = f, `__cast~fi` = i, `__tabread~if` at i and at
+  `__add~i` (i, `__var_k~i 1`), then `-~` / `*~` / `+~`: out = b[i] + (b[i + 1] - b[i]) * (c - f). The `*~` has one
+  connection per inlet and feeds only the `+~`, so hvcc's fma_replacement makes it one `fmaf(b[i + 1] - b[i], c - f,
+  b[i])`. Since c is in [0, n - 2], i + 1 <= n - 1: no clamp is needed, and none is applied. At n = 1, c is in (-1, 0]
+  and i = -1 reads before the table.
+- A `set NAME` (`__switchcase set` -> `slice 1 1`) re-points both `__tabread~if`s and stores the name in the `__var`,
+  but nothing bangs the `__var` again: the multiplier keeps the first table's n - 2.
+
+How pdlang lowers it (`lower/eval/tabsig.rs` `expand_hv_tabosc`, a front-end pass after the graph checks; libpd /
+pdlang mode keep Pd's `tabosc4~`, sections 53 and 61):
+
+1. **The split.** Each hvcc-mode `tabosc4~` becomes a `phasor~` (no argument) that takes every edge into the
+   `tabosc4~` (re-pointed in place, so each inlet's fan-in order is kept) and feeds the `tabosc4~` node, which keeps
+   its index and outlet. The `phasor~` gets the next free ordinal of the `tabosc4~`'s canvas: in hvcc's signal order
+   (`lower/hv_order.rs`) it runs after the parents of the `tabosc4~`'s inlets and before the reader, where the
+   abstraction's body runs. The static schedule, the run-time queue and the signal-mode arms then drive the phasor as
+   any `phasor~` (a frequency message, a signal, a receive, the phase inlet).
+2. **The reader** (`lower/resolve.rs` `resolve_hv_tabread`): `Mul(phase, n - 2)`, `Floor`, two `TabRead`s of the
+   integral index (pd-mode reads are the identity there) and one `Fma`, keyed like `tabread4~`'s. The table is the one
+   `tabread~` reads (`hv_table`): hvcc's length and contents, or the run-time slot of the one top-level `tabwrite~`
+   that writes it under its order rule (a `tabosc4~` counts as a reader there, `hv_tabw_table`).
+3. **Refused**, each naming the `tabosc4~` with `HV_TABOSC_REFUSAL`: no table name, a second argument, a connection
+   past its two inlets and one outlet, a signal into the phase inlet, a signal beside a message on inlet 0, a `set`
+   message box into inlet 0, a table of 1 point, every table `hv_table` refuses (none of that name, an `@hv_table`, no
+   points, another writer); a table a control `tabwrite` / `array` / `soundfiler` writes is refused first by the
+   control layer (`plan.rs`, the same prefix from `control/msg.rs`). A `set` that a control object computes (not a message box)
+   goes to the phasor only, and the table is not re-pointed as hvcc's `__switchcase` would: not detected. A diagnostic of the phasor's
+   own (e.g. the queue's) names a `phasor~` with a node number past the patch's boxes.
+
+Probes (`harness/testdata/hvtabosc-cycle192/probes`, written by its `gen_probes.py`, rows in
+`harness/rows-tabsig-hv.txt`, the `tabsig-hv` leg of `full`): a frequency message at load, a signal, an FM signal over a
+37-point table, a receive sent at load and changed twice, a negative frequency, 4- and 5-point tables, a 2-point table, a
+1000-point table at 5 kHz, the last points (a phase just below 1), a table a `metro`-restarted `tabwrite~` writes, the
+phase inlet, and a mix (a user's `*~` -> `+~` after two oscillators, an unconnected frequency inlet). Each inf dB vs
+hvcc native and wasm. Unit tests: `crates/pdlang-codegen/src/lower/eval/hvtabosc_tests.rs` (the JIT against the model
+of hvcc's graph for both phasor forms and five table sizes, the fused interpolation, the split's shape, each refusal).

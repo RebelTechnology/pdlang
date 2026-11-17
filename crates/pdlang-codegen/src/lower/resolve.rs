@@ -368,8 +368,9 @@ pub(super) fn resolve_edge(
         "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" if patch.compat.follows_pd() => {
             resolve_table(patch, src, oscs_order, lops_order, noises_order, srp)
         }
-        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode's readers, as libs/pd/tabread~.pd / tabread4~.pd build them.
-        "tabread~" | "tabread4~" => {
+        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode's readers, as libs/pd/tabread~.pd / tabread4~.pd build them;
+        // and libs/pd/tabosc4~.pd's reader, whose `phasor~` the front end split off (eval/tabsig.rs `expand_hv_tabosc`).
+        "tabread~" | "tabread4~" | "tabosc4~" => {
             resolve_hv_tabread(patch, src, oscs_order, lops_order, noises_order, srp)
         }
         "pow~" => resolve_binop(patch, src, oscs_order, lops_order, noises_order, srp),
@@ -1093,6 +1094,12 @@ fn hv_tab_key(node: usize, j: usize) -> usize {
 /// Built from the existing nodes: the clamp is `Signal::Min` / `Max` (`llvm.minnum` / `maxnum` = fminf / fmaxf), the
 /// read a pd-mode `Signal::TabRead` of an in-range integral index (Pd's truncation and clamp are the identity there;
 /// at `n = 1` it reads `b[0]` where hvcc reads hTable_init's cleared `b[1]`, which `c - f = 0` multiplies away).
+///
+/// `tabosc4~` (libs/pd/tabosc4~.pd, n >= 2): its `phasor` (the node's inlet 0 here, the `phasor~` the front end split
+/// off) -> `*~` (n - 2) (a loadbang `table $1 size` -> `- 2` into the right inlet) = c, then tabread4~'s chain without
+/// the clamp: `__floor~f`, `__cast~fi`, `__tabread~if` at i and at `__add~i` of `__var_k~i 1`, the `-~` / `*~` / `+~`
+/// interpolation fused into one fmaf (the `*~` has one connection per inlet and feeds only the `+~`). The phasor's
+/// output is in [0, 1), so c is in [0, n - 2] and i + 1 <= n - 1: tabread4~'s clamp would be the identity.
 fn resolve_hv_tabread(
     patch: &Patch,
     src: &pdparse::Node,
@@ -1116,7 +1123,8 @@ fn resolve_hv_tabread(
         }
     });
     let n = data.len() as f64;
-    let interp = src.name == "tabread4~";
+    let osc = src.name == "tabosc4~";
+    let interp = osc || src.name == "tabread4~";
     let x = if srp.inlet_order.edges(src.index, 0).is_empty() {
         // hvcc's unconnected `inlet~` reads its zero buffer.
         Signal::Sig(zero_inlet_key(src.index), 0.0)
@@ -1145,8 +1153,12 @@ fn resolve_hv_tabread(
         alts: Vec::new(),
     };
     let hi = if interp { n - 2.0 } else { n - 1.0 };
-    let lo = Signal::Min(k(0), Box::new(x), BinRight::Scalar(hi));
-    let c = Signal::Max(k(1), Box::new(lo), BinRight::Scalar(0.0));
+    let c = if osc {
+        Signal::Mul(k(0), Box::new(x), BinRight::Scalar(hi))
+    } else {
+        let lo = Signal::Min(k(0), Box::new(x), BinRight::Scalar(hi));
+        Signal::Max(k(1), Box::new(lo), BinRight::Scalar(0.0))
+    };
     if !interp {
         return Ok(Signal::TabRead(
             src.index,
@@ -2612,8 +2624,6 @@ fn resolve_receive_delay(
     }
 }
 
-/// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
-/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
 /// The one-inlet cyclone unary op of `name` (`cyclone_unop`: the heavy op and whether `__bitsafe~f` follows it), and
 /// in hvcc mode `bitsafe~` / `cyclone/bitsafe~`, whose `libs/cyclone/bitsafe~.pd` body is the `__bitsafe~f` op alone.
 fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
@@ -2623,6 +2633,8 @@ fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
     })
 }
 
+/// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
+/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
 fn resolve_cyclone(
     patch: &Patch,
     edge: &pdparse::Edge,

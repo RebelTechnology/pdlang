@@ -153,8 +153,8 @@ In order, each leg failing the tier:
 - **paramvec**: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends vs hvcc driven by the
   same host sends, the parameter descriptor vs hvcc's metadata (`descN` / `descW` / `descD`), and
   `--probe-audio` rows (`aN` / `aW` = SNR cluster vs hvcc native / emcc).
-- **tabsig-hv**: hvcc-mode `tabread~` / `tabread4~` / `tabwrite~` vs hvcc through `sweep.py` on
-  `harness/rows-tabsig-hv.txt`; fails on a sweep failure, fewer than 33 rows, or any
+- **tabsig-hv**: hvcc-mode `tabread~` / `tabread4~` / `tabwrite~` / `tabosc4~` vs hvcc through `sweep.py` on
+  `harness/rows-tabsig-hv.txt`; fails on a sweep failure, fewer than 44 rows, or any
   `natM` / `natC` / `wasmM` / `wasmC` score below 90 dB.
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).

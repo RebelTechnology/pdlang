@@ -306,11 +306,19 @@ pub(in crate::lower) fn pd_table(
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal.
 pub(in crate::lower) use pdlang_control::control::HV_TABREAD_REFUSAL as HV_TABSIG_REFUSAL;
 
+/// The diagnostic prefix of every hvcc-mode `tabosc4~` refusal (the control layer's copy is `control/msg.rs`
+/// `HV_TABOSC_REFUSAL`, checked equal by a unit test).
+pub(in crate::lower) const HV_TABOSC_REFUSAL: &str =
+    "pdlang lowers `tabosc4~` in hvcc mode only as libs/pd/tabosc4~.pd builds it, over a patch table of at least \
+     2 points that nothing writes or that one top-level `tabwrite~` writes, with no `set` into it";
+
 fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
-    format!(
-        "`{}` (node {}): {}: {}",
-        src.name, src.index, HV_TABSIG_REFUSAL, why
-    )
+    let prefix = if src.name == "tabosc4~" {
+        HV_TABOSC_REFUSAL
+    } else {
+        HV_TABSIG_REFUSAL
+    };
+    format!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
 }
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the table an hvcc-mode `tabread~` / `tabread4~` reads, as hvcc builds it
@@ -320,6 +328,8 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 /// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
 /// Cycle 165 (w1-hvtabwrite): except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
 /// its node when messages drive it (the reader then reads its run-time slot), `None` for a read-only table.
+/// An hvcc-mode `tabosc4~` (after [`expand_hv_tabosc`], its `phasor~` the only edge into it) is checked here too, with
+/// its own refusal prefix ([`HV_TABOSC_REFUSAL`]) and at least 2 points.
 pub(in crate::lower) fn hv_table(
     patch: &Patch,
     reader: &pdparse::Node,
@@ -447,6 +457,17 @@ pub(in crate::lower) fn hv_table(
             reader,
             &format!(
                 "table `{}` has no points (a zero-length table is not lowered)",
+                name
+            ),
+        ));
+    }
+    // tabosc4~ scales its phase by `n - 2`: at n = 1 the index is -1 for every phase but 0 (`__tabread~if` reads b[-1]).
+    if reader.name == "tabosc4~" && d.len < 2 {
+        return Err(refuse_hv(
+            reader,
+            &format!(
+                "table `{}` has 1 point, and hvcc's tabosc4~ (its phase times n - 2 = -1) reads before the table's \
+                 start there",
                 name
             ),
         ));
@@ -614,7 +635,7 @@ pub(in crate::lower) fn hv_tabw_table(
         .iter()
         .filter(|n| {
             n.kind == NodeKind::Object
-                && matches!(n.name.as_str(), "tabread~" | "tabread4~")
+                && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
                 && n.args
                     .iter()
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
@@ -2279,6 +2300,173 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
         }
     }
     p
+}
+
+/// hvcc's `tabosc4~` is libs/pd/tabosc4~.pd: its inlet 0 (`inlet -~>`) feeds a heavy `phasor` (and a
+/// `__switchcase set`), its inlet 1 (`inlet`) the phasor's phase inlet; the phasor's output is scaled and read from the
+/// table (`resolve.rs` `resolve_hv_tabread`). The phasor is the one in libs/pd/phasor~.pd (`@hv_obj phasor`, frequency
+/// 0 by default, signal-rate `__phasor~f` when a signal reaches inlet 0, else `__phasor_k~f`), so this hvcc-mode front-end
+/// pass splits each `tabosc4~` into a `phasor~` (no argument) that takes every edge into the `tabosc4~`, inlet for
+/// inlet, and the `tabosc4~` node, which keeps its index and outlet and now reads the table at the phasor's output
+/// (its one inlet edge). The `phasor~` takes the next free ordinal of the `tabosc4~`'s canvas: hvcc runs the
+/// abstraction's body at the `tabosc4~`'s place, after the parents of its inlets, which is where its order puts both.
+/// The shapes not lowered are refused here, naming the `tabosc4~` ([`HV_TABOSC_REFUSAL`]); the table is checked where
+/// the walk reaches the reader ([`hv_table`]). libpd / pdlang mode, and a patch with no `tabosc4~`, are unchanged.
+pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, String> {
+    use pdlang_front::pdparse::{Edge, Node, SUB_BASE};
+    if patch.compat.follows_pd() {
+        return Ok(patch.clone());
+    }
+    let todo: Vec<&pdparse::Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "tabosc4~")
+        .collect();
+    if todo.is_empty() {
+        return Ok(patch.clone());
+    }
+    for n in &todo {
+        hv_tabosc_check(patch, n)?;
+    }
+    let todo: Vec<usize> = todo.iter().map(|n| n.index).collect();
+    let mut p = patch.clone();
+    for osc in todo {
+        // The next ordinal of the canvas: past its nodes, its edges' ends, its spliced-out control outlets and the
+        // ordinals its sub-canvases hold.
+        let canvas = osc / SUB_BASE;
+        let mine = |i: usize| i / SUB_BASE == canvas;
+        let next = p
+            .nodes
+            .iter()
+            .map(|n| n.index)
+            .chain(p.edges.iter().flat_map(|e| [e.src_node, e.dst_node]))
+            .chain(p.hv_outlets.keys().copied())
+            .filter(|i| mine(*i))
+            .chain(
+                p.canvases
+                    .values()
+                    .chain(p.hv_tree.values())
+                    .filter(|(parent, _)| *parent == canvas)
+                    .map(|(_, ord)| canvas * SUB_BASE + ord),
+            )
+            .max()
+            .map(|i| i + 1)
+            .unwrap_or(osc + 1);
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "phasor~".to_string(),
+            args: Vec::new(),
+            body: Vec::new(),
+        });
+        // Re-pointed in place, so each inlet's fan-in keeps its connection order.
+        for e in p.edges.iter_mut().filter(|e| e.dst_node == osc) {
+            e.dst_node = next;
+        }
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: osc,
+            dst_inlet: 0,
+        });
+        if let Some(m) = patch.nesting.get(&osc).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    Ok(p)
+}
+
+/// [`expand_hv_tabosc`]'s checks of one hvcc-mode `tabosc4~` before the split: its argument (the table name, hvcc's
+/// required `$1`), its lets (two inlets, one outlet), no signal into the control phase inlet, no signal beside a message
+/// on inlet 0, and no `set` message box into inlet 0 (hvcc's `__switchcase set` re-points the two `__tabread~if`s and
+/// stores the name, but the size multiplier keeps the old table's `n - 2`; not lowered).
+fn hv_tabosc_check(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+    match n.args.as_slice() {
+        [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => {}
+        [] => {
+            return Err(refuse_hv(
+                n,
+                "it names no table (hvcc's `$1`, a required argument)",
+            ))
+        }
+        [_] => return Err(refuse_hv(n, "its argument is not a table name")),
+        _ => {
+            return Err(refuse_hv(
+                n,
+                "it has more than one argument (hvcc reads only `$1`; the others are not verified)",
+            ))
+        }
+    }
+    if let Some(e) = patch.edges.iter().find(|e| {
+        (e.dst_node == n.index && e.dst_inlet > 1) || (e.src_node == n.index && e.src_outlet > 0)
+    }) {
+        return Err(refuse_hv(
+            n,
+            &format!(
+                "a connection from node {} outlet {} to node {} inlet {} is out of its range (hvcc's tabosc4~ has \
+                 two inlets and one outlet)",
+                e.src_node, e.src_outlet, e.dst_node, e.dst_inlet
+            ),
+        ));
+    }
+    let sig = |i: usize| {
+        patch
+            .node(i)
+            .map(|s| !pdlang_control::control::tabw_ctl_src(s))
+            .unwrap_or(false)
+    };
+    let into = |k: usize| {
+        patch
+            .edges
+            .iter()
+            .filter(move |e| e.dst_node == n.index && e.dst_inlet == k)
+    };
+    if let Some(e) = into(1).find(|e| sig(e.src_node)) {
+        return Err(refuse_hv(
+            n,
+            &format!(
+                "a signal from node {} reaches its phase inlet (hvcc's inlet 1 is a control `inlet` into the \
+                 phasor's phase)",
+                e.src_node
+            ),
+        ));
+    }
+    if let (Some(s), Some(m)) = (
+        into(0).find(|e| sig(e.src_node)),
+        into(0).find(|e| !sig(e.src_node)),
+    ) {
+        return Err(refuse_hv(
+            n,
+            &format!(
+                "both a signal (node {}) and a message (node {}) reach its frequency inlet (not lowered)",
+                s.src_node, m.src_node
+            ),
+        ));
+    }
+    let set_box = |i: usize| {
+        patch
+            .node(i)
+            .map(|s| {
+                s.kind == NodeKind::Placeholder
+                    && s.name == "msg"
+                    && std::iter::once(true)
+                        .chain(s.body.iter().map(|t| t.ends_with(',') || t.ends_with(';')))
+                        .zip(s.body.iter())
+                        .any(|(start, t)| start && t.trim_end_matches([',', ';']) == "set")
+            })
+            .unwrap_or(false)
+    };
+    if let Some(e) = into(0).find(|e| set_box(e.src_node)) {
+        return Err(refuse_hv(
+            n,
+            &format!(
+                "a `set` message (node {}) re-targets it at run time (hvcc's `__switchcase set` re-points its \
+                 `__tabread~if`s but keeps the old table's size multiplier; not lowered)",
+                e.src_node
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Cycle 148 (w1-tabosc): the table a pd-mode `tabosc4~` reads, as Pd loads it, and its message-driven `tabwrite~`

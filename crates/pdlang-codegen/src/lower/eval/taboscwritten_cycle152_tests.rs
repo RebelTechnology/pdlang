@@ -116,7 +116,8 @@ fn inserted_sig_is_no_pd_object_in_the_order() {
     }
 }
 
-/// Writer first stays refused with the B112 (a) text in both pd modes; hvcc mode keeps its refusal.
+/// Writer first stays refused with the B112 (a) text in both pd modes; hvcc mode lowers the readers-first patch as
+/// hvcc builds it (libs/pd/tabosc4~.pd over the table libs/pd/tabwrite~.pd writes, `hvtabosc_tests`).
 #[test]
 fn writer_first_float_is_refused_and_hvcc_unchanged() {
     for mode in MODES {
@@ -128,6 +129,6 @@ fn writer_first_float_is_refused_and_hvcc_unchanged() {
         );
         build(READERS_FIRST, mode).unwrap_or_else(|e| panic!("{mode:?} readers first lowers: {e}"));
     }
-    let e = build(READERS_FIRST, pdparse::CompatMode::Hvcc).expect_err("hvcc refuses");
-    assert!(e.contains("tabosc4~"), "{e}");
+    build(READERS_FIRST, pdparse::CompatMode::Hvcc)
+        .unwrap_or_else(|e| panic!("hvcc mode lowers: {e}"));
 }
