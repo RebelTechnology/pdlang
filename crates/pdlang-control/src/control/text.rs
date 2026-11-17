@@ -898,7 +898,7 @@ fn written_client_refusal(
 ) -> Option<&'static str> {
     match b {
         TextBox::Set { .. } if fed(2) => Some(PD_TEXT_SET_FIELD_REFUSAL),
-        TextBox::Tolist(_) | TextBox::Search { .. } | TextBox::Sequence { .. } if written => {
+        TextBox::Tolist(_) | TextBox::Sequence { .. } if written => {
             Some(PD_TEXT_WRITTEN_READER_REFUSAL)
         }
         TextBox::Get { .. } if written && (fed(1) || fed(2)) => {
@@ -2052,6 +2052,9 @@ impl<'a> QSim<'a> {
         if args.len() < keys.len() {
             return Err(cerr(n, PD_TEXT_SEARCH_KEYS_REFUSAL));
         }
+        if text_written(self.p, name) {
+            return self.tx_search_q(node, n, name, keys, &args, c, dynr, out, depth);
+        }
         let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
         let slines = search_lines(&raw);
         let consts: Option<Vec<TxAtom>> = args
@@ -2550,6 +2553,9 @@ impl<'a> QSim<'a> {
                 self.tx_insert_q(n, name, lf, msg, out)
             }
             (TextBox::Delete(_), 0) => self.tx_delete_q(n, name, msg, out),
+            (TextBox::Search { keys, .. }, 0) => {
+                self.pd_text_search_q(node, n, name, keys, msg, out, depth)
+            }
             (TextBox::Set { .. }, 2) => Err(cerr(n, PD_TEXT_SET_FIELD_REFUSAL)),
             _ => Err(cerr(n, PD_TEXT_WRITTEN_READER_REFUSAL)),
         }
@@ -2828,6 +2834,190 @@ impl<'a> QSim<'a> {
                 s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
                 s.emit(node, 0, &[QAtom::Bang], o, depth)
             },
+        )
+    }
+
+    /// `text search` over the written text `name` (`text_search_list`, x_text.c:1306-1480): every line slot below
+    /// [`TEXT_LINE_CAP`] is unrolled; a slot below the line count dispatches on its shape, and a shape whose field
+    /// types fit the input atoms compares the cells at run time. A matching line replaces the best one (cell `cb`, -1
+    /// at the start) when there is none yet or [`Self::text_search_better`]'s verdict says so. `dynr`: the patch
+    /// sends `range` (cells `cb + 1`, `cb + 2`).
+    #[allow(clippy::too_many_arguments)]
+    fn tx_search_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        keys: &[SearchKey],
+        args: &[QAtom],
+        cb: u32,
+        dynr: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let c = self.tx_cells(n, name)?;
+        let shapes = self.tx_shapes(name);
+        // Per shape: can a line of it match these input types at all (a field of each atom's type)?
+        let mut can: Vec<bool> = Vec::with_capacity(shapes.len());
+        for (ty, _) in &shapes {
+            let mut ok = true;
+            for (j, a) in args.iter().enumerate() {
+                let key = search_key_at(keys, j);
+                let sym = matches!(a, QAtom::Sym(_) | QAtom::Id(_));
+                match ty.get(key.field) {
+                    Some(t) if *t == sym => {
+                        if sym && key.op != KeyOp::Eq {
+                            return Err(cerr(n, PD_TEXT_SEARCH_SYMOP_REFUSAL));
+                        }
+                    }
+                    _ => ok = false,
+                }
+            }
+            can.push(ok);
+        }
+        self.push(out, QStmt::Store(cb, QV::K(-1.0)))?;
+        if !can.iter().any(|x| *x) {
+            return self.emit(node, 0, &[QAtom::F(QV::K(-1.0))], out, depth);
+        }
+        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let range = if dynr {
+            let lo = self.let_(out, QE::Load(cb + 1))?;
+            let r = self.let_(out, QE::Load(cb + 2))?;
+            let hi = self.bin(n, out, BinOp::Add, lo.clone(), r)?;
+            Some((lo, hi))
+        } else {
+            None
+        };
+        for k in 0..TEXT_LINE_CAP {
+            let kv = QV::K(k as f32);
+            let mut slot = Vec::new();
+            let sv = self.let_(&mut slot, QE::Load(c.sh + k as u32))?;
+            self.tx_dispatch(n, &sv, shapes.len(), &mut slot, |s, q, o| {
+                if !can[q] {
+                    return Ok(());
+                }
+                let mut conds: Vec<QCond> = Vec::new();
+                let mut vals: Vec<QV> = Vec::with_capacity(args.len());
+                for (j, a) in args.iter().enumerate() {
+                    let key = search_key_at(keys, j);
+                    let cell = c.at + (k * c.w as usize + key.field) as u32;
+                    let v = s.let_(o, QE::Load(cell))?;
+                    vals.push(v.clone());
+                    match a {
+                        QAtom::F(x) => {
+                            // Pass when nonzero (`=`), or when the failing relation is zero.
+                            let (op, fail) = match key.op {
+                                KeyOp::Eq => (BinOp::Eq, false),
+                                KeyOp::Gt => (BinOp::Lte, true),
+                                KeyOp::Ge => (BinOp::Lt, true),
+                                KeyOp::Lt => (BinOp::Gte, true),
+                                KeyOp::Le => (BinOp::Gt, true),
+                                KeyOp::Near => continue,
+                            };
+                            let t = s.bin(n, o, op, v, x.clone())?;
+                            conds.push(if fail {
+                                QCond::BitsEq(t, 0.0f32.to_bits())
+                            } else {
+                                QCond::NonZero(t)
+                            });
+                        }
+                        QAtom::Sym(x) => {
+                            let id = s.syms.intern(x) as f32;
+                            conds.push(QCond::BitsEq(v, id.to_bits()));
+                        }
+                        QAtom::Id(x) => {
+                            let t = s.bin(n, o, BinOp::Eq, v, x.clone())?;
+                            conds.push(QCond::NonZero(t));
+                        }
+                        QAtom::Bang => unreachable!("search_args holds no bang"),
+                    }
+                }
+                let mut body = Vec::new();
+                if k == 0 {
+                    s.push(&mut body, QStmt::Store(cb, kv.clone()))?;
+                } else {
+                    let b = s.let_(&mut body, QE::Load(cb))?;
+                    let first = vec![QStmt::Store(cb, kv.clone())];
+                    let mut other = Vec::new();
+                    s.tx_search_better(n, &c, keys, args, &vals, k, &b, cb, &mut other)?;
+                    s.push(
+                        &mut body,
+                        QStmt::If(QCond::BitsEq(b, (-1.0f32).to_bits()), first, other),
+                    )?;
+                }
+                for cd in conds.into_iter().rev() {
+                    body = vec![QStmt::If(cd, body, Vec::new())];
+                    s.nstmt += 1;
+                }
+                for st in body {
+                    s.push(o, st)?;
+                }
+                Ok(())
+            })?;
+            let mut conds = Vec::new();
+            let below = self.bin(n, out, BinOp::Lt, kv.clone(), cnt.clone())?;
+            conds.push(QCond::NonZero(below));
+            if let Some((lo, hi)) = &range {
+                let before = self.bin(n, out, BinOp::Lt, kv.clone(), lo.clone())?;
+                let past = self.bin(n, out, BinOp::Gte, kv.clone(), hi.clone())?;
+                conds.push(QCond::BitsEq(before, 0.0f32.to_bits()));
+                conds.push(QCond::BitsEq(past, 0.0f32.to_bits()));
+            }
+            for cd in conds.into_iter().rev() {
+                slot = vec![QStmt::If(cd, slot, Vec::new())];
+                self.nstmt += 1;
+            }
+            for st in slot {
+                self.push(out, st)?;
+            }
+        }
+        let v = self.let_(out, QE::Load(cb))?;
+        self.emit(node, 0, &[QAtom::F(v)], out, depth)
+    }
+
+    /// [`Self::text_search_better`] over the cells of a written text: line `k`'s field values `vals` (one per input
+    /// atom) against those of the best line `b`, read at its run-time index.
+    #[allow(clippy::too_many_arguments)]
+    fn tx_search_better(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        keys: &[SearchKey],
+        args: &[QAtom],
+        vals: &[QV],
+        k: usize,
+        b: &QV,
+        cb: u32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let mut verdicts: Vec<QV> = Vec::new();
+        for (j, a) in args.iter().enumerate() {
+            let key = search_key_at(keys, j);
+            let QAtom::F(a) = a else {
+                continue;
+            };
+            if key.op == KeyOp::Eq {
+                continue;
+            }
+            let ix = self.tx_at(n, c, b, key.field, out)?;
+            let bestv = self.let_(out, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+            let v = self.text_verdict(n, key.op, vals[j].clone(), bestv, a.clone(), out)?;
+            verdicts.push(v);
+        }
+        // r = v_0 decides unless 0, then v_1 ...: r = v_j + (1 - v_j * v_j) * r from the last key back.
+        let mut r = QV::K(0.0);
+        for v in verdicts.into_iter().rev() {
+            let sq = self.bin(n, out, BinOp::Mul, v.clone(), v.clone())?;
+            let w = self.bin(n, out, BinOp::Sub, QV::K(1.0), sq)?;
+            let wr = self.bin(n, out, BinOp::Mul, w, r)?;
+            r = self.bin(n, out, BinOp::Add, v, wr)?;
+        }
+        let better = self.bin(n, out, BinOp::Gt, r, QV::K(0.0))?;
+        self.text_if(
+            better,
+            out,
+            |s, o| s.push(o, QStmt::Store(cb, QV::K(k as f32))),
+            |_, _| Ok(()),
         )
     }
 
