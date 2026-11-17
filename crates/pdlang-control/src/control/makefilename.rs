@@ -38,8 +38,9 @@
 //! an id it does not bound), a set above the cap, two conversions, `set` (part 2, with the send-name and
 //! table-name switches), a float conversion or `%s` of a run-time float (S7 / Q6, S6), a pointer conversion (the
 //! string would be an address), a format glibc reads differently from Pd's scan (`%5-d`, `%Ld`, a trailing `%`), a
-//! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string `print` would escape, a list
-//! of more than one atom and every other selector (Pd posts "no method").
+//! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string `print` would escape and
+//! every other selector (Pd posts "no method"). A list is its first atom's message (`obj_list`: the rest go to
+//! inlets the box has not).
 
 use super::super::{
     cerr, Arg, BinOp, HashMap, Iv, Node, NodeKind, QAtom, QCond, QSim, QStmt, QTarget, RangeFacts,
@@ -90,7 +91,7 @@ pub(crate) const PD_MKFN_SET_REFUSAL: &str =
 
 /// A message makefilename has no method for.
 pub(crate) const PD_MKFN_MSG_REFUSAL: &str =
-    "a message into `makefilename` other than a bang, a float, a symbol or a one-atom list (vanilla Pd posts \"no \
+    "a message into `makefilename` other than a bang, a float, a symbol, a list or `set` (vanilla Pd posts \"no \
      method\"), or into an inlet it has not, is not lowered";
 
 /// A run-time float into a float conversion (step S7, Q6).
@@ -764,20 +765,33 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_MKFN_MSG_REFUSAL));
         }
         let k = |r: Result<String, &'static str>| r.map(sym_msg).map_err(|w| cerr(n, w));
+        // A list (`pd_defaultlist`: empty = bang, one atom its method; more: `obj_list`, whose first atom goes to
+        // the float or symbol method, the rest to inlets the box has not) is the message of its first atom.
+        let first: Vec<QAtom>;
+        let msg = match msg {
+            [QAtom::Sym(s), rest @ ..] if s == "list" => {
+                first = match rest.first() {
+                    None => vec![QAtom::Bang],
+                    Some(QAtom::F(v)) => vec![QAtom::F(v.clone())],
+                    Some(a) => vec![QAtom::Sym("symbol".into()), a.clone()],
+                };
+                &first[..]
+            }
+            [QAtom::F(_), _, ..] => &msg[..1],
+            _ => msg,
+        };
         let m = match msg {
             [] | [QAtom::Bang] => k(mkfn_bang(&f))?,
-            [QAtom::Sym(s)] if s == "bang" || s == "list" => k(mkfn_bang(&f))?,
+            [QAtom::Sym(s)] if s == "bang" => k(mkfn_bang(&f))?,
             [QAtom::Sym(s), ..] if s == "set" => return Err(cerr(n, PD_MKFN_SET_REFUSAL)),
             [QAtom::F(QV::K(x))] => k(mkfn_float(&f, *x))?,
-            [QAtom::Sym(s), QAtom::F(QV::K(x))] if s == "float" || s == "list" => {
-                k(mkfn_float(&f, *x))?
-            }
+            [QAtom::Sym(s), QAtom::F(QV::K(x))] if s == "float" => k(mkfn_float(&f, *x))?,
             [QAtom::F(v)] => return self.mkfn_rt_float(node, n, &f, v, out, depth),
-            [QAtom::Sym(s), QAtom::F(v)] if s == "float" || s == "list" => {
+            [QAtom::Sym(s), QAtom::F(v)] if s == "float" => {
                 return self.mkfn_rt_float(node, n, &f, v, out, depth)
             }
             [QAtom::Sym(s)] if s == "symbol" => k(mkfn_symbol(&f, ""))?,
-            [QAtom::Sym(s), a] if s == "symbol" || s == "list" => match a {
+            [QAtom::Sym(s), a, ..] if s == "symbol" => match a {
                 QAtom::Sym(x) => k(mkfn_symbol(&f, x))?,
                 QAtom::Id(v) if f.accept == Accept::Str => {
                     return self.mkfn_rt_id(node, n, &f, v, out, depth)

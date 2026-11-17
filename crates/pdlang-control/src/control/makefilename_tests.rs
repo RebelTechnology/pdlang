@@ -275,6 +275,10 @@ fn constant_inputs_are_constant_messages_and_an_empty_string_sends_nothing() {
             ("bang", "%s-x", Some("%s-x")),
             ("bang", "%x", Some("0")),
             ("5", "abc", Some("abc")),
+            // A list is its first atom's message (`obj_list`).
+            ("12 34", "%d", Some("12")),
+            ("list foo 3", "%s!", Some("foo!")),
+            ("list", "%d", Some("0")),
             ("0", "%.0d", None),
             ("symbol", "%s", None),
         ] {
@@ -298,7 +302,7 @@ fn every_input_and_format_that_is_not_built_is_refused_by_name() {
             (counter("mod 6", "%p", m), PD_MKFN_PTR_REFUSAL),
             (counter("mod 6", "%3d", m), PD_MKFN_ESCAPE_REFUSAL),
             (once("set %d", "%s", m), PD_MKFN_SET_REFUSAL),
-            (once("1 2", "%d", m), PD_MKFN_MSG_REFUSAL),
+            (once("foo 1", "%d", m), PD_MKFN_MSG_REFUSAL),
             (once("foo", "%d", m), PD_MKFN_MSG_REFUSAL),
             (once("1e10", "%d", m), PD_MKFN_RANGE_REFUSAL),
         ];
