@@ -63,7 +63,10 @@ in ELSE's abstractions:
 2. `switch~`: 72 boxes, 19 abstractions.
 3. The `array` subcommands (`size` `define` `set` `get` `max` `sum`): ~140 boxes.
 4. The `text` subcommands (`get` `define` `size` `set` `search` `delete` `fromlist` `tolist` `insert` `sequence`):
-   ~130 boxes.
+   ~130 boxes. Lowered in libpd / pdlang mode over a read-only text, and over a text written at run time by `set`,
+   `insert`, `delete` and `text define`'s `clear` (at most 64 lines, docs/DESIGN-compat.md), read by `get` and
+   `size`; `fromlist`, and `tolist` / `search` / `sequence` over a written text, stay refused. The inventory's
+   `text delete` row stays not lowered: its probes send a message Pd has no method for.
 5. `makefilename`: 43 boxes, 14 abstractions. Lowered in libpd / pdlang mode over finite input sets (constants, a
    float the queue's interval analysis bounds, a finite symbol set), with `set` among constant formats and its
    symbols as send names (a nameless `s`'s right inlet, a `;` target `$k`, a nameless `v`'s name inlet); an open

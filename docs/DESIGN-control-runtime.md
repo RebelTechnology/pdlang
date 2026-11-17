@@ -3321,3 +3321,36 @@ mode is unchanged (release irdiff, hvcc mode, 0 differing).
 
 Semantics, refusals and Pd citations: `control/symvals.rs` and `control/makefilename.rs`'s module docs. Probes:
 `harness/testdata/mkfn-cycle198/probes` (p198, `vanobj-pd`); unit tests: `control/sendname_tests.rs`.
+
+## 69. Written `text` in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S3)
+
+A text that a `text set` / `insert` / `delete` names, or whose `text define` can receive `clear` / `set` / `addline`
+(`text::text_written`: an edge from a message box with such a message, or from any box that can send more than a
+bang or a float), is run-time state on the same route as section 65. hvcc mode is unchanged (the class stays
+refused); a plan with no written text is unchanged (no cell, no table).
+
+- **Cells.** Per text, in the 4r queue cells, allocated when the generation first reaches one of its boxes
+  (`text::TxCells`): the line count, a flag for the one overflow post, a shape index per line for `TEXT_LINE_CAP`
+  (64) lines, and `64 * W` atom cells (`W` the text's widest line shape; line `i`'s field `j` at `i * W + j`), each
+  a float or a symbol's id (section 63). The cells start as the `-k` contents (every line terminated, at most 64
+  lines). A text with line shapes of widths up to `W` costs `2 + 64 * (W + 1)` words.
+- **Line shapes.** A shape is a line's atom types and its terminator (`text::TxShape`). The plan's shapes per text
+  are a fixpoint (`build_queue.rs` `bq_text_shapes`): probe generations of pass 0 start from the `-k` lines'
+  shapes; every writer that makes a shape not yet in the set (an insert or a whole-line set of its message's
+  types, a field write's old shape with fields replaced, a whole-line set keeping each old terminator) adds it, so
+  a line a `text get` reads into a writer of the same or another text closes through the next round, until a round
+  adds none. More than `TEXT_SHAPE_CAP` (64) shapes is `PD_TEXT_SHAPE_CAP_REFUSAL` at the `text define`.
+- **Readers.** `text get` at a run-time line tests `f > -1 && f < count`, reads the line's shape index
+  (`QE::CellAt`), sends the terminator (a constant, or a rodata table by shape) and dispatches (`QCond::BitsEq`)
+  to one message per shape whose atoms are `QE::CellAt` reads; a constant field request reads the window of each
+  shape (refused when some shape is too short). `text size`: the count, or a line's length by shape.
+- **Writers.** A store is `QStmt::StoreAt` into the shape and atom cells at a run-time line. `text insert` moves
+  lines `p .. count - 1` up one by an unrolled pass over the 63 line pairs (each a `QCond::NonZero` on `j > p && j
+  <= count` and `W + 1` cell copies), `text delete` moves them down likewise, below 0 it sets the count to 0. `text
+  set` replaces a line's atoms and shape (a table maps the old shape to the new one when the terminators differ),
+  appends past the end, or writes fields of one shape dispatch. `text define`'s `clear` sets the count to 0; `set` /
+  `addline` restore their constant atoms' lines (`;` / `,` symbols end them) and append them. A write that would make
+  a 65th line does nothing and the first one posts (docs/DESIGN-compat.md "Static capacities").
+
+Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle199/probes`
+(p199, `vanobj-pd`); unit tests: `control/text3_tests.rs`.

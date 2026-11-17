@@ -1,9 +1,9 @@
-//! Read-only `text` on the libpd / pdlang mode run-time queue (docs/DESIGN-symbols.md section 2 "text", step S2;
-//! docs/DESIGN-control-runtime.md sections 65 and 66). hvcc has no `text` (the class stays refused there).
+//! `text` on the libpd / pdlang mode run-time queue (docs/DESIGN-symbols.md section 2 "text", steps S2 and S3;
+//! docs/DESIGN-control-runtime.md sections 65, 66 and 69). hvcc has no `text` (the class stays refused there).
 //!
-//! A `text define` whose contents no message writes is a constant: its `#A set ...` record (the `-k` contents, read
-//! into the node's body by the front end; `text_define_set` / `binbuf_restore`, src/x_text.c and src/m_binbuf.c at
-//! pure-data f009fd8d) or nothing. The contents are atoms (floats, symbols) with `;` / `,` ending lines; a line is
+//! A `text define` whose contents no message writes ([`text_written`]) is a constant: its `#A set ...` record (the
+//! `-k` contents, read into the node's body by the front end; `text_define_set` / `binbuf_restore`, src/x_text.c and
+//! src/m_binbuf.c at pure-data f009fd8d) or nothing. The contents are atoms (floats, symbols) with `;` / `,` ending lines; a line is
 //! what `text_nthline` (x_text.c:229-248) finds: the atoms up to a terminator, the last unterminated run of atoms
 //! one more line, two terminators in a row an empty line. A box naming the text reads it:
 //!
@@ -51,15 +51,42 @@
 //! line a bang (`pd_defaultlist`), one float the float, one symbol `symbol x`, a list starting with a symbol
 //! `list ...`.
 //!
-//! Every other use is refused by name: a writer (`text define`'s `clear`, `set`, `addline`, `sort`, `read`,
-//! `write`; `text set` / `insert` / `delete` / `fromlist`; a send to the text's name), the pointer outlet into
-//! anything but `print` and `-s` pointer clients, the name inlets, a client of no text or of a name two texts
-//! define, contents with `$` atoms, and every message Pd posts an error for (a bang into `text get`, which has only
-//! a float method: `pd_defaultbang` -> `pd_defaultanything`'s "no method for 'bang'", src/m_class.c:298-308; a
-//! float into `text tolist`; fewer atoms than `text search` has keys; a relation other than `=` on a symbol). The
-//! differences from Pd that remain, both without Pd's error post but otherwise as Pd: a field request past a line's
-//! end or a negative field count from a run-time field inlet outputs nothing; a run-time `line` number past the end
-//! moves `text sequence` to the end (a constant request or line that can be past the end is refused).
+//! # Written texts
+//!
+//! A text a `text set` / `insert` / `delete` names, or whose `text define` can receive `clear` / `set` / `addline`,
+//! is run-time state ([`TxCells`]): its line count, a shape index per line for [`TEXT_LINE_CAP`] lines and each
+//! line's atoms (a float, or a symbol's id), initialised to the `-k` contents. Pd's binbuf with its terminators is
+//! held as lines, every one terminated: a `-k` text whose last line is not is refused, as is every write that would
+//! leave one. A line's shape is its atom types and its terminator ([`TxShape`]); the shapes of a text are the
+//! fixpoint the probe generations find ([`TxSim`]), at most [`TEXT_SHAPE_CAP`]. The writers (x_text.c:869-1102):
+//!
+//! * `text set` (`text_set_list`): a list (a float, `symbol x`, a bang as no atoms) at line `x_f1` (its creation
+//!   argument or float inlet; `(int)`, 0x7fffffff above it): with a field number `x_f2 < 0` (the default) it
+//!   replaces the line's atoms, keeping its terminator, or past the end appends a `;` line; with `x_f2 >= 0` it
+//!   writes the atoms from that field of an existing line, those past the line's end dropped.
+//! * `text insert` (`text_insert_list`): a new `;` line before line `x_f1`, or after the last one past the end.
+//! * `text delete` (`text_delete_float`): line `(int) f` removed; below 0 every line.
+//! * `text define`'s `clear` (`binbuf_clear`), `set` (cleared, then `binbuf_restore` of the atoms: the symbols `;` /
+//!   `,` end lines) and `addline` (the restored atoms appended).
+//!
+//! `text get` and `text size` read the cells: the line's shape index chooses the message (a shape dispatch, as over
+//! rodata). A write that would make line [`TEXT_LINE_CAP`] + 1 does nothing, and the first such write of the text
+//! posts once (docs/DESIGN-compat.md "Static capacities"). Without Pd's post, otherwise as Pd: a run-time line
+//! number below 0 into `text set` / `insert`, a `text set` field write past an existing line's end or at a line
+//! past the end, a `text delete` past the end, all do nothing.
+//!
+//! Every other use is refused by name: `text define`'s `sort`, `read`, `write`, a `set` / `addline` that would
+//! leave an unterminated line or whose atoms are not compile-time symbols and floats, `text fromlist`, a send to
+//! the text's name, `text tolist` / `search` / `sequence` over a written text and a `text get` of one with a fed
+//! field inlet, `text set`'s field inlet, a constant line number below 0 into `text set` / `insert`, the pointer
+//! outlet into anything but `print` and `-s` pointer clients, the name inlets, a client of no text or of a name
+//! two texts define, contents with `$` atoms, and every message Pd posts an error for (a bang into `text get` or
+//! `text delete`, which have only a float method: `pd_defaultbang` -> `pd_defaultanything`'s "no method for
+//! 'bang'", src/m_class.c:298-308; a float into `text tolist`; fewer atoms than `text search` has keys; a relation
+//! other than `=` on a symbol). The differences from Pd that remain over a read-only text, both without Pd's error
+//! post but otherwise as Pd: a field request past a line's end or a negative field count from a run-time field
+//! inlet outputs nothing; a run-time `line` number past the end moves `text sequence` to the end (a constant
+//! request or line that can be past the end is refused).
 
 use super::super::{
     cerr, x86_cvtt, Arg, BinOp, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,
