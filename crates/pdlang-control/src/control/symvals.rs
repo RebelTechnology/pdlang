@@ -560,6 +560,10 @@ impl<'a> QSim<'a> {
             || super::is_bang_obj(n)
             || (nm == super::HV_IF && inlet == 0)
             || nm == "print"
+            // `text search`'s list method compares a symbol key with the lines' symbols (symvals/text.rs)
+            || (inlet == 0
+                && text::is_pd_text_box(n)
+                && matches!(text::text_box(n), Ok(text::TextBox::Search { .. })))
             || nm == "t"
             || nm == "trigger"
             || (matches!(nm, "s" | "send")

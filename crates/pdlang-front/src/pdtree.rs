@@ -1490,6 +1490,9 @@ const PORTS_UNMODELLED: &[&str] = &[
 /// (`list split`, `array get`, `text define`, ...) by their two-word row.
 pub(crate) fn vanilla_ports(class: &str, args: &[&str]) -> Option<(usize, usize)> {
     let t = vanilla_port_table();
+    if class == "text" && args.first() == Some(&"sequence") {
+        return Some(text_sequence_ports(&args[1..]));
+    }
     if let Some(a0) = args.first() {
         if let Some(&p) = t.get(&format!("{} {}", class, a0)) {
             return Some(p);
@@ -1518,6 +1521,41 @@ pub(crate) fn vanilla_ports(class: &str, args: &[&str]) -> Option<(usize, usize)
         c => return t.get(c).copied(),
     };
     Some(p)
+}
+
+/// `text sequence`'s ports from its arguments after `sequence` (`text_sequence_new`, src/x_text.c:1517-1584 at
+/// f009fd8d): two inlets; a list outlet unless `-g`, a wait outlet with `-g`, `-w sym` or `-w n` (n > 0), and the
+/// end outlet.
+fn text_sequence_ports(args: &[&str]) -> (usize, usize) {
+    let num = |s: &str| s.parse::<f64>().ok();
+    // `text_client_argparse`: `-s struct field`, or a name.
+    let mut i = match args.first() {
+        Some(&"-s") if args.len() >= 3 => 3,
+        Some(s) if num(s).is_none() => 1,
+        _ => 0,
+    };
+    let (mut global, mut wait) = (false, false);
+    while let Some(s) = args
+        .get(i)
+        .filter(|s| num(s).is_none() && s.starts_with('-'))
+    {
+        let left = args.len() - i;
+        match *s {
+            "-w" if left >= 2 => {
+                wait = match num(args[i + 1]) {
+                    Some(v) => v as i32 > 0,
+                    None => true,
+                };
+                i += 1;
+            }
+            "-g" => global = true,
+            "-t" if left >= 3 => i += 2,
+            _ => {}
+        }
+        i += 1;
+    }
+    let outs = usize::from(!global) + usize::from(global || wait) + 1;
+    (2, outs)
 }
 
 /// What is missing at one end of a bad `#X connect`.
@@ -2964,6 +3002,30 @@ mod badconn_tests;
 /// Cycle 167 (B57): a `#X connect` repeating an earlier one of its canvas.
 #[cfg(test)]
 mod dupconn_tests;
+
+/// `text sequence`'s outlets follow its flags, so a wire from its wait or end outlet is no bad connect.
+#[cfg(test)]
+mod textseq_ports_tests {
+    use super::vanilla_ports;
+
+    #[test]
+    fn text_sequence_outlets_follow_its_flags() {
+        let p = |a: &[&str]| vanilla_ports("text", a);
+        assert_eq!(p(&["sequence", "t"]), Some((2, 2)));
+        assert_eq!(p(&["sequence", "t", "-g"]), Some((2, 2)));
+        assert_eq!(p(&["sequence", "t", "-w", "w"]), Some((2, 3)));
+        assert_eq!(p(&["sequence", "t", "-w", "2"]), Some((2, 3)));
+        assert_eq!(p(&["sequence", "t", "-w", "0"]), Some((2, 2)));
+        assert_eq!(
+            p(&["sequence", "t", "-t", "1", "msec", "-w", "1"]),
+            Some((2, 3))
+        );
+        assert_eq!(
+            p(&["sequence", "-s", "st", "f", "-g", "-w", "w"]),
+            Some((2, 2))
+        );
+    }
+}
 
 #[cfg(test)]
 mod tests {
