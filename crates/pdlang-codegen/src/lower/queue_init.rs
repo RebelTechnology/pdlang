@@ -1622,6 +1622,14 @@ fn libm_call_f64<'ctx>(
         .into_float_value()
 }
 
+/// `-fprecision=single`'s env~ window constants for `npoints`: `r = 1.0f / npoints` and `6.28318f * r`, float
+/// arithmetic as the C computes them at run time.
+#[allow(clippy::approx_constant)]
+pub(super) fn pd_env_window_k_f32(npoints: usize) -> (f32, f32) {
+    let r = 1.0f32 / npoints as f32;
+    (r, 6.28318f32 * r)
+}
+
 /// Cycle 115 (w1-envthr, D2): the pd-mode env~ state word `w` of env~ `k` (see [`PDENV_SUM`]).
 fn pd_env_base(q: &pdlang_control::control::QueuePlan, lay: &QLayout, k: usize) -> usize {
     env_words(q, lay, k).0
@@ -1631,7 +1639,8 @@ fn pd_env_base(q: &pdlang_control::control::QueuePlan, lay: &QLayout, k: usize) 
 /// (`d_ctl.c:621-650`) as libpd builds it (`-ffast-math -O3`, disassembled, RESULTS.md): `x_phase = 0`, `x_sumbuf` 0,
 /// `r = 1.0 / npoints`, `x_buf[i] = (float)((1.0 - cos((double) i * (6.28318 * r))) * r)` for i < npoints (the
 /// constant `2 * 3.14159` folded in double; gcc's reciprocal for `/ npoints`), then 64 zeros (INITVSTAKEN).
-/// `cos` is the target libm's (libpd on x86-64 calls glibc's vector `_ZGVbN2v_cos`, C6).
+/// `cos` is the target libm's (libpd on x86-64 calls glibc's vector `_ZGVbN2v_cos`, C6). Under `-fprecision=single`
+/// the window is the same form in binary32 ([`pd_env_window_k_f32`], `cosf`).
 fn build_pd_env_init<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -1699,18 +1708,34 @@ fn build_pd_env_init<'ctx>(
         .unwrap();
     builder.build_conditional_branch(lt, lb, done).unwrap();
     builder.position_at_end(lb);
-    let id = builder.build_signed_int_to_float(i, f64t, "id").unwrap();
-    let arg = builder
-        .build_float_mul(id, f64t.const_float(c), "arg")
-        .unwrap();
-    let cs = libm_call_f64(module, builder, "cos", arg);
-    let omc = builder
-        .build_float_sub(f64t.const_float(1.0), cs, "omc")
-        .unwrap();
-    let wv = builder
-        .build_float_mul(omc, f64t.const_float(r), "w")
-        .unwrap();
-    let w32 = builder.build_float_trunc(wv, f32t, "w32").unwrap();
+    let w32 = if super::queue_gen::single_precision() {
+        // `-fprecision=single`: `(1 - cosf((float) i * (6.28318f * r))) * r`, `r = 1.0f / npoints`.
+        let (rf, cf) = pd_env_window_k_f32(npts);
+        let id = builder.build_signed_int_to_float(i, f32t, "id").unwrap();
+        let arg = builder
+            .build_float_mul(id, f32t.const_float(cf.into()), "arg")
+            .unwrap();
+        let cs = libm_call_f32(module, builder, f32t, "cosf", &[arg]);
+        let omc = builder
+            .build_float_sub(f32t.const_float(1.0), cs, "omc")
+            .unwrap();
+        builder
+            .build_float_mul(omc, f32t.const_float(rf.into()), "w32")
+            .unwrap()
+    } else {
+        let id = builder.build_signed_int_to_float(i, f64t, "id").unwrap();
+        let arg = builder
+            .build_float_mul(id, f64t.const_float(c), "arg")
+            .unwrap();
+        let cs = libm_call_f64(module, builder, "cos", arg);
+        let omc = builder
+            .build_float_sub(f64t.const_float(1.0), cs, "omc")
+            .unwrap();
+        let wv = builder
+            .build_float_mul(omc, f64t.const_float(r), "w")
+            .unwrap();
+        builder.build_float_trunc(wv, f32t, "w32").unwrap()
+    };
     let hidx = builder
         .build_int_add(i32t.const_int((w0 + PDENV_HAN) as u64, false), i, "hidx")
         .unwrap();
@@ -1776,7 +1801,8 @@ pub(super) fn pd_queue_now<'ctx>(
 /// i = 4 v + l in v order, then `old + ((a0 + a2) + (a1 + a3))`). When `x_phase` goes below 0 the result is
 /// `x_sumbuf[0]`, the slots shift, and `powtodb` of it (`x_acoustics.c:24-32`: `f <= 0` -> 0, else
 /// `(float)(log((double) f) * (10 / LOGTEN) + 100)`, below 0 or NaN -> 0) is queued at Pd's time `A` (the clock
-/// `env_tilde_tick` set with delay 0 during `dsp_tick`), so it leaves the outlet at the next tick start.
+/// `env_tilde_tick` set with delay 0 during `dsp_tick`), so it leaves the outlet at the next tick start. Under
+/// `-fprecision=single` `powtodb` is binary32 (`logf`, float constants), powtodb~'s single kernel.
 fn build_pd_env_kernel<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -2016,6 +2042,21 @@ fn build_pd_env_kernel<'ctx>(
     builder
         .build_store(php, i32t.const_int((rp as i64 - 64) as u64, true))
         .unwrap();
+    if super::queue_gen::single_precision() {
+        // `-fprecision=single`: powtodb in binary32, the signal powtodb~'s kernel (`logf`, float constants).
+        let db = super::kernels::pd_acoustic_single_f32(
+            module,
+            builder,
+            f32t,
+            super::UnOp::PdPowtodb,
+            res,
+        );
+        pd_queue_now(module, builder, f, base, lay, e.target, &[db]);
+        builder.build_unconditional_branch(ret).unwrap();
+        builder.position_at_end(ret);
+        builder.build_return(None).unwrap();
+        return f;
+    }
     // powtodb(result)
     let pos = builder
         .build_float_compare(

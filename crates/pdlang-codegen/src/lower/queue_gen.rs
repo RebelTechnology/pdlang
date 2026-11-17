@@ -9,6 +9,31 @@ use super::{
     QW_HEAD, QW_MIN,
 };
 
+/// `-fprecision=single` ([`crate::compile::lowering_precision`], only ever set in a pd mode): the pd-mode control
+/// value maths (control `line`'s value, `tabread4`, `array sum` / `quantile` / `random`'s draw, `mtof` ..
+/// `rmstodb`, `exp`'s overflow test) in binary32; time, index and integer arithmetic unchanged
+/// (docs/DESIGN-inexact.md section 5.2).
+pub(super) fn single_precision() -> bool {
+    crate::compile::lowering_precision() == crate::compile::Precision::Single
+}
+
+/// The largest float at or below Pd's double `MAXLOG` (`control::PD_MAXLOG_BITS`): for a float `f`, `(double) f >
+/// MAXLOG` is `f > pd_maxlog_f32()`.
+pub(super) fn pd_maxlog_f32() -> f32 {
+    let m = f64::from_bits(pdlang_control::control::PD_MAXLOG_BITS);
+    let r = m as f32;
+    if r as f64 > m {
+        f32::from_bits(r.to_bits() - 1)
+    } else {
+        r
+    }
+}
+
+/// `-fprecision=single`'s control and expr sites: values, IR shape, `-fmath=host` imports, the default build unchanged.
+#[cfg(test)]
+#[path = "queue_gen/precision_tests.rs"]
+mod precision_tests;
+
 /// The target functions and `pdlang_q_run`; returns the run function.
 pub(super) fn build_queue_fns<'ctx>(
     module: &Module<'ctx>,
@@ -604,11 +629,55 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
 
     /// Cycle 137: a pd-mode control `line`'s value at `cur` (cells from `c`), `control::pd_line_value`:
     /// `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`.
+    ///
+    /// Under `-fprecision=single` the same operations in binary32, `((t - s) * (float) inv) * (float) (cur -
+    /// prev) + s`: the time difference (a double, or the sample clock's i64) and `inv` (a double per clock unit)
+    /// stay the clock's and are each rounded to float once, at their use.
     fn pl_value(&self, c: usize) -> FloatValue<'ctx> {
+        use inkwell::values::BasicValueEnum;
         let b = self.builder;
         let llctx = self.module.get_context();
         let (f32t, f64t) = (llctx.f32_type(), llctx.f64_type());
         let (cur, prev) = self.pl_times(c + pdlang_control::control::PL_PREV as usize, "pl.prev");
+        let ldv = |k: u32, nm: &str| {
+            b.build_load(
+                f32t,
+                qwc(b, self.base, self.lay.cells + c + k as usize, nm),
+                nm,
+            )
+            .unwrap()
+            .into_float_value()
+        };
+        let invp = || {
+            qwc(
+                b,
+                self.base,
+                self.lay.cells + c + pdlang_control::control::PL_INV as usize,
+                "pl.invp",
+            )
+        };
+        if single_precision() {
+            let d = match (cur, prev) {
+                (BasicValueEnum::IntValue(x), BasicValueEnum::IntValue(y)) => {
+                    let di = b.build_int_sub(x, y, "pl.di").unwrap();
+                    b.build_signed_int_to_float(di, f32t, "pl.df").unwrap()
+                }
+                (x, y) => {
+                    let dd = b
+                        .build_float_sub(x.into_float_value(), y.into_float_value(), "pl.d")
+                        .unwrap();
+                    b.build_float_trunc(dd, f32t, "pl.df").unwrap()
+                }
+            };
+            let s = ldv(pdlang_control::control::PL_SET, "pl.s");
+            let t = ldv(pdlang_control::control::PL_TARGET, "pl.t");
+            let inv = load_f64(b, invp(), "pl.inv");
+            let invf = b.build_float_trunc(inv, f32t, "pl.invf").unwrap();
+            let ts = b.build_float_sub(t, s, "pl.ts").unwrap();
+            let m1 = b.build_float_mul(ts, invf, "pl.m1").unwrap();
+            let m2 = b.build_float_mul(m1, d, "pl.m2").unwrap();
+            return b.build_float_add(m2, s, "pl.v").unwrap();
+        }
         let d = self.pl_diff(cur, prev);
         let ld = |k: u32, nm: &str| {
             b.build_load(
@@ -1023,15 +1092,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 )
                                 .unwrap();
                             b.build_store(p, s).unwrap();
-                            let sd = b.build_unsigned_int_to_float(s, f64t, "parnd.sd").unwrap();
-                            let sc = b
-                                .build_float_mul(
-                                    f64t.const_float(1.0 / 4_294_967_296.0),
-                                    sd,
-                                    "parnd.sc",
+                            if single_precision() {
+                                // `-fprecision=single`: `(float) x_state * 2^-32f`, the same value (a scaling by a
+                                // power of two commutes with the rounding to float).
+                                let sf =
+                                    b.build_unsigned_int_to_float(s, f32t, "parnd.sf").unwrap();
+                                b.build_float_mul(
+                                    f32t.const_float(1.0 / 4_294_967_296.0),
+                                    sf,
+                                    "parnd.f",
                                 )
-                                .unwrap();
-                            b.build_float_trunc(sc, f32t, "parnd.f").unwrap()
+                                .unwrap()
+                            } else {
+                                let sd =
+                                    b.build_unsigned_int_to_float(s, f64t, "parnd.sd").unwrap();
+                                let sc = b
+                                    .build_float_mul(
+                                        f64t.const_float(1.0 / 4_294_967_296.0),
+                                        sd,
+                                        "parnd.sc",
+                                    )
+                                    .unwrap();
+                                b.build_float_trunc(sc, f32t, "parnd.f").unwrap()
+                            }
                         }
                         // Cycle 162 (w1-ctltr4): Pd's control `tabread4` over a read-only table / the cells.
                         QE::PdTab4(t, x) => {
@@ -2363,6 +2446,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` at `x` over a table of `len >= 4` points, `load(j)` the
     /// point `j` (an i32 in `0 .. len`): [`pdlang_control::control::pd_tabread4`]'s operations in its order, branch-free, with
     /// no fast-math flag (libpd.a's `tabread4_float`, 35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis).
+    /// Under `-fprecision=single` the double tail is binary32, in the same order.
     fn tab4(
         &self,
         len: u32,
@@ -2374,7 +2458,6 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let llctx = self.module.get_context();
         let i32t = llctx.i32_type();
         let f32t = llctx.f32_type();
-        let f64t = llctx.f64_type();
         let k = |v: u64| i32t.const_int(v, false);
         let le1 = b
             .build_float_compare(FP::OLE, x, f32t.const_float(1.0), "tr4.le1")
@@ -2422,6 +2505,46 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let b3 = b.build_float_mul(pb, three, "tr4.b3").unwrap();
         let u = b.build_float_sub(b3, pd, "tr4.u").unwrap();
         let t = b.build_float_add(t, u, "tr4.t").unwrap();
+        let r = if single_precision() {
+            // `-fprecision=single`: the f64 tail in binary32, `((t * ((1 - frac) * 0.1666667f) + cminusb) * frac)
+            // + b`.
+            let w = b
+                .build_float_sub(f32t.const_float(1.0), frac, "tr4.omf")
+                .unwrap();
+            let w = b
+                .build_float_mul(w, f32t.const_float(0.1666667f32 as f64), "tr4.w")
+                .unwrap();
+            let r = b.build_float_mul(t, w, "tr4.r1").unwrap();
+            let r = b.build_float_add(r, cmb, "tr4.r2").unwrap();
+            let r = b.build_float_mul(r, frac, "tr4.r3").unwrap();
+            b.build_float_add(r, pb, "tr4.r").unwrap()
+        } else {
+            self.tab4_tail_f64(t, cmb, pb, frac)
+        };
+        let v1 = load(k(1));
+        let vn = load(k(len as u64 - 2));
+        let r = b
+            .build_select(ge, vn, r, "tr4.sge")
+            .unwrap()
+            .into_float_value();
+        b.build_select(le1, v1, r, "tr4.v")
+            .unwrap()
+            .into_float_value()
+    }
+
+    /// [`Self::tab4`]'s tail in double, libpd.a's order: `(float)(((double)t * ((1 - (double)frac) *
+    /// (double)0.1666667f) + (double)cminusb) * (double)frac + (double)b)`.
+    fn tab4_tail_f64(
+        &self,
+        t: FloatValue<'ctx>,
+        cmb: FloatValue<'ctx>,
+        pb: FloatValue<'ctx>,
+        frac: FloatValue<'ctx>,
+    ) -> FloatValue<'ctx> {
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
         let fd = b.build_float_ext(frac, f64t, "tr4.fd").unwrap();
         let w = b
             .build_float_sub(f64t.const_float(1.0), fd, "tr4.omf")
@@ -2436,16 +2559,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let r = b.build_float_add(r, cd, "tr4.r2").unwrap();
         let r = b.build_float_mul(r, fd, "tr4.r3").unwrap();
         let r = b.build_float_add(r, bd, "tr4.r4").unwrap();
-        let r = b.build_float_trunc(r, f32t, "tr4.r").unwrap();
-        let v1 = load(k(1));
-        let vn = load(k(len as u64 - 2));
-        let r = b
-            .build_select(ge, vn, r, "tr4.sge")
-            .unwrap()
-            .into_float_value();
-        b.build_select(le1, v1, r, "tr4.v")
-            .unwrap()
-            .into_float_value()
+        b.build_float_trunc(r, f32t, "tr4.r").unwrap()
     }
 
     /// Cycle 158 (w1-mtab): the word of point `idx` (a [`pdlang_control::control::QE::PdIdx`] value) of the run-time-written
@@ -2487,7 +2601,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// group count is 3 mod 4, else 0.0), lane 1 + lane 0, then the remaining points in order; the f64 sum rounded to
     /// f32. `Max` / `Min` (`MaxAt` / `MinAt` the index): from -1e30 / 1e30 and index -1, the index moves on a strictly
     /// greater (smaller) point, the value is `best > v ? best : v` (`<` for min) ([`pdlang_control::control::pd_array_extreme`]).
-    /// No fast-math flag.
+    /// No fast-math flag. Under `-fprecision=single` `Sum`'s lanes and sums are binary32, in the same order.
     fn cell_range(
         &self,
         op: pdlang_control::control::CellOp,
@@ -2503,7 +2617,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let llctx = self.module.get_context();
         let i32t = llctx.i32_type();
         let f32t = llctx.f32_type();
-        let f64t = llctx.f64_type();
+        // The sum's type: double, or float under `-fprecision=single` (the same lanes and order).
+        let single = single_precision();
+        let f64t = if single { f32t } else { llctx.f64_type() };
+        let ext = |v: FloatValue<'ctx>, nm: &str| {
+            if single {
+                v
+            } else {
+                b.build_float_ext(v, f64t, nm).unwrap()
+            }
+        };
         let lenv = i32t.const_int(len as u64, false);
         // o, k: the f32 integers as i32, clamped (0 .. len, then 0 .. len - o).
         let clamp =
@@ -2586,7 +2709,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap();
                 let x = |d: u64, nm: &str| {
                     let i = b.build_int_add(i0, i32t.const_int(d, false), nm).unwrap();
-                    b.build_float_ext(point(i, nm), f64t, nm).unwrap()
+                    ext(point(i, nm), nm)
                 };
                 let (x0, x1, x2, x3) = (
                     x(0, "crs.x0"),
@@ -2620,16 +2743,18 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap();
                 b.build_conditional_branch(more, btb, btx).unwrap();
                 b.position_at_end(btb);
-                let xv = b
-                    .build_float_ext(point(i, "crs.t"), f64t, "crs.td")
-                    .unwrap();
+                let xv = ext(point(i, "crs.t"), "crs.td");
                 let sn = b.build_float_add(s, xv, "crs.sn").unwrap();
                 let in_ = b.build_int_add(i, one, "crs.in").unwrap();
                 b.build_unconditional_branch(bth).unwrap();
                 pi.add_incoming(&[(&i32t.const_zero(), entry), (&start, bvx), (&in_, btb)]);
                 ps.add_incoming(&[(&f64t.const_float(0.0), entry), (&sv, bvx), (&sn, btb)]);
                 b.position_at_end(btx);
-                b.build_float_trunc(s, f32t, "crs.v").unwrap()
+                if single {
+                    s
+                } else {
+                    b.build_float_trunc(s, f32t, "crs.v").unwrap()
+                }
             }
             CellOp::Max | CellOp::MaxAt | CellOp::Min | CellOp::MinAt => {
                 let max = matches!(op, CellOp::Max | CellOp::MaxAt);
@@ -2687,7 +2812,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// [`pdlang_control::control::pd_array_quantile`]) over the `k` points from point `o` of the table in cells `base .. base +
     /// len` (`o`, `k` clamped as [`Self::cell_range`]'s): the f64 sum, in order, of the points `> 0`, times `(double)
     /// f`; then for `i` in `0 .. k - 1` a point `> 0` is subtracted and the walk stops when the sum is `< 0`. The value
-    /// is `i` as f32. No fast-math flag.
+    /// is `i` as f32. No fast-math flag. Under `-fprecision=single` the sum and the walk are binary32, in the
+    /// same order.
     fn cell_quant(
         &self,
         base: u32,
@@ -2702,7 +2828,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let llctx = self.module.get_context();
         let i32t = llctx.i32_type();
         let f32t = llctx.f32_type();
-        let f64t = llctx.f64_type();
+        // The sums' type: double, or float under `-fprecision=single`.
+        let single = single_precision();
+        let f64t = if single { f32t } else { llctx.f64_type() };
+        let ext = |v: FloatValue<'ctx>, nm: &str| {
+            if single {
+                v
+            } else {
+                b.build_float_ext(v, f64t, nm).unwrap()
+            }
+        };
         let lenv = i32t.const_int(len as u64, false);
         let clamp =
             |x: inkwell::values::IntValue<'ctx>, top: inkwell::values::IntValue<'ctx>, nm: &str| {
@@ -2755,7 +2890,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let pos = b
             .build_float_compare(FP::OGT, x, zero32, "cqs.pos")
             .unwrap();
-        let xd = b.build_float_ext(x, f64t, "cqs.xd").unwrap();
+        let xd = ext(x, "cqs.xd");
         let sa = b.build_float_add(s, xd, "cqs.sa").unwrap();
         let sn = b
             .build_select(pos, sa, s, "cqs.sn")
@@ -2766,7 +2901,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         pi.add_incoming(&[(&i32t.const_zero(), entry), (&in_, bsb)]);
         ps.add_incoming(&[(&f64t.const_float(0.0), entry), (&sn, bsb)]);
         b.position_at_end(bsx);
-        let fd = b.build_float_ext(fv, f64t, "cq.fd").unwrap();
+        let fd = ext(fv, "cq.fd");
         let s0 = b.build_float_mul(s, fd, "cq.s0").unwrap();
         let km1 = b.build_int_sub(ki, one, "cq.km1").unwrap();
         // The walk over the first k - 1 points.
@@ -2789,7 +2924,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let pos = b
             .build_float_compare(FP::OGT, x, zero32, "cqw.pos")
             .unwrap();
-        let xd = b.build_float_ext(x, f64t, "cqw.xd").unwrap();
+        let xd = ext(x, "cqw.xd");
         let wd = b.build_float_sub(w, xd, "cqw.wd").unwrap();
         let wn = b
             .build_select(pos, wd, w, "cqw.wn")
@@ -2932,6 +3067,23 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value()
             }
+            U::PdExp if single_precision() => {
+                // `-fprecision=single`: `(double) f > MAXLOG` as the float compare `f > m`, m the largest float
+                // at or below MAXLOG (no float lies between m and MAXLOG): the same result for every f.
+                let big = f32t
+                    .const_float(f32::from_bits(pdlang_control::control::PD_EXP_MAX_BITS).into());
+                let gt = b
+                    .build_float_compare(
+                        FP::OGT,
+                        f,
+                        f32t.const_float(pd_maxlog_f32().into()),
+                        "pdexpgt",
+                    )
+                    .unwrap();
+                b.build_select(gt, big, lib("expf"), "pdexpv")
+                    .unwrap()
+                    .into_float_value()
+            }
             U::PdExp => {
                 let f64t = self.module.get_context().f64_type();
                 let fd = b.build_float_ext(f, f64t, "pdexpd").unwrap();
@@ -2952,6 +3104,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// Cycle 127 (w1-pdmtof, D2): `control::pd_acoustic` on a run-time f32, Pd 0.56-5's x_acoustics as libpd.a
     /// computes it: the float compare / clamp, the arithmetic in double with the target libm's `exp` / `log`
     /// (`nobuiltin`), `fptrunc` to float. Separate `fmul` / `fadd` (no contraction, C4).
+    ///
+    /// Under `-fprecision=single` ([`crate::compile::lowering_precision`]) the formula is the signal objects'
+    /// binary32 one, [`super::kernels::pd_acoustic_single_f32`]: x_acoustics.c's control forms are d_math.c's.
     fn pd_acoustic(
         &self,
         op: pdlang_control::control::UnOp,
@@ -2963,6 +3118,19 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let b = self.builder;
         let ctx = self.module.get_context();
         let f32t = ctx.f32_type();
+        if single_precision() {
+            use super::UnOp as S;
+            let sop = match op {
+                U::PdMtof => S::PdMtof,
+                U::PdFtom => S::PdFtom,
+                U::PdDbtopow => S::PdDbtopow,
+                U::PdDbtorms => S::PdDbtorms,
+                U::PdPowtodb => S::PdPowtodb,
+                U::PdRmstodb => S::PdRmstodb,
+                _ => unreachable!("pd_acoustic called with {:?}", op),
+            };
+            return super::kernels::pd_acoustic_single_f32(self.module, b, f32t, sop, f);
+        }
         let f64t = ctx.f64_type();
         let kd = |bits: u64| f64t.const_float(f64::from_bits(bits));
         let kf = |v: f32| f32t.const_float(v.into());
