@@ -321,6 +321,24 @@ fn the_shape_fixpoint_closes_through_reader_writer_chains() {
     ))
     .shapes
     .is_empty());
+    // A `text define` is written when a message into it can be `clear` / `set` / `addline`: not from a `t b`
+    // outlet or a `click` message, but from a `t a` or a `clear` message.
+    for (src, written) in [("t b", false), ("t a", true)] {
+        let p = pt(
+            &format!(
+                "#X obj 0 0 {};\n#X msg 0 0 click;\n#X obj 0 0 text define -k t;\n#A set 1 \\;;\n\
+                 #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n",
+                src
+            ),
+            CompatMode::Libpd,
+        );
+        assert_eq!(text_written(&p, "t"), written, "{}", src);
+    }
+    let p = pt(
+        "#X msg 0 0 click \\, clear;\n#X obj 0 0 text define t;\n#X connect 0 0 1 0;\n",
+        CompatMode::Libpd,
+    );
+    assert!(text_written(&p, "t"));
     // Finite: a ring (`text get` -> `text insert` of the same text) and a copy into a second text, both
     // line-exact vs libpd (p199e_closure, the `vanobj-pd` leg).
     for mode in PD_MODES {

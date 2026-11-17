@@ -695,7 +695,7 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
             return true;
         };
         if !(s.kind == NodeKind::Placeholder && s.name == "msg") {
-            return true;
+            return !bang_or_float_only(s, e.src_outlet);
         }
         let local = s.body.split(|t| t == "\\;").next().unwrap_or(&[]);
         local.split(|t| t == "\\,").any(|part| {
@@ -704,6 +704,43 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
             })
         })
     })
+}
+
+/// Does outlet `so` of `s` send only bangs and floats (never a `clear`, `set` or `addline`)? A `trigger` outlet
+/// cast `b` / `f`, and the classes whose outlets are a bang or a float.
+fn bang_or_float_only(s: &Node, so: usize) -> bool {
+    match s.kind {
+        NodeKind::Placeholder => s.name == "floatatom",
+        NodeKind::Object => match s.name.as_str() {
+            "t" | "trigger" => super::super::trigger_casts(s)
+                .ok()
+                .and_then(|c| c.get(so).copied())
+                .is_some_and(|c| matches!(c, super::super::Cast::B | super::super::Cast::F)),
+            nm => {
+                nm == super::super::HV_CAST_B
+                    || matches!(
+                        nm,
+                        "b" | "bang"
+                            | "bng"
+                            | "loadbang"
+                            | "metro"
+                            | "del"
+                            | "delay"
+                            | "f"
+                            | "float"
+                            | "i"
+                            | "int"
+                            | "tgl"
+                            | "toggle"
+                            | "nbx"
+                            | "hsl"
+                            | "vsl"
+                            | "hslider"
+                            | "vslider"
+                    )
+            }
+        },
+    }
 }
 
 /// A line shape of a written text: the atom types (true = a symbol) and whether a `,` ends the line.
