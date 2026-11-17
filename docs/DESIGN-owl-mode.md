@@ -1,4 +1,28 @@
-# pdlang design: the `owl` compatibility mode (`-fcompat=owl`)
+# pdlang design: the OWL target (device flags, formerly the `owl` compatibility mode)
+
+> **SUPERSEDED FRAMING — redesign of 2026-11-17 (operator, answering ESC13).** Owl is NO LONGER a
+> compatibility mode. `-fcompat=owl` is dropped. "Owl" becomes a TARGET built with host-agnostic flags
+> on `pdlang` (default) or `hvcc` mode:
+> `--target=thumbv7em-none-eabihf` + `-fmath=host` + `-fprecision=single` + `-ffast-math`.
+>
+> - **`-fmath=host`**: the object CALLS named host maths imports (`pdlang_expf` / `pdlang_logf` /
+>   `pdlang_powf` / `pdlang_sinf` / `pdlang_cosf`, maybe `exp2f` / `log2f`) instead of inline libm /
+>   intrinsics. The OWL wrapper (OwlProgram `PdlangSource/PdlangPatch.cpp`, branch `feature/pdlang`,
+>   which builds with MAINLINE hvcc 0.17.3, not the fork) maps them to `fast_*` / CMSIS; the tables are
+>   loaded from FIRMWARE as a resource. pdlang embeds NO table data. Other hosts (Daisy, web, desktop
+>   harness) map them to their own functions or libm.
+> - **`-fprecision=single`**: hvcc mode already IMPLIES single precision; this flag brings that trade to
+>   the pd modes (default double). Both inexact flags use tolerance gates (max error, cents); the default
+>   build keeps exact-parity gates.
+> - **The fork is dropped.** OwlProgram now builds with mainline hvcc, so the fork's behavioural deltas
+>   (§2.2: cos5, pack-drop, MIDI numbering, @owl) are gone — there is no fork to follow (ESC13 Q3 moot).
+> - **Backlog:** `-fmath=host` (8438fc51), `-fprecision=single` (a0ed1915), tolerance gates (4c5379f4),
+>   delete fork internals (5c32be16), remove `CompatMode::Owl` (0c7c4f04). Order: flags first, then delete.
+>
+> Everything below is the OLD fork-pinned design, kept because §2.1's kernel measurements remain the spec
+> for what `-fmath=host` must map to. The `-fcompat=owl` mode and O-rules O4/O6/O8/O10/O14 it describes are
+> superseded and scheduled for removal per the backlog items above. Read §1–§6 below as history, not the
+> current target.
 
 What `-fcompat=owl` must match, what that reference is made of, and the ordered steps that build and check it. This is
 DEL6's (on-device OWL) mode: the loop repo's GOALS.md modes table row `owl` | OwlProgram's fast maths | OwlProgram's

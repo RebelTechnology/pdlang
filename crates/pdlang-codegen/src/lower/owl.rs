@@ -1,3 +1,10 @@
+//! SUPERSEDED (redesign 2026-11-17, ESC13): owl is no longer a compat mode. The OWL build becomes
+//! `pdlang`/`hvcc` mode + `--target=thumbv7em-none-eabihf` + `-fmath=host` (host maths imports; backlog
+//! 8438fc51) + `-fprecision=single` (a0ed1915) + `-ffast-math`. The fork is dropped (OwlProgram
+//! `feature/pdlang` builds with mainline hvcc), so the fork-replication here (cos5/fma, and the O-rules
+//! O4/O6/O8/O10/O14) is scheduled for removal — backlog 5c32be16 (delete fork internals) then 0c7c4f04
+//! (remove `CompatMode::Owl`). Do NOT extend this file. The text below is the old design.
+//!
 //! `-fcompat=owl`'s module rewrites (docs/DESIGN-owl-mode.md section 4): the maths kernels O1-O3
 //! ([`retarget_owl_maths`]) and the fma split O4 ([`split_owl_fma`]). The owl rows built where
 //! the lowering emits them are listed after the table.

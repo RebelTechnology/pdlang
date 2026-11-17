@@ -257,7 +257,30 @@ Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate r
 - FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s). Evidence:
   `35ea9b65:harness/evidence/fmpdgate-cycle130/`.
 
-## The `owl` mode
+## The OWL target and the device flags (was: the `owl` mode)
+
+> **Redesign 2026-11-17 (ESC13).** Owl is no longer a compat mode. The OWL build is `pdlang` (or `hvcc`)
+> mode + `--target=thumbv7em-none-eabihf` + the two flags below + `-ffast-math`. `-fcompat=owl` and the
+> `OWL_KERNELS` table are superseded and scheduled for removal (backlog `5c32be16`, `0c7c4f04`); the old
+> description is kept below as history.
+>
+> **`-fmath=host`** — with this flag the object emits CALLS to host maths imports `pdlang_expf` /
+> `pdlang_logf` / `pdlang_powf` / `pdlang_sinf` / `pdlang_cosf` (and maybe `exp2f` / `log2f`) instead of
+> inline libm / LLVM intrinsics. The host maps them: the OWL wrapper (OwlProgram `feature/pdlang`,
+> `PdlangSource/PdlangPatch.cpp`) to `fast_*` / CMSIS with the tables loaded from firmware; another host to
+> its own or to libm. pdlang embeds no table data. Default (no flag): inline libm / intrinsics, unchanged.
+> What moves: §2.1 of DESIGN-owl-mode.md measures each kernel's error vs libm (`fast_powf` 40.9 dB, etc.) —
+> that is the spec for what the OWL wrapper's mapping produces. Gate: tolerance (max error, cents), not
+> exact parity (backlog `4c5379f4`). Backlog `8438fc51`.
+>
+> **`-fprecision=single`** — single-precision floats. **hvcc mode already implies `-fprecision=single`**
+> (hvcc mode is single-precision today), so the flag only changes the pd modes (`libpd` / `pdlang`), whose
+> default is double. The win is on the Cortex-M4F, which has no double FPU, so `mtof~` / `ftom~` /
+> `dbtorms~` / `rmstodb~` and the control mtof / expr paths stop issuing soft-double `__aeabi_*` calls (cf.
+> the `vd-float` deviation). Results move off the reference in the last bits — the same trade hvcc mode
+> makes. Gate: tolerance, as above. Backlog `a0ed1915`.
+
+The text below is the OLD fork-pinned `owl` mode, superseded:
 
 `-fcompat=owl` (deliverable DEL6, on-device OWL; operator decision D119) is `hvcc` mode for the OWL pedal: it follows every
 rule `hvcc` mode follows, plus the OWL differences listed in `OWL_KERNELS`, with the fast-math state on by default. The
