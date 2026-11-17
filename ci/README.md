@@ -47,7 +47,9 @@ overrides `TABSIG_PD_PROBES`, `VANOBJ_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take ef
 inside the container (`ci/container.sh run bash -c '... bash ci/run.sh <tier>'`).
 
 The central `.git` is not mounted, so `git` does not work inside the container from a linked
-worktree: take commit SHAs on the host.
+worktree: take commit SHAs on the host. `ci/container.sh` does so for the worktree it mounts: inside the
+container `PDLANG_COMMIT` holds the host's `git rev-parse HEAD` of that worktree (unset when the host's git cannot
+name it); `harness/owl/devtest/build.sh` writes it to its manifest when given no commit argument.
 
 Reproducing a run from a fresh shell (nothing exported):
 
