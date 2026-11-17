@@ -15,6 +15,7 @@
 
 use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 use crate::{emit_arm_object_opt, emit_native_object_cpu, emit_object_for_triple_opt};
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
@@ -24,6 +25,8 @@ use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
 
 pub mod hostmath;
+#[cfg(test)]
+mod unwind_tests;
 
 /// The module name every compile gives its module.
 pub(crate) const MODULE_NAME: &str = "pdlang_graph";
@@ -142,6 +145,27 @@ pub fn mark_minmax_nnan(module: &Module) -> usize {
     marked
 }
 
+/// Mark every function `module` defines or declares `nounwind`, keeping the attribute where a
+/// function already has it; returns how many functions were marked. pdlang's code never unwinds
+/// (no exceptions, no `invoke`), and its imports are C functions. Without the attribute LLVM must
+/// assume a function may throw: on thumbv7em its ARM EHABI unwind entry then names a personality
+/// routine (`__aeabi_unwind_cpp_pr0` / `pr1`), an undefined symbol that pulls libgcc's unwinder
+/// and `abort` into a bare-metal link; with it the entry is `EXIDX_CANTUNWIND`. On the host and
+/// wasm32 it only drops the `.eh_frame` call-frame entries of the object's functions. Nothing but
+/// the function attributes changes.
+pub fn mark_nounwind(module: &Module) -> usize {
+    let kind = Attribute::get_named_enum_kind_id("nounwind");
+    let attr = module.get_context().create_enum_attribute(kind, 0);
+    let mut marked = 0;
+    for f in module.get_functions() {
+        if f.get_enum_attribute(AttributeLoc::Function, kind).is_none() {
+            f.add_attribute(AttributeLoc::Function, attr);
+            marked += 1;
+        }
+    }
+    marked
+}
+
 /// Where [`build`] stopped.
 pub enum Failure<E> {
     /// `pdtree::load_patch_file_mode` failed (parse error or refusal).
@@ -194,6 +218,9 @@ pub fn build<'ctx, E>(
     if req.math_host {
         hostmath::import_host_maths(&module);
     }
+    // Last, on the finished module, so every output (object, assembly, `-S -emit-llvm`) is built
+    // from the same IR.
+    mark_nounwind(&module);
     if let Err(e) = module.verify() {
         return Err(Failure::Verify(e.to_string()));
     }
