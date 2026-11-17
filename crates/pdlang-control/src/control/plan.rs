@@ -229,7 +229,8 @@ impl ControlPlan {
         }
         // A libpd / pdlang-mode patch with a `text` box goes to the run-time queue too (its readers' lookups are
         // queue dispatches, symvals/text.rs); each box's shape refusal comes first.
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::symvals::text::is_pd_text_box) {
+        if patch.compat.follows_pd() && patch.nodes.iter().any(super::symvals::text::is_pd_text_box)
+        {
             if let Some((n, why)) = super::symvals::text::pd_text_shape_refusal(patch) {
                 return Err(cerr(n, &why));
             }

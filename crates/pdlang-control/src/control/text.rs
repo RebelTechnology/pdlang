@@ -285,9 +285,12 @@ fn line_shapes(lines: &[TxLine]) -> (Vec<Vec<bool>>, Vec<usize>) {
     (shapes, idx)
 }
 
+/// A named `text define`: its name, box and lines.
+type TextDef<'p> = (String, &'p Node, Vec<TxLine>);
+
 /// The patch's `text define`s by name: each one's lines, or why it is refused.
-fn text_defs(patch: &Patch) -> Result<Vec<(String, &Node, Vec<TxLine>)>, (&Node, &'static str)> {
-    let mut v: Vec<(String, &Node, Vec<TxLine>)> = Vec::new();
+fn text_defs(patch: &Patch) -> Result<Vec<TextDef<'_>>, (&Node, &'static str)> {
+    let mut v: Vec<TextDef<'_>> = Vec::new();
     for n in patch.nodes.iter().filter(|n| is_pd_text_box(n)) {
         if let Ok(TextBox::Define(name)) = text_box(n) {
             let lines = text_lines(&n.body).map_err(|w| (n, w))?;
@@ -533,7 +536,13 @@ impl<'a> QSim<'a> {
     }
 
     /// 1 when `f` reads a line of `nl` (`(int) f` in `0 .. nl`: `f > -1 && f < nl`, false for NaN), else 0.
-    fn text_in_range(&mut self, n: &Node, f: &QV, nl: usize, out: &mut Vec<QStmt>) -> Result<QV, String> {
+    fn text_in_range(
+        &mut self,
+        n: &Node,
+        f: &QV,
+        nl: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
         if let QV::K(x) = f {
             return Ok(QV::K(if line_of(*x, nl).is_some() { 1.0 } else { 0.0 }));
         }
@@ -872,10 +881,13 @@ impl<'a> QSim<'a> {
         let (k, shapes, sel) = cases.remove(0);
         let what = format!("win{}", k);
         if cases.is_empty() || matches!(nf, QV::K(_)) {
-            return self.text_dispatch(node, name, lines, &what, &shapes, sel, pos, pos, out, depth);
+            return self
+                .text_dispatch(node, name, lines, &what, &shapes, sel, pos, pos, out, depth);
         }
         let mut a = Vec::new();
-        self.text_dispatch(node, name, lines, &what, &shapes, sel, pos, pos, &mut a, depth)?;
+        self.text_dispatch(
+            node, name, lines, &what, &shapes, sel, pos, pos, &mut a, depth,
+        )?;
         let mut b = Vec::new();
         self.text_count_chain(node, name, lines, nf, pos, cases, &mut b, depth)?;
         self.push(
