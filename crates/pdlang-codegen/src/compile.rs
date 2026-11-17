@@ -198,8 +198,12 @@ mod tests {
                           #X connect 1 0 4 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n";
 
     fn ir(compat: CompatMode, finite_math_only: bool) -> String {
+        ir_of(MINMAX, compat, finite_math_only)
+    }
+
+    fn ir_of(text: &str, compat: CompatMode, finite_math_only: bool) -> String {
         let ctx = Context::create();
-        let mut r = req(MINMAX, Abi::Ctx);
+        let mut r = req(text, Abi::Ctx);
         r.compat = compat;
         r.finite_math_only = finite_math_only;
         let (m, _) = build(&ctx, &r, |_, _| -> Result<(), ()> { Ok(()) })
@@ -210,7 +214,8 @@ mod tests {
 
     /// `finite_math_only` in hvcc mode: `nnan` on every maxnum / minnum call and nothing else
     /// (the texts are equal with the flag removed); the pd modes ignore it; owl mode's IR is hvcc
-    /// mode's, with the flag and without.
+    /// mode's, with the flag and without, on the patch with a `phasor~` for its `osc~` (owl mode
+    /// splits `osc~`'s fused multiply-adds, O4).
     #[test]
     fn finite_math_only_marks_minmax_nnan_in_hvcc_mode_only() {
         let off = ir(CompatMode::Hvcc, false);
@@ -224,8 +229,16 @@ mod tests {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             assert_eq!(ir(mode, true), ir(mode, false), "{:?}", mode);
         }
-        assert_eq!(ir(CompatMode::Owl, true), on);
-        assert_eq!(ir(CompatMode::Owl, false), off);
+        let phasor = MINMAX.replace("osc~ 440", "phasor~ 440");
+        for fmo in [true, false] {
+            assert_eq!(
+                ir_of(&phasor, CompatMode::Owl, fmo),
+                ir_of(&phasor, CompatMode::Hvcc, fmo),
+                "{}",
+                fmo
+            );
+        }
+        assert!(!ir(CompatMode::Owl, false).contains("llvm.fma.f32"));
     }
 
     /// Both ABIs build and verify; the check sees the patch with the request's seeds and mode.

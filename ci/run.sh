@@ -157,10 +157,18 @@ BUILD="$SCRATCH_DIR/pdlang_ci_build"
 mkdir -p "$BUILD"
 
 # hvcc reference store (harness/refcache.py, docs/TOOLCHAIN.md): every harness process appends
-# its cache events to this file; ONE summary line is printed when the run ends.
-export PDLANG_REFCACHE_STATS="$SCRATCH_DIR/refcache-stats.$$"
-: > "$PDLANG_REFCACHE_STATS"
-trap 'python3 "$HARNESS/refcache.py" summary "$PDLANG_REFCACHE_STATS"; rm -f "$PDLANG_REFCACHE_STATS"' EXIT
+# its cache events to this file; ONE summary line is printed when the run ends. A caller-given
+# PDLANG_REFCACHE_STATS (a path inside the mounts) is appended to and left in place, so the caller
+# keeps the per-kind stats (`harness/refcache.py summary <file>`); else a temporary file, removed.
+if [ -n "${PDLANG_REFCACHE_STATS:-}" ]; then
+  export PDLANG_REFCACHE_STATS
+  touch "$PDLANG_REFCACHE_STATS" || { echo "CI FAIL: cannot write PDLANG_REFCACHE_STATS=$PDLANG_REFCACHE_STATS" >&2; exit 1; }
+  trap 'python3 "$HARNESS/refcache.py" summary "$PDLANG_REFCACHE_STATS"' EXIT
+else
+  export PDLANG_REFCACHE_STATS="$SCRATCH_DIR/refcache-stats.$$"
+  : > "$PDLANG_REFCACHE_STATS"
+  trap 'python3 "$HARNESS/refcache.py" summary "$PDLANG_REFCACHE_STATS"; rm -f "$PDLANG_REFCACHE_STATS"' EXIT
+fi
 
 say()  { printf '\n=== %s ===\n' "$*"; }
 fail() { printf '\nCI FAIL: %s\n' "$*" >&2; exit 1; }
@@ -221,6 +229,8 @@ quick () {
   python3 "$HARNESS/test_fmpd.py" || fail "harness/test_fmpd.py failed"
   say "harness self-test (harness/test_variants.py: variants.py's replacement count + Pd-identical checks, library never written, cycle 131)"
   python3 "$HARNESS/test_variants.py" || fail "harness/test_variants.py failed"
+  say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries)"
+  sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }

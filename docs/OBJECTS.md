@@ -141,7 +141,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `bng` | bang GUI | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `floatatom` | number box | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `symbolatom` | symbol box | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` | GUI value | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `cnv` | canvas (no lets) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `bang~` | bang per process() call | `none` | not supported |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
@@ -157,9 +157,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 63 | 76 | 139 |
+| `subset` | 63 | 77 | 140 |
 | `static` | 0 | 18 | 18 |
 | `none` | 1 | 2 | 3 |
-| all | 89 | 121 | 210 |
+| all | 89 | 122 | 211 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

@@ -1013,11 +1013,13 @@ fn fast_math_marks_minmax_nnan_in_hvcc_mode() {
 
 /// `-fcompat=owl` is hvcc mode with fast maths on by default: with no flag every maxnum / minnum
 /// call is `nnan` and the IR is `-fcompat=hvcc -ffast-math`'s, with no warning; a later
-/// `-fno-fast-math` / `-fno-finite-math-only` gives hvcc mode's default IR.
+/// `-fno-fast-math` / `-fno-finite-math-only` gives hvcc mode's default IR. The patch is
+/// [`MINMAX`] on a `phasor~`: `osc~`'s fused multiply-adds are split in owl mode (O4), so its IR
+/// is not hvcc mode's.
 #[test]
 fn owl_mode_is_hvcc_mode_with_fast_math_by_default() {
     let d = Dir::new("owlmode");
-    let pd = d.write("p_owl.pd", MINMAX);
+    let pd = d.write("p_owl.pd", &MINMAX.replace("osc~ 440", "phasor~ 440"));
     let ir = |args: &[&str]| {
         let mut a = vec!["-S", "-emit-llvm", "-o", "-", pd.as_str()];
         a.extend_from_slice(args);

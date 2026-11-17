@@ -126,7 +126,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bng` | bang GUI | subset | trace | trace |
 | `floatatom` | number box | subset | trace | trace |
 | `symbolatom` | symbol box | subset | trace | trace |
-| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` | GUI value | subset | trace | trace |
+| `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | subset | trace | trace |
 | `cnv` | canvas (no lets) | full | trace | trace |
 | `bang~` | bang per process() call | none | — | — |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
