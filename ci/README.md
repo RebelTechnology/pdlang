@@ -12,7 +12,7 @@ worktree you are gating.
 | `ci/probe.sh <rows-file \| patch.pd>... [-- sweep.py args]` | Builds the debug `pdlang` and runs `harness/sweep.py` on just those rows (pdlang vs hvcc, native + wasm, N=1 / emcc N=1). Exit 3 on a build failure. |
 | `ci/where.sh <object>...` | Where a Pd object lives in pdlang: its status row, source lines, tests, form inventory, corpus rows, docs (`ci/where.py`). Reads only. |
 | `ci/container.sh build \| run <cmd>... \| shell \| image-id` | Builds the image (tag `$PDLANG_IMAGE`) / runs a command in it / opens a shell / prints the image ID. |
-| `ci/logsum.py <log> [--max N]` | The log summariser `gate.sh`, `test.sh` and `probe.sh` use; `--self-test` runs in `quick`. |
+| `ci/logsum.py <log> [--max N]` | The log summariser `gate.sh`, `test.sh` and `probe.sh` use; `--self-test` runs in `quick`. Past N lines (default 60) it cuts the middle of the summary, but keeps every gated leg's per-mode total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd` `moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`) in log order, so a `full` run's summary holds the same totals as the single-leg tiers'. |
 
 `quick` does not build the debug `pdlang` that a probe or a `harness/pdref.py` run needs: run
 `ci/container.sh run cargo build` first (or any tier that builds it).
@@ -42,7 +42,10 @@ fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harnes
 and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:
 `CARGO_TARGET_DIR`, `BENCH_WARMUP`, `BENCH_REPS`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`,
-`SIGEXPR_PD_AUDIO`, `CTLEXPR_PD_AUDIO`. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
+`SIGEXPR_PD_AUDIO`, `CTLEXPR_PD_AUDIO`. `ci/run.sh` appends every harness process's hvcc reference-store events
+to `PDLANG_REFCACHE_STATS` and prints one per-kind summary line at exit: a path you set (inside the mounts) is
+used and left in place for `harness/refcache.py summary <file>`; unset, a temporary file in scratch is used and
+removed. Other knobs `ci/run.sh` reads (`BENCH_ARGS`, the probe-dir
 overrides `TABSIG_PD_PROBES`, `VANOBJ_PD_PROBES`, `TABSIG_HV_ROWS`, ...) take effect only when set
 inside the container (`ci/container.sh run bash -c '... bash ci/run.sh <tier>'`).
 
@@ -78,7 +81,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_irdiff_mode.sh`) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -295,6 +298,9 @@ sysroot's libc debug sections).
 - `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base pdlang> <branch pdlang> [out] [--sel REGEX | --all]`:
   is a branch's IR in one `-fcompat` mode identical to a base build's, on the rows holding a selected
   object (default the queue objects)? Each `DIFF` line ends `tag=own|abs|none` (the row's own file
-  holds the object / only an abstraction it uses / neither). Exit 0 identical, 1 some row differs,
+  holds the object / only an abstraction it uses / neither). A comparison whose stderr differs only in
+  the class lists of a `... is driven by `<class>`, expected <list> (<list> scope)` refusal (they grow
+  with each newly lowered class) counts as identical, and the summary's `same-errlist=N` says how many;
+  `harness/test_irdiff_mode.sh` (fake pdlang binaries, `quick`) checks it. Exit 0 identical, 1 some row differs,
   2 outside the image or a binary that does not run. `bash harness/irdiff_mode.sh --tag [--sel REGEX
   | --all] PATCH...` prints only the tags (any host, no pdlang). See the script's header.
