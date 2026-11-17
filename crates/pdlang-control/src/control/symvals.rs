@@ -48,6 +48,10 @@ use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, 
 #[path = "symvals_tests.rs"]
 mod symvals_tests;
 
+/// Read-only `text` (step S2 part 1): its lines' symbols are ids of this table.
+#[path = "text.rs"]
+pub(super) mod text;
+
 /// The libpd / pdlang mode run-time queue's `[symbol]` (the one primitive of its expansion, [`pd_symbol_tmpl`]).
 pub(crate) const PD_SYMBOL: &str = "@hv __pd_symbol";
 
