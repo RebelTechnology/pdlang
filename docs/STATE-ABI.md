@@ -789,6 +789,21 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
   field by field (floats as IEEE-754 bits) on every cycle-58 probe and both OWL targets (`harness/param_vectors.py`
   columns descN / descW / descD).
+- **Owl mode (`-fcompat=owl`, `owl-param`, docs/DESIGN-owl-mode.md O9).** The rules above are hvcc mode's (and libpd / pdlang
+  mode's); owl mode follows OwlProgram's hvcc fork (pingdynasty/hvcc 548f94c) instead. Which declarations: a 2nd argument
+  `@hv_param` / `@hv_event`, or a whole `@owl` / `@owl_param` element (`PdReceiveObject.py:80`, `PdSendObject.py:42`);
+  `@hv_param [min max default]` reads no `type`; `@owl` is read by `pdowl.py:19-63`: no token is rewritten (`@owl Bowl`
+  keeps `Bowl`, recorded as the fork's `owl` name, never as `raw`), min 0 / max 1 / default `None`, the up to three numbers
+  after `@owl`'s name, then `@owl_min` / `@owl_max` / `@owl_default` / `@owl_param` in that fixed order (no set-order
+  refusal); a default never given is reported as 0 (`Heavy_NAME.cpp:100`) and is not sent at init (OwlProgram's wrapper sets
+  a parameter's initial value only when a default was given, `Tools/HeavyPatch.tpl.hpp:78-80`; that is the host's, as in
+  hvcc mode). `@raw`, and `@owl_param` without `@owl`, are refused in owl mode (the fork has no `@raw`; a lone `@owl_param`
+  is an extern there but not a bus pdlang reads). Order: the extern receivers in the iteration order of a Python 2.7 dict
+  built from their sorted keys (ir2c's `filter_extern`, `generators/ir2c/ir2c.py:128-131`; `py27_dict_order`), then the out
+  parameters and out events in key order. Values: `raw` and `vtype` are always ""; an out entry carries 0 / 0 / 0 (the
+  fork's IR send has no attributes, `core/hv2ir/HIrSend.py:31-41`). Measured equal to the owl oracle's `info` on every
+  plib row (`harness/plib/plib_report.py --oracle=owl --pdlang-mode=owl`: descN MATCH on all 51 rows pdlang compiles). Unit tests
+  `host_param_owl_tests.rs`, `param_info_in_owl_mode`.
 - **Arguments.** `info == NULL`: only the count. `index` in range: the entry (pointers to module constants, valid for the
   module's lifetime). Out of range: hvcc's `"invalid parameter index"`, hash 0, type 0, 0 / 0 / 0, `raw` = `vtype` = "".
   Callable at any time (it reads no ctx state; no `ctx` argument).
