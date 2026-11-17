@@ -158,8 +158,37 @@ For a patch, as OwlProgram master's `heavy.mk` does:
 
 The stub headers are the project's own (a few declarations); OwlProgram's and CMSIS's sources are read from the mount
 at build time and never copied into the tree, as the library corpus is used (`harness/plib/README.md`).
-**Unknown** until step S1b builds it: whether OwlProgram's `HvUtils.h` and CMSIS's sources compile for x86-64 with
-only these stubs (CMSIS-DSP's `arm_math.h` itself expects an `ARM_MATH_CM*` core; the stub replaces it).
+
+Built in step S1b (`harness/owl/oracle/`, `harness/param_vectors.py` `owl_build`; how to run it:
+`harness/owl/README.md` section 4). OwlProgram's `HvUtils.h` and the CMSIS sources compile and link for x86-64 with
+the host gcc of the image, for all 70 library patches, with these changes to steps 3-5 (each the least that builds, or
+what OwlProgram's build does and the list above left out):
+
+- Stubs beyond the list: CMSIS's sources include `dsp/fast_math_functions.h`, `arm_math_types.h` and
+  `arm_common_tables.h`, which pull in CMSIS's compiler headers (ARM inline assembly), so all three are stubs too
+  (declarations, `FAST_MATH_TABLE_SIZE` 512); `arm_common_tables.c` is compiled with `-DARM_DSP_CONFIG_TABLES
+  -DARM_FAST_ALLOW_TABLES -DARM_TABLE_SIN_F32`, so only `sinTable_f32` is defined. `heap.h` also declares
+  `vPortGetSizeBlock` (`basicmaths.c`'s `pvPortRealloc` reads it).
+- `message.h` is OwlProgram's own (`LibSource/message.h`: with `NDEBUG`, `ASSERT` is empty), and `msg_ftoa` /
+  `msg_itoa` are OwlProgram's `Source/message.cpp`, compiled with a `ProgramVector.h` stub, so the oracle's `print`
+  text is the pedal's (two decimals), not a stand-in.
+- Flags: OwlProgram's build also passes `-fsingle-precision-constant` (every platform's `ARCH_FLAGS`; it changes
+  `basicmaths.c`'s `logf(x) * M_LOG2E` from double to float arithmetic), `-D__unix__` (the Heavy build) and
+  `-std=gnu11` / `-std=gnu++17 -fno-rtti -fno-exceptions` (`basicmaths.h` uses `std::clamp`); all are passed. The
+  executable is linked without `-ffast-math`: gcc would then link `crtfastmath.o`, which sets x86-64's flush-to-zero
+  modes, a choice of the host's start-up code, not of the patch's code.
+- Step 5: OwlProgram's wrapper does not pass parameters as messages. Each wrapper parameter (an `@owl` receiver, or a
+  `Channel-<X>` receiver that is not a button, as `Tools/build_send_receive_constants.py` lists them) is host state, and
+  `processAudio` sends `value * (max - min) + min` to it before EVERY audio block, 32 frames on the OWL2. The driver
+  (`owl_main.c`) does the same: a plib event to a parameter sets its position, and each `process <n>` runs as 32-frame
+  blocks, each after the parameter sends. Buttons and every other receiver get the event's message, as the wrapper's
+  `buttonChanged` / `processMidi` do. The context has the wrapper's pool and queue sizes (4, 1, 0 kB).
+- The fork is not deterministic: it names objects with random ids (`core/hv2ir/HeavyLangObject.py`, a
+  `random.Random()` seeded by the OS) and orders signal objects through them, so two runs on one patch can schedule a
+  delay's read and write differently (Cloud_Delay: one of four unpinned builds is -0.6 dB from the other three; the
+  others agree to 139-144 dB). The oracle pins both of the fork's generators (`oracle/py27/sitecustomize.py`): its C,
+  and so its render, is then a function of the patch, one fixed draw of what the fork can generate. A pedal build of
+  the same patch is another draw.
 
 Measured here on the host (`EV/fork_plib.txt`): the fork (host `python2.7`, Jinja2 2.7.3, enum 0.4.4 as its
 `requirements.txt` pins) generates C for 70 of 70 library patches; mainline in the image for 69 of 70
@@ -174,6 +203,13 @@ Measured here on the host (`EV/fork_plib.txt`): the fork (host `python2.7`, Jinj
 - The firmware's own tables (section 2.1) are **unknown**; the oracle uses OwlProgram's fallback tables.
 - No wasm oracle: the OWL build has no emscripten counterpart. pdlang's wasm32 output in `owl` mode is compared with
   the native oracle and reported, not gated.
+- **Unknown** (found in S1b): whether the firmware sets the Cortex-M4's flush-to-zero mode (the oracle runs with
+  IEEE subnormals); whether `-flto`, which the pedal build uses and the oracle does not, changes a result; how the
+  firmware quantises or smooths a knob before `getParameterValue` returns it (the oracle uses the exact float); and
+  whether the pedal's `libowlprg.a` was built with the flags above. The message pool holds 64-bit pointers on the host,
+  so a patch near the pedal's 4 kB pool limit can behave differently; none of the 70 failed.
+- The fork's output for a patch with an order-sensitive signal graph is a distribution over builds, not one value
+  (the pin above): an `owl`-mode match against the pinned draw is a match against one valid fork build.
 
 ### Fitting the image (the change step S1a makes)
 
@@ -194,8 +230,11 @@ none) and does not mount the fork:
   (`.pd` closure, events, pin, `cc`, `audio`, `seeds`, the harness code key) plus `fork` = the tree sha256 and commit
   of `$C_OWLPROG/Tools/hvcc` (`refcache.tree_sha`), `owlprog` = the sha256 of each OwlProgram file the build reads
   (`HvUtils.h`, `HvMessage.c`, the kernel sources and tables), the stub dir's sha256 and the compile flags. The
-  store's `base` (image ID, mainline tree, `refcache.py`) is unchanged. A patch with a `random` / `noise~` and no
-  pinned seed is a random draw and is never stored, as today.
+  store's `base` (image ID, mainline tree, `refcache.py`) is unchanged. Built in S1b as `harness/param_vectors.py`
+  `owl_inputs` (the stub dir's sha is the tree sha of `harness/owl/oracle/`: stubs, driver and the fork's seed pin).
+  Because the fork's random draws are pinned (above), a patch with a `random` / `noise~` is a function of the key
+  too, and every build is stored; an entry also holds the fork's `Heavy_owl.cpp`, from which the pdlang side maps its
+  seeds on a hit.
 
 ## 4. The mode
 
@@ -269,7 +308,45 @@ with plib's events, trace and descriptor; the latest full report is the Curator'
   `_LICH_2LFO_GATER`, `_LICH_ADSR_envelope`, `_Lich_Dual_sample_and_hold`, `_Lich_Randelope`,
   `_Lich_tuplet_trigger_sequencer`, `_LICH_VCA_and_LFO_vibratto`, modulAtron, MonoLooper, PD_Sampler_Looper_tutorial,
   PdSineOscTest, PD_Sine_Wave_Tutorial, PhaseClocks, Wavefolder) differ from hvcc mode only by fast-math and the fma
-  split (modulAtron, `_Lich_Randelope` are among the 19 refused).
+  split (modulAtron, `_Lich_Randelope` are among the 19 refused). S1b's measurement below shows that this holds for the
+  kernels and fast-math but not for the whole build: the wrapper's parameter handling and the fork's signal order also
+  move some of these rows.
+
+### The owl / hvcc gap (measured in S1b)
+
+The owl oracle renders all 70 library patches (`plib_report.py --oracle=owl`, OWL-FAIL 0; a second run is 70 of 70
+store hits). The size of the gap between it and mainline hvcc, per patch, with the plib events: the loop's evidence dir
+`.10km/evidence/cycle192-worker1-ganykuy4/` (`EV2/`; `gap.txt`, made by `scripts/gap.py`; `gap_summary.txt`, by
+`scripts/gap_summary.py`). For the 69 patches both compile there are four native renders: mainline hvcc (`main`), the
+oracle (`owl`), the oracle's own C with libm and no fast-math driven by `param_hv_main.c` (`fork`), and the oracle with
+every event sent as a message (`msg`). `gap` = SNR(main, owl), split into `hv` = SNR(main, fork) (the fork's hvcc
+alone), `kern` = SNR(fork, msg) (OwlProgram's kernels with `-ffast-math`) and `wrap` = SNR(msg, owl) (the wrapper's
+per-block parameters). 21 of the 69 draw a `random` / `noise~` stream that differs between mainline and the fork: their
+`gap` and `hv` are not a measure of the build; `kern` and `wrap` are (one C).
+
+| Column | rows | inf | >= 90 dB | 60-90 | 20-60 | < 20 dB |
+|---|---|---|---|---|---|---|
+| gap | 48 non-random | 13 | 8 | 3 | 1 | 23 |
+| hv | 48 non-random | 28 | 7 | 3 | 3 | 7 |
+| kern | 69 | 20 | 19 | 2 | 7 | 21 |
+| wrap | 69 | 53 | 0 | 0 | 0 | 16 |
+
+- Kernels (`kern`): on the 36 rows that reach no OWL table kernel it is >= 60 dB everywhere (19 inf, 15 >= 90,
+  2 at 60-90: fast-math and the `(a*b)+c` fma alone). On the 33 rows that reach one (the census `EV/kernel_use.txt`)
+  it is < 20 dB on 21, 20-60 on 7, >= 90 on 4 (`_Lich_TanhOD` sqrt 143.7, Flanjoe sqrt 93.2, SlowCollapse 90.5, Grost
+  150.3) and inf on Holdstill. The pow rows are the lowest (FmPerc -2.7, Kick_Drum -3.0, complexoscV2 -2.4, FmDroneDelay
+  -3.3, FmDronePoly -2.2 dB: `fast_powf` drives their oscillator pitch). So O1-O3 (step S3) is where most of the gap is.
+- The wrapper (`wrap`): 16 rows move when every parameter is re-sent before each 32-frame block instead of once per
+  event, by -9.4 to 11.7 dB (e.g. Cloud_Delay -0.2, Wavefolder -8.3, PhaseClocks 8.3, Harmonic_Sweep -9.4,
+  messydelay -4.7, Flanjoe -1.3): a re-sent value re-triggers what the receiver drives (a `line~` ramp restarts, a
+  message box fires again). pdlang's side must be driven the same way in `owl` mode (step S2).
+- The fork's hvcc (`hv`, non-random rows): 28 inf and 7 >= 90 dB. Of the 13 below 90 dB, seven are F1's `cos~` rows
+  (Quad_LFO 77.8, EggBeater 77.9, Roto 76.8, quadsine 36.6, PD_Phaser 1.2, Granular_Delay -2.3, TralfamadorianDelay
+  -1.5), two F8's MIDI rows (FmDroneDelay 52.2, FmDronePoly -4.5), and four have no listed cause
+  (`_LICH_Margot_Chorus` 20.3, gamAray 18.6, MonoLooper 12.5, PD_Sampler_Looper_tutorial 9.0). The 67 dB `cos~`
+  series alone does not explain the `cos~` rows far below 67 dB: the fork's signal order (which, unpinned, moves
+  Cloud_Delay by tens of dB) or F13 is the likely rest, **unknown** until S2 attributes it. The cross-check: the
+  `gap` of the 44 non-random rows the plib run reports equals `gap.py`'s, from fresh builds.
 
 ## 6. Build steps
 
@@ -279,7 +356,7 @@ compiler change; S3-S6 each change `src/` / `crates/` and keep hvcc mode's IR un
 | Step | Work | Check |
 |---|---|---|
 | S1a | Image: Python 2.7.18 + the fork's pinned requirements in `ci/Dockerfile`; `PDLANG_OWLPROG_SRC` / `C_OWLPROG` in `ci/container.sh` and `ci/README.md` "Inputs"; `harness/owl/fork_ref.sh <patch.pd> <out>` (section 3 steps 1-2, commit check) | inside the image, the fork generates C for 70 of 70 library patches (as `EV/fork_plib.txt`); an unmounted input stops with its note; `quick` passes |
-| S1b | The oracle: the stub dir `harness/owl/oracle/`, the native compile (section 3 steps 3-4), the `owl-param-ref` route and its reference-store key in `harness/param_vectors.py`, `harness/plib/plib_report.py --oracle=owl` | the oracle renders every library patch the fork compiles; a self-test in `harness/test_plib.py` (route key changes with the fork / OwlProgram shas); a report of fork-oracle vs mainline-oracle SNR per patch (the size of the `owl` / hvcc gap) in the evidence dir |
+| S1b | **Done** (cycle 192). The oracle: the stub dir `harness/owl/oracle/`, the native compile (section 3 steps 3-4), the `owl-param-ref` route and its reference-store key in `harness/param_vectors.py`, `harness/plib/plib_report.py --oracle=owl` | the oracle renders all 70 library patches (a second run is all store hits); `harness/test_plib.py` `OwlKey` (the key moves with the fork tree, an OwlProgram file, the stub dir, a flag, and nothing else); the gap per patch: section 5. What S2's check needs from it: pdlang's side driven as the oracle is (the wrapper's per-32-frame parameter sends, in `harness/pdlang_param_shim.c` or a new shim: 16 rows move with it), the fork's `cRandom_init` order mapped to the patch's boxes (`plib_seeds` fails on 3 rows), the trace compared as text with OwlProgram's two-decimal `msg_ftoa`, and F13 / the `cos~` rows of section 5 attributed |
 | S2 | Mode plumbing (section 4): `CompatMode::Owl`, `follows_hvcc()`, `OWL_KERNELS` (empty), the driver, `-ffast-math` default on (after the parallel task's flag lands), `plib_report.py --pdlang-arg=-fcompat=owl` | hvcc-mode irdiff unchanged; `owl` report over the 70 rows against the owl oracle: the 25 kernel-free rows >= 90 dB (or each fall named), F13's deltas measured and attributed |
 | S3 | O1-O3: `lower/owl.rs` `retarget_owl_maths`; the harness links OwlProgram's kernel sources into pdlang's renderer; thumbv7em link with `libowlprg.a` | unit tests (each libm name rewritten, nothing else); the `owl` report rows that reach a table kernel reach >= 90 dB; an ARM link resolves every kernel symbol |
 | S4 | O4 and O6: the fma split and the fork's 5th-order `cos~` | the 9 `cos~` rows and the 53 fma rows >= 90 dB in the `owl` report; unit test of the series constants |
