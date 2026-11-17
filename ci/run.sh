@@ -237,6 +237,8 @@ quick () {
   python3 "$HARNESS/test_owl_rows_cmp.py" || fail "harness/test_owl_rows_cmp.py failed"
   say "harness self-test (harness/test_owl_lab.py: owl_lab.py's arguments, draw-seed pin copy, flag rewrite, render / trace compares on fixtures)"
   python3 "$HARNESS/test_owl_lab.py" || fail "harness/test_owl_lab.py failed"
+  say "harness self-test (harness/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
+  python3 "$HARNESS/test_inexact.py" || fail "harness/test_inexact.py failed"
   say "harness check (harness/check_march_cpus.sh --self-test: X86_64_CPUS vs the image clang's -march note, then a planted missing + extra name)"
   sh "$HARNESS/check_march_cpus.sh" --self-test || fail "harness/check_march_cpus.sh --self-test failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
@@ -429,6 +431,7 @@ full () {
   build_candidates
   cli_hygiene
   example_run "$BIN"
+  hostmath_run "$BIN"
   ref_cmps
   parity "native" "$NATIVE_CAND"
   parity_wasm
@@ -2106,6 +2109,15 @@ fm_gate () {
 #    requires a render with other parameter values to differ (so the comparison cannot pass vacuously);
 #  * runs `harness/gen_objects.py --check` (docs/OBJECTS.md equals the page generated from docs/STATUS.md) and checks that a stale copy fails.
 # Regenerate the page after editing docs/STATUS.md: python3 harness/gen_objects.py > docs/OBJECTS.md
+# hostmath leg of `full`: -fmath=host with the libm map (examples/host-c/hostmath_libm.c) renders exactly what the
+# default build renders, every probe of harness/testdata/hostmath/ in every mode (harness/hostmath_check.sh).
+hostmath_run () {
+  local bin="$1"
+  say "hostmath: -fmath=host + the libm map == the default build, byte for byte (harness/hostmath_check.sh)"
+  bash "$HARNESS/hostmath_check.sh" "$bin" "$SCRATCH_DIR/pdlang_hostmath" \
+    || fail "hostmath: an -fmath=host render differs from the default build's, or a libm call is left"
+}
+
 example_run () {
   local bin="$1" t0 rc
   t0=$(date +%s)

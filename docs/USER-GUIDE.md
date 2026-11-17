@@ -167,6 +167,11 @@ pdlang -c --target=thumbv7em-none-eabihf examples/host-c/tone.pd -o "$OUT/tone-t
   `-p`); docs/CLI.md has the details. In `libpd` and `pdlang` mode a box whose name vanilla Pd creates (`mtof`, `osc~`,
   `print`, ...) is always that built-in object, as in Pd, even with a `mtof.pd` beside the patch; only other names load a
   file. In `hvcc` mode a file of that name replaces the built-in object, as in hvcc.
+* `noise~` and `random` need no seed. Without `--noise-seed` / `--random-seed` the k-th `noise~` and the k-th `random`
+  (file order, abstractions where they appear) start where Pd starts them in a fresh process, in every mode; in `hvcc`
+  mode that value goes through hvcc's `cRandom_init` like a seed you give (hvcc itself draws a fresh seed per build).
+  Give the seeds hvcc's generated C passes to `cRandom_init` to reproduce one hvcc build; a shorter list sets the first
+  objects and leaves the rest at the default, a longer list is an error naming both counts.
 
 `-emit-header` also writes a C header with exactly the functions the object defines and the ones your program must define:
 

@@ -1234,9 +1234,9 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => Ok(()),
             };
         }
-        // Cycle 63 (B54): `__random` (cRandom_onMessage, quotes fire1-cycle63 [R4]) with its build-seeded
-        // state in a cell (as bits). Without the build's seed for its box the queue refuses it exactly as
-        // before (QUEUE_OBJ_REFUSAL, B26).
+        // `__random` (cRandom_onMessage, quotes fire1-cycle63 [R4]) with its box's seeded state (supplied or
+        // default, `random_seed_map`) in a cell (as bits). A `__random` with no user box behind it has no seed
+        // and is refused (QUEUE_OBJ_REFUSAL, B26).
         if nm == HV_RANDOM {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {

@@ -640,8 +640,8 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `trace`: `trace` (object 4): class `trace` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
 - `makefilename`: `makefilename` (object 4): a run-time input into `makefilename` whose values the queue's interval analysis does not bound to a finite set (a float that may be unbounded, NaN
 - `fswap`: `fswap` (object 4): class `fswap` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
-- `value`: `value` (object 4): a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / pdlang mode
-- `v`: `v` (object 4): a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / pdlang mode
+- `value`: `value` (object 4): a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode
+- `v`: `v` (object 4): a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode
 - `array`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `table`: `table` (object 4): class `table` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box with a name
 - `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't

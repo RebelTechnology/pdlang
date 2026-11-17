@@ -166,7 +166,9 @@ OPTIONS:
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
-                          order, to reproduce an hvcc build.
+                          order, to reproduce an hvcc build. Without it the k-th noise~
+                          starts where Pd starts its k-th noise~ (in hvcc mode that value is
+                          the seed); a shorter list defaults the rest, a longer one is an error.
   --random-seed=<s1,..>   The same for each random object.
   -v                      Print the version and the target to standard error.
   --version               Print the version and exit.

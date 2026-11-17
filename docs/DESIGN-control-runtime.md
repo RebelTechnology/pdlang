@@ -702,7 +702,8 @@ warning. Gated: test_pack_wrong_args, test_trigger_invalid_args, test_extern_nam
 - a `random` output before any `seed` (r01, r04 in a del dispatch): hvcc's initial state is
   `int(random.uniform(-2147483647, 2147483648))` from Python's UNSEEDED `random` at generation (HLangRandom.reduce);
   measured: 4 builds of r01 gave 4 different `cRandom_init` seeds (`logs/seed_builds.log`), so no build of pdlang
-  can reproduce it. hvcc accepts (prints a build-dependent value);
+  can reproduce it. hvcc accepts (prints a build-dependent value). pdlang lowers it: without `--random-seed`
+  each box takes the default seed (section 30 (a)), a value as good as any one hvcc build's;
 - a `seed` whose `(hv_uint32_t)` conversion is undefined in C: NaN, integral part outside u32 (r02 `-5`, r03 `2^32`;
   hvcc accepts and printed 0 on x86 gcc);
 - a library loadbang at the user loadbang's depth (r05, above; hvcc accepts);
@@ -1456,8 +1457,11 @@ per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p
    (`QueuePlan::rand_cells`, written by bits at init; `QE::Rand(c)`: `state = (u64 state * 279470273) % 4294967291`,
    stored back, value `(float)(state >> 9) * 0.00000011920929f`; a constant `seed` is `QStmt::SetBits`, a run-time seed is
    refused with QUEUE_VALUE_REFUSAL); the STATIC / timed path folds it at compile time from the same state (`Sim::rand_init`,
-   taken from the patch BEFORE the value-object expansion). Without `--random-seed` nothing changes: the static path keeps
-   RANDOM_SEED_REFUSAL, the queue QUEUE_OBJ_REFUSAL (B26). **Oracle:** `param_vectors.py` reads hvcc's seeds from EACH
+   taken from the patch BEFORE the value-object expansion). Without `--random-seed` (or past the end of a shorter list)
+   box k's seed is the default `pd_random_init_state(k)`, Pd's own start state for its k-th `random`, through the same
+   `cRandom_init`, so an unseeded `random` lowers on both paths exactly as with the explicit default list; a longer list
+   is an error naming both counts. RANDOM_SEED_REFUSAL (static) and QUEUE_OBJ_REFUSAL (queue) are left for a `__random`
+   with no user box behind it. **Oracle:** `param_vectors.py` reads hvcc's seeds from EACH
    build's `Heavy_heavy.cpp` (`hvcc_seeds`), splits them by box kind in file order (`seed_boxes`: `random [N]` / `noise~`)
    and CHECKS every position against the multiplier in that cRandom's `_sendMessage` (the box's range; noise~ = 8388610):
    a mismatch is a row ERROR, never a silent mis-seed; a random inside an abstraction FILE is not mapped (error). A probe
