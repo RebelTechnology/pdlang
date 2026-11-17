@@ -131,22 +131,38 @@ fn owl_mode_renames_each_libm_name_and_intrinsic_and_nothing_else() {
         assert_eq!(k.get_linkage(), Linkage::External);
     }
     let ir = m.print_to_string().to_string();
-    for to in [
-        "arm_sin_f32",
-        "arm_cos_f32",
-        "fast_expf",
-        "fast_logf",
-        "arm_sqrtf",
+    // Each kernel's declaration and its attribute group: memory(none) for the CMSIS kernels,
+    // memory(read) for the table kernels.
+    let group = |n: &str| {
+        let decl = ir
+            .lines()
+            .find(|l| l.starts_with(&format!("declare float @{}(", n)))
+            .unwrap_or_else(|| panic!("{} declared\n{}", n, ir));
+        let id = decl.rsplit_once(" #").expect("an attribute group").1;
+        let head = format!("attributes #{} = {{ ", id);
+        ir.lines()
+            .find_map(|l| l.strip_prefix(head.as_str()))
+            .unwrap_or_else(|| panic!("group {}\n{}", id, ir))
+            .trim_end_matches(" }")
+            .to_string()
+    };
+    for (to, memory) in [
+        ("arm_sin_f32", "memory(none)"),
+        ("arm_cos_f32", "memory(none)"),
+        ("arm_sqrtf", "memory(none)"),
+        ("fast_expf", "memory(read)"),
+        ("fast_powf", "memory(read)"),
+        ("fast_logf", "memory(read)"),
     ] {
-        assert!(
-            ir.contains(&format!("declare float @{}(float)\n", to)),
-            "{} declared with no attributes\n{}",
-            to,
-            ir
+        assert_eq!(
+            group(to),
+            format!("nofree nosync nounwind willreturn {}", memory),
+            "{}",
+            to
         );
     }
     assert!(
-        ir.contains("declare float @fast_powf(float, float)\n"),
+        ir.contains("declare float @fast_powf(float, float) #"),
         "{}",
         ir
     );

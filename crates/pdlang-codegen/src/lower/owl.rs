@@ -25,10 +25,18 @@
 //! via `hv_sqrt_f`; hvcc's C calls no `sqrtf` directly), so every one is retargeted.
 //!
 //! Only f32 calls are named here; the f64 libm calls the pd modes emit are not in an owl module.
-//! The new callees are plain external declarations with no attributes: unlike the libm names and
-//! the intrinsics, the mid-end knows nothing about them, so it neither folds nor rewrites them. A
+//! The new callees are external declarations whose names the mid-end does not know, so it neither
+//! folds nor rewrites them (a constant argument stays a run-time call, as in OwlProgram's build). A
 //! call keeps its operands, name and call-site attributes; only its callee changes.
+//!
+//! Each declaration carries what OwlProgram's code does: no unwinding, it returns, frees nothing,
+//! does not synchronise; `arm_sin_f32` / `arm_cos_f32` / `arm_sqrtf` read only constant data (CMSIS's
+//! `const` sine table; `arm_sqrt_f32`'s local result), so `memory(none)`, as LLVM infers for such a
+//! function; `fast_expf` / `fast_powf` / `fast_logf` read the tables `fast_pow_set_table` /
+//! `fast_log_set_table` install before the patch runs, so `memory(read)`. Without these the mid-end
+//! would treat every kernel call as a store to any memory and reload the patch's state around it.
 
+use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{CallSiteValue, FunctionValue, InstructionOpcode, InstructionValue};
 use pdlang_front::pdparse::CompatMode;
@@ -82,6 +90,37 @@ const RULES: [Rule; 13] = [
     rule("owl-sqrt", "llvm.sqrt.f32", "arm_sqrtf"),
 ];
 
+/// LLVM's `memory(read)`: `ModRefInfo::Ref` (1) in each 2-bit location field of `MemoryEffects`
+/// (LLVM 23 has six: argument, inaccessible, errno, other and target memory; the unit test pins the
+/// printed `memory(read)`). `memory(none)` is 0.
+const MEMORY_READ: u64 = 0b0101_0101_0101;
+
+/// Declare the OwlProgram kernel `name` of type `ty` with the attributes of the module doc.
+fn declare_kernel<'ctx>(
+    module: &Module<'ctx>,
+    name: &str,
+    ty: inkwell::types::FunctionType<'ctx>,
+) -> FunctionValue<'ctx> {
+    let f = module.add_function(name, ty, Some(Linkage::External));
+    let ctx = module.get_context();
+    let memory = if name.starts_with("fast_") {
+        MEMORY_READ
+    } else {
+        0
+    };
+    for (kind, v) in [
+        ("nounwind", 0),
+        ("willreturn", 0),
+        ("nofree", 0),
+        ("nosync", 0),
+        ("memory", memory),
+    ] {
+        let id = Attribute::get_named_enum_kind_id(kind);
+        f.add_attribute(AttributeLoc::Function, ctx.create_enum_attribute(id, v));
+    }
+    f
+}
+
 /// Every call instruction in `module` whose callee is `f`.
 fn calls_to<'ctx>(module: &Module<'ctx>, f: FunctionValue<'ctx>) -> Vec<InstructionValue<'ctx>> {
     let mut out = Vec::new();
@@ -115,7 +154,7 @@ pub(crate) fn retarget_owl_maths(module: &Module, compat: CompatMode) -> usize {
         let ty = from.get_type();
         let to = module
             .get_function(r.to)
-            .unwrap_or_else(|| module.add_function(r.to, ty, Some(Linkage::External)));
+            .unwrap_or_else(|| declare_kernel(module, r.to, ty));
         assert_eq!(to.get_type(), ty, "{} and {} differ in type", r.from, r.to);
         let calls = calls_to(module, from);
         if let Some(k) = r.scale {
