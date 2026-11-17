@@ -246,7 +246,7 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | hvcc | 137 | 180 | 0 | 0 |
 | fed inlets | libpd | 140 | 177 | 0 | 0 |
 | fed inlets | pdlang | 140 | 177 | 0 | 0 |
-| args | hvcc | 166 | 151 | 0 | 0 |
+| args | hvcc | 168 | 149 | 0 | 0 |
 | args | libpd | 191 | 126 | 0 | 0 |
 | args | pdlang | 191 | 126 | 0 | 0 |
 
@@ -393,7 +393,7 @@ Class gaps (libpd mode lowers neither probe): 120 of 317 created rows.
 | `stripnote` |  | control | cc | cc | yes | 9 | no | lowered | lowered | lowered | `stripnote` | lowered | lowered | lowered | no |
 | `poly` |  | control | cc | ccc | yes |  |  | refused | refused | refused | `poly 4` | refused | refused | refused | yes |
 | `bag` |  | control | cc | cc | no |  |  | refused | refused | refused | `bag` | refused | refused | refused | yes |
-| `random` |  | control | cc | c | yes | 4 | no | lowered | lowered | lowered | `random 10` | refused | lowered | lowered | no |
+| `random` |  | control | cc | c | yes | 4 | no | lowered | lowered | lowered | `random 10` | lowered | lowered | lowered | no |
 | `loadbang` |  | control | - | c | yes | 15 | no | lowered | lowered | lowered | `loadbang` | lowered | lowered | lowered | no |
 | `namecanvas` |  | control | - | - | no |  |  | refused | refused | refused | `namecanvas p145n` | refused | refused | refused | yes |
 | `cputime` |  | control | cc | c | no |  |  | refused | refused | refused | `cputime` | refused | refused | refused | yes |
@@ -494,7 +494,7 @@ Class gaps (libpd mode lowers neither probe): 120 of 317 created rows.
 | `cos~` |  | signal | s | s | yes | 11 | no | lowered | lowered | lowered | `cos~` | lowered | lowered | lowered | no |
 | `osc~` |  | signal | sc | s | yes | 1 | no | refused | refused | refused | `osc~ 440` | lowered | lowered | lowered | no |
 | `vcf~` |  | signal | ssc | ss | yes | 13 | no | lowered | lowered | lowered | `vcf~ 1` | lowered | lowered | lowered | no |
-| `noise~` |  | signal | c | s | yes | 4 | no | refused | refused | refused | `noise~` | refused | lowered | lowered | no |
+| `noise~` |  | signal | c | s | yes | 4 | no | refused | refused | refused | `noise~` | lowered | lowered | lowered | no |
 | `tabosc4~` |  | signal | sc | s | yes |  |  | refused | refused | refused | `tabosc4~ p145t` | lowered | lowered | lowered | no |
 | `soundfiler` |  | control | c | cc | no |  |  | refused | refused | refused | `soundfiler` | refused | refused | refused | yes |
 | `readsf~` |  | signal | c | sc | no |  |  | refused | refused | refused | `readsf~` | refused | refused | refused | yes |
