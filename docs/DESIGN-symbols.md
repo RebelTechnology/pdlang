@@ -288,13 +288,22 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   a line's end, a `text delete` or field write past the end. Probes: `harness/testdata/text-cycle199/probes`
   (p199, the `vanobj-pd` leg; `p199a_stack` copies ELSE stack.pd's push / pop pattern); unit tests:
   `control/text3_tests.rs`. Left (S4): `text search` / `sequence` / `tolist` over a written text, a run-time field
-  number into `text get` / `text set`, `sort`, and a command-line option for the line capacity. Not reached from
-  a patch file yet: a message box can only end `set` / `addline` atoms with an escaped `\;` / `\,` (`\\\;` in the
-  file), which the front end reads as a separator (a `;` remote send, or a `\\` symbol), so such a box is refused;
-  only `clear` and an empty `set` reach a written text from a patch, and the restore is covered by unit tests.
-- **S4 written `text`, the rest.** `text search`'s match forms over run-time contents, `sort`, `text sequence`
-  without `-g` (needs S5's send-name switch: if S5 is not done, its refusal stays), `fromlist` / `tolist` where the
-  length is compile-time.
+  number into `text get` / `text set`, `sort`, and a command-line option for the line capacity. A message box
+  ends `set` / `addline` lines with the symbol atom `;` / `,` (`\\\;` / `\\\,` in the file): the pd modes read it as
+  Pd does since S4 (below), so a written text is filled from a patch file.
+- **S4 written `text`, the rest (part done).** docs/DESIGN-control-runtime.md section 70. Built: a message box's
+  symbol atom `;` / `,` (`\\\;` / `\\\,` in the file: `binbuf_text`'s one symbol `\;`, which `binbuf_restore`
+  makes the symbol `;`) is one atom of its message in libpd / pdlang mode (`pdlex::restored`, `msg::split_msg_in`),
+  printed `\;` as Pd's `print`, ending lines in `text define`'s `set` / `addline`; hvcc mode keeps hvcc's split.
+  `text search` over a written text (every match form: `=`, `>`, `>=`, `<`, `<=`, `near`, symbol keys constant or
+  run-time, several keys, `range`), the line slots unrolled with a shape dispatch each; `text get` of a written
+  text with its field number and count from its inlets (a count chain, a window table per count). Probes:
+  `harness/testdata/text-cycle200/probes` (p200, the `vanobj-pd` leg; ELSE-style queue and store patterns); unit
+  tests: `control/text4_tests.rs`. Left: `text sequence` over a written text (with or without `-g`: Pd's onset is
+  an atom index into a binbuf the writers reshape, so a step after a write can start mid-line; it needs the flat
+  binbuf positions over the line cells), `text tolist` / `fromlist` over a written text (run-time length, K8), a
+  run-time field number into `text set`, `sort`, and a `;` remote part whose receiver is the symbol `;` / `,`; each
+  keeps its named refusal (`PD_TEXT_WRITTEN_READER_REFUSAL` now names `tolist` and `sequence` only).
 - **S5 `makefilename` over finite sets.** Compile-time formatting matched to glibc, the domain from constants,
   creation arguments, finite ids and the interval analysis; `set` among constant formats; the send-name and
   table-name switches for its consumers (`s` right inlet, `;` `$1`, `v` name, `set $1` into readers, `array` name

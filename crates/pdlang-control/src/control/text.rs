@@ -70,23 +70,24 @@
 //!   `,` end lines) and `addline` (the restored atoms appended).
 //!
 //! `text get` and `text size` read the cells: the line's shape index chooses the message (a shape dispatch, as over
-//! rodata). A write that would make line [`TEXT_LINE_CAP`] + 1 does nothing, and the first such write of the text
+//! rodata); `text get`'s field number and count may come from its inlets (a chain on the count, a window table per
+//! count). `text search` unrolls the line slots below [`TEXT_LINE_CAP`], each slot below the count a shape dispatch
+//! comparing its cells with the input atoms, the best line in a cell as over a read-only text. A write that would make line [`TEXT_LINE_CAP`] + 1 does nothing, and the first such write of the text
 //! posts once (docs/DESIGN-compat.md "Static capacities"). Without Pd's post, otherwise as Pd: a run-time line
 //! number below 0 into `text set` / `insert`, a `text set` field write past an existing line's end or at a line
 //! past the end, a `text delete` past the end, all do nothing.
 //!
 //! Every other use is refused by name: `text define`'s `sort`, `read`, `write`, a `set` / `addline` that would
 //! leave an unterminated line or whose atoms are not compile-time symbols and floats, `text fromlist`, a send to
-//! the text's name, `text tolist` / `search` / `sequence` over a written text and a `text get` of one with a fed
-//! field inlet, `text set`'s field inlet, a constant line number below 0 into `text set` / `insert`, the pointer
-//! outlet into anything but `print` and `-s` pointer clients, the name inlets, a client of no text or of a name
-//! two texts define, contents with `$` atoms, and every message Pd posts an error for (a bang into `text get` or
-//! `text delete`, which have only a float method: `pd_defaultbang` -> `pd_defaultanything`'s "no method for
-//! 'bang'", src/m_class.c:298-308; a float into `text tolist`; fewer atoms than `text search` has keys; a relation
-//! other than `=` on a symbol). The differences from Pd that remain over a read-only text, both without Pd's error
-//! post but otherwise as Pd: a field request past a line's end or a negative field count from a run-time field
-//! inlet outputs nothing; a run-time `line` number past the end moves `text sequence` to the end (a constant
-//! request or line that can be past the end is refused).
+//! the text's name, `text tolist` / `sequence` over a written text, `text set`'s field inlet, a constant line
+//! number below 0 into `text set` / `insert`, the pointer outlet into anything but `print` and `-s` pointer clients,
+//! the name inlets, a client of no text or of a name two texts define, contents with `$` atoms, and every message
+//! Pd posts an error for (a bang into `text get` or `text delete`, which have only a float method: `pd_defaultbang`
+//! -> `pd_defaultanything`'s "no method for 'bang'", src/m_class.c:298-308; a float into `text tolist`; fewer atoms
+//! than `text search` has keys; a relation other than `=` on a symbol). The differences from Pd that remain over a
+//! read-only or written text, both without Pd's error post but otherwise as Pd: a field request past a line's end
+//! or a negative field count from a run-time field inlet outputs nothing; a run-time `line` number past the end
+//! moves `text sequence` to the end (a constant request or line that can be past the end is refused).
 
 use super::super::{
     cerr, x86_cvtt, Arg, BinOp, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, QE, QV,

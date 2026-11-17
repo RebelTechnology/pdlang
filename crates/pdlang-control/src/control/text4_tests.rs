@@ -4,7 +4,6 @@
 //! number and count from its inlets. The renders against libpd are the `vanobj-pd` leg's p200 probes
 //! (harness/testdata/text-cycle200/probes).
 use super::super::super::*;
-use super::*;
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";

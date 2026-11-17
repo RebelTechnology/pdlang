@@ -3354,3 +3354,42 @@ refused); a plan with no written text is unchanged (no cell, no table).
 
 Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `harness/testdata/text-cycle199/probes`
 (p199, `vanobj-pd`); unit tests: `control/text3_tests.rs`.
+
+## 70. Symbol separators in message boxes and the readers of a written `text` (D5, docs/DESIGN-symbols.md step S4)
+
+- **A message box's symbol atom `;` / `,`.** Pd 0.51+ saves a symbol atom `;` / `,` of a message box as `\\\;` /
+  `\\\,`. `binbuf_text` (src/m_binbuf.c) reads it as ONE atom, the symbol `\;` (the third backslash escapes the
+  separator, so no record ends), and `binbuf_restore` strips its backslash: the loaded box holds the symbol `;`,
+  which a clicked box sends as an atom (a separator is only the file's `\;`). The front end keeps the raw token
+  (`pdlex::lex` already reads it as one atom); `pdlex::restored` / `restore_raw` give an atom's loaded view, and
+  `msg::pd_sep_symbol` names the raw tokens that are the symbols `;` / `,`. In libpd / pdlang mode
+  `msg::split_msg_in` keeps such a token inside its message (hvcc's split of the raw text, `split_msg`, would cut
+  it into a `\\` symbol and a separator) and `parse_msg_tokens` makes it `MAtom::Sym(";")`; the queue's message
+  boxes (`qsim.rs` `send_msg_box`), its sender set (`build_queue.rs`) and the value re-bind check (`symvals.rs`)
+  read boxes so. The atom then reaches every consumer as a constant symbol: `print` writes it `\;` as Pd's
+  `atom_string` (a `;` selector unescaped, as `print_anything`), and `text define`'s `set` / `addline` end lines
+  at it (`binbuf_restore`, section 69), so a written text is filled from a patch file. hvcc mode keeps hvcc's split
+  (its output is unchanged); the static schedule keeps hvcc's split too, so a box holding one still goes to the
+  queue. A `;` remote part whose receiver is the symbol `;` / `,` is refused.
+- **`text search` over a written text.** `text_search_list` (src/x_text.c:1306-1480) over the cells: the line
+  slots `0 .. 64` are unrolled; slot `k` runs when `k < count` (and inside `range`'s onset and range, as over a
+  read-only text), loads its shape index (a constant cell) and dispatches on it; a shape whose field types fit the
+  input atoms (a symbol compared by a relation other than `=` is refused, Pd posts) compares the slot's cells: a
+  float by `QE::Bin` against the input (`=` passes when nonzero, the others when the failing relation is zero,
+  `near` always), a constant symbol by its id, a run-time id by `Bin::Eq`. A matching slot is stored as the best
+  line when there is none, else when the verdict of the first deciding key says so (section 66's
+  `text_verdict`, with the best line's field read by `QE::CellAt` at its run-time index); a tie keeps the first.
+  Every line of a written text is terminated, so the lines Pd walks are the text's lines.
+- **`text get` with its field number / count from its inlets.** The two float inlets set two cells (as over a
+  read-only text). A field number below 0 reads the whole line (section 69); otherwise, for an existing line, the
+  count and field are Pd's `(int)` (`QE::PdIdx`, clamped past the widest shape), the request is sent only when the
+  count is not negative and it fits the line's length (by shape; Pd posts otherwise, pdlang sends nothing without
+  the post), as a chain on the count over `0 ..= W`, each a rodata table from (shape, first field) to the window's
+  atom types and a dispatch to one message per window type whose atoms are the cells from the first field.
+- **Left.** `text sequence` over a written text: its onset is an atom index into the binbuf (`x_onset`), which a
+  writer between two steps reshapes (Pd then reads from wherever that index falls, mid-line included), so it needs
+  the binbuf's flat positions over the line cells; `text tolist` stays refused (a list of run-time length, K8).
+  Both keep `PD_TEXT_WRITTEN_READER_REFUSAL`.
+
+Probes: `harness/testdata/text-cycle200/probes` (p200, `vanobj-pd`; specs in `harness/testdata/text-cycle200/specs`,
+written by `harness/mkprobe.py`); unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.
