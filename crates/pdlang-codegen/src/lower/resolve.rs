@@ -2624,8 +2624,6 @@ fn resolve_receive_delay(
     }
 }
 
-/// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
-/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
 /// The one-inlet cyclone unary op of `name` (`cyclone_unop`: the heavy op and whether `__bitsafe~f` follows it), and
 /// in hvcc mode `bitsafe~` / `cyclone/bitsafe~`, whose `libs/cyclone/bitsafe~.pd` body is the `__bitsafe~f` op alone.
 fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
@@ -2635,6 +2633,8 @@ fn cyclone_un(patch: &Patch, name: &str) -> Option<(UnOp, bool)> {
     })
 }
 
+/// The cyclone signal objects: comparison and bitwise binops, `bitnot~`, the unary maths and the two-argument trig
+/// (`resolve_edge`'s arms, matched by the same predicates in the same order).
 fn resolve_cyclone(
     patch: &Patch,
     edge: &pdparse::Edge,
