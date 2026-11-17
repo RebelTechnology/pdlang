@@ -24,6 +24,9 @@
 //! * An atom whose value is exactly `;` or `,` and that came from an escape (`\;`, `\,`) is the
 //!   message-level separator inside a message box ([`Kind::EscSemi`] / [`Kind::EscComma`],
 //!   `binbuf_restore`: "The symbol ";" goes to a semicolon").
+//! * A symbol ATOM `;` / `,` (Pd 0.51+ saves one in a message box as `\\\;` / `\\\,`): `binbuf_text` reads
+//!   `\\\;` as the symbol `\;`, which is no separator; `binbuf_restore` then strips its backslash, so the box
+//!   holds the symbol `;` ([`restored`] / [`restore_raw`] give that loaded view of an atom).
 //! * Box width: a record ending in unescaped `, f N` (`N` all digits) carries Pd's box width
 //!   (hvcc `RE_WIDTH = r", f \d+$"`); [`split_records`] strips it into [`Record::width`].
 //!
@@ -471,6 +474,89 @@ pub(crate) fn lex_records(src: &[u8]) -> (Vec<Record>, Vec<Diag>) {
     (recs, diags)
 }
 
+/// One atom of a box's contents as Pd holds it after loading: `binbuf_restore` (src/m_binbuf.c) over the atom
+/// `binbuf_text` read from the file. A message box, `text define`'s `set` and `addline` all hold their atoms so.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Restored {
+    /// The message separator `;` (the file's `\;`).
+    Semi,
+    /// The message separator `,` (the file's `\,`).
+    Comma,
+    Float(f64),
+    /// A symbol, its backslashes stripped (the file's `\\\;` is the symbol `;`, `\\\,` the symbol `,`).
+    Symbol(String),
+    /// `$N`.
+    Dollar(u32),
+    /// A symbol holding `$N` among other text (`$0-buf`).
+    DollSym(String),
+}
+
+/// [`Restored`] of one lexed atom. `binbuf_text` already took one level of escapes off ([`Token::text`]);
+/// `binbuf_restore` makes the symbols `;` / `,` separators, takes a second level off any other symbol holding a
+/// backslash (a `$` it escapes stays a plain `$`), and makes `$N` / `x$N` dollar atoms. `None` for an unescaped
+/// `;` / `,` (a record or message boundary of the file, no atom).
+pub fn restored(t: &Token) -> Option<Restored> {
+    let s = t.text.as_str();
+    match &t.kind {
+        Kind::Semi | Kind::Comma => return None,
+        Kind::Float(v) => return Some(Restored::Float(*v)),
+        // An unescaped file-level `$N`: `binbuf_text` makes it a dollar atom, which `binbuf_restore` keeps.
+        Kind::Dollar(n) if t.unescaped_dollar => return Some(Restored::Dollar(*n)),
+        Kind::DollSym if t.unescaped_dollar => return Some(Restored::DollSym(t.text.clone())),
+        _ => {}
+    }
+    if s == ";" {
+        return Some(Restored::Semi);
+    }
+    if s == "," {
+        return Some(Restored::Comma);
+    }
+    let (val, dollar) = if s.contains('\\') {
+        let mut out = String::new();
+        let mut dollar = false;
+        let mut slashed = false;
+        let b = s.as_bytes();
+        for (i, c) in s.char_indices() {
+            if slashed {
+                out.push(c);
+                slashed = false;
+            } else if c == '\\' {
+                slashed = true;
+            } else {
+                if c == '$' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit()) {
+                    dollar = true;
+                }
+                out.push(c);
+            }
+        }
+        (out, dollar)
+    } else {
+        let b = s.as_bytes();
+        let dollar = b.windows(2).any(|w| w[0] == b'$' && w[1].is_ascii_digit());
+        (s.to_string(), dollar)
+    };
+    if !dollar {
+        return Some(Restored::Symbol(val));
+    }
+    match val.strip_prefix('$') {
+        Some(d) if d.bytes().all(|c| c.is_ascii_digit()) => {
+            // Pd: `sscanf("%d")`; a number past an int is out of every patch's argument range.
+            Some(Restored::Dollar(d.parse::<u32>().unwrap_or(u32::MAX)))
+        }
+        _ => Some(Restored::DollSym(val)),
+    }
+}
+
+/// [`restored`] of a raw atom's source text (a message box's body token as the front end keeps it, e.g. `\\\;`);
+/// `None` unless the text lexes to exactly one atom.
+pub fn restore_raw(raw: &str) -> Option<Restored> {
+    let l = lex(raw.as_bytes());
+    match l.tokens.as_slice() {
+        [t] => restored(t),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,6 +742,72 @@ mod tests {
         assert_eq!(d.kind, Kind::DollSym);
         assert_eq!(d.text, "\\$1");
         assert!(d.unescaped_dollar);
+    }
+
+    /// Pd 0.51+ writes a symbol atom `;` / `,` of a message box as `\\\;` / `\\\,`: one atom (the `;` is escaped,
+    /// so it ends no record), `binbuf_text`'s symbol `\;`, which `binbuf_restore` turns into the symbol `;`.
+    #[test]
+    fn escaped_backslash_then_escaped_separator_is_a_symbol_atom() {
+        let l = lex_records(b"#X msg 20 350 set 9 9 9 \\\\\\; 1 \\\\\\, 2 \\; x;").0;
+        assert_eq!(l.len(), 1);
+        let a = &l[0].atoms;
+        let texts: Vec<&str> = a.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["#X", "msg", "20", "350", "set", "9", "9", "9", "\\;", "1", "\\,", "2", ";", "x"]
+        );
+        assert_eq!(a[8].kind, Kind::Symbol);
+        assert_eq!(a[8].esc, ESC_BACKSLASH | ESC_SEMI);
+        assert_eq!(a[10].kind, Kind::Symbol);
+        assert_eq!(a[12].kind, Kind::EscSemi);
+        let r: Vec<Option<Restored>> = a[4..].iter().map(restored).collect();
+        assert_eq!(
+            r,
+            [
+                Some(Restored::Symbol("set".into())),
+                Some(Restored::Float(9.0)),
+                Some(Restored::Float(9.0)),
+                Some(Restored::Float(9.0)),
+                Some(Restored::Symbol(";".into())),
+                Some(Restored::Float(1.0)),
+                Some(Restored::Symbol(",".into())),
+                Some(Restored::Float(2.0)),
+                Some(Restored::Semi),
+                Some(Restored::Symbol("x".into())),
+            ]
+        );
+    }
+
+    /// Pd's other escapes keep their loaded meaning under [`restore_raw`]: `\;` / `\,` separators, `\$1` an
+    /// argument, `\\\$1` the plain symbol `$1`, an unescaped file `$1` a dollar, `foo\;bar` one symbol.
+    #[test]
+    fn restore_raw_follows_binbuf_restore() {
+        assert_eq!(restore_raw("\\\\\\;"), Some(Restored::Symbol(";".into())));
+        assert_eq!(restore_raw("\\\\\\,"), Some(Restored::Symbol(",".into())));
+        assert_eq!(restore_raw("\\;"), Some(Restored::Semi));
+        assert_eq!(restore_raw("\\,"), Some(Restored::Comma));
+        assert_eq!(restore_raw("\\$1"), Some(Restored::Dollar(1)));
+        assert_eq!(
+            restore_raw("\\$0-t"),
+            Some(Restored::DollSym("$0-t".into()))
+        );
+        assert_eq!(restore_raw("\\\\\\$1"), Some(Restored::Symbol("$1".into())));
+        assert_eq!(restore_raw("$1"), Some(Restored::Dollar(1)));
+        assert_eq!(
+            restore_raw("\\\\$1"),
+            Some(Restored::DollSym("\\$1".into()))
+        );
+        assert_eq!(
+            restore_raw("foo\\;bar"),
+            Some(Restored::Symbol("foo;bar".into()))
+        );
+        assert_eq!(restore_raw("a\\ b"), Some(Restored::Symbol("a b".into())));
+        assert_eq!(restore_raw("-1.5"), Some(Restored::Float(-1.5)));
+        assert_eq!(restore_raw("inf"), Some(Restored::Symbol("inf".into())));
+        // not one atom
+        assert_eq!(restore_raw(";"), None);
+        assert_eq!(restore_raw("a b"), None);
+        assert_eq!(restore_raw(""), None);
     }
 
     #[test]

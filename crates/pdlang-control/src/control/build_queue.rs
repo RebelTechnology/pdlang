@@ -13,7 +13,7 @@ use super::{
     q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
     q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
     random_seed_map, recv_bound, refused_reason, runtime_named_sender, snapshot_signal_order,
-    split_msg, split_sent_host, table_defs, table_resolves, timing_bound, timing_bound_count,
+    split_sent_host, table_defs, table_resolves, timing_bound, timing_bound_count,
     timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
     uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
     Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
@@ -676,7 +676,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
     // `;` remote parts are senders too (their refusal is the dispatch's, B39).
     for n in &p.nodes {
         if is_seq_msg(n) {
-            if let Ok(sp) = split_msg(n) {
+            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
                 senders.extend(sp.remote.into_iter().map(|(r, _)| r));
             }
         }

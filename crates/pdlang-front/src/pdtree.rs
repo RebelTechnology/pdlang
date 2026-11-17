@@ -3003,6 +3003,10 @@ mod badconn_tests;
 #[cfg(test)]
 mod dupconn_tests;
 
+/// A symbol atom `;` / `,` in a message box (`\\\;` / `\\\,` in the file).
+#[cfg(test)]
+mod escsep_tests;
+
 /// `text sequence`'s outlets follow its flags, so a wire from its wait or end outlet is no bad connect.
 #[cfg(test)]
 mod textseq_ports_tests {
