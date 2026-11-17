@@ -414,7 +414,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             }
         );
     }
-    // `-ffast-math` / `-ffinite-math-only` act only in hvcc and owl mode (C4: the pd modes' kernels rely on
+    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on
     // IEEE semantics); elsewhere the flag is reported unused, in clang's words.
     if let (Some(flag), false) = (&o.finite_math, o.compat.follows_hvcc()) {
         for l in render_plain(
@@ -425,7 +425,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         }
         let _ = writeln!(
             err,
-            "pdlang: note: '{}' has an effect only with '-fcompat=hvcc' or '-fcompat=owl'",
+            "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
             flag
         );
     }

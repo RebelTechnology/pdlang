@@ -1561,12 +1561,7 @@ fn bq_host_targets(
         let rs = sim.bus.get(name).cloned().unwrap_or_default();
         // Cycle 58: an `@hv_event` receiver also takes a BANG from the host (n = 0 atoms:
         // hv_sendBangToReceiver, [H2] [H3]); every other host receiver keeps 1..=4 floats.
-        // Owl mode's fork MIDI bodies read the host message's atoms by `\$k`: no target for a shorter message.
-        let k0 = if host_events.contains(name) {
-            0
-        } else {
-            super::params::midi_host_min_floats(sim.p, &sim.origin, &rs)
-        };
+        let k0 = if host_events.contains(name) { 0 } else { 1 };
         for k in k0..=HOST_MAX_FLOATS {
             if sim.targets.len() >= MAX_QUEUE_TARGETS {
                 return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));

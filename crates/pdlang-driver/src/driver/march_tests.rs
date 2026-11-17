@@ -1,6 +1,6 @@
 //! `-march=<cpu>`: the parse (the last flag wins, in any position), `native`, an unknown CPU (clang's
 //! wording), a non-host target, the `render-emit-*` commands' copy, and the CPU reaching the code
-//! generator (a fused `*~` -> `+~` in owl mode is one `vfmadd` with an FMA CPU, none on x86-64).
+//! generator (a fused `*~` -> `+~` in hvcc mode is one `vfmadd` with an FMA CPU, an `fmaf` call on x86-64).
 
 use super::*;
 use crate::driver::run_io;
@@ -159,14 +159,13 @@ fn render_emit_commands_take_march() {
 
 const HOST_IS_X86_64: bool = cfg!(target_arch = "x86_64");
 
-/// `phasor~ -> *~ 0.5 -> +~ 0.25`: one `llvm.fma.f32`, which owl mode splits into a `contract`
-/// multiply and add.
+/// `phasor~ -> *~ 0.5 -> +~ 0.25`: one `llvm.fma.f32` in hvcc mode (hvcc's `__hv_fma_f`).
 const FUSED: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 phasor~ 100;\n\
      #X obj 30 60 *~ 0.5;\n#X obj 30 90 +~ 0.25;\n#X obj 30 120 dac~;\n\
      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
 
-/// The assembly `pdlang -S -o - -fcompat=owl <march>` writes for [`FUSED`].
-fn owl_asm(march: &str) -> String {
+/// The assembly `pdlang -S -o - -fcompat=hvcc <march>` writes for [`FUSED`].
+fn hvcc_asm(march: &str) -> String {
     let base = std::env::var_os("SCRATCH_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -179,7 +178,7 @@ fn owl_asm(march: &str) -> String {
     let pd = dir.join("pmarch_fused.pd");
     std::fs::write(&pd, FUSED).unwrap();
     let pd = pd.to_string_lossy().to_string();
-    let args: Vec<String> = ["-S", "-o", "-", "-fcompat=owl", march, &pd]
+    let args: Vec<String> = ["-S", "-o", "-", "-fcompat=hvcc", march, &pd]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -190,20 +189,25 @@ fn owl_asm(march: &str) -> String {
     String::from_utf8_lossy(&o).to_string()
 }
 
-/// The CPU reaches the code generator: with FMA (haswell) the split pair fuses again, on the
-/// x86-64 baseline it stays a multiply and an add, as gcc's build of the OWL C with no `-march`.
+/// The CPU reaches the code generator: with FMA (haswell) the `llvm.fma.f32` is a `vfmadd`, on
+/// the x86-64 baseline (no FMA unit) it is a call to libm's `fmaf`.
 #[test]
 fn march_selects_the_cpu_the_code_is_generated_for() {
     if !HOST_IS_X86_64 {
         return;
     }
-    let fused = owl_asm("-march=haswell");
+    let fused = hvcc_asm("-march=haswell");
     assert!(fused.contains("vfmadd"), "haswell: no vfmadd\n{}", fused);
-    let baseline = owl_asm("-march=x86-64");
+    assert!(!fused.contains("fmaf"), "haswell: an fmaf call\n{}", fused);
+    let baseline = hvcc_asm("-march=x86-64");
     assert!(
         !baseline.contains("vfmadd") && !baseline.contains("vfmsub"),
         "x86-64: an FMA instruction\n{}",
         baseline
     );
-    assert!(baseline.contains("mulss") && baseline.contains("addss"));
+    assert!(
+        baseline.contains("fmaf"),
+        "x86-64: no fmaf call\n{}",
+        baseline
+    );
 }

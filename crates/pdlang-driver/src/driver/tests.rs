@@ -1011,44 +1011,6 @@ fn fast_math_marks_minmax_nnan_in_hvcc_mode() {
     assert_eq!(ir(&["-ffinite-math-only", "-fno-finite-math-only"]), off);
 }
 
-/// `-fcompat=owl` is hvcc mode with fast maths on by default: with no flag every maxnum / minnum
-/// call is `nnan` and the IR is `-fcompat=hvcc -ffast-math`'s, with no warning; a later
-/// `-fno-fast-math` / `-fno-finite-math-only` gives hvcc mode's default IR. The patch is
-/// [`MINMAX`] on a `phasor~`: `osc~`'s fused multiply-adds are split in owl mode (O4), so its IR
-/// is not hvcc mode's.
-#[test]
-fn owl_mode_is_hvcc_mode_with_fast_math_by_default() {
-    let d = Dir::new("owlmode");
-    let pd = d.write("p_owl.pd", &MINMAX.replace("osc~ 440", "phasor~ 440"));
-    let ir = |args: &[&str]| {
-        let mut a = vec!["-S", "-emit-llvm", "-o", "-", pd.as_str()];
-        a.extend_from_slice(args);
-        let (rc, out, err) = drive(&a);
-        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", args);
-        out
-    };
-    let hvcc_off = ir(&["-fcompat=hvcc"]);
-    let hvcc_on = ir(&["-fcompat=hvcc", "-ffast-math"]);
-    let owl = ir(&["-fcompat=owl"]);
-    let calls = |t: &str, pat: &str| t.lines().filter(|l| l.contains(pat)).count();
-    let minmax = owl
-        .lines()
-        .filter(|l| l.contains(" call ") || l.trim_start().starts_with("call "))
-        .filter(|l| l.contains("@llvm.maxnum.f32(") || l.contains("@llvm.minnum.f32("))
-        .count();
-    assert!(minmax >= 4, "max~, min~, clip~: {} calls\n{}", minmax, owl);
-    assert_eq!(calls(&owl, "call nnan float @llvm.m"), minmax, "{}", owl);
-    assert_eq!(owl, hvcc_on);
-    assert_eq!(ir(&["-fcompat=owl", "-ffast-math"]), hvcc_on);
-    assert_eq!(ir(&["-fcompat=owl", "-ffinite-math-only"]), hvcc_on);
-    assert_eq!(ir(&["-fcompat=owl", "-fno-fast-math"]), hvcc_off);
-    assert_eq!(ir(&["-fcompat=owl", "-fno-finite-math-only"]), hvcc_off);
-    assert_eq!(
-        ir(&["-fcompat=owl", "-ffast-math", "-fno-fast-math"]),
-        hvcc_off
-    );
-}
-
 /// In the pd modes (the default `pdlang` included) the flags change nothing and the driver says the
 /// flag given is unused, as clang words it, with a note naming the modes it acts in.
 #[test]
@@ -1076,7 +1038,7 @@ fn fast_math_is_unused_in_the_pd_modes() {
                         flag
                     ),
                     format!(
-                        "pdlang: note: '{}' has an effect only with '-fcompat=hvcc' or '-fcompat=owl'",
+                        "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
                         flag
                     ),
                 ],
@@ -1103,7 +1065,7 @@ const HOSTMATH: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n\
 
 /// `-fmath=host`: the optimised IR calls the `pdlang_*` imports and no transcendental libm
 /// function or intrinsic, the header declares each import with libm's prototype after the hooks;
-/// `-fmath=libm` is the default IR and header; a bad value and owl mode are usage errors.
+/// `-fmath=libm` is the default IR and header; a bad value is a usage error; hvcc mode takes it.
 #[test]
 fn fmath_host_calls_the_imports_and_the_header_declares_them() {
     let d = Dir::new("hostmath");
@@ -1200,19 +1162,52 @@ fn fmath_host_calls_the_imports_and_the_header_declares_them() {
             "pdlang: note: the values are: libm (the default) and host",
         ]
     );
-    let (rc, _, err) = drive(&["-fcompat=owl", "-fmath=host", &pd, "-o", &d.p("x.o")]);
-    assert_eq!(rc, 1);
-    assert!(
-        err.starts_with(
-            "pdlang: error: invalid argument '-fmath=host' not allowed with '-fcompat=owl'\n"
-        ),
-        "{}",
-        err
-    );
     assert!(!std::path::Path::new(&d.p("x.o")).exists());
+    // hvcc mode takes `-fmath=host` as every mode does.
+    let (rc, out, err) = drive(&["-fcompat=hvcc", "-fmath=host", &pd, "-o", &d.p("x.o")]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+    assert!(std::path::Path::new(&d.p("x.o")).exists());
 }
 
-/// `-fprecision=`: in hvcc and owl mode `single` is the default IR (hvcc mode is single precision) and
+/// `-fcompat=owl` is a usage error (exit 1, nothing written) whose note names the OWL build's
+/// flags, in either order with the input and with the device flags given.
+#[test]
+fn fcompat_owl_is_refused_with_the_owl_build() {
+    let d = Dir::new("owlrefused");
+    let pd = d.write("p_owl.pd", MINMAX);
+    let o = d.p("x.o");
+    for args in [
+        vec!["-fcompat=owl", pd.as_str(), "-o", o.as_str()],
+        vec![pd.as_str(), "-o", o.as_str(), "-fcompat=owl"],
+        vec![
+            "-fcompat=owl",
+            "--target=thumbv7em-none-eabihf",
+            "-fmath=host",
+            "-fprecision=single",
+            "-ffast-math",
+            pd.as_str(),
+            "-o",
+            o.as_str(),
+        ],
+    ] {
+        let (rc, out, err) = drive(&args);
+        assert_eq!(
+            (rc, out.as_str(), err.as_str()),
+            (
+                1,
+                "",
+                "pdlang: error: invalid value 'owl' in '-fcompat=owl'\n\
+                 pdlang: note: the OWL build is -fcompat=pdlang or -fcompat=hvcc with \
+                 --target=thumbv7em-none-eabihf -fmath=host -fprecision=single -ffast-math\n"
+            ),
+            "{:?}",
+            args
+        );
+        assert!(!std::path::Path::new(&o).exists());
+    }
+}
+
+/// `-fprecision=`: in hvcc mode `single` is the default IR (hvcc mode is single precision) and
 /// `double` a usage error that writes nothing; in the pd modes `double` is the default IR, and `single` moves
 /// the signal mtof~'s double `exp` to the float `expf` (with `-fmath=host`: `pdlang_expf`, no `pdlang_exp`);
 /// a bad value is clang's "invalid value" with the values in a note.
@@ -1227,7 +1222,8 @@ fn fprecision_single_is_hvcc_modes_ir_and_moves_the_pd_modes_mtof() {
         assert_eq!((rc, err.as_str()), (0, ""), "{:?}", args);
         out
     };
-    for mode in ["-fcompat=hvcc", "-fcompat=owl"] {
+    {
+        let mode = "-fcompat=hvcc";
         let off = ir(&[mode]);
         assert_eq!(ir(&[mode, "-fprecision=single"]), off, "{}", mode);
         assert_eq!(

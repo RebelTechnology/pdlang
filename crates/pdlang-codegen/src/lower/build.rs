@@ -479,12 +479,6 @@ fn build_graph_module_inner<'ctx>(
         &ctl_rt,
         sigs,
     );
-    // Owl mode's maths kernels and fma split (docs/DESIGN-owl-mode.md O1-O4): rewritten here,
-    // before the mid-end runs, so it never folds or rewrites the libm names the lowering emitted.
-    if patch.compat == pdparse::CompatMode::Owl {
-        super::owl::retarget_owl_maths(&module, patch.compat);
-        super::owl::split_owl_fma(&module, patch.compat);
-    }
     Ok(module)
 }
 
@@ -2228,9 +2222,7 @@ fn bgm_filt_hv<'ctx>(
                 .expect("bp~ slot node exists (interned by resolve_signal)");
             let (fc_n, q) = bp_args(node).expect("bp~ args validated by resolve_signal");
             debug_assert_eq!(fc_n.to_bits(), fc.to_bits());
-            let owl_pow = patch.compat.owl("owl-pow");
-            let (b0, a1, a2) =
-                bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i, owl_pow);
+            let (b0, a1, a2) = bp_coeffs_ir(&module, &builder, f32t, sr_f, sr_nz, *fc, q, i, false);
             let cell = |s: &str| {
                 let p = st.alloc(&builder, f32t.into(), &format!("bp{}_{}", i, s));
                 builder.build_store(p, zero).unwrap();
