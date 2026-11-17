@@ -177,6 +177,11 @@ impl ControlPlan {
                     ),
                 ));
             }
+            // A pd-mode `makefilename` whose argument or format is refused, before any route.
+            if let Some((n, why)) = super::symvals::makefilename::pd_mkfn_shape_refusal(&patch.nodes)
+            {
+                return Err(cerr(n, why));
+            }
         }
         // Cycle 147 (w2-tabwrite, D5 step 2b): a libpd / pdlang-mode patch whose `tabwrite~` takes messages goes to the
         // run-time queue on every control route (a loadbang chain is folded at load there, a `metro` / host receive
@@ -234,6 +239,17 @@ impl ControlPlan {
             if let Some((n, why)) = super::symvals::text::pd_text_shape_refusal(patch) {
                 return Err(cerr(n, &why));
             }
+            return tabw_queue_plan(patch);
+        }
+        // So does a libpd / pdlang-mode patch with a `makefilename`, even one fed only by constant loadbang messages:
+        // the static schedule carries floats and constant symbols only, a made symbol is an id of the queue's table
+        // (symvals/makefilename.rs).
+        if patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(super::symvals::makefilename::is_pd_mkfn_box)
+        {
             return tabw_queue_plan(patch);
         }
         // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:

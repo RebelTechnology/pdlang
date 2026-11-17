@@ -52,13 +52,17 @@ mod symvals_tests;
 #[path = "text.rs"]
 pub(super) mod text;
 
+/// `makefilename` over finite input sets (step S5 part 1): its strings are ids of this table.
+#[path = "makefilename.rs"]
+pub(super) mod makefilename;
+
 /// The libpd / pdlang mode run-time queue's `[symbol]` (the one primitive of its expansion, [`pd_symbol_tmpl`]).
 pub(crate) const PD_SYMBOL: &str = "@hv __pd_symbol";
 
 /// A run-time symbol reaching an object that does not lower one.
 pub(crate) const QUEUE_SYMID_REFUSAL: &str = "a run-time symbol (a `symbol` box's stored value) into this object is \
      not lowered by the run-time queue (under -fcompat=libpd or pdlang it is lowered into `symbol`, `sel` / `select`, \
-     `route`, `print`, `trigger`, `pack`, `spigot`, `send` and a message box)";
+     `route`, `print`, `trigger`, `pack`, `spigot`, `send`, `makefilename` and a message box)";
 
 /// A `[symbol]` creation argument that is a nonzero number: Pd's `A_SYMBOL` argument is "bad arguments" (only a 0, an
 /// unfilled `$` argument, reads as the empty symbol), so the box is not created.
@@ -564,6 +568,7 @@ impl<'a> QSim<'a> {
             || (inlet == 0
                 && text::is_pd_text_box(n)
                 && matches!(text::text_box(n), Ok(text::TextBox::Search { .. })))
+            || makefilename::is_pd_mkfn_box(n)
             || nm == "t"
             || nm == "trigger"
             || (matches!(nm, "s" | "send")
