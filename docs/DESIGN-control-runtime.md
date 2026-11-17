@@ -3164,3 +3164,14 @@ Probes (`harness/testdata/hvtabosc-cycle192/probes`, written by its `gen_probes.
 phase inlet, and a mix (a user's `*~` -> `+~` after two oscillators, an unconnected frequency inlet). Each inf dB vs
 hvcc native and wasm. Unit tests: `crates/pdlang-codegen/src/lower/eval/hvtabosc_tests.rs` (the JIT against the model
 of hvcc's graph for both phasor forms and five table sizes, the fused interpolation, the split's shape, each refusal).
+
+## 63. Run-time symbol values in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S1 part 1)
+
+A symbol chosen at run time is an id into the plan's static symbol table (`QueuePlan::syms`, id 0 the empty symbol),
+carried as `QAtom::Id` (a payload word `QShape::I` when scheduled) and held as the id's f32 value. The pd-mode queue
+expands `[symbol]` into one primitive (`@hv __pd_symbol`, `queue_libs.rs`; the static and timed paths keep their
+expansion) whose cell holds the id; `sel` / `select` compares it under `QCond::BitsEq` with each symbol argument's id,
+first case first, the reject outlet passing it on; `print` reads its string from the rodata table. Before any object's
+dispatch, `QSim::takes_sym_id` refuses a message holding an id at every object that does not lower one
+(`QUEUE_SYMID_REFUSAL`), so no other lowering sees one. Semantics, refusals and probes: `control/symvals.rs`'s module
+doc and docs/DESIGN-symbols.md section 5.
