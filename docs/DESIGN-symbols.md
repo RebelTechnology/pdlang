@@ -2,7 +2,7 @@
 
 The design for symbols whose value is made while the patch runs: the blocker of `makefilename`, the `text`
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
-keeps its refusals (section 3). Nothing here is built yet; the build steps are section 5.
+keeps its refusals (section 3). The build steps are section 5; step S1 part 1 is built (`crates/pdlang-control/src/control/symvals.rs`).
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
 abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
@@ -80,13 +80,18 @@ Curator's copy.
 ## 1. Representation
 
 **A symbol value is a 32-bit id**, held wherever a float would be (a 4r state cell, a queue node's payload word, a
-dispatch local), as BITS like the `rand_cells` of `QueuePlan`. Id `k` names the string `k` of the plan's symbol table.
+dispatch local), as the f32 VALUE `k` (exact below 2^24, far above any cap; a state cell's initial value is then an
+ordinary float, and a compare is `QCond::BitsEq` on the value's bits). Id `k` names the string `k` of the plan's symbol
+table (`QueuePlan::syms`). A message atom holding one is `QAtom::Id`, a scheduled message's `QShape::I` (one payload
+word).
 
 - **The static table** (every plan with a run-time symbol): every symbol the compiler can see the patch make, in a
-  fixed order: the constant symbols of the patch's messages and arguments that reach a symbol consumer, then the
-  outputs of every `makefilename` whose input set is finite (section 2). It is rodata: the strings and a `u32` offset
-  table, never ctx. Equal strings get one id, so Pd's pointer identity is id equality, and every comparison is an
-  integer compare.
+  fixed order: the constant symbols of the patch's messages and arguments that reach a symbol consumer (S1: in the
+  order the queue generation first needs them, id 0 first; the shared-body pass starts from the flat pass's table so
+  both give a string one id), then the outputs of every `makefilename` whose input set is finite (section 2). It is
+  rodata (`pdlang_qsyms`, the NUL-terminated strings in id order, and `pdlang_qsymoff`, a `u32` offset per id), never
+  ctx. Equal strings get one id, so Pd's pointer identity is id equality, and every comparison is one compare. A plan
+  without a run-time symbol has no table (its IR is unchanged).
 - **The pool** (only for a plan with an OPEN producer, step S6): `P` entries of `L` bytes in ctx, ids from the table's
   size upward, filled by a run-time interner that first looks the string up in the static table (a compile-time
   perfect hash or sorted search), then in the pool, then appends. A symbol made at run time that equals a constant
@@ -156,7 +161,7 @@ byte-identical (checked by the release irdiff of each step).
 | Item | Where | Words |
 |---|---|---|
 | static symbol table | rodata | 0 ctx (strings + one `u32` offset each) |
-| a symbol cell (`[symbol]`, a `pack s` slot, a re-targeted box's name, a `symbolatom`) | 4r, as bits | 1 each |
+| a symbol cell (`[symbol]`, a `pack s` slot, a re-targeted box's name, a `symbolatom`) | 4r, the id as an f32 value | 1 each |
 | a run-time symbol atom of a queued message | the queue node's payload | 1 per atom (`max_pay` may grow) |
 | a makefilename over a finite set | rodata lookup | 0 (1 more if a `set` re-targets its format) |
 | a written text | 4r | `2 C + 2` (atoms, count, line shape indices) per text |
@@ -193,6 +198,24 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   symbol cells for `[symbol]`, `t s` / `t a`, `pack s`, `$1` relays; `sel` and run-time-selector `route` on ids;
   `print` of an id; the source in S1 is a run-time choice among constant symbols (message boxes chosen by `sel` /
   `spigot` / a metro, stored in `[symbol]`, banged later). Checks: probes, irdiff. Prerequisite of every other step.
+  Split in two parts:
+  - **Part 1 (done).** The id representation and the static table (`SymTab`, `QueuePlan::syms`, the rodata strings
+    and offsets); `QAtom::Id` / `QShape::I`; the pd-mode queue's `[symbol]` cell (`pdsymbol_*`: a bang outputs, a
+    `symbol` message or any other selector stores and outputs, Pd's float / list defaults, its right symbol inlet
+    stores; a nonzero number argument, a non-symbol into the right inlet and `symbol` with a float are refused, as
+    Pd does not create the box or posts); `sel` / `select` comparing ids (`sel2_symbol` / `sel1_symbol`; a float
+    argument of a symbol `sel` is the empty symbol, a `sel` whose first argument is a float rejects every symbol;
+    the reject outlet passes the id on); `print` of an id (`type 2`, the string from the table); an id passed on
+    through `trigger`'s bang and float outlets (a symbol is 0), `spigot`, `send` and a message box without `$`. Every
+    other object refuses a run-time symbol with `QUEUE_SYMID_REFUSAL`, `route` with its own text. Probes:
+    `harness/testdata/symvalues-cycle193/probes` (p193, the `vanobj-pd` leg); unit tests:
+    `control/symvals_tests.rs`. The empty symbol is never printed by a probe: Pd's print ends the line with the
+    separator before it (`symbol `), and `harness/plibpd.py` strips Pd's trace lines only.
+  - **Part 2.** `t s` / `t a` (a `symbol` cast of an id, an `a` outlet passing it), `pack s` (a slot cell holding an
+    id), `$1` relays in message boxes (Pd's `$1` of `symbol x` is `x`: a message box's `$k` over a message holding an
+    id), a run-time-selector `route` (a message whose selector is an id; `route` matching `symbol` for a symbol
+    message), `sel1`'s right symbol inlet (a pd-mode one-argument `sel` drops whatever reaches it, as hvcc's does),
+    and a scheduled message holding an id (`QShape::I` is built; no lowered object schedules one yet).
 - **S2 read-only `text`.** `text define -k` / never-written texts as rodata; `text get` (line and field forms),
   `size`, `search`, `tolist`, `sequence -g` over them, with line-shape dispatch; `click` / `close` dropped. (13 ELSE
   boxes; the note-name tables.)

@@ -26,6 +26,10 @@ pub enum QAtom {
     Bang,
     Sym(String),
     F(QV),
+    /// A run-time symbol (libpd / pdlang mode): the id `k` of [`QueuePlan::syms`]` [k]`, held as the f32 value `k`
+    /// (exact below 2^24; docs/DESIGN-symbols.md section 1). Equal strings are one id, so Pd's symbol identity is
+    /// equality of the values.
+    Id(QV),
 }
 
 /// A local's definition (evaluated once, when the dispatch reaches it).
@@ -270,6 +274,8 @@ pub(crate) enum QShape {
     B,
     S(String),
     F,
+    /// A run-time symbol ([`QAtom::Id`]): its id is one payload word, as a float's value is.
+    I,
 }
 
 /// A dispatch target: the loadbang (target 0, `delay: None`) or the output of one
@@ -508,6 +514,11 @@ pub struct QueuePlan {
     /// (lower kernels.rs `PD_OSC_WORDS` word 2), so a run-time frequency message sets Pd's whole step.
     /// `false` in hvcc and pdlang mode (unchanged layout and IR).
     pub pd_osc_lo: bool,
+    /// The static symbol table of a pd-mode plan with a run-time symbol ([`QAtom::Id`]): id `k` names `syms[k]`, id 0
+    /// is the empty symbol, every string appears once ([`super::SymTab`]). The IR emits it as rodata (the strings and
+    /// a `u32` offset each), never ctx. Empty on every plan without a run-time symbol and in hvcc mode (unchanged
+    /// layout and IR).
+    pub syms: Vec<String>,
 }
 
 /// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
@@ -1592,6 +1603,9 @@ impl<'a> QMachine<'a> {
                             QAtom::Bang => TVal::Bang,
                             QAtom::Sym(s) => TVal::S(s.clone()),
                             QAtom::F(x) => TVal::F(Self::val(loc, x)),
+                            QAtom::Id(x) => {
+                                TVal::S(self.p.syms[Self::val(loc, x) as usize].clone())
+                            }
                         })
                         .collect();
                     // Cycle 109 (rule P): pd mode reports Pd's logical time, the dispatched node's `s`.

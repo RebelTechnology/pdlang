@@ -111,6 +111,7 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
                 .iter()
                 .map(|a| match a {
                     QAtom::F(v) => QAtom::F(map_qv(v, f)),
+                    QAtom::Id(v) => QAtom::Id(map_qv(v, f)),
                     a => a.clone(),
                 })
                 .collect(),
@@ -985,7 +986,9 @@ fn bq_passes<'q>(patch: &Patch, c: &'q BqCtx) -> Result<(BqPass<'q>, SharedPlan)
     let mut pass0: Option<BqPass> = None;
     let mut shared: Option<SharedPlan> = None;
     for pass in 0..2 {
-        let (sim, sig_cells, osc_cells, envs, snaps) = bq_pass(patch, c, pass)?;
+        // Pass 1 gives every symbol pass 0's id (the shared bodies hold the same constants).
+        let syms = pass0.as_ref().map(|p| p.0.syms.clone()).unwrap_or_default();
+        let (sim, sig_cells, osc_cells, envs, snaps) = bq_pass(patch, c, pass, syms)?;
         if pass == 0 {
             pass0 = Some((sim, sig_cells, osc_cells, envs, snaps));
         } else {
@@ -1098,13 +1101,20 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         },
         pd_pipe: pd_pipe.clone(),
         init_gen: false,
+        syms: super::SymTab::default(),
     }
 }
 
 /// Phase 10b: one pass of the generation: the state cells in their fixed order, then the targets (init, host, env~,
 /// snapshot~, threshold~, tabplay~ done) and the bodies of the delay targets reached.
-fn bq_pass<'q>(patch: &Patch, c: &'q BqCtx, pass: u32) -> Result<BqPass<'q>, String> {
+fn bq_pass<'q>(
+    patch: &Patch,
+    c: &'q BqCtx,
+    pass: u32,
+    syms: super::SymTab,
+) -> Result<BqPass<'q>, String> {
     let mut sim = bq_sim(c, pass);
+    sim.syms = syms;
     bq_table_cells(&mut sim);
     let (sig_cells, osc_cells) = bq_sig_cells(patch, &mut sim)?;
     let (snap_nodes, thr_nodes, tabpd_nodes) = bq_probe_cells(&mut sim)?;
@@ -1625,11 +1635,15 @@ fn bq_delay_bodies(sim: &mut QSim) -> Result<(), String> {
             match s {
                 QShape::B => msg.push(QAtom::Bang),
                 QShape::S(x) => msg.push(QAtom::Sym(x.clone())),
-                QShape::F => {
+                QShape::F | QShape::I => {
                     let l = sim.nloc;
                     sim.nloc += 1;
                     body.push(QStmt::Let(l, QE::Pay(j)));
-                    msg.push(QAtom::F(QV::L(l)));
+                    msg.push(if *s == QShape::I {
+                        QAtom::Id(QV::L(l))
+                    } else {
+                        QAtom::F(QV::L(l))
+                    });
                     j += 1;
                 }
             }
@@ -2068,6 +2082,7 @@ fn bq_plan(
         // `sample-clock`. Cycle 129 (B122, K4): Pd's tick delivery on that clock, a host message at its own sample.
         sclock: patch.compat.deviates("sample-clock"),
         pd_osc_lo: pd_osc_lo_mode(patch),
+        syms: sim.syms.names().to_vec(),
     })
 }
 

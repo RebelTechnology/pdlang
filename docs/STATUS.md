@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 192
+Last updated: cycle 193
 
 ## Legend
 
@@ -334,6 +334,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A constant `symbol` into an `array` box's name inlet (libpd / pdlang): a current-table cell, each message into inlet 0 dispatched | PASS |
 | An `array` re-target in libpd / pdlang mode: from a non-message box, a non-`symbol`, no table, a resized table, a `-s` struct box | refused |
 | A table written at run time in libpd / pdlang mode: `tabreceive~`, a relayed `set`, a signal object over a resized one, a signal sub-patch | refused |
+| A run-time symbol (libpd / pdlang): an id into a static table, held by `symbol`, compared by `sel`, printed, through `t b` `t f` `spigot` `s` | PASS |
+| A run-time symbol (libpd / pdlang) into `t s` `t a`, `pack`, a `$1` message box, `route`, or any other object | refused |
 
 ## Rollup
 

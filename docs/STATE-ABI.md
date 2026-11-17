@@ -528,7 +528,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   token, default `print` (measured: `print 012` → `012`, `print 1.50` → `1.50`, `print x y` → `x`).
   `atoms[0..n)` = the message, n ≥ 1, compile-time constants in private rodata: floats rounded to
   binary32 exactly as hvcc's `{float}f` literal; symbols (`symbol`, `dog`, `$`, `stop`) as
-  NUL-terminated strings. The struct is laid out by LLVM's data layout = the target's C ABI
+  NUL-terminated strings. A run-time symbol (libpd / pdlang mode run-time queue, docs/DESIGN-symbols.md) is a `type 2`
+  atom whose `s` points into the plan's symbol table, private rodata `pdlang_qsyms` (its strings) and `pdlang_qsymoff`
+  (one `u32` offset per id), emitted only when such a symbol is printed: no ctx word. The struct is laid out by LLVM's data layout = the target's C ABI
   (16 bytes on x86-64, 12 on wasm32 / thumbv7em). `ts_samples` = hvcc's message timestamp; today
   always 0 (see scope). Under `-fcompat=libpd` (cycle 109) every path's `ts_samples` is instead Pd's logical time while
   the print runs, `floor(s * 64 / TPT + 2^-7)` (docs/DESIGN-pd-ticks.md "`print` time as built"; the timed path

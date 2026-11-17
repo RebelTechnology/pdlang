@@ -233,7 +233,12 @@ mod queue_libs;
 use queue_libs::*;
 mod qsim;
 pub(in crate::control) use qsim::{pend_walk_cap, QMemo, QSim};
+/// Run-time symbol values on the pd-mode queue (docs/DESIGN-symbols.md step S1).
+mod symvals;
 pub(crate) use qsim::{PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_TABSET_REFUSAL};
+pub(in crate::control) use symvals::pd_symbol_tmpl;
+pub use symvals::SymTab;
+pub(crate) use symvals::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 mod bounds;
 use bounds::*;
 mod range;

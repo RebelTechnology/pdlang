@@ -451,6 +451,63 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         g
     }
 
+    /// The string of the run-time symbol whose id is the f32 value `v` ([`pdlang_control::control::QAtom::Id`]): the
+    /// plan's symbol table as two private constant globals created once per module, `pdlang_qsyms` (every string,
+    /// NUL-terminated, in id order) and `pdlang_qsymoff` (each id's `u32` offset into it).
+    fn sym_ptr(&self, v: FloatValue<'ctx>) -> PointerValue<'ctx> {
+        let llctx = self.module.get_context();
+        let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
+        let syms = &self.q.syms;
+        let mut blob: Vec<u8> = Vec::new();
+        let mut offs = Vec::with_capacity(syms.len());
+        for s in syms {
+            offs.push(i32t.const_int(blob.len() as u64, false));
+            blob.extend_from_slice(s.as_bytes());
+            blob.push(0);
+        }
+        let bty = i8t.array_type(blob.len() as u32);
+        let oty = i32t.array_type(offs.len() as u32);
+        let g = |name: &str,
+                 ty: inkwell::types::ArrayType<'ctx>,
+                 init: inkwell::values::ArrayValue<'ctx>| {
+            self.module.get_global(name).unwrap_or_else(|| {
+                let g = self.module.add_global(ty, None, name);
+                g.set_initializer(&init);
+                g.set_constant(true);
+                g.set_linkage(Linkage::Private);
+                g
+            })
+        };
+        let bytes: Vec<IntValue<'ctx>> = blob
+            .iter()
+            .map(|c| i8t.const_int(*c as u64, false))
+            .collect();
+        let gb = g("pdlang_qsyms", bty, i8t.const_array(&bytes));
+        let go = g("pdlang_qsymoff", oty, i32t.const_array(&offs));
+        let b = self.builder;
+        let id = b.build_float_to_unsigned_int(v, i32t, "sym.id").unwrap();
+        // SAFETY: an id is an index of the table (`QueuePlan::syms`), so both reads are inside the globals.
+        let op = unsafe {
+            b.build_in_bounds_gep(
+                oty,
+                go.as_pointer_value(),
+                &[i32t.const_zero(), id],
+                "sym.op",
+            )
+        }
+        .unwrap();
+        let off = b.build_load(i32t, op, "sym.off").unwrap().into_int_value();
+        unsafe {
+            b.build_in_bounds_gep(
+                bty,
+                gb.as_pointer_value(),
+                &[i32t.const_zero(), off],
+                "sym.p",
+            )
+        }
+        .unwrap()
+    }
+
     fn v(
         &self,
         v: &pdlang_control::control::QV,
@@ -1073,7 +1130,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             QAtom::F(pdlang_control::control::QV::K(v)) => {
                                 Some(pdlang_control::control::MAtom::F(*v))
                             }
-                            QAtom::F(_) => None,
+                            QAtom::F(_) | QAtom::Id(pdlang_control::control::QV::L(_)) => None,
+                            QAtom::Id(pdlang_control::control::QV::K(k)) => {
+                                Some(pdlang_control::control::MAtom::Sym(
+                                    self.q.syms[*k as usize].clone(),
+                                ))
+                            }
                         })
                         .collect();
                     let pts = self.print_ts();
@@ -1108,6 +1170,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                     (2, f32t.const_float(0.0), timed_cstr(self.module, s))
                                 }
                                 QAtom::F(v) => (1, self.v(v, loc), ptrt.const_null()),
+                                QAtom::Id(v) => {
+                                    (2, f32t.const_float(0.0), self.sym_ptr(self.v(v, loc)))
+                                }
                             };
                             let p0 = b.build_struct_gep(st_ty, ep, 0, "q.a0").unwrap();
                             b.build_store(p0, i32t.const_int(ty, false)).unwrap();
