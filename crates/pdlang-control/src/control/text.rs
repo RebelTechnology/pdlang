@@ -77,10 +77,35 @@ mod text2_tests;
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
 pub(crate) const TEXT_SHAPE_CAP: usize = 64;
 
-/// A `text` subcommand that writes the text (`text set` / `insert` / `delete` / `fromlist`).
-pub(crate) const PD_TEXT_WRITER_BOX_REFUSAL: &str =
-    "`text set`, `text insert`, `text delete` and `text fromlist` write a text at run time, which is not lowered \
-     in libpd / pdlang mode (only a text no message writes is)";
+/// The most lines a text written at run time holds (docs/DESIGN-symbols.md Q1): a write that would make more is
+/// dropped, and the first such write posts once (docs/DESIGN-compat.md). 117 of the census's 132 ELSE `text` boxes
+/// are stacks, deques and stores whose size the user sets; 64 lines cover a sequencer or arpeggiator pattern of
+/// that length at `2 + 64 * (W + 1)` words of ctx per text, `W` its widest line shape.
+pub(crate) const TEXT_LINE_CAP: usize = 64;
+
+/// `text fromlist` (it replaces the whole text with a list whose length is known only at run time, Q4).
+pub(crate) const PD_TEXT_FROMLIST_REFUSAL: &str =
+    "`text fromlist` (it writes a whole text from one list of run-time length) is not lowered in libpd / pdlang \
+     mode";
+
+/// A reader of a written text that is not lowered over run-time contents.
+pub(crate) const PD_TEXT_WRITTEN_READER_REFUSAL: &str =
+    "a `text tolist`, `text search` or `text sequence` of a text written at run time, or a `text get` of one whose \
+     field number or count comes from its inlets, is not lowered in libpd / pdlang mode";
+
+/// A written text whose `-k` contents end in an unterminated line, or hold more lines than the cap.
+pub(crate) const PD_TEXT_WRITTEN_CONTENTS_REFUSAL: &str =
+    "the `-k` contents of a text written at run time whose last line has no `;` or `,`, or that hold more lines \
+     than the text's line capacity (64), are not lowered in libpd / pdlang mode";
+
+/// `text set`'s field-number inlet (it switches the box between a whole-line and a field write at run time).
+pub(crate) const PD_TEXT_SET_FIELD_REFUSAL: &str =
+    "a message into `text set`'s field-number inlet (its third) is not lowered in libpd / pdlang mode";
+
+/// A constant line number below 0 into `text set` / `text insert` (Pd posts "line number (%d) < 0").
+pub(crate) const PD_TEXT_WRITE_LINE_REFUSAL: &str =
+    "a constant line number below 0 into `text set` or `text insert` (vanilla Pd posts \"line number < 0\") is not \
+     lowered in libpd / pdlang mode";
 
 /// `text sequence`'s `auto` (it plays the text on a clock, which the queue does not lower here).
 pub(crate) const PD_TEXT_SEQ_AUTO_REFUSAL: &str =
@@ -126,10 +151,12 @@ pub(crate) const PD_TEXT_SUB_REFUSAL: &str =
     "a `text` subcommand vanilla Pd does not know (it posts \"unknown function\" and makes no object), or one \
      that is not lowered, is not lowered in libpd / pdlang mode";
 
-/// A message that writes a `text define`'s contents.
+/// A `text define` method that is not lowered: `sort`, the files, a `set` / `addline` that leaves an unterminated
+/// line or whose atoms are not compile-time (a run-time symbol may be `;`, `,` or a `$` atom to `binbuf_restore`).
 pub(crate) const PD_TEXT_WRITER_REFUSAL: &str =
-    "a `clear`, `set`, `addline`, `sort`, `read` or `write` into `text define` (it writes the text at run time, or \
-     reads a file) is not lowered in libpd / pdlang mode";
+    "a `sort`, `read` or `write` into `text define`, a `clear`, `set` or `addline` into a `text define` without a \
+     name, or a `set` / `addline` whose atoms do not end in `;` or `,` or hold a run-time symbol or a `$` atom, is \
+     not lowered in libpd / pdlang mode";
 
 /// The pointer `text define` outputs, or a pointer client.
 pub(crate) const PD_TEXT_POINTER_REFUSAL: &str =
@@ -143,8 +170,8 @@ pub(crate) const PD_TEXT_NAME_INLET_REFUSAL: &str =
 
 /// A client with no text name (`text_client_getbuf` finds no buffer: nothing happens until a name inlet sets one).
 pub(crate) const PD_TEXT_NO_NAME_REFUSAL: &str =
-    "a `text get` / `text size` with no text name (vanilla Pd's box then reads nothing until its name inlet names \
-     one) is not lowered in libpd / pdlang mode";
+    "a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing \
+     until its name inlet names one) is not lowered in libpd / pdlang mode";
 
 /// A client naming no `text define` of the patch (Pd posts "text: couldn't find text buffer").
 pub(crate) const PD_TEXT_NOT_FOUND_REFUSAL: &str =
@@ -232,6 +259,38 @@ pub(crate) enum TextBox {
     Search { name: String, keys: Vec<SearchKey> },
     /// `text sequence NAME [-g] [-w sym | -w n]`.
     Sequence { name: String, cfg: SeqCfg },
+    /// `text set NAME [line [field]]` (`x_f1` 0 and `x_f2` -1 by default).
+    Set { name: String, f1: f32, f2: f32 },
+    /// `text insert NAME [line]` (`x_f1` 0 by default).
+    Insert { name: String, f1: f32 },
+    /// `text delete NAME`.
+    Delete(String),
+}
+
+impl TextBox {
+    /// The text a client names (`None` for `text define`).
+    pub(crate) fn client_name(&self) -> Option<&str> {
+        match self {
+            TextBox::Define(_) => None,
+            TextBox::Get { name, .. }
+            | TextBox::Size(name)
+            | TextBox::Tolist(name)
+            | TextBox::Search { name, .. }
+            | TextBox::Sequence { name, .. }
+            | TextBox::Set { name, .. }
+            | TextBox::Insert { name, .. }
+            | TextBox::Delete(name) => Some(name),
+        }
+    }
+
+    /// A client's name inlet (its rightmost, `symbolinlet_new`).
+    fn name_inlet(&self) -> usize {
+        match self {
+            TextBox::Get { .. } | TextBox::Set { .. } => 3,
+            TextBox::Insert { .. } => 2,
+            _ => 1,
+        }
+    }
 }
 
 /// A `text search` relation (`KB_EQ` .. `KB_NEAR`, x_text.c:1230-1235).
@@ -332,7 +391,41 @@ pub(crate) fn text_box(n: &Node) -> Result<TextBox, &'static str> {
                 TextBox::Size(name)
             })
         }
-        "set" | "insert" | "delete" | "fromlist" => Err(PD_TEXT_WRITER_BOX_REFUSAL),
+        "set" | "insert" | "delete" => {
+            // `text_set_new` / `text_insert_new` / `text_delete_new`: `text_client_argparse`, then the line and
+            // field numbers (a symbol or an extra argument posts).
+            let (name, rest) = match rest.first() {
+                Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
+                Some(Arg::Sym(s)) => (Some(s.clone()), &rest[1..]),
+                _ => (None, rest),
+            };
+            let nf = match sub {
+                "set" => 2,
+                "insert" => 1,
+                _ => 0,
+            };
+            if rest.len() > nf {
+                return Err(PD_TEXT_ARGS_REFUSAL);
+            }
+            let mut f = [0.0f32, -1.0f32];
+            for (k, x) in rest.iter().enumerate() {
+                match x {
+                    Arg::Num(v) => f[k] = *v as f32,
+                    Arg::Sym(_) => return Err(PD_TEXT_ARGS_REFUSAL),
+                }
+            }
+            let name = name.ok_or(PD_TEXT_NO_NAME_REFUSAL)?;
+            Ok(match sub {
+                "set" => TextBox::Set {
+                    name,
+                    f1: f[0],
+                    f2: f[1],
+                },
+                "insert" => TextBox::Insert { name, f1: f[0] },
+                _ => TextBox::Delete(name),
+            })
+        }
+        "fromlist" => Err(PD_TEXT_FROMLIST_REFUSAL),
         "tolist" | "search" | "sequence" => {
             let (name, rest) = match rest.first() {
                 Some(Arg::Sym(s)) if s == "-s" => return Err(PD_TEXT_POINTER_REFUSAL),
@@ -568,6 +661,100 @@ fn msg_sends_to(n: &Node, name: &str) -> bool {
         && n.body.windows(2).any(|w| w[0] == "\\;" && w[1] == name)
 }
 
+/// Is the text `name` written at run time? A `text set` / `insert` / `delete` names it, or a message into its `text
+/// define`'s left inlet can be `clear`, `set` or `addline`: an edge from anything but a message box, or a message
+/// box whose local part has a message led by one of them or by a `$` atom.
+pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
+    let writer = patch.nodes.iter().filter(|n| is_pd_text_box(n)).any(|n| {
+        matches!(
+            text_box(n),
+            Ok(b @ (TextBox::Set { .. } | TextBox::Insert { .. } | TextBox::Delete(_)))
+                if b.client_name() == Some(name)
+        )
+    });
+    if writer {
+        return true;
+    }
+    let defines: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            is_pd_text_box(n) && matches!(text_box(n), Ok(TextBox::Define(Some(m))) if m == name)
+        })
+        .map(|n| n.index)
+        .collect();
+    patch.edges.iter().any(|e| {
+        if !defines.contains(&e.dst_node) || e.dst_inlet != 0 {
+            return false;
+        }
+        let Some(s) = patch.node(e.src_node) else {
+            return true;
+        };
+        if !(s.kind == NodeKind::Placeholder && s.name == "msg") {
+            return true;
+        }
+        let local = s.body.split(|t| t == "\\;").next().unwrap_or(&[]);
+        local.split(|t| t == "\\,").any(|part| {
+            part.first().is_some_and(|t| {
+                matches!(t.as_str(), "clear" | "set" | "addline") || t.starts_with('$')
+            })
+        })
+    })
+}
+
+/// A line shape of a written text: the atom types (true = a symbol) and whether a `,` ends the line.
+pub(crate) type TxShape = (Vec<bool>, bool);
+
+/// The cells of one written text (docs/DESIGN-symbols.md section 3): the line count, the post-once flag of a
+/// dropped write, a shape index per line ([`TEXT_LINE_CAP`]) and the lines' atoms, `w` cells per line (a float, or
+/// a symbol's id).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TxCells {
+    pub(crate) cnt: u32,
+    pub(crate) posted: u32,
+    pub(crate) sh: u32,
+    pub(crate) at: u32,
+    pub(crate) w: u32,
+}
+
+/// The generation's written-text state ([`QSim::txt`]): each written text's line shapes (its `-k` lines' first,
+/// then those the writers make, in the order a probe generation first made them) and its cells once allocated. A
+/// probe generation appends every shape a writer makes that is not in the set yet and sets `grew`; the plan's
+/// generation finds every shape in it (the shape fixpoint, build_queue.rs `bq_text_shapes`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TxSim {
+    pub(crate) probe: bool,
+    pub(crate) shapes: std::collections::BTreeMap<String, Vec<TxShape>>,
+    pub(crate) grew: bool,
+    pub(crate) cells: std::collections::BTreeMap<String, TxCells>,
+}
+
+/// The shape fixpoint's start: each written text of `patch` with the shapes of its `-k` lines (empty when the patch
+/// writes no text).
+pub(crate) fn text_shape_seed(patch: &Patch) -> TxSim {
+    let mut t = TxSim::default();
+    if let Ok(defs) = text_defs(patch) {
+        for (name, _, lines) in defs {
+            if text_written(patch, &name) {
+                let mut v: Vec<TxShape> = Vec::new();
+                for l in &lines {
+                    let s = (l.shape(), l.comma);
+                    if !v.contains(&s) {
+                        v.push(s);
+                    }
+                }
+                t.shapes.insert(name, v);
+            }
+        }
+    }
+    t
+}
+
+/// The `-k` contents of a written text as cells hold them: every line terminated, at most [`TEXT_LINE_CAP`].
+fn written_contents_ok(raw: &[Raw], lines: usize) -> bool {
+    lines <= TEXT_LINE_CAP && raw.last().is_none_or(|a| !matches!(a, Raw::A(_)))
+}
+
 /// The first `text` box of a libpd / pdlang-mode patch that the run-time queue does not lower, and why (module doc).
 pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
     let defs = match text_defs(patch) {
@@ -577,6 +764,12 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
     for (name, n, lines) in &defs {
         if line_shapes(lines).0.len() > TEXT_SHAPE_CAP {
             return Some((n, PD_TEXT_SHAPE_CAP_REFUSAL.to_string()));
+        }
+        if text_written(patch, name) {
+            let ok = text_raw(&n.body).is_ok_and(|r| written_contents_ok(&r, lines.len()));
+            if !ok {
+                return Some((n, PD_TEXT_WRITTEN_CONTENTS_REFUSAL.to_string()));
+            }
         }
         if let Some(s) = patch.nodes.iter().find(|s| {
             (s.kind == NodeKind::Object
@@ -607,32 +800,44 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
                 }
                 continue;
             }
-            TextBox::Get { .. } => 3,
-            TextBox::Size(_)
-            | TextBox::Tolist(_)
-            | TextBox::Search { .. }
-            | TextBox::Sequence { .. } => 1,
+            _ => b.name_inlet(),
         };
-        let name = match &b {
-            TextBox::Get { name, .. }
-            | TextBox::Size(name)
-            | TextBox::Tolist(name)
-            | TextBox::Search { name, .. }
-            | TextBox::Sequence { name, .. } => name,
-            TextBox::Define(_) => unreachable!(),
-        };
+        let name = b.client_name().expect("a client");
         if !defs.iter().any(|(m, _, _)| m == name) {
             return Some((n, PD_TEXT_NOT_FOUND_REFUSAL.to_string()));
         }
-        if patch
-            .edges
-            .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == name_inlet)
-        {
+        let fed = |k: usize| {
+            patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == n.index && e.dst_inlet == k)
+        };
+        if fed(name_inlet) {
             return Some((n, PD_TEXT_NAME_INLET_REFUSAL.to_string()));
+        }
+        if let Some(w) = written_client_refusal(&b, fed, text_written(patch, name)) {
+            return Some((n, w.to_string()));
         }
     }
     None
+}
+
+/// Why client `b` of a text (`written` at run time or not) is refused for what its inlets are fed (`fed`), if so.
+fn written_client_refusal(
+    b: &TextBox,
+    fed: impl Fn(usize) -> bool,
+    written: bool,
+) -> Option<&'static str> {
+    match b {
+        TextBox::Set { .. } if fed(2) => Some(PD_TEXT_SET_FIELD_REFUSAL),
+        TextBox::Tolist(_) | TextBox::Search { .. } | TextBox::Sequence { .. } if written => {
+            Some(PD_TEXT_WRITTEN_READER_REFUSAL)
+        }
+        TextBox::Get { .. } if written && (fed(1) || fed(2)) => {
+            Some(PD_TEXT_WRITTEN_READER_REFUSAL)
+        }
+        _ => None,
+    }
 }
 
 /// The float of a float message (a float, `float x`, a one-float list), as Pd's float method / float inlet takes it.
@@ -1145,8 +1350,29 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let b = text_box(n).map_err(|w| cerr(n, w))?;
+        if let Some(name) = b.client_name() {
+            if inlet == b.name_inlet() {
+                return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
+            }
+            let written = text_written(self.p, name);
+            let fed = |k: usize| {
+                self.p
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == node && e.dst_inlet == k)
+            };
+            if let Some(w) = written_client_refusal(&b, fed, written) {
+                return Err(cerr(n, w));
+            }
+            if written {
+                return self.pd_text_written_q(node, n, &b, name, inlet, msg, out, depth);
+            }
+        }
         match b {
             TextBox::Define(_) => self.pd_text_define_q(node, n, inlet, msg, out, depth),
+            TextBox::Set { .. } | TextBox::Insert { .. } | TextBox::Delete(_) => {
+                unreachable!("a writer's text is written")
+            }
             TextBox::Size(name) => {
                 let lines = text_named(self.p, &name).map_err(|w| cerr(n, w))?;
                 self.pd_text_size_q(node, n, &name, &lines, inlet, msg, out, depth)
@@ -1212,9 +1438,13 @@ impl<'a> QSim<'a> {
                 self.emit(node, 0, &[QAtom::Sym("(pointer)".into())], out, depth)
             }
             ("send" | "frompointer" | "topointer", _) => Err(cerr(n, PD_TEXT_POINTER_REFUSAL)),
-            ("clear" | "set" | "addline" | "sort" | "read" | "write", _) => {
-                Err(cerr(n, PD_TEXT_WRITER_REFUSAL))
-            }
+            ("clear" | "set" | "addline", _) => match text_box(n) {
+                Ok(TextBox::Define(Some(name))) if text_written(self.p, &name) => {
+                    self.tx_define_write(n, &name, sel, &msg[1..], out)
+                }
+                _ => Err(cerr(n, PD_TEXT_WRITER_REFUSAL)),
+            },
+            ("sort" | "read" | "write", _) => Err(cerr(n, PD_TEXT_WRITER_REFUSAL)),
             _ => Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
         }
     }
@@ -2193,6 +2423,772 @@ impl<'a> QSim<'a> {
                 }
                 todo.extend(self.out.keys().filter(|(s, _)| *s == d).copied());
             }
+        }
+        Ok(())
+    }
+}
+
+/// One `binbuf_restore`d line of a `text define` `set` / `addline` message: its atoms and whether `,` ends it.
+type TxNewLine = (Vec<QAtom>, bool);
+
+/// The lines of the atoms of a `set` / `addline` message (`binbuf_restore`: the symbols `;` / `,` end a line), or
+/// `None` when they end in an unterminated line or hold a run-time symbol or a `$` atom (module doc).
+fn restored_lines(args: &[QAtom]) -> Option<Vec<TxNewLine>> {
+    let mut lines = Vec::new();
+    let mut cur = Vec::new();
+    for a in args {
+        match a {
+            QAtom::Sym(s) if s == ";" || s == "," => {
+                lines.push((std::mem::take(&mut cur), s == ","));
+            }
+            QAtom::Sym(s) if s.contains('$') => return None,
+            QAtom::Sym(_) | QAtom::F(_) => cur.push(a.clone()),
+            QAtom::Id(_) | QAtom::Bang => return None,
+        }
+    }
+    cur.is_empty().then_some(lines)
+}
+
+impl<'a> QSim<'a> {
+    /// A message into client `b` of the written text `name` (module doc, "Written texts").
+    #[allow(clippy::too_many_arguments)]
+    fn pd_text_written_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        b: &TextBox,
+        name: &str,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        match (b, inlet) {
+            (TextBox::Size(_), 0) => self.tx_size_q(node, n, name, msg, out, depth),
+            (TextBox::Get { f1, f2, .. }, 0) => {
+                self.tx_get_q(node, n, name, (*f1, *f2), msg, out, depth)
+            }
+            (TextBox::Set { f1, .. } | TextBox::Insert { f1, .. }, 1) => {
+                let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+                let c = self.text_box_cells(node, &[*f1]);
+                self.push(out, QStmt::Store(c, f))
+            }
+            (TextBox::Set { f1, f2, .. }, 0) => {
+                let lf = self.tx_line_arg(node, n, *f1, out)?;
+                self.tx_set_q(n, name, lf, *f2, msg, out)
+            }
+            (TextBox::Insert { f1, .. }, 0) => {
+                let lf = self.tx_line_arg(node, n, *f1, out)?;
+                self.tx_insert_q(n, name, lf, msg, out)
+            }
+            (TextBox::Delete(_), 0) => self.tx_delete_q(n, name, msg, out),
+            (TextBox::Set { .. }, 2) => Err(cerr(n, PD_TEXT_SET_FIELD_REFUSAL)),
+            _ => Err(cerr(n, PD_TEXT_WRITTEN_READER_REFUSAL)),
+        }
+    }
+
+    /// The line shapes of the written text `name` so far.
+    fn tx_shapes(&self, name: &str) -> Vec<TxShape> {
+        self.txt.shapes.get(name).cloned().unwrap_or_default()
+    }
+
+    /// The index of line shape `sh` of the written text `name`: a probe generation adds a shape it has not seen.
+    fn tx_shape_ix(&mut self, n: &Node, name: &str, sh: TxShape) -> Result<usize, String> {
+        let probe = self.txt.probe;
+        let v = self.txt.shapes.entry(name.to_string()).or_default();
+        if let Some(k) = v.iter().position(|x| *x == sh) {
+            return Ok(k);
+        }
+        if !probe {
+            return Err(cerr(
+                n,
+                "a line shape of a written text that the shape fixpoint did not find (internal)",
+            ));
+        }
+        v.push(sh);
+        self.txt.grew = true;
+        Ok(v.len() - 1)
+    }
+
+    /// The cells of the written text `name` ([`TxCells`]), allocated at first use and initialised to its `-k`
+    /// contents (each symbol as its id).
+    fn tx_cells(&mut self, n: &Node, name: &str) -> Result<TxCells, String> {
+        if let Some(c) = self.txt.cells.get(name) {
+            return Ok(*c);
+        }
+        let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
+        let lines = text_named(self.p, name).map_err(|w| cerr(n, w))?;
+        if !written_contents_ok(&raw, lines.len()) {
+            return Err(cerr(n, PD_TEXT_WRITTEN_CONTENTS_REFUSAL));
+        }
+        let mut ix = Vec::with_capacity(lines.len());
+        for l in &lines {
+            ix.push(self.tx_shape_ix(n, name, (l.shape(), l.comma))?);
+        }
+        let w = self
+            .tx_shapes(name)
+            .iter()
+            .map(|s| s.0.len())
+            .max()
+            .unwrap_or(0);
+        let cap = TEXT_LINE_CAP;
+        let base = self.cells.len() as u32;
+        let mut init = vec![0.0f32; 2 + cap + cap * w];
+        init[0] = lines.len() as f32;
+        for (i, l) in lines.iter().enumerate() {
+            init[2 + i] = ix[i] as f32;
+            for (j, a) in l.atoms.iter().enumerate() {
+                init[2 + cap + i * w + j] = match a {
+                    TxAtom::F(v) => *v,
+                    TxAtom::S(s) => self.syms.intern(s) as f32,
+                };
+            }
+        }
+        self.cells.extend(init);
+        let c = TxCells {
+            cnt: base,
+            posted: base + 1,
+            sh: base + 2,
+            at: base + 2 + cap as u32,
+            w: w as u32,
+        };
+        self.txt.cells.insert(name.to_string(), c);
+        Ok(c)
+    }
+
+    /// The flat atom index `i * w + j` of field `j` of line `i`.
+    fn tx_at(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        i: &QV,
+        j: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        if let QV::K(x) = i {
+            return Ok(QV::K(*x * c.w as f32 + j as f32));
+        }
+        let r = self.bin(n, out, BinOp::Mul, i.clone(), QV::K(c.w as f32))?;
+        if j == 0 {
+            return Ok(r);
+        }
+        self.bin(n, out, BinOp::Add, r, QV::K(j as f32))
+    }
+
+    /// 1 when `f` names an existing line of `cnt` (`(int) f` in `0 .. cnt`: `f > -1 && f < cnt`, false for NaN).
+    fn tx_line_ok(
+        &mut self,
+        n: &Node,
+        f: &QV,
+        cnt: &QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        let g = self.bin(n, out, BinOp::Gt, f.clone(), QV::K(-1.0))?;
+        if g == QV::K(0.0) {
+            return Ok(g);
+        }
+        let h = self.bin(n, out, BinOp::Lt, f.clone(), cnt.clone())?;
+        self.bin(n, out, BinOp::Mul, g, h)
+    }
+
+    /// The line `(int) f` of a float [`Self::tx_line_ok`] admitted (below [`TEXT_LINE_CAP`]).
+    fn tx_line_ix(&mut self, f: &QV, out: &mut Vec<QStmt>) -> Result<QV, String> {
+        self.text_line_ix(f, TEXT_LINE_CAP, out)
+    }
+
+    /// The fields `from ..` of line `i` with the types `sh`, as the message `outlet_list` sends.
+    fn tx_line_msg(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        sh: &[bool],
+        i: &QV,
+        from: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<Vec<QAtom>, String> {
+        let mut atoms = Vec::with_capacity(sh.len());
+        for (j, is_sym) in sh.iter().enumerate() {
+            let ix = self.tx_at(n, c, i, from + j, out)?;
+            let v = self.let_(out, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+            atoms.push(if *is_sym { QAtom::Id(v) } else { QAtom::F(v) });
+        }
+        Ok(list_msg(atoms))
+    }
+
+    /// A dispatch on the shape index `s` over `k` shapes: `body(q)` for shape `q` (the last one the chain's else).
+    fn tx_dispatch(
+        &mut self,
+        n: &Node,
+        s: &QV,
+        k: usize,
+        out: &mut Vec<QStmt>,
+        mut body: impl FnMut(&mut Self, usize, &mut Vec<QStmt>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if k > TEXT_SHAPE_CAP {
+            return Err(cerr(n, PD_TEXT_SHAPE_CAP_REFUSAL));
+        }
+        let mut chain: Vec<QStmt> = Vec::new();
+        for q in (0..k).rev() {
+            let mut a = Vec::new();
+            body(self, q, &mut a)?;
+            chain = if q + 1 == k {
+                a
+            } else {
+                self.nstmt += 1;
+                vec![QStmt::If(
+                    QCond::BitsEq(s.clone(), (q as f32).to_bits()),
+                    a,
+                    chain,
+                )]
+            };
+        }
+        for st in chain {
+            self.push(out, st)?;
+        }
+        Ok(())
+    }
+
+    /// A per-shape value `vals[q]` at the shape index `s`: a constant when all are equal, else a lookup in the
+    /// text's rodata table `what`.
+    fn tx_per_shape(
+        &mut self,
+        name: &str,
+        what: &str,
+        vals: Vec<f32>,
+        s: &QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        if vals.iter().all(|x| *x == vals[0]) {
+            return Ok(QV::K(vals[0]));
+        }
+        let t = self.text_table(name, what, vals);
+        self.let_(out, QE::TabRead(t, s.clone()))
+    }
+
+    /// `text size` of a written text: a bang the line count, a float line `(int) f`'s atoms or -1.
+    fn tx_size_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let c = self.tx_cells(n, name)?;
+        if is_bang_msg(msg) {
+            let v = self.let_(out, QE::Load(c.cnt))?;
+            return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+        }
+        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let ok = self.tx_line_ok(n, &f, &cnt, out)?;
+        let shapes = self.tx_shapes(name);
+        self.text_if(
+            ok,
+            out,
+            |s, o| {
+                if shapes.is_empty() {
+                    return Ok(());
+                }
+                let i = s.tx_line_ix(&f, o)?;
+                let sv = s.let_(o, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i))?;
+                let lens = shapes.iter().map(|x| x.0.len() as f32).collect();
+                let v = s.tx_per_shape(name, "wlen", lens, &sv, o)?;
+                s.emit(node, 0, &[QAtom::F(v)], o, depth)
+            },
+            |s, o| s.emit(node, 0, &[QAtom::F(QV::K(-1.0))], o, depth),
+        )
+    }
+
+    /// `text get` of a written text, its field number and count the creation arguments (module doc).
+    #[allow(clippy::too_many_arguments)]
+    fn tx_get_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        (f1, f2): (f32, f32),
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let c = self.tx_cells(n, name)?;
+        let shapes = self.tx_shapes(name);
+        let whole = f1 < 0.0;
+        let (sf, nf) = (x86_cvtt(f1), x86_cvtt(f2));
+        if !whole
+            && (nf < 0
+                || shapes
+                    .iter()
+                    .any(|s| sf as i64 + nf as i64 > s.0.len() as i64))
+        {
+            return Err(cerr(n, PD_TEXT_FIELD_REFUSAL));
+        }
+        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let ok = self.tx_line_ok(n, &f, &cnt, out)?;
+        self.text_if(
+            ok,
+            out,
+            |s, o| {
+                if shapes.is_empty() {
+                    return Ok(());
+                }
+                let i = s.tx_line_ix(&f, o)?;
+                let sv = s.let_(o, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+                if whole {
+                    let terms = shapes.iter().map(|x| if x.1 { 1.0 } else { 0.0 }).collect();
+                    let t = s.tx_per_shape(name, "wterm", terms, &sv, o)?;
+                    s.emit(node, 1, &[QAtom::F(t)], o, depth)?;
+                }
+                s.tx_dispatch(n, &sv, shapes.len(), o, |s, q, o| {
+                    let sh = &shapes[q].0;
+                    let (from, sh) = if whole {
+                        (0, &sh[..])
+                    } else {
+                        (sf as usize, &sh[sf as usize..(sf + nf) as usize])
+                    };
+                    let m = s.tx_line_msg(n, &c, sh, &i, from, o)?;
+                    s.emit(node, 0, &m, o, depth)
+                })
+            },
+            |s, o| {
+                if !whole {
+                    return Ok(());
+                }
+                s.emit(node, 1, &[QAtom::F(QV::K(2.0))], o, depth)?;
+                s.emit(node, 0, &[QAtom::Bang], o, depth)
+            },
+        )
+    }
+
+    /// `text set` / `text insert`'s line number: the creation argument, or the cell its float inlet sets (a
+    /// constant below 0 is refused: Pd posts).
+    fn tx_line_arg(
+        &mut self,
+        node: usize,
+        n: &Node,
+        f1: f32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        let fed = self
+            .p
+            .edges
+            .iter()
+            .any(|e| e.dst_node == node && e.dst_inlet == 1);
+        if fed {
+            let c = self.text_box_cells(node, &[f1]);
+            return self.let_(out, QE::Load(c));
+        }
+        if !(f1 > -1.0) {
+            return Err(cerr(n, PD_TEXT_WRITE_LINE_REFUSAL));
+        }
+        Ok(QV::K(f1))
+    }
+
+    /// The types and values of a writer's list atoms (a symbol as its id).
+    fn tx_vals(&mut self, n: &Node, args: &[QAtom]) -> Result<(Vec<bool>, Vec<QV>), String> {
+        let mut ty = Vec::with_capacity(args.len());
+        let mut vals = Vec::with_capacity(args.len());
+        for a in args {
+            let (t, v) = match a {
+                QAtom::F(v) => (false, v.clone()),
+                QAtom::Sym(s) => (true, QV::K(self.syms.intern(s) as f32)),
+                QAtom::Id(v) => (true, v.clone()),
+                QAtom::Bang => return Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+            };
+            ty.push(t);
+            vals.push(v);
+        }
+        Ok((ty, vals))
+    }
+
+    /// Line `i`'s shape index (`sh`, when it changes) and its fields `from ..` (`vals`).
+    #[allow(clippy::too_many_arguments)]
+    fn tx_store_line(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        i: &QV,
+        sh: Option<QV>,
+        vals: &[QV],
+        from: usize,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        if let Some(v) = sh {
+            self.push(
+                out,
+                QStmt::StoreAt {
+                    base: c.sh,
+                    len: TEXT_LINE_CAP as u32,
+                    idx: i.clone(),
+                    v,
+                },
+            )?;
+        }
+        for (j, v) in vals.iter().enumerate() {
+            // Only a probe generation's text can be narrower than a line it writes (its plan is not kept).
+            if from + j >= c.w as usize {
+                break;
+            }
+            let idx = self.tx_at(n, c, i, from + j, out)?;
+            self.push(
+                out,
+                QStmt::StoreAt {
+                    base: c.at,
+                    len: TEXT_LINE_CAP as u32 * c.w,
+                    idx,
+                    v: v.clone(),
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    /// A write past [`TEXT_LINE_CAP`] lines: nothing, and the first one of the text posts (docs/DESIGN-compat.md).
+    fn tx_overflow(&mut self, c: &TxCells, name: &str, out: &mut Vec<QStmt>) -> Result<(), String> {
+        let p = self.let_(out, QE::Load(c.posted))?;
+        let atoms = [
+            "text".to_string(),
+            format!("{}:", name),
+            "line".to_string(),
+            "capacity".to_string(),
+            TEXT_LINE_CAP.to_string(),
+            "full:".to_string(),
+            "write".to_string(),
+            "dropped".to_string(),
+        ]
+        .into_iter()
+        .map(QAtom::Sym)
+        .collect();
+        let mut a = Vec::new();
+        self.push(
+            &mut a,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )?;
+        self.push(&mut a, QStmt::Store(c.posted, QV::K(1.0)))?;
+        self.push(
+            out,
+            QStmt::If(QCond::BitsEq(p, 0.0f32.to_bits()), a, Vec::new()),
+        )
+    }
+
+    /// A new last line of shape index `k` and values `vals`, or [`Self::tx_overflow`] when the text is full.
+    fn tx_append(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        name: &str,
+        k: usize,
+        vals: &[QV],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let room = self.bin(n, out, BinOp::Lt, cnt.clone(), QV::K(TEXT_LINE_CAP as f32))?;
+        self.text_if(
+            room,
+            out,
+            |s, o| {
+                s.tx_store_line(n, c, &cnt, Some(QV::K(k as f32)), vals, 0, o)?;
+                let c1 = s.bin(n, o, BinOp::Add, cnt.clone(), QV::K(1.0))?;
+                s.push(o, QStmt::Store(c.cnt, c1))
+            },
+            |s, o| s.tx_overflow(c, name, o),
+        )
+    }
+
+    /// Copy line `src` (its shape index and `w` atoms) onto line `dst`.
+    fn tx_copy_line(
+        &mut self,
+        c: &TxCells,
+        src: u32,
+        dst: u32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let v = self.let_(out, QE::Load(c.sh + src))?;
+        self.push(out, QStmt::Store(c.sh + dst, v))?;
+        for a in 0..c.w {
+            let v = self.let_(out, QE::Load(c.at + src * c.w + a))?;
+            self.push(out, QStmt::Store(c.at + dst * c.w + a, v))?;
+        }
+        Ok(())
+    }
+
+    /// `memmove` of lines `p .. cnt - 1` one line up (`text_insert_list`), unrolled over the capacity.
+    fn tx_shift_up(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        p: &QV,
+        cnt: &QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        for j in (1..TEXT_LINE_CAP as u32).rev() {
+            let g = self.bin(n, out, BinOp::Gt, QV::K(j as f32), p.clone())?;
+            if g == QV::K(0.0) {
+                continue;
+            }
+            let h = self.bin(n, out, BinOp::Lte, QV::K(j as f32), cnt.clone())?;
+            let m = self.bin(n, out, BinOp::Mul, g, h)?;
+            let mut a = Vec::new();
+            self.tx_copy_line(c, j - 1, j, &mut a)?;
+            self.push(out, QStmt::If(QCond::NonZero(m), a, Vec::new()))?;
+        }
+        Ok(())
+    }
+
+    /// `memmove` of lines `i + 1 .. cnt - 1` one line down (`text_delete_float`), unrolled over the capacity.
+    fn tx_shift_down(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        i: &QV,
+        cnt: &QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        for j in 0..TEXT_LINE_CAP as u32 - 1 {
+            let g = self.bin(n, out, BinOp::Gte, QV::K(j as f32), i.clone())?;
+            if g == QV::K(0.0) {
+                continue;
+            }
+            let h = self.bin(n, out, BinOp::Lt, QV::K((j + 1) as f32), cnt.clone())?;
+            let m = self.bin(n, out, BinOp::Mul, g, h)?;
+            let mut a = Vec::new();
+            self.tx_copy_line(c, j + 1, j, &mut a)?;
+            self.push(out, QStmt::If(QCond::NonZero(m), a, Vec::new()))?;
+        }
+        Ok(())
+    }
+
+    /// `text set` (`text_set_list`, x_text.c:910-983) at line number `lf`, field number `f2` (module doc).
+    fn tx_set_q(
+        &mut self,
+        n: &Node,
+        name: &str,
+        lf: QV,
+        f2: f32,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let args = search_args(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let (ty, vals) = self.tx_vals(n, &args)?;
+        let c = self.tx_cells(n, name)?;
+        let fieldno = x86_cvtt(f2);
+        let valid = self.bin(n, out, BinOp::Gt, lf.clone(), QV::K(-1.0))?;
+        self.text_if(
+            valid,
+            out,
+            |s, o| {
+                let cnt = s.let_(o, QE::Load(c.cnt))?;
+                let inl = s.bin(n, o, BinOp::Lt, lf.clone(), cnt)?;
+                if fieldno < 0 {
+                    // The whole line: replaced (its terminator kept), or a new last line past the end.
+                    s.text_if(
+                        inl,
+                        o,
+                        |s, o| s.tx_set_line(n, &c, name, &lf, &ty, &vals, o),
+                        |s, o| {
+                            let k = s.tx_shape_ix(n, name, (ty.clone(), false))?;
+                            s.tx_append(n, &c, name, k, &vals, o)
+                        },
+                    )
+                } else {
+                    // Fields from `fieldno` of an existing line (past the end Pd posts: nothing here).
+                    s.text_if(
+                        inl,
+                        o,
+                        |s, o| s.tx_set_fields(n, &c, name, &lf, fieldno as usize, &ty, &vals, o),
+                        |_, _| Ok(()),
+                    )
+                }
+            },
+            // A run-time line number below 0: Pd posts, nothing here.
+            |_, _| Ok(()),
+        )
+    }
+
+    /// `text set`'s whole-line replacement of the existing line `(int) lf`: its new shape keeps the old line's
+    /// terminator.
+    #[allow(clippy::too_many_arguments)]
+    fn tx_set_line(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        name: &str,
+        lf: &QV,
+        ty: &[bool],
+        vals: &[QV],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let shapes = self.tx_shapes(name);
+        if shapes.is_empty() {
+            return Ok(());
+        }
+        let mut map = Vec::with_capacity(shapes.len());
+        for (_, comma) in &shapes {
+            map.push(self.tx_shape_ix(n, name, (ty.to_vec(), *comma))? as f32);
+        }
+        let i = self.tx_line_ix(lf, out)?;
+        let sv = if map.iter().all(|x| *x == map[0]) {
+            QV::K(map[0])
+        } else {
+            let old = self.let_(out, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+            let what = format!(
+                "wset{}",
+                ty.iter()
+                    .map(|t| if *t { 's' } else { 'f' })
+                    .collect::<String>()
+            );
+            self.tx_per_shape(name, &what, map, &old, out)?
+        };
+        self.tx_store_line(n, c, &i, Some(sv), vals, 0, out)
+    }
+
+    /// `text set`'s field write from field `fieldno` of the existing line `(int) lf`: a dispatch on its shape (a
+    /// field past the line's end Pd posts: nothing here; the atoms past the line's end are dropped, as in Pd).
+    #[allow(clippy::too_many_arguments)]
+    fn tx_set_fields(
+        &mut self,
+        n: &Node,
+        c: &TxCells,
+        name: &str,
+        lf: &QV,
+        fieldno: usize,
+        ty: &[bool],
+        vals: &[QV],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let shapes = self.tx_shapes(name);
+        if shapes.is_empty() {
+            return Ok(());
+        }
+        let i = self.tx_line_ix(lf, out)?;
+        let old = self.let_(out, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+        self.tx_dispatch(n, &old, shapes.len(), out, |s, q, o| {
+            let (oty, comma) = &shapes[q];
+            if fieldno >= oty.len() {
+                return Ok(());
+            }
+            let m = ty.len().min(oty.len() - fieldno);
+            let mut nty = oty.clone();
+            nty[fieldno..fieldno + m].copy_from_slice(&ty[..m]);
+            let k = s.tx_shape_ix(n, name, (nty, *comma))?;
+            let sh = (k != q).then_some(QV::K(k as f32));
+            s.tx_store_line(n, c, &i, sh, &vals[..m], fieldno, o)
+        })
+    }
+
+    /// `text insert` (`text_insert_list`, x_text.c:1022-1052) at line number `lf`: a new line before line `(int)
+    /// lf`, or after the last one past the end.
+    fn tx_insert_q(
+        &mut self,
+        n: &Node,
+        name: &str,
+        lf: QV,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let args = search_args(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let (ty, vals) = self.tx_vals(n, &args)?;
+        let c = self.tx_cells(n, name)?;
+        let k = self.tx_shape_ix(n, name, (ty, false))?;
+        let valid = self.bin(n, out, BinOp::Gt, lf.clone(), QV::K(-1.0))?;
+        self.text_if(
+            valid,
+            out,
+            |s, o| {
+                let cnt = s.let_(o, QE::Load(c.cnt))?;
+                let room = s.bin(n, o, BinOp::Lt, cnt.clone(), QV::K(TEXT_LINE_CAP as f32))?;
+                s.text_if(
+                    room,
+                    o,
+                    |s, o| {
+                        // At or past the end (a constant at or past the capacity always is): the new last line.
+                        let past = matches!(lf, QV::K(x) if x >= TEXT_LINE_CAP as f32);
+                        let p = if past {
+                            cnt.clone()
+                        } else {
+                            let inl = s.bin(n, o, BinOp::Lt, lf.clone(), cnt.clone())?;
+                            let ix = s.let_(o, QE::PdIdx(TEXT_LINE_CAP as u32, lf.clone()))?;
+                            let a = s.bin(n, o, BinOp::Mul, inl.clone(), ix)?;
+                            let ni = s.bin(n, o, BinOp::Sub, QV::K(1.0), inl)?;
+                            let b = s.bin(n, o, BinOp::Mul, ni, cnt.clone())?;
+                            let p = s.bin(n, o, BinOp::Add, a, b)?;
+                            s.tx_shift_up(n, &c, &p, &cnt, o)?;
+                            p
+                        };
+                        s.tx_store_line(n, &c, &p, Some(QV::K(k as f32)), &vals, 0, o)?;
+                        let c1 = s.bin(n, o, BinOp::Add, cnt.clone(), QV::K(1.0))?;
+                        s.push(o, QStmt::Store(c.cnt, c1))
+                    },
+                    |s, o| s.tx_overflow(&c, name, o),
+                )
+            },
+            // A run-time line number below 0: Pd posts, nothing here.
+            |_, _| Ok(()),
+        )
+    }
+
+    /// `text delete` (`text_delete_float`, x_text.c:1077-1102): below 0 every line, else line `(int) f` (past the
+    /// end Pd posts: nothing here).
+    fn tx_delete_q(
+        &mut self,
+        n: &Node,
+        name: &str,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let f = text_float(msg).ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let c = self.tx_cells(n, name)?;
+        let valid = self.bin(n, out, BinOp::Gt, f.clone(), QV::K(-1.0))?;
+        self.text_if(
+            valid,
+            out,
+            |s, o| {
+                let cnt = s.let_(o, QE::Load(c.cnt))?;
+                let inl = s.bin(n, o, BinOp::Lt, f.clone(), cnt.clone())?;
+                s.text_if(
+                    inl,
+                    o,
+                    |s, o| {
+                        let i = s.tx_line_ix(&f, o)?;
+                        s.tx_shift_down(n, &c, &i, &cnt, o)?;
+                        let c1 = s.bin(n, o, BinOp::Sub, cnt.clone(), QV::K(1.0))?;
+                        s.push(o, QStmt::Store(c.cnt, c1))
+                    },
+                    |_, _| Ok(()),
+                )
+            },
+            |s, o| s.push(o, QStmt::Store(c.cnt, QV::K(0.0))),
+        )
+    }
+
+    /// `text define`'s `clear` (`binbuf_clear`), `set` (cleared, then the restored lines) and `addline` (the restored
+    /// lines appended) on a written text.
+    fn tx_define_write(
+        &mut self,
+        n: &Node,
+        name: &str,
+        sel: &str,
+        args: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let c = self.tx_cells(n, name)?;
+        if sel == "clear" {
+            return self.push(out, QStmt::Store(c.cnt, QV::K(0.0)));
+        }
+        let lines = restored_lines(args).ok_or_else(|| cerr(n, PD_TEXT_WRITER_REFUSAL))?;
+        if sel == "set" {
+            self.push(out, QStmt::Store(c.cnt, QV::K(0.0)))?;
+        }
+        for (atoms, comma) in lines {
+            let (ty, vals) = self.tx_vals(n, &atoms)?;
+            let k = self.tx_shape_ix(n, name, (ty, comma))?;
+            self.tx_append(n, &c, name, k, &vals, out)?;
         }
         Ok(())
     }

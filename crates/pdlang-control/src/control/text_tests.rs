@@ -247,10 +247,8 @@ fn refuses(body: &str, why: &str) {
 #[test]
 fn every_other_use_is_refused_by_name() {
     let r = |reader: &str| reader_patch("1 2 \\;", reader, 2);
-    refuses(&r("text set \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
-    refuses(&r("text insert \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
-    refuses(&r("text delete \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
-    refuses(&r("text fromlist \\$0-t"), PD_TEXT_WRITER_BOX_REFUSAL);
+    // The writers `text set` / `insert` / `delete` are text3_tests.rs's; `text fromlist` stays refused (Q4).
+    refuses(&r("text fromlist \\$0-t"), PD_TEXT_FROMLIST_REFUSAL);
     // The whole-text clients (text2_tests.rs): a float into `text tolist` (bang only), `text sequence`'s `auto`.
     refuses(&r("text tolist \\$0-t"), PD_TEXT_MSG_REFUSAL);
     refuses(&r("text tolist"), PD_TEXT_CLIENT_NO_NAME_REFUSAL);
@@ -332,14 +330,8 @@ fn text_define_takes_click_close_and_a_bang_into_print_only() {
         ));
         assert_eq!(prints(&q, 48 * 35), vec!["p: (pointer)"]);
     }
-    for w in [
-        "clear",
-        "set 1 2",
-        "addline 3",
-        "sort",
-        "read f.txt",
-        "write f.txt",
-    ] {
+    // `clear` writes the text (text3_tests.rs); a `set` / `addline` from a message box leaves an unterminated line.
+    for w in ["set 1 2", "addline 3", "sort", "read f.txt", "write f.txt"] {
         refuses(
             &define_patch(["click", w, "close", "close"], "print p"),
             PD_TEXT_WRITER_REFUSAL,

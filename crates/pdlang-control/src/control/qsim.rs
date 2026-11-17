@@ -172,6 +172,8 @@ pub(super) struct QSim<'a> {
     /// The pd-mode `makefilename` state: the domains of each box's run-time inputs and, in a probe generation,
     /// the tables recording them (symvals/makefilename.rs).
     pub(super) mkfn: super::symvals::makefilename::MkSim,
+    /// The pd-mode texts written at run time: their line shapes (the shape fixpoint's) and cells (symvals/text.rs).
+    pub(super) txt: super::symvals::text::TxSim,
     /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
     /// binds; symvals.rs [`QSim::pd_value_switch`]).
     pub(super) name_cells: HashMap<usize, u32>,
