@@ -348,6 +348,58 @@ per-block parameters). 21 of the 69 draw a `random` / `noise~` stream that diffe
   Cloud_Delay by tens of dB) or F13 is the likely rest, **unknown** until S2 attributes it. The cross-check: the
   `gap` of the 44 non-random rows the plib run reports equals `gap.py`'s, from fresh builds.
 
+### pdlang `-fcompat=owl` against the oracle (measured in S2)
+
+`plib_report.py --oracle=owl --pdlang-mode=owl` (`harness/plib/README.md`): pdlang's side emitted with `-fcompat=owl`
+and driven as the oracle drives the fork's build (`harness/owl/pdlang_owl_shim.c`: the wrapper's parameters re-sent
+before every 32-frame block, OwlProgram's kernels linked in, the trace in OwlProgram's two-decimal format), with the
+oracle's own seeds, each tied to its box where the fork draws it (`owl_seeds`; the three rows S1b left at LIMIT,
+ACID_Groovebox, Harmonic_Sweep and `_Lich_tuplet_trigger_sequencer`, are mapped). The run, its table and the scripts:
+the loop's evidence dir `.10km/evidence/cycle193-worker2-5739eejw/` (`EV3/`; `owl_table.txt`, by `scripts/table.py`;
+the full report `gate-plib-20261117T021450-pdlang-25962.log`). `OWL_KERNELS` is empty and `-fcompat=owl`'s fast maths
+is `nnan` on min / max, so every compiled row renders the same as `--pdlang-mode=hvcc` under the same drive
+(`gate-plib-20261117T021927-pdlang-31338.log`). Summary: 70 rows, OWL-FAIL 0, REFUSED 19 (hvcc mode's 19), LIMIT 0,
+MATCH 8 (4_saw, Cloud_Delay, PD_Sine_Wave_Tutorial, GlitchyMonoLooper, improved_PD_template, Desktop_Sampler, Flanjoe,
+messydelay), MISMATCH 43.
+
+| Rows | compiled | `aN` >= 90 dB or inf | 60-90 | < 60 | trace equal | descriptor equal |
+|---|---|---|---|---|---|---|
+| kernel-free (section 5 list) | 23 | 20 | 1 | 2 | 23 | 7 |
+| reach a table kernel | 20 | 2 | 0 | 18 | 19 | 16 |
+| neither (the fork's IR or `cos~` differs) | 8 | 4 | 1 | 3 | 6 | 5 |
+
+The kernel-free rows (`aN` = SNR of pdlang's native render against the oracle's):
+
+- \>= 90 dB or inf (20): 4_saw 136.7, addi_seq inf, Desktop_Sampler inf, FlynnsFrontier 140.2, the six Gate_Logic
+  patches inf (silent, trace equal), GlitchyMonoLooper inf, improved_PD_template inf, `_LICH_2LFO_GATER` 147.2,
+  `_LICH_ADSR_envelope` inf, `_Lich_Dual_sample_and_hold` inf (silent), `_Lich_tuplet_trigger_sequencer` inf (ten
+  `random 100` and two `noise~`: the seed mapping), `_LICH_VCA_and_LFO_vibratto` 152.6, PD_Sine_Wave_Tutorial 142.8,
+  PhaseClocks 132.4, Wavefolder inf. The last two were S1b's `wrap` rows (8.3 and -8.3 dB against mainline): the
+  drive closes them.
+- PdSineOscTest 81.5 dB: OwlProgram's build flags. S1b's `kern` = 81.5 and `hv` = 145.8: the fork's C with libm and
+  no fast maths equals mainline; compiled with `-O3 -ffast-math` and `hv_fma_f` = `(a*b)+c` (8 `__hv_fma_f`, no table
+  kernel) it moves by 81.5 dB; pdlang's `owl` mode still fuses (`llvm.fma`). Step S4's O4.
+- MonoLooper 12.8 dB, PD_Sampler_Looper_tutorial 9.5 dB: signal order. Both write a `table` with `tabwrite~` and read
+  it with `tabread4~` in the same block; the pinned fork schedules the read before the write, mainline (and pdlang)
+  the write before the read (`EV3/looper_order.txt`: the `__hv_tabwrite_stoppable_f` / `__hv_tabread_if` order in
+  each process loop). The IR is the same (`EV/ir_compare.txt` SAME); S1b's `hv` 12.5 / 9.0 is this order. An `owl`-mode
+  rule would follow one draw of the fork's id-dependent order (section 3, "The fork is not deterministic"), so no
+  O-row is proposed; the rows stay listed.
+- REFUSED: modulAtron, `_Lich_Randelope` (hvcc mode's refusals).
+
+The trace (`natH`) is equal on all 23 kernel-free rows. The descriptor (`descN`) differs on 16 of them: F11 / O9 (the
+fork's `@owl` descriptor: its own order, no `raw` name, default 0 where pdlang reports the mid-range), step S5.
+
+The rows that reach a table kernel (O1-O3 unbuilt: expected low until they are), `aN` in dB: 5_oscillator 11.2,
+ACID_Groovebox 58.0, FmPerc -2.7, Fascination_I 12.2, `_Lich_Melsputter` 2.6, Fascination_III 4.8, Fascination_IV 0.4,
+FmDroneDelay -3.2, Kick_Drum -3.0, Fascination_V 15.0, `_Lich_TanhOD_Hyperbolic_Tangent_Overdive` 143.7 (sqrt only),
+Encrypter 36.8, Harmonic_Sweep -2.9, Liches_Brew_v1 -0.6, grstlzr 22.6, sawcv8stamp 15.7, sawcvstnoamp 14.3,
+Filtremolo 21.7, Jet_Engine 8.1, Flanjoe 99.0 (sqrt only). The other compiled rows: Cloud_Delay 138.1, messydelay
+192.9, Lich_DMTF 134.6, MagusCVTrigger inf (silent); Roto 76.8 and PD_Phaser 3.5 (F1, `cos~`), Granular_Delay -2.3
+(F1), `_LICH_Margot_Chorus` 20.8 (trace and descriptor differ too; cause **unknown**). F13's IR deltas: messydelay's
+moves nothing (192.9 dB); the other compiled F13 rows (5_oscillator, sawcv8stamp, sawcvstnoamp) reach `pow`, so their
+deltas cannot be told from the kernel until O2 is built; 1927, Holdstill, Dustbowl, SlowCollapse and Grost are refused.
+
 ## 6. Build steps
 
 Each step is one Worker task (about 100-150 tool calls), checked by the named check, in this order. S1a-S2 need no
@@ -357,7 +409,7 @@ compiler change; S3-S6 each change `src/` / `crates/` and keep hvcc mode's IR un
 |---|---|---|
 | S1a | Image: Python 2.7.18 + the fork's pinned requirements in `ci/Dockerfile`; `PDLANG_OWLPROG_SRC` / `C_OWLPROG` in `ci/container.sh` and `ci/README.md` "Inputs"; `harness/owl/fork_ref.sh <patch.pd> <out>` (section 3 steps 1-2, commit check) | inside the image, the fork generates C for 70 of 70 library patches (as `EV/fork_plib.txt`); an unmounted input stops with its note; `quick` passes |
 | S1b | **Done** (cycle 192). The oracle: the stub dir `harness/owl/oracle/`, the native compile (section 3 steps 3-4), the `owl-param-ref` route and its reference-store key in `harness/param_vectors.py`, `harness/plib/plib_report.py --oracle=owl` | the oracle renders all 70 library patches (a second run is all store hits); `harness/test_plib.py` `OwlKey` (the key moves with the fork tree, an OwlProgram file, the stub dir, a flag, and nothing else); the gap per patch: section 5. What S2's check needs from it: pdlang's side driven as the oracle is (the wrapper's per-32-frame parameter sends, in `harness/pdlang_param_shim.c` or a new shim: 16 rows move with it), the fork's `cRandom_init` order mapped to the patch's boxes (`plib_seeds` fails on 3 rows), the trace compared as text with OwlProgram's two-decimal `msg_ftoa`, and F13 / the `cos~` rows of section 5 attributed |
-| S2 | Mode plumbing (section 4): `CompatMode::Owl`, `follows_hvcc()`, `OWL_KERNELS` (empty), the driver, `-ffast-math` default on (after the parallel task's flag lands), `plib_report.py --pdlang-arg=-fcompat=owl` | hvcc-mode irdiff unchanged; `owl` report over the 70 rows against the owl oracle: the 25 kernel-free rows >= 90 dB (or each fall named), F13's deltas measured and attributed |
+| S2 | **Done**. Mode plumbing (section 4): `CompatMode::Owl`, `follows_hvcc()`, `OWL_KERNELS` (empty), the driver, `-ffast-math` default on; the check: `plib_report.py --oracle=owl --pdlang-mode=owl`, pdlang driven as the oracle (`harness/owl/pdlang_owl_shim.c`), seeds mapped where the fork draws them (`harness/owl/fork_seeds.py`, `owl_seeds`) | measured (section 5, "pdlang `-fcompat=owl` against the oracle"): 20 of the 23 kernel-free rows pdlang compiles >= 90 dB, the three falls named (PdSineOscTest: O4, step S4; MonoLooper, PD_Sampler_Looper_tutorial: the fork's signal order). Left: F13's deltas on 5_oscillator / sawcv8stamp / sawcvstnoamp until O2 is built; `_LICH_Margot_Chorus` unattributed; the descriptor rows (S5) |
 | S3 | O1-O3: `lower/owl.rs` `retarget_owl_maths`; the harness links OwlProgram's kernel sources into pdlang's renderer; thumbv7em link with `libowlprg.a` | unit tests (each libm name rewritten, nothing else); the `owl` report rows that reach a table kernel reach >= 90 dB; an ARM link resolves every kernel symbol |
 | S4 | O4 and O6: the fma split and the fork's 5th-order `cos~` | the 9 `cos~` rows and the 53 fma rows >= 90 dB in the `owl` report; unit test of the series constants |
 | S5 | O7-O11: `line~` stop, MIDI channel rules, `@owl` descriptor, GUI names, `pack` / `makenote` | probes per rule (line-exact traces against the oracle, in `harness/testdata/owl/`), descriptor equality on every `@owl` row |
