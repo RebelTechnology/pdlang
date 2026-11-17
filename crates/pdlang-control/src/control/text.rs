@@ -104,6 +104,10 @@ mod text2_tests;
 #[path = "text3_tests.rs"]
 mod text3_tests;
 
+#[cfg(test)]
+#[path = "text4_tests.rs"]
+mod text4_tests;
+
 /// The most line shapes a text may have, and the most fixed-shape messages one reader dispatches over: above it the
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
 pub(crate) const TEXT_SHAPE_CAP: usize = 64;
@@ -119,10 +123,10 @@ pub(crate) const PD_TEXT_FROMLIST_REFUSAL: &str =
     "`text fromlist` (it writes a whole text from one list of run-time length) is not lowered in libpd / pdlang \
      mode";
 
-/// A reader of a written text that is not lowered over run-time contents.
+/// A reader of a written text that is not lowered over run-time contents: `text tolist` (a list of run-time length)
+/// and `text sequence` (its onset is an atom index into a binbuf the writers reshape).
 pub(crate) const PD_TEXT_WRITTEN_READER_REFUSAL: &str =
-    "a `text tolist`, `text search` or `text sequence` of a text written at run time, or a `text get` of one whose \
-     field number or count comes from its inlets, is not lowered in libpd / pdlang mode";
+    "a `text tolist` or `text sequence` of a text written at run time is not lowered in libpd / pdlang mode";
 
 /// A written text whose `-k` contents end in an unterminated line, or hold more lines than the cap.
 pub(crate) const PD_TEXT_WRITTEN_CONTENTS_REFUSAL: &str =
