@@ -1344,6 +1344,11 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
         if let (true, PdV::F(x), Some(fname)) = (self.ff, a, pd_vec_float_fn(f)) {
             return PdV::F(libm_call_f32(self.c.m, b, f32t, fname, &[x]));
         }
+        if super::queue_gen::single_precision() {
+            if let Some(v) = self.call_vals_single(f, vs) {
+                return v;
+            }
+        }
         let is_int = matches!(a, PdV::I(_));
         let d = || self.to_f64(a);
         let db = || self.to_f64(vs[1]);
@@ -1451,6 +1456,73 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
             "ln" => fl(self.c.libm_f64("log", &[d()])),
             other => fl(self.c.libm_f64(other, &[d()])),
         }
+    }
+
+    /// `-fprecision=single`: [`Self::call_vals`]'s `(double)` functions in binary32, `func((float) x ...)` with the
+    /// float libm function (`powf`, `floorf`, ...; `nobuiltin`), a `long` argument converted to float; `min` / `max`
+    /// of a float compare in float. `None` where the double path computes no double value maths (`int`, `float`,
+    /// `fact`, `isinf` .., `abs`) or the result is an integer (`abs`, `min`, `max` of two longs: integer arithmetic,
+    /// unchanged).
+    fn call_vals_single(&self, f: &str, vs: &[PdV<'ctx>]) -> Option<PdV<'ctx>> {
+        let (b, m, i32t, f32t) = (self.c.b, self.c.m, self.c.i32t(), self.c.f32t());
+        let x = || self.to_f32(vs[0]);
+        let y = || self.to_f32(vs[1]);
+        let libf = |name: &str, args: &[FloatValue<'ctx>]| {
+            PdV::F(libm_call_f32(m, b, f32t, &format!("{name}f"), args))
+        };
+        Some(match f {
+            "isinf" | "isnan" | "finite" | "int" | "float" | "fact" | "abs" => return None,
+            "min" | "max" => {
+                if matches!((vs[0], vs[1]), (PdV::I(_), PdV::I(_))) {
+                    return None;
+                }
+                let (x, y) = (x(), y());
+                let gt = cmp(b, P::OGT, x, y);
+                let (t, u) = if f == "min" { (y, x) } else { (x, y) };
+                PdV::F(
+                    b.build_select(gt, t, u, "pe_mm")
+                        .unwrap()
+                        .into_float_value(),
+                )
+            }
+            "imodf" => PdV::F(self.c.intr("llvm.trunc.f32", f32t, &[x()])),
+            "modf" => {
+                let x = x();
+                let t = self.c.intr("llvm.trunc.f32", f32t, &[x]);
+                let fr = b.build_float_sub(x, t, "pe_fr").unwrap();
+                let ax = self.c.intr("llvm.fabs.f32", f32t, &[x]);
+                let inf = cmp(b, P::OEQ, ax, f32t.const_float(f64::INFINITY));
+                let fr = b
+                    .build_select(inf, f32t.const_float(0.0), fr, "pe_fri")
+                    .unwrap()
+                    .into_float_value();
+                PdV::F(self.c.intr("llvm.copysign.f32", f32t, &[fr, x]))
+            }
+            "ldexp" => {
+                let func = m.get_function("ldexpf").unwrap_or_else(|| {
+                    let t = f32t.fn_type(&[f32t.into(), i32t.into()], false);
+                    m.add_function("ldexpf", t, Some(Linkage::External))
+                });
+                let ei = self.ci(vs[1]);
+                let call = b
+                    .build_call(func, &[x().into(), ei.into()], "ldexpf")
+                    .unwrap();
+                let nb = m.get_context().create_enum_attribute(
+                    inkwell::attributes::Attribute::get_named_enum_kind_id("nobuiltin"),
+                    0,
+                );
+                call.add_attribute(inkwell::attributes::AttributeLoc::Function, nb);
+                PdV::F(
+                    call.try_as_basic_value()
+                        .basic()
+                        .unwrap()
+                        .into_float_value(),
+                )
+            }
+            "atan2" | "copysign" | "fmod" | "pow" | "remainder" => libf(f, &[x(), y()]),
+            "ln" => libf("log", &[x()]),
+            other => libf(other, &[x()]),
+        })
     }
 }
 
