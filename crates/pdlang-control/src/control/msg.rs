@@ -4,6 +4,8 @@ use super::{
     hash_atom, is_signal_obj, symhash_ok, Arg, BoxAtom, Edge, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
+use crate::pdparse::CompatMode;
+use pdlang_front::pdlex::{restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
 pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
@@ -204,6 +206,11 @@ pub(super) fn parse_msg_tokens(
 ) -> Result<Vec<BoxAtom>, String> {
     let mut out = Vec::new();
     for t in toks {
+        // A symbol atom `;` / `,`: only [`split_msg_in`]'s libpd / pdlang-mode split keeps one whole.
+        if let Some(s) = pd_sep_symbol(t).filter(|_| allow_sym) {
+            out.push(BoxAtom::Lit(MAtom::Sym(s.to_string())));
+            continue;
+        }
         if t.contains(',') || t.contains(';') {
             return Err(cerr(
                 n,
@@ -306,6 +313,57 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
         }
     }
     Ok(MsgSplit { local, remote })
+}
+
+/// libpd / pdlang mode: the symbol a raw message-box token holds when it is a symbol atom `;` / `,` (the file's
+/// `\\\;` / `\\\,`, Pd 0.51+): Pd's loaded box holds the symbol, not a separator (pdlex [`Restored`]).
+pub(crate) fn pd_sep_symbol(t: &str) -> Option<&'static str> {
+    if !(t.ends_with("\\;") || t.ends_with("\\,")) {
+        return None;
+    }
+    match restore_raw(t) {
+        Some(Restored::Symbol(s)) if s == ";" => Some(";"),
+        Some(Restored::Symbol(s)) if s == "," => Some(","),
+        _ => None,
+    }
+}
+
+/// A token no `.pd` atom spells (it holds NUL bytes), standing for a symbol-separator token through [`split_msg`].
+const PD_SEP_HOLD: &str = "\u{0}pdsep\u{0}";
+
+/// [`split_msg`] as the mode reads the box: in libpd / pdlang mode a symbol atom `;` / `,` ([`pd_sep_symbol`]) is
+/// one atom of its message (its raw token kept, [`parse_msg_tokens`] reads it), not a separator; hvcc mode splits
+/// the raw text as hvcc does.
+pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, String> {
+    if !compat.follows_pd() || !n.body.iter().any(|t| pd_sep_symbol(t).is_some()) {
+        return split_msg(n);
+    }
+    let mut held: Vec<String> = Vec::new();
+    let mut m = n.clone();
+    for t in m.body.iter_mut() {
+        if pd_sep_symbol(t).is_some() {
+            held.push(std::mem::replace(t, PD_SEP_HOLD.to_string()));
+        }
+    }
+    let mut sp = split_msg(&m)?;
+    let mut it = held.into_iter();
+    let toks = sp
+        .local
+        .iter_mut()
+        .flatten()
+        .chain(sp.remote.iter_mut().flat_map(|(_, m)| m.iter_mut()));
+    for t in toks {
+        if t == PD_SEP_HOLD {
+            *t = it.next().expect("one held token per placeholder");
+        }
+    }
+    if sp.remote.iter().any(|(r, _)| r == PD_SEP_HOLD) {
+        return Err(cerr(
+            n,
+            "a `;` remote message whose receiver name is the symbol `;` or `,` is not supported",
+        ));
+    }
+    Ok(sp)
 }
 
 /// Cycle 41: a control send / receive name (`s` / `send` / `r` / `receive`):

@@ -11,10 +11,10 @@ use super::{
     pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_tab_set_names,
     pd_table_contents, pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop,
     pd_value_cell_node, pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label,
-    random_seed_of, rt_binop, rt_binop_ok, split_msg, table_defs, trigger_casts, unop_eval,
-    unop_of, vcf_q_values, Arg, BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node,
-    NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay,
-    QProc, QShape, QStmt, QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY,
+    random_seed_of, rt_binop, rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of,
+    vcf_q_values, Arg, BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind,
+    Patch, PdArrayOp, PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc,
+    QShape, QStmt, QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY,
     HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS,
     HV_FLOOR, HV_IF, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABW_CMD,
     HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL,
@@ -936,7 +936,7 @@ impl<'a> QSim<'a> {
                     return self.pd_semi_box(node, n, parts, msg, out, depth);
                 }
             }
-            let sp = split_msg(n)?;
+            let sp = super::msg::split_msg_in(self.p.compat, n)?;
             if !sp.remote.is_empty() {
                 return Err(cerr(n, QUEUE_REMOTE_REFUSAL));
             }
