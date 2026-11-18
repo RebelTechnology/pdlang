@@ -35,7 +35,11 @@ pub(super) fn build_param_info<'ctx>(
         false,
     );
     let fty = i32t.fn_type(&[i32t.into(), ptrt.into()], false);
-    let f = module.add_function("pdlang_param_info", fty, Some(Linkage::External));
+    let f = module.add_function(
+        &crate::compile::entry_sym("pdlang_param_info"),
+        fty,
+        Some(Linkage::External),
+    );
     let idx = f.get_nth_param(0).unwrap().into_int_value();
     let info = f.get_nth_param(1).unwrap().into_pointer_value();
     let count = i32t.const_int(ps.len() as u64, false);

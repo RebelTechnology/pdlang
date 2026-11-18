@@ -150,9 +150,10 @@ const TABLE: &[Entry] = &[
 /// constants the module's own `pdlang_block_info` stores: the function is a switch on the index
 /// whose case blocks (named `b`, `b1`, ... in index order) each store the six struct fields in
 /// order, the size second. `None` when the module has no defined `pdlang_block_info` (the render
-/// ABI, which has no blocks).
-fn block_sizes(module: &Module) -> Option<Vec<u64>> {
-    let f = module.get_function("pdlang_block_info")?;
+/// ABI, which has no blocks). `prefix` is the entry-point prefix (`--symbol-prefix`): the defined
+/// function is `{prefix}pdlang_block_info`.
+fn block_sizes(module: &Module, prefix: &str) -> Option<Vec<u64>> {
+    let f = module.get_function(&format!("{}pdlang_block_info", prefix))?;
     if f.count_basic_blocks() == 0 {
         return None;
     }
@@ -266,19 +267,42 @@ fn target_check(triple: &str) -> String {
     h
 }
 
+/// `decl` with `prefix` inserted before the symbol name `base` (the function name in the C
+/// prototype), e.g. `void pdlang_init(void *ctx, double sr);` with base `pdlang_init` and prefix
+/// `foo_` becomes `void foo_pdlang_init(void *ctx, double sr);`. An empty prefix returns `decl`
+/// unchanged. The base name appears once in an entry's declaration (as the function name), so a
+/// plain first-occurrence replace is exact.
+fn prefixed_decl(decl: &str, base: &str, prefix: &str) -> String {
+    if prefix.is_empty() {
+        return decl.to_string();
+    }
+    decl.replacen(base, &format!("{}{}", prefix, base), 1)
+}
+
 /// The header for `module`, compiled from the patch `patch_name` for the target triple `triple`
-/// (the driver writes the header before any output stamps the module with its triple).
+/// (the driver writes the header before any output stamps the module with its triple). `prefix`
+/// is `--symbol-prefix`: the entry points the object DEFINES are `{prefix}pdlang_*` in the module
+/// and the header declares them under that name; the host-DEFINED hooks (`pdlang_host_print`,
+/// `pdlang_host_send`) and the `-fmath=host` maths imports keep their base names (the host
+/// provides them, shared between coexisting patches).
 pub(crate) fn generate(
     module: &Module,
     triple: &str,
     patch_name: &str,
     stem: &str,
+    prefix: &str,
 ) -> Result<String, String> {
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
     let mut maths: Vec<(String, String)> = Vec::new();
     for f in module.get_functions() {
-        let name = f.get_name().to_string_lossy().to_string();
+        let full = f.get_name().to_string_lossy().to_string();
+        // A defined entry point is `{prefix}pdlang_*`; strip the prefix to match the table (which
+        // holds the base names). An import (a host hook, a maths import) is never prefixed.
+        let name = match full.strip_prefix(prefix) {
+            Some(rest) if !prefix.is_empty() && f.count_basic_blocks() > 0 => rest.to_string(),
+            _ => full.clone(),
+        };
         if !name.starts_with("pdlang_") || name == "pdlang_render" {
             continue;
         }
@@ -287,7 +311,8 @@ pub(crate) fn generate(
         if local {
             continue;
         }
-        // `-fmath=host`'s maths imports (`pdlang_expf`, ...): their prototypes are libm's.
+        // `-fmath=host`'s maths imports (`pdlang_expf`, ...): their prototypes are libm's. They are
+        // never prefixed, so match on the full name.
         if !defined {
             if let Some(p) = hostmath::host_prototype(&name) {
                 maths.push((name, p));
@@ -342,7 +367,7 @@ pub(crate) fn generate(
             h.push('\n');
         }
     }
-    if let Some(sizes) = block_sizes(module) {
+    if let Some(sizes) = block_sizes(module, prefix) {
         h.push_str(
             "/* The block table at compile time (the same values pdlang_block_info returns), for a host\n * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */\n",
         );
@@ -355,7 +380,13 @@ pub(crate) fn generate(
     }
     h.push_str("/* The object defines these: the host calls them. */\n\n");
     for e in &exports {
-        h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+        // The entry point is `{prefix}<base>` in the object; declare it so (the prefix goes right
+        // before the symbol name in the C prototype). The host hooks below keep their base names.
+        h.push_str(&format!(
+            "/* {} */\n{}\n\n",
+            e.3,
+            prefixed_decl(e.2, e.0, prefix)
+        ));
     }
     if !imports.is_empty() {
         h.push_str("/* The host must define these: the object calls them. */\n\n");

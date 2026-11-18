@@ -76,13 +76,19 @@ pub struct Request<'a> {
     /// `-fprecision=`: set on the patch after the load; [`Precision::Single`] computes the pd modes'
     /// double maths in binary32 (docs/DESIGN-inexact.md section 5). hvcc mode ignores it.
     pub precision: Precision,
+    /// `--symbol-prefix=<id>`: prepended to the names of the entry points the module DEFINES
+    /// (`pdlang_init`, `pdlang_process`, ...; [`entry_sym`]), so two patches compiled with
+    /// different prefixes link into one binary without colliding. Empty (the default) leaves every
+    /// name exactly as it was, so default output is bit-identical. The host-DEFINED hooks
+    /// (`pdlang_host_print`, `pdlang_host_send`) and the `-fmath=host` imports (`pdlang_expf`, ...)
+    /// are NEVER prefixed: the host provides them and coexisting patches share them.
+    pub sym_prefix: &'a str,
 }
 
 thread_local! {
     /// The precision of the lowering running on this thread ([`with_lowering_precision`]).
     static LOWERING_PRECISION: std::cell::Cell<Precision> = const { std::cell::Cell::new(Precision::Double) };
 }
-
 /// The precision the pd-mode kernels of the lowering running on this thread compute in: what
 /// [`build`] took from the patch (`Precision::single_in` its mode) for its lowering call, `Double`
 /// outside one. The entry points `lower::build_*_module_from_graph_opts` take no precision of their
@@ -101,6 +107,44 @@ pub(crate) fn with_lowering_precision<R>(p: Precision, f: impl FnOnce() -> R) ->
         }
     }
     let _restore = Restore(LOWERING_PRECISION.with(|c| c.replace(p)));
+    f()
+}
+
+thread_local! {
+    /// The symbol prefix of the lowering running on this thread ([`with_lowering_sym_prefix`]).
+    static LOWERING_SYM_PREFIX: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The name of a module-DEFINED entry point `base` (`"pdlang_init"`, ...) under the symbol prefix
+/// of the lowering running on this thread: `format!("{prefix}{base}")`, `base` unchanged when the
+/// prefix is empty (the default, and every direct lowering call that is not inside
+/// [`with_lowering_sym_prefix`]). The single source of truth for a prefixed name: the define site
+/// (`abi.rs`, `build.rs`, `kernels.rs`) and the in-module `get_function` lookups all call it, so a
+/// name cannot be prefixed in one place and not another. Host-DEFINED hooks (`pdlang_host_print`,
+/// `pdlang_host_send`) and the `-fmath=host` imports (`pdlang_expf`, ...) do NOT go through it:
+/// the host provides them and coexisting patches share them.
+pub fn entry_sym(base: &str) -> String {
+    LOWERING_SYM_PREFIX.with(|p| {
+        let prefix = p.borrow();
+        if prefix.is_empty() {
+            base.to_string()
+        } else {
+            format!("{}{}", prefix, base)
+        }
+    })
+}
+
+/// Run `f` with [`entry_sym`]'s prefix set to `prefix`, then restore the previous value (on a
+/// panic too).
+pub(crate) fn with_lowering_sym_prefix<R>(prefix: &str, f: impl FnOnce() -> R) -> R {
+    struct Restore(String);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOWERING_SYM_PREFIX.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
+        }
+    }
+    let prev = LOWERING_SYM_PREFIX.with(|p| p.replace(prefix.to_string()));
+    let _restore = Restore(prev);
     f()
 }
 
@@ -183,8 +227,10 @@ pub fn build<'ctx, E>(
     } else {
         Precision::Double
     };
-    let lowered = with_lowering_precision(precision, || {
-        lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+    let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
+        with_lowering_precision(precision, || {
+            lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+        })
     });
     let module = match lowered {
         Ok(m) => m,
@@ -251,6 +297,7 @@ mod tests {
             finite_math_only: false,
             math_host: false,
             precision: Precision::Double,
+            sym_prefix: "",
         }
     }
 
@@ -343,5 +390,150 @@ mod tests {
             }
             _ => panic!("expected a lowering failure"),
         }
+    }
+
+    /// A patch with a `[print]` so the module imports the host hook `pdlang_host_print`, to prove
+    /// the hook is never prefixed.
+    const PRINTS: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 60 1;\n\
+                          #X obj 30 90 print hello;\n#X obj 30 120 osc~ 440;\n#X obj 30 150 dac~;\n\
+                          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+
+    /// The ctx-ABI entry points every patch defines (always present), by their `format!` base
+    /// names. The conditional ones (`pdlang_ctx_max_sr` with delay lines, `pdlang_num_inputs` /
+    /// `pdlang_process_in` with audio input, `pdlang_send_message` with a host receiver,
+    /// `pdlang_param_info` with host params) are covered by the driver header test on a patch that
+    /// has them.
+    const CTX_ENTRY_BASES: &[&str] = &[
+        "pdlang_ctx_size",
+        "pdlang_init",
+        "pdlang_init_blocks",
+        "pdlang_process",
+        "pdlang_block_info",
+    ];
+
+    fn ctx_module(text: &str, sym_prefix: &str) -> String {
+        let ctx = Context::create();
+        let mut r = req(text, Abi::Ctx);
+        r.sym_prefix = sym_prefix;
+        r.random_seeds = None;
+        let built = build(&ctx, &r, |_, _| -> Result<(), ()> { Ok(()) });
+        let m = match built {
+            Ok((m, _)) => m,
+            Err(Failure::Lower(e, _)) => panic!("lower failed: {e}"),
+            Err(Failure::Verify(e)) => panic!("verify failed: {e}"),
+            Err(Failure::Load(_)) => panic!("load failed"),
+            Err(Failure::Check(_)) => panic!("check failed"),
+        };
+        m.print_to_string().to_string()
+    }
+
+    /// Does the module define (a body) an external function named `name`?
+    fn defines(ir: &str, name: &str) -> bool {
+        ir.lines()
+            .any(|l| l.starts_with("define ") && l.contains(&format!("@{}(", name)))
+    }
+
+    /// `--symbol-prefix=foo_`: every defined ctx entry point is `foo_pdlang_*`, the base name is
+    /// gone, and the host hook `pdlang_host_print` (the object only imports it) keeps its name.
+    #[test]
+    fn sym_prefix_renames_defined_entry_points_only() {
+        let ir = ctx_module(PRINTS, "foo_");
+        for base in CTX_ENTRY_BASES {
+            assert!(
+                defines(&ir, &format!("foo_{}", base)),
+                "missing foo_{}\n{}",
+                base,
+                ir
+            );
+            assert!(
+                !defines(&ir, base),
+                "base name {} still defined\n{}",
+                base,
+                ir
+            );
+        }
+        // The host hook is an import (a bare `declare`), never defined and never prefixed.
+        assert!(
+            ir.contains("@pdlang_host_print("),
+            "host hook absent\n{}",
+            ir
+        );
+        assert!(
+            !ir.contains("@foo_pdlang_host_print("),
+            "host hook was prefixed\n{}",
+            ir
+        );
+    }
+
+    /// Empty prefix (the default): names are exactly today's, so default output is unchanged.
+    #[test]
+    fn empty_sym_prefix_keeps_base_names() {
+        let ir = ctx_module(PRINTS, "");
+        for base in CTX_ENTRY_BASES {
+            assert!(defines(&ir, base), "missing {}\n{}", base, ir);
+        }
+        assert!(ir.contains("@pdlang_host_print("), "{}", ir);
+        // No stray prefixed name leaked in.
+        assert!(!ir.contains("@foo_pdlang"), "{}", ir);
+    }
+
+    /// Two builds with different prefixes expose disjoint entry-point names: linking both into one
+    /// binary cannot collide on `pdlang_init` / `pdlang_process` / etc.
+    #[test]
+    fn two_prefixes_give_disjoint_entry_points() {
+        let a = ctx_module(OSC, "a_");
+        let b = ctx_module(OSC, "b_");
+        for base in CTX_ENTRY_BASES {
+            assert!(defines(&a, &format!("a_{}", base)), "{}", a);
+            assert!(!defines(&a, &format!("b_{}", base)), "{}", a);
+            assert!(defines(&b, &format!("b_{}", base)), "{}", b);
+            assert!(!defines(&b, &format!("a_{}", base)), "{}", b);
+        }
+    }
+
+    /// `pdlang_render` (the render ABI's single defined entry point) is prefixed too.
+    #[test]
+    fn sym_prefix_renames_render_entry_point() {
+        let on = ctx_or_render(OSC, Abi::Render, "foo_");
+        assert!(defines(&on, "foo_pdlang_render"), "{}", on);
+        assert!(!defines(&on, "pdlang_render"), "{}", on);
+        let off = ctx_or_render(OSC, Abi::Render, "");
+        assert!(defines(&off, "pdlang_render"), "{}", off);
+    }
+
+    /// The conditional entry points are prefixed too: a patch with a delay line
+    /// (`pdlang_ctx_max_sr`) and an `adc~` input (`pdlang_num_inputs`, `pdlang_process_in`).
+    #[test]
+    fn sym_prefix_renames_conditional_entry_points() {
+        // adc~ -> delwrite~/delread~ -> dac~: delay lines and an audio input.
+        let patch =
+            "#N canvas 0 0 450 300 12;\n#X obj 30 30 adc~;\n#X obj 30 60 delwrite~ d 100;\n\
+                     #X obj 30 90 delread~ d 10;\n#X obj 30 120 dac~;\n\
+                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+        let ir = ctx_module(patch, "foo_");
+        for base in [
+            "pdlang_ctx_max_sr",
+            "pdlang_num_inputs",
+            "pdlang_process_in",
+        ] {
+            assert!(
+                defines(&ir, &format!("foo_{}", base)),
+                "missing foo_{}\n{}",
+                base,
+                ir
+            );
+            assert!(!defines(&ir, base), "base {} still defined\n{}", base, ir);
+        }
+    }
+
+    fn ctx_or_render(text: &str, abi: Abi, sym_prefix: &str) -> String {
+        let ctx = Context::create();
+        let mut r = req(text, abi);
+        r.sym_prefix = sym_prefix;
+        r.random_seeds = None;
+        let (m, _) = build(&ctx, &r, |_, _| -> Result<(), ()> { Ok(()) })
+            .ok()
+            .expect("patch builds");
+        m.print_to_string().to_string()
     }
 }

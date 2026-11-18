@@ -501,13 +501,105 @@ fn emit_header_defines_the_block_table_for_a_ctx_module_only() {
     // The render ABI has no block table, so none of the defines.
     let ctx = inkwell::context::Context::create();
     let m = ctx.create_module("render");
-    let h = header::generate(&m, "x86_64-unknown-linux-gnu", "r.pd", "r").unwrap();
+    let h = header::generate(&m, "x86_64-unknown-linux-gnu", "r.pd", "r", "").unwrap();
     for absent in [
         "PDLANG_BLOCKS_ABI",
         "PDLANG_NUM_BLOCKS",
         "PDLANG_BLOCK_0_SIZE",
     ] {
         assert!(!h.contains(absent), "{} in a render-ABI header", absent);
+    }
+}
+
+/// A patch with `[print]` so the object imports the host hook `pdlang_host_print`.
+const PRINTS_PATCH: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 60 1;\n\
+#X obj 30 90 print hello;\n#X obj 30 120 osc~ 440;\n#X obj 30 150 dac~;\n\
+#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+
+/// `--symbol-prefix=foo_`: the emitted header declares the prefixed entry points (`foo_pdlang_init`,
+/// ...) and keeps the host hook `pdlang_host_print` unprefixed, consistent with the object.
+#[test]
+fn symbol_prefix_header_declares_prefixed_exports_and_unprefixed_hooks() {
+    let d = Dir::new("symprefix_header");
+    let pd = d.write("p.pd", PRINTS_PATCH);
+    let (rc, _, err) = drive(&[
+        "--symbol-prefix=foo_",
+        "-emit-header",
+        &pd,
+        "-o",
+        &d.p("p.o"),
+    ]);
+    assert_eq!(rc, 0, "{}", err);
+    let h = std::fs::read_to_string(d.p("p.h")).unwrap();
+    // The C declarations (not the /* comments */, which mention base names in prose).
+    let decls: Vec<&str> = h
+        .lines()
+        .filter(|l| l.ends_with(");") && !l.trim_start().starts_with("/*"))
+        .collect();
+    for base in [
+        "pdlang_ctx_size",
+        "pdlang_init",
+        "pdlang_init_blocks",
+        "pdlang_process",
+        "pdlang_block_info",
+    ] {
+        assert!(
+            decls.iter().any(|l| l.contains(&format!("foo_{}(", base))),
+            "no declaration of foo_{}\n{}",
+            base,
+            h
+        );
+        // No declaration uses the base name as the function name (only inside `foo_<base>`).
+        assert!(
+            decls
+                .iter()
+                .all(|l| !l.contains(&format!(" {}(", base)) && !l.contains(&format!("*{}(", base))),
+            "a declaration still uses the base {}\n{}",
+            base,
+            h
+        );
+    }
+    // The host hook is declared, unprefixed.
+    assert!(
+        decls.iter().any(|l| l.contains("pdlang_host_print(")),
+        "{}",
+        h
+    );
+    assert!(!h.contains("foo_pdlang_host_print"), "{}", h);
+}
+
+/// The default (no `--symbol-prefix`): the header declares the base names, bit-identical to today.
+#[test]
+fn no_symbol_prefix_header_uses_base_names() {
+    let d = Dir::new("symprefix_default");
+    let pd = d.write("p.pd", PRINTS_PATCH);
+    let (rc, _, err) = drive(&["-emit-header", &pd, "-o", &d.p("p.o")]);
+    assert_eq!(rc, 0, "{}", err);
+    let h = std::fs::read_to_string(d.p("p.h")).unwrap();
+    assert!(h.contains("pdlang_init("), "{}", h);
+    assert!(h.contains("pdlang_process("), "{}", h);
+    assert!(h.contains("pdlang_host_print("), "{}", h);
+    assert!(!h.contains("foo_pdlang"), "a prefix leaked in\n{}", h);
+}
+
+/// An invalid `--symbol-prefix` value is a usage error (exit 1), naming the flag; nothing is written.
+#[test]
+fn invalid_symbol_prefix_is_a_usage_error() {
+    let d = Dir::new("symprefix_bad");
+    let pd = d.write("p.pd", PRINTS_PATCH);
+    for bad in ["1foo", "a-b", "a b", "a.b"] {
+        let (rc, out, err) = drive(&[&format!("--symbol-prefix={}", bad), &pd, "-o", &d.p("p.o")]);
+        assert_eq!(rc, 1, "value '{}' should be rejected", bad);
+        assert!(out.is_empty());
+        assert!(
+            err.contains(&format!(
+                "invalid value '{}' in '--symbol-prefix={}'",
+                bad, bad
+            )),
+            "value '{}': {}",
+            bad,
+            err
+        );
     }
 }
 
@@ -984,7 +1076,7 @@ fn target_check_lines(h: &str) -> Vec<&str> {
 fn header_for(triple: &str) -> String {
     let ctx = inkwell::context::Context::create();
     let m = ctx.create_module("m");
-    header::generate(&m, triple, "p.pd", "p").unwrap()
+    header::generate(&m, triple, "p.pd", "p", "").unwrap()
 }
 
 /// The header for a triple defines `PDLANG_TARGET_TRIPLE` and, for an architecture it knows,

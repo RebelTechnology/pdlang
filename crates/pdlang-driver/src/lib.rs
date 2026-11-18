@@ -346,6 +346,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         math_host: false,
         // And Pd's double where Pd computes in double (the driver's `-fprecision=` is not theirs either).
         precision: compile::Precision::Double,
+        // The render commands never prefix the entry points (the public driver's `--symbol-prefix` is not theirs).
+        sym_prefix: "",
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated

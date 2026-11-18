@@ -35,6 +35,7 @@ fn module<'c>(
         finite_math_only: false,
         math_host: false,
         precision,
+        sym_prefix: "",
     };
     match build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
         Ok((m, _)) => m,
@@ -696,6 +697,7 @@ fn hvcc_ir(text: &str, precision: Precision) -> Result<String, ()> {
         finite_math_only: false,
         math_host: false,
         precision,
+        sym_prefix: "",
     };
     build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .map(|(m, _)| m.print_to_string().to_string())

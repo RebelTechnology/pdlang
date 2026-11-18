@@ -69,6 +69,13 @@ pub(crate) struct Options {
     /// `-fprecision=<double|single>`, the last one; `None` = not given (double in the pd modes).
     /// [`Options::precision`] is the resolved value.
     pub(crate) precision_flag: Option<pdlang_front::pdparse::Precision>,
+    /// `--symbol-prefix=<id>` (the last one wins): prepended to the names of the entry points the
+    /// object DEFINES (`pdlang_init`, ...), so two objects compiled with different prefixes link
+    /// into one binary without colliding. Empty (the default, no flag): today's names, so default
+    /// output is bit-identical. A C-identifier-safe value (letters, digits, underscore; not
+    /// starting with a digit); an invalid value is a `UsageError`. The host-DEFINED hooks
+    /// (`pdlang_host_print` / `pdlang_host_send`) and `-fmath=host`'s imports are never prefixed.
+    pub(crate) sym_prefix: String,
 }
 
 impl Options {
@@ -177,6 +184,15 @@ OPTIONS:
                           single changes nothing there and double is an error.
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
+  --symbol-prefix=<id>    Prepend <id> to the names of the entry points the object defines
+                          (pdlang_init, pdlang_process, ...), so two patches compiled with
+                          different prefixes link into one binary without colliding. <id> is a
+                          C identifier prefix (letters, digits, underscore; not a leading
+                          digit). The default is empty: the names are unchanged. The host hooks
+                          pdlang_host_print / pdlang_host_send and -fmath=host's imports
+                          (pdlang_expf, ...) are never prefixed: the host provides them and
+                          coexisting patches share them. -emit-header declares the prefixed
+                          entry points and the unprefixed hooks.
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -234,6 +250,7 @@ const KNOWN: &[&str] = &[
     "-fcompat=",
     "-fmath=",
     "-fprecision=",
+    "--symbol-prefix=",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -382,6 +399,35 @@ fn parse_precision(value: &str) -> Result<pdlang_front::pdparse::Precision, Usag
     })
 }
 
+/// The value of `--symbol-prefix=<id>`: a prefix prepended to the module-DEFINED entry points'
+/// names ([`pdlang_codegen::compile::entry_sym`]), so two objects compiled with different prefixes
+/// link into one binary without colliding. A C-identifier-safe string: ASCII letters, digits and
+/// underscore, not starting with a digit. Empty is valid (it is the default: no prefix). An
+/// invalid value is a `UsageError`, following the `parse_*` pattern.
+fn parse_sym_prefix(value: &str) -> Result<String, UsageError> {
+    let bad = |why: &str| {
+        Err(err(format!(
+            "invalid value '{}' in '--symbol-prefix={}': {}",
+            value, value, why
+        )))
+    };
+    if value.is_empty() {
+        return Ok(String::new());
+    }
+    let mut chars = value.chars();
+    let first = chars.next().unwrap();
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return bad("a prefix must start with a letter or underscore");
+    }
+    if value
+        .chars()
+        .any(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+    {
+        return bad("a prefix may hold only letters, digits and underscores");
+    }
+    Ok(value.to_string())
+}
+
 /// The error for `-fprecision=double` in hvcc mode (`mode` is the `-fcompat=` value).
 fn precision_double_error(mode: &str) -> UsageError {
     err(format!(
@@ -430,6 +476,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         finite_math: None,
         math_host: false,
         precision_flag: None,
+        sym_prefix: String::new(),
     };
     let mut inputs: Vec<String> = Vec::new();
     // `-march=<cpu>`, the last one; checked against the target after every option is read.
@@ -505,6 +552,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("-fmath=") => o.math_host = parse_math(&a["-fmath=".len()..])?,
             _ if a.starts_with("-fprecision=") => {
                 o.precision_flag = Some(parse_precision(&a["-fprecision=".len()..])?)
+            }
+            _ if a.starts_with("--symbol-prefix=") => {
+                o.sym_prefix = parse_sym_prefix(&a["--symbol-prefix=".len()..])?
             }
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
@@ -1017,5 +1067,36 @@ mod tests {
             );
         }
         assert_eq!(suggestion("--fprecision"), Some("-fprecision="));
+    }
+
+    /// `--symbol-prefix=<id>`: empty by default, a C-identifier prefix as given, the last one wins;
+    /// an invalid value is a usage error naming the flag, and a leading digit, a hyphen, a space or
+    /// a dot are each invalid.
+    #[test]
+    fn symbol_prefix_is_parsed() {
+        let pfx = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).sym_prefix
+        };
+        assert_eq!(pfx(&[]), "");
+        assert_eq!(pfx(&["--symbol-prefix="]), "");
+        assert_eq!(pfx(&["--symbol-prefix=foo_"]), "foo_");
+        assert_eq!(pfx(&["--symbol-prefix=_p1"]), "_p1");
+        assert_eq!(pfx(&["--symbol-prefix=A9"]), "A9");
+        // The last one wins.
+        assert_eq!(pfx(&["--symbol-prefix=a_", "--symbol-prefix=b_"]), "b_");
+        for bad in ["1foo", "a-b", "a b", "a.b", "pré_"] {
+            let a = format!("--symbol-prefix={bad}");
+            let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
+            assert!(
+                e.message.starts_with(&format!(
+                    "invalid value '{bad}' in '--symbol-prefix={bad}': "
+                )),
+                "value '{bad}': {}",
+                e.message
+            );
+            assert!(e.notes.is_empty(), "no note for '{bad}'");
+        }
     }
 }
