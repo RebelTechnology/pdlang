@@ -469,9 +469,18 @@ impl<'ctx> StateAlloc<'ctx> {
             .expect("pointer was allocated by this StateAlloc")
     }
 
-    /// Ctx ABI: bytes the host must allocate: the end of the last block (whole 16-byte units, at least one).
+    /// Ctx ABI: bytes the host must allocate: the end of the furthest-reaching block (whole 16-byte units, at
+    /// least one).
     pub(super) fn ctx_size(&self) -> u64 {
-        let end = self.block_layout().last().map_or(0, |(o, s)| o + s);
+        // `block_layout` is indexed by creation order; offsets are assigned in exposed order, so the last
+        // creation-order entry is not the highest-addressed block. Take the end of whichever block reaches
+        // furthest.
+        let end = self
+            .block_layout()
+            .iter()
+            .map(|(o, s)| o + s)
+            .max()
+            .unwrap_or(0);
         end.max(CTX_ALIGN)
     }
 }
