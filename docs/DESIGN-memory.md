@@ -496,6 +496,15 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
 - **B4. Header, documentation and a host example.** `-emit-header` (3.4), `docs/STATE-ABI.md` "Blocks",
   `docs/USER-GUIDE.md`, and `examples/host-c/` placing each block with its own allocation (and the allocator helper of
   3.5), checked against the one-ctx run in the example's gate leg.
+  **Done (cycle 206, w1-blocks-b4).** `header.rs` `block_sizes` reads each block's size from the constants of the
+  module's own `pdlang_block_info` (so the defines equal what the function returns), and `generate` writes
+  `PDLANG_BLOCKS_ABI 1`, `PDLANG_NUM_BLOCKS` and `PDLANG_BLOCK_<i>_SIZE` only when the module defines
+  `pdlang_block_info` (no render-ABI header has them). Test
+  `driver::tests::emit_header_defines_the_block_table_for_a_ctx_module_only` (a metro-written 1024-point table: 3
+  blocks, 4096 bytes for each table block; a module without the function: no defines). `examples/host-c/main.c` has
+  `place_blocks` (hot, control, SAMPLE smallest first, one `aligned_alloc` each) and `-DPDLANG_HOST_ONE_CTX` for the
+  flat form; `examples/check_example.py` builds both and compares the audio and stdout. STATE-ABI.md "Blocks" and the
+  user guide's "The ABI from the host's side" describe it. No codegen file changed, so no release irdiff.
 - **B5 (only if a measured patch needs it). The queue's node pool as a control block.** `QLayout`'s node regions
   leave the hot block (the head words, cells and pd words stay). Check: as B2, on the host-parameter rows.
 - **B6. OWL host.** `harness/owl/pdlang_owl_shim.c` and the OwlProgram wrapper allocate hot, control, then the

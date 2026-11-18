@@ -135,6 +135,44 @@ by a fixed-delay read. Example: verbatim `test-delwrite.pd` at the native defaul
 = **22 544**; at `--max-sample-rate=48000` (the thumbv7em default): 2815 + 1 + 4 words
 → **11 280**.
 
+## Blocks: `pdlang_block_info`, `pdlang_init_blocks` and the header defines
+
+Every ctx module (every target) exports the block API; the render ABI (`pdlang_render`) has none. A host that wants one flat
+allocation ignores it and keeps `pdlang_ctx_size()` / `pdlang_init(ctx, sr)`.
+
+**The block table.** `int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info)` returns the number of blocks and, for
+an `index` in range and `info != NULL`, fills one entry; `info == NULL` returns only the count, and an index out of range leaves
+`info` untouched. The entry:
+
+| field | meaning |
+|---|---|
+| `name` | for tools: `hot`, `table <name>`, `delwrite~ <slot>`, ... (a module constant) |
+| `size` | bytes, a multiple of 16 |
+| `align` | bytes, 16 |
+| `access` | `PDLANG_ACCESS_SAMPLE` (0): touched every sample; `PDLANG_ACCESS_CONTROL` (1): touched per message or tick only |
+| `per_sample` | estimated 4-byte accesses per sample, a rank between blocks and not a contract; 0 for CONTROL |
+| `offset` | the block's byte offset in the back-to-back layout `pdlang_init(ctx)` uses |
+
+Block 0 is the hot block. The other blocks follow by descending `per_sample`, ties smallest first; the block number is the
+index into the `blocks` array of `pdlang_init_blocks`.
+
+**Allocation order.** A host that places blocks in different memories allocates the hot block first, then the CONTROL blocks,
+then the SAMPLE blocks smallest first. Each block is `size` bytes at `align` alignment (16), owned and freed by the host; its
+contents before init are irrelevant.
+
+**Init.** `void pdlang_init_blocks(void *const *blocks, double sr)` takes `blocks[i]` as block `i`'s base. Every other entry
+point takes the hot block, `blocks[0]`, as its `ctx`. `pdlang_init(ctx, sr)` is the same call with `blocks[i] = (char *)ctx +
+offset_i`, so a ctx that is one allocation of `pdlang_ctx_size()` bytes and blocks placed separately render the same samples bit
+for bit (`examples/check_example.py` renders the example both ways and compares).
+
+**The header.** `-emit-header` writes, for a ctx module, `#define PDLANG_BLOCKS_ABI 1`, `#define PDLANG_NUM_BLOCKS <n>` and
+`#define PDLANG_BLOCK_<i>_SIZE <bytes>` for `i` in `0..n-1`: the values `pdlang_block_info` returns for `size`, for a host
+that allocates statically (firmware without a call to size at run time). A header of the render ABI defines none of them.
+
+**Versioning.** The API is additive: every older entry point keeps its name, signature and meaning. A host tests
+`PDLANG_BLOCKS_ABI` in the header (`#ifdef`); a later revision of the block API raises its value. There is no run-time version
+function.
+
 ## Delay lines and the compile-time max sample rate (cycle 32, Plan D62 Option A)
 
 ```c

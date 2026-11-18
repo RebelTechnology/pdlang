@@ -10,6 +10,7 @@
 //! (`pdlang_codegen::compile::hostmath::host_prototype`).
 
 use inkwell::module::{Linkage, Module};
+use inkwell::values::{BasicValueEnum, InstructionOpcode};
 use pdlang_codegen::compile::hostmath;
 
 /// Which side defines a symbol.
@@ -144,6 +145,39 @@ const TABLE: &[Entry] = &[
         "",
     ),
 ];
+
+/// The size in bytes of each block, in `pdlang_block_info` order (block 0 first), read from the
+/// constants the module's own `pdlang_block_info` stores: the function is a switch on the index
+/// whose case blocks (named `b`, `b1`, ... in index order) each store the six struct fields in
+/// order, the size second. `None` when the module has no defined `pdlang_block_info` (the render
+/// ABI, which has no blocks).
+fn block_sizes(module: &Module) -> Option<Vec<u64>> {
+    let f = module.get_function("pdlang_block_info")?;
+    if f.count_basic_blocks() == 0 {
+        return None;
+    }
+    let mut sizes = Vec::new();
+    for bb in f.get_basic_blocks() {
+        let name = bb.get_name().to_string_lossy().to_string();
+        let is_case = name
+            .strip_prefix('b')
+            .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()));
+        if !is_case {
+            continue;
+        }
+        let stored: Vec<u64> =
+            std::iter::successors(bb.get_first_instruction(), |i| i.get_next_instruction())
+                .filter(|i| i.get_opcode() == InstructionOpcode::Store)
+                .filter_map(|i| match i.get_operand(0).and_then(|o| o.value()) {
+                    Some(BasicValueEnum::IntValue(v)) => v.get_zero_extended_constant(),
+                    _ => None,
+                })
+                .collect();
+        // Stores in field order: name (a pointer, not counted here), size, align, access, per_sample, offset.
+        sizes.push(*stored.first()?);
+    }
+    Some(sizes)
+}
 
 /// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
 pub(crate) fn guard(stem: &str) -> String {
@@ -307,6 +341,17 @@ pub(crate) fn generate(
             h.push_str(e.4);
             h.push('\n');
         }
+    }
+    if let Some(sizes) = block_sizes(module) {
+        h.push_str(
+            "/* The block table at compile time (the same values pdlang_block_info returns), for a host\n * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */\n",
+        );
+        h.push_str("#define PDLANG_BLOCKS_ABI 1\n");
+        h.push_str(&format!("#define PDLANG_NUM_BLOCKS {}\n", sizes.len()));
+        for (i, s) in sizes.iter().enumerate() {
+            h.push_str(&format!("#define PDLANG_BLOCK_{}_SIZE {}\n", i, s));
+        }
+        h.push('\n');
     }
     h.push_str("/* The object defines these: the host calls them. */\n\n");
     for e in &exports {

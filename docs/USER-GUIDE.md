@@ -313,20 +313,32 @@ Link the host program with both objects and `-lm`: `cc -o host main.c acoustic.o
 The contract is [STATE-ABI.md](STATE-ABI.md); this section is the host's view, with the lines of `main.c` that do it. `main.c` is
 the working code; the snippets below are checked to be lines of it.
 
-**The ctx.** You own the patch's state. Ask the object how much (`pdlang_ctx_size`, always a multiple of 16), allocate it
-16-byte aligned and free it yourself. pdlang allocates nothing and keeps no state outside the ctx, so you can run any number of
-instances of the same patch, each with its own ctx.
+**The ctx.** You own the patch's state, which pdlang keeps in one or more **blocks**. `pdlang_block_info(0, NULL)` returns how
+many blocks the object has and `pdlang_block_info(i, &info)` describes block `i`: its `size` and `align` (16) in bytes, its
+`access` class (`PDLANG_ACCESS_SAMPLE` or `PDLANG_ACCESS_CONTROL`) and a ranking `per_sample`. Allocate each block with its
+own allocation (a heap with a small fast region then puts the most-touched blocks there: allocate block 0, the hot block,
+first, then the control blocks, then the sample blocks smallest first), and free them yourself. pdlang allocates nothing and
+keeps no state outside the blocks, so you can run any number of instances of the same patch, each with its own blocks. The
+header also has `PDLANG_NUM_BLOCKS` and `PDLANG_BLOCK_<i>_SIZE` for a host that places the blocks statically, and
+`PDLANG_BLOCKS_ABI` (1) to tell a header with the block API from one without.
 
 ```c from=examples/host-c/main.c
-const size_t size = (size_t)pdlang_ctx_size();
-void *ctx = aligned_alloc(16, size);
+void **blocks = (void **)calloc((size_t)nblocks, sizeof(void *));
+int placed = blocks != NULL && place_blocks(blocks, nblocks);
+void *ctx = placed ? blocks[0] : NULL; /* the instance handle every other call takes: the hot block */
 ```
 
-**Init.** `pdlang_init(ctx, sr)` sets every part of the state and everything that depends on the sample rate `sr`. Call it once
-before the first block. Calling it again resets the patch (phases, filters, delay lines) as if it had just started.
+`place_blocks` in `main.c` is the whole helper: it walks `pdlang_block_info` and allocates each block. A host that wants one
+flat allocation keeps the older form, `pdlang_ctx_size()` (always a multiple of 16) bytes, 16-byte aligned, and
+`pdlang_init(ctx, sr)`: the audio is the same bit for bit (`main.c` builds both ways; `examples/check_example.py` compares them).
+
+**Init.** `pdlang_init_blocks(blocks, sr)` (or `pdlang_init(ctx, sr)` for the flat form) sets every part of the state and
+everything that depends on the sample rate `sr`. Call it once before the first block. Calling it again resets the patch (phases,
+filters, delay lines) as if it had just started. Every other call (`pdlang_process`, `pdlang_send_message`) takes the hot block,
+`blocks[0]`, which is `ctx` in the flat form.
 
 ```c from=examples/host-c/main.c
-pdlang_init(ctx, sr);
+pdlang_init_blocks((void *const *)blocks, sr);
 ```
 
 **Process.** `pdlang_process(ctx, out, n)` renders one block of `n >= 1` frames. `out` holds `2 * n` floats: the left channel in

@@ -40,6 +40,44 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const 
   printf("\n");
 }
 
+#ifndef PDLANG_HOST_ONE_CTX
+/* Place every block of the state with its own allocation, in the order a tiered host wants them
+ * (hot block first, then control blocks, then the sample blocks smallest first: the first fit of
+ * a heap with a small fast region then puts the most-touched memory there). blocks[i] is block i's
+ * base, as pdlang_init_blocks expects; a plain malloc stands in for the host's allocator. Returns
+ * 0 when an allocation fails (the blocks allocated so far are in blocks[], the rest NULL). */
+static int place_blocks(void **blocks, int32_t n) {
+  for (int32_t i = 0; i < n; ++i) blocks[i] = NULL;
+  for (int32_t done = 0; done < n; ++done) {
+    int32_t pick = -1;
+    uint32_t pick_size = 0;
+    for (int32_t i = 0; i < n; ++i) {
+      pdlang_block_info_t info;
+      if (blocks[i]) continue;
+      pdlang_block_info(i, &info);
+      /* rank: 0 hot, 1 control, 2 sample; within a rank the smaller block first */
+      const int rank = i == 0 ? 0 : info.access == PDLANG_ACCESS_CONTROL ? 1 : 2;
+      int pick_rank = 3;
+      if (pick >= 0) {
+        pdlang_block_info_t p;
+        pdlang_block_info(pick, &p);
+        pick_rank = pick == 0 ? 0 : p.access == PDLANG_ACCESS_CONTROL ? 1 : 2;
+      }
+      if (rank < pick_rank || (rank == pick_rank && info.size < pick_size)) {
+        pick = i;
+        pick_size = info.size;
+      }
+    }
+    pdlang_block_info_t info;
+    pdlang_block_info(pick, &info);
+    /* size is a multiple of align, so C11 aligned_alloc is valid */
+    blocks[pick] = aligned_alloc(info.align, info.size);
+    if (!blocks[pick]) return 0;
+  }
+  return 1;
+}
+#endif
+
 /* Set the host parameter with the given hash. Returns 0 when the patch refused the message. */
 static int set_param(void *ctx, uint32_t hash, float value) {
   /* delay_ms = 0: the message takes effect at the first sample of the next block. */
@@ -64,19 +102,37 @@ int main(int argc, char **argv) {
   }
   g_sr = sr;
 
-  /* 1. The host owns the state: pdlang_ctx_size() bytes, 16-byte aligned (a multiple of 16, so
-   *    C11 aligned_alloc is valid). pdlang allocates nothing itself. */
+  /* 1. The host owns the state, one allocation per block. pdlang_block_info lists the blocks (block 0
+   *    is the hot block); place_blocks allocates each with its size and 16-byte alignment. pdlang
+   *    allocates nothing itself. (A host that wants one flat allocation calls pdlang_ctx_size() and
+   *    pdlang_init(ctx, sr) instead: the audio is the same bit for bit. Build with
+   *    -DPDLANG_HOST_ONE_CTX for that form.) */
   const size_t size = (size_t)pdlang_ctx_size();
+  const int32_t nblocks = pdlang_block_info(0, NULL); /* NULL: only the count */
+#ifdef PDLANG_BLOCKS_ABI
+  if (nblocks != PDLANG_NUM_BLOCKS) return 3; /* the header's compile-time table matches the object's */
+#endif
+#ifdef PDLANG_HOST_ONE_CTX
   void *ctx = aligned_alloc(16, size);
+  int placed = ctx != NULL;
+#else
+  void **blocks = (void **)calloc((size_t)nblocks, sizeof(void *));
+  int placed = blocks != NULL && place_blocks(blocks, nblocks);
+  void *ctx = placed ? blocks[0] : NULL; /* the instance handle every other call takes: the hot block */
+#endif
   float *block = (float *)malloc(2 * (size_t)bs * sizeof(float));
   FILE *out = fopen(out_path, "wb");
-  if (!ctx || !block || !out) {
+  if (!placed || !block || !out) {
     fprintf(stderr, "cannot allocate or open %s\n", out_path);
     return 3;
   }
 
   /* 2. Initialise before the first process call (this also resets all state). */
+#ifdef PDLANG_HOST_ONE_CTX
   pdlang_init(ctx, sr);
+#else
+  pdlang_init_blocks((void *const *)blocks, sr);
+#endif
 
   /* 3. Read the parameter descriptor: the patch declares what the host may set. */
   uint32_t freq_hash = 0;
@@ -118,6 +174,11 @@ int main(int argc, char **argv) {
   printf("rendered %d blocks of %d frames at %g Hz: ctx %zu bytes, peak L %.6f R %.6f\n", nblk, bs,
          sr, size, peak[0], peak[1]);
   free(block);
+#ifdef PDLANG_HOST_ONE_CTX
   free(ctx);
+#else
+  for (int32_t i = 0; i < nblocks; ++i) free(blocks[i]);
+  free(blocks);
+#endif
   return 0;
 }
