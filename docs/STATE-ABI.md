@@ -67,8 +67,18 @@ into `pdlang_init` at compile time.
 A flat array of 4-byte slots (every cell pdlang emits today is an `f32` or `i32`),
 slot `k` at byte offset `4*k`, addressed in IR as
 `bitcast (getelementptr inbounds i8, i8* %ctx, i32 4k) to T*`. Slots are assigned by
-the ONE state allocator (`StateAlloc::alloc`, lower.rs) in the order the
-`pdlang_render` path allocates its allocas, then the k-rate constants:
+the ONE state allocator (`StateAlloc::alloc`, lower/rt.rs) in the order the
+`pdlang_render` path allocates its allocas, then the k-rate constants.
+
+**Blocks** (docs/DESIGN-memory.md 2.1, 2.2). The ctx is a sequence of blocks laid out back to back. A slot of 256 words
+(1 KB) or more is a block of its own; every smaller slot is in the **hot block** (block 0), which comes first, at the
+next 4-byte word, in the order below. The exceptions: `q_state` (4r) stays in the hot block whatever its size, and a
+written table's slot (`pdtabwI_st`, `TABW_BUF` = 130 header words then its n points) with n >= 256 is split, the header
+a hot slot and the points the block `pdtabwI_st_pts` (with n < 256 it stays one hot slot). Every other block follows
+the hot block in allocation order, each at the next 16-byte boundary and a multiple of 16 bytes; `pdlang_ctx_size()`
+is the end of the last block (at least 16). So the slot orders below are the hot block's, with each large slot (a
+delay ring `delT_buf`, a `pdfexprI_st` of 256 words or more, a large control table `tabT_buf`, ...) moved after it. A
+module with no such slot has the single hot block, the layout below unchanged.
 
 | order | slots | type | per |
 |---|---|---|---|

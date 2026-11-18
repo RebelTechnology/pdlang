@@ -393,6 +393,22 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   identical on every row with no slot of 1 KB or more, and on the others differs only in ctx offsets and
   `pdlang_ctx_size` (each block rounded to 16); unit test: every slot inside its block, the hot block first, the
   blocks disjoint and inside `pdlang_ctx_size`; the full gate.
+  **Done.** `StateAlloc` (`lower/rt.rs`) records each slot's block; a block's pointer in `pdlang_init` is built at
+  offset 0 and given its offset by `StateAlloc::finish` once the last slot is allocated, so a module with only hot
+  slots builds the same IR. A split written table (`StateAlloc::alloc_tabw`) keeps addressing its points from the
+  header's pointer: every point index adds `FilterInstance::tabw_pts` (the header-to-points distance in words, 130
+  when unsplit) instead of `TABW_BUF`, which B2 replaces with the points block's base. Unit tests
+  `lower/rt/layout_tests.rs` (a delay, a pd-mode and an hvcc-mode `tabwrite~` looper, fexpr~, an hvcc-mode control
+  table, a queue patch with a 1 KB+ `q_state`; each ctx module also renders the render module's output bit for bit
+  with guard bytes after the ctx). Release `irdiff_mode.sh` vs master, default rows (1731 rows, 6962 comparisons
+  per mode): hvcc 157 differing (53 rows), libpd and pdlang 200 each (67 rows); every differing row has a slot of
+  1 KB or more other than `q_state` and every row without one is identical (checked from each row's slot list; 2
+  pd-mode rows with one are identical, their only large slot allocated last after a 16-aligned hot end). The
+  lowering's own IR (`-O0`) of those rows differs only in ctx offsets, `pdlang_ctx_size`, and, on a row with a split
+  written table, its points slot's pointer, its zeroing memset split in two and the points index constant; the
+  optimised IR also in what LLVM derives from the offsets (`initializes` ranges, merged memsets, thumbv7em's split
+  GEPs of offsets past 4095). pdref, plibpd and fmpd gates: 0 rows moved. Evidence: the loop repo's
+  `evidence/cycle202/w1-blocks/RESULTS.md`.
 - **B2. Base pointer words, `pdlang_init_blocks`, `pdlang_block_info`.** The hot pointer words of 2.3, `pdlang_init`
   as the wrapper, the table of 3.1. Check: a unit test that places the blocks of a delay patch, a looper and a queue
   patch in separate buffers (reverse order, gaps, 0xA5 guard bytes around each) and renders bit-identical output to
