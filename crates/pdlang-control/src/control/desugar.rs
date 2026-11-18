@@ -198,8 +198,18 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 /// argument indices (quotes86 DL31-DL35; PdParser.py:573-576 at hvcc 6fa166d): the box is a `knob` / `popmenu`.
 /// `else/knob` is renamed in every mode, `else/popmenu` in hvcc mode only (in libpd / pdlang mode it is ELSE's
 /// compiled object and keeps its own refusal, [`GUI_HVCC_ONLY`]). Renamed before every other rewrite; a patch
-/// without one is returned unchanged.
+/// without one is returned unchanged. In libpd / pdlang mode the result then goes through [`pd_class_aliases`]
+/// (vanilla Pd's class aliases and the bare iemgui boxes); hvcc mode is unchanged.
 pub fn else_knob_as_knob(patch: &Patch) -> Patch {
+    let p = else_knob_rename(patch);
+    if patch.compat.follows_pd() {
+        pd_class_aliases(&p)
+    } else {
+        p
+    }
+}
+
+fn else_knob_rename(patch: &Patch) -> Patch {
     let hv = patch.compat.follows_hvcc();
     let rename = |n: &Node| -> Option<&'static str> {
         if n.kind != NodeKind::Object {
@@ -218,6 +228,109 @@ pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     for n in p.nodes.iter_mut() {
         if let Some(to) = rename(n) {
             n.name = to.to_string();
+        }
+    }
+    p
+}
+
+/// Vanilla Pd's class aliases: `class_addcreator` makes each name create the same object as its target, from the
+/// same creation arguments (Pd 0.56-5, pure-data f009fd8d): `toggle` (src/g_toggle.c:381), `hslider` / `vslider`
+/// (src/g_slider.c:769-771; `slider_new` makes a name starting with 'v' vertical), `my_canvas` (src/g_mycanvas.c:338),
+/// `my_numbox` (src/g_numbox.c:761), `rdb` / `radiobut` / `radiobutton` (src/g_radio.c:686-690: `radio_new`, horizontal
+/// since the name does not start with 'v') and `fswap` (src/x_connective.c). `page` (src/g_canvas.c:2188:
+/// `subcanvas_new`, like `pd`) is read as `pd` where it closes a sub-canvas (`pdtree::pd_page_restores`); a lone `page`
+/// box, an empty sub-canvas, keeps its refusal like a lone `pd` one. `hdl` / `vdl` are not here: `dial_new` sets the
+/// radio's `x_compat`, which changes what it sends ([`HDL_VDL_REFUSAL`]).
+pub(crate) const PD_CLASS_ALIASES: &[(&str, &str)] = &[
+    ("toggle", "tgl"),
+    ("hslider", "hsl"),
+    ("vslider", "vsl"),
+    ("my_canvas", "cnv"),
+    ("my_numbox", "nbx"),
+    ("rdb", "hradio"),
+    ("radiobut", "hradio"),
+    ("radiobutton", "hradio"),
+    ("fswap", "swap"),
+];
+
+/// The record an iemgui box with no creation arguments stands for: each `*_new` takes its defaults when the argument
+/// count is not the saved record's (the `argc` branches of `toggle_new` src/g_toggle.c:326-366, `slider_new`
+/// src/g_slider.c:672-760, `my_numbox_new` src/g_numbox.c:675-750, `radio_donew` src/g_radio.c:596-670), and this is
+/// that state as a saved record: no send / receive / label name (`empty`), the init flag clear, a `tgl`'s nonzero
+/// value 1, a slider's range 0..127 (linear), an `nbx`'s range -1e+37..1e+37, a radio's 8 cells. The size, label
+/// position, font and colour fields are drawing state the lowering does not read.
+pub(crate) const PD_BARE_IEMGUI: &[(&str, &str)] = &[
+    (
+        "tgl",
+        "15 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 1",
+    ),
+    (
+        "hsl",
+        "128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1",
+    ),
+    (
+        "vsl",
+        "15 128 0 127 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1",
+    ),
+    (
+        "nbx",
+        "5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256",
+    ),
+    (
+        "hradio",
+        "15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+    ),
+    (
+        "vradio",
+        "15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0",
+    ),
+];
+
+/// The refusal of an `hdl` / `vdl` box in libpd / pdlang mode.
+pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` \
+     set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / \
+     `vradio` send a float); pdlang does not lower it";
+
+/// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
+/// iemgui box with no creation arguments (`tgl` `hsl` `vsl` `nbx` `hradio` `vradio`, after the renaming) takes the
+/// record of Pd's defaults ([`PD_BARE_IEMGUI`]), so every later rewrite sees the box Pd creates. A patch without one is
+/// returned unchanged.
+pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
+    let target = |n: &Node| -> Option<&'static str> {
+        if n.kind != NodeKind::Object {
+            return None;
+        }
+        PD_CLASS_ALIASES
+            .iter()
+            .find(|(a, _)| *a == n.name)
+            .map(|(_, t)| *t)
+    };
+    let bare = |name: &str, n: &Node| -> Option<&'static str> {
+        if n.kind != NodeKind::Object || !n.args.is_empty() {
+            return None;
+        }
+        PD_BARE_IEMGUI
+            .iter()
+            .find(|(c, _)| *c == name)
+            .map(|(_, r)| *r)
+    };
+    let touched = |n: &Node| target(n).is_some() || bare(&n.name, n).is_some();
+    if !patch.nodes.iter().any(touched) {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    for n in p.nodes.iter_mut() {
+        if let Some(t) = target(n) {
+            n.name = t.to_string();
+        }
+        if let Some(rec) = bare(&n.name.clone(), n) {
+            n.args = rec
+                .split(' ')
+                .map(|t| match t.parse::<f64>() {
+                    Ok(v) => Arg::Num(v),
+                    Err(_) => Arg::Sym(t.to_string()),
+                })
+                .collect();
         }
     }
     p
@@ -2357,3 +2470,7 @@ pub(super) fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) 
 #[cfg(test)]
 #[path = "desugar_popmenu_tests.rs"]
 mod desugar_popmenu_tests;
+
+#[cfg(test)]
+#[path = "desugar/guialias_tests.rs"]
+mod guialias_tests;

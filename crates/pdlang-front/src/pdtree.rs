@@ -987,12 +987,70 @@ pub fn load_patch_file_include(
     load_with(path, text, !compat.follows_hvcc(), dirs)
 }
 
+/// libpd / pdlang mode: vanilla Pd's `page` is an alias of `pd` (src/g_canvas.c:2188, `class_addcreator` of
+/// `subcanvas_new`), so a sub-canvas closed by `#X restore x y page ...` is read as one closed by `#X restore x y pd
+/// ...`: the fifth word of each such record becomes `pd`. A text without one is returned as it is.
+pub(crate) fn pd_page_restores(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("page") {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    // The byte range of the fifth word of a record that reads `#X restore x y page`, if it is one.
+    let page_word = |rec: &str, at: usize| -> Option<(usize, usize)> {
+        let mut words = Vec::with_capacity(5);
+        let mut start = None;
+        for (i, c) in rec.char_indices().chain(std::iter::once((rec.len(), ' '))) {
+            if c.is_whitespace() {
+                if let Some(s) = start.take() {
+                    words.push((s, i));
+                    if words.len() == 5 {
+                        break;
+                    }
+                }
+            } else if start.is_none() {
+                start = Some(i);
+            }
+        }
+        let w = |k: usize| words.get(k).map(|&(s, e)| &rec[s..e]);
+        let fifth = w(4)?;
+        (w(0) == Some("#X") && w(1) == Some("restore") && (fifth == "page" || fifth == "page,"))
+            .then(|| (at + words[4].0, at + words[4].0 + 4))
+    };
+    let b = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for i in 0..=b.len() {
+        if i == b.len() || (b[i] == b';' && (i == 0 || b[i - 1] != b'\\')) {
+            if let Some(s) = page_word(&text[start..i], start) {
+                spans.push(s);
+            }
+            start = i + 1;
+        }
+    }
+    if spans.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (s, e) in spans {
+        out.push_str(&text[at..s]);
+        out.push_str("pd");
+        at = e;
+    }
+    out.push_str(&text[at..]);
+    std::borrow::Cow::Owned(out)
+}
+
 fn load_with(
     path: &str,
     text: &str,
     builtin_first: bool,
     include: Vec<std::path::PathBuf>,
 ) -> Result<(Patch, LoadInfo), LoadError> {
+    let text: &str = &if builtin_first {
+        pd_page_restores(text)
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
     let root = PdFile::parse(path, text);
     let mut base = root.to_patch(PRODUCTION).map_err(LoadError::Parse)?;
     base.arrays = array_decls(&root);
@@ -2249,6 +2307,11 @@ impl Expander {
                 );
                 return None;
             }
+        };
+        let text = if self.builtin_first {
+            pd_page_restores(&text).into_owned()
+        } else {
+            text
         };
         let af = PdFile::parse(&fname, &text);
         // Cycle 166 (B57): in a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.

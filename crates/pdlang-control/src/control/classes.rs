@@ -819,7 +819,9 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                 {
                     continue;
                 }
-                if gui_named {
+                if matches!(c, "hdl" | "vdl") && patch.compat.follows_pd() {
+                    super::desugar::HDL_VDL_REFUSAL.to_string()
+                } else if gui_named {
                     format!(
                         "a `{}` with a send / receive name {}; hvcc knows the class (libs/pd/{}.pd)",
                         c, B50_NOT_LOWERED, c

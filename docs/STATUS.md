@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 200
+Last updated: cycle 202
 
 ## Legend
 
@@ -130,6 +130,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `symbolatom` | symbol box | subset | trace | trace |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | subset | trace | trace |
 | `cnv` | canvas (no lets) | full | trace | trace |
+| `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
+| `hdl` `vdl` | old dial (list output) | none | — | — |
 | `bang~` | bang per process() call | none | — | — |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
 | `midiin` `midirealtimein` | raw MIDI input | subset | trace | trace |
@@ -287,6 +289,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
 | A fed `tgl` as Pd's: a bang sends the record's nonzero (arg 14 of 14; a 0 is 1) when off or NaN, else +0; a float is stored and sent | PASS |
 | A fed init-on `tgl` with a nonzero other than 1 | refused |
+| A vanilla alias as its target (`toggle` is `tgl`, `rdb` is `hradio`, a `page` sub-canvas is `pd`, ...) | PASS |
+| A bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` (no creation arguments) as Pd's defaults | PASS |
+| `hdl` / `vdl` (Pd's old dial: `x_compat` list output) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
 | `delay` / `metro` / `timer` creation units: 1 ms only (no tempo, tempo 0, `1 msec` / `1 millisecond`, tempo <= 0, `ms`); any other tempo or unit | refused |
@@ -361,7 +366,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 86 of 87 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 117 of 119 listed |
+| Control objects whose Parser cell is not `none` | 117 of 121 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
