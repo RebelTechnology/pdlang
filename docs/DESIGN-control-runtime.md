@@ -577,6 +577,12 @@ set`, `unpack`, `sel`, stateful binops) through the cycle-43/44 value-object exp
 Receivers of `__hv_init` (every `loadbang`, the libraries' own included) fire deeper canvas first, then in parse order
 (`PdReceiveObject` priority `depth*1000 - instance`), so `metro`'s own loadbang sets its period before the user's bang.
 
+**A user `samplerate~` in hvcc mode.** hvcc builds it from libs/pd/samplerate~.pd, a control abstraction (any message
+into its inlet makes `[samplerate(` ask `system` for `(float) sr`), although its name ends in `~`. A hvcc-mode patch
+holding one, whose every class is lowered, goes to the queue FIRST (`plan.rs` `hv_samplerate_entry`); the expansion
+replaces the box before any edge is classified, so it is never taken for a signal object. A patch the queue refuses
+keeps the static / timed text. The pd modes keep the class refused.
+
 **`pipe` under `-fcompat=libpd` (cycle 108).** A user `pipe`'s `__delay` takes Pd's `pipe_list` instead of hvcc's copy of
 the whole message (`qsim.rs` `pd_pipe_msg`; the rule and its Pd source lines are in `docs/DESIGN-pd-ticks.md`, "`pipe`
 bang as built"): the slot's stored float is a state cell of the `__delay` node; a bang schedules it, a float or an
