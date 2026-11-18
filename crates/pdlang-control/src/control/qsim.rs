@@ -1772,7 +1772,7 @@ impl<'a> QSim<'a> {
                 // stores NAME's index. A run-time `set $k` box makes the list run-time (`rt`) and the id analysis
                 // narrows its declared-table candidates (`pd_sig_tab_names`); a constant `set` among such boxes still
                 // names a table of the list.
-                let (names, rt, _) = self.pd_sig_tab_names(node, n)?;
+                let (names, rt) = self.pd_sig_tab_names(node, n)?;
                 match names.iter().position(|t| t == x) {
                     Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
                     // A reader a run-time `set $k` re-targets has the empty sentinel last; a constant `set` naming no

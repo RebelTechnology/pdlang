@@ -1032,12 +1032,12 @@ impl<'a> QSim<'a> {
     /// (`rt` true) fed an id of an open range refuses here ([`PD_TAB_NAME_OPEN_REFUSAL`]). The selector indices
     /// (`send_sig_tabsel`, `pd_sig_tab_set_rt`) and codegen's `alts` ([`super::QueuePlan::tabsel_names`]) both read
     /// this list, so the queue's index `k + 1` and codegen's candidate `k` always name the same table. Returns the
-    /// list, whether a run-time `set $k` box re-targets it (`rt`), and the id range (`None`: every table).
+    /// list and whether a run-time `set $k` box re-targets it (`rt`).
     pub(super) fn pd_sig_tab_names(
         &mut self,
         node: usize,
         n: &Node,
-    ) -> Result<(Vec<String>, bool, Option<(u32, u32)>), String> {
+    ) -> Result<(Vec<String>, bool), String> {
         let rt = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?.1;
         // A box with only constant `set`s keeps every declared table, as before cycle 210 (the id analysis has no
         // range to narrow it by): its narrowing is `None`.
@@ -1049,7 +1049,7 @@ impl<'a> QSim<'a> {
         let syms = &self.syms;
         let names = super::pd_tab_set_names_rt(self.p, n, &|s| in_range(syms, s), true)?.0;
         self.tabsel_names.insert(node, names.clone());
-        Ok((names, rt, span))
+        Ok((names, rt))
     }
 
     /// The tables of control box `n` (`tabread` / `tabread4` / `tabwrite`) and, when a `set $k` is wired to it, its
