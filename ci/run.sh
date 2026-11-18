@@ -107,7 +107,8 @@
 #   ci/run.sh inexact-gate
 #                     # GATED, a leg of `full`: the same leg with --gate on pdlang, libpd and hvcc +fmath=host
 #                     # and pdlang, libpd +fprecision=single (with and without +fmath=host)
-#                     # (skipped, said so, without PDLANG_OWLPROG_SRC)
+#                     # (without PDLANG_OWLPROG_SRC the -fmath=host specs are skipped, said so, and the
+#                     # fprecision=single specs still run)
 #   ci/run.sh midivec [midi_vectors.py args]
 #                     # GATED, a leg of `full`: harness/midi_vectors.py, hvcc's tests/test_midi.py events into
 #                     # hvcc (native + emcc) and pdlang (pdlang_send_message, native + wasm) line-exact vs
@@ -1820,7 +1821,7 @@ vanobj_pd_run () {  # $1 = pdlang binary
     [ "$nt" -eq "$n" ] || fail "vanobj-pd ($mode): $((n - nt)) probe(s) without a line-exact trace ($w/plibpd.log)"
   done
   echo "vanobj-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "vanobj-pd: PASS (every p154 value / v, p155 switch~, p157 array, p158 run-time table, p159 run-time table range, p160 signal reader over a run-time table, p161 tabosc4~ / tabplay~ over a run-time table, p162 control tabread4, p163 array quantile / array random, p166 array size resize p167 constant set re-target p169 signal-reader set re-target, p170 signal-writer (tabwrite~) set re-target, p190 array name-inlet symbol re-target, p191 signal reader over an array size resize, p193 run-time symbol value, p194 run-time symbol relay, p195 read-only text, p196 whole-text client (text tolist / search / sequence), p197 makefilename, p198 send-name switch / makefilename set, p199 written text and p200 written text from message boxes / its readers and p208 signal-reader (tabread~ / tabread4~) and p209 signal-writer (tabwrite~) run-time `set $k` re-target and p210 narrowed `set $k` candidate (a control-written or out-of-range table outside the id range dropped) probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 of each; the prefixes counted, from the probe files: $prefixes)"
+  echo "vanobj-pd: PASS (every probe audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode, at least 8 per prefix; the prefixes counted, from the probe files: $prefixes)"
 }
 
 vanobj_pd () {
@@ -2174,27 +2175,49 @@ inexact_map () {  # build the OWL map into $SCRATCH_DIR/pdlang_inexact/owlmap; r
 # +fmath=host), each
 # row against its kernel limits (probes) or its patch-level limit (library and FM rows; a row without one that is
 # not REPORT_ONLY is NO-LIMIT). FAILS on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT or a runner error.
-# Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the leg; without $PDLANG_FM_SRC /
-# $PDLANG_PLIB_SRC leg.py says so and runs the other rows.
+# Without $PDLANG_OWLPROG_SRC there is no OWL map: says so and skips the -fmath=host specs, but still runs the
+# fprecision=single specs that need no map (leg.py accepts a missing --hostmath for a spec without fmath=host);
+# without $PDLANG_FM_SRC / $PDLANG_PLIB_SRC leg.py says so and runs the other rows.
 INEXACT_GATE_SPECS="pdlang+fmath=host libpd+fmath=host hvcc+fmath=host pdlang+fprecision=single libpd+fprecision=single pdlang+fprecision=single+fmath=host libpd+fprecision=single+fmath=host"
 inexact_gate_run () {
-  local bin="$1" t0 rc=0 r spec
+  local bin="$1" t0 rc=0 r spec have_map run_specs skip_specs
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
-  if ! inexact_map; then
-    say "inexact gate: SKIPPED: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map for the -fmath=host specs"
-    return 0
+  # The fmath=host specs need the OWL map; the fprecision=single specs (without fmath=host) do not. When the map
+  # cannot be built, skip the fmath=host specs and still run the rest (leg.py accepts a missing --hostmath there).
+  if inexact_map; then
+    have_map=1
+    run_specs=$INEXACT_GATE_SPECS
+    skip_specs=""
+  else
+    have_map=0
+    run_specs=""
+    skip_specs=""
+    for spec in $INEXACT_GATE_SPECS; do
+      case "$spec" in
+        *fmath=host*) skip_specs="$skip_specs $spec" ;;
+        *) run_specs="$run_specs $spec" ;;
+      esac
+    done
+    run_specs=${run_specs# }
+    skip_specs=${skip_specs# }
+    say "inexact gate: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: skipping the -fmath=host specs ($skip_specs); running the rest ($run_specs)"
   fi
-  for spec in $INEXACT_GATE_SPECS; do
+  for spec in $run_specs; do
     say "inexact gate ($spec): harness/inexact/leg.py --gate"
-    python3 "$HARNESS/inexact/leg.py" --bin "$bin" --hostmath "$SCRATCH_DIR/pdlang_inexact/owlmap/libowl_hostmath.a" \
-      --work "$SCRATCH_DIR/pdlang_inexact_gate" --spec "$spec" --gate
+    if [ "$have_map" -eq 1 ]; then
+      python3 "$HARNESS/inexact/leg.py" --bin "$bin" --hostmath "$SCRATCH_DIR/pdlang_inexact/owlmap/libowl_hostmath.a" \
+        --work "$SCRATCH_DIR/pdlang_inexact_gate" --spec "$spec" --gate
+    else
+      python3 "$HARNESS/inexact/leg.py" --bin "$bin" \
+        --work "$SCRATCH_DIR/pdlang_inexact_gate" --spec "$spec" --gate
+    fi
     r=$?
     [ $rc -eq 0 ] && rc=$r
   done
   echo "inexact gate wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || fail "inexact gate: a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT / NO-LIMIT, or a runner error (leg.py rc=$rc; rows above)"
-  echo "inexact gate: PASS ($INEXACT_GATE_SPECS)"
+  echo "inexact gate: PASS ($run_specs)"
 }
 
 inexact_gate () {  # the inexact-gate tier: cargo build + `full`'s inexact gate leg
