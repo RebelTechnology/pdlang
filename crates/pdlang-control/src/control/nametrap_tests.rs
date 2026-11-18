@@ -13,7 +13,6 @@
 //!   `text` client's own shape refusal names the `text`, not a misleading reason.
 //!
 //! The renders against libpd are the `vanobj-pd` leg's p207 probes (harness/testdata/nametrap-cycle207/probes).
-use super::super::*;
 use super::symvals::makefilename::PD_MKFN_OPEN_REFUSAL;
 use super::*;
 use crate::pdparse::CompatMode;
