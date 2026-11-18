@@ -145,6 +145,9 @@ pub(super) struct QSim<'a> {
     /// re-target -> its current-table cell (the index into its tables, 0 = its own at creation) and those tables
     /// (`pd_tab_set_names`); a box with one table has none.
     pub(super) tab_sel: HashMap<usize, (Option<u32>, Vec<String>)>,
+    /// Each such box a run-time `set $k` re-targets -> the table-name ids that select its tables: (symbol id, index
+    /// into its `tab_sel` names); the names past `nreal` are ids' strings no declared table binds ("no such array").
+    pub(super) tab_rt: HashMap<usize, super::symvals::TabRt>,
     /// Cycle 163 (w1-arrq, D5): each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
     pub(super) arr_rand: HashMap<usize, u32>,
@@ -3486,10 +3489,22 @@ impl<'a> QSim<'a> {
         // Cycle 167 (w1-tabset, D5): a box a constant `set` can re-target holds its current table in a cell; a `set`
         // into inlet 0 stores it, a float there dispatches on it (one branch per table, [`QSim::pd_tab_sel`]).
         let (cell, names) = self.pd_tab_sel(node, n)?;
+        let nreal = self.tab_rt.get(&node).map_or(names.len(), |r| r.nreal);
         if let [QAtom::Sym(s), rest @ ..] = msg {
             if s == "set" && inlet == 0 && !names.is_empty() {
-                return self.pd_tab_set(n, rest, cell, &names, out);
+                if let [QAtom::Id(v)] = rest {
+                    if self.tab_rt.contains_key(&node) {
+                        return self.pd_tab_set_rt(node, n, &v.clone(), cell, out);
+                    }
+                }
+                if !rest.iter().any(|a| matches!(a, QAtom::Id(_))) {
+                    return self.pd_tab_set(n, rest, cell, &names, out);
+                }
             }
+        }
+        // A run-time symbol reaches the box only as a `set` of a box a `set $k` is wired to.
+        if msg.iter().any(|a| matches!(a, QAtom::Id(_))) {
+            return Err(cerr(n, QUEUE_SYMID_REFUSAL));
         }
         let cell = match cell {
             Some(c) if inlet == 0 => c,
@@ -3502,7 +3517,11 @@ impl<'a> QSim<'a> {
         let mut tail: Vec<QStmt> = Vec::new();
         for (i, t) in names.iter().enumerate().rev() {
             let mut b = Vec::new();
-            self.pd_tab_q_one(node, n, Some(t.clone()), inlet, msg, &mut b, depth)?;
+            if i >= nreal {
+                self.pd_tab_unknown_q(node, n, t, inlet, msg, &mut b)?;
+            } else {
+                self.pd_tab_q_one(node, n, Some(t.clone()), inlet, msg, &mut b, depth)?;
+            }
             if i + 1 == names.len() {
                 tail = b;
             } else {
@@ -3524,7 +3543,7 @@ impl<'a> QSim<'a> {
         if let Some(s) = self.tab_sel.get(&node) {
             return Ok(s.clone());
         }
-        let names = pd_tab_set_names(self.p, n)?;
+        let names = self.pd_tab_names_q(node, n)?;
         let cell = if names.len() > 1 {
             let c = self.cells.len() as u32;
             self.cells.push(0.0);
@@ -3587,6 +3606,46 @@ impl<'a> QSim<'a> {
             (Some(i), Some(c)) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
             (Some(_), None) => Ok(()),
             (None, _) => Err(cerr(n, &pd_reader_refusal(n, PD_TAB_SET_REFUSAL))),
+        }
+    }
+
+    /// Control box `n` whose current table name `name` (a run-time `set`) no declared table binds: a float into inlet
+    /// 0 (a list's first float, `obj_list`) posts Pd's `"%s: no such array"` and does nothing else
+    /// (`tabread_float`, `tabread4_float`, `tabwrite_float`); a `tabwrite`'s list `v i` first sets `x_ft1` to `i`. Any
+    /// other message does what it does over a table (nothing, or `tabwrite`'s inlet 1 store).
+    fn pd_tab_unknown_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        name: &str,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let fl = pd_list_floats(msg);
+        if n.name == "tabwrite" {
+            let ix = match self.mtab_ix.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells.push(0.0);
+                    self.mtab_ix.insert(node, c);
+                    c
+                }
+            };
+            return match (inlet, fl.as_deref()) {
+                (1, Some([v])) => self.push(out, QStmt::Store(ix, v.clone())),
+                (0, Some([_])) => self.pd_tab_no_array(name, out),
+                (0, Some([_, i, ..])) => {
+                    self.push(out, QStmt::Store(ix, i.clone()))?;
+                    self.pd_tab_no_array(name, out)
+                }
+                _ => Ok(()),
+            };
+        }
+        match fl.as_deref() {
+            Some([_, ..]) if inlet == 0 => self.pd_tab_no_array(name, out),
+            _ => Ok(()),
         }
     }
 

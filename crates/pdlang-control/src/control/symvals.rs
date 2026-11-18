@@ -602,6 +602,11 @@ impl<'a> QSim<'a> {
                     Ok(text::TextBox::Set { .. } | text::TextBox::Insert { .. })
                 ))
             || makefilename::is_pd_mkfn_box(n)
+            // a control table box's `set <id>` (its table-name switch, `QSim::pd_tab_set_rt`)
+            || (inlet == 0
+                && n.kind == NodeKind::Object
+                && matches!(nm, "tabread" | "tabread4" | "tabwrite")
+                && self.p.compat.follows_pd())
             // a nameless `value`'s name inlet (its name switch)
             || (inlet == 1 && is_pd_value_switch(self.p, n))
             || nm == "t"
@@ -816,6 +821,141 @@ pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
     p.nodes
         .iter()
         .any(|n| is_pd_send_switch(p, n) || is_pd_value_switch(p, n) || pd_semi_parts(n).is_some())
+}
+
+/// A `set $k` into a control table box whose table-name ids the analysis does not bound.
+pub(crate) const PD_TAB_NAME_OPEN_REFUSAL: &str =
+    "with a `set` whose run-time table name (an id of the queue's symbol table) the queue's interval analysis does \
+     not bound to a finite set of at most 4096 ids (an id from an open set)";
+
+/// The ids a control table box's run-time `set $k` can carry: (symbol id, index into the box's names). The names
+/// from `nreal` on are strings no declared table binds (Pd posts "no such array" for each float).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TabRt {
+    pub(crate) nreal: usize,
+    pub(crate) ids: Vec<(u32, usize)>,
+}
+
+impl<'a> QSim<'a> {
+    /// The tables of control box `n` (`tabread` / `tabread4` / `tabwrite`) and, when a `set $k` is wired to it, its
+    /// [`TabRt`]: the declared tables the id range names after the constant ones, then the range's other strings.
+    /// A probe generation (every id possible) holds every declared table.
+    pub(super) fn pd_tab_names_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+    ) -> Result<Vec<String>, String> {
+        let (_, rt) = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?;
+        if !rt {
+            return super::pd_tab_set_names(self.p, n);
+        }
+        let nsyms = self.syms.names().len() as i64;
+        let span: Option<(u32, u32)> = if self.mkfn.probe {
+            None
+        } else {
+            let sp = self
+                .mkfn
+                .doms
+                .get(&(node, makefilename::MkKind::Name(0)))
+                .and_then(|iv| makefilename::int_span(iv, 4_294_967_296.0))
+                .filter(|(a, b)| {
+                    *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
+                })
+                .map(|(a, b)| (a as u32, b as u32));
+            match sp {
+                Some(s) => Some(s),
+                // No site records an id, or it is open (refused where the `set` is lowered): no candidate.
+                None => Some((1, 0)),
+            }
+        };
+        let in_range = |syms: &SymTab, s: &str| match span {
+            None => true,
+            Some((a, b)) => syms.get(s).is_some_and(|i| (a..=b).contains(&i)),
+        };
+        let syms = &self.syms;
+        let (mut names, _) =
+            super::pd_tab_set_names_rt(self.p, n, &|s| in_range(syms, s), true)?;
+        let nreal = names.len();
+        let mut ids = Vec::new();
+        match span {
+            None => {
+                for (pos, s) in names.clone().iter().enumerate() {
+                    ids.push((self.syms.intern(s), pos));
+                }
+            }
+            Some((a, b)) => {
+                for id in a..=b {
+                    let s = self.syms.names()[id as usize].clone();
+                    let pos = match names.iter().position(|t| *t == s) {
+                        Some(p) => p,
+                        None => {
+                            names.push(s);
+                            names.len() - 1
+                        }
+                    };
+                    ids.push((id, pos));
+                }
+            }
+        }
+        self.tab_rt.insert(node, TabRt { nreal, ids });
+        Ok(names)
+    }
+
+    /// A `set <id>` into control table box `n` (`tabread_set` / `tabread4_set` / `tabwrite_set` store the name): the
+    /// id selects the box's current table, a chain on the id over the range's ids, each case the constant `set`'s
+    /// store. The id's bound is recorded in a probe generation and refused when open.
+    pub(super) fn pd_tab_set_rt(
+        &mut self,
+        node: usize,
+        n: &Node,
+        v: &QV,
+        cell: Option<u32>,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        self.name_span(n, node, makefilename::MkKind::Name(0), v, out)
+            .map_err(|_| {
+                cerr(
+                    n,
+                    &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL),
+                )
+            })?;
+        let Some(c) = cell else {
+            return Ok(());
+        };
+        let Some(rt) = self.tab_rt.get(&node).cloned() else {
+            return Err(cerr(
+                n,
+                &super::pd_reader_refusal(n, "with a `set` of a run-time name no `set $k` box wired to it makes"),
+            ));
+        };
+        let mut ids = rt.ids;
+        ids.sort();
+        let bodies = ids
+            .into_iter()
+            .map(|(id, pos)| (id, vec![QStmt::Store(c, QV::K(pos as f32))]))
+            .collect();
+        self.id_chain(v, bodies, Vec::new(), out)
+    }
+
+    /// Pd's `"%s: no such array"` (`tabread_float`, `tabread4_float`, `tabwrite_float`, src/d_array.c) for a float
+    /// into inlet 0 of box `n` while its current table name is `name`, no table: a print line, and nothing else.
+    pub(super) fn pd_tab_no_array(
+        &mut self,
+        name: &str,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let atoms = [&format!("{}:", name), "no", "such", "array"]
+            .iter()
+            .map(|s| QAtom::Sym(s.to_string()))
+            .collect();
+        self.push(
+            out,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )
+    }
 }
 
 /// The cases of a switch on a run-time name id: (id, name) of each name it selects, and (id, string) of each other id
