@@ -233,6 +233,22 @@ def step_compare(repo: Path, binp: str, out: Path, env: Dict[str, str], wasmtime
     else:
         say("   discrimination: a render with the parameter values swapped differs (the comparison is not vacuous)")
 
+    # the one-ctx form of the host (pdlang_ctx_size + pdlang_init) vs the host that places each block
+    one = work / "host_one_ctx"
+    r = sh(["cc", "-O2", "-DPDLANG_HOST_ONE_CTX", f"-I{out / 'native'}", "-o", str(one),
+            str(repo / "examples" / "host-c" / "main.c"), str(out / "native" / "tone.o"), "-lm"], env, repo)
+    if r.returncode != 0:
+        bad(f"one-ctx host build failed: {r.stderr.decode(errors='replace')[-400:]}")
+    else:
+        one_f32 = work / "one_ctx.f32"
+        r = sh([str(one), str(one_f32), str(SR), str(BS), str(NBLK), str(FA), str(FB)], env, repo)
+        placed_out = (out / "native" / "host.stdout").read_text()
+        if r.returncode == 0 and one_f32.read_bytes() == host_n and r.stdout.decode() == placed_out:
+            RAN.append(("compare", f"block-placing host == one-ctx host: {len(host_n)} bytes and stdout identical"))
+            say(f"   native: block-placing host == one-ctx host (pdlang_init): {len(host_n)} bytes, stdout identical")
+        else:
+            bad(f"the block-placing host differs from the one-ctx host (rc {r.returncode})")
+
     # the host's print lines vs the shim's trace
     host_trace = [ln for ln in (out / "native" / "host.stdout").read_text().splitlines() if ln.startswith("[@ ")]
     shim_trace = [ln for ln in trace_n.stdout.decode().splitlines() if ln.startswith("[@ ")]
