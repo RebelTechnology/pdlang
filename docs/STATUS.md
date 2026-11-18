@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 209
+Last updated: cycle 220
 
 ## Legend
 
@@ -132,7 +132,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cnv` | canvas (no lets) | full | trace | trace |
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
 | `hdl` `vdl` | old dial (list output) | none | — | — |
-| `bang~` | bang per process() call | none | — | — |
+| `bang~` | bang per process() call | subset | trace | trace |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
 | `midiin` `midirealtimein` | raw MIDI input | subset | trace | trace |
 | `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | subset | trace | trace |
@@ -369,7 +369,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 86 of 87 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 117 of 121 listed |
+| Control objects whose Parser cell is not `none` | 118 of 121 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
