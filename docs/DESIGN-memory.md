@@ -80,6 +80,10 @@ the hot block**, allocated (as a hot slot) when the block is created:
   and computed indices as now. The queue functions get the hot pointer already (`pdlang_q_run(block, ctx, now)`, the
   print ctx), so a run-time table moved out of `q_state` is reached through the same word.
 
+Two strides meet here and are easy to confuse: a block's base in the ctx is a **byte offset** (`ctx + offset_i`;
+`ctx_slot_ptr` adds a count of 4-byte words), while the host's `blocks` parameter is a `void *const *` whose element
+`i` (`&blocks[i]`, `ctx_slot_ptr_elem`) strides by the target's pointer size. Mixing them addresses the wrong place.
+
 The alternative is one extra argument per block on every entry point. Measured on thumbv7em (cortex-m4) asm of
 `pdlang_process`: pdlang's own `-O0` IR, rewritten by `probe/split_ir.py` (only the moved slots' base changes), then
 `opt -passes='default<O2>'` and `llc -mcpu=cortex-m4` (`probe/run_probe.sh`, log `probe/probe.log`; the unrewritten
@@ -429,8 +433,18 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   writers (`hv_tabw_sample`, `tabw_sample`, `tabw_sample_sel`) take the points base, `None` when they follow the
   header (unchanged IR). `pdlang_block_info` reports the table (name, size, align 16, access `SAMPLE`, `per_sample`,
   offset) ordered by descending `per_sample` with block 0 the hot block, ties smallest-first; NULL info gives the
-  count, an out-of-range index leaves info untouched, the strings are module constants. Unit tests
-  `lower/rt/blocks_tests.rs` (the delay, looper, queue and a single-hot-block patch; each placed in separate guarded
+  count, an out-of-range index leaves info untouched, the strings are module constants. `pdlang_ctx_size` is the
+  furthest `offset + size` over all blocks, not the last-created block's: `block_layout` is indexed by creation
+  order while offsets are assigned in exposed order (the block table's order), so a block created early can be
+  placed last in the ctx. A patch with a `tabplay~` reading each of two split written tables of different sizes
+  hits this: both points blocks share a `per_sample`, so the table orders them smallest-first and the larger,
+  first-created block lands last, past the last-created one; taking only the last-created block's end under-sized
+  the ctx and `pdlang_init` wrote a table past the host allocation. Two strides meet in the base-pointer-word
+  indirection and are easy to confuse: a block's base in the ctx is a BYTE offset (`ctx + offset_i`, `ctx_slot_ptr`
+  by 4-byte words), while `&blocks[i]` is an ELEMENT index into the `void *const *` array (`ctx_slot_ptr_elem`,
+  stride the target pointer size). Unit tests
+  `lower/rt/blocks_tests.rs` (the delay, looper, queue, a single-hot-block patch, and two split written tables a
+  `tabplay~` loops and stops over; each placed in separate guarded
   buffers in reverse order and rendered bit for bit vs `pdlang_init(ctx)` over the `PDLANG_CTX_PARTITION` shapes
   `[64]`, `[1,7,64,480,13]`, `[1]`, `[13,1,7]`, whole-block, every guard intact; the block-table self-check).
   Release `irdiff_mode.sh` vs master, default rows (1744 rows, 7014 comparisons per mode): the render kinds are
