@@ -1,12 +1,14 @@
-//! Cycle 208 (w1-sigtabname): a run-time `set $k` table name into the signal readers `tabread~` / `tabread4~` in
+//! A run-time `set $k` table name into the signal readers `tabread~` / `tabread4~` and the writer `tabwrite~` in
 //! libpd / pdlang mode (qsim.rs `send_sig_tabsel` / symvals.rs `pd_sig_tab_set_rt`; docs/DESIGN-control-runtime.md
 //! section 71). The queue side: the box is a `q_tabsel_target`, its candidate list is deterministic
 //! (`pd_tab_set_names_rt` with every table), the `set $k` switch stores the candidate's index in the selector cell,
 //! and an id no declared table binds posts `error: NAME: no such array` once at the `set` (not per sample, unlike
 //! the control reader) and then the object reads 0. The refusals that stay: an open id range
-//! (`PD_TAB_NAME_OPEN_REFUSAL`) and `pd_tab_set_names`' own `set $k` refusal (the non-run-time helper, shared with
-//! the codegen alt builder). The per-sample read and its 0-for-unknown are the `vanobj-pd` leg's p208 probes
-//! (harness/testdata/tabsigname-cycle208/probes).
+//! (`PD_TAB_NAME_OPEN_REFUSAL`) and `pd_tab_set_names`' own `set $k` refusal (the non-run-time helper). The
+//! per-sample read and its 0-for-unknown are the `vanobj-pd` leg's p208 probes
+//! (harness/testdata/tabsigname-cycle208/probes), the writer's per-sample write the p209 probes
+//! (harness/testdata/tabwsetrt-cycle209/probes); the writer's full-graph lowering is tested in
+//! src/control_lowering_cycle184_tests.rs (`tabwsetrt`), which links the codegen.
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -128,8 +130,8 @@ fn an_unbound_id_posts_no_such_array_once_at_the_set() {
 
 #[test]
 fn the_non_run_time_helper_still_refuses_a_run_time_set() {
-    // `pd_tab_set_names` (the non-rt helper, shared with the codegen alt builder for a constant `set`) keeps its
-    // refusal of a `set $k`; only the run-time path calls `pd_tab_set_names_rt`.
+    // `pd_tab_set_names` (the non-rt helper) keeps its refusal of a `set $k`; the run-time paths, the signal readers
+    // and writer included, call `pd_tab_set_names_rt`.
     let body =
         "#X obj 0 0 loadbang;\n#X msg 0 0 set \\$1;\n#X obj 0 0 tabread~ pn;\n#X obj 0 0 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n"
@@ -165,5 +167,55 @@ fn an_id_from_an_open_set_is_refused() {
         body += &table("pn", [1, 2, 3]);
         let e = refusal(&pt(&body, m));
         assert!(e.contains(PD_TAB_NAME_OPEN_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+/// The signal writer: a metro counter `0 .. k - 1` (`t b f`: the `set $1` from `makefilename pn%d` first, then a
+/// `bang`) re-targets `tabwrite~ pn`, which records a `phasor~`. Tables pn0 .. pn2 and pn. Node 10 is the writer.
+fn writer_patch(k: u32, mode: CompatMode) -> Patch {
+    let mut body = format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod {};\n\
+         #X obj 0 0 t b f;\n#X obj 0 0 makefilename pn%d;\n#X msg 0 0 set \\$1;\n#X msg 0 0 bang;\n\
+         #X obj 0 0 phasor~ 30;\n#X obj 0 0 tabwrite~ pn;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+         #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 1 6 0;\n#X connect 6 0 7 0;\n\
+         #X connect 7 0 10 0;\n#X connect 5 0 8 0;\n#X connect 8 0 10 0;\n#X connect 9 0 10 0;\n",
+        k
+    );
+    for i in 0..3u32 {
+        body += &table(&format!("pn{}", i), [10 + 10 * i, 11 + 10 * i, 12 + 10 * i]);
+    }
+    body += &table("pn", [1, 2, 3]);
+    pt(&body, mode)
+}
+
+#[test]
+fn a_signal_writer_accepts_a_run_time_set() {
+    for m in PD_MODES {
+        let p = writer_patch(3, m);
+        let n = p.node(10).expect("the writer");
+        assert_eq!(n.name, "tabwrite~");
+        assert!(q_tabsel_target(&p, n), "{:?}", m);
+        // Its candidates are the declared tables, own first: the order the codegen's `tabw_alts` builds its slots in.
+        assert_eq!(
+            pd_tab_set_names_rt(&p, n, &|_| true, true).expect("candidates"),
+            (
+                vec!["pn".into(), "pn0".into(), "pn1".into(), "pn2".into()],
+                true
+            )
+        );
+        let q = queue(&p);
+        assert!(!q.tabo_cells.is_empty(), "{:?}: a selector cell", m);
+        assert!(prints(&q, 2500).is_empty(), "{:?}", m);
+    }
+}
+
+#[test]
+fn an_unbound_id_into_the_writer_posts_no_such_array_once_at_the_set() {
+    for m in PD_MODES {
+        // `mod 4`: id 3 (pn3) names no table: Pd's `arrayvec_set` posts once at the `set`, and the writer, holding
+        // no array, records nothing (the empty sentinel, eval/tabsig.rs `tabw_sample_sel`).
+        let q = queue(&writer_patch(4, m));
+        assert_eq!(prints(&q, 2500), ["error: pn3: no such array"], "{:?}", m);
     }
 }

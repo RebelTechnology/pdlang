@@ -1475,7 +1475,7 @@ pub(super) fn emit_block_loop<'ctx>(
         builder.build_store(pm, nv).unwrap();
     }
     // Cycle 147 (w2-tabwrite, pd modes): each message-driven tabwrite~ last (eval/tabsig.rs `tabw_sample`).
-    // Cycle 170 (w1-tabwset): a writer a constant `set` re-targets records into the selected candidate's slot only
+    // Cycle 170 (w1-tabwset): a writer a `set` re-targets records into the selected candidate's slot only
     // (`tabw_sample_sel`); the command and input apply to that slot (Pd resolves the array at the `set`).
     for (i, tw) in g.tab_ws.iter().enumerate() {
         if tw.hv.is_some() {

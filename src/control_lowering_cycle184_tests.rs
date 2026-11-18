@@ -1567,6 +1567,98 @@ mod tabwset_cycle170 {
     }
 }
 
+/// A run-time `set $k` (a `set $1` box fed `makefilename` ids) into a `tabwrite~` in libpd / pdlang mode: the whole
+/// lowering (control plan, then the signal module) builds the writer's candidate slots, the declared tables in
+/// `pd_tab_set_names_rt` order, and keeps the open-id-range refusal. The per-sample write is the p209 probes'
+/// (harness/testdata/tabwsetrt-cycle209/probes); the queue side is `control/tabsigname_tests.rs`.
+mod tabwsetrt {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+    /// The tail of `symvals.rs` `PD_TAB_NAME_OPEN_REFUSAL` (crate-private there).
+    const OPEN: &str =
+        "does not bound to a finite set of at most 4096 ids (an id from an open set)";
+
+    fn pp(text: &str, mode: CompatMode) -> Patch {
+        let mut p = crate::pdtree::parse_patch_file("t.pd", text).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+        ControlPlan::build(&desugar_gui(&pp(text, mode)))?;
+        let ctx = inkwell::context::Context::create();
+        crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None)
+            .map(|_| ())
+    }
+
+    fn table(name: &str, n: usize) -> String {
+        format!(
+            "#N canvas 0 0 450 300 (subpatch) 0;\n#X array {name} {n} float 1;\n#A 0{};\n\
+             #X coords 0 1 {n} -1 200 140 1 0 0;\n#X restore 0 0 graph;\n",
+            " 0.5".repeat(n)
+        )
+    }
+
+    /// A metro counter `0 .. 2` (`t b f`: `set $1` from `makefilename wr%d` (`src`) first, then `bang`) re-targets
+    /// `tabwrite~ wr` recording a `phasor~`; `tabread~ wr0` .. `wr2` read each table back to the dac~. `extra` objects
+    /// come after node 17, `edges` replaces the counter's `mod 3 -> t b f` wire when given.
+    fn patch(src: &str, extra: &str, edges: Option<&str>) -> String {
+        let mut t = format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 9;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+             #X obj 0 0 mod 3;\n#X obj 0 0 t b f;\n#X obj 0 0 {src};\n#X msg 0 0 set \\$1;\n#X msg 0 0 bang;\n\
+             #X obj 0 0 phasor~ 3000;\n#X obj 0 0 tabwrite~ wr;\n#X obj 0 0 phasor~ 20;\n#X obj 0 0 *~ 4;\n\
+             #X obj 0 0 tabread~ wr0;\n#X obj 0 0 tabread~ wr1;\n#X obj 0 0 tabread~ wr2;\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 +~;\n{extra}"
+        );
+        for n in ["wr0", "wr1", "wr2", "wr"] {
+            t += &table(n, 5);
+        }
+        t += "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+              #X connect 2 0 4 0;\n#X connect 5 1 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 10 0;\n\
+              #X connect 5 0 8 0;\n#X connect 8 0 10 0;\n#X connect 9 0 10 0;\n#X connect 11 0 12 0;\n\
+              #X connect 12 0 13 0;\n#X connect 12 0 14 0;\n#X connect 12 0 15 0;\n#X connect 13 0 17 0;\n\
+              #X connect 14 0 17 1;\n#X connect 17 0 16 0;\n#X connect 15 0 16 1;\n";
+        t += edges.unwrap_or("#X connect 4 0 5 0;\n");
+        t
+    }
+
+    #[test]
+    fn a_writer_with_a_run_time_set_lowers() {
+        for mode in PD_MODES {
+            lower(&patch("makefilename wr%d", "", None), mode)
+                .unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+            // Through a `t a` relay (node 18) between the makefilename and the `set $1` box.
+            let relay = "#X connect 4 0 5 0;\n#X connect 6 0 18 0;\n#X connect 18 0 7 0;\n";
+            let text = patch("makefilename wr%d", "#X obj 0 0 t a;\n", Some(relay))
+                .replace("#X connect 6 0 7 0;\n", "");
+            lower(&text, mode).unwrap_or_else(|e| panic!("{mode:?} relay: {e}"));
+        }
+    }
+
+    #[test]
+    fn an_open_id_range_into_the_writer_is_refused() {
+        for mode in PD_MODES {
+            // A second family (`makefilename zz%d`, node 18) merged into the `set $1` box through a `symbol` (node
+            // 19), over `mod 4096`: more than 4096 ids, an open set for the queue's analysis.
+            let edges = "#X connect 4 0 5 0;\n#X connect 6 0 19 0;\n#X connect 4 0 18 0;\n#X connect 18 0 19 0;\n\
+                         #X connect 19 0 7 0;\n";
+            let text = patch(
+                "makefilename wr%d",
+                "#X obj 0 0 makefilename zz%d;\n#X obj 0 0 symbol;\n",
+                Some(edges),
+            )
+            .replace("mod 3", "mod 4096")
+            .replace("#X connect 6 0 7 0;\n", "");
+            let e = lower(&text, mode).unwrap_err();
+            assert!(e.contains(OPEN) && e.contains("tabwrite~"), "{mode:?}: {e}");
+        }
+    }
+}
+
 /// Cycle 82 (w1-bp, B78 BF-24): the end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
 /// is checked in `src/control/bf24_cycle82_tests.rs`).
 mod bf24_cycle82 {

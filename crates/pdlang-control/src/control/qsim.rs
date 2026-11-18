@@ -1736,7 +1736,7 @@ impl<'a> QSim<'a> {
     /// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset), D5 step 3d, libpd / pdlang mode: a message into a
     /// `set`-re-targeted `tabread~` / `tabread4~` reader or a `tabwrite~` writer ([`q_tabsel_target`]). A constant
     /// `set NAME` into inlet 0 (the message boxes wired there hold nothing else, [`pd_sigset_box`]) stores NAME's index
-    /// among [`pd_tab_set_names`] (0: the object's own) in the selector cell; `tabread_tilde_set` / `tabwrite_tilde_set`
+    /// among [`pd_tab_set_names_rt`] (0: the object's own) in the selector cell; `tabread_tilde_set` / `tabwrite_tilde_set`
     /// (d_array.c) look the table up at the `set`, so the signal side uses that table from the next sample. For a
     /// `tabwrite~` every other message (`bang` / `start` / `stop`) still goes to [`QSim::send_sig_table`].
     fn send_sig_tabsel(
@@ -1752,6 +1752,12 @@ impl<'a> QSim<'a> {
         let is_set = matches!(msg, [QAtom::Sym(s), ..] if s == "set");
         if self.tabw_cell.contains_key(&node) && !is_set {
             return self.send_sig_table(node, n, inlet, msg, out);
+        }
+        // Pd's `arrayvec_set` (d_array.c) sets the writer's phase to MAX_PHASE before it looks the name up, so every
+        // `set` into a `tabwrite~` stops it (a later `bang` / `start` restarts it): the stop command, as `stop` stores.
+        // The signal side stops every candidate slot on a command (eval/tabsig.rs `tabw_sample_sel`).
+        if let (true, Some(&tc)) = (is_set && inlet == 0, self.tabw_cell.get(&node)) {
+            self.push(out, QStmt::Store(tc + 1, QV::K(2.0)))?;
         }
         let c = self.tabsel_cell[&node];
         match (inlet, msg) {

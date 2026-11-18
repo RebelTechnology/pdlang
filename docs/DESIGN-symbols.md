@@ -361,9 +361,13 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     declared table binds). Unlike the control readers, the signal readers post `error: NAME: no such array` once at
     the `set` (Pd's `arrayvec_set` -> `arrayvec_testvec`, d_array.c) and then read 0, not on each sample. Probes:
     `harness/testdata/tabsigname-cycle208/probes` (p208, eight); unit tests: `control/tabsigname_tests.rs`.
-    docs/DESIGN-control-runtime.md section 71. **Left:** the writer `tabwrite~` (`tabw_alts` keeps `pd_tab_set_names`,
-    the constant-only variant; a run-time `set $k` writer needs the candidate alts and the no-such-array sentinel on
-    the write side, backlog `37c63bd3`). `vanilla-inv` is unchanged: the table objects are already lowered (209 of 241).
+    docs/DESIGN-control-runtime.md section 71.
+    **Built too: the signal writer `tabwrite~`** (`eval/tabsig.rs` `tabw_alts` / `tabw_sample_sel`). A run-time
+    `set $k` re-targets it the same way: one `PdTab` slot per declared table in `pd_tab_set_names_rt` order (the
+    queue's selector indices), and the sentinel `names.len()` records nothing after Pd's one `no such array` post at
+    the `set`. Every `set` also stops the writer (Pd's `arrayvec_set` sets the phase to MAX_PHASE) until its next
+    `bang` / `start`. Probes: `harness/testdata/tabwsetrt-cycle209/probes` (p209, eight). `vanilla-inv` is unchanged:
+    the table objects are already lowered (209 of 241).
   - **S5 part 2b, `text` client name inlet.** A `text get` / `size` / `tolist` / `search` / `set` / `insert` /
     `delete` whose name inlet (its rightmost) is fed holds its current text in a cell: a `symbol <id>` (bounded by the
     symbol-value analysis) or a constant `symbol NAME` stores it, a message into inlet 0 dispatches to the client's
