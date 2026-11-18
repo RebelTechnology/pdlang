@@ -197,10 +197,15 @@ pub(super) struct FilterInstance<'ctx> {
     /// (f32 constants folded from the creation q, `vcf_q_values`); the sr-dependent `6.28319 / sr` is `k`
     /// (persisted to a ctx slot like every init-time value). See `FilterKind::Vcf`, `vcf_coef_key`.
     pub(super) vc: Option<[FloatValue<'ctx>; 3]>,
-    /// `FilterKind::PdTab` only: the word index, from `ym_ptr`, of the table's first point. It is
-    /// `eval::tabsig::TABW_BUF` (the points follow the header in one slot) except in `pdlang_process` for a
-    /// table whose points are their own ctx block (`StateAlloc::tabw_pts`); `TABW_BUF` for every other kind.
+    /// `FilterKind::PdTab` only: the word index, from `pts_ptr`, of the table's first point. It is
+    /// `eval::tabsig::TABW_BUF` when the points follow the header in one slot (`pts_ptr` == `ym_ptr`), and 0
+    /// when the points are their own ctx block (`pts_ptr` the points block's base); `TABW_BUF` for every other
+    /// kind.
     pub(super) tabw_pts: u64,
+    /// `FilterKind::PdTab` only: `Some(base)` the base a point is addressed from (its index plus `tabw_pts`)
+    /// when it differs from `ym_ptr` — the points block's base of a split written table (docs/DESIGN-memory.md
+    /// 2.3, B2); `None` means the points follow the header from `ym_ptr`. `None` for every other kind.
+    pub(super) pts_ptr: Option<PointerValue<'ctx>>,
 }
 
 /// A signal expression the graph walk lowers per sample: the value feeding one

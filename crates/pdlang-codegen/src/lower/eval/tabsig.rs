@@ -708,6 +708,7 @@ pub(in crate::lower) fn hv_tabw_sample<'ctx>(
     base: PointerValue<'ctx>,
     n: u64,
     pts: u64,
+    pts_base: Option<PointerValue<'ctx>>,
     x: FloatValue<'ctx>,
     cmd: Option<PointerValue<'ctx>>,
     nm: &str,
@@ -811,18 +812,41 @@ pub(in crate::lower) fn hv_tabw_sample<'ctx>(
     let bi = builder
         .build_int_add(hi, i32t.const_int(pts, false), &format!("{}_bi", nm))
         .unwrap();
-    let wi = builder
-        .build_select(
-            rec,
-            bi,
-            i32t.const_int(TABW_TICK as u64, false),
-            &format!("{}_wi", nm),
-        )
-        .unwrap()
-        .into_int_value();
-    builder
-        .build_store(tabw_word(builder, i32t, base, wi, &format!("{}_wp", nm)), x)
-        .unwrap();
+    match pts_base {
+        // The points follow the header in one slot (non-split): one GEP on `base`, index selected as before
+        // (unchanged IR).
+        None => {
+            let wi = builder
+                .build_select(
+                    rec,
+                    bi,
+                    i32t.const_int(TABW_TICK as u64, false),
+                    &format!("{}_wi", nm),
+                )
+                .unwrap()
+                .into_int_value();
+            builder
+                .build_store(tabw_word(builder, i32t, base, wi, &format!("{}_wp", nm)), x)
+                .unwrap();
+        }
+        // The points are their own block (B2): a point write goes to `pts_base`, the header's TABW_TICK word to
+        // `base`; select the pointer.
+        Some(pb) => {
+            let pp = tabw_word(builder, i32t, pb, bi, &format!("{}_pp", nm));
+            let tp = tabw_word(
+                builder,
+                i32t,
+                base,
+                i32t.const_int(TABW_TICK as u64, false),
+                &format!("{}_tp", nm),
+            );
+            let wp = builder
+                .build_select(rec, pp, tp, &format!("{}_wp", nm))
+                .unwrap()
+                .into_pointer_value();
+            builder.build_store(wp, x).unwrap();
+        }
+    }
     let h2f = builder
         .build_float_add(h1, f32t.const_float(1.0), &format!("{}_h2f", nm))
         .unwrap();
@@ -1857,17 +1881,18 @@ pub(in crate::lower) fn mtab_len<'ctx>(
 }
 
 /// Cycle 170 (w1-tabwset, libpd / pdlang mode): one sample of a `tabwrite~` that a constant `set` re-targets. `slots`
-/// is the writer's candidate slots `(base, length, first point's word)` in selector order (0: its own table, `k + 1`:
-/// candidate `k`);
+/// is the writer's candidate slots `(base, length, first point's word, points base)` in selector order (0: its
+/// own table, `k + 1`: candidate `k`); a slot's points base is `None` when they follow its header in `base`,
+/// else the points block's base (B2).
 /// `sel` holds the selected index (`QueueRt::tabo_words`, the queue resolves it at the `set`, constant across a tick).
 /// Only the selected slot's write runs this sample (its phase advances, its input is staged); the others are left
 /// untouched, as Pd's writer only touches the array it resolved. Each arm is [`tabw_sample`] over its own slot.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(in crate::lower) fn tabw_sample_sel<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     func: FunctionValue<'ctx>,
-    slots: &[(PointerValue<'ctx>, u64, u64)],
+    slots: &[(PointerValue<'ctx>, u64, u64, Option<PointerValue<'ctx>>)],
     sel: PointerValue<'ctx>,
     x: FloatValue<'ctx>,
     cmd: Option<PointerValue<'ctx>>,
@@ -1881,7 +1906,7 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
         .unwrap()
         .into_float_value();
     let bend = llctx.append_basic_block(func, &format!("{}.selend", nm));
-    for (k, (base, n, pts)) in slots.iter().enumerate() {
+    for (k, (base, n, pts, pts_base)) in slots.iter().enumerate() {
         let barm = llctx.append_basic_block(func, &format!("{}.sel{}", nm, k));
         let bnext = llctx.append_basic_block(func, &format!("{}.selnext{}", nm, k));
         let hit = builder
@@ -1901,6 +1926,7 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
             *base,
             *n,
             *pts,
+            *pts_base,
             x,
             cmd,
             &format!("{}s{}", nm, k),
@@ -1920,7 +1946,8 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
 /// MAX_PHASE once it reaches `n`. Pd's readers of the table run before the writer in the tick (checked by
 /// [`tabw_writer`]), so they see the tick's writes only from the next tick on: each sample's write is staged at its
 /// place in the tick (TABW_IDX / TABW_VAL) and the tick's 64 staged writes are committed after its last sample.
-/// `pts` is the word of the first point from `base` (`FilterInstance::tabw_pts`).
+/// `pts` is the word of the first point from `pts_base` (B2: the points block's base for a split written
+/// table, else `base`); `pts_base` is `None` when the points follow the header in `base` (unchanged IR).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabw_sample<'ctx>(
     module: &Module<'ctx>,
@@ -1929,6 +1956,7 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
     base: PointerValue<'ctx>,
     n: u64,
     pts: u64,
+    pts_base: Option<PointerValue<'ctx>>,
     x: FloatValue<'ctx>,
     cmd: Option<PointerValue<'ctx>>,
     nm: &str,
@@ -2113,7 +2141,13 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
         .unwrap();
     builder
         .build_store(
-            tabw_word(builder, i32t, base, bi, &format!("{}_cbp", nm)),
+            tabw_word(
+                builder,
+                i32t,
+                pts_base.unwrap_or(base),
+                bi,
+                &format!("{}_cbp", nm),
+            ),
             sv,
         )
         .unwrap();
