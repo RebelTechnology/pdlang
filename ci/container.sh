@@ -9,6 +9,8 @@
 # Bind mounts:
 #   * the repo / worktree root and $SCRATCH_DIR (both read-write; scratch holds the cargo home,
 #     target dir and builds), each at the same absolute path as on the host
+#   * the persistent cargo build cache $PDLANG_CARGO_CACHE when set (read-write, same path; its cargo_home
+#     and target replace the scratch ones, see use_cache_target and cached_run below)
 #   * the hvcc oracle checkout $PDLANG_HVCC_SRC (read-only)
 #   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; `ci/run.sh fm` and the FascinationMachine
 #     legs; skipped with a note when unset or absent)
@@ -29,14 +31,15 @@
 # PDLANG_OWLPROG_SRC,
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
-# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target),
+# CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
+# PDLANG_CARGO_CACHE to the cache's target), PDLANG_CARGO_CACHE (unset: no cache),
 # SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (passed in when set: the audio list `ci/run.sh sigexpr-pd` /
 # `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
 # in the worktree or $SCRATCH_DIR, the container's read-write mounts),
 # BENCH_WARMUP, BENCH_REPS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
 # unset when that fails; harness/owl/devtest/build.sh writes it to its manifest),
-# PDLANG_CARGO_JOBS (N in the $SCRATCH_DIR/cargo_home/config.toml `[build] jobs = N` written when that
+# PDLANG_CARGO_JOBS (N in the cargo home's config.toml `[build] jobs = N` written when that
 # file is missing, default 4; an existing file is never changed), DOCKER (the docker command, default docker).
 set -euo pipefail
 
@@ -64,11 +67,27 @@ esac
 FM_SRC="${PDLANG_FM_SRC:-}"
 PLIB_SRC="${PDLANG_PLIB_SRC:-}"
 OWLPROG_SRC="${PDLANG_OWLPROG_SRC:-}"
-mkdir -p "$SCRATCH_DIR/home" "$SCRATCH_DIR/cargo_home"
+# The persistent cargo build cache (PDLANG_CARGO_CACHE, an absolute host path; the loop sets it for its
+# Curator's gates): when set, it is mounted read-write at the same path, the cargo home is
+# $PDLANG_CARGO_CACHE/cargo_home and `run`'s default target dir is $PDLANG_CARGO_CACHE/target (see
+# use_cache_target), so builds are incremental across sessions and worktrees. Unset: both in scratch.
+CARGO_CACHE="${PDLANG_CARGO_CACHE:-}"
+SCRATCH_TARGET="$SCRATCH_DIR/pdlang_cargo_target"
+CARGO_HOME_DIR="$SCRATCH_DIR/cargo_home"
+CACHE_TARGET=""  # the cache's target dir, once `run` builds into it
+if [ -n "$CARGO_CACHE" ]; then
+  case "$CARGO_CACHE" in
+    /*) ;;
+    *) echo "ci/container.sh: PDLANG_CARGO_CACHE must be an absolute path, not '$CARGO_CACHE'" >&2; exit 2 ;;
+  esac
+  mkdir -p "$CARGO_CACHE/target" "$CARGO_CACHE/cargo_home"
+  CARGO_HOME_DIR="$CARGO_CACHE/cargo_home"
+fi
+mkdir -p "$SCRATCH_DIR/home" "$CARGO_HOME_DIR"
 # A default cap on cargo's parallel jobs, so several gate runs at once (up to 4 on a 16-core host) do not
 # exhaust the machine. Written only when missing: an existing config.toml (e.g. hand-edited) is never
 # changed. PDLANG_CARGO_JOBS sets N (default 4).
-CARGO_CFG="$SCRATCH_DIR/cargo_home/config.toml"
+CARGO_CFG="$CARGO_HOME_DIR/config.toml"
 if [ ! -e "$CARGO_CFG" ]; then
   CARGO_JOBS="${PDLANG_CARGO_JOBS:-4}"
   case "$CARGO_JOBS" in
@@ -96,7 +115,7 @@ run () {
   [ -t 0 ] && [ -t 1 ] && tty=(-it)
   local envs=(-e "SCRATCH_DIR=$SCRATCH_DIR"
               -e "HOME=$SCRATCH_DIR/home"
-              -e "CARGO_HOME=$SCRATCH_DIR/cargo_home"
+              -e "CARGO_HOME=$CARGO_HOME_DIR"
               -e "PDLANG_IMAGE=$IMAGE" -e "PDLANG_HVCC_SRC=$C_HVCC")
   local v
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
@@ -153,21 +172,89 @@ run () {
   else
     echo "ci/container.sh: note: OwlProgram checkout PDLANG_OWLPROG_SRC=${OWLPROG_SRC:-(unset)} absent, not mounted" >&2
   fi
+  local cache=()
+  [ -n "$CARGO_CACHE" ] && cache=(-v "$CARGO_CACHE:$CARGO_CACHE")
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
   # (harness/test_pdcheck.py in `quick` fails on one).
-  exec "$DOCKER" run --rm ${tty[@]+"${tty[@]}"} \
-    --ulimit core=0 \
-    --user "$(id -u):$(id -g)" \
-    -v "$ROOT:$ROOT" \
-    -v "$HVCC_SRC:$C_HVCC:ro" \
-    ${fm[@]+"${fm[@]}"} \
-    ${plib[@]+"${plib[@]}"} \
-    ${owlprog[@]+"${owlprog[@]}"} \
-    ${rc[@]+"${rc[@]}"} \
-    -v "$SCRATCH_DIR:$SCRATCH_DIR" \
-    -w "$PWD" \
-    "${envs[@]}" \
-    "$IMAGE" "$@"
+  local cmd=("$DOCKER" run --rm ${tty[@]+"${tty[@]}"}
+             --ulimit core=0
+             --user "$(id -u):$(id -g)"
+             -v "$ROOT:$ROOT"
+             -v "$HVCC_SRC:$C_HVCC:ro"
+             ${fm[@]+"${fm[@]}"}
+             ${plib[@]+"${plib[@]}"}
+             ${owlprog[@]+"${owlprog[@]}"}
+             ${rc[@]+"${rc[@]}"}
+             ${cache[@]+"${cache[@]}"}
+             -v "$SCRATCH_DIR:$SCRATCH_DIR"
+             -w "$PWD"
+             "${envs[@]}"
+             "$IMAGE" "$@")
+  if [ -z "$CACHE_TARGET" ] || [ ${#tty[@]} -gt 0 ]; then
+    exec "${cmd[@]}"
+  fi
+  cached_run "${cmd[@]}"
+}
+
+# `run`'s default target dir with PDLANG_CARGO_CACHE set: the cache's target, for CARGO_TARGET_DIR unset
+# or naming the scratch default (ci/test.sh and ci/probe.sh export that default). The scratch default
+# path becomes a symlink to it, so whatever names $SCRATCH_DIR/pdlang_cargo_target/{debug,release}/pdlang
+# finds the cache's build. A scratch default that is already a real directory (built before the cache was
+# set) is kept, without the cache, with a note.
+use_cache_target () {
+  [ -n "$CARGO_CACHE" ] && [ "$CARGO_TARGET_DIR" = "$SCRATCH_TARGET" ] || return 0
+  ln -s "$CARGO_CACHE/target" "$SCRATCH_TARGET" 2>/dev/null || true
+  if [ -L "$SCRATCH_TARGET" ] && [ "$(readlink "$SCRATCH_TARGET")" = "$CARGO_CACHE/target" ]; then
+    CACHE_TARGET="$CARGO_CACHE/target"
+    CARGO_TARGET_DIR="$CACHE_TARGET"
+  else
+    echo "ci/container.sh: note: $SCRATCH_TARGET is not a link to $CARGO_CACHE/target, building there without the cache" >&2
+  fi
+}
+
+# Build failures that a consistent target dir and cargo home never cause, only damaged files in them (a
+# build killed mid-write, a truncated rlib / rmeta, an incremental session or registry download, a
+# toolchain the cached crates were not built with). Each is an extended regex matched against the run's stderr.
+CACHE_DAMAGE='error\[E0786\]|found invalid metadata files|error\[E0460\]|error\[E0514\]|error\[E0463\]: can.t find crate|error: incremental compilation|file format not recognized|file truncated|malformed archive|failed to verify the checksum|failed to unpack package'
+
+# Run the docker command with the cache's target dir. Holds a shared flock on the cache (cargo's own lock
+# serialises the builds themselves). When the run fails and its stderr shows cache damage
+# (CACHE_DAMAGE), it takes the lock exclusively, clears the target dir and the cargo home (keeping
+# config.toml) and runs the command once more, cold. The run's stderr passes through unchanged, stdout is
+# not touched; a copy of stderr is kept in $SCRATCH_DIR/logs only when it showed damage.
+cached_run () {
+  local log rc st lock="$CARGO_CACHE/.lock"
+  mkdir -p "$SCRATCH_DIR/logs"
+  log="$SCRATCH_DIR/logs/container-cache-$(date -u +%Y%m%dT%H%M%S)-$$.stderr"
+  local have_flock=""
+  if command -v flock >/dev/null 2>&1; then
+    have_flock=1
+    exec 9>>"$lock"
+    flock -s 9
+  fi
+  exec 3>&1
+  set +e
+  "$@" 2>&1 1>&3 3>&- | tee "$log" >&2
+  st=("${PIPESTATUS[@]}")
+  set -e
+  rc=${st[0]}
+  if [ "$rc" -ne 0 ] && grep -Eq "$CACHE_DAMAGE" "$log"; then
+    echo "ci/container.sh: note: the build failed on damaged files in the cargo cache $CARGO_CACHE:" >&2
+    grep -Em 3 "$CACHE_DAMAGE" "$log" | sed 's/^/ci\/container.sh:   /' >&2
+    echo "ci/container.sh: note: clearing it and running once more from cold (stderr kept in $log)" >&2
+    [ -n "$have_flock" ] && flock -x 9
+    rm -rf "$CACHE_TARGET"
+    find "$CARGO_CACHE/cargo_home" -mindepth 1 -maxdepth 1 ! -name config.toml -exec rm -rf {} +
+    mkdir -p "$CACHE_TARGET"
+    [ -n "$have_flock" ] && flock -s 9
+    set +e
+    "$@"
+    rc=$?
+    set -e
+  else
+    rm -f "$log"
+  fi
+  return "$rc"
 }
 
 case "${1:-}" in
@@ -176,8 +263,9 @@ case "${1:-}" in
   # `run` defaults CARGO_TARGET_DIR to the gates' target dir (ci/run.sh, ci/test.sh, ci/probe.sh), so
   # `ci/container.sh run cargo build --release` builds the binary the gates and docs name; a caller's own value
   # wins. `shell` keeps cargo's default ./target (the CONTRIBUTING.md / USER-GUIDE.md build steps).
+  # With PDLANG_CARGO_CACHE set, the default is the cache's target instead (use_cache_target).
   run)      shift; [ $# -gt 0 ] || { echo "usage: ci/container.sh run <cmd> [...]" >&2; exit 2; }
-            : "${CARGO_TARGET_DIR:=$SCRATCH_DIR/pdlang_cargo_target}"; run "$@" ;;
+            : "${CARGO_TARGET_DIR:=$SCRATCH_TARGET}"; use_cache_target; run "$@" ;;
   shell)    run bash ;;
   *) echo "usage: ci/container.sh {build|run <cmd>...|shell|image-id}" >&2; exit 2 ;;
 esac
