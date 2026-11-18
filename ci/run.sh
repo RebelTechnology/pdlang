@@ -1862,7 +1862,7 @@ PARAMVEC_LISTS=("$HARNESS/testdata/hvparam-cycle58/paramvec-rows.txt" "$HARNESS/
                 "$HARNESS/testdata/fm6-cycle70/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle70/paramvec-rows.txt"
                 "$HARNESS/testdata/fm7-cycle71/paramvec-rows.txt" "$HARNESS/testdata/judge-probes-cycle71/paramvec-rows.txt"
                 "$HARNESS/testdata/fm8-cycle72/paramvec-rows.txt" "$HARNESS/testdata/fm9-cycle73/paramvec-rows.txt"
-                "$HARNESS/testdata/fm15-cycle79/paramvec-rows.txt")
+                "$HARNESS/testdata/fm15-cycle79/paramvec-rows.txt" "$HARNESS/testdata/srtilde-cycle219/paramvec-rows.txt")
 paramvec_run () {
   local bin="$1" t0 rc f rows=()
   shift
