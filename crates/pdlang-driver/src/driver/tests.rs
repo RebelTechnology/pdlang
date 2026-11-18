@@ -461,6 +461,56 @@ fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_be
     assert_eq!(after, before, "a refused compile wrote a file");
 }
 
+/// A table a metro writes at run time, with 1024 points (its own blocks: the run-time points and the
+/// table's init image), read by `tabread~`.
+const RT_TABLE_1024: &str = "#N canvas 0 0 1 1 10;\n#X obj 0 0 table t 1024;\n\
+#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 % 1024;\n\
+#X obj 0 0 tabwrite t;\n#X obj 0 0 sig~ 5;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 dac~;\n\
+#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 1;\n\
+#X connect 3 0 5 0;\n#X connect 5 0 6 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 8 0 9 1;\n";
+
+#[test]
+fn emit_header_defines_the_block_table_for_a_ctx_module_only() {
+    // A ctx module with a 1024-point run-time table: the hot block and the table's block.
+    let d = Dir::new("header_blocks");
+    let pd = d.write("blocks.pd", RT_TABLE_1024);
+    let o = d.p("blocks.o");
+    let (rc, _, err) = drive(&["-emit-header", &pd, "-o", &o]);
+    assert_eq!(rc, 0, "{}", err);
+    let h = std::fs::read_to_string(d.p("blocks.h")).unwrap();
+    assert!(h.contains("#define PDLANG_BLOCKS_ABI 1\n"), "{}", h);
+    assert!(h.contains("#define PDLANG_NUM_BLOCKS 3\n"), "{}", h);
+    let size = |i: usize| -> u64 {
+        let key = format!("#define PDLANG_BLOCK_{}_SIZE ", i);
+        let at = h.find(&key).unwrap_or_else(|| panic!("no {}", key));
+        h[at + key.len()..]
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .expect("a byte count")
+    };
+    assert_eq!(size(0) % 16, 0);
+    assert!(size(0) > 0);
+    assert_eq!(size(1), 4096, "the table's 1024 float points");
+    assert_eq!(size(2), 4096, "the table's init copy");
+    assert!(!h.contains("PDLANG_BLOCK_3_SIZE"));
+    // The defines come before the declarations that use the block table.
+    assert!(h.find("PDLANG_NUM_BLOCKS").unwrap() < h.find("pdlang_block_info(").unwrap());
+
+    // The render ABI has no block table, so none of the defines.
+    let ctx = inkwell::context::Context::create();
+    let m = ctx.create_module("render");
+    let h = header::generate(&m, "x86_64-unknown-linux-gnu", "r.pd", "r").unwrap();
+    for absent in [
+        "PDLANG_BLOCKS_ABI",
+        "PDLANG_NUM_BLOCKS",
+        "PDLANG_BLOCK_0_SIZE",
+    ] {
+        assert!(!h.contains(absent), "{} in a render-ABI header", absent);
+    }
+}
+
 /// The source of a patch with one object and a dac~.
 fn patch_with(obj: &str) -> String {
     format!(
