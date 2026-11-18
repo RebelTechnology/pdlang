@@ -1,9 +1,10 @@
 //! The ctx's block layout (`StateAlloc`, docs/DESIGN-memory.md 2.1 and 2.2): on a delay patch, a `tabwrite~`
-//! looper, an fexpr~ patch, an hvcc-mode control-table patch and a queue patch, every slot lies inside its block,
-//! the hot block comes first, the blocks are 16-aligned, disjoint and inside `pdlang_ctx_size()`, a slot of 256
-//! words or more other than the queue block is its own block, and a written table's header is hot with its points
-//! in their own block. Each patch's ctx module also renders bit for bit what its render module renders, with the
-//! guard bytes after `pdlang_ctx_size()` untouched.
+//! looper, an fexpr~ patch, an hvcc-mode control-table patch, a queue patch and a patch with run-time tables,
+//! every slot lies inside its block, the hot block comes first, the blocks are 16-aligned, disjoint and inside
+//! `pdlang_ctx_size()`, a slot of 256 words or more other than the queue block is its own block (a run-time
+//! table's points too), and a written table's header is hot with its points in their own block. Each patch's ctx
+//! module also renders bit for bit what its render module renders, with the guard bytes after `pdlang_ctx_size()`
+//! untouched.
 use crate::lower::*;
 use pdlang_front::pdparse::CompatMode;
 use std::cell::RefCell;
@@ -417,5 +418,47 @@ fn queue_block_stays_hot() {
                 mode
             );
         }
+    }
+}
+
+/// Two tables a metro writes at run time: `table t 1024` (its points 1 KB or more, its own block) and `table u 8`
+/// (in the queue block, its cells after `t`'s, so their words move down by `t`'s points). Each 1 ms tick `t b f f`
+/// stores `0.37 c` at `t[c % 1024]` and `u[c % 8]`, then bangs a control `tabread4 t` at 4.5 and an `array sum t`.
+/// dac~ left: `tabread~ t` at 5; right: `tabread~ u` at 3 + the `tabread4` + the sum (each through `[sig~]`).
+const RT_TABLES: &str = "#N canvas 0 0 1 1 10;\n#X obj 0 0 table t 1024;\n#X obj 0 0 table u 8;\n\
+#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 t b f f;\n\
+#X obj 0 0 % 1024;\n#X obj 0 0 * 0.37;\n#X obj 0 0 tabwrite t;\n#X obj 0 0 % 8;\n#X obj 0 0 tabwrite u;\n\
+#X obj 0 0 sig~ 5;\n#X obj 0 0 tabread~ t;\n#X obj 0 0 sig~ 3;\n#X obj 0 0 tabread~ u;\n#X obj 0 0 dac~;\n\
+#X msg 0 0 4.5;\n#X obj 0 0 tabread4 t;\n#X obj 0 0 sig~;\n#X obj 0 0 +~;\n#X obj 0 0 array sum t;\n\
+#X obj 0 0 sig~;\n#X obj 0 0 +~;\n\
+#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 4 1;\n#X connect 4 0 6 0;\n\
+#X connect 6 2 7 0;\n#X connect 7 0 9 1;\n#X connect 6 2 10 0;\n#X connect 10 0 11 1;\n#X connect 6 1 8 0;\n\
+#X connect 8 0 9 0;\n#X connect 8 0 11 0;\n#X connect 6 0 17 0;\n#X connect 17 0 18 0;\n#X connect 18 0 19 0;\n\
+#X connect 6 0 21 0;\n#X connect 21 0 22 0;\n#X connect 12 0 13 0;\n#X connect 14 0 15 0;\n\
+#X connect 13 0 16 0;\n#X connect 15 0 20 0;\n#X connect 19 0 20 1;\n#X connect 20 0 23 0;\n\
+#X connect 22 0 23 1;\n#X connect 23 0 16 1;\n";
+
+/// docs/DESIGN-memory.md section 6 step B3: a run-time table of 1 KB or more leaves the queue block for a block
+/// of its own (`mtab_t`), a smaller one stays in it, and the ctx module (the queue's stores, `tabread4`, `array
+/// sum` and the signal readers through the block) renders what the render module (every cell in its queue block)
+/// does.
+#[test]
+fn rt_table_points_are_their_own_block() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let lay = laid_out(RT_TABLES, mode);
+        assert_eq!(block_of(&lay, "q_state"), 0, "{:?}", mode);
+        assert_ne!(block_of(&lay, "mtab_t"), 0, "{:?}", mode);
+        assert!(
+            !lay.slots.iter().any(|s| s.name == "mtab_u"),
+            "{:?}: the 8-point table stays in the queue block",
+            mode
+        );
+        let q = lay.slots.iter().find(|s| s.name == "q_state").unwrap();
+        assert!(
+            q.bytes < 1024,
+            "{:?}: the queue block ({} bytes) no longer holds t's points",
+            mode,
+            q.bytes
+        );
     }
 }

@@ -16,8 +16,27 @@ use inkwell::values::{BasicValue, BasicValueEnum};
 // so both ABIs share one body. Emitted ONLY for a patch with a queue plan.
 // ===========================================================================
 
+/// A run-time table ([`pdlang_control::control::QueuePlan::mtabs`]) of [`super::BLOCK_MIN_WORDS`] or more points
+/// whose points are their own ctx block (docs/DESIGN-memory.md 2.1, the table class), not words of the queue block.
+#[derive(Clone, Debug)]
+pub(super) struct MtBlock {
+    /// The table's name (the plan's `mtabs` key).
+    pub(super) name: String,
+    /// The plan's first cell of its points ([`QLayout::cw`] skips its `len` cells).
+    pub(super) cell: u32,
+    /// Its points.
+    pub(super) len: u32,
+    /// The queue-block word of the block's base-pointer word (two words, `align 4`, docs/DESIGN-memory.md 2.3):
+    /// `pdlang_init_blocks` stores the block's base there, the queue functions load it.
+    pub(super) ptr: usize,
+}
+
+/// The slot-name prefix of a run-time table's points block (`mtab_<table name>`), which the block table names
+/// `table <table name>`.
+pub(super) const MTAB_SLOT: &str = "mtab_";
+
 /// Word offsets of the queue block (docs/STATE-ABI.md 4r).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct QLayout {
     pub(super) n: usize,
     pub(super) p: usize,
@@ -54,6 +73,10 @@ pub(super) struct QLayout {
     /// Cycle 123 (B115 part 2b-i, [`pdlang_control::control::QueuePlan::sclock`]): pdlang mode's sample clock rule; `None` in
     /// hvcc and libpd mode (see [`qt_ty`]).
     pub(super) sc: Option<pdlang_control::control::SClock>,
+    /// The run-time tables that are their own ctx block (ctx ABI only; empty in the render ABI, whose queue block
+    /// holds every cell). Their points are not in the `cells` region and their base-pointer words follow every
+    /// other word of the queue block.
+    pub(super) mt: Vec<MtBlock>,
 }
 
 /// Cycle 106: the pd words (see [`QLayout::pd`]).
@@ -116,7 +139,10 @@ pub(super) const QW_MIN: usize = 0;
 pub(super) const QW_HEAD: usize = 1;
 
 impl QLayout {
-    fn of(q: &pdlang_control::control::QueuePlan, nmsk: usize) -> QLayout {
+    /// The layout of `q`'s queue block. With `split` (the ctx ABI) each run-time table of
+    /// [`super::BLOCK_MIN_WORDS`] or more points leaves the `cells` region for a block of its own ([`MtBlock`]),
+    /// its base-pointer word appended to the queue block; without one the layout is unchanged.
+    fn of(q: &pdlang_control::control::QueuePlan, nmsk: usize, split: bool) -> QLayout {
         let n = q.capacity as usize;
         let p = q.max_pay as usize;
         let d = q.delays.len();
@@ -130,7 +156,23 @@ impl QLayout {
         // Cycle 125 (w2-pipebound): every delay's pool, in delay order (8 slots each in hvcc mode).
         let msk = sl + pdlang_control::control::delay_slot_base(&q.delays, d);
         let cells = msk + nmsk;
-        let sr = cells + q.cells.len();
+        // The run-time tables that are their own block (docs/DESIGN-memory.md 2.1's 1 KB rule).
+        let mut mt: Vec<MtBlock> = if split {
+            q.mtabs
+                .iter()
+                .filter(|(_, _, n)| *n as usize >= super::BLOCK_MIN_WORDS)
+                .map(|(name, c, n)| MtBlock {
+                    name: name.clone(),
+                    cell: *c,
+                    len: *n,
+                    ptr: 0,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let moved: usize = mt.iter().map(|m| m.len as usize).sum();
+        let sr = cells + q.cells.len() - moved;
         let sr64 = sr + 1;
         let dummy = sr64 + 2;
         let hcnt = dummy + 1;
@@ -155,6 +197,12 @@ impl QLayout {
         // replaces it) and the hint the scratch word (no branchless cancel left to sink).
         let (fr, words) = if q.pd { (QW_MIN, words) } else { (fr, fr + 1) };
         let hint = if q.pd { dummy } else { words };
+        // Each moved table's base-pointer word: two words (a pointer on every target) after every other word.
+        let mut words = words;
+        for m in mt.iter_mut() {
+            m.ptr = words;
+            words += 2;
+        }
         QLayout {
             n,
             p,
@@ -176,7 +224,60 @@ impl QLayout {
             hint,
             words,
             sc: (q.pd && q.sclock).then(pdlang_control::control::sclock_rule),
+            mt,
         }
+    }
+
+    /// The queue-block word of the plan's cell `c` (a cell outside every moved table's points): `cells + c`, less
+    /// the points of each moved table before it ([`MtBlock`]).
+    pub(super) fn cw(&self, c: usize) -> usize {
+        let mut w = self.cells + c;
+        for m in &self.mt {
+            let (a, n) = (m.cell as usize, m.len as usize);
+            debug_assert!(
+                c < a || c >= a + n,
+                "cell {} is a point of moved table {}",
+                c,
+                m.name
+            );
+            if a < c {
+                w -= n;
+            }
+        }
+        w
+    }
+
+    /// The moved table whose points hold the plan's cell `c`, if any.
+    pub(super) fn mt_of(&self, c: u32) -> Option<&MtBlock> {
+        self.mt.iter().find(|m| m.cell <= c && c < m.cell + m.len)
+    }
+}
+
+/// The base and first word of the run of cells from the plan's cell `run` (a run-time table's points, a text's
+/// cells): a moved table's block base, loaded from its base-pointer word in the queue block `base`, and the run's
+/// word in that block; else `base` and the run's queue-block word ([`QLayout::cw`]). Point `i` of the run is word
+/// `first + i` from the returned base.
+pub(super) fn q_run<'ctx>(
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    run: u32,
+    nm: &str,
+) -> (PointerValue<'ctx>, usize) {
+    match lay.mt_of(run) {
+        Some(m) => {
+            let ptrt = base
+                .get_type()
+                .get_context()
+                .ptr_type(AddressSpace::default());
+            let v = b.build_load(ptrt, qwc(b, base, m.ptr, nm), nm).unwrap();
+            v.as_instruction_value()
+                .expect("a load")
+                .set_alignment(4)
+                .unwrap();
+            (v.into_pointer_value(), (run - m.cell) as usize)
+        }
+        None => (base, lay.cw(run as usize)),
     }
 }
 
@@ -390,8 +491,8 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) send: Option<FunctionValue<'ctx>>,
     /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
-    /// Cycle 59 (B67): the word index of the first state cell (QLayout::cells).
-    pub(super) cells_off: usize,
+    /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
+    pub(super) lay: QLayout,
     /// Cycle 59: per queue-driven sig~: (node, word of its f32 value cell).
     pub(super) sig_words: Vec<(usize, usize)>,
     /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell). Cycle 126
@@ -418,8 +519,14 @@ pub(super) struct QueueRt<'ctx> {
     /// Cycle 151 (w1-taboscphase): per queue-driven pd-mode tabosc4~: (node, word of its phase cell; then the flag).
     pub(super) tabo_words: Vec<(usize, usize)>,
     /// Cycle 160 (w1-mtabsig, B88): per table a control object writes at run time (`QueuePlan::mtabs` order): (name,
-    /// word of its first point, points). A pd-mode `tabread~` / `tabread4~` over it reads these words.
+    /// word of its first point, points). A pd-mode `tabread~` / `tabread4~` over it reads these words; a table that
+    /// is its own block ([`MtBlock`], word 0 here) is read from `mtab_blocks`.
     pub(super) mtab_words: Vec<(String, usize, usize)>,
+    /// Per run-time table that is its own ctx block ([`QLayout::mt`] order): (name, pointer to its first point).
+    pub(super) mtab_blocks: Vec<(String, PointerValue<'ctx>)>,
+    /// The names of the moved tables a signal reader reads (`eval::tabsig::mtab_buf` records each while the
+    /// per-sample body is built): such a block's access class is SAMPLE, every other moved table's CONTROL.
+    pub(super) mtab_read: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
     pub(super) env_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 67 (w1-fm3, Rule C): per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
@@ -594,9 +701,24 @@ pub(super) fn build_queue_init<'ctx>(
     let i64t = llctx.i64_type();
     let f32t = llctx.f32_type();
     let msk = queue_ms_consts(q);
-    let lay = QLayout::of(q, msk.len());
-    // The queue block stays in the ctx's hot block whatever its size (docs/DESIGN-memory.md 2.1).
+    let lay = QLayout::of(q, msk.len(), st.ctxp.is_some());
+    // The queue block stays in the ctx's hot block whatever its size (docs/DESIGN-memory.md 2.1); a run-time
+    // table of 1 KB or more is a block of its own (the table class), its base-pointer word in the queue block.
     let base = st.alloc_hot_array(builder, i32t, "q_state", lay.words);
+    let mtab_blocks: Vec<(String, PointerValue<'ctx>)> = lay
+        .mt
+        .iter()
+        .map(|m| {
+            let p = st.alloc_block_in(
+                builder,
+                &format!("{}{}", MTAB_SLOT, m.name),
+                m.len as usize,
+                base,
+                m.ptr,
+            );
+            (m.name.clone(), p)
+        })
+        .collect();
     let st_i = |w: usize, v: IntValue<'ctx>, nm: &str| {
         builder.build_store(qwc(builder, base, w, nm), v).unwrap();
     };
@@ -754,20 +876,30 @@ pub(super) fn build_queue_init<'ctx>(
     }
     for (c, v) in q.cells.iter().enumerate() {
         // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
-        if q.rand_cells.contains(&(c as u32)) {
-            st_i(
-                lay.cells + c,
-                i32t.const_int(v.to_bits() as u64, false),
-                "q.rcell",
-            );
+        let rand = q.rand_cells.contains(&(c as u32));
+        // A moved table's point is stored in its own block.
+        let p = match lay.mt_of(c as u32) {
+            Some(m) => {
+                let k = mtab_blocks
+                    .iter()
+                    .position(|(n, _)| *n == m.name)
+                    .expect("a block per moved table");
+                qwc(builder, mtab_blocks[k].1, c - m.cell as usize, "q.mcell")
+            }
+            None => qwc(
+                builder,
+                base,
+                lay.cw(c),
+                if rand { "q.rcell" } else { "q.cell" },
+            ),
+        };
+        if rand {
+            builder
+                .build_store(p, i32t.const_int(v.to_bits() as u64, false))
+                .unwrap();
             continue;
         }
-        builder
-            .build_store(
-                qwc(builder, base, lay.cells + c, "q.cell"),
-                f32t.const_float(*v as f64),
-            )
-            .unwrap();
+        builder.build_store(p, f32t.const_float(*v as f64)).unwrap();
     }
     let srf = builder.build_float_trunc(sr, f32t, "q.srf").unwrap();
     builder
@@ -916,7 +1048,7 @@ pub(super) fn build_queue_init<'ctx>(
         print_ctx,
         send,
         params: q.params.clone(),
-        cells_off: lay.cells,
+        lay: lay.clone(),
         sig_words: Vec::new(),
         inc_words: Vec::new(),
         phasor_words: Vec::new(),
@@ -928,23 +1060,33 @@ pub(super) fn build_queue_init<'ctx>(
         tabw_words: q
             .tabw_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cells + *c as usize))
+            .map(|(n, c)| (*n, lay.cw(*c as usize)))
             .collect(),
         tabp_words: q
             .tabp_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cells + *c as usize))
+            .map(|(n, c)| (*n, lay.cw(*c as usize)))
             .collect(),
         tabo_words: q
             .tabo_cells
             .iter()
-            .map(|(n, c)| (*n, lay.cells + *c as usize))
+            .map(|(n, c)| (*n, lay.cw(*c as usize)))
             .collect(),
         mtab_words: q
             .mtabs
             .iter()
-            .map(|(t, c, n)| (t.clone(), lay.cells + *c as usize, *n as usize))
+            .map(|(t, c, n)| {
+                // A moved table's points are in its block (`mtab_blocks`), word 0 on.
+                let w = if lay.mt_of(*c).is_some() {
+                    0
+                } else {
+                    lay.cw(*c as usize)
+                };
+                (t.clone(), w, *n as usize)
+            })
             .collect(),
+        mtab_blocks,
+        mtab_read: Default::default(),
         env_fns: q
             .envs
             .iter()
@@ -2135,7 +2277,7 @@ fn build_pd_thr_kernel<'ctx>(
     let base = f.get_nth_param(0).unwrap().into_pointer_value();
     let x = f.get_nth_param(1).unwrap().into_float_value();
     let ts = f.get_nth_param(2).unwrap().into_int_value();
-    let cell = |o: u32, nm: &str| qwc(builder, base, lay.cells + (t.cell + o) as usize, nm);
+    let cell = |o: u32, nm: &str| qwc(builder, base, lay.cw((t.cell + o) as usize), nm);
     let ld = |o: u32, nm: &str| {
         builder
             .build_load(f32t, cell(o, nm), nm)
@@ -2334,7 +2476,7 @@ fn build_pd_tabpdone_kernel<'ctx>(
     let tail_go = llctx.append_basic_block(f, "tail.go");
     let done = llctx.append_basic_block(f, "done");
     builder.position_at_end(entry);
-    let cp = qwc(builder, base, lay.cells + t.cell as usize, "tpd.cp");
+    let cp = qwc(builder, base, lay.cw(t.cell as usize), "tpd.cp");
     let hit = builder
         .build_float_compare(
             inkwell::FloatPredicate::ONE,
@@ -2418,7 +2560,7 @@ fn build_snap_kernel<'ctx>(
         // stores the LAST sample of every 64-sample tick into the value cell; a bang outputs the cell at once
         // (qsim.rs `pd_snap_msg`), so this kernel never queues. `ts` is this sample + 1: the last sample of a tick
         // is the one with `ts & 63 == 0`.
-        let vp = qwc(builder, base, lay.cells + s.cell as usize, "snap.vp");
+        let vp = qwc(builder, base, lay.cw(s.cell as usize), "snap.vp");
         let low = builder
             .build_and(ts, i32t.const_int(63, false), "snap.low")
             .unwrap();
@@ -2439,7 +2581,7 @@ fn build_snap_kernel<'ctx>(
     }
     let bsend = llctx.append_basic_block(f, "send");
     let bret = llctx.append_basic_block(f, "ret");
-    let ap = qwc(builder, base, lay.cells + s.cell as usize, "snap.ap");
+    let ap = qwc(builder, base, lay.cw(s.cell as usize), "snap.ap");
     let armed = builder
         .build_load(f32t, ap, "snap.armed")
         .unwrap()

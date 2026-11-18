@@ -3,10 +3,10 @@
 use super::{
     build_fp_binop_intrinsic, entry_alloca, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
     hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_ir, pd_print_ts_ir, pd_q_ins,
-    print_call_args, qnode_s, qt_add, qt_cmp, qt_load, qt_none, qt_store, qt_units, qt_us, qw, qwc,
-    sl_word, store_f64, timed_cstr, AddressSpace, Builder, FloatValue, FunctionValue, IntPredicate,
-    IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT,
-    QW_HEAD, QW_MIN,
+    print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none, qt_store, qt_units, qt_us,
+    qw, qwc, sl_word, store_f64, timed_cstr, AddressSpace, Builder, FloatValue, FunctionValue,
+    IntPredicate, IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR,
+    QP_MIN, QP_TPT, QW_HEAD, QW_MIN,
 };
 
 /// `-fprecision=single` ([`crate::compile::lowering_precision`], only ever set in a pd mode): the pd-mode control
@@ -84,7 +84,7 @@ pub(super) fn build_queue_fns<'ctx>(
             ts: f.get_nth_param(2).unwrap().into_int_value(),
             // a shared body never reads a payload (QE::Pay is only at a target's top level)
             pay: ptrt.const_null(),
-            lay: *lay,
+            lay: lay.clone(),
             q,
             msk,
             tfns: &tfns,
@@ -110,7 +110,7 @@ pub(super) fn build_queue_fns<'ctx>(
             pctx: f.get_nth_param(1).unwrap().into_pointer_value(),
             ts: f.get_nth_param(2).unwrap().into_int_value(),
             pay: f.get_nth_param(3).unwrap().into_pointer_value(),
-            lay: *lay,
+            lay: lay.clone(),
             q,
             msk,
             tfns: &tfns,
@@ -603,7 +603,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             &self.lay,
             "pl.cur",
         );
-        let t = qt_load(b, qwc(b, self.base, self.lay.cells + w, nm), &self.lay, nm);
+        let t = qt_load(b, qwc(b, self.base, self.lay.cw(w), nm), &self.lay, nm);
         (cur, t)
     }
 
@@ -640,19 +640,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let (f32t, f64t) = (llctx.f32_type(), llctx.f64_type());
         let (cur, prev) = self.pl_times(c + pdlang_control::control::PL_PREV as usize, "pl.prev");
         let ldv = |k: u32, nm: &str| {
-            b.build_load(
-                f32t,
-                qwc(b, self.base, self.lay.cells + c + k as usize, nm),
-                nm,
-            )
-            .unwrap()
-            .into_float_value()
+            b.build_load(f32t, qwc(b, self.base, self.lay.cw(c) + k as usize, nm), nm)
+                .unwrap()
+                .into_float_value()
         };
         let invp = || {
             qwc(
                 b,
                 self.base,
-                self.lay.cells + c + pdlang_control::control::PL_INV as usize,
+                self.lay.cw(c) + pdlang_control::control::PL_INV as usize,
                 "pl.invp",
             )
         };
@@ -680,13 +676,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
         let d = self.pl_diff(cur, prev);
         let ld = |k: u32, nm: &str| {
-            b.build_load(
-                f32t,
-                qwc(b, self.base, self.lay.cells + c + k as usize, nm),
-                nm,
-            )
-            .unwrap()
-            .into_float_value()
+            b.build_load(f32t, qwc(b, self.base, self.lay.cw(c) + k as usize, nm), nm)
+                .unwrap()
+                .into_float_value()
         };
         let s = ld(pdlang_control::control::PL_SET, "pl.s");
         let t = ld(pdlang_control::control::PL_TARGET, "pl.t");
@@ -695,7 +687,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             qwc(
                 b,
                 self.base,
-                self.lay.cells + c + pdlang_control::control::PL_INV as usize,
+                self.lay.cw(c) + pdlang_control::control::PL_INV as usize,
                 "pl.invp",
             ),
             "pl.inv",
@@ -754,7 +746,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         QE::Load(c) => b
                             .build_load(
                                 f32t,
-                                qwc(b, self.base, self.lay.cells + *c as usize, "cellp"),
+                                qwc(b, self.base, self.lay.cw(*c as usize), "cellp"),
                                 "cell",
                             )
                             .unwrap()
@@ -809,7 +801,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         }
                         // Cycle 63 (B54): cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
                         QE::Rand(c) => {
-                            let p = qwc(b, self.base, self.lay.cells + *c as usize, "rndp");
+                            let p = qwc(b, self.base, self.lay.cw(*c as usize), "rndp");
                             let st = b.build_load(i32t, p, "rnd.s").unwrap().into_int_value();
                             let s64 = b.build_int_z_extend(st, i64t, "rnd.s64").unwrap();
                             let pr = b
@@ -910,7 +902,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .into_int_value();
                             let st = qt_load(
                                 b,
-                                qwc(b, self.base, self.lay.cells + *c as usize, "ptm.sp"),
+                                qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
                                 &self.lay,
                                 "ptm.s",
                             )
@@ -928,7 +920,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             );
                             let st = load_f64(
                                 b,
-                                qwc(b, self.base, self.lay.cells + *c as usize, "ptm.sp"),
+                                qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
                                 "ptm.s",
                             );
                             let d = b.build_float_sub(cur, st, "ptm.d").unwrap();
@@ -945,8 +937,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_float_trunc(q, f32t, "ptm.v").unwrap()
                         }
                         QE::PdRand(c) => {
-                            let p = qwc(b, self.base, self.lay.cells + *c as usize, "prnd.p");
-                            let pf = qwc(b, self.base, self.lay.cells + *c as usize + 1, "prnd.pf");
+                            let p = qwc(b, self.base, self.lay.cw(*c as usize), "prnd.p");
+                            let pf = qwc(b, self.base, self.lay.cw(*c as usize) + 1, "prnd.pf");
                             let st = b.build_load(i32t, p, "prnd.s").unwrap().into_int_value();
                             let xf = b.build_load(f32t, pf, "prnd.f").unwrap().into_float_value();
                             let ge1 = b
@@ -1077,7 +1069,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         // Cycle 163: `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
                         // step, then `(1./4294967296.0) * (double) x_state` rounded to f32. No fast-math flag.
                         QE::PdArrRand(c) => {
-                            let p = qwc(b, self.base, self.lay.cells + *c as usize, "parnd.p");
+                            let p = qwc(b, self.base, self.lay.cw(*c as usize), "parnd.p");
                             let st = b.build_load(i32t, p, "parnd.s").unwrap().into_int_value();
                             let s = b
                                 .build_int_add(
@@ -1133,12 +1125,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         }
                         QE::Cell4(base, len, x) => {
                             let x = self.v(x, loc);
-                            let w0 = (self.lay.cells + *base as usize) as u64;
+                            let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4m.b");
+                            let w0 = w0 as u64;
                             self.tab4(*len, x, &|j| {
                                 let w = b
                                     .build_int_add(j, i32t.const_int(w0, false), "tr4m.w")
                                     .unwrap();
-                                let p = qw(b, self.base, w, "tr4m.p");
+                                let p = qw(b, rb, w, "tr4m.p");
                                 b.build_load(f32t, p, "tr4m.v").unwrap().into_float_value()
                             })
                         }
@@ -1147,7 +1140,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
                 QStmt::Store(c, v) => {
                     let v = self.v(v, loc);
-                    b.build_store(qwc(b, self.base, self.lay.cells + *c as usize, "cellp"), v)
+                    b.build_store(qwc(b, self.base, self.lay.cw(*c as usize), "cellp"), v)
                         .unwrap();
                 }
                 QStmt::StoreAt { base, len, idx, v } => {
@@ -1723,7 +1716,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let (inc, lo) = freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x);
                         if self.q.pd_osc_lo {
                             b.build_store(
-                                qwc(b, self.base, self.lay.cells + *cell as usize + 1, "inclop"),
+                                qwc(b, self.base, self.lay.cw(*cell as usize) + 1, "inclop"),
                                 lo,
                             )
                             .unwrap();
@@ -1737,15 +1730,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
                         b.build_float_to_signed_int(prod, i32t, "inc").unwrap()
                     };
-                    b.build_store(
-                        qwc(b, self.base, self.lay.cells + *cell as usize, "incp"),
-                        inc,
-                    )
-                    .unwrap();
+                    b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "incp"), inc)
+                        .unwrap();
                 }
                 QStmt::SetBits { cell, bits } => {
                     b.build_store(
-                        qwc(b, self.base, self.lay.cells + *cell as usize, "bitsp"),
+                        qwc(b, self.base, self.lay.cw(*cell as usize), "bitsp"),
                         i32t.const_int(*bits as u64, false),
                     )
                     .unwrap();
@@ -1755,8 +1745,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
                     let c = *cell as usize;
                     let f = self.v(f, loc);
-                    let w =
-                        |k: u32, nm: &str| qwc(b, self.base, self.lay.cells + c + k as usize, nm);
+                    let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
                     let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "plr.tt");
                     let past = qt_cmp(b, true, tt, cur, "plr.past");
                     let t = b
@@ -1804,7 +1793,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         qwc(
                             b,
                             self.base,
-                            self.lay.cells + c + pdlang_control::control::PL_INV as usize,
+                            self.lay.cw(c) + pdlang_control::control::PL_INV as usize,
                             "pli.p",
                         ),
                         inv,
@@ -1813,8 +1802,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 QStmt::PdLineStop(cell) => {
                     use pdlang_control::control::{PL_SET, PL_TARGET, PL_TTIME};
                     let c = *cell as usize;
-                    let w =
-                        |k: u32, nm: &str| qwc(b, self.base, self.lay.cells + c + k as usize, nm);
+                    let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
                     let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "pls.tt");
                     let over = qt_cmp(b, false, tt, cur, "pls.over");
                     let t = b
@@ -1840,7 +1828,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     );
                     qt_store(
                         b,
-                        qwc(b, self.base, self.lay.cells + *c as usize, "ptms.sp"),
+                        qwc(b, self.base, self.lay.cw(*c as usize), "ptms.sp"),
                         cur,
                     );
                 }
@@ -1851,7 +1839,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 // retarget. A ramp (ms > 0) sets target and retarget = nticks; a jump (no ms, ms <= 0, NaN)
                 // sets value = target = v, ticksleft = retarget = 0; the kernel's tick start does the rest.
                 QStmt::LineSet { cell, v, ms } if self.q.pd => {
-                    let w = self.lay.cells + *cell as usize;
+                    let w = self.lay.cw(*cell as usize);
                     let v = self.v(v, loc);
                     let tlp = qwc(b, self.base, w, "pdln.tlp");
                     let vp = qwc(b, self.base, w + 1, "pdln.vp");
@@ -1978,7 +1966,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     }
                 }
                 QStmt::LineStop(cell) if self.q.pd => {
-                    let w = self.lay.cells + *cell as usize;
+                    let w = self.lay.cw(*cell as usize);
                     let x = b
                         .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
                         .unwrap();
@@ -2022,7 +2010,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .unwrap();
                 }
                 QStmt::LineSet { cell, v, ms } => {
-                    let w = self.lay.cells + *cell as usize;
+                    let w = self.lay.cw(*cell as usize);
                     let v = self.v(v, loc);
                     let np = qwc(b, self.base, w, "ln.np");
                     let xp = qwc(b, self.base, w + 1, "ln.xp");
@@ -2066,7 +2054,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     }
                 }
                 QStmt::LineStop(cell) => {
-                    let w = self.lay.cells + *cell as usize;
+                    let w = self.lay.cw(*cell as usize);
                     let np = qwc(b, self.base, w, "ls.np");
                     let xp = qwc(b, self.base, w + 1, "ls.xp");
                     let mp = qwc(b, self.base, w + 2, "ls.mp");
@@ -2583,14 +2571,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .build_select(inr, n, top, "mtab.i")
             .unwrap()
             .into_int_value();
+        let (rb, w0) = q_run(b, self.base, &self.lay, base, "mtab.b");
         let w = b
-            .build_int_add(
-                n,
-                i32t.const_int((self.lay.cells + base as usize) as u64, false),
-                "mtab.w",
-            )
+            .build_int_add(n, i32t.const_int(w0 as u64, false), "mtab.w")
             .unwrap();
-        qw(b, self.base, w, "mtab.p")
+        qw(b, rb, w, "mtab.p")
     }
 
     /// Cycle 159 (w1-mtabrange, D5 / B88): a [`pdlang_control::control::QE::CellRange`]: a loop over the `k` points from point
@@ -2644,17 +2629,14 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let oi = clamp(self.fptosi_sat(self.v(o, loc)), lenv, "cr.o");
         let rest = b.build_int_sub(lenv, oi, "cr.rest").unwrap();
         let ki = clamp(self.fptosi_sat(self.v(k, loc)), rest, "cr.k");
+        let (rb, wb) = q_run(b, self.base, &self.lay, base, "cr.b");
         let w0 = b
-            .build_int_add(
-                oi,
-                i32t.const_int((self.lay.cells + base as usize) as u64, false),
-                "cr.w0",
-            )
+            .build_int_add(oi, i32t.const_int(wb as u64, false), "cr.w0")
             .unwrap();
         // Point i of the range (0 <= i < k) as f32.
         let point = |i: inkwell::values::IntValue<'ctx>, nm: &str| {
             let w = b.build_int_add(w0, i, nm).unwrap();
-            b.build_load(f32t, qw(b, self.base, w, nm), nm)
+            b.build_load(f32t, qw(b, rb, w, nm), nm)
                 .unwrap()
                 .into_float_value()
         };
@@ -2855,16 +2837,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let oi = clamp(self.fptosi_sat(self.v(o, loc)), lenv, "cq.o");
         let rest = b.build_int_sub(lenv, oi, "cq.rest").unwrap();
         let ki = clamp(self.fptosi_sat(self.v(k, loc)), rest, "cq.k");
+        let (rb, wb) = q_run(b, self.base, &self.lay, base, "cq.b");
         let w0 = b
-            .build_int_add(
-                oi,
-                i32t.const_int((self.lay.cells + base as usize) as u64, false),
-                "cq.w0",
-            )
+            .build_int_add(oi, i32t.const_int(wb as u64, false), "cq.w0")
             .unwrap();
         let point = |i: inkwell::values::IntValue<'ctx>, nm: &str| {
             let w = b.build_int_add(w0, i, nm).unwrap();
-            b.build_load(f32t, qw(b, self.base, w, nm), nm)
+            b.build_load(f32t, qw(b, rb, w, nm), nm)
                 .unwrap()
                 .into_float_value()
         };

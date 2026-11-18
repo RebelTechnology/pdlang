@@ -158,7 +158,7 @@ impl<'ctx> StateAlloc<'ctx> {
         // A new non-hot block: reserve its base-pointer word in the hot block, load `blocks[i]` once as the
         // block's base, store it in that word (2.3), and build the slot on that base at word 0.
         let block = self.blocks();
-        let base = self.new_block_base(builder, c, block);
+        let base = self.new_block_base(builder, c, block, None);
         let p = ctx_slot_ptr(builder, base, 0, name);
         self.slots.borrow_mut().push(Slot {
             name: name.to_string(),
@@ -170,8 +170,9 @@ impl<'ctx> StateAlloc<'ctx> {
         p
     }
 
-    /// Ctx ABI: create block `block`'s base pointer (2.3). Allocates its [`PTR_WORDS`]-word pointer word in the
-    /// hot block, loads `blocks[block]` from `blocks_param`, stores it in the pointer word (so the process /
+    /// Ctx ABI: create block `block`'s base pointer (2.3). Its [`PTR_WORDS`]-word pointer word is hot word `at`
+    /// when given (a word a hot slot already holds, [`Self::alloc_block_in`]), else a new hot slot at the current
+    /// free word. Loads `blocks[block]` from `blocks_param`, stores it in the pointer word (so the process /
     /// send / queue functions can load it), records it as the block's base and returns it. Render ABI never
     /// reaches here (no non-hot block: every render slot is an alloca).
     fn new_block_base(
@@ -179,19 +180,29 @@ impl<'ctx> StateAlloc<'ctx> {
         builder: &Builder<'ctx>,
         c: PointerValue<'ctx>,
         block: usize,
+        at: Option<usize>,
     ) -> PointerValue<'ctx> {
         let llctx = c.get_type().get_context();
         let i8ptr = llctx.ptr_type(AddressSpace::default());
-        // The pointer word is a hot slot, so it lands in the hot block at the current free word.
-        let word = self.hot_words();
-        let wp = ctx_slot_ptr(builder, c, word, &format!("block{}_base", block));
-        self.slots.borrow_mut().push(Slot {
-            name: format!("block{}_base", block),
-            ptr: wp,
-            block: 0,
-            word,
-            words: PTR_WORDS,
-        });
+        let (wp, word) = match at {
+            Some(word) => (
+                ctx_slot_ptr(builder, c, word, &format!("block{}_base", block)),
+                word,
+            ),
+            None => {
+                // The pointer word is a hot slot, so it lands in the hot block at the current free word.
+                let word = self.hot_words();
+                let wp = ctx_slot_ptr(builder, c, word, &format!("block{}_base", block));
+                self.slots.borrow_mut().push(Slot {
+                    name: format!("block{}_base", block),
+                    ptr: wp,
+                    block: 0,
+                    word,
+                    words: PTR_WORDS,
+                });
+                (wp, word)
+            }
+        };
         // blocks[block], loaded `align 4` (the pointer word sits on a 4-byte slot boundary).
         let blocks = self
             .blocks_param
@@ -233,6 +244,45 @@ impl<'ctx> StateAlloc<'ctx> {
             None => entry_alloca(builder, ty.array_type(n as u32), name),
             Some(c) => self.alloc_slot(builder, c, name, n, true),
         }
+    }
+
+    /// Ctx ABI: a run-time table's points, `n` words that are a block of their own (whatever `n`: the caller
+    /// moves only tables of [`BLOCK_MIN_WORDS`] or more), whose base-pointer word is word `ptr` of the hot slot
+    /// `owner` (the queue block, which reserves it, so the queue functions reach the table through their block
+    /// pointer). Returns the points' pointer in `pdlang_init_blocks`.
+    pub(super) fn alloc_block_in(
+        &self,
+        builder: &Builder<'ctx>,
+        name: &str,
+        n: usize,
+        owner: PointerValue<'ctx>,
+        ptr: usize,
+    ) -> PointerValue<'ctx> {
+        let c = self.ctxp.expect("ctx ABI");
+        assert!(
+            !self.finished.get(),
+            "ctx slot {} allocated after the layout is final",
+            name
+        );
+        let at = {
+            let s = &self.slots.borrow()[self.index_of(owner)];
+            assert!(
+                s.block == 0 && ptr + PTR_WORDS <= s.words,
+                "the pointer word is inside the hot owner"
+            );
+            s.word + ptr
+        };
+        let block = self.blocks();
+        let base = self.new_block_base(builder, c, block, Some(at));
+        let p = ctx_slot_ptr(builder, base, 0, name);
+        self.slots.borrow_mut().push(Slot {
+            name: name.to_string(),
+            ptr: p,
+            block,
+            word: 0,
+            words: n,
+        });
+        p
     }
 
     /// Ctx ABI: a written table's slot `name` (eval/tabsig.rs `TABW_*`) of `n` points: (header, points).
@@ -2774,7 +2824,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                     if oscs[slot].f2sc.is_some() {
                         continue;
                     }
-                    let w = qr.cells_off + *c as usize;
+                    let w = qr.lay.cw(*c as usize);
                     builder
                         .build_store(qwc(builder, qr.base, w, "q.oscinc"), oscs[slot].inc)
                         .unwrap();
@@ -2804,12 +2854,12 @@ pub(super) fn build_ctl_rt<'ctx>(
                 }
             }
             for (node, c) in &q.sig_cells {
-                qr.sig_words.push((*node, qr.cells_off + *c as usize));
+                qr.sig_words.push((*node, qr.lay.cw(*c as usize)));
             }
             // Cycle 68 (w1-fm4, Rule E): an osc~ whose phase the queue sets: its (bits, flag) cells (both 0 at init).
             for (node, c) in &q.phase_cells {
                 if let Some(slot) = slot_of(*node) {
-                    qr.phase_words.push((slot, qr.cells_off + *c as usize));
+                    qr.phase_words.push((slot, qr.lay.cw(*c as usize)));
                 }
             }
         }
