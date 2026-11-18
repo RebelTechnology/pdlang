@@ -225,11 +225,6 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
-        // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`):
-        // the queue switches on the name's id (symvals.rs).
-        if patch.compat.follows_pd() && super::symvals::pd_name_switches(patch) {
-            return tabw_queue_plan(patch);
-        }
         // Cycle 157 (w1-arrayread, D5): a libpd / pdlang-mode patch with an `array` box goes to the run-time queue on
         // every control route too (its range operations keep `x_onset` / `x_n` there); each box's shape refusal (its
         // subcommand, arguments, table and connections) comes first, naming `array <subcommand>`.
@@ -257,6 +252,15 @@ impl ControlPlan {
                 .iter()
                 .any(super::symvals::makefilename::is_pd_mkfn_box)
         {
+            return tabw_queue_plan(patch);
+        }
+        // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`, a
+        // nameless `value`, an `array` name inlet): the queue switches on the name's id (symvals.rs). This fallthrough
+        // comes AFTER the `array` / `text` / `makefilename` branches above (cycle 207, w1-nametrap, backlog ff49ef57):
+        // a name-switch patch that also has one of those boxes must still run that box's own shape refusal, so its
+        // refusal names the box and not the switch. The queue path is the same (`tabw_queue_plan`); only the branch a
+        // combined patch takes, and so the refusal it reports, changes.
+        if patch.compat.follows_pd() && super::symvals::pd_name_switches(patch) {
             return tabw_queue_plan(patch);
         }
         // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
