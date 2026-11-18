@@ -3431,9 +3431,9 @@ box fed a symbol: `makefilename`, a `[symbol]` box, a relay such as `t a`).
   run-time symbol into the box any other way than `set` (`QUEUE_SYMID_REFUSAL`, as before); a `set` naming a table
   outside the range (a constant `set` mixed with the id source keeps `PD_TAB_SET_REFUSAL`); a candidate `array size`
   resizes (section 57).
-- **Signal readers unchanged.** `pd_tab_set_names` (shared with `eval/tabsig.rs`) keeps refusing a `$1` argument with
-  "not one constant plain symbol"; only the control path calls the `_rt` variant. Pinned by
-  `tabname_tests::a_signal_reader_keeps_its_refusal_for_a_run_time_set`.
+- **The constant-only helper.** `pd_tab_set_names` keeps refusing a `$1` argument with "not one constant plain
+  symbol"; the run-time callers (the control path, and the signal readers and writer of class (3) below) call the
+  `_rt` variant. Pinned by `tabname_tests::a_signal_reader_keeps_its_refusal_for_a_run_time_set`.
 
 Probes (`harness/testdata/tabname-cycle204/probes`, the `vanobj-pd` leg): p204a `tabread`, b `tabread4` with an id
 no table binds, c `tabwrite` read back, d a `t a` relay, e a constant `set` beside the id, f `tabwrite` list with an
@@ -3492,7 +3492,7 @@ into their inlet 0 re-targets them, through the same candidate set and id analys
 - **Refused.** An id range the analysis does not bound or wider than `MKFN_SET_CAP` (`PD_TAB_NAME_OPEN_REFUSAL`); a
   `set` that is not one constant plain symbol nor a run-time id (a `$1` fed a bang / number, several atoms); a
   candidate a `tabwrite~` writes (a re-targeted reader over a written table is not built); `pd_tab_set_names` (the
-  constant-only helper, shared with the codegen alt builder for a constant `set`) keeps its `set $k` refusal.
+  constant-only helper) keeps its `set $k` refusal.
 
 Probes (`harness/testdata/tabsigname-cycle208/probes`, the `vanobj-pd` leg): p208a `tabread~`, b `tabread4~` with an
 id no table binds, c a `t a` relay, d a `[symbol]` box, e a constant `set` beside the id, f a `[symbol]` box with an
@@ -3502,10 +3502,29 @@ line-exact trace (including the `no such array` lines) in both pd modes. Unit te
 **Left.**
 
 - The `text` client's name inlet from an id: built in section 72.
-- The signal writer `tabwrite~`: the per-sample candidate dispatch is `TabW::alts` / `tabw_sample_sel`
-  (crates/pdlang-codegen/src/lower/eval/tabsig.rs), built from `tabw_alts`, which still calls `pd_tab_set_names` (the
-  constant-only helper); a run-time `set $k` writer needs the `_rt` candidates, the unknown-name case on the write
-  side (write nothing) and the writer-slot plumbing in build.rs / abi.rs (backlog `37c63bd3`).
+
+**Built: class (3), the signal writer** `tabwrite~`. A run-time `set $k` into its inlet 0 re-targets it through the
+same candidate list and switch as the signal readers.
+
+- **Slots.** `tabw_alts` (eval/tabsig.rs) takes its candidates from `pd_tab_set_names_rt` with every declared table,
+  so each candidate's `PdTab` slot (build.rs, keyed `(writer, k + 1, PdTab)`) has the index the queue's switch stores.
+  A reader of a candidate table finds the writer's slot the same way (`tabw_set_writer`).
+- **Unknown names.** The `set` posts `error: NAME: no such array` once (`QSim::pd_sig_tab_set_rt`) and stores
+  `names.len()`; `tabw_sample_sel` has no arm for it, so the writer records nothing, as Pd's writer with no array.
+- **Every `set` stops the writer.** Pd's `arrayvec_set` sets `d_phase` to MAX_PHASE before it looks the name up, so a
+  `set` after a `bang` stops the recording until the next `bang` / `start`. `QSim::send_sig_tabsel` stores the stop
+  command with every `set` into a re-targeted `tabwrite~` (constant or run-time), and `tabw_sample_sel` stops every
+  candidate slot on a tick's command before the selected slot applies it, so the slot left behind never resumes.
+- **Refused, as for the constant `set`.** A candidate `array size` resizes; a candidate another `tabwrite~`, a
+  control `tabwrite` / `array` or a sender writes; a reader of a candidate that Pd runs after the writer; an open id
+  range (`PD_TAB_NAME_OPEN_REFUSAL`). hvcc mode keeps its `set` refusal (`corpus-errors.txt` row `tabw101_set`).
+
+Probes (`harness/testdata/tabwsetrt-cycle209/probes`, the `vanobj-pd` leg): p209a three tables from `makefilename`,
+each read back by a `tabread~`, b a `t a` relay, c an id no table binds, d a `[symbol]` box, e `tabread4~` readers, f a
+constant `set` beside the id (a `set` after the `bang`: the stop), g long tables with the `set` and the `bang` on
+separate metros, h `start 5`; each inf dB with a line-exact trace in both pd modes. Unit tests:
+`control/tabsigname_tests.rs` (the queue) and `src/control_lowering_cycle184_tests.rs` `tabwsetrt` (the whole
+lowering, and the open-range refusal).
 
 ## 72. A `text` client's name inlet from a run-time symbol id in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
 

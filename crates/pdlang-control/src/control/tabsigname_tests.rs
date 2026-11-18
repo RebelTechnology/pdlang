@@ -4,8 +4,8 @@
 //! (`pd_tab_set_names_rt` with every table), the `set $k` switch stores the candidate's index in the selector cell,
 //! and an id no declared table binds posts `error: NAME: no such array` once at the `set` (not per sample, unlike
 //! the control reader) and then the object reads 0. The refusals that stay: an open id range
-//! (`PD_TAB_NAME_OPEN_REFUSAL`) and `pd_tab_set_names`' own `set $k` refusal (the non-run-time helper, shared with
-//! the codegen alt builder). The per-sample read and its 0-for-unknown are the `vanobj-pd` leg's p208 probes
+//! (`PD_TAB_NAME_OPEN_REFUSAL`) and `pd_tab_set_names`' own `set $k` refusal (the non-run-time helper). The
+//! per-sample read and its 0-for-unknown are the `vanobj-pd` leg's p208 probes
 //! (harness/testdata/tabsigname-cycle208/probes), the writer's per-sample write the p209 probes
 //! (harness/testdata/tabwsetrt-cycle209/probes); the writer's full-graph lowering is tested in
 //! src/control_lowering_cycle184_tests.rs (`tabwsetrt`), which links the codegen.
@@ -130,8 +130,8 @@ fn an_unbound_id_posts_no_such_array_once_at_the_set() {
 
 #[test]
 fn the_non_run_time_helper_still_refuses_a_run_time_set() {
-    // `pd_tab_set_names` (the non-rt helper, shared with the codegen alt builder for a constant `set`) keeps its
-    // refusal of a `set $k`; only the run-time path calls `pd_tab_set_names_rt`.
+    // `pd_tab_set_names` (the non-rt helper) keeps its refusal of a `set $k`; the run-time paths, the signal readers
+    // and writer included, call `pd_tab_set_names_rt`.
     let body =
         "#X obj 0 0 loadbang;\n#X msg 0 0 set \\$1;\n#X obj 0 0 tabread~ pn;\n#X obj 0 0 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n"
