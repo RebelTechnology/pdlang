@@ -166,7 +166,7 @@ byte-identical (checked by the release irdiff of each step).
 | a symbol cell (`[symbol]`, a `pack s` slot, a re-targeted box's name, a `symbolatom`) | 4r, the id as an f32 value | 1 each |
 | a run-time symbol atom of a queued message | the queue node's payload | 1 per atom (`max_pay` may grow) |
 | a makefilename over a finite set | rodata lookup | 0 (1 more if a `set` re-targets its format) |
-| a written text (S3) | 4r | `2 + L (W + 1)` per text: the line count, the overflow-post flag, a shape index per line and `W` atom cells per line, `L` = `TEXT_LINE_CAP` (64 lines), `W` its widest line shape (a stack of one-float lines: 130 words; of 4-atom lines: 322) |
+| a written text (S3) | 4r | `2 + L (W + 1)` per text: the line count, the overflow-post flag, a shape index per line and `W` atom cells per line, `L` = `TEXT_LINE_CAP` (64 lines by default, `--text-line-cap=<n>`), `W` its widest line shape (a stack of one-float lines: 130 words; of 4-atom lines: 322) |
 | a read-only text | rodata | 0 |
 | the pool (S6, open producers only) | ctx after the 4r cells | `P * L / 4 + P` (e.g. P 256, L 64: 4352 words = 17 KiB, sized by option) |
 
@@ -271,7 +271,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   lists and host symbols stay refused; recorded-use order. docs/DESIGN-control-runtime.md section 69;
   `control/text.rs`'s module doc ("Written texts"). A text a `text set` / `insert` / `delete` names, or whose `text
   define` can receive `clear` / `set` / `addline`, is held in 4r cells as lines (section 3): its count, a shape
-  index per line, `W` atom cells per line, `TEXT_LINE_CAP` (64) lines, initialised to the `-k` contents. A line's
+  index per line, `W` atom cells per line, `TEXT_LINE_CAP` (64 by default, `--text-line-cap=<n>`) lines, initialised to the `-k` contents. A line's
   shape is its atom types and its terminator; the shapes are a fixpoint of probe generations from the `-k` lines'
   (each writer adds what it makes: an insert or whole-line set its message's types, a field write the old shape
   with fields replaced; closed through `text get` -> writer chains, of one text or of two), at most
@@ -287,8 +287,9 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   Without Pd's post, otherwise as Pd: a run-time line number below 0 into `text set` / `insert`, a field write past
   a line's end, a `text delete` or field write past the end. Probes: `harness/testdata/text-cycle199/probes`
   (p199, the `vanobj-pd` leg; `p199a_stack` copies ELSE stack.pd's push / pop pattern); unit tests:
-  `control/text3_tests.rs`. Left (S4): `text search` / `sequence` / `tolist` over a written text, a run-time field
-  number into `text get` / `text set`, `sort`, and a command-line option for the line capacity. A message box
+  `control/text3_tests.rs`. Left (S4): `text tolist` over a written text, a run-time field
+  number into `text get` / `text set`, `sort`. The line capacity is `--text-line-cap=<n>` (1..1024, default 64,
+  docs/CLI.md; the `text-line-cap` row of docs/DESIGN-compat.md). A message box
   ends `set` / `addline` lines with the symbol atom `;` / `,` (`\\\;` / `\\\,` in the file): the pd modes read it as
   Pd does since S4 (below), so a written text is filled from a patch file.
 - **S4 written `text`, the rest (part done).** docs/DESIGN-control-runtime.md section 70. Built: a message box's

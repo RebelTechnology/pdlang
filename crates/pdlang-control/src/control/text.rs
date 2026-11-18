@@ -128,7 +128,8 @@ mod textname_tests;
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
 pub(crate) const TEXT_SHAPE_CAP: usize = 64;
 
-/// The most lines a text written at run time holds (docs/DESIGN-symbols.md Q1): a write that would make more is
+/// The default for the most lines a text written at run time holds (docs/DESIGN-symbols.md Q1; `--text-line-cap`
+/// sets it per build, [`text_line_cap`]): a write that would make more is
 /// dropped, and the first such write posts once (docs/DESIGN-compat.md). 117 of the census's 132 ELSE `text` boxes
 /// are stacks, deques and stores whose size the user sets; 64 lines cover a sequencer or arpeggiator pattern of
 /// that length at `2 + 64 * (W + 1)` words of ctx per text, `W` its widest line shape.
