@@ -814,6 +814,8 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         || crate::cyclone_classes::is_cyclone_signal_class(c)
                         // hvcc mode: `bitsafe~` (the `__bitsafe~f` op of libs/cyclone/bitsafe~.pd).
                         || (!patch.compat.follows_pd() && is_hv_bitsafe_class(c))
+                        // hvcc mode: a connected `symbolatom`, rewritten by `desugar_gui` (libs/pd/symbolatom.pd).
+                        || (!patch.compat.follows_pd() && c == super::prims::HV_SYMATOM)
                         || float_obj_value(n).is_some())
                 {
                     continue;

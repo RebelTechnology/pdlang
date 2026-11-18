@@ -1,5 +1,7 @@
 //! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
 
+use super::msg::SYMBOLATOM_REFUSAL;
+use super::prims::HV_SYMATOM;
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
     binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_arg_ms, del_is_stop,
@@ -954,6 +956,44 @@ impl<'a> Sim<'a> {
             self.table_prim(n, inlet, msg, cur, ops, depth)?;
             return Ok(true);
         }
+        if nm == HV_SYMATOM {
+            // cVar_onMessage on a var started by cVar_init_s (hash(`symbolatom`)); the stored value is a
+            // float or the hash's `0x<HEX>` text (what hvcc's print gives a hash). A hash reaches only
+            // print-only successors; anything else keeps the symbolatom refusal.
+            if inlet != 0 {
+                return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
+            }
+            let st = self
+                .pack_vals
+                .entry(node)
+                .or_insert_with(|| vec![MAtom::Sym(format!("0x{:X}", hv_hash_str("symbolatom")))])
+                .clone();
+            return match msg.first() {
+                Some(MAtom::Bang) => {
+                    if matches!(st[0], MAtom::Sym(_)) && !self.successors_print_only(node) {
+                        return Err(cerr(n, SYMBOLATOM_REFUSAL));
+                    }
+                    self.emit(node, 0, &st, cur, ops, depth)?;
+                    Ok(true)
+                }
+                Some(MAtom::F(x)) => {
+                    self.pack_vals.insert(node, vec![MAtom::F(*x)]);
+                    self.emit(node, 0, msg, cur, ops, depth)?;
+                    Ok(true)
+                }
+                Some(a @ (MAtom::Sym(_) | MAtom::Stop)) if hash_atom(a).is_none() => {
+                    if !self.successors_print_only(node) {
+                        return Err(cerr(n, SYMBOLATOM_REFUSAL));
+                    }
+                    let h = MAtom::Sym(format!("0x{:X}", atom_hash(a)));
+                    self.pack_vals.insert(node, vec![h]);
+                    self.emit(node, 0, msg, cur, ops, depth)?;
+                    Ok(true)
+                }
+                Some(a) if hash_atom(a).is_some() => Err(hash_refusal(node)),
+                _ => Ok(true),
+            };
+        }
         if nm == HV_SYMHASH {
             // Cycle 52: cVar_onMessage inlet 0 bang with `o->e` = HV_MSG_HASH (cVar_init_s):
             // `msg_initWithHash(n, ts, o->e.data.h)` on outlet 0. Anything else would change
@@ -1671,6 +1711,7 @@ pub(super) fn print_only_nodes(
                 || bus_obj
                 || (n.kind == NodeKind::Object
                     && (n.name == HV_VAR
+                        || n.name == HV_SYMATOM
                         || n.name == HV_IF
                         || n.name.starts_with(HV_SWITCH)
                         || n.name == HV_SLICE

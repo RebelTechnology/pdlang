@@ -1,5 +1,6 @@
 //! Patch rewrites before the schedule: cyclone binops, signal-binop `__var`s, GUI objects, value-object expansion.
 
+use super::prims::HV_SYMATOM;
 use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
@@ -1328,9 +1329,24 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 pub fn desugar_gui(patch: &Patch) -> Patch {
     let p = desugar_gui_hvcc(patch);
     if p.compat.follows_hvcc() {
-        return p;
+        return symbolatom_hvcc(p);
     }
     lower_pd_values(&lower_iemgui_init(patch, &lower_pd_sends(&p)))
+}
+
+/// hvcc mode: a `symbolatom` that survived the inert pass (it has a connection) is libs/pd/symbolatom.pd, a `__var`
+/// started as hash(`symbolatom`) (see [`HV_SYMATOM`]); pd2hv ignores its send / receive fields. The libpd / pdlang
+/// modes keep the placeholder, which they refuse.
+fn symbolatom_hvcc(mut p: Patch) -> Patch {
+    for n in p.nodes.iter_mut() {
+        if n.kind == NodeKind::Placeholder && n.name == "symbolatom" {
+            n.kind = NodeKind::Object;
+            n.name = HV_SYMATOM.to_string();
+            n.args.clear();
+            n.body.clear();
+        }
+    }
+    p
 }
 
 // ---------------------------------------------------------------------------------------------

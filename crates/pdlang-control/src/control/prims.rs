@@ -40,6 +40,12 @@ pub(super) const HV_LIST: &str = "@hv __list";
 /// Cycle 52: a `symbol <word>` that only ever feeds `list store` messages (symhash_ok):
 /// hvcc's `__var` initialised with `cVar_init_s` (HV_MSG_HASH), banged.
 pub(super) const HV_SYMHASH: &str = "@hv __symhash";
+/// hvcc mode: a connected `symbolatom`, as hvcc builds it. libs/pd/symbolatom.pd is `inlet -> symbol $1 -> outlet`
+/// with `$1` the class name, so it is a `__var` that `cVar_init_s` starts as hash(`symbolatom`): a bang outputs the
+/// stored float or hash, a float is stored and the whole message forwarded, a symbol stores the hash of element 0 and
+/// the whole message is forwarded. The simulation keeps its stored value in `Sim::pack_vals` (a float, or the hash
+/// spelled `0x<HEX>`, the text hvcc's `print` gives it) and lowers a hash only toward print-only successors.
+pub(super) const HV_SYMATOM: &str = "@hv __symatom";
 /// Cycle 52: the in-simulation spelling of HV_SYMHASH's output, a HASH atom (never printed:
 /// only `list store` `send` may consume it). `<tag><symbol node>:<word>`.
 pub(super) const HASH_TAG: &str = "\u{1}hvhash:";
