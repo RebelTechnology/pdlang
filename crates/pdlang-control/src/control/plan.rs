@@ -459,6 +459,16 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
+        // hvcc mode: `bang~` is hvcc's control abstraction libs/pd/bang~.pd (`[loadbang]` and `[r __hv_bang~]` into
+        // its outlet; hvcc's process() sends `__hv_bang~` a bang after each call's inbound drain, so it is delivered
+        // at the start of the next call with the earlier call's timestamp). Only the run-time queue builds it: the
+        // expansion (the verbatim `LIB_BANG`) replaces the box before any edge is classified, and the queue posts the
+        // per-call bang (`QueuePlan::hv_bang`). A patch the queue does not take keeps the flow below and its text.
+        if hv_bang_entry(patch) {
+            if let Ok(q) = build_queue(patch) {
+                return Ok(Some(queue_plan_with_signal_cells(patch, q)));
+            }
+        }
         // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
         // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
@@ -2275,5 +2285,16 @@ fn hv_samplerate_entry(patch: &Patch) -> bool {
             .nodes
             .iter()
             .any(|n| n.kind == NodeKind::Object && n.name == "samplerate~")
+        && check_lowered_classes_opts(patch, true).is_ok()
+}
+
+/// hvcc mode, a patch holding a `bang~` box whose every class pdlang lowers on the ctx ABI: the other run-time-queue
+/// entry of [`ControlPlan::build_static_family`].
+fn hv_bang_entry(patch: &Patch) -> bool {
+    !patch.compat.follows_pd()
+        && patch
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "bang~")
         && check_lowered_classes_opts(patch, true).is_ok()
 }

@@ -5,8 +5,8 @@ use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
     pd_line_creation, pd_line_text, pd_metro_creation_ms, pd_metro_text, queue_tabread, table_defs,
     tgl_names_empty, uses_control_tables, Arg, Edge, HashMap, Node, NodeKind, Patch, SynOrigin,
-    TObj, Tmpl, LIB_DEL, LIB_DELAY, LIB_LINE, LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER,
-    PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL, QUEUE_SIZE_REFUSAL,
+    TObj, Tmpl, LIB_BANG, LIB_DEL, LIB_DELAY, LIB_LINE, LIB_METRO, LIB_PIPE, LIB_SAMPLERATE,
+    LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL, QUEUE_SIZE_REFUSAL,
 };
 
 // ---- the queue path: libs/pd abstractions -----------------------------------------
@@ -250,6 +250,7 @@ fn queue_lib(name: &str) -> Option<&'static str> {
         "pipe" => LIB_PIPE,
         "timer" => LIB_TIMER,
         "samplerate~" => LIB_SAMPLERATE,
+        "bang~" => LIB_BANG,
         _ => return None,
     })
 }

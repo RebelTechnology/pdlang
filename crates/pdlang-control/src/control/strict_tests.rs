@@ -16,8 +16,7 @@ fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
 fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
     for (extra, src) in [
         ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
-        // Cycle 53: `snapshot~` is lowered now (timed path); `bang~` is still hvcc-known only.
-        ("#X obj 100 100 bang~;", "libs/pd/bang~"),
+        // Cycle 53: `snapshot~` is lowered now (timed path). `bang~` is lowered in hvcc mode on the run-time queue.
         // Cycle 136 (w1-ctlexpr): control `expr` is lowered now. Cycle 137 (w2-sigexpr): hvcc-mode `expr~` too;
         // `adc~` outside the ctx ABI is still hvcc-known only.
         ("#X obj 100 100 adc~;", "PdParser.__PD_CLASSES"),
@@ -1306,9 +1305,9 @@ fn b51_print_labels() {
 
 /// hvcc mode lowers `samplerate~` (libs/pd/samplerate~.pd) on the run-time queue: a bang into it prints the run-time
 /// `(float) sr` of `system`, at every sample rate (nothing is folded), and an unconnected one passes the class check.
-/// The pd modes keep the class refused; `bang~` keeps its hvcc-mode refusal and its text.
+/// The pd modes keep the class refused.
 #[test]
-fn samplerate_lowered_in_hvcc_mode_bang_stays_refused() {
+fn samplerate_lowered_in_hvcc_mode() {
     let body = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 samplerate~;\n\
                 #X obj 10 70 / 1000;\n#X obj 10 100 print K;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
@@ -1344,18 +1343,97 @@ fn samplerate_lowered_in_hvcc_mode_bang_stays_refused() {
             e
         );
     }
-    let e = chk(SIG, "#X obj 100 100 bang~;", SIG_CONN).unwrap_err();
-    assert!(
-        e.contains("hvcc knows the class (libs/pd/bang~.pd)"),
-        "{}",
-        e
-    );
+}
+
+/// hvcc mode lowers `bang~` (libs/pd/bang~.pd: `[loadbang]` and `[r __hv_bang~]` into its outlet) on the run-time
+/// queue: the class check passes it, the plan is a queue plan whose `__hv_bang~` is a host target (a bang), which
+/// the module posts after every process() call (the per-call trace is pinned by the codegen JIT test
+/// `lower/build/hvbang_tests.rs` and the paramvec probes under harness/testdata/bang-cycle220/), and the load bang
+/// fires at the loadbang instant, before a user loadbang (deeper first). A `bang~` beside a `samplerate~` lowers too.
+/// The pd modes keep `bang~` refused with its text; `env~` / `snapshot~` / `threshold~` / `sig2float~` keep their
+/// hvcc-mode refusals where no route takes them, with the same texts.
+#[test]
+fn bang_tilde_lowered_in_hvcc_mode_only() {
+    assert!(chk(SIG, "#X obj 100 100 bang~;", SIG_CONN).is_ok());
     let bang = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 bang~;\n\
                 #X obj 10 70 print B;\n#X obj 100 10 samplerate~;\n#X obj 100 40 print S;\n\
                 #X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n";
-    let e = ControlPlan::build(&parse_patch(bang).expect("parses")).unwrap_err();
+    let q = ControlPlan::build(&parse_patch(bang).expect("parses"))
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a run-time queue plan");
+    let h = hv_hash_str("__hv_bang~");
     assert_eq!(
-        e,
-        "control: `bang~` (node 1): control that reads a signal is outside the static loadbang schedule"
+        h, 0xDD21_C0EB,
+        "hvcc's process() posts to this hash (Heavy_NAME.cpp)"
     );
+    assert!(
+        q.targets.iter().any(|t| t.host == Some(h) && t.npay == 0),
+        "`__hv_bang~` is a host bang target"
+    );
+    let got: Vec<(u32, String)> = q
+        .run(48000.0, 64)
+        .into_iter()
+        .map(|(t, l, a)| {
+            assert!(
+                matches!(a.as_slice(), [TVal::Bang] | [TVal::F(_)]),
+                "{:?}",
+                a
+            );
+            (t, l)
+        })
+        .collect();
+    let want: Vec<(u32, String)> = [(0, "B"), (0, "S")]
+        .iter()
+        .map(|(t, l)| (*t, l.to_string()))
+        .collect();
+    assert_eq!(
+        got, want,
+        "bang~'s own loadbang (deeper first), then the user loadbang into samplerate~"
+    );
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = parse_patch(bang).expect("parses");
+        p.compat = mode;
+        assert_eq!(
+            ControlPlan::build(&p).unwrap_err(),
+            "control: `bang~` (node 1): control that reads a signal is outside the static loadbang schedule",
+            "{:?}",
+            mode
+        );
+    }
+    // The other signal readers: `env~` / `sig2float~` unconnected beside a message-driven `line~`, `snapshot~` /
+    // `threshold~` between a loadbang and a `sig~` (shapes no route takes).
+    let line = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 \\, 0 5;\n#X obj 0 0 line~;\n\
+                #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    for c in ["env~", "sig2float~"] {
+        let r = ControlPlan::build(
+            &parse_patch(&format!("{}#X obj 0 0 {};\n", line, c)).expect("parses"),
+        );
+        let Err(e) = r else { panic!("{} lowers", c) };
+        assert_eq!(
+            e,
+            format!(
+                "control: `{}` (node 4): control that reads a signal is outside the static loadbang schedule",
+                c
+            )
+        );
+    }
+    for c in ["snapshot~", "threshold~"] {
+        let snap = format!(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 {};\n#X obj 0 0 sig~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            c
+        );
+        let why = if c == "threshold~" {
+            "a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are \
+             run-time signal events (cycle 53)"
+        } else {
+            "control that reads a signal is outside the static loadbang schedule"
+        };
+        assert_eq!(
+            ControlPlan::build(&parse_patch(&snap).expect("parses")).unwrap_err(),
+            format!("control: `{}` (node 1): {}", c, why)
+        );
+    }
 }

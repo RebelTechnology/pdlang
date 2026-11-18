@@ -3044,6 +3044,38 @@ fn build_queue_send<'ctx>(
     f
 }
 
+/// hvcc mode: hvcc's `process()` sends `__hv_bang~` a bang after its inbound drain
+/// (`sendBangToReceiver(0xDD21C0EB)`, Heavy_NAME.cpp), stamped with that call's `blockStartTimestamp` and drained
+/// into the message queue at the NEXT call, where its stamp (earlier than anything still pending) runs it first.
+/// Emitted after a call's (a render block's) samples: `pdlang_q_send(base, t0, hash, 0.0, NULL, 0)` with `t0` the
+/// call's first sample, which queues the bang as a host message at `t0` behind every node already queued; the
+/// next call's first sample (`now > t0`) dispatches it.
+pub(super) fn emit_hv_bang_post<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    send: FunctionValue<'ctx>,
+    t0: IntValue<'ctx>,
+    hash: u32,
+) {
+    let i32t = ctx.i32_type();
+    let nul = ctx.ptr_type(AddressSpace::default()).const_null();
+    builder
+        .build_call(
+            send,
+            &[
+                base.into(),
+                t0.into(),
+                i32t.const_int(hash as u64, false).into(),
+                ctx.f64_type().const_zero().into(),
+                nul.into(),
+                i32t.const_zero().into(),
+            ],
+            "hvbang.r",
+        )
+        .unwrap();
+}
+
 /// Per sample, before the sample: `if (q_min <= now) pdlang_q_run(base, ctx, now)`.
 pub(super) fn emit_queue_delivery<'ctx>(
     ctx: &'ctx Context,

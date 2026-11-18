@@ -519,6 +519,36 @@ impl<'ctx> StateAlloc<'ctx> {
             .expect("pointer was allocated by this StateAlloc")
     }
 
+    /// Ctx ABI: the pointer, in a function whose `pctx` is the ctx (the hot block's base), of the slot `p`
+    /// (a pointer this allocator returned in pdlang_init): built as `pdlang_process` builds it, on its block's
+    /// base, which block `i > 0` loads from its hot pointer word.
+    pub(super) fn slot_ptr_from_ctx(
+        &self,
+        builder: &Builder<'ctx>,
+        pctx: PointerValue<'ctx>,
+        p: PointerValue<'ctx>,
+        name: &str,
+    ) -> PointerValue<'ctx> {
+        let (block, word) = {
+            let s = &self.slots.borrow()[self.index_of(p)];
+            (s.block, s.word)
+        };
+        let base = if block == 0 {
+            pctx
+        } else {
+            let w = self.block_ptr_words()[block];
+            let wp = ctx_slot_ptr(builder, pctx, w, &format!("{}.blk", name));
+            let ptrt = pctx.get_type();
+            let v = builder
+                .build_load(ptrt, wp, &format!("{}.blkv", name))
+                .unwrap()
+                .into_pointer_value();
+            v.as_instruction().unwrap().set_alignment(4).unwrap();
+            v
+        };
+        ctx_slot_ptr(builder, base, word, name)
+    }
+
     /// Ctx ABI: bytes the host must allocate: the end of the furthest-reaching block (whole 16-byte units, at
     /// least one).
     pub(super) fn ctx_size(&self) -> u64 {

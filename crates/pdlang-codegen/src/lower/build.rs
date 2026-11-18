@@ -3,7 +3,7 @@
 use super::{
     adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_coeffs_ir, build_ctl_rt,
     build_fp_binop_intrinsic, ctx_slot_ptr_elem, delay_size_at, emit_block_loop, emit_ctx_process,
-    emit_pd_cos_table, entry_alloca, fanin_add_key, freq_to_inc, freq_to_inc_pd,
+    emit_hv_bang_post, emit_pd_cos_table, entry_alloca, fanin_add_key, freq_to_inc, freq_to_inc_pd,
     freq_to_inc_pd_osc, freq_to_inc_pd_osc1, hv_dac_order, hv_noise_init_state, hv_snap_order,
     osc_signal_driven, pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir, pd_hip_coef,
     pd_hip_normal, pd_lop_coef, pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact, pd_osc_word,
@@ -329,6 +329,10 @@ pub(super) fn no_checks(_: &Patch) -> Result<(), String> {
 #[cfg(test)]
 #[path = "passes_cycle158_tests.rs"]
 mod passes_cycle158_tests;
+
+#[cfg(test)]
+#[path = "build/hvbang_tests.rs"]
+mod hvbang_tests;
 
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
@@ -3660,6 +3664,9 @@ fn bgm_finish<'ctx>(
                     tab_ps: &tab_ps,
                 },
             );
+            if let Some(h) = hv_bang_hash(srp) {
+                wrap_ctx_process_hv_bang(ctx, &module, &builder, &st, ctl_rt.as_ref(), h);
+            }
             return;
         }
     };
@@ -3691,6 +3698,16 @@ fn bgm_finish<'ctx>(
 
     builder.position_at_end(bbody);
     let block_base = builder.build_int_mul(b_cur, two_bs, "block_base").unwrap();
+    // hvcc mode, a `__hv_bang~` receiver: this block's start, the stamp of the bang posted after it (below).
+    let hv_bang = hv_bang_hash(srp).and_then(|h| {
+        let cl = ctl_rt.as_ref()?;
+        let q = cl.queue.as_ref()?;
+        let t0 = builder
+            .build_load(ctx.i32_type(), cl.now, "hvbang.t0")
+            .unwrap()
+            .into_int_value();
+        Some((h, q.base, q.send?, t0))
+    });
 
     // inner: for (i=0; i<bs; ++i) — the per-sample body, shared with the ctx
     // ABI's pdlang_process (cycle 24). Leaves the builder at `i.end`.
@@ -3730,6 +3747,9 @@ fn bgm_finish<'ctx>(
         bs64,
         None,
     );
+    if let Some((h, base, send, t0)) = hv_bang {
+        emit_hv_bang_post(ctx, &builder, base, send, t0, h);
+    }
     builder.build_unconditional_branch(binc).unwrap();
 
     builder.position_at_end(binc);
@@ -3740,5 +3760,53 @@ fn bgm_finish<'ctx>(
     builder.build_unconditional_branch(bcheck).unwrap();
 
     builder.position_at_end(bend);
+    builder.build_return(None).unwrap();
+}
+
+/// hvcc mode: the hash of `__hv_bang~` when the run-time queue has it as a host target (the `[r __hv_bang~]` of
+/// libs/pd/bang~.pd, which the queue expands for a `bang~`), so the module posts hvcc's per-process() bang.
+fn hv_bang_hash(srp: &SendRecvPlan) -> Option<u32> {
+    let q = srp.ctl.as_ref()?.queue.as_ref()?;
+    let h = pdlang_control::control::hv_hash_str("__hv_bang~");
+    (!q.pd && q.targets.iter().any(|t| t.host == Some(h))).then_some(h)
+}
+
+/// Ctx ABI, hvcc mode with a `__hv_bang~` host target: `pdlang_process` (or `pdlang_process_in`) becomes an internal
+/// body, and the exported entry reads the call's first sample `t0`, runs the body, then posts the bang hvcc's
+/// process() sends `__hv_bang~` ([`emit_hv_bang_post`]), so it runs at the next call's first sample, stamped `t0`.
+fn wrap_ctx_process_hv_bang<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    cl: Option<&CtlRt<'ctx>>,
+    hash: u32,
+) {
+    let Some(cl) = cl else { return };
+    let Some(q) = cl.queue.as_ref() else { return };
+    let Some(send) = q.send else { return };
+    let name = ["pdlang_process_in", "pdlang_process"]
+        .iter()
+        .map(|b| crate::compile::entry_sym(b))
+        .find(|s| module.get_function(s).is_some())
+        .expect("the ctx ABI's process function");
+    let body = module.get_function(&name).unwrap();
+    body.as_global_value().set_name(&format!("{}.body", name));
+    body.set_linkage(Linkage::Internal);
+    let pf = module.add_function(&name, body.get_type(), Some(Linkage::External));
+    let entry = ctx.append_basic_block(pf, "entry");
+    builder.position_at_end(entry);
+    let pctx = pf.get_nth_param(0).unwrap().into_pointer_value();
+    pctx.set_name("ctx");
+    let nowp = st.slot_ptr_from_ctx(builder, pctx, cl.now, "hvbang.nowp");
+    let base = st.slot_ptr_from_ctx(builder, pctx, q.base, "hvbang.q");
+    let t0 = builder
+        .build_load(ctx.i32_type(), nowp, "hvbang.t0")
+        .unwrap()
+        .into_int_value();
+    let args: Vec<inkwell::values::BasicMetadataValueEnum> =
+        pf.get_param_iter().map(|p| p.into()).collect();
+    builder.build_call(body, &args, "").unwrap();
+    emit_hv_bang_post(ctx, builder, base, send, t0, hash);
     builder.build_return(None).unwrap();
 }
