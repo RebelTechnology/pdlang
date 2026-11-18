@@ -299,6 +299,17 @@ pub(super) const LIB_SAMPLERATE: &str = r#"#N canvas 698 370 281 258 10;
 #X connect 2 0 3 0;
 #X connect 3 0 1 0;
 "#;
+/// `hvcc/interpreters/pd2hv/libs/pd/bang~.pd`, verbatim.
+pub(super) const LIB_BANG: &str = r#"#N canvas 320 37 549 254 12;
+#X obj 99 102 r __hv_bang~;
+#X obj 99 173 outlet;
+#X obj 99 71 inlet;
+#X text 151 69 inlet is inactive;
+#X text 255 111 because we only receive the first bang at the end of the first process() loop we first send a loadbang;
+#X obj 128 132 loadbang;
+#X connect 0 0 1 0;
+#X connect 5 0 1 0;
+"#;
 /// Cycle 47: `hvcc/interpreters/pd2hv/libs/pd/tgl.pd`, verbatim.
 pub(super) const LIB_TGL: &str = r#"#N canvas 409 120 143 157 10;
 #X obj 32 32 inlet;

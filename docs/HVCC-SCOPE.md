@@ -46,13 +46,13 @@ K = methods hvcc does not skip).
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
 | Message Objects | 108 | 108 | 106 | 2 |
-| Signal Objects | 67 | 67 | 64 | 3 |
+| Signal Objects | 67 | 67 | 65 | 2 |
 | Cyclone | 26 | 26 | 26 | 0 |
 | Other externals | 3 | 2 | 2 | 0 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **201** | **5** |
+| **total** | **214** | **206** | **202** | **4** |
 
-Of the 201 lowered rows, 200 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
+Of the 202 lowered rows, 201 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
 run-time queue route. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
@@ -73,12 +73,11 @@ none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/a
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (5 rows), by cause
+## 3. Where pdlang refuses what hvcc compiles (4 rows), by cause
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
 | signal-rate table objects | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
-| control that reads a signal | `bang~` | "control that reads a signal is outside the static loadbang schedule" | B97 |
 | run-time messages into the signal graph | `hilbert~` | "message edge from `msg` into the signal-only object `biquad~` inlet 0" (its loadbang coefficient lists) | B13 (run-time coefficient messages into filters) |
 | control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop ..., and the voice tables ... are written and read at run time by control `tabwrite` / `tabread`" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
 | symbol values | `symbolatom` | "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] ...: a symbol-valued `__var`" | B78 (the symbol families BF-8 / BF-16) |
@@ -122,11 +121,18 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
 2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge, `pd
    @hv_obj`), measured by `plib` / `plib-gate`, not by this census (its probes take no host input).
-3. **Control that reads a signal**: `bang~` (B97), which also finishes `tabplay~`. `samplerate~` is done: hvcc mode
+3. **Control that reads a signal**: `env~` / `snapshot~` / `threshold~` / `sig2float~` where no route takes them, the
+   general signal -> control edge, and `tabplay~`'s done-bang (B97). `samplerate~` is done: hvcc mode
    lowers it on the run-time queue from the verbatim libs/pd/samplerate~.pd (`[samplerate(` -> `system`, the run-time
    `(float) sr`; `control/plan.rs` `hv_samplerate_entry`), traces equal to hvcc's on the host-parameter oracle
    (`harness/testdata/srtilde-cycle219/` `psr_print`, `psr_msgs`) and `psr_audio` (into `sig~`) inf dB native and wasm.
-   The pd modes keep the class refused.
+   `bang~` is done: hvcc mode lowers it on the run-time queue from the verbatim libs/pd/bang~.pd (`[loadbang]` and
+   `[r __hv_bang~]` into its outlet; `control/plan.rs` `hv_bang_entry`), and the module posts hvcc's per-process()
+   `__hv_bang~` bang after each call, stamped with that call's start, so it runs first in the next call
+   (`lower/build.rs` `wrap_ctx_process_hv_bang`, `lower/queue_init.rs` `emit_hv_bang_post`); traces equal to hvcc's on
+   the host-parameter oracle over calls of 48 to 144 samples (`harness/testdata/bang-cycle220/` `pbang_print`,
+   `pbang_mix`) and `pbang_audio` (a counter into `sig~`) inf dB native and wasm. A `bang~` beside a host parameter
+   keeps the host-parameter refusal. The pd modes keep both classes refused.
 4. **Run-time messages into the signal graph**: `hilbert~`'s `biquad~` coefficient lists (B13), `lop~`'s signal right
    inlet (B70).
 5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needs two run-time queue

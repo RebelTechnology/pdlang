@@ -749,6 +749,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if n.kind == NodeKind::Object && n.name == "samplerate~" && !patch.compat.follows_pd() {
             continue;
         }
+        // And `bang~` (libs/pd/bang~.pd: `[loadbang]` and `[r __hv_bang~]` into its outlet), which the queue expands
+        // the same way and bangs once per process() call (plan.rs `hv_bang_entry`); the pd modes keep it refused.
+        if n.kind == NodeKind::Object && n.name == "bang~" && !patch.compat.follows_pd() {
+            continue;
+        }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))
