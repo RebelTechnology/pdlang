@@ -614,6 +614,8 @@ impl<'a> QSim<'a> {
             // an `array` box's table-name inlet (`QSim::pd_array_name_rt_q`)
             || (self.p.compat.follows_pd()
                 && super::prims::pd_array_rt_name_inlet(self.p, n) == Some(inlet))
+            // a `text` client's name inlet (`QSim::pd_text_rt_q`)
+            || (self.p.compat.follows_pd() && text::text_rt_name_inlet(self.p, n) == Some(inlet))
             // a nameless `value`'s name inlet (its name switch)
             || (inlet == 1 && is_pd_value_switch(self.p, n))
             || nm == "t"
@@ -831,6 +833,15 @@ pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
             || pd_semi_parts(n).is_some()
             || super::prims::pd_array_rt_name_inlet(p, n).is_some()
     })
+}
+
+/// [`pd_name_switches`], or a `text` client whose name inlet is fed: a patch whose queue bounds run-time symbol ids
+/// (the ids' range analysis and the first-pass probe generations).
+pub(crate) fn pd_name_ids(p: &super::Patch) -> bool {
+    pd_name_switches(p)
+        || p.nodes
+            .iter()
+            .any(|n| text::text_rt_name_inlet(p, n).is_some())
 }
 
 /// A `symbol` into the table-name inlet of an `array` box whose table-name ids the analysis does not bound.

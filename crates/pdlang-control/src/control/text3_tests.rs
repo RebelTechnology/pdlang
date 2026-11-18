@@ -426,7 +426,7 @@ fn every_unbuilt_use_of_a_written_text_is_refused_by_name() {
     ] {
         refuses(
             &format!(
-                "{}#X obj 0 0 {};\n#X msg 0 0 symbol x;\n#X connect 16 0 15 {};\n",
+                "{}#X obj 0 0 {};\n#X msg 0 0 1;\n#X connect 16 0 15 {};\n",
                 writer_patch("text insert \\$0-t", "", "0"),
                 box_,
                 inlet

@@ -354,10 +354,22 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     operation (`QSim::pd_array_missing_q`), and an open or over-cap range is refused (`PD_ARRAY_NAME_OPEN_REFUSAL`).
     Probes: `harness/testdata/arrname-cycle205/probes` (p205, ten); unit tests: `control/arrname_tests.rs`.
     docs/DESIGN-control-runtime.md section 71.
-    **Left:** the `text` client's name inlet from an id (`PD_TEXT_NAME_INLET_REFUSAL` in `control/text.rs`, unchanged),
-    and the signal readers `tabread~`, `tabread4~`, `tabwrite~` (`pd_tab_set_names` keeps its refusal; the per-sample
+    **Left:** the signal readers `tabread~`, `tabread4~`, `tabwrite~` (`pd_tab_set_names` keeps its refusal; the per-sample
     dispatch is `TabSig::alts` / `TabW::alts` in `crates/pdlang-codegen/src/lower/eval/tabsig.rs`). `vanilla-inv` is
     unchanged: the table objects are already lowered (209 of 241).
+  - **S5 part 2b, `text` client name inlet.** A `text get` / `size` / `tolist` / `search` / `set` / `insert` /
+    `delete` whose name inlet (its rightmost) is fed holds its current text in a cell: a `symbol <id>` (bounded by the
+    symbol-value analysis) or a constant `symbol NAME` stores it, a message into inlet 0 dispatches to the client's
+    code over each candidate text (the box's own, each `text define` the id range names, each constant name), and an
+    id naming no `text define` posts `error: text: couldn't find text buffer 'NAME'` and does nothing more
+    (`QSim::pd_text_rt_q`). Any fed writer makes every text of the patch written (a name the analysis cannot narrow
+    would otherwise decide a text's cells at run time). An open or over-cap range is refused
+    (`PD_TEXT_NAME_OPEN_REFUSAL`). Probes: `harness/testdata/textname-cycle206/probes` (p206, ten); unit tests:
+    `control/textname_tests.rs`. docs/DESIGN-control-runtime.md section 72. **Left:** `text sequence`'s name inlet
+    (its onset state belongs to one text), a non-`symbol` message into a name inlet, the `-s` struct-pointer client and
+    the pointer outlet (`PD_TEXT_NAME_INLET_REFUSAL`, `PD_TEXT_POINTER_REFUSAL`). Measured, cause not investigated: a probe with a `text insert` (fed the counter or a
+    constant) and a counter-driven `makefilename` in one patch is refused with "the interval analysis does not bound"
+    the `makefilename` input (p206f uses `text set`, `size` and `delete`; `insert` is covered by a unit test).
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)
