@@ -38,7 +38,15 @@ fn a_sent_receive_is_a_host_receiver_on_the_queue() {
     );
     let q = p.queue.expect("a queue plan");
     assert_eq!(host_targets(&q, "hostM"), 5);
-    assert!(q.plain_host.is_empty() && q.no_host_input.is_empty() && q.params.is_empty());
+    assert!(q.plain_host.is_empty() && q.no_host_input.is_empty());
+    // the sent receive is a host receiver, so it has the descriptor's type-4 entry
+    assert_eq!(
+        q.params
+            .iter()
+            .map(|x| (x.name.as_str(), x.ptype))
+            .collect::<Vec<_>>(),
+        vec![("hostM", 4)]
+    );
     // the loadbang's own message is target 0 and prints P (HA04: the constructor's init message runs before any host message)
     assert!(q.targets[0]
         .body

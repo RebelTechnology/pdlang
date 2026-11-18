@@ -399,3 +399,65 @@ fn param_info_of_owl_attributes_in_hvcc_mode() {
         ]
     );
 }
+
+/// A plain host receiver is a type-4 descriptor entry: hvcc's entries keep their indices and come first, the type-4
+/// ones follow by name, with the hash `pdlang_send_message` dispatches on; a patch with no host receiver has none.
+#[test]
+fn param_info_lists_plain_receivers_after_hvccs_entries() {
+    type InfoFn = unsafe extern "C" fn(i32, *mut Info) -> i32;
+    let s = |p: *const std::os::raw::c_char| {
+        unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    let head = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 print m;\n#X connect 0 0 1 0;\n";
+    let cases: [(&str, Vec<(&str, i32)>); 2] = [
+        (
+            "#X obj 0 0 r Channel-C;\n#X obj 0 0 print c;\n#X obj 0 0 r Channel-A;\n#X obj 0 0 print a;\n\
+             #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+            vec![("Channel-A", 4), ("Channel-C", 4)],
+        ),
+        (
+            "#X obj 0 0 r zz;\n#X obj 0 0 print z;\n#X obj 0 0 r g @hv_param;\n#X obj 0 0 print g;\n\
+             #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+            vec![("g", 0), ("zz", 4)],
+        ),
+    ];
+    for (body, want) in cases {
+        let pd = format!("{}{}", head, body);
+        let ctx = Context::create();
+        let (_m, ee) = engine(&ctx, &pd);
+        let f = unsafe { ee.get_function::<InfoFn>("pdlang_param_info") }.expect("exported");
+        assert_eq!(
+            unsafe { f.call(0, std::ptr::null_mut()) } as usize,
+            want.len()
+        );
+        for (i, (name, ty)) in want.iter().enumerate() {
+            let mut x = Info {
+                name: std::ptr::null(),
+                hash: 0,
+                ty: -1,
+                min: f32::NAN,
+                max: f32::NAN,
+                def: f32::NAN,
+                raw: std::ptr::null(),
+                vtype: std::ptr::null(),
+            };
+            unsafe { f.call(i as i32, &mut x) };
+            assert_eq!((s(x.name), x.ty), (name.to_string(), *ty), "{}", pd);
+            assert_eq!(x.hash, pdlang_control::control::hv_hash_str(name));
+            if *ty == 4 {
+                assert_eq!((x.min, x.max, x.def), (0.0, 0.0, 0.0));
+                assert_eq!((s(x.raw), s(x.vtype)), (String::new(), String::new()));
+                // the module dispatches the hash the entry carries
+                let ev = vec![Ok((x.hash, 0.0, vec![1.0])), Err(64)];
+                let (trace, rcs) = jit(&pd, &ev, &[64]);
+                assert_eq!(rcs, vec![1], "{} {:?}", name, trace);
+            }
+        }
+    }
+    // no host receiver, no extern: no descriptor
+    let ctx = Context::create();
+    let (m, _ee) = engine(&ctx, head);
+    assert!(m.get_function("pdlang_param_info").is_none());
+}

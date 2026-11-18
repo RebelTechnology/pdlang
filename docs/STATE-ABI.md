@@ -777,8 +777,8 @@ an outgoing connection as a receiver the host addresses by the hash of its name,
 `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` HR01-HR05, HR09, HR10); `getParameterInfo` lists only the externed ones (HR11).
 So such a receive is a HOST receiver on the ctx ABI, with the same entry point, hash, timestamp, queue order and result codes as
 above: one dispatch target per float count 1..4 **and a bang** (`n = 0`, as an `@hv_event` takes it: hvcc's
-`hv_sendBangToReceiver`, HR14 HR15); no descriptor entry (`pdlang_param_info` is not exported for a patch whose only host receivers
-are plain ones, matching hvcc's empty list); no extra cell. The receives of one name are one receiver whose connections run in
+`hv_sendBangToReceiver`, HR14 HR15); a descriptor entry of type 4 ("Host parameters": hvcc's getParameterInfo lists none, `pdlang_param_info`
+does, so a patch whose only host receivers are plain ones exports it); no extra cell. The receives of one name are one receiver whose connections run in
 hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
 generated `receive`, gui-cycle51 G7) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
 paragraph's subject; cycle 94 added the ones with a sender, below) D102's proof rule must hold: **no object can send to a name chosen
@@ -874,8 +874,10 @@ typedef struct {
   const char *name;   /* hvcc's display name (the receive / send name as written) */
   uint32_t hash;      /* hvcc's hash of the name (hv_string_to_hash)               */
   int32_t type;       /* hvcc's HvParameterType: 0 PARAMETER_IN, 1 PARAMETER_OUT,
-                         2 EVENT_IN, 3 EVENT_OUT                                     */
-  float min, max, def;/* the values hvcc's generated C carries; an event: 0, 0, 0   */
+                         2 EVENT_IN, 3 EVENT_OUT; pdlang's own 4 RECEIVE_IN (a plain
+                         receive the host may send to; hvcc lists none)             */
+  float min, max, def;/* the values hvcc's generated C carries; an event or a
+                         receive in: 0, 0, 0                                         */
   const char *raw;    /* the `@raw` / `@owl` value ("" if none)                     */
   const char *vtype;  /* the `@hv_param` type argument ("float" by default, "" for a
                          `@raw` / `@owl`-only declaration)                          */
@@ -903,6 +905,12 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   grouped, [V3]; the key is the name with a `_` before a leading digit, [V4]; params and events interleaved, as
   getParameterInfo lists them), then the out PARAMETERS, then the out EVENTS, each in key order ([C2] [G5]: hvcc lists sends
   only in its header enums). hvcc's getParameterInfo returns `k` (receivers only); `pdlang_param_info` returns ALL entries.
+  After all of those come the **type-4 "receive in" entries**: one per host receiver that is no extern and no MIDI input name
+  (the plain receives of "Plain host receivers" and the ones with a sender admitted as host receivers; never a library
+  expansion's internal receive), in byte order of the name, with name = the name as written, hash = the one
+  `pdlang_send_message` dispatches on, min / max / def = 0, `raw` = `vtype` = "". hvcc's entries keep their indices. A
+  patch whose only host receivers are plain ones therefore exports `pdlang_param_info` (a device wrapper registers just the
+  receive names the patch uses); a module with no entry has no such symbol. Same rule in all three modes.
 - **Values.** `min` / `max` / `def` = hvcc's `{{v.attributes.min}}f` (the Python float's repr read as a C float literal,
   `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
   field by field (floats as IEEE-754 bits) on every cycle-58 probe and both OWL targets (`harness/param_vectors.py`

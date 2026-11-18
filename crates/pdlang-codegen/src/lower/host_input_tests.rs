@@ -296,8 +296,8 @@ fn jit_equals_reference_plain_host_receivers() {
     }
 }
 
-/// Cycle 93: a receive with NO outgoing connection is no host receiver (hvcc removes it, quotes HR03): the entry point exists
-/// only for a connected one, and a render-ABI module never has it.
+/// Cycle 93: a receive with NO outgoing connection is no host receiver (hvcc removes it, quotes HR03): the entry point and the
+/// descriptor entry exist only for a connected one, and a render-ABI module never has them.
 #[test]
 fn plain_host_receiver_entry_point_only_when_connected() {
     let ctx = Context::create();
@@ -311,12 +311,14 @@ fn plain_host_receiver_entry_point_only_when_connected() {
     let with = pdparse::parse_patch_hvcc(&pd("#X connect 2 0 3 0;\n")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
     assert!(m.get_function("pdlang_send_message").is_some());
-    assert!(m.get_function("pdlang_param_info").is_none());
+    assert!(m.get_function("pdlang_param_info").is_some());
     let without = pdparse::parse_patch_hvcc(&pd("")).unwrap();
     let m = build_ctx_module_from_graph_seeded(&ctx, "t", &without, None).unwrap();
     assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_param_info").is_none());
     let m = build_module_from_graph_seeded(&ctx, "t", &with, None).unwrap();
     assert!(m.get_function("pdlang_send_message").is_none());
+    assert!(m.get_function("pdlang_param_info").is_none());
 }
 
 // ---- cycle 94 (w1-hostall, BACKLOG B102) ----------------------------------------------------------------------------------

@@ -35,8 +35,10 @@ const PARAM_TYPE: &str = "\
 typedef struct {
   const char *name;    /* the receive / send name as written */
   uint32_t hash;       /* hvcc's hash of the name */
-  int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out */
-  float min, max, def; /* an event: 0, 0, 0 */
+  int32_t type;        /* 0 parameter in, 1 parameter out, 2 event in, 3 event out,
+                          4 receive in (a plain receive the host may send to; hvcc lists none;
+                          these entries come last, by name) */
+  float min, max, def; /* an event or a receive in: 0, 0, 0 */
   const char *raw;     /* the @raw / @owl value (\"\" if none) */
   const char *vtype;   /* the @hv_param type (\"float\" by default) */
 } pdlang_param_info_t;
