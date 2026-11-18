@@ -1785,6 +1785,15 @@ impl<'a> QSim<'a> {
             (0, [QAtom::Sym(s), QAtom::Id(v)]) if s == "set" => {
                 self.pd_sig_tab_set_rt(node, n, &v.clone(), c, out)
             }
+            // A `set` whose argument is not one constant plain symbol nor a run-time id (a float from a `$1` fed a
+            // bang / number, or several atoms): Pd's `arrayvec_set` wants a symbolic name; not lowered.
+            (0, [QAtom::Sym(s), ..]) if s == "set" => Err(cerr(
+                n,
+                &pd_reader_refusal(
+                    n,
+                    "with a `set` whose argument is not one constant plain symbol",
+                ),
+            )),
             _ => Err(cerr(n, PD_SIGOBJ_COUPLING_REFUSAL)),
         }
     }

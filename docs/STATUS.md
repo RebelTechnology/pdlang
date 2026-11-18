@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 202
+Last updated: cycle 208
 
 ## Legend
 
@@ -307,8 +307,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
-| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first, a float or a non-constant `set`, many names | refused |
+| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first, a float `set`, two-atom `set`, many names | refused |
 | `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |
+| `tabread~` `tabread4~` as Pd's arrayvec_set: a run-time `set $k` re-targets the reader; an id no table binds posts no such array once, then reads 0 | PASS |
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` as Pd's tabwrite_tilde_set: a constant `set NAME` re-targets the writer among the patch's tables, from the next block | PASS |
 | `tabwrite~` in libpd / pdlang mode: writer before a reader, a non-constant `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |

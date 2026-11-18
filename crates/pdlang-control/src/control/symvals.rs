@@ -66,6 +66,10 @@ mod symvals_tests;
 mod tabname_tests;
 
 #[cfg(test)]
+#[path = "tabsigname_tests.rs"]
+mod tabsigname_tests;
+
+#[cfg(test)]
 #[path = "sendname_tests.rs"]
 mod sendname_tests;
 
