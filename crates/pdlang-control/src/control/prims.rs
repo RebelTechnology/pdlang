@@ -1811,12 +1811,66 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
 /// an argument that is not one constant plain symbol, naming no table of the patch (Pd posts "no such array" on the
 /// next float), or of a box with more than one table one of which `array size` resizes at run time (not built).
 pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+    pd_tab_names_impl(patch, n, None, true).map(|(v, _)| v)
+}
+
+/// Is `t` a message-box argument `$k` (a run-time argument of the incoming message)?
+fn pd_dollar_arg_tok(t: &str) -> bool {
+    t.strip_prefix('$')
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) && d != "0")
+}
+
+/// Every table the patch declares (`#X array`, `table`, `array define`), sorted: the names Pd's `pd_findbyclass(name,
+/// garray_class)` can find.
+pub(crate) fn pd_declared_tables(patch: &Patch) -> Vec<String> {
+    let mut v: Vec<String> = patch.arrays.iter().map(|a| a.name.clone()).collect();
+    for t in &patch.nodes {
+        if t.kind != NodeKind::Object {
+            continue;
+        }
+        if t.name == "table" {
+            if let Some(Arg::Sym(s)) = t.args.first() {
+                v.push(s.clone());
+            }
+        } else if is_pd_array_box(t) {
+            if let Ok((PdArrayOp::Define, tn, _, _)) = pd_array_args(t) {
+                v.push(tn);
+            }
+        }
+    }
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// [`pd_tab_set_names`] for the control readers and the writer, which also take a `set $k` (a run-time table name):
+/// the tables box `n` can point at, and whether a `set $k` message box is wired to its inlet 0. With one, every
+/// declared table `rt_ok` accepts (the queue passes the tables its id analysis can name) is a candidate after the
+/// constant ones. `resize_check` refuses a box with more than one table one of which `array size` resizes (the
+/// queue's lowering is not built for it); a caller that only asks which tables the box may write passes `false`. The
+/// signal readers call [`pd_tab_set_names`], which refuses a `set $k` as before.
+pub(crate) fn pd_tab_set_names_rt(
+    patch: &Patch,
+    n: &Node,
+    rt_ok: &dyn Fn(&str) -> bool,
+    resize_check: bool,
+) -> Result<(Vec<String>, bool), String> {
+    pd_tab_names_impl(patch, n, Some(rt_ok), resize_check)
+}
+
+fn pd_tab_names_impl(
+    patch: &Patch,
+    n: &Node,
+    rt_ok: Option<&dyn Fn(&str) -> bool>,
+    resize_check: bool,
+) -> Result<(Vec<String>, bool), String> {
     let own = match n.args.first() {
         Some(Arg::Sym(s)) => s.clone(),
-        _ => return Ok(Vec::new()),
+        _ => return Ok((Vec::new(), false)),
     };
     let refuse = |why: String| Err(cerr(n, &pd_reader_refusal(n, &why)));
     let mut out = vec![own];
+    let mut rt = false;
     for e in patch
         .edges
         .iter()
@@ -1854,6 +1908,7 @@ pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> 
                         out.push(x.clone());
                     }
                 }
+                [_, x] if rt_ok.is_some() && pd_dollar_arg_tok(x) => rt = true,
                 _ => {
                     return refuse(format!(
                         "with a `set` whose argument is not one constant plain symbol (message box node {})",
@@ -1863,7 +1918,14 @@ pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> 
             }
         }
     }
-    if out.len() > 1 {
+    if let (true, Some(ok)) = (rt, rt_ok) {
+        for t in pd_declared_tables(patch) {
+            if ok(&t) && !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    if resize_check && out.len() > 1 {
         let rsz = pd_resizer_tables(patch);
         if let Some(t) = out.iter().find(|t| rsz.contains(*t)) {
             return refuse(format!(
@@ -1873,7 +1935,7 @@ pub fn pd_tab_set_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> 
             ));
         }
     }
-    Ok(out)
+    Ok((out, rt))
 }
 
 /// Cycle 167: does control box `m` write table `name` at run time: its own table ([`pd_ctl_writer_table`]) or, for a
@@ -1883,8 +1945,8 @@ pub(crate) fn pd_ctl_writes(patch: &Patch, m: &Node, name: &str) -> bool {
     pd_ctl_writer_table(m) == Some(name)
         || (m.kind == NodeKind::Object
             && m.name == "tabwrite"
-            && pd_tab_set_names(patch, m)
-                .map(|v| v.iter().any(|t| t == name))
+            && pd_tab_set_names_rt(patch, m, &|_| true, false)
+                .map(|(v, _)| v.iter().any(|t| t == name))
                 .unwrap_or(false))
         || (pd_ctl_writer_table(m).is_some()
             && is_pd_array_box(m)
@@ -1977,11 +2039,11 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         // Cycle 167 (w1-tabset): a control `tabread` / `tabread4` / `tabwrite`'s `set` messages are checked here
         // (`pd_tab_set_names`); a `tabwrite` writes every table a `set` points it at.
         if matches!(n.name.as_str(), "tabread" | "tabread4") {
-            pd_tab_set_names(patch, n)?;
+            pd_tab_set_names_rt(patch, n, &|_| true, false)?;
         }
         // An `array set` writes every table a constant `symbol` into its name inlet points it at.
         let names: Vec<String> = if is_tw {
-            pd_tab_set_names(patch, n)?
+            pd_tab_set_names_rt(patch, n, &|_| true, false)?.0
         } else if is_pd_array_box(n) && pd_ctl_writer_table(n).is_some() {
             pd_array_names(patch, n).map_err(|w| cerr(n, &w))?
         } else {

@@ -3406,28 +3406,44 @@ Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `h
 Probes: `harness/testdata/text-cycle200/probes` (p200, `vanobj-pd`; specs in `harness/testdata/text-cycle200/specs`,
 written by `harness/mkprobe.py`); unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.
 
-## 71. Run-time table-name switches, not yet built (D5, docs/DESIGN-symbols.md step S5 part 2b)
+## 71. Run-time table-name switches for the control readers in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
 
-Part 2b of step S5 (docs/DESIGN-symbols.md) would lower a run-time symbol id into a table-name consumer, generalising
-the constant re-targeting of sections 57-60 to an id the queue's domain analysis bounds (as the send-name switch of
-section 68 generalises a send name):
+A run-time symbol id into a table-name consumer, generalising the constant re-targeting of sections 57-60 to an id
+the queue's domain analysis (section 67) bounds, as section 68's send-name switch does for a send name.
 
-- **Class (1), `set <id>` into the control and signal readers** `tabread` / `tabread4` / `tabwrite` (control, qsim.rs
-  `pd_tab_q`) and `tabread~` / `tabread4~` / `tabwrite~` (signal, qsim.rs `send_sig_tabsel` plus codegen
-  `eval/tabsig.rs`). A `set $1` whose `$1` is a run-time id would switch the reader's selector cell (`QCond::BitsEq`
-  over the candidate tables in the analysed id range), each case the constant-name store of section 57-59; an id
-  outside the candidate set keeps a named refusal, and an id naming a declared table Pd finds no array for matches
-  Pd's `"<name>: no such array"` print line.
-- **Class (2), the `array` / `text` name inlets from a bounded id** (section 60 generalised): the box's candidate
-  index cell switched by the id over its candidate tables instead of matched against a constant `symbol NAME`.
+**Built: class (1), control readers.** `tabread`, `tabread4` and `tabwrite` take a `set <id>` (a `[set $1(` message
+box fed a symbol: `makefilename`, a `[symbol]` box, a relay such as `t a`).
 
-Status: NOT built. The run-time re-target box (a `set $1` / `symbol $1` message box) is refused today during
-candidate resolution, in `pdlang_control::control::pd_tab_set_names` and `pd_array_names` (prims.rs): a `$1` argument
-is not a constant plain symbol, so the resolver takes its "argument is not one constant plain symbol" refusal arm and
-the whole box is refused before any run-time switch is reached (`dev queue-diag` on a `makefilename ... -> [set $1] ->
-tabread` probe reports `QUEUE_SYMID_REFUSAL`). Lowering part 2b therefore needs changes to prims.rs (recognise a
-run-time re-target box and return its candidate set, feeding both the control dispatch and the signal codegen) and,
-for the signal readers, to `crates/pdlang-codegen/src/lower/eval/tabsig.rs` (the per-sample candidate dispatch
-`TabSig::alts` / `TabW::alts`). Cycle 203's w2 task owned neither file; the gap was escalated to the Planner (ESC18)
-and part 2b stays refused with its text unchanged (`QUEUE_SYMID_REFUSAL`, `PD_TAB_SET_REFUSAL`, the `array`
-name-inlet refusals). The `vanilla-inv` lowered count is unchanged at 209 of 241.
+- **Candidates** (`pd_tab_set_names_rt`, prims.rs): the box's own table, then its constant `set NAME` tables (section
+  57), then, when a `set $k` message box is wired to inlet 0, every declared table (`pd_declared_tables`) that the
+  caller's filter accepts. The queue's filter (`QSim::pd_tab_names_q`, symvals.rs) accepts the tables whose symbol id
+  lies in the analysed range of the box's `set` id (`MkKind::Name(0)` at the reader's node); a probe generation or a
+  box that no site sends an id (its `set`s are constant, as when a `[symbol]` cell is fed constant messages) accepts
+  every declared table. The static callers (`pd_mtab_init`, `pd_ctl_writes`) take every declared table for a
+  `tabwrite`, so every table the switch can write is a run-time table.
+- **Switch** (`QSim::pd_tab_set_rt`): the box's current-table cell is stored by an `If (QCond::BitsEq(id, k))` chain
+  over the ids of the range, each case storing the index of that id's table; a message into inlet 0 then dispatches
+  as section 57. A name in the range that no declared table binds gets an index past the real tables; a float there
+  is Pd's `"%s: no such array"` (`pd_error`, src/d_array.c:811, :862, :931), a print line `error: NAME: no such
+  array`, and nothing else (`QSim::pd_tab_unknown_q`); a `tabwrite` list `v i` still stores `x_ft1` first.
+- **Refused.** An id range the analysis does not bound or wider than `MKFN_SET_CAP` (`PD_TAB_NAME_OPEN_REFUSAL`); a
+  run-time symbol into the box any other way than `set` (`QUEUE_SYMID_REFUSAL`, as before); a `set` naming a table
+  outside the range (a constant `set` mixed with the id source keeps `PD_TAB_SET_REFUSAL`); a candidate `array size`
+  resizes (section 57).
+- **Signal readers unchanged.** `pd_tab_set_names` (shared with `eval/tabsig.rs`) keeps refusing a `$1` argument with
+  "not one constant plain symbol"; only the control path calls the `_rt` variant. Pinned by
+  `tabname_tests::a_signal_reader_keeps_its_refusal_for_a_run_time_set`.
+
+Probes (`harness/testdata/tabname-cycle204/probes`, the `vanobj-pd` leg): p204a `tabread`, b `tabread4` with an id
+no table binds, c `tabwrite` read back, d a `t a` relay, e a constant `set` beside the id, f `tabwrite` list with an
+unknown name, g ids from a `[symbol]` box, h one `set` box into `tabread` and `tabread4`; each inf dB with a
+line-exact trace (including the `no such array` lines) in both pd modes. Unit tests: `control/tabname_tests.rs`.
+
+**Left.**
+
+- Class (2), the `array` / `text` name inlets from an id: `pd_array_names` builds its candidate specs before the queue
+  runs (`bq_tables`), so it needs the same range-filtered candidates, and Pd's "couldn't find named array" post for
+  each operation. A `symbol $1` there still takes the refusal text of section 60.
+- The signal readers `tabread~`, `tabread4~`, `tabwrite~`: the per-sample candidate dispatch is `TabSig::alts` /
+  `TabW::alts` (crates/pdlang-codegen/src/lower/eval/tabsig.rs), which calls `pd_tab_set_names`; they need the
+  `_rt` candidates and the unknown-name case.
