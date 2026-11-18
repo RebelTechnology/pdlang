@@ -190,3 +190,28 @@ fn hvcc_random_in_an_abstraction_default() {
     assert_ne!(plan(&none), plan(&load(Some(vec![1, 2, 3]))));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A seed list longer than the box count is the count error through `ControlPlan::build` too, on every patch and in
+/// every mode, even when a route refusal would otherwise fire first. QUEUE2's `random` sits behind a `metro`, so its
+/// static route is refused ("outside the static loadbang schedule" / "metro ... static loadbang schedule"); the count
+/// error must still be the one reported. STATIC3 builds on the static route. Without the early `random_seed_map` call
+/// in `build_on_stack`, QUEUE2 reports only its route refusal and this fails.
+#[test]
+fn longer_list_errors_through_build_on_every_route() {
+    for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+        let eq = ControlPlan::build(&pp(QUEUE2, mode, Some(vec![1, 2, 3]))).unwrap_err();
+        assert!(
+            eq.contains("patch has 2 random object(s) but 3 random seed(s) were supplied"),
+            "QUEUE2 {:?}: {}",
+            mode,
+            eq
+        );
+        let es = ControlPlan::build(&pp(STATIC3, mode, Some(vec![1, 2, 3, 4]))).unwrap_err();
+        assert!(
+            es.contains("patch has 3 random object(s) but 4 random seed(s) were supplied"),
+            "STATIC3 {:?}: {}",
+            mode,
+            es
+        );
+    }
+}
