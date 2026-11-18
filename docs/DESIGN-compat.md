@@ -258,6 +258,25 @@ Patches listed under `osc-1word` below 90 dB until cycle 134 (outside the gate r
 - FascinationMachineII over 4 s (cycles 129, 130): 82.58 dB against libpd in `pdlang` mode (95.12 dB over 1 s). Evidence:
   `35ea9b65:harness/evidence/fmpdgate-cycle130/`.
 
+## Abstraction search order differs by mode (parser, intended)
+
+This is a hvcc-vs-pd-modes parser divergence, not a libpd-vs-pdlang kernel deviation, so it has no row in the table above.
+The order in which `-I <dir>` / `declare -path` folders are searched for an abstraction `C.pd` is kept per mode:
+
+- `hvcc`: hvcc's `-p` list, searched LAST first (the last `-I` wins). A root `declare -path D` is joined to the root file's dir only.
+- `libpd` / `pdlang`: Pd's global path, searched in order (the first `-I` wins). A root `declare -path D` with no `D` beside the root
+  falls back to the first `-I` dir holding `D`.
+
+So the same patch on the same paths can load a different file for a duplicated abstraction in hvcc mode than in the pd modes.
+Source quotes: `docs/DESIGN-parser.md` section 2.20. Pinned by the unit tests `two_include_dirs_hvcc_last_wins_pd_modes_first_wins`
+and `declare_path_relative_to_include_in_pd_modes_only` (`crates/pdlang-front/src/pdtree/incpath_tests.rs`).
+
+The pd modes do NOT implement Pd's full canvas-local order (section 2.20, "Not modelled"): Pd searches a canvas's declared dirs before
+its own dir, does not search the root file's dir from inside an abstraction, and honours an abstraction's own `declare -path`.
+Probes in `harness/testdata/incpath-cycle218/` show libpd and pdlang picking different files in each of the three cases.
+Across the corpus, the OWL library and FascinationMachine no real abstraction load is affected (0 of 246 examined). Whether to
+adopt Pd's order is the operator's open decision (K2); the census is `.10km/evidence/cycle218-worker1-wxb5lj30/RESULTS.md` in the loop repo.
+
 ## Static capacities (both pd modes)
 
 Every mode is static: one fixed, host-allocated ctx, no allocation inside an object (operator decision K8, escalation
