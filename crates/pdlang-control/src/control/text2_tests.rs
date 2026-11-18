@@ -490,7 +490,8 @@ fn every_other_whole_text_use_is_refused_by_name() {
         &c("msg 0 0 bang", "text sequence"),
         PD_TEXT_CLIENT_NO_NAME_REFUSAL,
     );
-    for client in ["text sequence \\$0-t"] {
+    {
+        let client = "text sequence \\$0-t";
         refuses(
             &format!(
                 "{}#X connect 5 0 6 1;\n",
