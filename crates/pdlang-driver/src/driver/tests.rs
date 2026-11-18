@@ -878,6 +878,10 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     assert!(h.contains("int32_t pdlang_ctx_size(void);"));
     assert!(h.contains("void pdlang_init(void *ctx, double sr);"));
     assert!(h.contains("void pdlang_process(void *ctx, float *out, int32_t n);"));
+    // The host-placed-block API is in every ctx module (DESIGN-memory.md B2, operator Q1a).
+    assert!(h.contains("void pdlang_init_blocks(void *const *blocks, double sr);"));
+    assert!(h.contains("int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);"));
+    assert!(h.contains("pdlang_block_info_t"));
     for absent in [
         "pdlang_send_message",
         "pdlang_param_info",

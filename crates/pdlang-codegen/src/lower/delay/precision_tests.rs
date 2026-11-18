@@ -339,7 +339,7 @@ fn srms_double_is_init_only() {
                     continue;
                 }
                 assert!(
-                    func.contains("@pdlang_init("),
+                    func.contains("@pdlang_init(") || func.contains("@pdlang_init_blocks("),
                     "{mode:?} {obj}: {l} in {func}"
                 );
                 assert!(
