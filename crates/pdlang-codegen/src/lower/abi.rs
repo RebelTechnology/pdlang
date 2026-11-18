@@ -9,7 +9,7 @@ use super::{
     FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
     OscInstance, PointerValue, QueueRt, ReadKind, SendRecvPlan, Signal, StateAlloc, ThrRt, TimedRt,
 };
-use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES};
+use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
 
 /// The graph-level inputs of the per-sample body (shared render/ctx).
 pub(super) struct SampleGraph<'a> {
@@ -1777,9 +1777,10 @@ fn emit_thr_flush<'ctx>(
 /// creation-order block index, used to order the block table (`StateAlloc::finish`). The hot block (block 0)
 /// is its cell count; a MESSAGE / INIT block is 0. Every other block holds one slot, classified by its name:
 /// a delay ring by the reads and writes of its table (a vd~ read counts four, its interpolation), a written
-/// table's points and a large fexpr~ ring by a fixed per-sample estimate (a reader per sample). `per_sample`
-/// is an estimate to rank blocks, never a contract (3.1).
-fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>) -> Vec<u32> {
+/// table's points and a large fexpr~ ring by a fixed per-sample estimate (a reader per sample), a run-time table's
+/// points (`mtab_<name>`) by one reader per sample when a signal reader reads it (`mtab_read`), else 0 (CONTROL:
+/// touched per message only). `per_sample` is an estimate to rank blocks, never a contract (3.1).
+fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>, mtab_read: &[String]) -> Vec<u32> {
     let n = st.blocks();
     let mut ps = vec![0u32; n];
     // The hot block's per_sample is its cell count (its 4-byte words).
@@ -1791,7 +1792,10 @@ fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>) -> Vec<u32> {
         .sum();
     for s in slots.iter().filter(|s| s.block != 0) {
         let name = &s.name;
-        let est = if let Some(i) = name
+        let est = if let Some(t) = name.strip_prefix(MTAB_SLOT) {
+            // A run-time table's points: a signal reader reads them every sample, else only the queue does.
+            mtab_read.iter().any(|r| r == t) as u32
+        } else if let Some(i) = name
             .strip_prefix("del")
             .and_then(|r| r.strip_suffix("_buf"))
             .and_then(|r| r.parse::<usize>().ok())
@@ -1820,8 +1824,9 @@ fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>) -> Vec<u32> {
 /// block table in exposed order (block 0 hot). The struct is `{const char *name; uint32_t size; uint32_t
 /// align; int32_t access; uint32_t per_sample; uint32_t offset}`. Form as `pdlang_param_info`: a NULL `info`
 /// returns the count, an index out of range leaves `info` untouched, the strings are module constants, the
-/// return value is the block count. `align` is 16 (CTX_ALIGN); `access` is SAMPLE (0) for every block B2
-/// makes (hot, delay, table, fexpr; a large hvcc-mode control table is written by init only, `per_sample` 0).
+/// return value is the block count. `align` is 16 (CTX_ALIGN); `access` is CONTROL (1) for a run-time table no
+/// signal reader reads, else SAMPLE (0) (hot, delay, table, fexpr; a large hvcc-mode control table is written by
+/// init only, `per_sample` 0).
 fn emit_block_info<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -1883,7 +1888,9 @@ fn emit_block_info<'ctx>(
             .find(|s| s.block == internal)
             .expect("block has a slot")
             .name;
-        let kind = if nm.starts_with("del") && nm.ends_with("_buf") {
+        let kind = if let Some(t) = nm.strip_prefix(MTAB_SLOT) {
+            return format!("table {}", t);
+        } else if nm.starts_with("del") && nm.ends_with("_buf") {
             "delwrite~"
         } else if nm.ends_with("_pts") {
             "tabwrite~"
@@ -1897,6 +1904,13 @@ fn emit_block_info<'ctx>(
     let store = |exp: usize, internal: usize| {
         let (off, size) = lay[internal];
         let nm = name_of(internal);
+        // A run-time table no signal reader reads is touched per message only (CONTROL); every other block is
+        // SAMPLE (a large hvcc-mode init-only table too, `per_sample` 0).
+        let control = internal != 0
+            && per_sample[internal] == 0
+            && slots
+                .iter()
+                .any(|s| s.block == internal && s.name.starts_with(MTAB_SLOT));
         let name_g = builder
             .build_global_string_ptr(&nm, &format!("bi.{}.name", exp))
             .unwrap()
@@ -1905,7 +1919,7 @@ fn emit_block_info<'ctx>(
             name_g.into(),
             u32t.const_int(size, false).into(),
             u32t.const_int(16, false).into(),
-            i32t.const_int(0, false).into(), // PDLANG_ACCESS_SAMPLE
+            i32t.const_int(control as u64, false).into(), // PDLANG_ACCESS_SAMPLE 0, PDLANG_ACCESS_CONTROL 1
             u32t.const_int(per_sample[internal] as u64, false).into(),
             u32t.const_int(off, false).into(),
         ];
@@ -2051,10 +2065,9 @@ pub(super) fn emit_ctx_process<'ctx>(
         })
         .unwrap_or_default();
     builder.build_return(None).unwrap();
-    // Every slot is allocated: order the block table by each block's estimated per-sample 4-byte accesses
-    // (docs/DESIGN-memory.md 2.2, 3.1) and give each non-hot block its exposed index, then the layout is final.
-    let per_sample = block_per_sample(st, dl);
-    st.finish(&per_sample);
+    // Every slot is allocated (each block's base pointer word is known, so `pdlang_process` below loads them);
+    // the block table's order is set once the per-sample body has been built, which records the run-time tables
+    // a signal reader reads (their access class, `block_per_sample`).
 
     // 2. pdlang_process(ctx, out, n). Cycle 61 (B66): a patch with an `adc~` (hvcc numInputBuffers
     // > 0) gets `pdlang_process_in(ctx, in, out, n)` INSTEAD (the host must supply its input,
@@ -2224,7 +2237,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             print_ctx: pctx,
             send: q.send,
             params: q.params.clone(),
-            cells_off: q.cells_off,
+            lay: q.lay.clone(),
             sig_words: q.sig_words.clone(),
             inc_words: q.inc_words.clone(),
             phasor_words: q.phasor_words.clone(),
@@ -2237,6 +2250,13 @@ pub(super) fn emit_ctx_process<'ctx>(
             tabp_words: q.tabp_words.clone(),
             tabo_words: q.tabo_words.clone(),
             mtab_words: q.mtab_words.clone(),
+            // A moved run-time table's points from its block's base (loaded from its pointer word above).
+            mtab_blocks: q
+                .mtab_blocks
+                .iter()
+                .map(|(t, p)| (t.clone(), remap(*p)))
+                .collect(),
+            mtab_read: q.mtab_read.clone(),
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),
@@ -2382,6 +2402,14 @@ pub(super) fn emit_ctx_process<'ctx>(
         inp,
     );
     builder.build_return(None).unwrap();
+    // Order the block table by each block's estimated per-sample 4-byte accesses (docs/DESIGN-memory.md 2.2,
+    // 3.1) and give each non-hot block its exposed index, then the layout is final.
+    let mtab_read: Vec<String> = ctl
+        .and_then(|cl| cl.queue.as_ref())
+        .map(|q| q.mtab_read.borrow().clone())
+        .unwrap_or_default();
+    let per_sample = block_per_sample(st, dl, &mtab_read);
+    st.finish(&per_sample);
 
     // 3. pdlang_ctx_size().
     let sz_ty = i32t.fn_type(&[], false);

@@ -77,7 +77,10 @@ the ONE state allocator (`StateAlloc::alloc`, lower/rt.rs) in the order the
 
 **Blocks** (docs/DESIGN-memory.md 2.1, 2.2). The ctx is a sequence of blocks laid out back to back. A slot of 256 words
 (1 KB) or more is a block of its own; every smaller slot is in the **hot block** (block 0), which comes first, at the
-next 4-byte word, in the order below. The exceptions: `q_state` (4r) stays in the hot block whatever its size, and a
+next 4-byte word, in the order below. The exceptions: `q_state` (4r) stays in the hot block whatever its size, except
+that a run-time table (a table a control `tabwrite` / `array set` writes, `QueuePlan::mtabs`) of 256 points or more
+leaves its state cells for a block of its own, `mtab_<name>` (its base-pointer word the last two words of `q_state`,
+below), and a
 written table's slot (`pdtabwI_st`, `TABW_BUF` = 130 header words then its n points) with n >= 256 is split, the header
 a hot slot and the points the block `pdtabwI_st_pts` (with n < 256 it stays one hot slot). Every other block follows
 the hot block in allocation order, each at the next 16-byte boundary and a multiple of 16 bytes; `pdlang_ctx_size()`
@@ -89,7 +92,9 @@ module with no such slot has the single hot block, the layout below unchanged.
 wants. `pdlang_block_info(index, info)` reports the block table (`info == NULL` returns the count, an out-of-range
 index leaves `info` untouched, as `pdlang_param_info`): per block `{const char *name; uint32_t size; uint32_t align;
 int32_t access; uint32_t per_sample; uint32_t offset}`, with `align` 16, `access` `PDLANG_ACCESS_SAMPLE` (0) or
-`PDLANG_ACCESS_CONTROL` (1, from B5), `per_sample` an estimate used only to rank blocks, and `offset` the block's byte
+`PDLANG_ACCESS_CONTROL` (1: a run-time table's block that no signal reader reads, touched per message only, `per_sample`
+0; a run-time table a `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` reads is SAMPLE), its `name` `table <name>`
+for a run-time table, `per_sample` an estimate used only to rank blocks, and `offset` the block's byte
 offset in the back-to-back layout `pdlang_init(ctx)` uses. Block 0 is the hot block; every other block follows by
 descending `per_sample`, ties smallest-first (the block number is its `blocks[i]` index, a stated contract). The host
 allocates each block (its `size`, 16-aligned) and calls `pdlang_init_blocks(blocks, sr)` with `blocks[i]` block `i`'s
@@ -345,11 +350,12 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
 | S | i32 | per `__delay`, in delay order: its slots, the node index or `-1`. hvcc mode: 8 each (`HvControlDelay.h:20`), S = 8 x D. libpd / pdlang mode (cycle 125): `max(8, bound)` each, the proven pending bound (at most 64), so S = 8 x D unless a delay's bound is above 8 |
 | K | u32 | the samples of each distinct CONSTANT ms a dispatch sets as a delay (computed once by init) |
-| C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values) |
+| C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values); a run-time table's points (ctx ABI: only a table of fewer than 256 points; a larger one's points are its own block, `mtab_<name>`, and the cells after it move down by its points) |
 | 1 | f32 | `(float) sr` (`system samplerate`) |
 | 2 | u32 | the bits of the f64 `sr` (lo, hi): a run-time ms -> samples conversion in f64 |
 | 1 | i32 | scratch (a branchless cancel's sink); libpd / pdlang mode since cycle 122: `q_hint`, the node `pdlang_q_ins` linked in last while it is still pending (`-1` = none) |
 | 1 | i32 | hvcc mode only (cycle 121), the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none). libpd / pdlang mode (cycle 122) keep `q_free` in word 0 instead (below) |
+| 2 x M | ptr | ctx ABI, after every other word: per run-time table of 256 points or more (M of them, plan order), its block's base-pointer word (two words, `align 4`); `pdlang_init_blocks` stores the block's base there and the queue functions load it |
 
 **hvcc mode's queue is hvcc's `HvMessageQueue` (cycle 121, B115 part 1).** A pool of the N nodes, a free list and a
 pending list sorted by `ts`, linked through `next`: `pdlang_init` puts node 0 (the loadbang) alone on the pending list

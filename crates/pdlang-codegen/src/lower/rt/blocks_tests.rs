@@ -5,7 +5,8 @@
 //! over every `PDLANG_CTX_PARTITION` block partition, as the single back-to-back ctx `pdlang_init(ctx)` fills,
 //! with every guard byte untouched. The block table self-checks: every size a multiple of 16, the offsets
 //! back to back, their sum `pdlang_ctx_size()`, block 0 the hot block, the table ordered by descending
-//! `per_sample`.
+//! `per_sample`. B3: a run-time table of 1 KB or more (a control `tabwrite` writes it) is its own block, placed
+//! the same way.
 use crate::lower::*;
 use inkwell::execution_engine::ExecutionEngine;
 use inkwell::targets::{InitializationConfig, Target};
@@ -314,5 +315,68 @@ fn tabplay_written_tables_blocks_placed_separately() {
             mode
         );
         check_placement(TABPLAY_WRITTEN, mode);
+    }
+}
+
+/// A 1024-point `table t` a metro writes at run time (a run-time table, the queue's `mtabs`): each 1 ms tick the
+/// counter `c` drives `t b f f`, whose outlets store `0.37 c` at point `c % 1024` (`tabwrite t`) and then bang a
+/// control `tabread t` of point 5 into `[sig~]` (dac~ right). With `SIGNAL`, `tabread~ t` at `[sig~ 5]` also reads
+/// the table every sample (dac~ left).
+fn rt_table(signal: bool) -> String {
+    let reader = if signal {
+        "#X obj 0 0 sig~ 5;\n#X obj 0 0 tabread~ t;\n#X connect 13 0 14 0;\n#X connect 14 0 11 0;\n"
+    } else {
+        ""
+    };
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 table t 1024;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n\
+         #X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 t b f f;\n#X obj 0 0 % 1024;\n#X obj 0 0 * 0.37;\n\
+         #X obj 0 0 tabwrite t;\n#X msg 0 0 5;\n#X obj 0 0 tabread t;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~;\n\
+         {reader}#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 1;\n\
+         #X connect 3 0 5 0;\n#X connect 5 2 6 0;\n#X connect 6 0 8 1;\n#X connect 5 1 7 0;\n#X connect 7 0 8 0;\n\
+         #X connect 5 0 9 0;\n#X connect 9 0 10 0;\n#X connect 10 0 12 0;\n#X connect 12 0 11 1;\n"
+    )
+}
+
+/// docs/DESIGN-memory.md section 6 step B3: a run-time table of 1 KB or more is a block of its own (`table t`,
+/// 4096 bytes), not words of the hot queue block; SAMPLE when a signal reader reads it, else CONTROL (per_sample 0).
+/// Placed with every block in its own guarded buffer it renders as `pdlang_init(ctx)` does.
+#[test]
+fn rt_table_blocks_placed_separately() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for signal in [true, false] {
+            let text = rt_table(signal);
+            let ctx = Context::create();
+            let p = patch_of(&text, mode);
+            let ee = engine(&ctx, &p);
+            let table = block_table(&ee);
+            let names: Vec<String> = table.iter().map(|b| unsafe { cstr(b.name) }).collect();
+            // (A `table` object's init-time copy, `tab<T>_buf`, is a block of its own as before.)
+            let k = names
+                .iter()
+                .position(|n| n == "table t")
+                .unwrap_or_else(|| {
+                    panic!(
+                        "the run-time table is its own block ({:?}, signal {}, blocks {:?})",
+                        mode, signal, names
+                    )
+                });
+            let t = &table[k];
+            assert_eq!(t.size, 4096, "1024 points ({:?})", mode);
+            assert!(
+                (table[0].size as usize) < 4096,
+                "the hot block no longer holds the points ({:?}, hot {} bytes)",
+                mode,
+                table[0].size
+            );
+            if signal {
+                assert_eq!(t.access, 0, "read by tabread~: SAMPLE ({:?})", mode);
+                assert!(t.per_sample > 0, "({:?})", mode);
+            } else {
+                assert_eq!(t.access, 1, "read by the queue only: CONTROL ({:?})", mode);
+                assert_eq!(t.per_sample, 0, "({:?})", mode);
+            }
+            check_placement(&text, mode);
+        }
     }
 }

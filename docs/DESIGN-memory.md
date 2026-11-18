@@ -115,7 +115,7 @@ down by its size, i.e. the hot block of 2.2; it removes the `movw` addresses of 
 
 ```c
 enum { PDLANG_ACCESS_SAMPLE = 0,   /* touched every sample (hot, delay, table, env)   */
-       PDLANG_ACCESS_CONTROL = 1 };/* touched per message / per tick (control, from B5) */
+       PDLANG_ACCESS_CONTROL = 1 };/* touched per message / per tick (an unread run-time table; control from B5) */
 typedef struct {
   const char *name;      /* for tools: "hot", "control", "delwrite~ <table>", "tabwrite~ <table>",
                             "table <name>", "env~ <k>", "table <name> (init)"                       */
@@ -460,6 +460,39 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
 - **B3. Run-time tables out of the queue block.** `QueuePlan::mtabs` cells become table blocks (`mtab_buf`, the
   queue's `StoreAt` / `CellAt` through the hot word). Check: the vanobj-pd and tabsig-pd legs keep inf dB and their
   traces; B2's placement test on a run-time-table probe.
+  **Done.** In the ctx ABI each run-time table (`QueuePlan::mtabs`: a table a control `tabwrite` / `array set`
+  writes) of `BLOCK_MIN_WORDS` (256) points or more leaves the queue block's `cells` region for a block of its own,
+  the slot `mtab_<name>` (`QLayout::mt`, `StateAlloc::alloc_block_in`, lower/queue_init.rs and lower/rt.rs). Its
+  base-pointer word is not a hot slot of its own but two words appended to `q_state` (which the queue functions
+  already receive), so `pdlang_init_blocks` stores `blocks[i]` there, `pdlang_process` loads it with the other
+  block bases, and the queue code (`q_run`: `CellAt` / `StoreAt` / `Cell4` / `CellRange` / `CellQuant`) loads it at
+  each access and indexes the points with the same clamped index as before, from word 0 of the block. Every other
+  plan cell keeps its plan index; its queue-block word is `QLayout::cw(c)`, `cells + c` less the points of each
+  moved table before it, so the queue block shrinks by the moved points and the words after a moved table move
+  down. The render ABI and a ctx module with no such table keep the old layout (`QLayout::mt` empty, `cw(c) = cells +
+  c`, no instruction added). A table of fewer than 256 points and an `array size` length cell stay queue cells. The
+  access class is decided once the per-sample body is built (so `StateAlloc::finish` now runs after
+  `pdlang_process`'s body): `eval::tabsig::mtab_buf` records each moved table a signal reader (`tabread~`,
+  `tabread4~`, `tabosc4~`, `tabplay~`) reads; such a block is SAMPLE with `per_sample` 1, every other moved table
+  CONTROL (`PDLANG_ACCESS_CONTROL`) with `per_sample` 0, so it sorts after the SAMPLE blocks. `pdlang_block_info`
+  names the block `table <name>`. Unit tests: `lower/rt/blocks_tests.rs` `rt_table_blocks_placed_separately` (a
+  1024-point `table t` a metro `tabwrite`s, read by a control `tabread`, with and without a `tabread~`: the block
+  is listed, 4096 bytes, SAMPLE / CONTROL; placed in guarded buffers in reverse order over the
+  `PDLANG_CTX_PARTITION` shapes, bit-identical to `pdlang_init(ctx)`, every guard intact, the table self-check) and
+  `lower/rt/layout_tests.rs` `rt_table_points_are_their_own_block` (the 1024-point table plus an 8-point table
+  whose cells follow it, written by `tabwrite`, read by `tabread~`, a control `tabread4` and `array sum`: the large
+  table is its own block, the small one stays in `q_state`, and the ctx module renders the render module's output
+  bit for bit); both fail on the parent commit, where the table's 4096 bytes are inside `q_state`. The tabsig-pd and
+  vanobj-pd legs pass (their run-time-table probes with 259 to 1024 points among them), and plibpd moves 0 rows in
+  both pd modes. Release `irdiff_mode.sh` vs 0ee6cb52, default rows (1752 rows, 7046 comparisons per mode): hvcc 0
+  differing (no run-time table in hvcc mode); libpd and pdlang 18 differing each, `drv` / `ctx` / `arm` of exactly
+  the 6 rows with a run-time table of 256 points or more (`p159g_long`, `p160g_big`, `p161a_float`,
+  `p161e_playdone`, `p161f_start`, `p161g_list`); the render kinds (`mul` / `muls`) 0 differing in every mode. A
+  differing row's IR differs by the block-table entry, the base-pointer word's store in `pdlang_init_blocks` and its
+  loads, the init stores of the points into the block, and the queue-block words after the moved cells (offsets
+  down by the table's points). Evidence: the loop repo's `evidence/cycle205/w1-blocks-b3/` (the three
+  `irdiff_*.log`). lower/queue_gen.rs (the queue code's cell words and run-time-table accesses) was changed with it
+  although outside the task's owned files.
 - **B4. Header, documentation and a host example.** `-emit-header` (3.4), `docs/STATE-ABI.md` "Blocks",
   `docs/USER-GUIDE.md`, and `examples/host-c/` placing each block with its own allocation (and the allocator helper of
   3.5), checked against the one-ctx run in the example's gate leg.

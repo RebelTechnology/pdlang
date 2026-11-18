@@ -1839,7 +1839,8 @@ pub(in crate::lower) fn tabw_word<'ctx>(
 }
 
 /// Cycle 160 (w1-mtabsig, D5 / B88): the first point's word of the table `t` when a control `tabwrite` / `array set`
-/// writes it at run time (the run of queue cells from `QueueRt::mtab_words`, cycle 158's `QueuePlan::mtabs`), `None`
+/// writes it at run time (the run of queue cells from `QueueRt::mtab_words`, cycle 158's `QueuePlan::mtabs`, or its
+/// own block's points from `QueueRt::mtab_blocks` when it has 1 KB or more), `None`
 /// for a read-only table (the reader then indexes the constant global). Its length is `t.data`'s (resolve checks).
 pub(in crate::lower) fn mtab_buf<'ctx>(
     builder: &Builder<'ctx>,
@@ -1849,6 +1850,15 @@ pub(in crate::lower) fn mtab_buf<'ctx>(
     let q = qrt?;
     let (_, w, n) = q.mtab_words.iter().find(|(name, _, _)| *name == t.name)?;
     debug_assert_eq!(*n, t.data.len(), "mtab length");
+    // A table of 1 KB or more is its own block (docs/DESIGN-memory.md 2.1): its points from the block's base, and
+    // the read is recorded for the block's access class (SAMPLE).
+    if let Some((_, p)) = q.mtab_blocks.iter().find(|(name, _)| *name == t.name) {
+        let mut r = q.mtab_read.borrow_mut();
+        if !r.contains(&t.name) {
+            r.push(t.name.clone());
+        }
+        return Some(*p);
+    }
     Some(super::super::queue_init::qwc(
         builder, q.base, *w, "mtab_buf",
     ))
