@@ -280,3 +280,39 @@ fn single_block_patch_has_one_block() {
         check_placement(SMALL, mode);
     }
 }
+
+/// Two `tabwrite~`-written (split) tables, each read by a `tabplay~`: `t1` of 400 points, looped (its done
+/// outlet drives its own inlet); `t2` of 300 points, stopped (a `stop` message). The larger table is written
+/// first, so it is created before the smaller one; both points blocks have the same per_sample, so the table
+/// orders them smallest-first, which places the larger (first-created) block LAST in the ctx. `ctx_size` must
+/// then reach that block, not the last-created one: a patch with a single large block, or one whose creation
+/// order already matches the exposed order, never exercises this. `check_placement` asserts the block table
+/// sums to `pdlang_ctx_size()` and that the host-placed render matches the back-to-back `pdlang_init(ctx)`
+/// with every guard byte untouched.
+const TABPLAY_WRITTEN: &str =
+    "#N canvas 0 0 1 1 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 bang;\n#X msg 20 80 stop;\n\
+#X obj 20 110 phasor~ 700;\n#X obj 20 140 tabwrite~ t1;\n#X obj 20 170 table t1 400;\n\
+#X obj 20 200 tabplay~ t1;\n#X obj 20 230 tabwrite~ t2;\n#X obj 20 260 table t2 300;\n\
+#X obj 20 290 tabplay~ t2;\n#X obj 20 320 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 4 0;\n\
+#X connect 3 0 4 0;\n#X connect 1 0 7 0;\n#X connect 3 0 7 0;\n#X connect 0 0 6 0;\n\
+#X connect 6 1 6 0;\n#X connect 0 0 2 0;\n#X connect 0 0 9 0;\n#X connect 2 0 9 0;\n\
+#X connect 6 0 10 0;\n#X connect 9 0 10 1;\n";
+
+#[test]
+fn tabplay_written_tables_blocks_placed_separately() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ctx = Context::create();
+        let p = patch_of(TABPLAY_WRITTEN, mode);
+        let ee = engine(&ctx, &p);
+        let table = block_table(&ee);
+        // The hot block plus two points blocks, the larger one exposed last though it was created first.
+        assert_eq!(table.len(), 3, "hot + two points blocks ({:?})", mode);
+        let last = table.last().unwrap();
+        assert!(
+            last.size >= table[1].size,
+            "the furthest block is the larger table ({:?})",
+            mode
+        );
+        check_placement(TABPLAY_WRITTEN, mode);
+    }
+}
