@@ -299,11 +299,13 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   run-time, several keys, `range`), the line slots unrolled with a shape dispatch each; `text get` of a written
   text with its field number and count from its inlets (a count chain, a window table per count). Probes:
   `harness/testdata/text-cycle200/probes` (p200, the `vanobj-pd` leg; ELSE-style queue and store patterns); unit
-  tests: `control/text4_tests.rs`. Left: `text sequence` over a written text (with or without `-g`: Pd's onset is
-  an atom index into a binbuf the writers reshape, so a step after a write can start mid-line; it needs the flat
-  binbuf positions over the line cells), `text tolist` / `fromlist` over a written text (run-time length, K8), a
-  run-time field number into `text set`, `sort`, and a `;` remote part whose receiver is the symbol `;` / `,`; each
-  keeps its named refusal (`PD_TEXT_WRITTEN_READER_REFUSAL` now names `tolist` and `sequence` only).
+  tests: `control/text4_tests.rs`. `text sequence` over a written text (with and without `-g`, `-w`, `line` /
+  `step` / `bang`): the onset is an atom index in a cell, found in the line layout at run time; probes
+  `harness/testdata/text-cycle216/probes` (p216), tests `control/text5_tests.rs`. Left: `text tolist` /
+  `fromlist` over a written text (run-time length, K8), `text sequence -g` over a written text whose line has two
+  symbols in a row or ends in `,` (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`), a run-time field number into `text set`,
+  `sort`, and a `;` remote part whose receiver is the symbol `;` / `,`; each keeps its named refusal
+  (`PD_TEXT_WRITTEN_READER_REFUSAL` now names `tolist` only).
 - **S5 `makefilename` over finite sets.** Compile-time formatting matched to glibc, the domain from constants,
   creation arguments, finite ids and the interval analysis; `set` among constant formats; the send-name and
   table-name switches for its consumers (`s` right inlet, `;` `$1`, `v` name, `set $1` into readers, `array` name
