@@ -473,6 +473,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         math_host: o.math_host,
         precision: o.precision(),
         sym_prefix: &o.sym_prefix,
+        text_line_cap: o.text_line_cap,
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.

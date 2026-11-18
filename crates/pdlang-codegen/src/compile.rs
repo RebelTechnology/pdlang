@@ -83,6 +83,10 @@ pub struct Request<'a> {
     /// (`pdlang_host_print`, `pdlang_host_send`) and the `-fmath=host` imports (`pdlang_expf`, ...)
     /// are NEVER prefixed: the host provides them and coexisting patches share them.
     pub sym_prefix: &'a str,
+    /// `--text-line-cap=<n>`: the most lines a `text` written at run time holds (libpd / pdlang mode;
+    /// hvcc mode has no written text). 64 is the default
+    /// ([`pdlang_control::control::TEXT_LINE_CAP`]).
+    pub text_line_cap: usize,
 }
 
 thread_local! {
@@ -229,7 +233,9 @@ pub fn build<'ctx, E>(
     };
     let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
         with_lowering_precision(precision, || {
-            lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+            pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
+                lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+            })
         })
     });
     let module = match lowered {
@@ -298,6 +304,7 @@ mod tests {
             math_host: false,
             precision: Precision::Double,
             sym_prefix: "",
+            text_line_cap: 64,
         }
     }
 

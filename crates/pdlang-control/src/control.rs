@@ -238,6 +238,7 @@ pub(in crate::control) use qsim::{pend_walk_cap, QMemo, QSim};
 mod symvals;
 pub(crate) use qsim::{PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_TABSET_REFUSAL};
 pub(in crate::control) use symvals::pd_symbol_tmpl;
+pub use symvals::text::{with_text_line_cap, TEXT_LINE_CAP, TEXT_LINE_CAP_MAX};
 pub use symvals::SymTab;
 pub(crate) use symvals::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 mod bounds;

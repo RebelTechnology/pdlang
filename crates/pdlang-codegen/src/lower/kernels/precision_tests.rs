@@ -88,6 +88,7 @@ fn module<'c>(
         math_host,
         precision,
         sym_prefix: "",
+        text_line_cap: 64,
     };
     build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .unwrap_or_else(|_| panic!("builds in {mode:?} {precision:?}"))

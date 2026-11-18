@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 use super::range::RANGE_SWITCH_TEST;
+use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
     augment_remote, binop_always_stateful, binop_arg, binop_arg_warning, binop_inlet_is_mixed,
     binop_mix_refusal, binop_of, bng_names_empty, build_queue, bus_name, c63_queue_entry,
@@ -58,13 +59,18 @@ impl ControlPlan {
         // Cycle 76 (w1-fm12): a unit test's per-thread Rule I switch follows the build onto that thread.
         #[cfg(test)]
         let sw = RANGE_SWITCH_TEST.with(|c| c.get());
+        // The written-text line capacity (`--text-line-cap`) is a per-thread setting too: it follows the build.
+        let cap = text_line_cap();
         std::thread::scope(|s| {
             match std::thread::Builder::new()
                 .stack_size(CTL_STACK_BYTES)
                 .spawn_scoped(s, move || {
                     #[cfg(test)]
                     RANGE_SWITCH_TEST.with(|c| c.set(sw));
-                    Self::build_on_stack(patch).and_then(|p| Self::check_pd_table_lists(patch, p))
+                    with_text_line_cap(cap, || {
+                        Self::build_on_stack(patch)
+                            .and_then(|p| Self::check_pd_table_lists(patch, p))
+                    })
                 }) {
                 Ok(h) => h
                     .join()

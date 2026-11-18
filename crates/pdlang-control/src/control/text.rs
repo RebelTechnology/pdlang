@@ -128,11 +128,38 @@ mod textname_tests;
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
 pub(crate) const TEXT_SHAPE_CAP: usize = 64;
 
-/// The most lines a text written at run time holds (docs/DESIGN-symbols.md Q1): a write that would make more is
+/// The default for the most lines a text written at run time holds (docs/DESIGN-symbols.md Q1; `--text-line-cap`
+/// sets it per build, [`text_line_cap`]): a write that would make more is
 /// dropped, and the first such write posts once (docs/DESIGN-compat.md). 117 of the census's 132 ELSE `text` boxes
 /// are stacks, deques and stores whose size the user sets; 64 lines cover a sequencer or arpeggiator pattern of
 /// that length at `2 + 64 * (W + 1)` words of ctx per text, `W` its widest line shape.
-pub(crate) const TEXT_LINE_CAP: usize = 64;
+pub const TEXT_LINE_CAP: usize = 64;
+
+/// The largest `--text-line-cap` the driver accepts.
+pub const TEXT_LINE_CAP_MAX: usize = 1024;
+
+thread_local! {
+    /// The line capacity of the build running on this thread ([`with_text_line_cap`]).
+    static LINE_CAP: std::cell::Cell<usize> = const { std::cell::Cell::new(TEXT_LINE_CAP) };
+}
+
+/// The most lines a text written at run time holds in the build running on this thread: what
+/// `--text-line-cap` set through [`with_text_line_cap`], [`TEXT_LINE_CAP`] outside one.
+pub(crate) fn text_line_cap() -> usize {
+    LINE_CAP.with(|c| c.get())
+}
+
+/// Run `f` with [`text_line_cap`] = `n`, then restore the previous value (on a panic too).
+pub fn with_text_line_cap<R>(n: usize, f: impl FnOnce() -> R) -> R {
+    struct Restore(usize);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LINE_CAP.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(LINE_CAP.with(|c| c.replace(n)));
+    f()
+}
 
 /// `text fromlist` (it replaces the whole text with a list whose length is known only at run time, Q4).
 pub(crate) const PD_TEXT_FROMLIST_REFUSAL: &str =
@@ -892,7 +919,7 @@ pub(crate) fn text_shape_seed(patch: &Patch) -> TxSim {
 
 /// The `-k` contents of a written text as cells hold them: every line terminated, at most [`TEXT_LINE_CAP`].
 fn written_contents_ok(raw: &[Raw], lines: usize) -> bool {
-    lines <= TEXT_LINE_CAP && raw.last().is_none_or(|a| !matches!(a, Raw::A(_)))
+    lines <= text_line_cap() && raw.last().is_none_or(|a| !matches!(a, Raw::A(_)))
 }
 
 /// The first `text` box of a libpd / pdlang-mode patch that the run-time queue does not lower, and why (module doc).
@@ -2979,7 +3006,7 @@ impl<'a> QSim<'a> {
             .map(|s| s.0.len())
             .max()
             .unwrap_or(0);
-        let cap = TEXT_LINE_CAP;
+        let cap = text_line_cap();
         let base = self.cells.len() as u32;
         let mut init = vec![0.0f32; 2 + cap + cap * w];
         init[0] = lines.len() as f32;
@@ -3041,7 +3068,7 @@ impl<'a> QSim<'a> {
 
     /// The line `(int) f` of a float [`Self::tx_line_ok`] admitted (below [`TEXT_LINE_CAP`]).
     fn tx_line_ix(&mut self, f: &QV, out: &mut Vec<QStmt>) -> Result<QV, String> {
-        self.text_line_ix(f, TEXT_LINE_CAP, out)
+        self.text_line_ix(f, text_line_cap(), out)
     }
 
     /// The fields `from ..` of line `i` with the types `sh`, as the message `outlet_list` sends.
@@ -3057,7 +3084,7 @@ impl<'a> QSim<'a> {
         let mut atoms = Vec::with_capacity(sh.len());
         for (j, is_sym) in sh.iter().enumerate() {
             let ix = self.tx_at(n, c, i, from + j, out)?;
-            let v = self.let_(out, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+            let v = self.let_(out, QE::CellAt(c.at, text_line_cap() as u32 * c.w, ix))?;
             atoms.push(if *is_sym { QAtom::Id(v) } else { QAtom::F(v) });
         }
         Ok(list_msg(atoms))
@@ -3140,7 +3167,7 @@ impl<'a> QSim<'a> {
                     return Ok(());
                 }
                 let i = s.tx_line_ix(&f, o)?;
-                let sv = s.let_(o, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i))?;
+                let sv = s.let_(o, QE::CellAt(c.sh, text_line_cap() as u32, i))?;
                 let lens = shapes.iter().map(|x| x.0.len() as f32).collect();
                 let v = s.tx_per_shape(name, "wlen", lens, &sv, o)?;
                 s.emit(node, 0, &[QAtom::F(v)], o, depth)
@@ -3195,7 +3222,7 @@ impl<'a> QSim<'a> {
                     return Ok(());
                 }
                 let i = s.tx_line_ix(&f, o)?;
-                let sv = s.let_(o, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+                let sv = s.let_(o, QE::CellAt(c.sh, text_line_cap() as u32, i.clone()))?;
                 if whole {
                     let terms = shapes.iter().map(|x| if x.1 { 1.0 } else { 0.0 }).collect();
                     let t = s.tx_per_shape(name, "wterm", terms, &sv, o)?;
@@ -3251,7 +3278,7 @@ impl<'a> QSim<'a> {
                     return Ok(());
                 }
                 let i = s.tx_line_ix(f, o)?;
-                let sv = s.let_(o, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+                let sv = s.let_(o, QE::CellAt(c.sh, text_line_cap() as u32, i.clone()))?;
                 s.text_if(
                     w2,
                     o,
@@ -3398,7 +3425,7 @@ impl<'a> QSim<'a> {
             let mut atoms = Vec::with_capacity(wins[q].len());
             for (j, is_sym) in wins[q].iter().enumerate() {
                 let ix = s.bin(n, o, BinOp::Add, first.clone(), QV::K(j as f32))?;
-                let v = s.let_(o, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+                let v = s.let_(o, QE::CellAt(c.at, text_line_cap() as u32 * c.w, ix))?;
                 atoms.push(if *is_sym { QAtom::Id(v) } else { QAtom::F(v) });
             }
             s.emit(node, 0, &list_msg(atoms), o, depth)
@@ -3468,7 +3495,7 @@ impl<'a> QSim<'a> {
         } else {
             None
         };
-        for k in 0..TEXT_LINE_CAP {
+        for k in 0..text_line_cap() {
             let kv = QV::K(k as f32);
             let mut slot = Vec::new();
             let sv = self.let_(&mut slot, QE::Load(c.sh + k as u32))?;
@@ -3580,7 +3607,7 @@ impl<'a> QSim<'a> {
                 continue;
             }
             let ix = self.tx_at(n, c, b, key.field, out)?;
-            let bestv = self.let_(out, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+            let bestv = self.let_(out, QE::CellAt(c.at, text_line_cap() as u32 * c.w, ix))?;
             let v = self.text_verdict(n, key.op, vals[j].clone(), bestv, a.clone(), out)?;
             verdicts.push(v);
         }
@@ -3660,7 +3687,7 @@ impl<'a> QSim<'a> {
                 out,
                 QStmt::StoreAt {
                     base: c.sh,
-                    len: TEXT_LINE_CAP as u32,
+                    len: text_line_cap() as u32,
                     idx: i.clone(),
                     v,
                 },
@@ -3676,7 +3703,7 @@ impl<'a> QSim<'a> {
                 out,
                 QStmt::StoreAt {
                     base: c.at,
-                    len: TEXT_LINE_CAP as u32 * c.w,
+                    len: text_line_cap() as u32 * c.w,
                     idx,
                     v: v.clone(),
                 },
@@ -3693,7 +3720,7 @@ impl<'a> QSim<'a> {
             format!("{}:", name),
             "line".to_string(),
             "capacity".to_string(),
-            TEXT_LINE_CAP.to_string(),
+            text_line_cap().to_string(),
             "full:".to_string(),
             "write".to_string(),
             "dropped".to_string(),
@@ -3727,7 +3754,13 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
-        let room = self.bin(n, out, BinOp::Lt, cnt.clone(), QV::K(TEXT_LINE_CAP as f32))?;
+        let room = self.bin(
+            n,
+            out,
+            BinOp::Lt,
+            cnt.clone(),
+            QV::K(text_line_cap() as f32),
+        )?;
         self.text_if(
             room,
             out,
@@ -3766,7 +3799,7 @@ impl<'a> QSim<'a> {
         cnt: &QV,
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        for j in (1..TEXT_LINE_CAP as u32).rev() {
+        for j in (1..text_line_cap() as u32).rev() {
             let g = self.bin(n, out, BinOp::Gt, QV::K(j as f32), p.clone())?;
             if g == QV::K(0.0) {
                 continue;
@@ -3789,7 +3822,7 @@ impl<'a> QSim<'a> {
         cnt: &QV,
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        for j in 0..TEXT_LINE_CAP as u32 - 1 {
+        for j in 0..text_line_cap() as u32 - 1 {
             let g = self.bin(n, out, BinOp::Gte, QV::K(j as f32), i.clone())?;
             if g == QV::K(0.0) {
                 continue;
@@ -3875,7 +3908,7 @@ impl<'a> QSim<'a> {
         let sv = if map.iter().all(|x| *x == map[0]) {
             QV::K(map[0])
         } else {
-            let old = self.let_(out, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+            let old = self.let_(out, QE::CellAt(c.sh, text_line_cap() as u32, i.clone()))?;
             let what = format!(
                 "wset{}",
                 ty.iter()
@@ -3906,7 +3939,7 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         let i = self.tx_line_ix(lf, out)?;
-        let old = self.let_(out, QE::CellAt(c.sh, TEXT_LINE_CAP as u32, i.clone()))?;
+        let old = self.let_(out, QE::CellAt(c.sh, text_line_cap() as u32, i.clone()))?;
         self.tx_dispatch(n, &old, shapes.len(), out, |s, q, o| {
             let (oty, comma) = &shapes[q];
             if fieldno >= oty.len() {
@@ -3941,18 +3974,18 @@ impl<'a> QSim<'a> {
             out,
             |s, o| {
                 let cnt = s.let_(o, QE::Load(c.cnt))?;
-                let room = s.bin(n, o, BinOp::Lt, cnt.clone(), QV::K(TEXT_LINE_CAP as f32))?;
+                let room = s.bin(n, o, BinOp::Lt, cnt.clone(), QV::K(text_line_cap() as f32))?;
                 s.text_if(
                     room,
                     o,
                     |s, o| {
                         // At or past the end (a constant at or past the capacity always is): the new last line.
-                        let past = matches!(lf, QV::K(x) if x >= TEXT_LINE_CAP as f32);
+                        let past = matches!(lf, QV::K(x) if x >= text_line_cap() as f32);
                         let p = if past {
                             cnt.clone()
                         } else {
                             let inl = s.bin(n, o, BinOp::Lt, lf.clone(), cnt.clone())?;
-                            let ix = s.let_(o, QE::PdIdx(TEXT_LINE_CAP as u32, lf.clone()))?;
+                            let ix = s.let_(o, QE::PdIdx(text_line_cap() as u32, lf.clone()))?;
                             let a = s.bin(n, o, BinOp::Mul, inl.clone(), ix)?;
                             let ni = s.bin(n, o, BinOp::Sub, QV::K(1.0), inl)?;
                             let b = s.bin(n, o, BinOp::Mul, ni, cnt.clone())?;
@@ -4075,7 +4108,7 @@ impl<'a> QSim<'a> {
         let cnt = self.let_(out, QE::Load(c.cnt))?;
         let lens: Vec<f32> = shapes.iter().map(|s| s.0.len() as f32).collect();
         let (mut sv, mut len, mut cum) = (Vec::new(), Vec::new(), vec![QV::K(0.0)]);
-        for l in 0..TEXT_LINE_CAP {
+        for l in 0..text_line_cap() {
             let s = self.let_(out, QE::Load(c.sh + l as u32))?;
             let ln = if shapes.is_empty() {
                 QV::K(0.0)
@@ -4156,7 +4189,7 @@ impl<'a> QSim<'a> {
                     Some(_) => return Err(cerr(n, PD_TEXT_SEQ_LINE_REFUSAL)),
                 };
                 if let QV::K(x) = f {
-                    line_of(x, TEXT_LINE_CAP).ok_or_else(|| cerr(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
+                    line_of(x, text_line_cap()).ok_or_else(|| cerr(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
                 }
                 let lay = self.tx_seq_layout(n, name, &c, &shapes, out)?;
                 let ok = self.tx_line_ok(n, &f, &lay.cnt, out)?;
@@ -4166,7 +4199,7 @@ impl<'a> QSim<'a> {
                     |s, o| match s.tx_line_ix(&f, o)? {
                         QV::K(k) => s.push(o, QStmt::Store(sc, lay.cum[k as usize].clone())),
                         i => {
-                            for (k, at) in lay.cum.iter().take(TEXT_LINE_CAP).enumerate() {
+                            for (k, at) in lay.cum.iter().take(text_line_cap()).enumerate() {
                                 let a = vec![QStmt::Store(sc, at.clone())];
                                 s.push(
                                     o,
@@ -4194,7 +4227,7 @@ impl<'a> QSim<'a> {
                     sc,
                     shapes: &shapes,
                     names: &names,
-                    total: lay.cum[TEXT_LINE_CAP].clone(),
+                    total: lay.cum[text_line_cap()].clone(),
                     bang: sel != "step",
                 };
                 self.tx_seq_run(n, &ctx, &lay, out, depth)
@@ -4215,7 +4248,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let sc = ctx.sc;
         self.push(out, QStmt::Store(sc + 1, QV::K(1.0)))?;
-        for l in 0..TEXT_LINE_CAP {
+        for l in 0..text_line_cap() {
             let live = self.let_(out, QE::Load(sc + 1))?;
             let f = self.let_(out, QE::Load(sc))?;
             let used = self.bin(n, out, BinOp::Lt, QV::K(l as f32), lay.cnt.clone())?;
@@ -4257,7 +4290,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
     ) -> Result<QAtom, String> {
         let ix = QV::K((l * c.w as usize + k) as f32);
-        let v = self.let_(out, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+        let v = self.let_(out, QE::CellAt(c.at, text_line_cap() as u32 * c.w, ix))?;
         Ok(if sym { QAtom::Id(v) } else { QAtom::F(v) })
     }
 

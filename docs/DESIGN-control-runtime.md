@@ -3344,9 +3344,9 @@ refused); a plan with no written text is unchanged (no cell, no table).
 
 - **Cells.** Per text, in the 4r queue cells, allocated when the generation first reaches one of its boxes
   (`text::TxCells`): the line count, a flag for the one overflow post, a shape index per line for `TEXT_LINE_CAP`
-  (64) lines, and `64 * W` atom cells (`W` the text's widest line shape; line `i`'s field `j` at `i * W + j`), each
-  a float or a symbol's id (section 63). The cells start as the `-k` contents (every line terminated, at most 64
-  lines). A text with line shapes of widths up to `W` costs `2 + 64 * (W + 1)` words.
+  (64 by default; `--text-line-cap=<n>`, `text::text_line_cap()`) lines, and `cap * W` atom cells (`W` the text's widest line shape; line `i`'s field `j` at `i * W + j`), each
+  a float or a symbol's id (section 63). The cells start as the `-k` contents (every line terminated, at most `cap`
+  lines). A text with line shapes of widths up to `W` costs `2 + cap * (W + 1)` words.
 - **Line shapes.** A shape is a line's atom types and its terminator (`text::TxShape`). The plan's shapes per text
   are a fixpoint (`build_queue.rs` `bq_text_shapes`): probe generations of pass 0 start from the `-k` lines'
   shapes; every writer that makes a shape not yet in the set (an insert or a whole-line set of its message's
@@ -3404,7 +3404,7 @@ Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `h
   `x_eaten` and `x_lastto` (a symbol id plus one, 0 for none). Each message first reads the line layout from the
   cells (each line's length by shape, its first atom's index as a running sum, the total), so a writer between two
   steps moves the lines under the onset as it does in Pd, a step starting mid-line included. A `bang` / list is
-  one pass over the 64 line slots in order, each slot's block running when the onset falls in it (a step moves the
+  one pass over the `cap` line slots (64 by default, `--text-line-cap`) in order, each slot's block running when the onset falls in it (a step moves the
   onset to a later line, a wait stops the pass); the block dispatches on the line's shape and on the field the
   onset is at, and each (shape, field) is one fixed-shape step as `seq_doit` computes it (a wait test on the
   `x_eaten` / `x_lastto` cells, the message from the cells). After the lines, an onset at or past the total sends the
