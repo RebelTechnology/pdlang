@@ -1657,6 +1657,48 @@ mod tabwsetrt {
             assert!(e.contains(OPEN) && e.contains("tabwrite~"), "{mode:?}: {e}");
         }
     }
+
+    #[test]
+    fn an_out_of_range_table_a_control_tabwrite_writes_no_longer_refuses() {
+        // Cycle 210 (w1-tabset-narrow): a control `tabwrite wrx` on a table OUTSIDE the `mod 3` id range (an id the
+        // counter never reaches). Before cycle 210 the writer's `tabw_alts` took `wrx` as a candidate and refused it
+        // (a control-written candidate); now the narrowed list drops it, so the full graph (control plan + signal
+        // module) lowers. The extra control tabwrite is unconnected (like a real patch's second writer).
+        let extra = "#X obj 0 0 tabwrite wrx;\n".to_string() + &table("wrx", 4);
+        for mode in PD_MODES {
+            lower(&patch("makefilename wr%d", &extra, None), mode)
+                .unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+        }
+    }
+
+    #[test]
+    fn an_in_range_table_another_tabwrite_tilde_writes_still_refuses() {
+        // A `tabread~ rd` re-targeted over the `mod 3` range where an IN-range candidate (rd1) is written by a
+        // message-driven `tabwrite~` (node 13, a `phasor~` signal and a `metro` start): a re-targeted reader over a
+        // `tabwrite~` table stays refused (only tables OUTSIDE the id range stop mattering this cycle). The refusal
+        // is codegen's reader `alts`, so the full-graph lowering (control plan + signal module) reaches it.
+        let mut t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 9;\n#X obj 0 0 f;\n\
+             #X obj 0 0 + 1;\n#X obj 0 0 mod 3;\n#X obj 0 0 t f f;\n#X obj 0 0 makefilename rd%d;\n\
+             #X msg 0 0 set \\$1;\n#X obj 0 0 phasor~ 30;\n#X obj 0 0 *~ 2;\n#X obj 0 0 tabread~ rd;\n\
+             #X obj 0 0 *~ 0.01;\n#X obj 0 0 dac~;\n#X obj 0 0 tabwrite~ rd1;\n#X obj 0 0 phasor~ 40;\n\
+             #X obj 0 0 metro 7;\n"
+            .to_string();
+        for n in ["rd0", "rd1", "rd2", "rd"] {
+            t += &table(n, 5);
+        }
+        t += "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+              #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 1 6 0;\n#X connect 6 0 7 0;\n\
+              #X connect 7 0 10 0;\n#X connect 8 0 9 0;\n#X connect 9 0 10 0;\n#X connect 10 0 11 0;\n\
+              #X connect 11 0 12 0;\n#X connect 11 0 12 1;\n#X connect 14 0 13 0;\n#X connect 15 0 13 0;\n\
+              #X connect 0 0 15 0;\n";
+        for mode in PD_MODES {
+            let e = lower(&t, mode).expect_err(&format!("{mode:?}: expected a refusal"));
+            assert!(
+                e.contains("rd1") && e.contains("a `tabwrite~` writes"),
+                "{mode:?}: {e}"
+            );
+        }
+    }
 }
 
 /// Cycle 82 (w1-bp, B78 BF-24): the end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
