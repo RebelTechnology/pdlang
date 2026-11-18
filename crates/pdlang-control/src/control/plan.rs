@@ -131,6 +131,17 @@ impl ControlPlan {
         // idempotent (lower_hv_init_is_idempotent_on_corpus), so the re-run is a safe second pass.
         let lowered = lower_hv_init(patch)?;
         let patch = &lowered;
+        // A `--random-seed` list longer than the patch's `random` boxes is a user error on every route, so
+        // its count error is reported before any route's own refusal. Only run it when the patch has a
+        // `random` box, so a patch with none keeps building as before. The map is rebuilt later where a route
+        // needs it; a valid or absent list makes this a no-op.
+        if patch
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "random")
+        {
+            random_seed_map(patch)?;
+        }
         // Cycle 47: shapes hvcc itself rejects at generation (its expect-error
         // vectors) are refused first, naming hvcc's cause.
         check_hvcc_rejects(patch)?;
