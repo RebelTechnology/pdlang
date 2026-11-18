@@ -155,6 +155,9 @@ pub(super) struct QSim<'a> {
     /// Each pd-mode `array` box with more than one table (a constant `symbol` into its name inlet re-targets it) ->
     /// its current-table cell (the index into its specs, 0 = its own at creation).
     pub(super) arr_sel: HashMap<usize, u32>,
+    /// Each such box a name reaches at run time (a `symbol <id>`, `QSim::pd_array_rt_init`) -> the ids that select
+    /// its tables, and the strings of the id range that name no table.
+    pub(super) arr_rt: HashMap<usize, super::symvals::ArrRt>,
     /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,
@@ -2976,13 +2979,30 @@ impl<'a> QSim<'a> {
                 pd_array_count_dyn(self.p, n),
             ),
         };
+        // A box a name reaches at run time: its tables are the ones the queue's id range names (built once).
+        let (specs, odyn, cdyn) =
+            if !self.arr_rt.contains_key(&node) && super::prims::pd_array_name_rt(self.p, n) {
+                self.pd_array_rt_init(node, n)?;
+                self.arr_spec
+                    .get(&node)
+                    .cloned()
+                    .unwrap_or((specs, odyn, cdyn))
+            } else {
+                (specs, odyn, cdyn)
+            };
+        let unknown: Vec<String> = self
+            .arr_rt
+            .get(&node)
+            .map(|r| r.unknown.clone())
+            .unwrap_or_default();
         let Some(own) = specs.first() else {
             return Err(cerr(n, "an `array` box with no table (internal)"));
         };
-        // A box a constant `symbol` can re-target holds its current table in a cell; a `symbol` into its name inlet
-        // stores it, a message into inlet 0 dispatches on it (one branch per table). The other inlets store the
-        // box's own onset / count, which no table changes.
-        let cell = if specs.len() > 1 {
+        // A box a `symbol` can re-target holds its current table in a cell; a `symbol` into its name inlet
+        // stores it, a message into inlet 0 dispatches on it (one branch per table, then one per name that is no
+        // table). The other inlets store the box's own onset / count, which no table changes.
+        let states = specs.len() + unknown.len();
+        let cell = if states > 1 {
             Some(match self.arr_sel.get(&node) {
                 Some(c) => *c,
                 None => {
@@ -2996,6 +3016,11 @@ impl<'a> QSim<'a> {
             None
         };
         if pd_array_name_inlet(own.op) == Some(inlet) {
+            if let [QAtom::Sym(s), QAtom::Id(v)] = msg {
+                if s == "symbol" && self.arr_rt.contains_key(&node) {
+                    return self.pd_array_name_rt_q(node, n, &v.clone(), cell, out);
+                }
+            }
             return self.pd_array_name_q(n, inlet, msg, cell, &specs, out);
         }
         let cell = match cell {
@@ -3004,10 +3029,18 @@ impl<'a> QSim<'a> {
         };
         let lv = self.let_(out, QE::Load(cell))?;
         let mut tail: Vec<QStmt> = Vec::new();
-        for (i, spec) in specs.iter().enumerate().rev() {
+        for i in (0..states).rev() {
             let mut b = Vec::new();
-            self.pd_array_q_on(node, n, inlet, msg, spec, odyn, cdyn, &mut b, depth)?;
-            if i + 1 == specs.len() {
+            match specs.get(i) {
+                Some(spec) => {
+                    self.pd_array_q_on(node, n, inlet, msg, spec, odyn, cdyn, &mut b, depth)?
+                }
+                None => {
+                    let name = unknown[i - specs.len()].clone();
+                    self.pd_array_missing_q(node, n, own, msg, &name, odyn, cdyn, &mut b, depth)?;
+                }
+            }
+            if i + 1 == states {
                 tail = b;
             } else {
                 self.nstmt += 1;
@@ -3020,6 +3053,90 @@ impl<'a> QSim<'a> {
         }
         out.extend(tail);
         Ok(())
+    }
+
+    /// A message into inlet 0 of `array` box `n` (subcommand and creation arguments as `own`'s) while its table name,
+    /// `name`, is no table of the patch: every operation looks the table up first and, with none, posts "array:
+    /// couldn't find named array" and does nothing more (`array_client_getbuf`, x_array.c:285-300). Before it a range
+    /// operation's or `array random`'s float has stored its onset; `array quantile` has no bang method. Lowered here:
+    /// a bang or a float, `array set`'s list of floats, `array random`'s `seed`.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_array_missing_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        own: &PdArraySpec,
+        msg: &[QAtom],
+        name: &str,
+        odyn: bool,
+        cdyn: bool,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // `array set` takes any list of floats (one error per list); a `seed` into `array random` only sets its
+        // state, with or without a table.
+        if own.op == PdArrayOp::Set && pd_list_floats(msg).is_some() {
+            return self.pd_array_no_table(name, out);
+        }
+        if own.op == PdArrayOp::Random && matches!(msg, [QAtom::Sym(s), QAtom::F(_)] if s == "seed")
+        {
+            return self.pd_array_walk_q(node, n, 0, msg, own, odyn, cdyn, out, depth);
+        }
+        let body: Option<Option<QV>> = match msg {
+            [QAtom::Bang] => Some(None),
+            [QAtom::Sym(s)] if s == "bang" || s == "list" => Some(None),
+            [QAtom::F(v)] => Some(Some(v.clone())),
+            [QAtom::Sym(s), QAtom::F(v)] if s == "float" || s == "list" => Some(Some(v.clone())),
+            _ => None,
+        };
+        let Some(body) = body else {
+            return Err(cerr(
+                n,
+                &pd_array_refusal(
+                    n,
+                    &format!(
+                        "with a message other than a bang or a float into inlet 0 while its table name `{}` is no \
+                         table of the patch (a run-time `symbol`)",
+                        name
+                    ),
+                ),
+            ));
+        };
+        let op = own.op;
+        if op == PdArrayOp::Quantile && body.is_none() {
+            return Ok(());
+        }
+        if let (Some(v), true) = (
+            &body,
+            matches!(
+                op,
+                PdArrayOp::Sum
+                    | PdArrayOp::Get
+                    | PdArrayOp::Max
+                    | PdArrayOp::Min
+                    | PdArrayOp::Random
+            ),
+        ) {
+            // A float into inlet 0 sets `x_onset` before the lookup fails; `array quantile`'s float is the quantile.
+            if !odyn {
+                return Err(cerr(
+                    n,
+                    "an `array` onset / count message the static check did not see (internal)",
+                ));
+            }
+            let c = match self.arr_cell.get(&node) {
+                Some(c) => *c,
+                None => {
+                    let c = self.cells.len() as u32;
+                    self.cells
+                        .extend_from_slice(&[own.onset, own.count, 0.0, 0.0]);
+                    self.arr_cell.insert(node, c);
+                    c
+                }
+            };
+            self.push(out, QStmt::Store(c, v.clone()))?;
+        }
+        self.pd_array_no_table(name, out)
     }
 
     /// A message into the table-name inlet of `array` box `n` (`symbolinlet_symbol`: a `symbol NAME` stores the

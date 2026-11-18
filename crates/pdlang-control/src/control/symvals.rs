@@ -611,6 +611,9 @@ impl<'a> QSim<'a> {
                 && n.kind == NodeKind::Object
                 && matches!(nm, "tabread" | "tabread4" | "tabwrite")
                 && self.p.compat.follows_pd())
+            // an `array` box's table-name inlet (`QSim::pd_array_name_rt_q`)
+            || (self.p.compat.follows_pd()
+                && super::prims::pd_array_rt_name_inlet(self.p, n) == Some(inlet))
             // a nameless `value`'s name inlet (its name switch)
             || (inlet == 1 && is_pd_value_switch(self.p, n))
             || nm == "t"
@@ -822,9 +825,162 @@ pub(crate) fn is_pd_value_switch(p: &super::Patch, n: &Node) -> bool {
 /// Does a pd-mode patch hold a send-name switch: a nameless `send` or `value` with a connected name inlet, or a
 /// message box with a `;` target `$k`? (Such a patch goes to the run-time queue, which bounds the ids.)
 pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
-    p.nodes
+    p.nodes.iter().any(|n| {
+        is_pd_send_switch(p, n)
+            || is_pd_value_switch(p, n)
+            || pd_semi_parts(n).is_some()
+            || super::prims::pd_array_rt_name_inlet(p, n).is_some()
+    })
+}
+
+/// A `symbol` into the table-name inlet of an `array` box whose table-name ids the analysis does not bound.
+pub(crate) const PD_ARRAY_NAME_OPEN_REFUSAL: &str =
+    "with a `symbol` whose run-time table name (an id of the queue's symbol table) the queue's interval analysis does \
+     not bound to a finite set of at most 4096 ids (an id from an open set)";
+
+/// The ids a run-time `symbol` into an `array` box's table-name inlet can carry: (symbol id, state), a state being
+/// an index into the box's tables (`arr_spec`) or, from the table count on, into `unknown`: the strings of the id
+/// range that name no declared table (Pd posts "array: couldn't find named array" on each operation).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ArrRt {
+    pub(crate) ids: Vec<(u32, usize)>,
+    pub(crate) unknown: Vec<String>,
+}
+
+impl<'a> QSim<'a> {
+    /// The tables of `array` box `node` when a name reaches its table-name inlet at run time: its own and the
+    /// constant ones, then the declared tables the queue's id range names, each checked as a candidate
+    /// ([`super::prims::pd_array_specs_rt`]); and the box's [`ArrRt`]. A probe generation (every id possible) holds every
+    /// declared table. Done once per box, replacing the constant-names specs of `arr_spec`.
+    pub(super) fn pd_array_rt_init(&mut self, node: usize, n: &Node) -> Result<(), String> {
+        let nsyms = self.syms.names().len() as i64;
+        let dom = self
+            .mkfn
+            .doms
+            .get(&(node, makefilename::MkKind::Name(0)))
+            .cloned();
+        // `None`: every declared table is a candidate (a probe generation, or no site sends the box an id);
+        // `Some(range)`: the analysis's id range, empty when it is open (the name store refuses).
+        let span: Option<(u32, u32)> = if self.mkfn.probe {
+            None
+        } else {
+            dom.map(|iv| {
+                makefilename::int_span(&iv, 4_294_967_296.0)
+                    .filter(|(a, b)| {
+                        *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
+                    })
+                    .map_or((1, 0), |(a, b)| (a as u32, b as u32))
+            })
+        };
+        let in_range = |syms: &SymTab, s: &str| match span {
+            None => true,
+            Some((a, b)) => syms.get(s).is_some_and(|i| (a..=b).contains(&i)),
+        };
+        let syms = &self.syms;
+        let mut specs =
+            super::prims::pd_array_specs_rt(self.p, n, &|s| span.is_some() && in_range(syms, s))
+                .map_err(|w| cerr(n, &w))?;
+        if span.is_none() {
+            // No id range (a probe generation, or no site sends the box an id): a table that fails a candidate's
+            // checks is left out, as no id selects it.
+            for t in super::prims::pd_declared_tables(self.p) {
+                if specs.iter().any(|s| s.table == t) {
+                    continue;
+                }
+                if let Ok(mut v) = super::prims::pd_array_specs_rt(self.p, n, &|s| s == t) {
+                    specs.extend(v.pop().filter(|s| s.table == t));
+                }
+            }
+        }
+        let mut rt = ArrRt::default();
+        match span {
+            None => {
+                for (pos, s) in specs.iter().enumerate() {
+                    rt.ids.push((self.syms.intern(&s.table), pos));
+                }
+            }
+            Some((a, b)) => {
+                for id in a..=b {
+                    let s = self.syms.names()[id as usize].clone();
+                    let pos = match specs.iter().position(|t| t.table == s) {
+                        Some(p) => p,
+                        None => {
+                            let j = match rt.unknown.iter().position(|u| *u == s) {
+                                Some(j) => j,
+                                None => {
+                                    rt.unknown.push(s);
+                                    rt.unknown.len() - 1
+                                }
+                            };
+                            specs.len() + j
+                        }
+                    };
+                    rt.ids.push((id, pos));
+                }
+            }
+        }
+        let odyn = super::pd_array_onset_dyn(self.p, n);
+        let cdyn = super::pd_array_count_dyn(self.p, n);
+        self.arr_spec.insert(node, (specs, odyn, cdyn));
+        self.arr_rt.insert(node, rt);
+        Ok(())
+    }
+
+    /// A `symbol <id>` into the table-name inlet of `array` box `node` (`symbolinlet_symbol` stores the name): a
+    /// chain on the id over the range's ids, each case storing its table's state in the box's cell `cell`. The id's
+    /// bound is recorded in a probe generation and refused when open.
+    pub(super) fn pd_array_name_rt_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        v: &QV,
+        cell: Option<u32>,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        self.name_span(n, node, makefilename::MkKind::Name(0), v, out)
+            .map_err(|_| cerr(n, &super::pd_array_refusal(n, PD_ARRAY_NAME_OPEN_REFUSAL)))?;
+        let Some(c) = cell else {
+            return Ok(());
+        };
+        let mut ids = self
+            .arr_rt
+            .get(&node)
+            .map(|r| r.ids.clone())
+            .unwrap_or_default();
+        ids.sort();
+        let bodies = ids
+            .into_iter()
+            .map(|(id, pos)| (id, vec![QStmt::Store(c, QV::K(pos as f32))]))
+            .collect();
+        self.id_chain(v, bodies, Vec::new(), out)
+    }
+
+    /// Pd's `pd_error(x, "array: couldn't find named array '%s'")` (`array_client_getbuf`, src/x_array.c:296) of
+    /// `array` box `n` while its current table name is `name`, no table: a print line, and nothing else.
+    pub(super) fn pd_array_no_table(
+        &mut self,
+        name: &str,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let atoms = [
+            "array:",
+            "couldn't",
+            "find",
+            "named",
+            "array",
+            &format!("'{}'", name),
+        ]
         .iter()
-        .any(|n| is_pd_send_switch(p, n) || is_pd_value_switch(p, n) || pd_semi_parts(n).is_some())
+        .map(|s| QAtom::Sym(s.to_string()))
+        .collect();
+        self.push(
+            out,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )
+    }
 }
 
 /// A `set $k` into a control table box whose table-name ids the analysis does not bound.

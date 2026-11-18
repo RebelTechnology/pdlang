@@ -1230,6 +1230,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         arr_rand: HashMap::new(),
         arr_copy: HashMap::new(),
         arr_sel: HashMap::new(),
+        arr_rt: HashMap::new(),
         stmt_max: MAX_QUEUE_FLAT_STMTS,
         memo: if pass == 1 {
             Some(QMemo::default())

@@ -262,7 +262,7 @@ fn each_unbuilt_shape_is_refused_naming_the_box() {
         ),
         (
             one("symbol \\$1"),
-            "`array sum` with a `symbol` whose argument is not one constant plain symbol into its table-name inlet 2",
+            "`array sum` with a message other than a constant `symbol NAME` into its table-name inlet 2",
         ),
         (
             one("symbol ta tb"),
@@ -278,14 +278,14 @@ fn each_unbuilt_shape_is_refused_naming_the_box() {
             "`array sum` with a message other than `symbol NAME` into its table-name inlet 2",
         ),
         (
-            // A name relayed by an object (here `t a`), not a message box wired to the inlet.
+            // A float relayed by an object into the name inlet reaches the box as a run-time message that is no
+            // `symbol`.
             seq(
                 &["array sum ta", "print p", "t a"],
-                &[("symbol tb", 6, 0), ("bang", 4, 0)],
+                &[("3", 6, 0), ("bang", 4, 0)],
                 &[(4, 0, 5, 0), (6, 0, 4, 2)],
             ),
-            "`array sum` with a connection from node 6 into its table-name inlet 2, which is not a message box of \
-             constant `symbol NAME` messages (a name that reaches the box at run time is not lowered)",
+            "`array sum` with a message other than a constant `symbol NAME` into its table-name inlet 2",
         ),
         (
             // `tb` is resized at run time by `array size tb` (a constant into inlet 0).
@@ -342,4 +342,155 @@ fn a_symbol_box_into_a_name_inlet_writes_no_table() {
 fn hvcc_mode_keeps_the_class_refused() {
     let body = switched("array sum ta", 2, false);
     assert!(build(&pt(&body, CompatMode::Hvcc)).is_err());
+}
+
+// ---- a name that reaches the box at run time (a `symbol <id>` from `makefilename`, a relay) ----
+//
+// The tables the box can take are the declared tables the queue's id range names; an id of the range that names no
+// table is Pd's "array: couldn't find named array" post on the next operation.
+
+/// Two root `#X array` graphs `a1` (4 points) and `a2` (6 points), the tables `makefilename a%d` names for 1 and 2.
+const ARRS2: &str = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array a1 4 float 1;\n#A 0 1 2 3 4;\n\
+                     #X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n\
+                     #N canvas 0 0 450 300 (subpatch) 0;\n#X array a2 6 float 1;\n#A 0 10 -20 30 40 50 60;\n\
+                     #X coords 0 1 6 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n";
+
+fn pt2(body: &str, mode: CompatMode) -> Patch {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}{}", H, ARRS2, body))
+        .expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// The values the queue plan prints over `samples` samples, as `label: atoms` (a symbol as its string).
+fn qprints_n(p: &Patch, samples: u64) -> Vec<String> {
+    build(p)
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a run-time queue plan")
+        .run(48000.0, samples)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    a => format!("{:?}", a),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect()
+}
+
+/// A metro (10 ms) counter `mod modn` (node 6) drives `makefilename a%d` (node 8) into the name inlet `ni` of `obj`
+/// (node 9, printing outlet 0 as `p`); each tick sends the id, then a bang to the box (node 7, `t b f`). Audible
+/// through `sig~`, as the queue needs.
+fn ctr(obj: &str, ni: usize, modn: usize) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod {};\n\
+         #X obj 0 0 t b f;\n#X obj 0 0 makefilename a%d;\n#X obj 0 0 {};\n#X obj 0 0 print p;\n\
+         #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 4 1;\n\
+         #X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 1 8 0;\n#X connect 7 0 9 0;\n\
+         #X connect 8 0 9 {};\n#X connect 9 0 10 0;\n#X connect 4 0 11 0;\n#X connect 11 0 12 0;\n",
+        modn, obj, ni
+    )
+}
+
+#[test]
+fn a_run_time_id_selects_the_table() {
+    // The counter walks the ids 0, 1, 2 (each of them a run-time id, the queue bounds the range to 0..2): `a1` and
+    // `a2` are tables, `a0` (the box's own name too) is not.
+    for m in PD_MODES {
+        for (obj, ni, a1, a2) in [
+            ("array size a1", 1, "p: 4", "p: 6"),
+            ("array sum a1", 2, "p: 10", "p: 170"),
+            ("array get a1 1 2", 2, "p: 2 3", "p: -20 30"),
+        ] {
+            let got = qprints_n(&pt2(&ctr(obj, ni, 3), m), 4800);
+            let want: Vec<&str> = got
+                .iter()
+                .map(|l| l.as_str())
+                .filter(|l| *l == a1 || *l == a2)
+                .collect();
+            assert!(
+                want.len() >= 2 && got.len() >= 3,
+                "{:?} {} {:?}",
+                m,
+                obj,
+                got
+            );
+            // The tables come in the counter's order (1, 2, then 0's post, ...).
+            assert_eq!(want[0], a1, "{:?} {} {:?}", m, obj, got);
+            assert_eq!(want[1], a2, "{:?} {} {:?}", m, obj, got);
+        }
+    }
+}
+
+#[test]
+fn an_id_naming_no_table_posts_pds_couldnt_find_named_array() {
+    // The counter's id 0 names `a0`, no table: the box posts Pd's error on that operation and outputs nothing.
+    for m in PD_MODES {
+        let got = qprints_n(&pt2(&ctr("array sum a1", 2, 3), m), 4800);
+        assert_eq!(
+            got[..3],
+            [
+                "error: array: couldn't find named array 'a0'",
+                "p: 10",
+                "p: 170"
+            ],
+            "{:?} {:?}",
+            m,
+            got
+        );
+        assert!(got.len() >= 6 && got[3] == got[0], "{:?} {:?}", m, got);
+    }
+}
+
+#[test]
+fn the_range_filter_leaves_other_tables_out() {
+    // A table `a9` of more points than an `array quantile` walks is a candidate only when the counter's ids reach it.
+    let big = |modn: usize| {
+        format!(
+            "{}#N canvas 0 0 450 300 (subpatch) 0;\n#X array a9 70000 float 1;\n\
+             #X coords 0 1 70000 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n",
+            ctr("array quantile a1", 3, modn)
+        )
+    };
+    for m in PD_MODES {
+        let r = build(&pt2(&big(3), m));
+        assert!(r.is_ok(), "{:?}: {:?}", m, r.err());
+        let e = refusal(&pt2(&big(10), m));
+        assert!(
+            e.contains("`array quantile`") && e.contains("a9"),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn an_over_cap_id_range_keeps_a_named_refusal() {
+    // Two `makefilename`s of 3000 strings each feed the name inlet: each is lowered, but the ids of the box's range
+    // span more than the 4096 ids a switch is built over.
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 3000;\n\
+                #X obj 0 0 t b f f;\n#X obj 0 0 makefilename a%d;\n#X obj 0 0 makefilename b%d;\n\
+                #X obj 0 0 array sum a1;\n#X obj 0 0 print p;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
+                #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 4 1;\n\
+                #X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 1 8 0;\n#X connect 7 2 9 0;\n\
+                #X connect 7 0 10 0;\n#X connect 8 0 10 2;\n#X connect 9 0 10 2;\n#X connect 10 0 11 0;\n\
+                #X connect 4 0 12 0;\n#X connect 12 0 13 0;\n";
+    for m in PD_MODES {
+        let e = refusal(&pt2(body, m));
+        assert!(
+            e.contains("`array sum` with a `symbol` whose run-time table name"),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
 }
