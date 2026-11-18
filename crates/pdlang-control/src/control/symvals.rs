@@ -864,18 +864,13 @@ impl<'a> QSim<'a> {
         let span: Option<(u32, u32)> = if self.mkfn.probe {
             None
         } else {
-            match dom {
-                None => None,
-                Some(iv) => Some(
-                    makefilename::int_span(&iv, 4_294_967_296.0)
-                        .filter(|(a, b)| {
-                            *a >= 0
-                                && *b < nsyms
-                                && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
-                        })
-                        .map_or((1, 0), |(a, b)| (a as u32, b as u32)),
-                ),
-            }
+            dom.map(|iv| {
+                makefilename::int_span(&iv, 4_294_967_296.0)
+                    .filter(|(a, b)| {
+                        *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
+                    })
+                    .map_or((1, 0), |(a, b)| (a as u32, b as u32))
+            })
         };
         let in_range = |syms: &SymTab, s: &str| match span {
             None => true,
