@@ -77,9 +77,16 @@
 //! number below 0 into `text set` / `insert`, a `text set` field write past an existing line's end or at a line
 //! past the end, a `text delete` past the end, all do nothing.
 //!
+//! `text sequence` over a written text keeps Pd's onset as an atom index into the binbuf (terminators counted) in a
+//! cell, with `x_eaten` and `x_lastto` ([`QSim::tx_seq_q`]): each message computes the line layout from the cells
+//! (every line's length by shape, its first atom's index as a running sum), then one pass over the line slots runs
+//! the step of the line the onset falls in, a dispatch on its shape and the field the onset is at. A constant `line`
+//! is refused only at or past [`TEXT_LINE_CAP`]; a `line` past the last line moves the sequence to the end. `-g`
+//! compares the target's id with every `receive` name; a line of two symbols in a row or ending in `,` is refused.
+//!
 //! Every other use is refused by name: `text define`'s `sort`, `read`, `write`, a `set` / `addline` that would
 //! leave an unterminated line or whose atoms are not compile-time symbols and floats, `text fromlist`, a send to
-//! the text's name, `text tolist` / `sequence` over a written text, `text set`'s field inlet, a constant line
+//! the text's name, `text tolist` over a written text, `text set`'s field inlet, a constant line
 //! number below 0 into `text set` / `insert`, the pointer outlet into anything but `print` and `-s` pointer clients,
 //! the name inlets, a client of no text or of a name two texts define, contents with `$` atoms, and every message
 //! Pd posts an error for (a bang into `text get` or `text delete`, which have only a float method: `pd_defaultbang`
@@ -110,6 +117,10 @@ mod text3_tests;
 mod text4_tests;
 
 #[cfg(test)]
+#[path = "text5_tests.rs"]
+mod text5_tests;
+
+#[cfg(test)]
 #[path = "textname_tests.rs"]
 mod textname_tests;
 
@@ -128,10 +139,15 @@ pub(crate) const PD_TEXT_FROMLIST_REFUSAL: &str =
     "`text fromlist` (it writes a whole text from one list of run-time length) is not lowered in libpd / pdlang \
      mode";
 
-/// A reader of a written text that is not lowered over run-time contents: `text tolist` (a list of run-time length)
-/// and `text sequence` (its onset is an atom index into a binbuf the writers reshape).
+/// A reader of a written text that is not lowered over run-time contents: `text tolist` (a list of run-time length).
 pub(crate) const PD_TEXT_WRITTEN_READER_REFUSAL: &str =
-    "a `text tolist` or `text sequence` of a text written at run time is not lowered in libpd / pdlang mode";
+    "a `text tolist` of a text written at run time is not lowered in libpd / pdlang mode";
+
+/// A `text sequence -g` over a written text with a line shape whose message would take a run-time selector (two
+/// symbols in a row) or whose `,` continues the target onto the next line (the target is a run-time symbol).
+pub(crate) const PD_TEXT_SEQ_WRITTEN_G_REFUSAL: &str =
+    "a `text sequence -g` over a text written at run time, with a line of two symbols in a row or ending in `,`, is \
+     not lowered in libpd / pdlang mode";
 
 /// A written text whose `-k` contents end in an unterminated line, or hold more lines than the cap.
 pub(crate) const PD_TEXT_WRITTEN_CONTENTS_REFUSAL: &str =
@@ -966,9 +982,7 @@ fn written_client_refusal(
 ) -> Option<&'static str> {
     match b {
         TextBox::Set { .. } if fed(2) => Some(PD_TEXT_SET_FIELD_REFUSAL),
-        TextBox::Tolist(_) | TextBox::Sequence { .. } if written => {
-            Some(PD_TEXT_WRITTEN_READER_REFUSAL)
-        }
+        TextBox::Tolist(_) if written => Some(PD_TEXT_WRITTEN_READER_REFUSAL),
         _ => None,
     }
 }
@@ -2550,15 +2564,31 @@ impl<'a> QSim<'a> {
         cfg: &SeqCfg,
         steps: &[SeqStep],
     ) -> Result<(), String> {
+        let names: Vec<String> = steps
+            .iter()
+            .filter_map(|(_, o, _, _)| match o {
+                SeqOut::Send(to, _) => Some(to.clone()),
+                _ => None,
+            })
+            .collect();
+        self.text_seq_check_names(node, n, cfg, &names)
+    }
+
+    /// [`Self::text_seq_check`] for the `-g` target names `names`.
+    fn text_seq_check_names(
+        &self,
+        node: usize,
+        n: &Node,
+        cfg: &SeqCfg,
+        names: &[String],
+    ) -> Result<(), String> {
         let mut todo: Vec<(usize, usize)> = Vec::new();
         if let (Some(m), _, _) = cfg.outlets() {
             todo.push((node, m));
         }
-        for (_, o, _, _) in steps {
-            if let SeqOut::Send(to, _) = o {
-                for r in self.text_seq_receivers(n, to)? {
-                    todo.push((r, 0));
-                }
+        for to in names {
+            for r in self.text_seq_receivers(n, to)? {
+                todo.push((r, 0));
             }
         }
         let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -2894,6 +2924,9 @@ impl<'a> QSim<'a> {
                 self.tx_insert_q(n, name, lf, msg, out)
             }
             (TextBox::Delete(_), 0) => self.tx_delete_q(n, name, msg, out),
+            (TextBox::Sequence { cfg, .. }, 0) => {
+                self.tx_seq_q(node, n, name, cfg, msg, out, depth)
+            }
             (TextBox::Search { keys, .. }, 0) => {
                 self.pd_text_search_q(node, n, name, keys, msg, out, depth)
             }
@@ -3997,5 +4030,381 @@ impl<'a> QSim<'a> {
             self.tx_append(n, &c, name, k, &vals, out)?;
         }
         Ok(())
+    }
+}
+
+/// A sequence over a written text with no onset (`0x7fffffff` in Pd): beyond every binbuf, and exact in f32.
+const SEQ_NO_ONSET: f32 = 1_073_741_824.0;
+
+/// What one `text sequence` over a written text generates code for.
+struct SeqCtx<'b> {
+    node: usize,
+    cfg: &'b SeqCfg,
+    c: TxCells,
+    /// The sequence's cells: the onset (`x_onset`, an atom index into the binbuf with its terminators counted),
+    /// whether a `bang`'s loop goes on, `x_eaten`, and `x_lastto` as its symbol id plus one (0: none).
+    sc: u32,
+    shapes: &'b [TxShape],
+    /// The `-g` target names (the patch's `receive` names).
+    names: &'b [String],
+    /// The run-time binbuf length, terminators included.
+    total: QV,
+    /// A `bang` / list (its loop runs steps until a wait or the end) rather than a `step`.
+    bang: bool,
+}
+
+/// The run-time line layout of a written text: its line count, and each line's first atom's index in the binbuf
+/// (`cum[l]`; `cum[TEXT_LINE_CAP]` is the length), every line holding its atoms and one terminator.
+struct SeqLayout {
+    cnt: QV,
+    sv: Vec<QV>,
+    len: Vec<QV>,
+    cum: Vec<QV>,
+}
+
+impl<'a> QSim<'a> {
+    /// The line layout of written text `name` as it is when the message arrives ([`SeqLayout`]).
+    fn tx_seq_layout(
+        &mut self,
+        n: &Node,
+        name: &str,
+        c: &TxCells,
+        shapes: &[TxShape],
+        out: &mut Vec<QStmt>,
+    ) -> Result<SeqLayout, String> {
+        let cnt = self.let_(out, QE::Load(c.cnt))?;
+        let lens: Vec<f32> = shapes.iter().map(|s| s.0.len() as f32).collect();
+        let (mut sv, mut len, mut cum) = (Vec::new(), Vec::new(), vec![QV::K(0.0)]);
+        for l in 0..TEXT_LINE_CAP {
+            let s = self.let_(out, QE::Load(c.sh + l as u32))?;
+            let ln = if shapes.is_empty() {
+                QV::K(0.0)
+            } else {
+                self.tx_per_shape(name, "wlen", lens.clone(), &s, out)?
+            };
+            let used = self.bin(n, out, BinOp::Lt, QV::K(l as f32), cnt.clone())?;
+            let w = self.bin(n, out, BinOp::Add, ln.clone(), QV::K(1.0))?;
+            let w = self.bin(n, out, BinOp::Mul, w, used)?;
+            let next = self.bin(n, out, BinOp::Add, cum[l].clone(), w)?;
+            sv.push(s);
+            len.push(ln);
+            cum.push(next);
+        }
+        Ok(SeqLayout { cnt, sv, len, cum })
+    }
+
+    /// The `-g` target names of a sequence over a written text: every `receive` name of the patch (a line written
+    /// at run time can name any), refused when there is none.
+    fn tx_seq_names(&self, n: &Node, cfg: &SeqCfg) -> Result<Vec<String>, String> {
+        if !cfg.global {
+            return Ok(Vec::new());
+        }
+        let mut names: Vec<String> = self
+            .bus
+            .keys()
+            .filter(|k| self.text_seq_receivers(n, k).is_ok())
+            .cloned()
+            .collect();
+        names.sort();
+        if names.is_empty() {
+            return Err(cerr(n, PD_TEXT_SEQ_TARGET_REFUSAL));
+        }
+        Ok(names)
+    }
+
+    /// `text sequence` over a written text (module doc, "Written texts"): the onset is an atom index in a cell,
+    /// and the line it falls in is found at run time from the line layout ([`SeqLayout`]).
+    #[allow(clippy::too_many_arguments)]
+    fn tx_seq_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        name: &str,
+        cfg: &SeqCfg,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let sel = match msg {
+            [QAtom::Sym(s), ..] => s.as_str(),
+            _ => "list",
+        };
+        match (sel, msg.len()) {
+            ("auto", _) => return Err(cerr(n, PD_TEXT_SEQ_AUTO_REFUSAL)),
+            ("tempo", _) => return Err(cerr(n, PD_TEXT_SEQ_TEMPO_REFUSAL)),
+            ("args", _) => return Ok(()),
+            _ => {}
+        }
+        let c = self.tx_cells(n, name)?;
+        let shapes = self.tx_shapes(name);
+        if cfg.global
+            && shapes
+                .iter()
+                .any(|s| s.1 || s.0.windows(2).any(|w| w[0] && w[1]))
+        {
+            return Err(cerr(n, PD_TEXT_SEQ_WRITTEN_G_REFUSAL));
+        }
+        let names = self.tx_seq_names(n, cfg)?;
+        self.text_seq_check_names(node, n, cfg, &names)?;
+        let sc = self.text_box_cells(node, &[SEQ_NO_ONSET, 0.0, 0.0, 0.0]);
+        match (sel, msg.len()) {
+            ("stop", 1) => self.push(out, QStmt::Store(sc + 1, QV::K(0.0))),
+            ("line", 1 | 2) => {
+                let f = match msg.get(1) {
+                    None => QV::K(0.0),
+                    Some(QAtom::F(v)) => v.clone(),
+                    Some(_) => return Err(cerr(n, PD_TEXT_SEQ_LINE_REFUSAL)),
+                };
+                if let QV::K(x) = f {
+                    line_of(x, TEXT_LINE_CAP).ok_or_else(|| cerr(n, PD_TEXT_SEQ_LINE_REFUSAL))?;
+                }
+                let lay = self.tx_seq_layout(n, name, &c, &shapes, out)?;
+                let ok = self.tx_line_ok(n, &f, &lay.cnt, out)?;
+                self.text_if(
+                    ok,
+                    out,
+                    |s, o| match s.tx_line_ix(&f, o)? {
+                        QV::K(k) => s.push(o, QStmt::Store(sc, lay.cum[k as usize].clone())),
+                        i => {
+                            for (k, at) in lay.cum.iter().take(TEXT_LINE_CAP).enumerate() {
+                                let a = vec![QStmt::Store(sc, at.clone())];
+                                s.push(
+                                    o,
+                                    QStmt::If(
+                                        QCond::BitsEq(i.clone(), (k as f32).to_bits()),
+                                        a,
+                                        vec![],
+                                    ),
+                                )?;
+                            }
+                            Ok(())
+                        }
+                    },
+                    |s, o| s.push(o, QStmt::Store(sc, QV::K(SEQ_NO_ONSET))),
+                )?;
+                self.push(out, QStmt::Store(sc + 2, QV::K(0.0)))?;
+                self.push(out, QStmt::Store(sc + 3, QV::K(0.0)))
+            }
+            ("step" | "list" | "bang" | "float" | "symbol", _) => {
+                let lay = self.tx_seq_layout(n, name, &c, &shapes, out)?;
+                let ctx = SeqCtx {
+                    node,
+                    cfg,
+                    c,
+                    sc,
+                    shapes: &shapes,
+                    names: &names,
+                    total: lay.cum[TEXT_LINE_CAP].clone(),
+                    bang: sel != "step",
+                };
+                self.tx_seq_run(n, &ctx, &lay, out, depth)
+            }
+            _ => Err(cerr(n, PD_TEXT_MSG_REFUSAL)),
+        }
+    }
+
+    /// A `bang` / list or a `step`: one pass over the lines in order (every step moves the onset on, a `bang`'s
+    /// loop being the pass), each line's block running when the onset falls in it, then the end.
+    fn tx_seq_run(
+        &mut self,
+        n: &Node,
+        ctx: &SeqCtx,
+        lay: &SeqLayout,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let sc = ctx.sc;
+        self.push(out, QStmt::Store(sc + 1, QV::K(1.0)))?;
+        for l in 0..TEXT_LINE_CAP {
+            let live = self.let_(out, QE::Load(sc + 1))?;
+            let f = self.let_(out, QE::Load(sc))?;
+            let used = self.bin(n, out, BinOp::Lt, QV::K(l as f32), lay.cnt.clone())?;
+            let after = self.bin(n, out, BinOp::Gte, f.clone(), lay.cum[l].clone())?;
+            let end = self.bin(n, out, BinOp::Add, lay.cum[l].clone(), lay.len[l].clone())?;
+            let before = self.bin(n, out, BinOp::Lte, f.clone(), end)?;
+            let act = self.bin(n, out, BinOp::Mul, used, live)?;
+            let act = self.bin(n, out, BinOp::Mul, act, after)?;
+            let act = self.bin(n, out, BinOp::Mul, act, before)?;
+            let mut body = Vec::new();
+            let j = self.bin(n, &mut body, BinOp::Sub, f, lay.cum[l].clone())?;
+            self.tx_dispatch(n, &lay.sv[l], ctx.shapes.len(), &mut body, |s, q, o| {
+                let len = ctx.shapes[q].0.len();
+                s.tx_dispatch(n, &j, len + 1, o, |s, jj, o| {
+                    s.tx_seq_step(n, ctx, (l, q, jj), &lay.cum[l], o, depth)
+                })
+            })?;
+            self.push(out, QStmt::If(QCond::NonZero(act), body, Vec::new()))?;
+        }
+        // The end: `text_sequence_doit` with the onset at or past the binbuf's end.
+        let live = self.let_(out, QE::Load(sc + 1))?;
+        let f = self.let_(out, QE::Load(sc))?;
+        let past = self.bin(n, out, BinOp::Gte, f, ctx.total.clone())?;
+        let act = self.bin(n, out, BinOp::Mul, live, past)?;
+        let mut body = Vec::new();
+        self.push(&mut body, QStmt::Store(sc, QV::K(SEQ_NO_ONSET)))?;
+        self.push(&mut body, QStmt::Store(sc + 1, QV::K(0.0)))?;
+        let (_, _, end_out) = ctx.cfg.outlets();
+        self.emit(ctx.node, end_out, &[QAtom::Bang], &mut body, depth)?;
+        self.push(out, QStmt::If(QCond::NonZero(act), body, Vec::new()))
+    }
+
+    /// The atom `k` of line `l` as a message atom (`sym`: a symbol's id).
+    fn tx_seq_atom(
+        &mut self,
+        c: &TxCells,
+        (l, k): (usize, usize),
+        sym: bool,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QAtom, String> {
+        let ix = QV::K((l * c.w as usize + k) as f32);
+        let v = self.let_(out, QE::CellAt(c.at, TEXT_LINE_CAP as u32 * c.w, ix))?;
+        Ok(if sym { QAtom::Id(v) } else { QAtom::F(v) })
+    }
+
+    /// The onset after a step that ends at binbuf index `next`: the end when that is past the binbuf.
+    fn tx_seq_next(
+        &mut self,
+        n: &Node,
+        ctx: &SeqCtx,
+        next: QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let past = self.bin(n, out, BinOp::Gte, next.clone(), ctx.total.clone())?;
+        let sc = ctx.sc;
+        self.text_if(
+            past,
+            out,
+            |s, o| s.push(o, QStmt::Store(sc, QV::K(SEQ_NO_ONSET))),
+            |s, o| s.push(o, QStmt::Store(sc, next)),
+        )
+    }
+
+    /// One `text_sequence_doit` step (x_text.c:1586-1735) with the onset at field `jj` of line `l`, whose shape is
+    /// `q` and whose first atom is at binbuf index `cum`: what it sends is fixed by the shape and `jj`, a wait by
+    /// the cells `x_eaten` and `x_lastto`.
+    fn tx_seq_step(
+        &mut self,
+        n: &Node,
+        ctx: &SeqCtx,
+        (l, q, jj): (usize, usize, usize),
+        cum: &QV,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (ty, comma) = (&ctx.shapes[q].0, ctx.shapes[q].1);
+        let (len, sc, c, cfg) = (ty.len(), ctx.sc, ctx.c, ctx.cfg);
+        let (main, wait_out, _) = cfg.outlets();
+        let line_end = self.bin(n, out, BinOp::Add, cum.clone(), QV::K((len + 1) as f32))?;
+        // The wait test: no `x_lastto`, and a leading float (`-w n`, not eaten) or the wait symbol.
+        let mut wait: Option<QV> = None;
+        match ty.get(jj) {
+            Some(false) if cfg.wait_n > 0 => {
+                let has = self.let_(out, QE::Load(sc + 3))?;
+                let eaten = self.let_(out, QE::Load(sc + 2))?;
+                let none = self.bin(n, out, BinOp::Eq, has, QV::K(0.0))?;
+                let fresh = self.bin(n, out, BinOp::Sub, QV::K(1.0), eaten)?;
+                wait = Some(self.bin(n, out, BinOp::Mul, none, fresh)?);
+            }
+            Some(true) if cfg.wait_sym.is_some() => {
+                let ws = cfg.wait_sym.as_deref().unwrap_or_default();
+                let id = self.syms.intern(ws) as f32;
+                let has = self.let_(out, QE::Load(sc + 3))?;
+                let none = self.bin(n, out, BinOp::Eq, has, QV::K(0.0))?;
+                let a = self.tx_seq_atom(&c, (l, jj), true, out)?;
+                let QAtom::Id(v) = a else { unreachable!() };
+                let same = self.bin(n, out, BinOp::Eq, v, QV::K(id))?;
+                wait = Some(self.bin(n, out, BinOp::Mul, none, same)?);
+            }
+            _ => {}
+        }
+        let msg_path = |s: &mut Self, o: &mut Vec<QStmt>| -> Result<(), String> {
+            s.tx_seq_next(n, ctx, line_end.clone(), o)?;
+            s.push(o, QStmt::Store(sc + 2, QV::K(0.0)))?;
+            if !ctx.bang {
+                s.push(o, QStmt::Store(sc + 1, QV::K(0.0)))?;
+            }
+            let mut atoms = Vec::new();
+            for (k, sym) in ty.iter().enumerate().skip(jj) {
+                atoms.push(s.tx_seq_atom(&c, (l, k), *sym, o)?);
+            }
+            let Some(m) = main else {
+                // `-g`: the first atom names the receivers (a number is Pd's `bug`: nothing is sent).
+                let Some(QAtom::Id(target)) = atoms.first().cloned() else {
+                    return Ok(());
+                };
+                let msg = list_msg(atoms[1..].to_vec());
+                for nm in ctx.names {
+                    let id = s.syms.intern(nm) as f32;
+                    let mut a = Vec::new();
+                    for r in s.text_seq_receivers(n, nm)? {
+                        s.emit(r, 0, &msg, &mut a, depth)?;
+                    }
+                    let cond = QCond::BitsEq(target.clone(), id.to_bits());
+                    s.push(o, QStmt::If(cond, a, Vec::new()))?;
+                }
+                return Ok(());
+            };
+            let has = s.let_(o, QE::Load(sc + 3))?;
+            let first = match (ty.get(jj), atoms.first()) {
+                (Some(true), Some(QAtom::Id(v))) => Some(v.clone()),
+                _ => None,
+            };
+            s.text_if(
+                has.clone(),
+                o,
+                |s, o| {
+                    let id = s.bin(n, o, BinOp::Sub, has.clone(), QV::K(1.0))?;
+                    let mut with = vec![QAtom::Id(id)];
+                    with.extend(atoms.iter().cloned());
+                    if !comma {
+                        s.push(o, QStmt::Store(sc + 3, QV::K(0.0)))?;
+                    }
+                    s.emit(ctx.node, m, &list_msg(with), o, depth)
+                },
+                |s, o| {
+                    if let (true, Some(v)) = (comma, first) {
+                        let id = s.bin(n, o, BinOp::Add, v, QV::K(1.0))?;
+                        s.push(o, QStmt::Store(sc + 3, id))?;
+                    }
+                    s.emit(ctx.node, m, &list_msg(atoms.clone()), o, depth)
+                },
+            )
+        };
+        let Some(wc) = wait else {
+            return msg_path(self, out);
+        };
+        let w = wait_out.ok_or_else(|| cerr(n, PD_TEXT_MSG_REFUSAL))?;
+        let float_wait = !ty[jj];
+        self.text_if(
+            wc,
+            out,
+            |s, o| {
+                // A wait: the numbers (up to `-w n` of them), or the rest of the line after the wait symbol.
+                let (from, to) = if float_wait {
+                    let mut k = jj;
+                    while k < len && !ty[k] && k < jj + cfg.wait_n {
+                        k += 1;
+                    }
+                    (jj, k)
+                } else {
+                    (jj + 1, len)
+                };
+                if float_wait {
+                    let next = s.bin(n, o, BinOp::Add, cum.clone(), QV::K(to as f32))?;
+                    s.push(o, QStmt::Store(sc, next))?;
+                } else {
+                    s.tx_seq_next(n, ctx, line_end.clone(), o)?;
+                }
+                s.push(o, QStmt::Store(sc + 1, QV::K(0.0)))?;
+                s.push(o, QStmt::Store(sc + 2, QV::K(1.0)))?;
+                s.push(o, QStmt::Store(sc + 3, QV::K(0.0)))?;
+                let mut atoms = Vec::new();
+                for (k, sym) in ty.iter().enumerate().take(to).skip(from) {
+                    atoms.push(s.tx_seq_atom(&c, (l, k), *sym, o)?);
+                }
+                s.emit(ctx.node, w, &list_msg(atoms), o, depth)
+            },
+            msg_path,
+        )
     }
 }

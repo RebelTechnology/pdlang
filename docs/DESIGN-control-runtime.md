@@ -3399,10 +3399,21 @@ Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `h
   count is not negative and it fits the line's length (by shape; Pd posts otherwise, pdlang sends nothing without
   the post), as a chain on the count over `0 ..= W`, each a rodata table from (shape, first field) to the window's
   atom types and a dispatch to one message per window type whose atoms are the cells from the first field.
-- **Left.** `text sequence` over a written text: its onset is an atom index into the binbuf (`x_onset`), which a
-  writer between two steps reshapes (Pd then reads from wherever that index falls, mid-line included), so it needs
-  the binbuf's flat positions over the line cells; `text tolist` stays refused (a list of run-time length, K8).
-  Both keep `PD_TEXT_WRITTEN_READER_REFUSAL`.
+- **`text sequence` over a written text.** The state is four cells: the onset (`x_onset`, an atom index into the
+  binbuf with each line's terminator counted; `2^30` for Pd's `0x7fffffff`), whether a `bang`'s loop goes on,
+  `x_eaten` and `x_lastto` (a symbol id plus one, 0 for none). Each message first reads the line layout from the
+  cells (each line's length by shape, its first atom's index as a running sum, the total), so a writer between two
+  steps moves the lines under the onset as it does in Pd, a step starting mid-line included. A `bang` / list is
+  one pass over the 64 line slots in order, each slot's block running when the onset falls in it (a step moves the
+  onset to a later line, a wait stops the pass); the block dispatches on the line's shape and on the field the
+  onset is at, and each (shape, field) is one fixed-shape step as `seq_doit` computes it (a wait test on the
+  `x_eaten` / `x_lastto` cells, the message from the cells). After the lines, an onset at or past the total sends the
+  end bang and sets the no-onset value. `step` is the same pass that stops after its one step; `line n` stores the
+  running sum for line `(int) n`, or no onset past the last line (Pd's error post is not made). `-g` sends to every
+  `receive` name of the patch by comparing the target symbol's id (a line written at run time can name any); a
+  line whose shape has two symbols in a row (a run-time selector) or ends in `,` is refused
+  (`PD_TEXT_SEQ_WRITTEN_G_REFUSAL`). `auto`, `tempo`, `-t` and a sequence whose output reaches itself keep their
+  refusals. `text tolist` stays refused (a list of run-time length, K8: `PD_TEXT_WRITTEN_READER_REFUSAL`).
 
 Probes: `harness/testdata/text-cycle200/probes` (p200, `vanobj-pd`; specs in `harness/testdata/text-cycle200/specs`,
 written by `harness/mkprobe.py`); unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.

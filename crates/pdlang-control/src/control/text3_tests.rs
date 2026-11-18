@@ -397,10 +397,9 @@ fn every_unbuilt_use_of_a_written_text_is_refused_by_name() {
             reader
         )
     };
-    // Its whole-text readers `text tolist` and `text sequence` (`text search` and a `text get` field from an
-    // inlet are built: text4_tests.rs).
+    // Its whole-text reader `text tolist` (`text search`, a `text get` field from an inlet and `text sequence` are
+    // built: text4_tests.rs, text5_tests.rs).
     refuses(&w("text tolist \\$0-t"), PD_TEXT_WRITTEN_READER_REFUSAL);
-    refuses(&w("text sequence \\$0-t"), PD_TEXT_WRITTEN_READER_REFUSAL);
     // A constant field request some shape is too short for.
     refuses(&w("text get \\$0-t 0 2"), PD_TEXT_FIELD_REFUSAL);
     // `text set`'s field inlet; a constant line number below 0; the name inlets.
