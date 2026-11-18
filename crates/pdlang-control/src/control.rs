@@ -65,6 +65,7 @@ pub use ops::{
 };
 mod prims;
 pub use prims::pd_array_quantile;
+pub(in crate::control) use prims::pd_tab_set_names_rt;
 pub use prims::TableDef;
 pub(crate) use prims::{
     atom_hash, is_pd_array_box, is_value_obj, pd_array_count_dyn, pd_array_name_inlet,
@@ -83,7 +84,6 @@ pub(in crate::control) use prims::{
     HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_TYPES, PD_DBTOPOW, PD_DBTORMS, PD_FTOM,
     PD_LINE, PD_MTOF, PD_POWTODB, PD_RANDOM, PD_RMSTODB, PD_TIMER, TABLE_REFUSAL,
 };
-pub(in crate::control) use prims::pd_tab_set_names_rt;
 pub use prims::{
     hv_hash_str, pd_mtab_init, pd_mtab_len_key, pd_sigset_box, pd_tab_set_names, table_defs,
     uses_control_tables, MAX_TABLE_LEN,
