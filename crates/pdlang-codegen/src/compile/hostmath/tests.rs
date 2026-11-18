@@ -255,6 +255,7 @@ fn ir_of_precision(
         finite_math_only: false,
         math_host,
         precision,
+        sym_prefix: "",
     };
     let (m, _) = build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .unwrap_or_else(|_| panic!("the maths patch builds in {:?}", compat));

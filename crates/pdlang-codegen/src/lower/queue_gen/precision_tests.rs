@@ -80,6 +80,7 @@ fn module<'c>(
         finite_math_only: false,
         math_host,
         precision,
+        sym_prefix: "",
     };
     match build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
         Ok((m, _)) => m,

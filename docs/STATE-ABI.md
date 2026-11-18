@@ -32,6 +32,25 @@ their messages are exactly `render-emit-mul`'s (same `build_graph_module` front 
 `--noise-seed` has the same meaning: hvcc's per-build `cRandom_init` seeds, baked
 into `pdlang_init` at compile time.
 
+## Symbol prefix (`--symbol-prefix=<id>`, cycle 216)
+
+By default the entry points above have exactly these names, the same in every object. The driver's
+`--symbol-prefix=<id>` prepends `<id>` to the names of the entry points the object **defines** — the
+render ABI's `pdlang_render`, and the ctx ABI's `pdlang_ctx_size`, `pdlang_ctx_max_sr`,
+`pdlang_init`, `pdlang_init_blocks`, `pdlang_num_inputs`, `pdlang_process`, `pdlang_process_in`,
+`pdlang_send_message`, `pdlang_param_info`, `pdlang_block_info` — so two patches compiled with
+different prefixes (`a_`, `b_`) link into one binary without colliding on `pdlang_init` /
+`pdlang_process` / etc. (`a_pdlang_init`, `b_pdlang_init`, ...). The default is empty: the names are
+unchanged, so a default build's object and header are bit-identical to a build without the flag.
+
+The host-**defined** hooks `pdlang_host_print` and `pdlang_host_send` are **never** prefixed, and
+neither are `-fmath=host`'s maths imports (`pdlang_expf`, ...): the host provides them, so coexisting
+patches share one definition of each. (Per-patch hooks — a prefix on the hooks too, with the host
+defining one per patch — are a possible later addition; today the flag draws the line at what the
+module defines.) `<id>` must be a C identifier prefix (letters, digits, underscore; not a leading
+digit). `-emit-header` writes the prefixed names for the entry points and the base names for the
+hooks, so the header always matches the object it describes.
+
 ## Lifetime rules (host contract)
 
 1. **The host allocates, aligns and frees the ctx.** Allocate `pdlang_ctx_size()`

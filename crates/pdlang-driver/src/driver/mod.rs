@@ -472,6 +472,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         finite_math_only: o.finite_math_only(),
         math_host: o.math_host,
         precision: o.precision(),
+        sym_prefix: &o.sym_prefix,
     };
     let ctx = Context::create();
     // Between the load and the build: unknown classes and signals into control inlets.
@@ -596,6 +597,7 @@ fn emit_all(
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| o.input.clone()),
             &input_stem(&o.input),
+            &o.sym_prefix,
         )?),
         None => None,
     };

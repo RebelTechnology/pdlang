@@ -1850,7 +1850,11 @@ fn emit_block_info<'ctx>(
         false,
     );
     let fty = i32t.fn_type(&[i32t.into(), ptrt.into()], false);
-    let f = module.add_function("pdlang_block_info", fty, Some(Linkage::External));
+    let f = module.add_function(
+        &crate::compile::entry_sym("pdlang_block_info"),
+        fty,
+        Some(Linkage::External),
+    );
     let idx = f.get_nth_param(0).unwrap().into_int_value();
     let info = f.get_nth_param(1).unwrap().into_pointer_value();
     let order = st.exposed_order();
@@ -2079,7 +2083,11 @@ pub(super) fn emit_ctx_process<'ctx>(
             &[i8ptr.into(), f32ptr.into(), f32ptr.into(), i32t.into()],
             false,
         );
-        let pf = module.add_function("pdlang_process_in", fn_ty, Some(Linkage::External));
+        let pf = module.add_function(
+            &crate::compile::entry_sym("pdlang_process_in"),
+            fn_ty,
+            Some(Linkage::External),
+        );
         let inp = pf.get_nth_param(1).unwrap().into_pointer_value();
         inp.set_name("in");
         let out = pf.get_nth_param(2).unwrap().into_pointer_value();
@@ -2087,7 +2095,11 @@ pub(super) fn emit_ctx_process<'ctx>(
         (pf, Some(inp), out, n)
     } else {
         let fn_ty = voidt.fn_type(&[i8ptr.into(), f32ptr.into(), i32t.into()], false);
-        let pf = module.add_function("pdlang_process", fn_ty, Some(Linkage::External));
+        let pf = module.add_function(
+            &crate::compile::entry_sym("pdlang_process"),
+            fn_ty,
+            Some(Linkage::External),
+        );
         let out = pf.get_nth_param(1).unwrap().into_pointer_value();
         let n = pf.get_nth_param(2).unwrap().into_int_value();
         (pf, None, out, n)
@@ -2413,7 +2425,11 @@ pub(super) fn emit_ctx_process<'ctx>(
 
     // 3. pdlang_ctx_size().
     let sz_ty = i32t.fn_type(&[], false);
-    let sf = module.add_function("pdlang_ctx_size", sz_ty, Some(Linkage::External));
+    let sf = module.add_function(
+        &crate::compile::entry_sym("pdlang_ctx_size"),
+        sz_ty,
+        Some(Linkage::External),
+    );
     let entry = ctx.append_basic_block(sf, "entry");
     builder.position_at_end(entry);
     builder
@@ -2427,7 +2443,11 @@ pub(super) fn emit_ctx_process<'ctx>(
     {
         let ptrptr = ctx.ptr_type(AddressSpace::default());
         let fn_ty = voidt.fn_type(&[i8ptr.into(), ctx.f64_type().into()], false);
-        let wf = module.add_function("pdlang_init", fn_ty, Some(Linkage::External));
+        let wf = module.add_function(
+            &crate::compile::entry_sym("pdlang_init"),
+            fn_ty,
+            Some(Linkage::External),
+        );
         let entry = ctx.append_basic_block(wf, "entry");
         builder.position_at_end(entry);
         let wctx = wf.get_nth_param(0).unwrap().into_pointer_value();
@@ -2459,7 +2479,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             builder.build_store(slot, bp).unwrap();
         }
         let ib = module
-            .get_function("pdlang_init_blocks")
+            .get_function(&crate::compile::entry_sym("pdlang_init_blocks"))
             .expect("pdlang_init_blocks");
         builder
             .build_call(ib, &[blocks.into(), wsr.into()], "")
@@ -2476,7 +2496,11 @@ pub(super) fn emit_ctx_process<'ctx>(
     // 3b. Cycle 61 (B66): `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels
     // (numInputBuffers, quotes adc-cycle61 [C6] [V4]), emitted only with `pdlang_process_in`.
     if ni > 0 {
-        let nf = module.add_function("pdlang_num_inputs", sz_ty, Some(Linkage::External));
+        let nf = module.add_function(
+            &crate::compile::entry_sym("pdlang_num_inputs"),
+            sz_ty,
+            Some(Linkage::External),
+        );
         let entry = ctx.append_basic_block(nf, "entry");
         builder.position_at_end(entry);
         builder
@@ -2487,7 +2511,11 @@ pub(super) fn emit_ctx_process<'ctx>(
     // 4. pdlang_ctx_max_sr() (cycle 32, D62 Option A): emitted only when the
     // patch has delay lines, so every other ctx module is byte-identical.
     if !dl.tables.is_empty() {
-        let mf = module.add_function("pdlang_ctx_max_sr", sz_ty, Some(Linkage::External));
+        let mf = module.add_function(
+            &crate::compile::entry_sym("pdlang_ctx_max_sr"),
+            sz_ty,
+            Some(Linkage::External),
+        );
         let entry = ctx.append_basic_block(mf, "entry");
         builder.position_at_end(entry);
         builder
@@ -2511,7 +2539,11 @@ pub(super) fn emit_ctx_process<'ctx>(
                 ],
                 false,
             );
-            let mf = module.add_function("pdlang_send_message", fty, Some(Linkage::External));
+            let mf = module.add_function(
+                &crate::compile::entry_sym("pdlang_send_message"),
+                fty,
+                Some(Linkage::External),
+            );
             let entry = ctx.append_basic_block(mf, "entry");
             builder.position_at_end(entry);
             let c = mf.get_nth_param(0).unwrap().into_pointer_value();

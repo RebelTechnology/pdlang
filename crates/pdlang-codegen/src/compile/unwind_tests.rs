@@ -94,5 +94,6 @@ fn req(text: &str, abi: Abi) -> Request<'_> {
         finite_math_only: false,
         math_host: false,
         precision: Precision::Double,
+        sym_prefix: "",
     }
 }

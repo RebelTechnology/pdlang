@@ -1722,7 +1722,11 @@ fn bgm_entry<'ctx>(
                 &[f32ptr.into(), f64t.into(), i32t.into(), i32t.into()],
                 false,
             );
-            let func = module.add_function("pdlang_render", fn_ty, Some(Linkage::External));
+            let func = module.add_function(
+                &crate::compile::entry_sym("pdlang_render"),
+                fn_ty,
+                Some(Linkage::External),
+            );
             let entry = ctx.append_basic_block(func, "entry");
             builder.position_at_end(entry);
             let out = func.get_nth_param(0).unwrap().into_pointer_value();
@@ -1739,7 +1743,11 @@ fn bgm_entry<'ctx>(
             // offset_i`, then a call here.
             let ptrptr = ctx.ptr_type(AddressSpace::default());
             let fn_ty = voidt.fn_type(&[ptrptr.into(), f64t.into()], false);
-            let func = module.add_function("pdlang_init_blocks", fn_ty, Some(Linkage::External));
+            let func = module.add_function(
+                &crate::compile::entry_sym("pdlang_init_blocks"),
+                fn_ty,
+                Some(Linkage::External),
+            );
             let entry = ctx.append_basic_block(func, "entry");
             builder.position_at_end(entry);
             let blocks = func.get_nth_param(0).unwrap().into_pointer_value();
