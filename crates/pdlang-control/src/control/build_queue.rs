@@ -1213,6 +1213,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         tabp_cell: HashMap::new(),
         tabo_cell: HashMap::new(),
         tabsel_cell: HashMap::new(),
+        tabsel_names: HashMap::new(),
         arr_cell: HashMap::new(),
         arr_spec: arr_spec.clone(),
         tab_defs: tab_defs.clone(),
@@ -1268,6 +1269,14 @@ fn bq_pass<'q>(
     bq_thr_targets(&mut sim, &thr_nodes)?;
     bq_tabpd_targets(&mut sim, &tabpd_nodes)?;
     bq_delay_bodies(&mut sim)?;
+    // Cycle 210 (w1-tabset-narrow): the narrowed candidate list of every `set`-re-targeted signal table object, the
+    // single source of truth codegen's `alts` read ([`QueuePlan::tabsel_names`]). Computed after the targets so the id
+    // analysis's domains (`c.mkfn.doms`) are available; a `send_sig_tabsel` of a `set` into it fills the same entry.
+    for n in &patch.nodes {
+        if q_tabsel_target(patch, n) {
+            sim.pd_sig_tab_names(n.index, n)?;
+        }
+    }
     Ok((sim, sig_cells, osc_cells, envs, snaps))
 }
 
@@ -2175,6 +2184,14 @@ fn bq_plan(
         .collect();
     tabo_cells.sort_unstable();
     let mtabs = sim.mtabs.clone();
+    // Cycle 210 (w1-tabset-narrow): the narrowed candidate list per `set`-re-targeted signal table object, in node
+    // order, the single source of truth codegen's reader / writer `alts` read instead of recomputing the id range.
+    let mut tabsel_names: Vec<(usize, Vec<String>)> = sim
+        .tabsel_names
+        .iter()
+        .map(|(n, v)| (*n, v.clone()))
+        .collect();
+    tabsel_names.sort_by_key(|(n, _)| *n);
     let phasor_nodes: Vec<usize> = osc_cells
         .iter()
         .map(|(n, _)| *n)
@@ -2206,6 +2223,7 @@ fn bq_plan(
         tabw_cells,
         tabp_cells,
         tabo_cells,
+        tabsel_names,
         tabp_dones: sim.tabpd_plan,
         tables: sim.tables,
         mtabs,

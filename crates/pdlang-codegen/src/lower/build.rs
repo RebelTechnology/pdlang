@@ -1304,8 +1304,19 @@ fn bgm_tabs(
             // Cycle 170 (w1-tabwset): each table a `set` (constant or run-time) re-targets the writer at gets its own `PdTab` slot,
             // keyed by `(writer node, k + 1 as f32, PdTab)`, initialised to its own data (bgm_filt_tab resolves it by
             // node + discriminator). The writer records into the selected slot (tabw_sample), clamped to its length.
+            // Cycle 210 (w1-tabset-narrow): the writer's narrowed candidate list from the control plan, so a table
+            // outside its id range (one a control `tabwrite` writes, say) is not a candidate and not refused.
+            let w_tabsel_names: &[(usize, Vec<String>)] = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.tabsel_names.as_slice())
+                .unwrap_or(&[]);
             let mut alts = Vec::new();
-            for (k, (cand, cd)) in tabsig::tabw_alts(patch, n)?.into_iter().enumerate() {
+            for (k, (cand, cd)) in tabsig::tabw_alts(patch, n, w_tabsel_names)?
+                .into_iter()
+                .enumerate()
+            {
                 let disc = (k + 1) as f32;
                 let aslot = match lops_order.iter().position(|(ni, d, kk)| {
                     *ni == n.index && *d == disc && *kk == FilterKind::PdTab

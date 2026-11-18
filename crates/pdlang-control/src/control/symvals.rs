@@ -872,25 +872,9 @@ impl<'a> QSim<'a> {
     /// ([`super::prims::pd_array_specs_rt`]); and the box's [`ArrRt`]. A probe generation (every id possible) holds every
     /// declared table. Done once per box, replacing the constant-names specs of `arr_spec`.
     pub(super) fn pd_array_rt_init(&mut self, node: usize, n: &Node) -> Result<(), String> {
-        let nsyms = self.syms.names().len() as i64;
-        let dom = self
-            .mkfn
-            .doms
-            .get(&(node, makefilename::MkKind::Name(0)))
-            .cloned();
         // `None`: every declared table is a candidate (a probe generation, or no site sends the box an id);
-        // `Some(range)`: the analysis's id range, empty when it is open (the name store refuses).
-        let span: Option<(u32, u32)> = if self.mkfn.probe {
-            None
-        } else {
-            dom.map(|iv| {
-                makefilename::int_span(&iv, 4_294_967_296.0)
-                    .filter(|(a, b)| {
-                        *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
-                    })
-                    .map_or((1, 0), |(a, b)| (a as u32, b as u32))
-            })
-        };
+        // `Some(range)`: the analysis's id range, empty (`(1, 0)`) when it is open (the name store refuses).
+        let span = self.tab_name_range(node);
         let in_range = |syms: &SymTab, s: &str| match span {
             None => true,
             Some((a, b)) => syms.get(s).is_some_and(|i| (a..=b).contains(&i)),
@@ -1016,6 +1000,58 @@ pub(crate) struct TabRt {
 }
 
 impl<'a> QSim<'a> {
+    /// Cycle 210 (w1-tabset-narrow): the id range a `set`-re-targeted table box `node`'s run-time name can take,
+    /// resolved for a candidate narrowing: `None` every declared table is a candidate (a probe generation, or no
+    /// `set $k` site sends the box an id); `Some((a, b))` the analysis's id range (`(1, 0)`, empty, when the range
+    /// is open: the `set` that carries the id then refuses). The single place the control readers, the signal
+    /// readers / writer and `pd_array_rt_init` read the range from (`self.mkfn.doms`, `makefilename::int_span`).
+    fn tab_name_range(&self, node: usize) -> Option<(u32, u32)> {
+        let nsyms = self.syms.names().len() as i64;
+        if self.mkfn.probe {
+            return None;
+        }
+        match self
+            .mkfn
+            .doms
+            .get(&(node, makefilename::MkKind::Name(0)))
+            .cloned()
+        {
+            None => None,
+            Some(iv) => makefilename::int_span(&iv, 4_294_967_296.0)
+                .filter(|(a, b)| {
+                    *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
+                })
+                .map_or(Some((1, 0)), |(a, b)| Some((a as u32, b as u32))),
+        }
+    }
+
+    /// Cycle 210 (w1-tabset-narrow): the narrowed candidate list of a `set`-re-targeted pd-mode signal table object
+    /// `n` (a `tabread~` / `tabread4~` reader or a `tabwrite~` writer), computed once and cached in
+    /// [`QSim::tabsel_names`]: its own table at 0, then every constant-`set NAME`, then the declared tables the id
+    /// analysis's range reaches (`pd_tab_set_names_rt`'s order under the in-range predicate). A run-time `set $k`
+    /// (`rt` true) fed an id of an open range refuses here ([`PD_TAB_NAME_OPEN_REFUSAL`]). The selector indices
+    /// (`send_sig_tabsel`, `pd_sig_tab_set_rt`) and codegen's `alts` ([`super::QueuePlan::tabsel_names`]) both read
+    /// this list, so the queue's index `k + 1` and codegen's candidate `k` always name the same table. Returns the
+    /// list and whether a run-time `set $k` box re-targets it (`rt`).
+    pub(super) fn pd_sig_tab_names(
+        &mut self,
+        node: usize,
+        n: &Node,
+    ) -> Result<(Vec<String>, bool), String> {
+        let rt = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?.1;
+        // A box with only constant `set`s keeps every declared table, as before cycle 210 (the id analysis has no
+        // range to narrow it by): its narrowing is `None`.
+        let span = if rt { self.tab_name_range(node) } else { None };
+        let in_range = |syms: &SymTab, s: &str| match span {
+            None => true,
+            Some((a, b)) => syms.get(s).is_some_and(|i| (a..=b).contains(&i)),
+        };
+        let syms = &self.syms;
+        let names = super::pd_tab_set_names_rt(self.p, n, &|s| in_range(syms, s), true)?.0;
+        self.tabsel_names.insert(node, names.clone());
+        Ok((names, rt))
+    }
+
     /// The tables of control box `n` (`tabread` / `tabread4` / `tabwrite`) and, when a `set $k` is wired to it, its
     /// [`TabRt`]: the declared tables the id range names after the constant ones, then the range's other strings.
     /// A probe generation (every id possible) holds every declared table.
@@ -1024,28 +1060,9 @@ impl<'a> QSim<'a> {
         if !rt {
             return super::pd_tab_set_names(self.p, n);
         }
-        let nsyms = self.syms.names().len() as i64;
-        // `Some(None)`: every declared table is a candidate (a probe generation, or no site sends the box an id: its
-        // `set`s are constant); `Some(Some(range))`: the analysis's id range; `None`: an open range.
-        let dom = self
-            .mkfn
-            .doms
-            .get(&(node, makefilename::MkKind::Name(0)))
-            .cloned();
-        let span: Option<Option<(u32, u32)>> = if self.mkfn.probe {
-            Some(None)
-        } else {
-            match dom {
-                None => Some(None),
-                Some(iv) => makefilename::int_span(&iv, 4_294_967_296.0)
-                    .filter(|(a, b)| {
-                        *a >= 0 && *b < nsyms && ((*b - *a) as usize) < makefilename::MKFN_SET_CAP
-                    })
-                    .map(|(a, b)| Some((a as u32, b as u32))),
-            }
-        };
-        // An open range names no table here: the `set` that carries the id refuses ([`PD_TAB_NAME_OPEN_REFUSAL`]).
-        let span = span.unwrap_or(Some((1, 0)));
+        // `None`: every declared table is a candidate; `Some((a, b))`: the analysis's id range (`(1, 0)` when open:
+        // the `set` that carries the id refuses, [`PD_TAB_NAME_OPEN_REFUSAL`]).
+        let span = self.tab_name_range(node);
         let in_range = |syms: &SymTab, s: &str| match span {
             None => true,
             Some((a, b)) => syms.get(s).is_some_and(|i| (a..=b).contains(&i)),
@@ -1150,10 +1167,13 @@ impl<'a> QSim<'a> {
         c: u32,
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
+        // `name_span` records the id in a probe generation and refuses an open range (the selector cannot be built);
+        // `pd_sig_tab_names` then gives the narrowed candidate list codegen shares (own at 0, the id range's declared
+        // tables after the constant ones). An id in the range but naming no declared table selects the sentinel.
         let span = self
             .name_span(n, node, makefilename::MkKind::Name(0), v, out)
             .map_err(|_| cerr(n, &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL)))?;
-        let names = super::pd_tab_set_names_rt(self.p, n, &|_| true, true)?.0;
+        let names = self.pd_sig_tab_names(node, n)?.0;
         let sentinel = names.len();
         // In a probe generation (`span` None) the id is recorded by `name_span`; the chain below still stores the
         // selector so the probe renders the selected read.
