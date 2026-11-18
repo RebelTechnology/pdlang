@@ -219,7 +219,7 @@ fn each_unbuilt_set_is_refused_by_name() {
         ),
         (
             one("set \\$1"),
-            "`tabread` with a `set` whose argument is not one constant plain symbol (message box node 6)",
+            "`tabread` with a `set` whose argument is not one constant plain symbol",
         ),
         (
             one("set tz"),
