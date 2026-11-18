@@ -353,7 +353,7 @@ pdlang_process(ctx, block, bs); /* block[0..bs) = left, block[bs..2*bs) = right 
 
 **Parameters.** A `[r Name @hv_param min max default]` is a parameter the host sets, and an `@hv_event` receive takes a bang.
 The patch describes them: `pdlang_param_info(i, &info)` returns, for entry `i`, the name, a hash of the name, the kind (0 parameter
-in, 1 parameter out, 2 event in, 3 event out) and the minimum, maximum and default; `pdlang_param_info(0, NULL)` returns how
+in, 1 parameter out, 2 event in, 3 event out, 4 a plain `[r Name]` the host may send to, listed after the others) and the minimum, maximum and default; `pdlang_param_info(0, NULL)` returns how
 many entries there are. The loop of `main.c`:
 
 ```c from=examples/host-c/main.c

@@ -10,7 +10,7 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
 
 /// D102 (cycle 52), changed by cycle 93 (B-OP7 (c)): a CONNECTED receive with no in-patch sender is a HOST receiver on the
 /// run-time queue (it used to be lowered as one that never fires, with a warning): five dispatch targets per name (a bang and
-/// 1..4 floats), the same hash as hvcc's, no descriptor entry, no warning; cycle 94 (B102): a bus WITH a sender gets the same
+/// 1..4 floats), the same hash as hvcc's, a type-4 descriptor entry, no warning; cycle 94 (B102): a bus WITH a sender gets the same
 /// five targets; the loadbang trace is target 0's.
 #[test]
 fn hostless_receive_is_a_host_receiver() {
@@ -25,9 +25,16 @@ fn hostless_receive_is_a_host_receiver() {
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
     let q = p.queue.expect("a queue plan");
     assert_eq!(q.plain_host, vec![(5, "nobody".to_string())]);
-    assert!(
-        q.params.is_empty(),
-        "hvcc's getParameterInfo lists no plain receive"
+    assert_eq!(
+        q.params
+            .iter()
+            .map(|x| (x.name.as_str(), x.ptype, x.hash))
+            .collect::<Vec<_>>(),
+        vec![
+            ("bus", 4, hv_hash_str("bus")),
+            ("nobody", 4, hv_hash_str("nobody"))
+        ],
+        "a type-4 entry per plain host receiver, by name"
     );
     let h = hv_hash_str("nobody");
     let shapes: Vec<Vec<QShape>> = q

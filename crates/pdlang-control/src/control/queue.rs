@@ -392,13 +392,14 @@ pub struct QueuePlan {
     /// Cycle 54: queue nodes reserved for host messages (0 = no host target: the layout and IR
     /// of every earlier queue patch are unchanged).
     pub host_nodes: u32,
-    /// Cycle 58 (B60 step 3): the exported parameter descriptor (`pdlang_param_info`), empty for
-    /// a patch without an extern receive / send (no symbol is emitted then).
+    /// The exported parameter descriptor (`pdlang_param_info`): hvcc's entries (extern receives, out parameters, out
+    /// events), then one type-4 "receive in" entry per other host receiver, by name. Empty when the patch has neither
+    /// (no symbol is emitted then).
     pub params: Vec<HostParam>,
-    /// Cycle 93 (B-OP7 (c)): the plain host receivers (a `r NAME` nothing in the patch sends to), as (the first receive of the
+    /// The plain host receivers (a `r NAME` nothing in the patch sends to), as (the first receive of the
     /// name in the user's patch numbering, name). Each is a host target (floats 1..=4 and a bang) addressed by the hash of its
-    /// name, with NO descriptor entry (hvcc's getParameterInfo lists externs only). Only the render ABI reads it (a warning:
-    /// it has no host input); no layout or code depends on it.
+    /// name, and has a type-4 entry in `params` (hvcc's getParameterInfo lists externs only). Only the render ABI reads this
+    /// list (a warning: it has no host input); no layout or code depends on it.
     pub plain_host: Vec<(usize, String)>,
     /// Cycle 94 (B102): receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
     /// plan could NOT make host targets because the larger dispatch program broke a queue bound (the plan was built without
