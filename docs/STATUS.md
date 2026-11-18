@@ -351,7 +351,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `text define` `set` / `addline` from a message box (libpd / pdlang): its symbol atoms `;` / `,` (`\\\;` in the file) end lines | PASS |
 | A message box's symbol atom `;` / `,` (libpd / pdlang): one atom of its message, printed `\;` / `\,` as Pd's `print` | PASS |
 | A written text (libpd / pdlang): `text search` (keys, relations, `range`), `text get` with its field number / count from inlets | PASS |
-| `text` in libpd / pdlang mode: `fromlist`, `sort`, the pointer outside `print`, a name inlet, `sequence`'s `auto` / `tempo` | refused |
+| `text` client (libpd / pdlang): the name inlet fed a bounded run-time symbol id or a constant `symbol`, an unknown id posts Pd's line | PASS |
+| `text` in libpd / pdlang mode: `fromlist`, `sort`, the pointer outside `print`, `sequence`'s name inlet or `auto` / `tempo` | refused |
 | A written text (libpd / pdlang): `tolist`, `sequence`, more than 64 shapes, `-k` lines past 64 | refused |
 | `makefilename` (libpd / pdlang): glibc's strings of a constant, of an analysed bounded float or of a finite symbol set, as ids | PASS |
 | `makefilename` (libpd / pdlang): an open input, a run-time `set` format, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
