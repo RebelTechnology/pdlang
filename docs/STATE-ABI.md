@@ -13,6 +13,11 @@ anchor's IR/object are byte-identical to before (proof:
 int32_t pdlang_ctx_size(void);                         /* bytes to allocate, a multiple of 16, >= 16 */
 void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state cell + k-rate constant */
 void    pdlang_process(void *ctx, float *out, int32_t n); /* ONE block: out[0..n) = L, out[n..2n) = R */
+/* cycle 203 (DESIGN-memory.md B2), host-placed blocks: the block table and the per-block init. In EVERY ctx
+   module (operator decision Q1a). pdlang_init(ctx) is now a wrapper that fills blocks[i] = ctx + offset_i (the
+   back-to-back offsets, block-table order) and calls pdlang_init_blocks, so a single-tier host is unchanged: */
+int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);  /* the block table; returns the count */
+void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i] = block i's base (its size/align/offset from the table) */
 /* cycle 54, only in a patch with a host receiver (see "Host message input" at the end): */
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
 /* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object or (cycle 89) a user
@@ -79,6 +84,23 @@ the hot block in allocation order, each at the next 16-byte boundary and a multi
 is the end of the last block (at least 16). So the slot orders below are the hot block's, with each large slot (a
 delay ring `delT_buf`, a `pdfexprI_st` of 256 words or more, a large control table `tabT_buf`, ...) moved after it. A
 module with no such slot has the single hot block, the layout below unchanged.
+
+**Host-placed blocks (cycle 203, DESIGN-memory.md 2.3, 3.1, 3.2; B2).** A tiered host may place each block where it
+wants. `pdlang_block_info(index, info)` reports the block table (`info == NULL` returns the count, an out-of-range
+index leaves `info` untouched, as `pdlang_param_info`): per block `{const char *name; uint32_t size; uint32_t align;
+int32_t access; uint32_t per_sample; uint32_t offset}`, with `align` 16, `access` `PDLANG_ACCESS_SAMPLE` (0) or
+`PDLANG_ACCESS_CONTROL` (1, from B5), `per_sample` an estimate used only to rank blocks, and `offset` the block's byte
+offset in the back-to-back layout `pdlang_init(ctx)` uses. Block 0 is the hot block; every other block follows by
+descending `per_sample`, ties smallest-first (the block number is its `blocks[i]` index, a stated contract). The host
+allocates each block (its `size`, 16-aligned) and calls `pdlang_init_blocks(blocks, sr)` with `blocks[i]` block `i`'s
+base, then `pdlang_process(blocks[0], out, n)` (`blocks[0]` is the hot block, the pointer every other entry point
+takes). Each non-hot block's base is kept in a **base-pointer word** in the hot block (two 4-byte words, a pointer on
+every target, `align 4`): `pdlang_init_blocks` stores `blocks[i]` there and initialises the block through it, and
+`pdlang_process` / `pdlang_send_message` / the queue functions load it once and address the block from it. A single-tier
+host keeps calling `pdlang_ctx_size` / `pdlang_init(ctx)`: `pdlang_init` fills a stack array `blocks[i] = ctx +
+offset_i` and calls `pdlang_init_blocks`, so the output is bit-identical to a flat ctx. The block API is in EVERY ctx
+module (operator Q1a), so a module with one block exports it with a one-entry table. Lifetime rules 1-5 hold per block
+(the host owns and frees each; the 0xA5 garbage rule holds per block).
 
 | order | slots | type | per |
 |---|---|---|---|

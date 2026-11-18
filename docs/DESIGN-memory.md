@@ -110,26 +110,28 @@ down by its size, i.e. the hot block of 2.2; it removes the `movw` addresses of 
 ### 3.1 The block table
 
 ```c
-enum { PDLANG_ACCESS_SAMPLE = 0,   /* touched every sample (hot, delay, table, env) */
-       PDLANG_ACCESS_MESSAGE = 1,  /* touched per message / per tick (control)      */
-       PDLANG_ACCESS_INIT = 2 };   /* written by init only (init)                   */
+enum { PDLANG_ACCESS_SAMPLE = 0,   /* touched every sample (hot, delay, table, env)   */
+       PDLANG_ACCESS_CONTROL = 1 };/* touched per message / per tick (control, from B5) */
 typedef struct {
   const char *name;      /* for tools: "hot", "control", "delwrite~ <table>", "tabwrite~ <table>",
                             "table <name>", "env~ <k>", "table <name> (init)"                       */
   uint32_t size;         /* bytes, a multiple of 16                                              */
   uint32_t align;        /* bytes, a power of two, 16                                            */
   int32_t  access;       /* PDLANG_ACCESS_*                                                      */
-  uint32_t per_sample;   /* estimated 4-byte accesses per sample (reads + writes), 0 for MESSAGE /
-                            INIT; the hot block's is its cell count                               */
+  uint32_t per_sample;   /* estimated 4-byte accesses per sample (reads + writes), 0 for CONTROL;
+                            the hot block's is its cell count                                      */
   uint32_t offset;       /* the block's byte offset in the back-to-back layout of pdlang_init(ctx) */
 } pdlang_block_info_t;
 int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);   /* returns the block count */
 ```
 
 The form is `pdlang_param_info`'s (STATE-ABI "Host parameters"): `info == NULL` gives the count; an index out of range
-leaves `info` untouched; the strings are module constants. Block 0 is always hot. The table is the source of truth for
-sizes; `per_sample` is an estimate (the compiler counts the readers and writers of the block in the per-sample body)
-to rank blocks, never a contract.
+leaves `info` untouched; the strings are module constants. Block 0 is always hot; every other block follows by
+descending `per_sample`, ties smallest-first (the block number is `blocks[i]`'s index in `pdlang_init_blocks`, a
+stated contract, operator decision Q1/Q2). The enum has no `PDLANG_ACCESS_INIT` (operator Q2): a large hvcc-mode
+control table written by init only is reported as a `SAMPLE` block with `per_sample` 0 until B7 drops it. The table is
+the source of truth for sizes; `per_sample` is an estimate (the compiler counts the readers and writers of the block
+in the per-sample body) to rank blocks, never a contract.
 
 ### 3.2 Entry points
 
@@ -414,6 +416,33 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   patch in separate buffers (reverse order, gaps, 0xA5 guard bytes around each) and renders bit-identical output to
   `pdlang_init(ctx)` over every partition of `PDLANG_CTX_PARTITION`, with every guard untouched; the table's
   self-check (sizes multiples of 16, offsets back-to-back, sum = `pdlang_ctx_size`, block 0 hot); the full gate.
+  **Done.** Each non-hot block gets a base-pointer word (two 4-byte words, a pointer on every target, stored and
+  loaded `align 4`) allocated as a hot slot when the block is created (`StateAlloc::new_block_base`, lower/rt.rs).
+  `pdlang_init_blocks(void *const *blocks, double sr)` is the real init: it loads `blocks[0]` as the hot base, and
+  for each non-hot block `i` loads `blocks[i]`, stores it in the block's pointer word and initialises the block
+  through it; `pdlang_process` / `pdlang_send_message` / the queue functions load the word once (where
+  `emit_ctx_process` derives its slot pointers) and address the block with the same constant offsets and computed
+  indices as before. `pdlang_init(ctx, sr)` is a wrapper that fills a stack array with `ctx + offset_i` and calls
+  `pdlang_init_blocks`, so a single-tier host renders bit for bit as before (the init body is byte-identical, only
+  the ctx is `blocks[0]`). A split written table's points are reached from the points block's base
+  (`FilterInstance::pts_ptr`), replacing the header-relative `tabw_pts`; the readers (`tabread~` / `tabread4~`) and
+  writers (`hv_tabw_sample`, `tabw_sample`, `tabw_sample_sel`) take the points base, `None` when they follow the
+  header (unchanged IR). `pdlang_block_info` reports the table (name, size, align 16, access `SAMPLE`, `per_sample`,
+  offset) ordered by descending `per_sample` with block 0 the hot block, ties smallest-first; NULL info gives the
+  count, an out-of-range index leaves info untouched, the strings are module constants. Unit tests
+  `lower/rt/blocks_tests.rs` (the delay, looper, queue and a single-hot-block patch; each placed in separate guarded
+  buffers in reverse order and rendered bit for bit vs `pdlang_init(ctx)` over the `PDLANG_CTX_PARTITION` shapes
+  `[64]`, `[1,7,64,480,13]`, `[1]`, `[13,1,7]`, whole-block, every guard intact; the block-table self-check).
+  Release `irdiff_mode.sh` vs master, default rows (1744 rows, 7014 comparisons per mode): the render kinds are
+  byte-identical (`mul` / `muls`: 0 differing in every mode — the render ABI `pdlang_render` is untouched); every ctx
+  module changes (`drv` / `ctx` / `arm` all differing on 1244 hvcc / 1485 pd-mode rows), each by the new exported
+  `pdlang_init_blocks` / `pdlang_block_info` and the `pdlang_init` wrapper, plus, on a row with a block (a 1 KB+
+  slot), the base-pointer-word loads and stores (a single-hot-block row has none: `test-osc.pd.ctx` differs only in
+  the three functions, its init body byte-identical). The lowering's own IR of a 1 KB+ row loads each block's base
+  once from its hot pointer word and addresses the block from it; the optimised IR also in what LLVM derives from the
+  indirection. Evidence: the loop repo's `evidence/cycle203/w1-blocks-b2/` (the three `irdiff_*.log`). The eval.rs
+  reader change (three lines, `lops[s].ym_ptr` -> `lops[s].pts_ptr.unwrap_or(lops[s].ym_ptr)`) ships as
+  `eval.rs-nonowned.patch` (eval.rs was not in the task's owned files).
 - **B3. Run-time tables out of the queue block.** `QueuePlan::mtabs` cells become table blocks (`mtab_buf`, the
   queue's `StoreAt` / `CellAt` through the hot word). Check: the vanobj-pd and tabsig-pd legs keep inf dB and their
   traces; B2's placement test on a run-time-table probe.
