@@ -3508,8 +3508,6 @@ text buffer 'NAME'` and does nothing more. The mechanism copies section 71's `ar
   stay refused over a written text, so a patch with a fed writer and a fed `tolist` is refused.
 - **Not built.** `text sequence` (its state names one text): `PD_TEXT_NAME_INLET_REFUSAL`; the `-s` struct client and the
   pointer outlet (unchanged); an object with no outlets wired to the inlet (`print`; Pd cannot make the connection).
-  A patch with a `text insert` and a counter-driven `makefilename` was refused by the interval analysis in a
-  measurement made while building the probes (cause not investigated; p206f uses `text set` / `size` / `delete`).
 - **hvcc** keeps its refusal of the whole class; the hvcc-mode release irdiff over the default rows is 0 differing of 7126
   comparisons; libpd and pdlang differ only on the ten p206 probes (40 comparisons), which master refuses.
 
@@ -3519,3 +3517,35 @@ b `get`, c `tolist`, d `search`, e `set` read back by `get`, f `set` / `size` / 
 beside the ids, j `size` and `get` of one id; each inf dB with a line-exact trace in both pd modes. Unit tests:
 `control/textname_tests.rs` (three fail on the parent commit with the old refusal). `vanilla-inv` and `tabsig-pd` pass
 unchanged.
+
+## 73. The fed-name ordering trap in the plan routing (cycle 207, backlog ff49ef57, docs/DESIGN-symbols.md step S5 part 2b)
+
+A libpd / pdlang-mode patch may carry more than one fed-name feature at once: a run-time name switch
+(`symvals::pd_name_switches`: a nameless `send` / `value`, a `;` target `$k`, an `array` or `text` client name inlet,
+sections 68, 71, 72) together with a `text` client or a `makefilename` (section 67). Two things hold.
+
+- **Routing.** `ControlPlan::build`'s pd-mode routing (`plan.rs`) tests one feature per branch; every branch ends in
+  `tabw_queue_plan` (the run-time queue). The `pd_name_switches` fallthrough now comes AFTER the `array` / `text` /
+  `makefilename` branches, so a name-switch patch that also has one of those boxes runs that box's own shape refusal
+  and its refusal names the box, not the switch. The queue path is unchanged; only the branch a combined patch takes,
+  and so the refusal it reports, changes. (`build_queue` re-checks each box, so the routing order never changed which
+  patches lower -- it is a guard for the next fed-name feature and for a correct refusal text.)
+- **Interval analysis and a written text.** A `text insert` (or any `text` write) shifts the text's line slots: a
+  dynamic-index `StoreAt` of the new line, then a plain `Store` / `Load` copy of the slots one place, with the line
+  count cell incremented each tick. The plain copy reads one slot and writes another, and the count grows without
+  bound, which drove Rule I's fixpoint (`range_facts`, section 41) into a widening oscillation that never settled, so
+  the rule gave up and every `makefilename` input went open -- a bounded counter into a `makefilename` beside the
+  written text was refused as an open input (`PD_MKFN_OPEN_REFUSAL`). A `StoreAt` span is wild in Rule I now
+  (`range_wild_cells`, `range.rs`): a cell written at a dynamic index holds an unknown one of the span's values, so a
+  load of it, and a plain copy that reads it, is TOP. The analysis then settles and the counter keeps its bound. This
+  matches the rule's documented intent (a cell something other than `Store` writes is TOP) and leaves every other
+  patch's IR unchanged (the release irdiff over the default rows is 0 differing in hvcc, libpd and pdlang mode).
+
+Probes: `harness/testdata/nametrap-cycle207/probes` (p207, nine; the `vanobj-pd` leg), a counter-driven `makefilename`
+naming a `send` / a `;` target / a nameless `value` / a `text` client's name inlet, each beside a constant-named
+`text insert` / `set` / `size` / `delete`; each inf dB with a line-exact trace in both pd modes. Unit tests:
+`control/nametrap_tests.rs` (a constant-named `text insert` beside a counter-driven `makefilename` lowers now and
+fails on the parent commit with `PD_MKFN_OPEN_REFUSAL`; a run-time text name beside a written text lowers; an open
+`makefilename` input is still refused; a name switch with a bad `text` client names the `text`). hvcc keeps every
+fed-name feature refused.
+
