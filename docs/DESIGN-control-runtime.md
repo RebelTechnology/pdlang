@@ -3476,12 +3476,36 @@ include an id no table binds (the `couldn't find named array` line); each inf dB
 modes. Unit tests: `control/arrname_tests.rs`. `vanilla-inv` is unchanged (the `array` objects were already lowered,
 209 of 241).
 
+**Built: class (3), the signal readers** `tabread~` and `tabread4~` (cycle 208, w1-sigtabname). A run-time `set $k`
+into their inlet 0 re-targets them, through the same candidate set and id analysis as the control readers.
+
+- **Candidates and switch.** The box's selector cell (its `tabosc4~`-style cell, `QueuePlan::tabo_cells`) holds 0
+  (its own table), `k + 1` (candidate `k`) or `names.len()` (an id no declared table binds). The candidate list is
+  deterministic on both the queue and the codegen side (`pd_tab_set_names_rt` with every declared table), so the
+  codegen builds the per-sample read alts (`TabSig::alts`, eval/tabsig.rs) independently and the selector indices
+  line up; the queue's switch (`QSim::pd_sig_tab_set_rt`, symvals.rs) maps each id of the analysed range to its
+  candidate's index by a `QCond::BitsEq` chain.
+- **Unknown names.** Unlike the control readers (which post `"%s: no such array"` on each float), Pd's signal readers
+  post it once at the `set` (`arrayvec_set` -> `arrayvec_testvec`, src/d_array.c, when DSP is running) and then read 0
+  (`tabread_tilde_perform` with `recover = 0` returns zeros). The switch therefore posts the error in the `set`
+  branch and stores the sentinel index; the codegen's last `alts` entry (empty points) reads 0.
+- **Refused.** An id range the analysis does not bound or wider than `MKFN_SET_CAP` (`PD_TAB_NAME_OPEN_REFUSAL`); a
+  `set` that is not one constant plain symbol nor a run-time id (a `$1` fed a bang / number, several atoms); a
+  candidate a `tabwrite~` writes (a re-targeted reader over a written table is not built); `pd_tab_set_names` (the
+  constant-only helper, shared with the codegen alt builder for a constant `set`) keeps its `set $k` refusal.
+
+Probes (`harness/testdata/tabsigname-cycle208/probes`, the `vanobj-pd` leg): p208a `tabread~`, b `tabread4~` with an
+id no table binds, c a `t a` relay, d a `[symbol]` box, e a constant `set` beside the id, f a `[symbol]` box with an
+unknown name, g candidates of different lengths, h one `set` box into `tabread~` and `tabread4~`; each inf dB with a
+line-exact trace (including the `no such array` lines) in both pd modes. Unit tests: `control/tabsigname_tests.rs`.
+
 **Left.**
 
 - The `text` client's name inlet from an id: built in section 72.
-- The signal readers `tabread~`, `tabread4~`, `tabwrite~`: the per-sample candidate dispatch is `TabSig::alts` /
-  `TabW::alts` (crates/pdlang-codegen/src/lower/eval/tabsig.rs), which calls `pd_tab_set_names`; they need the
-  `_rt` candidates and the unknown-name case.
+- The signal writer `tabwrite~`: the per-sample candidate dispatch is `TabW::alts` / `tabw_sample_sel`
+  (crates/pdlang-codegen/src/lower/eval/tabsig.rs), built from `tabw_alts`, which still calls `pd_tab_set_names` (the
+  constant-only helper); a run-time `set $k` writer needs the `_rt` candidates, the unknown-name case on the write
+  side (write nothing) and the writer-slot plumbing in build.rs / abi.rs (backlog `37c63bd3`).
 
 ## 72. A `text` client's name inlet from a run-time symbol id in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
 

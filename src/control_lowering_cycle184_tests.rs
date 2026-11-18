@@ -1383,14 +1383,17 @@ mod sigset_cycle169 {
                 patch("tabread~", "#X msg 0 0 set;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
                 "with a `set` with no argument (message box node 11",
             ),
-            // A `set` whose argument is not one constant plain symbol: a `$1`, then two atoms.
+            // A `set` whose argument is not one constant plain symbol: a `$1` fed a bang (Pd's `$1` -> 0, a float),
+            // then two atoms. Cycle 208 (w1-sigtabname): the signal reader now accepts a run-time `set $k` id, so a
+            // `set` that is neither one constant plain symbol nor a run-time id is refused at the queue dispatch
+            // (qsim.rs `send_sig_tabsel`), naming the reader rather than the message box.
             (
                 patch("tabread~", "#X msg 0 0 set \\$1;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
-                "with a `set` whose argument is not one constant plain symbol (message box node 11",
+                "`tabread~` with a `set` whose argument is not one constant plain symbol",
             ),
             (
                 patch("tabread~", "#X msg 0 0 set ta tb;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
-                "with a `set` whose argument is not one constant plain symbol (message box node 11",
+                "`tabread~` with a `set` whose argument is not one constant plain symbol",
             ),
             // A `set` naming no table of the patch.
             (

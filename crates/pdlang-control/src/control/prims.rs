@@ -1905,7 +1905,7 @@ pub(crate) fn pd_declared_tables(patch: &Patch) -> Vec<String> {
 /// constant ones. `resize_check` refuses a box with more than one table one of which `array size` resizes (the
 /// queue's lowering is not built for it); a caller that only asks which tables the box may write passes `false`. The
 /// signal readers call [`pd_tab_set_names`], which refuses a `set $k` as before.
-pub(crate) fn pd_tab_set_names_rt(
+pub fn pd_tab_set_names_rt(
     patch: &Patch,
     n: &Node,
     rt_ok: &dyn Fn(&str) -> bool,

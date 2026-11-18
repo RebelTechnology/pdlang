@@ -354,9 +354,16 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     operation (`QSim::pd_array_missing_q`), and an open or over-cap range is refused (`PD_ARRAY_NAME_OPEN_REFUSAL`).
     Probes: `harness/testdata/arrname-cycle205/probes` (p205, ten); unit tests: `control/arrname_tests.rs`.
     docs/DESIGN-control-runtime.md section 71.
-    **Left:** the signal readers `tabread~`, `tabread4~`, `tabwrite~` (`pd_tab_set_names` keeps its refusal; the per-sample
-    dispatch is `TabSig::alts` / `TabW::alts` in `crates/pdlang-codegen/src/lower/eval/tabsig.rs`). `vanilla-inv` is
-    unchanged: the table objects are already lowered (209 of 241).
+    **Built too: the signal readers `tabread~`, `tabread4~`** (`symvals.rs` `pd_sig_tab_set_rt`;
+    `eval/tabsig.rs` `pd_table_w`, the run-time candidate alts and the no-such-array sentinel). A run-time `set $k`
+    into their inlet 0 re-targets them among the declared tables the analysed id range names, the switch storing the
+    candidate's index in the reader's selector cell (0 its own table, `k + 1` candidate `k`, `names.len()` an id no
+    declared table binds). Unlike the control readers, the signal readers post `error: NAME: no such array` once at
+    the `set` (Pd's `arrayvec_set` -> `arrayvec_testvec`, d_array.c) and then read 0, not on each sample. Probes:
+    `harness/testdata/tabsigname-cycle208/probes` (p208, eight); unit tests: `control/tabsigname_tests.rs`.
+    docs/DESIGN-control-runtime.md section 71. **Left:** the writer `tabwrite~` (`tabw_alts` keeps `pd_tab_set_names`,
+    the constant-only variant; a run-time `set $k` writer needs the candidate alts and the no-such-array sentinel on
+    the write side, backlog `37c63bd3`). `vanilla-inv` is unchanged: the table objects are already lowered (209 of 241).
   - **S5 part 2b, `text` client name inlet.** A `text get` / `size` / `tolist` / `search` / `set` / `insert` /
     `delete` whose name inlet (its rightmost) is fed holds its current text in a cell: a `symbol <id>` (bounded by the
     symbol-value analysis) or a constant `symbol NAME` stores it, a message into inlet 0 dispatches to the client's
