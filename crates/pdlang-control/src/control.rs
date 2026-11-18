@@ -65,7 +65,7 @@ pub use ops::{
 };
 mod prims;
 pub use prims::pd_array_quantile;
-pub(in crate::control) use prims::pd_tab_set_names_rt;
+pub use prims::pd_tab_set_names_rt;
 pub use prims::TableDef;
 pub(crate) use prims::{
     atom_hash, is_pd_array_box, is_value_obj, pd_array_count_dyn, pd_array_name_inlet,

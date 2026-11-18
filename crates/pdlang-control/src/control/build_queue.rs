@@ -9,7 +9,7 @@ use super::{
     init_priority, is_hv_init_recv, is_midi_in_obj, is_midi_in_recv, is_pd_array_box, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, line_words, lower_midi_remote_sends, order_init,
     pd_array_count_dyn, pd_array_onset_dyn, pd_array_specs, pd_bind_serial, pd_biquad_list,
-    pd_mtab_init, pd_sigset_box, pd_tab_set_names, pend_walk_cap, plain_host_recvs_all,
+    pd_mtab_init, pd_sigset_box, pd_tab_set_names_rt, pend_walk_cap, plain_host_recvs_all,
     q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
     q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
     random_seed_map, recv_bound, refused_reason, runtime_named_sender, snapshot_signal_order,
@@ -2435,7 +2435,7 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
 /// constant `set NAME` re-targets — a `tabread~` / `tabread4~` reader or a `tabwrite~` writer — i.e. a `set` message
 /// box ([`pd_sigset_box`]) is wired to its inlet 0. For a reader every control edge into it must be such a box (a
 /// reader takes nothing else into inlet 0); a writer also takes `bang` / `start` / `stop`, so it needs only one such
-/// box. The queue gives it one selector cell (0 its own table, `k + 1` its candidate `k`, [`pd_tab_set_names`]' order
+/// box. The queue gives it one selector cell (0 its own table, `k + 1` its candidate `k`, [`pd_tab_set_names_rt`]' order
 /// without its own table), stored with the `tabosc4~` phase cells in `QueuePlan::tabo_cells` (a node is one class: no
 /// node has both); the signal side uses it every sample (lower/eval/tabsig.rs `tabsig_read_sel` / `tabw_sample`).
 /// hvcc mode: never.
@@ -2452,12 +2452,17 @@ pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
     if n.name == "tabwrite~" {
         // Cycle 170: a `tabwrite~` re-targeted by at least one `set` box on inlet 0 (its other edges are its
         // commands, checked by the writer path). A `set` box naming no real alternative table (an invalid or own-only
-        // name) is not a re-target: it falls through to the writer path's existing `set` refusal.
+        // name) is not a re-target: it falls through to the writer path's existing `set` refusal. Cycle 208
+        // (w1-sigtabname): a run-time `set $k` re-targets it too (`pd_tab_set_names_rt`: `rt` true, or more than one
+        // name).
         let has_box = p
             .edges
             .iter()
             .any(|e| e.dst_node == n.index && pd_ctl_edge(p, e) && is_set_box(e));
-        return has_box && pd_tab_set_names(p, n).map(|v| v.len() > 1).unwrap_or(false);
+        return has_box
+            && pd_tab_set_names_rt(p, n, &|_| true, false)
+                .map(|(v, rt)| rt || v.len() > 1)
+                .unwrap_or(false);
     }
     if matches!(n.name.as_str(), "tabread~" | "tabread4~") {
         let mut saw = false;

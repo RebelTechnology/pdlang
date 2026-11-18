@@ -611,6 +611,10 @@ impl<'a> QSim<'a> {
                 && n.kind == NodeKind::Object
                 && matches!(nm, "tabread" | "tabread4" | "tabwrite")
                 && self.p.compat.follows_pd())
+            // a signal table reader's `set <id>` (cycle 208, w1-sigtabname; its selector switch, `pd_sig_tab_set_rt`)
+            || (inlet == 0
+                && self.p.compat.follows_pd()
+                && super::build_queue::q_tabsel_target(self.p, n))
             // an `array` box's table-name inlet (`QSim::pd_array_name_rt_q`)
             || (self.p.compat.follows_pd()
                 && super::prims::pd_array_rt_name_inlet(self.p, n) == Some(inlet))
@@ -1124,6 +1128,55 @@ impl<'a> QSim<'a> {
                 atoms,
             },
         )
+    }
+
+    /// Cycle 208 (w1-sigtabname): a run-time `set <id>` into a `set`-re-targeted signal reader / writer (`tabread~` /
+    /// `tabread4~` / `tabwrite~`), its selector cell `c`. The id selects the candidate's index in the box's
+    /// deterministic candidate list (own at 0, [`super::pd_tab_set_names_rt`]'s `|_| true` order from 1): a
+    /// `QCond::BitsEq` chain on the id, each case storing the index. Pd's `arrayvec_set` looks the name up at the
+    /// `set` (`arrayvec_testvec`, src/d_array.c): an id no declared table binds posts `"%s: no such array"` once
+    /// (not per sample, unlike the control reader) and the object then reads 0 / writes nothing — the selector
+    /// stores `names.len()`, the empty sentinel (lower/eval/tabsig.rs `tabsig_read_sel`, `tabw_sample_sel`). An id
+    /// range the analysis does not bound is refused ([`PD_TAB_NAME_OPEN_REFUSAL`]).
+    pub(super) fn pd_sig_tab_set_rt(
+        &mut self,
+        node: usize,
+        n: &Node,
+        v: &QV,
+        c: u32,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let span = self
+            .name_span(n, node, makefilename::MkKind::Name(0), v, out)
+            .map_err(|_| cerr(n, &super::pd_reader_refusal(n, PD_TAB_NAME_OPEN_REFUSAL)))?;
+        let names = super::pd_tab_set_names_rt(self.p, n, &|_| true, true)?.0;
+        let sentinel = names.len();
+        // In a probe generation (`span` None) the id is recorded by `name_span`; the chain below still stores the
+        // selector so the probe renders the selected read.
+        let Some((a, b)) = span else {
+            // A probe records each possible id; build a chain over every declared name plus the sentinel.
+            let mut cases = Vec::new();
+            for (pos, s) in names.iter().enumerate() {
+                if let Some(id) = self.syms.get(s) {
+                    cases.push((id, vec![QStmt::Store(c, QV::K(pos as f32))]));
+                }
+            }
+            return self.id_chain(v, cases, Vec::new(), out);
+        };
+        let mut cases: Vec<(u32, Vec<QStmt>)> = Vec::new();
+        for id in a..=b {
+            let s = self.syms.names()[id as usize].clone();
+            let body = match names.iter().position(|t| *t == s) {
+                Some(pos) => vec![QStmt::Store(c, QV::K(pos as f32))],
+                None => {
+                    let mut b = vec![QStmt::Store(c, QV::K(sentinel as f32))];
+                    self.pd_tab_no_array(&s, &mut b)?;
+                    b
+                }
+            };
+            cases.push((id, body));
+        }
+        self.id_chain(v, cases, Vec::new(), out)
     }
 }
 

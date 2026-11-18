@@ -39,9 +39,11 @@ pub(in crate::lower) struct TabSig {
     /// Cycle 147 (w2-tabwrite): the filter slot (`FilterKind::PdTab`) of the table's run-time copy when a
     /// `tabwrite~` writes it (the reader then reads [`TABW_BUF`] onwards of that slot), `None` for a read-only table.
     pub(in crate::lower) slot: Option<usize>,
-    /// Cycle 169 (w1-sigset): the other tables a constant `set NAME` into the reader's inlet 0 can point it at
-    /// (`pdlang_control::control::pd_tab_set_names` order, the reader's own table excluded; each with no `alts` of its own).
+    /// Cycle 169 (w1-sigset): the other tables a `set NAME` into the reader's inlet 0 can point it at
+    /// (`pdlang_control::control::pd_tab_set_names_rt` order, the reader's own table excluded; each with no `alts` of its own).
     /// Empty for every reader no `set` re-targets. The reader's selector cell holds 0 (its own table) or `k + 1`.
+    /// Cycle 208 (w1-sigtabname): a reader a run-time `set $k` re-targets has one extra entry last, with empty `data`:
+    /// the selector `names.len()` picks it for an id no declared table binds, and it reads 0 (Pd's unset array).
     pub(in crate::lower) alts: Vec<TabSig>,
 }
 
@@ -214,20 +216,23 @@ pub(in crate::lower) fn pd_table_w(
         ));
     }
     let (data, slot) = table_by_name(patch, reader, &name, mtabs)?;
-    // Cycle 169 (w1-sigset): the other tables a constant `set` can point the reader at (`pd_tab_set_names`' rule:
-    // the reader's own first, then each table a `set NAME` message box wired to inlet 0 names, in order). The
-    // candidates are read-only tables or tables a control `tabwrite` / `array set` writes (the queue's cells); one a
-    // `tabwrite~` writes is refused. (`pd_tab_set_names` refuses a candidate that `array size` resizes.)
+    // Cycle 169 (w1-sigset): the other tables a `set` can point the reader at, the reader's own first, then each
+    // candidate a `set` box wired to inlet 0 names, in `pd_tab_set_names_rt`' order. A constant `set NAME` names them
+    // directly; a run-time `set $k` (cycle 208, w1-sigtabname) names every declared table, so each is a candidate
+    // (`rt_ok` = every table). The candidates are read-only tables or tables a control `tabwrite` / `array set`
+    // writes (the queue's cells); one a `tabwrite~` writes is refused. (`pd_tab_set_names_rt` refuses a candidate that
+    // `array size` resizes.) The reader's selector cell holds 0 (its own table), `k + 1` (candidate `k`, [`TabSig::alts`]),
+    // or `names.len()` for a run-time id no declared table binds: the last `alts` entry (empty `data`) then reads 0,
+    // Pd's unset array (the `set` itself posts "no such array", control/symvals.rs `pd_sig_tab_set_rt`).
     let mut alts = Vec::new();
     if patch
         .edges
         .iter()
         .any(|e| e.dst_node == reader.index && sigset(e))
     {
-        for cand in pdlang_control::control::pd_tab_set_names(patch, reader)?
-            .into_iter()
-            .filter(|c| *c != name)
-        {
+        let (names, rt) =
+            pdlang_control::control::pd_tab_set_names_rt(patch, reader, &|_| true, true)?;
+        for cand in names.into_iter().filter(|c| *c != name) {
             let (cd, cs) = table_by_name(patch, reader, &cand, mtabs)?;
             if cs.is_some() {
                 return Err(refuse(
@@ -243,6 +248,17 @@ pub(in crate::lower) fn pd_table_w(
                 interp: reader.name == "tabread4~",
                 name: cand,
                 data: cd,
+                slot: None,
+                alts: Vec::new(),
+            });
+        }
+        // Cycle 208 (w1-sigtabname): a run-time `set $k` can name a string no declared table binds (Pd's "no such
+        // array"): one sentinel candidate with no points reads 0, as Pd's unset array does.
+        if rt {
+            alts.push(TabSig {
+                interp: reader.name == "tabread4~",
+                name: String::new(),
+                data: Rc::from(Vec::new()),
                 slot: None,
                 alts: Vec::new(),
             });
@@ -1440,6 +1456,11 @@ fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Optio
             NodeKind::Placeholder
                 if n.name == "msg" && pdlang_control::control::pd_sigset_box(patch, n) => {}
             NodeKind::Placeholder if n.name == "msg" => {
+                // A local `symbol NAME` box feeds a `[symbol]` run-time re-target (cycle 208, w1-sigtabname); it is a
+                // name source, not a table addresser, so it does not make `NAME` a run-time-written candidate.
+                if matches!(n.body.first().map(|s| s.as_str()), Some("symbol")) {
+                    continue;
+                }
                 let mut after_semi = false;
                 for t in &n.body {
                     let w = t.trim_end_matches(['\\', ',', ';']);
@@ -1575,17 +1596,22 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
         .into_float_value();
     let mut v = own;
     for (k, a) in t.alts.iter().enumerate() {
-        let vk = tabsig_sample_len(
-            module,
-            builder,
-            f32t,
-            i32t,
-            a,
-            x,
-            onset,
-            mtab_buf(builder, qrt, a),
-            mtab_len(builder, qrt, a),
-        );
+        // Cycle 208 (w1-sigtabname): a run-time `set $k`'s "no such array" sentinel (empty `data`) reads 0.
+        let vk = if a.data.is_empty() {
+            f32t.const_zero()
+        } else {
+            tabsig_sample_len(
+                module,
+                builder,
+                f32t,
+                i32t,
+                a,
+                x,
+                onset,
+                mtab_buf(builder, qrt, a),
+                mtab_len(builder, qrt, a),
+            )
+        };
         let hit = builder
             .build_float_compare(
                 F::OEQ,

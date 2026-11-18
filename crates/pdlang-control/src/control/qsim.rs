@@ -8,7 +8,7 @@ use super::{
     pd_array_onset_dyn, pd_array_random_boxes, pd_array_random_init_state, pd_array_range,
     pd_array_refusal, pd_array_specs, pd_array_sum, pd_binop, pd_biquad_list, pd_cvtt_i32,
     pd_garray_list, pd_line_init, pd_mtab_len_key, pd_random_msg, pd_random_seed_of,
-    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_tab_set_names,
+    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_tab_set_names_rt,
     pd_table_contents, pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop,
     pd_value_cell_node, pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label,
     random_seed_of, rt_binop, rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of,
@@ -1754,11 +1754,21 @@ impl<'a> QSim<'a> {
             return self.send_sig_table(node, n, inlet, msg, out);
         }
         let c = self.tabsel_cell[&node];
-        let names = pd_tab_set_names(self.p, n)?;
         match (inlet, msg) {
             (0, [QAtom::Sym(s), QAtom::Sym(x)]) if s == "set" && plain_symbol(x) => {
+                // The deterministic candidate list (own at 0, `pd_tab_set_names_rt` order): a constant `set NAME`
+                // stores NAME's index. A run-time `set $k` box makes the list run-time (`rt`), but a constant `set`
+                // among such boxes still names a table of the list.
+                let (names, rt) = pd_tab_set_names_rt(self.p, n, &|_| true, true)?;
                 match names.iter().position(|t| t == x) {
                     Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
+                    // A reader a run-time `set $k` re-targets has the empty sentinel last; a constant `set` naming no
+                    // declared table is Pd's "no such array" at the set, then reads 0 (cycle 208, w1-sigtabname). A
+                    // candidate that IS a declared table but not in `names` (reached another way) stays refused.
+                    None if rt && !pd_table_defined(self.p, x) => {
+                        self.pd_tab_no_array(x, out)?;
+                        self.push(out, QStmt::Store(c, QV::K(names.len() as f32)))
+                    }
                     None => Err(cerr(
                         n,
                         &format!(
@@ -1768,6 +1778,12 @@ impl<'a> QSim<'a> {
                         ),
                     )),
                 }
+            }
+            // Cycle 208 (w1-sigtabname): a run-time `set $k` (a `set $1` box fed a symbol id): the id selects the
+            // candidate's index in the selector cell (symvals.rs `pd_sig_tab_set_rt`); an id no declared table binds
+            // posts "no such array" and selects the empty sentinel (the signal side then reads 0).
+            (0, [QAtom::Sym(s), QAtom::Id(v)]) if s == "set" => {
+                self.pd_sig_tab_set_rt(node, n, &v.clone(), c, out)
             }
             _ => Err(cerr(n, PD_SIGOBJ_COUPLING_REFUSAL)),
         }
