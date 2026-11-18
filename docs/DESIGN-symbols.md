@@ -4,7 +4,7 @@ The design for symbols whose value is made while the patch runs: the blocker of 
 subcommands and a connected `symbolatom` (docs/VANILLA-SCOPE.md, "Priority (recorded use)" items 4 and 5). hvcc mode
 keeps its refusals (section 3). The build steps are section 5; step S1 is built (`crates/pdlang-control/src/control/symvals.rs`),
 steps S2 and S3 (`control/text.rs`), step S5 part 1 (`control/makefilename.rs`) and part 2a (the send-name switches in
-`control/symvals.rs`, `makefilename`'s `set`).
+`control/symvals.rs`, `makefilename`'s `set`) and part 2b for the control table readers.
 
 Measured basis: a census of every `makefilename`, `text` and `symbolatom` box in ELSE's 275 abstractions, cyclone's
 abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pdlang's `harness/` patches. Its script,
@@ -338,17 +338,19 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     from a non-constant source, `set` without one symbol. A run-time re-bind of `throw~` stays refused (the queue
     drives no `throw~`). Probes: `harness/testdata/mkfn-cycle198/probes` (p198, the `vanobj-pd` leg, one copying
     ELSE pvoc~'s `%s-$1` send name in an abstraction); unit tests: `control/sendname_tests.rs`.
-  - **Part 2b (left).** The table-name switches: `set $1` into readers (`tabread`, `tabread~`, `tabwrite`, ...),
-    `array` / `text` name inlets from any id (section 60's candidate tables generalised from constant `symbol`
-    boxes to an analysed id range). docs/DESIGN-control-runtime.md section 71. NOT built, blocked on files a
-    part-2b Worker task must own: a run-time re-target box (a `set $1` / `symbol $1` message box) is refused during
-    candidate resolution in `pd_tab_set_names` and `pd_array_names`
-    (`crates/pdlang-control/src/control/prims.rs`) — a `$1` argument is not a constant plain symbol — before any
-    owned-file switch runs, and the signal readers' per-sample candidate dispatch is in
-    `crates/pdlang-codegen/src/lower/eval/tabsig.rs`. Cycle 203's task (`w2-tabname-switch`) owned neither file;
-    the scope gap was escalated to the Planner (ESC18, an open escalation) and part 2b stays refused
-    (`QUEUE_SYMID_REFUSAL`, `PD_TAB_SET_REFUSAL`, the `array` name-inlet refusals), `vanilla-inv` unchanged at 209
-    of 241.
+  - **Part 2b, control readers (built); the rest left.** A run-time `set $k` into the control `tabread`, `tabread4`
+    and `tabwrite` (`symvals.rs` `pd_tab_names_q`, `pd_tab_set_rt`; `prims.rs` `pd_tab_set_names_rt`):
+    the box's candidate tables are its own, its constant `set` names and the declared tables the analysed id range
+    names; the `set` is a `QCond::BitsEq` chain on the id storing the table's index, an id of the range no
+    declared table binds is Pd's `error: NAME: no such array` print on each float, an id range that is open is
+    refused (`PD_TAB_NAME_OPEN_REFUSAL`). Probes: `harness/testdata/tabname-cycle204/probes` (p204, eight, the
+    `vanobj-pd` leg); unit tests: `control/tabname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
+    **Left:** the `array` / `text` name inlets from an id (`pd_array_names` still refuses a `symbol $1`: its
+    candidate specs are built before the queue's ranges exist, so they need the same deferred candidate set and a
+    print for Pd's "couldn't find named array"), and the signal readers `tabread~`, `tabread4~`, `tabwrite~`
+    (`pd_tab_set_names` keeps its refusal; the per-sample dispatch is `TabSig::alts` / `TabW::alts` in
+    `crates/pdlang-codegen/src/lower/eval/tabsig.rs`). `vanilla-inv` is unchanged: the table objects are already
+    lowered (209 of 241).
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)
