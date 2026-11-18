@@ -744,6 +744,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
             continue;
         }
+        // hvcc mode lowers `samplerate~` (libs/pd/samplerate~.pd) on the run-time queue, which expands it from
+        // the verbatim abstraction (plan.rs `hv_samplerate_entry`); the pd modes keep the class refused.
+        if n.kind == NodeKind::Object && n.name == "samplerate~" && !patch.compat.follows_pd() {
+            continue;
+        }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))

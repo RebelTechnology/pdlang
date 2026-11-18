@@ -1,5 +1,6 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
+use crate::pdparse::CompatMode;
 
 const CHAIN: &str = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 30 5;\n\
                          #X obj 10 50 print out;\n";
@@ -21,7 +22,6 @@ fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
         // `adc~` outside the ctx ABI is still hvcc-known only.
         ("#X obj 100 100 adc~;", "PdParser.__PD_CLASSES"),
         ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
-        ("#X obj 100 100 samplerate~;", "libs/pd/samplerate~"),
     ] {
         let e = chk(SIG, extra, SIG_CONN).unwrap_err();
         assert!(
@@ -1302,4 +1302,60 @@ fn b51_print_labels() {
     assert!(print_label(&n("a\\$1"))
         .unwrap_err()
         .contains("print label `a\\$1`"));
+}
+
+/// hvcc mode lowers `samplerate~` (libs/pd/samplerate~.pd) on the run-time queue: a bang into it prints the run-time
+/// `(float) sr` of `system`, at every sample rate (nothing is folded), and an unconnected one passes the class check.
+/// The pd modes keep the class refused; `bang~` keeps its hvcc-mode refusal and its text.
+#[test]
+fn samplerate_lowered_in_hvcc_mode_bang_stays_refused() {
+    let body = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 samplerate~;\n\
+                #X obj 10 70 / 1000;\n#X obj 10 100 print K;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let p = parse_patch(body).expect("parses");
+    let q = ControlPlan::build(&p)
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a run-time queue plan");
+    for (sr, want) in [(44100.0, 44.1f32), (48000.0, 48.0), (96000.0, 96.0)] {
+        let got = q.run(sr, 64);
+        assert_eq!(got.len(), 1, "{:?}", got);
+        let (t, label, atoms) = &got[0];
+        assert_eq!((*t, label.as_str()), (0, "K"), "{:?}", got);
+        assert!(
+            matches!(atoms.as_slice(), [TVal::F(f)] if f.to_bits() == (sr as f32 / 1000.0f32).to_bits()),
+            "sr {}: {:?} (want {})",
+            sr,
+            atoms,
+            want
+        );
+    }
+    assert!(chk(SIG, "#X obj 100 100 samplerate~;", SIG_CONN).is_ok());
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = parse_patch(&format!("{}#X obj 100 100 samplerate~;\n{}", SIG, SIG_CONN))
+            .expect("parses");
+        p.compat = mode;
+        let e = check_lowered_classes(&p).unwrap_err();
+        assert!(
+            e.contains("hvcc knows the class (libs/pd/samplerate~.pd)"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+    let e = chk(SIG, "#X obj 100 100 bang~;", SIG_CONN).unwrap_err();
+    assert!(
+        e.contains("hvcc knows the class (libs/pd/bang~.pd)"),
+        "{}",
+        e
+    );
+    let bang = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 bang~;\n\
+                #X obj 10 70 print B;\n#X obj 100 10 samplerate~;\n#X obj 100 40 print S;\n\
+                #X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n";
+    let e = ControlPlan::build(&parse_patch(bang).expect("parses")).unwrap_err();
+    assert_eq!(
+        e,
+        "control: `bang~` (node 1): control that reads a signal is outside the static loadbang schedule"
+    );
 }

@@ -448,6 +448,17 @@ impl ControlPlan {
     /// The paths a patch takes when it has no MIDI, host-parameter or host-receiver entry (cycle 93: the rest of
     /// `build_on_stack`, moved here unchanged so that the host-receiver entry can fall back to it).
     fn build_static_family(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        // hvcc mode: `samplerate~` is hvcc's control abstraction libs/pd/samplerate~.pd (`[samplerate(` ->
+        // `[pd @hv_obj system]`, the run-time `(float) sr`), and only the run-time queue builds `system`: its
+        // expansion (`queue_libs::expand_queue`, the verbatim `LIB_SAMPLERATE`) replaces the box before any edge is
+        // classified, so its `~` never makes it a signal object there. A patch the queue does not take keeps the flow
+        // below and its text unchanged (B26). The pd modes keep the class refused (Pd's `samplerate~` is not
+        // measured against libpd here).
+        if hv_samplerate_entry(patch) {
+            if let Ok(q) = build_queue(patch) {
+                return Ok(Some(queue_plan_with_signal_cells(patch, q)));
+            }
+        }
         // Cycle 64 (B70): a patch whose every `env~` is connected and whose couplings the run-time queue lowers
         // (c64_queue_entry) goes to the queue FIRST: no such patch had a plan before (the static path refused
         // its env~, or engaged nothing and the class check refused it). If the queue refuses it, the flow below
@@ -2254,4 +2265,15 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
     }
     check_lowered_classes_opts(patch, true)?;
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
+}
+
+/// hvcc mode, a patch holding a `samplerate~` box whose every class pdlang lowers on the ctx ABI: the
+/// run-time-queue entry of [`ControlPlan::build_static_family`].
+fn hv_samplerate_entry(patch: &Patch) -> bool {
+    !patch.compat.follows_pd()
+        && patch
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "samplerate~")
+        && check_lowered_classes_opts(patch, true).is_ok()
 }
