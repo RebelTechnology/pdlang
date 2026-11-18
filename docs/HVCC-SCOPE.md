@@ -30,10 +30,9 @@ it, B70); the atom boxes as `#X floatatom` / `#X symbolatom` records.
 Two verdicts on the same probe file: **hvcc** = `hvcc.compile_dataflow` in the image's hvcc venv (`generates C`, or
 its first error; Python's `random` pinned so the cRandom_init seeds are fixed) and **hvcc mode** = `pdlang
 -fcompat=hvcc -c` (`lowered`, `refused: <first error line>`, `unknown` or `error`). A probe the static route refuses
-is compiled again with vanilla.py's idle `[r pin]` queue variant (`lowered: on the run-time queue route only`: `log`),
-and a refusal for a missing noise~ / random seed again with the seeds of hvcc's own C (`lowered: with hvcc's seeds`;
-no row needs it now that hvcc mode seeds an unseeded `noise~` / `random` with its default, docs/CLI.md
-`--noise-seed`), so a lowered row means pdlang compiles the probe, not that its output was compared (the suites
+is compiled again with vanilla.py's idle `[r pin]` queue variant (`lowered: on the run-time queue route only`: `log`);
+hvcc mode seeds an unseeded `noise~` / `random` with its default now (docs/CLI.md `--noise-seed`), so no row needs a
+seed retry. A lowered row means pdlang compiles the probe, not that its output was compared (the suites
 below compare output).
 
 **The suites table** (`35ea9b65:harness/evidence/hvscope-cycle162/leg_counts.py`, from this cycle's leg logs in
