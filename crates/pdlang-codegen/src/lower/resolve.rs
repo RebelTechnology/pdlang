@@ -1201,7 +1201,16 @@ fn resolve_table(
                 .and_then(|c| c.queue.as_ref())
                 .map(|q| q.mtabs.as_slice())
                 .unwrap_or(&[]);
-            let (data, writer, alts) = tabsig::pd_table_w(patch, src, mtabs)?;
+            // Cycle 210 (w1-tabset-narrow): the narrowed `set` candidate list the control layer computed, the single
+            // source of truth codegen's reader `alts` read (`QueuePlan::tabsel_names`), so a candidate outside the
+            // reader's id range is not resolved (and not refused for a tabwrite~ / resize outside the range).
+            let tabsel_names: &[(usize, Vec<String>)] = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.tabsel_names.as_slice())
+                .unwrap_or(&[]);
+            let (data, writer, alts) = tabsig::pd_table_w(patch, src, mtabs, tabsel_names)?;
             // Cycle 147 (w2-tabwrite): a table a message-driven tabwrite~ writes is read from its run-time slot.
             // Cycle 170 (w1-tabwset): `writer` carries the slot discriminator (0: the writer's own table, `k + 1`: a
             // table the writer `set`-re-targets at), so a reader of a `set`-written candidate reads that slot.

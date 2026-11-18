@@ -8,28 +8,28 @@ use super::{
     pd_array_onset_dyn, pd_array_random_boxes, pd_array_random_init_state, pd_array_range,
     pd_array_refusal, pd_array_specs, pd_array_sum, pd_binop, pd_biquad_list, pd_cvtt_i32,
     pd_garray_list, pd_line_init, pd_mtab_len_key, pd_random_msg, pd_random_seed_of,
-    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_tab_set_names_rt,
-    pd_table_contents, pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop,
-    pd_value_cell_node, pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label,
-    random_seed_of, rt_binop, rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of,
-    vcf_q_values, Arg, BinOp, BoxAtom, Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind,
-    Patch, PdArrayOp, PdArraySpec, PdAtom, PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc,
-    QShape, QStmt, QTarget, SynOrigin, UnOp, HOST_MAX_FLOATS, HOST_SEND_ANY,
-    HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL, HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS,
-    HV_FLOOR, HV_IF, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABW_CMD,
-    HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL,
-    HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH,
-    MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL, PD_ARRAY_DEFINE_MSG_REFUSAL,
-    PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL, PD_ARRAY_WALK_MSG_REFUSAL,
-    PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM, PD_SIGOBJ_COUPLING_REFUSAL,
-    PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL,
-    PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL,
-    PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL, PD_TIMER, PD_VALUE_ARGS_REFUSAL,
-    PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL, PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT,
-    PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE, QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL,
-    QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL, QUEUE_PERIOD_REFUSAL,
-    QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL, QUEUE_REMOTE_REFUSAL,
-    QUEUE_SIZE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
+    pd_reader_refusal, pd_resize_len, pd_resize_lens, pd_tab_index, pd_table_contents,
+    pd_table_defined, pd_table_list_written_only, pd_tabread4, pd_unop, pd_value_cell_node,
+    pd_value_shape_refusal, phasor_phase_bits, plain_symbol, print_label, random_seed_of, rt_binop,
+    rt_binop_ok, table_defs, trigger_casts, unop_eval, unop_of, vcf_q_values, Arg, BinOp, BoxAtom,
+    Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom,
+    PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt, QTarget, SynOrigin, UnOp,
+    HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL,
+    HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
+    HV_TABLEN, HV_TABREAD, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP,
+    HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL,
+    HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
+    PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL,
+    PD_ARRAY_WALK_MSG_REFUSAL, PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM,
+    PD_SIGOBJ_COUPLING_REFUSAL, PD_TABLIST_ORDER_REFUSAL, PD_TABLIST_READ_REFUSAL,
+    PD_TABLIST_RUNTIME_REFUSAL, PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL,
+    PD_TABPLAY_SET_REFUSAL, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
+    PD_TIMER, PD_VALUE_ARGS_REFUSAL, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
+    PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT, PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE,
+    QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL,
+    QUEUE_PERIOD_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
+    QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL,
+    TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 
@@ -115,6 +115,12 @@ pub(super) struct QSim<'a> {
     /// Cycle 169 (w1-sigset): per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
     /// selector cell (0 its own table, `k + 1` candidate `k`).
     pub(super) tabsel_cell: HashMap<usize, u32>,
+    /// Cycle 210 (w1-tabset-narrow): per `set`-re-targeted pd-mode signal table object (a reader or a `tabwrite~`):
+    /// its narrowed candidate list, the single source of truth the selector indices and codegen's `alts` both read
+    /// (own at 0, then the constant-`set` names, then the declared tables the id analysis's range reaches). A
+    /// run-time `set $k` box fed a symbol id narrows it to the id range; a box with only constant `set`s holds every
+    /// declared table, as before. Carried to codegen on [`super::QueuePlan::tabsel_names`].
+    pub(super) tabsel_names: HashMap<usize, Vec<String>>,
     /// Cycle 157 (w1-arrayread): a pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
     pub(super) arr_cell: HashMap<usize, u32>,
@@ -1763,9 +1769,10 @@ impl<'a> QSim<'a> {
         match (inlet, msg) {
             (0, [QAtom::Sym(s), QAtom::Sym(x)]) if s == "set" && plain_symbol(x) => {
                 // The deterministic candidate list (own at 0, `pd_tab_set_names_rt` order): a constant `set NAME`
-                // stores NAME's index. A run-time `set $k` box makes the list run-time (`rt`), but a constant `set`
-                // among such boxes still names a table of the list.
-                let (names, rt) = pd_tab_set_names_rt(self.p, n, &|_| true, true)?;
+                // stores NAME's index. A run-time `set $k` box makes the list run-time (`rt`) and the id analysis
+                // narrows its declared-table candidates (`pd_sig_tab_names`); a constant `set` among such boxes still
+                // names a table of the list.
+                let (names, rt, _) = self.pd_sig_tab_names(node, n)?;
                 match names.iter().position(|t| t == x) {
                     Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
                     // A reader a run-time `set $k` re-targets has the empty sentinel last; a constant `set` naming no

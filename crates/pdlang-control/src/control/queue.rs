@@ -475,6 +475,14 @@ pub struct QueuePlan {
     /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its K4 offset) waits for that tick start.
     /// Empty on every earlier plan and in hvcc mode.
     pub tabo_cells: Vec<(usize, u32)>,
+    /// Cycle 210 (w1-tabset-narrow, libpd / pdlang mode): the narrowed candidate list of each `set`-re-targeted
+    /// signal table object (a `tabread~` / `tabread4~` reader or a `tabwrite~` writer), as (node, the ordered names:
+    /// own at 0, then the constant-`set` names, then the declared tables the queue's id analysis reaches). It is the
+    /// single source of truth for the selector indices (control/symvals.rs `pd_sig_tab_names`) and codegen's `alts`
+    /// (lower/eval/tabsig.rs): index `k + 1` in the selector cell is the name at position `k`, so the queue and the
+    /// signal side never diverge. A run-time `set $k` box fed a symbol id narrows the list to that id range; a box
+    /// with only constant `set`s holds every declared table. Empty on every earlier plan and in hvcc mode.
+    pub tabsel_names: Vec<(usize, Vec<String>)>,
     /// Cycle 150 (w1-tabplaydone, libpd / pdlang mode): the queue-driven `tabplay~`s whose right (done) outlet is
     /// connected, in node order: each one's fired cell and the target its clock runs (`tabplay_tilde_tick`: a bang out
     /// of outlet 1). Empty on every earlier plan and in hvcc mode.
