@@ -310,7 +310,10 @@ fn o2_ir_of_a_zero_onset_reader_has_no_double() {
     for mode in MODES {
         for (what, onset) in [("none", ""), ("sig~ 0", "#X connect 4 0 2 1;\n")] {
             let fns = o2_ir(&noise_patch(onset), mode);
-            let render: Vec<_> = fns.iter().filter(|(n, _)| n != "pdlang_init").collect();
+            let render: Vec<_> = fns
+                .iter()
+                .filter(|(n, _)| n != "pdlang_init" && n != "pdlang_init_blocks")
+                .collect();
             assert!(!render.is_empty(), "{mode:?}: no render function");
             for (name, ir) in &render {
                 assert!(

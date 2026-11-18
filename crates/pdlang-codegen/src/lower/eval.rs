@@ -951,7 +951,7 @@ pub(super) fn eval_node<'ctx>(
                 Some(s) => Some(tabsig::tabw_word(
                     builder,
                     i32t,
-                    lops[s].ym_ptr,
+                    lops[s].pts_ptr.unwrap_or(lops[s].ym_ptr),
                     i32t.const_int(lops[s].tabw_pts, false),
                     "tr_buf",
                 )),
@@ -971,7 +971,7 @@ pub(super) fn eval_node<'ctx>(
                 Some(s) => Some(tabsig::tabw_word(
                     builder,
                     i32t,
-                    lops[s].ym_ptr,
+                    lops[s].pts_ptr.unwrap_or(lops[s].ym_ptr),
                     i32t.const_int(lops[s].tabw_pts, false),
                     "to_buf",
                 )),
@@ -999,7 +999,7 @@ pub(super) fn eval_node<'ctx>(
                 Some(s) => Some(tabsig::tabw_word(
                     builder,
                     i32t,
-                    lops[s].ym_ptr,
+                    lops[s].pts_ptr.unwrap_or(lops[s].ym_ptr),
                     i32t.const_int(lops[s].tabw_pts, false),
                     "tp_buf",
                 )),

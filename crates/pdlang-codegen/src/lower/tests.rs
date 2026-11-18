@@ -3468,7 +3468,7 @@ fn ctx_control_table_storage_init() {
     let ctx = Context::create();
     let m = build_ctx_module_from_graph_seeded(&ctx, "pdlang_graph", &patch, None).expect("lowers");
     let ir = m.print_to_string().to_string();
-    let init = ir_fn(&ir, "pdlang_init");
+    let init = ir_fn(&ir, "pdlang_init_blocks");
     let off = |name: &str| -> usize {
         let k = init
             .find(&format!(
@@ -3529,7 +3529,7 @@ fn ctx_size_covers_every_state_kind() {
         "{}",
         ir_fn(&ir, "pdlang_ctx_size")
     );
-    let init = ir_fn(&ir, "pdlang_init");
+    let init = ir_fn(&ir, "pdlang_init_blocks");
     for slot in [
         "%phase_l",
         "%phase_r",
@@ -3579,9 +3579,17 @@ fn ctx_instances_independent_and_reinit_resets() {
     use inkwell::OptimizationLevel;
     let ctx = Context::create();
     let m = build_ctx_from_text(&ctx, TEST_CTX_ALLKINDS_PD, &[7]);
+    // The block table's name strings are private constant globals (rodata), like `pdlang_param_info`'s; the ABI's
+    // rule is no STATE globals (B2, DESIGN-memory 2.3): assert every global is a private constant.
     assert!(
-        m.get_globals().next().is_none(),
-        "ctx module must have no globals"
+        m.get_globals().all(|g| {
+            g.is_constant()
+                && matches!(
+                    g.get_linkage(),
+                    inkwell::module::Linkage::Private | inkwell::module::Linkage::Internal
+                )
+        }),
+        "ctx module must have no state globals (only private rodata)"
     );
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ee = m
@@ -6454,14 +6462,21 @@ fn delay_ctx_matches_render_any_partition_and_sizes() {
             }
         }
     }
-    // ctx size: verbatim at 96 kHz = noise + w + r + size (4 words) + 5630 + 1 buffer.
+    // ctx size (B1 blocks, B2 base-pointer word): the hot block (noise + w + r + size = 4 words, plus the delay
+    // ring block's base-pointer word, 2 words) rounded to 16, then the ring block (5630 + 1 words) rounded to 16.
     let mc = delay_module(&ctx, DELAY_VERBATIM_PD, &[1], true, DEFAULT_MAX_SR);
     let (_, _, sz, _) = delay_jit_ctx(&mc, 48000.0, 10, &[10]);
-    assert_eq!(sz, (4 * (5630 + 1) + 4 * 4usize).div_ceil(16) * 16);
+    assert_eq!(
+        sz,
+        (4 * (4 + 2usize)).div_ceil(16) * 16 + (4 * (5630 + 1usize)).div_ceil(16) * 16
+    );
     let mc = delay_module(&ctx, DELAY_VERBATIM_PD, &[1], true, 48000);
     let (_, _, sz, msr) = delay_jit_ctx(&mc, 48000.0, 10, &[10]);
     assert_eq!(msr, 48000);
-    assert_eq!(sz, (4 * (2815 + 1) + 4 * 4usize).div_ceil(16) * 16);
+    assert_eq!(
+        sz,
+        (4 * (4 + 2usize)).div_ceil(16) * 16 + (4 * (2815 + 1usize)).div_ceil(16) * 16
+    );
 }
 
 /// `sr > pdlang_ctx_max_sr()` (and degenerate sr) never writes outside the

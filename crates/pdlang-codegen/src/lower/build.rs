@@ -2,17 +2,18 @@
 
 use super::{
     adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_coeffs_ir, build_ctl_rt,
-    build_fp_binop_intrinsic, delay_size_at, emit_block_loop, emit_ctx_process, emit_pd_cos_table,
-    entry_alloca, fanin_add_key, freq_to_inc, freq_to_inc_pd, freq_to_inc_pd_osc,
-    freq_to_inc_pd_osc1, hv_dac_order, hv_noise_init_state, hv_snap_order, osc_signal_driven,
-    pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir, pd_hip_coef, pd_hip_normal, pd_lop_coef,
-    pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact, pd_osc_word, pd_size_ir, q_lop_driven,
-    qwc, resolve_edge, resolve_signal, unary_f32, zero_inlet_key, AddressSpace, BinRight, Builder,
-    Context, ControlPlan, CtlOp, CtlRt, DelayPlan, DelayRt, FilterInstance, FilterKind, FloatValue,
-    FmaPlan, FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, Patch,
-    PhasorMode, PointerValue, QueueRt, SendRecvPlan, Signal, StateAbi, StateAlloc, TabW,
-    CTX_SLOT_BYTES, DEFAULT_MAX_SR, DELAY_MAX_CAP, HV_LOP_TWO_PI, PD_CFILT_WORDS, PD_FILT_WORDS,
-    PD_NOISE_MD, PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI, PD_VCF_WORDS,
+    build_fp_binop_intrinsic, ctx_slot_ptr_elem, delay_size_at, emit_block_loop, emit_ctx_process,
+    emit_pd_cos_table, entry_alloca, fanin_add_key, freq_to_inc, freq_to_inc_pd,
+    freq_to_inc_pd_osc, freq_to_inc_pd_osc1, hv_dac_order, hv_noise_init_state, hv_snap_order,
+    osc_signal_driven, pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir, pd_hip_coef,
+    pd_hip_normal, pd_lop_coef, pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact, pd_osc_word,
+    pd_size_ir, q_lop_driven, qwc, resolve_edge, resolve_signal, unary_f32, zero_inlet_key,
+    AddressSpace, BinRight, Builder, Context, ControlPlan, CtlOp, CtlRt, DelayPlan, DelayRt,
+    FilterInstance, FilterKind, FloatValue, FmaPlan, FunctionValue, IntPredicate, IntValue,
+    Linkage, Module, OscInstance, Patch, PhasorMode, PointerValue, QueueRt, SendRecvPlan, Signal,
+    StateAbi, StateAlloc, TabW, CTX_SLOT_BYTES, DEFAULT_MAX_SR, DELAY_MAX_CAP, HV_LOP_TWO_PI,
+    PD_CFILT_WORDS, PD_FILT_WORDS, PD_NOISE_MD, PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI,
+    PD_VCF_WORDS,
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, SampleGraph, TabSig};
@@ -1720,15 +1721,30 @@ fn bgm_entry<'ctx>(
             (func, sr, Some((out, bs, nblk)), StateAlloc::new(None))
         }
         StateAbi::Ctx => {
-            let fn_ty = voidt.fn_type(&[i8ptr.into(), f64t.into()], false);
-            let func = module.add_function("pdlang_init", fn_ty, Some(Linkage::External));
+            // `void pdlang_init_blocks(void *const *blocks, double sr)` (docs/DESIGN-memory.md 3.2): the real
+            // init. The hot block's base is `blocks[0]`; every other block's base is `blocks[i]`, loaded as the
+            // block is created (`StateAlloc::new_block_base`). `pdlang_init(ctx, sr)` (emitted by
+            // `emit_ctx_process` once the layout is final) is the back-to-back wrapper: `blocks[i] = ctx +
+            // offset_i`, then a call here.
+            let ptrptr = ctx.ptr_type(AddressSpace::default());
+            let fn_ty = voidt.fn_type(&[ptrptr.into(), f64t.into()], false);
+            let func = module.add_function("pdlang_init_blocks", fn_ty, Some(Linkage::External));
             let entry = ctx.append_basic_block(func, "entry");
             builder.position_at_end(entry);
-            let ctxp = func.get_nth_param(0).unwrap().into_pointer_value();
-            ctxp.set_name("ctx");
+            let blocks = func.get_nth_param(0).unwrap().into_pointer_value();
+            blocks.set_name("blocks");
             let sr = func.get_nth_param(1).unwrap().into_float_value();
             sr.set_name("sr");
-            (func, sr, None, StateAlloc::new(Some(ctxp)))
+            // The hot block's base: blocks[0], loaded `align 4`. It is the `ctxp` every hot slot is built on.
+            let hot = ctx_slot_ptr_elem(builder, blocks, 0, i8ptr, "block0_p");
+            let hot = builder
+                .build_load(i8ptr, hot, "ctx")
+                .unwrap()
+                .into_pointer_value();
+            hot.as_instruction().unwrap().set_alignment(4).unwrap();
+            let st = StateAlloc::new(Some(hot));
+            st.set_blocks_param(blocks);
+            (func, sr, None, st)
         }
     };
     (func, sr, render_params, st)
@@ -2134,6 +2150,7 @@ fn bgm_filt_hv<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::Hip => {
@@ -2213,6 +2230,7 @@ fn bgm_filt_hv<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::Bp => {
@@ -2255,6 +2273,7 @@ fn bgm_filt_hv<'ctx>(
                 }),
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         _ => unreachable!("bgm_filt_hv: {:?}", kind),
@@ -2306,6 +2325,7 @@ fn bgm_filt_user<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::BiquadArgs | FilterKind::PdBiquad => {
@@ -2356,6 +2376,7 @@ fn bgm_filt_user<'ctx>(
                 }),
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::PdRPole => {
@@ -2378,6 +2399,7 @@ fn bgm_filt_user<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::PdCPole => {
@@ -2404,6 +2426,7 @@ fn bgm_filt_user<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::CPole
@@ -2439,6 +2462,7 @@ fn bgm_filt_user<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::Vcf => {
@@ -2487,6 +2511,7 @@ fn bgm_filt_user<'ctx>(
                     f32t.const_float(qv[2] as f64),
                 ]),
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         _ => unreachable!("bgm_filt_user: {:?}", kind),
@@ -2569,6 +2594,7 @@ fn bgm_filt_pd<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::PdVcf => {
@@ -2629,6 +2655,7 @@ fn bgm_filt_pd<'ctx>(
                 bq: None,
                 vc: Some([f32t.const_float(*fc as f64), zero, zero]),
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::Samphold => {
@@ -2648,6 +2675,7 @@ fn bgm_filt_pd<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         _ => unreachable!("bgm_filt_pd: {:?}", kind),
@@ -2708,6 +2736,7 @@ fn bgm_filt_tab<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::PdTabOsc => {
@@ -2751,6 +2780,7 @@ fn bgm_filt_tab<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::PdTabPlay => {
@@ -2787,6 +2817,7 @@ fn bgm_filt_tab<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         FilterKind::PdTab => {
@@ -2892,6 +2923,7 @@ fn bgm_filt_tab<'ctx>(
                 bq: None,
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
             }
         }
         _ => unreachable!("bgm_filt_tab: {:?}", kind),

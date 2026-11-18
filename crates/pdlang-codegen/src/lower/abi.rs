@@ -1061,6 +1061,7 @@ pub(super) fn emit_block_loop<'ctx>(
             lops[tw.slot].ym_ptr,
             tw.data.len() as u64,
             lops[tw.slot].tabw_pts,
+            lops[tw.slot].pts_ptr,
             x,
             cmd,
             &format!("hvtabw{}", i),
@@ -1498,6 +1499,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 lops[tw.slot].ym_ptr,
                 tw.data.len() as u64,
                 lops[tw.slot].tabw_pts,
+                lops[tw.slot].pts_ptr,
                 x,
                 cmd,
                 &format!("tabw{}", i),
@@ -1510,16 +1512,23 @@ pub(super) fn emit_block_loop<'ctx>(
                 .find(|(n, _)| *n == tw.node)
                 .map(|(_, w)| qwc(builder, qrt.unwrap().base, *w, &format!("tabw{}_sel", i)))
                 .expect("a re-targeted writer has a selector cell");
-            let mut slots: Vec<(inkwell::values::PointerValue<'ctx>, u64, u64)> = vec![(
+            let mut slots: Vec<(
+                inkwell::values::PointerValue<'ctx>,
+                u64,
+                u64,
+                Option<inkwell::values::PointerValue<'ctx>>,
+            )> = vec![(
                 lops[tw.slot].ym_ptr,
                 tw.data.len() as u64,
                 lops[tw.slot].tabw_pts,
+                lops[tw.slot].pts_ptr,
             )];
             for a in &tw.alts {
                 slots.push((
                     lops[a.slot].ym_ptr,
                     a.data.len() as u64,
                     lops[a.slot].tabw_pts,
+                    lops[a.slot].pts_ptr,
                 ));
             }
             super::eval::tabsig::tabw_sample_sel(
@@ -1561,6 +1570,7 @@ pub(super) fn emit_block_loop<'ctx>(
             lops[tw.slot].ym_ptr,
             tw.data.len() as u64,
             lops[tw.slot].tabw_pts,
+            lops[tw.slot].pts_ptr,
             x,
             cmd,
             &format!("hvtabw{}", i),
@@ -1763,6 +1773,159 @@ fn emit_thr_flush<'ctx>(
     builder.position_at_end(bdone);
 }
 
+/// docs/DESIGN-memory.md 3.1: an estimate of each block's 4-byte accesses per sample (reads + writes), by
+/// creation-order block index, used to order the block table (`StateAlloc::finish`). The hot block (block 0)
+/// is its cell count; a MESSAGE / INIT block is 0. Every other block holds one slot, classified by its name:
+/// a delay ring by the reads and writes of its table (a vd~ read counts four, its interpolation), a written
+/// table's points and a large fexpr~ ring by a fixed per-sample estimate (a reader per sample). `per_sample`
+/// is an estimate to rank blocks, never a contract (3.1).
+fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>) -> Vec<u32> {
+    let n = st.blocks();
+    let mut ps = vec![0u32; n];
+    // The hot block's per_sample is its cell count (its 4-byte words).
+    let slots = st.slots.borrow();
+    ps[0] = slots
+        .iter()
+        .filter(|s| s.block == 0)
+        .map(|s| s.words as u32)
+        .sum();
+    for s in slots.iter().filter(|s| s.block != 0) {
+        let name = &s.name;
+        let est = if let Some(i) = name
+            .strip_prefix("del")
+            .and_then(|r| r.strip_suffix("_buf"))
+            .and_then(|r| r.parse::<usize>().ok())
+        {
+            // A delay ring: 1 write per sample if it is written, plus each reader (a vd~ read counts 4).
+            let writes = dl.inputs.get(i).map(|x| x.is_some() as u32).unwrap_or(1);
+            let reads: u32 = dl.readers.iter().filter(|r| r.1 == i).count() as u32;
+            let vreads: u32 = dl.vds.iter().filter(|&&t| t == i).count() as u32 * 4;
+            (writes + reads + vreads).max(1)
+        } else if name.ends_with("_pts") {
+            // A written table's points: one write per sample while recording plus a reader per sample.
+            2
+        } else if name.starts_with("pdfexpr") {
+            // An fexpr~ ring of 1 KB or more: read every sample by its taps.
+            4
+        } else {
+            // A large hvcc-mode control table (`tabT_buf`): written by init only (INIT, dropped in B7).
+            0
+        };
+        ps[s.block] = est;
+    }
+    ps
+}
+
+/// docs/DESIGN-memory.md 3.1: emit `int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info)`, the
+/// block table in exposed order (block 0 hot). The struct is `{const char *name; uint32_t size; uint32_t
+/// align; int32_t access; uint32_t per_sample; uint32_t offset}`. Form as `pdlang_param_info`: a NULL `info`
+/// returns the count, an index out of range leaves `info` untouched, the strings are module constants, the
+/// return value is the block count. `align` is 16 (CTX_ALIGN); `access` is SAMPLE (0) for every block B2
+/// makes (hot, delay, table, fexpr; a large hvcc-mode control table is written by init only, `per_sample` 0).
+fn emit_block_info<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    _dl: &DelayRt<'ctx>,
+    per_sample: &[u32],
+) {
+    let i32t = ctx.i32_type();
+    let u32t = ctx.i32_type();
+    let ptrt = ctx.ptr_type(AddressSpace::default());
+    let sty = ctx.struct_type(
+        &[
+            ptrt.into(),
+            u32t.into(),
+            u32t.into(),
+            i32t.into(),
+            u32t.into(),
+            u32t.into(),
+        ],
+        false,
+    );
+    let fty = i32t.fn_type(&[i32t.into(), ptrt.into()], false);
+    let f = module.add_function("pdlang_block_info", fty, Some(Linkage::External));
+    let idx = f.get_nth_param(0).unwrap().into_int_value();
+    let info = f.get_nth_param(1).unwrap().into_pointer_value();
+    let order = st.exposed_order();
+    let lay = st.block_layout();
+    let slots = st.slots.borrow();
+    let count = i32t.const_int(order.len() as u64, false);
+    let entry = ctx.append_basic_block(f, "entry");
+    let bnull = ctx.append_basic_block(f, "null");
+    let bfill = ctx.append_basic_block(f, "fill");
+    builder.position_at_end(entry);
+    let isnull = builder.build_is_null(info, "isnull").unwrap();
+    builder
+        .build_conditional_branch(isnull, bnull, bfill)
+        .unwrap();
+    builder.position_at_end(bnull);
+    builder.build_return(Some(&count)).unwrap();
+    builder.position_at_end(bfill);
+    let bdef = ctx.append_basic_block(f, "invalid");
+    let cases: Vec<_> = (0..order.len())
+        .map(|i| {
+            (
+                i32t.const_int(i as u64, false),
+                ctx.append_basic_block(f, "b"),
+            )
+        })
+        .collect();
+    builder.build_switch(idx, bdef, &cases).unwrap();
+    // The tool-facing name of block `internal` (one slot per non-hot block): its kind then its slot name.
+    let name_of = |internal: usize| -> String {
+        if internal == 0 {
+            return "hot".to_string();
+        }
+        let nm = &slots
+            .iter()
+            .find(|s| s.block == internal)
+            .expect("block has a slot")
+            .name;
+        let kind = if nm.starts_with("del") && nm.ends_with("_buf") {
+            "delwrite~"
+        } else if nm.ends_with("_pts") {
+            "tabwrite~"
+        } else if nm.starts_with("pdfexpr") {
+            "fexpr~"
+        } else {
+            "table (init)"
+        };
+        format!("{} {}", kind, nm)
+    };
+    let store = |exp: usize, internal: usize| {
+        let (off, size) = lay[internal];
+        let nm = name_of(internal);
+        let name_g = builder
+            .build_global_string_ptr(&nm, &format!("bi.{}.name", exp))
+            .unwrap()
+            .as_pointer_value();
+        let fields: [inkwell::values::BasicValueEnum; 6] = [
+            name_g.into(),
+            u32t.const_int(size, false).into(),
+            u32t.const_int(16, false).into(),
+            i32t.const_int(0, false).into(), // PDLANG_ACCESS_SAMPLE
+            u32t.const_int(per_sample[internal] as u64, false).into(),
+            u32t.const_int(off, false).into(),
+        ];
+        for (k, x) in fields.iter().enumerate() {
+            let p = builder
+                .build_struct_gep(sty, info, k as u32, "bi.f")
+                .unwrap();
+            builder.build_store(p, *x).unwrap();
+        }
+        builder.build_return(Some(&count)).unwrap();
+    };
+    for (exp, (_, bb)) in cases.iter().enumerate() {
+        builder.position_at_end(*bb);
+        store(exp, order[exp]);
+    }
+    // Out of range: leave `info` untouched, return the count.
+    builder.position_at_end(bdef);
+    builder.build_return(Some(&count)).unwrap();
+}
+
 /// Ctx ABI tail (cycle 24, D48). The builder is at the end of `pdlang_init`,
 /// after every state cell was allocated in ctx and initialised. This:
 /// 1. stores every k-rate init constant (osc~/phasor~ inc; lop~ k, b; hip~ b, g;
@@ -1888,8 +2051,10 @@ pub(super) fn emit_ctx_process<'ctx>(
         })
         .unwrap_or_default();
     builder.build_return(None).unwrap();
-    // Every slot is allocated: the blocks' offsets are final.
-    st.finish();
+    // Every slot is allocated: order the block table by each block's estimated per-sample 4-byte accesses
+    // (docs/DESIGN-memory.md 2.2, 3.1) and give each non-hot block its exposed index, then the layout is final.
+    let per_sample = block_per_sample(st, dl);
+    st.finish(&per_sample);
 
     // 2. pdlang_process(ctx, out, n). Cycle 61 (B66): a patch with an `adc~` (hvcc numInputBuffers
     // > 0) gets `pdlang_process_in(ctx, in, out, n)` INSTEAD (the host must supply its input,
@@ -1920,13 +2085,32 @@ pub(super) fn emit_ctx_process<'ctx>(
     pctx.set_name("ctx");
     out.set_name("out");
     n.set_name("n");
-    let offs = st.slot_byte_offs();
+    // Each block's base: block 0 is `pctx` (the hot pointer = `blocks[0]`); block i > 0 is loaded once from
+    // its hot pointer word (docs/DESIGN-memory.md 2.3), where `pdlang_init_blocks` stored `blocks[i]`.
+    let ptr_words = st.block_ptr_words();
+    let block_base: Vec<PointerValue> = ptr_words
+        .iter()
+        .enumerate()
+        .map(|(b, w)| {
+            if b == 0 {
+                pctx
+            } else {
+                let wp = ctx_slot_ptr(builder, pctx, *w, &format!("block{}_base", b));
+                let v = builder
+                    .build_load(i8ptr, wp, &format!("block{}_base.v", b))
+                    .unwrap()
+                    .into_pointer_value();
+                v.as_instruction().unwrap().set_alignment(4).unwrap();
+                v
+            }
+        })
+        .collect();
+    // A slot's pointer is its block's base plus its word inside the block.
     let pp: Vec<PointerValue> = st
         .slots
         .borrow()
         .iter()
-        .zip(&offs)
-        .map(|(s, off)| ctx_slot_ptr(builder, pctx, (*off / CTX_SLOT_BYTES) as usize, &s.name))
+        .map(|s| ctx_slot_ptr(builder, block_base[s.block], s.word, &s.name))
         .collect();
     let remap = |p: PointerValue<'ctx>| pp[st.index_of(p)];
     let load_f = |slot: usize, name: &str| -> FloatValue<'ctx> {
@@ -2119,6 +2303,13 @@ pub(super) fn emit_ctx_process<'ctx>(
                 } else {
                     f.tabw_pts
                 },
+                // B2 (docs/DESIGN-memory.md 2.3): a split written table's points are reached from the points
+                // block's base, remapped like every slot; else `None` (the points follow the header).
+                pts_ptr: if f.kind == FilterKind::PdTab {
+                    st.tabw_pts_ptr(f.ym_ptr).map(remap)
+                } else {
+                    None
+                },
             }
         })
         .collect();
@@ -2200,6 +2391,59 @@ pub(super) fn emit_ctx_process<'ctx>(
     builder
         .build_return(Some(&i32t.const_int(st.ctx_size(), false)))
         .unwrap();
+
+    // 3a. `void pdlang_init(void *ctx, double sr)` (docs/DESIGN-memory.md 3.2): the single-tier wrapper. It
+    // fills a stack array `blocks[i] = ctx + offset_i` (the back-to-back offsets, block-table order) and calls
+    // `pdlang_init_blocks`, so a host that keeps calling `pdlang_ctx_size` / `pdlang_init(ctx)` gets the exact
+    // back-to-back ctx and bit-identical output.
+    {
+        let ptrptr = ctx.ptr_type(AddressSpace::default());
+        let fn_ty = voidt.fn_type(&[i8ptr.into(), ctx.f64_type().into()], false);
+        let wf = module.add_function("pdlang_init", fn_ty, Some(Linkage::External));
+        let entry = ctx.append_basic_block(wf, "entry");
+        builder.position_at_end(entry);
+        let wctx = wf.get_nth_param(0).unwrap().into_pointer_value();
+        wctx.set_name("ctx");
+        let wsr = wf.get_nth_param(1).unwrap().into_float_value();
+        wsr.set_name("sr");
+        let order = st.exposed_order();
+        let lay = st.block_layout();
+        let count = order.len();
+        let arr_ty = i8ptr.array_type(count as u32);
+        let blocks = builder.build_alloca(arr_ty, "blocks").unwrap();
+        for (exp, &internal) in order.iter().enumerate() {
+            let off = i32t.const_int(lay[internal].0, false);
+            let bp = unsafe {
+                builder
+                    .build_in_bounds_gep(ctx.i8_type(), wctx, &[off], &format!("block{}_at", exp))
+                    .unwrap()
+            };
+            let slot = unsafe {
+                builder
+                    .build_in_bounds_gep(
+                        i8ptr,
+                        blocks,
+                        &[i32t.const_int(exp as u64, false)],
+                        &format!("blocks{}", exp),
+                    )
+                    .unwrap()
+            };
+            builder.build_store(slot, bp).unwrap();
+        }
+        let ib = module
+            .get_function("pdlang_init_blocks")
+            .expect("pdlang_init_blocks");
+        builder
+            .build_call(ib, &[blocks.into(), wsr.into()], "")
+            .unwrap();
+        builder.build_return(None).unwrap();
+        let _ = ptrptr;
+    }
+
+    // 3c. `int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info)` (docs/DESIGN-memory.md 3.1):
+    // the block table, in exposed order (block 0 hot). Form as `pdlang_param_info`: NULL info returns the
+    // count, an index out of range leaves info untouched, the strings are module constants.
+    emit_block_info(ctx, module, builder, st, dl, &per_sample);
 
     // 3b. Cycle 61 (B66): `int32_t pdlang_num_inputs(void)` = hvcc's getNumInputChannels
     // (numInputBuffers, quotes adc-cycle61 [C6] [V4]), emitted only with `pdlang_process_in`.

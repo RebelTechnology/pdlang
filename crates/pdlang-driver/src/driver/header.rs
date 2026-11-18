@@ -44,6 +44,20 @@ typedef struct {
 /// (symbol, side, C declaration, comment, type it needs)
 type Entry = (&'static str, Side, &'static str, &'static str, &'static str);
 
+/// The block table (docs/DESIGN-memory.md 3.1); needed by pdlang_block_info.
+const BLOCK_TYPE: &str = "\
+enum { PDLANG_ACCESS_SAMPLE = 0,    /* touched every sample */
+       PDLANG_ACCESS_CONTROL = 1 }; /* touched per message / per tick */
+typedef struct {
+  const char *name;    /* for tools, e.g. \"hot\", \"delwrite~ <table>\" */
+  uint32_t size;       /* bytes, a multiple of 16 */
+  uint32_t align;      /* bytes, 16 */
+  int32_t access;      /* PDLANG_ACCESS_* */
+  uint32_t per_sample; /* estimated 4-byte accesses per sample (a rank, not a contract) */
+  uint32_t offset;     /* the block's byte offset in the back-to-back pdlang_init(ctx) layout */
+} pdlang_block_info_t;
+";
+
 const TABLE: &[Entry] = &[
     (
         "pdlang_ctx_size",
@@ -64,6 +78,13 @@ const TABLE: &[Entry] = &[
         Side::Export,
         "void pdlang_init(void *ctx, double sr);",
         "Initialise the state in ctx for sample rate sr. Call once before any process call.",
+        "",
+    ),
+    (
+        "pdlang_init_blocks",
+        Side::Export,
+        "void pdlang_init_blocks(void *const *blocks, double sr);",
+        "Initialise host-placed blocks: blocks[i] is block i's base (its size/align/offset from pdlang_block_info). pdlang_init(ctx) is the single-tier wrapper.",
         "",
     ),
     (
@@ -100,6 +121,13 @@ const TABLE: &[Entry] = &[
         "int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);",
         "Describe host parameter number index; returns the number of entries.",
         PARAM_TYPE,
+    ),
+    (
+        "pdlang_block_info",
+        Side::Export,
+        "int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);",
+        "Describe ctx block number index (0 = hot); returns the block count. info == NULL returns the count.",
+        BLOCK_TYPE,
     ),
     (
         "pdlang_host_print",

@@ -28,6 +28,10 @@ const CTX_ALIGN: u64 = 16;
 /// A slot of this many 4-byte words (1 KB) or more is its own block (docs/DESIGN-memory.md 2.1); every
 /// smaller slot is in the hot block, block 0.
 pub(super) const BLOCK_MIN_WORDS: usize = 256;
+/// The 4-byte words a block's base-pointer word takes in the hot block (docs/DESIGN-memory.md 2.3, 2.2): two,
+/// so one word holds a pointer on every target (4 bytes on thumbv7em / wasm32, 8 on a 64-bit native target);
+/// stored and loaded with `align 4`, like the pd-mode f64 cells, so a 4-byte slot grid holds it.
+const PTR_WORDS: usize = 2;
 
 /// One ctx slot (ctx ABI): its name, pointer in `pdlang_init`, block, first word inside its block and size in
 /// 4-byte words. Pointers are opaque, so its element type lives on each load / store, not here.
@@ -50,10 +54,26 @@ pub(super) struct Slot<'ctx> {
 /// A hot slot's offset is final when it is allocated; a block's offset is known only once the last hot slot
 /// is, so its pointer in `pdlang_init` is built with offset 0 and given its offset by [`Self::finish`].
 pub(super) struct StateAlloc<'ctx> {
-    /// `Some(ctx)` (the `i8*` param of the current function) in the ctx ABI.
+    /// `Some(ctx)` (the hot block's base, `blocks[0]` loaded at the top of `pdlang_init_blocks`) in the ctx ABI.
     pub(super) ctxp: Option<PointerValue<'ctx>>,
+    /// Ctx ABI only: the `void *const *blocks` parameter of `pdlang_init_blocks`. Each non-hot block's base is
+    /// `blocks[i]`, loaded once when the block is created and stored in its hot pointer word (2.3).
+    blocks_param: std::cell::Cell<Option<PointerValue<'ctx>>>,
     /// Ctx ABI only: every slot, in allocation order.
     pub(super) slots: std::cell::RefCell<Vec<Slot<'ctx>>>,
+    /// Ctx ABI only: per block, its base pointer in `pdlang_init_blocks`: block 0 is `ctxp`; block `i > 0` is
+    /// `blocks[i]`, loaded when the block is created. A slot's pointer is built on its block's base.
+    block_base: std::cell::RefCell<Vec<PointerValue<'ctx>>>,
+    /// Ctx ABI only: per block, the hot word of its base-pointer word (block 0 has none, word unused). The
+    /// process / send / queue functions load the block's base from this word; [`PTR_WORDS`] words each.
+    block_ptr_word: std::cell::RefCell<Vec<usize>>,
+    /// Ctx ABI only: per non-hot block (in creation order), the `&blocks[i]` GEP in `pdlang_init_blocks`. Its
+    /// element index is the block's EXPOSED index (`pdlang_block_info` order, by descending `per_sample`),
+    /// patched by [`Self::finish`] once every block's `per_sample` is known.
+    block_elem_gep: std::cell::RefCell<Vec<PointerValue<'ctx>>>,
+    /// Ctx ABI only: per block (creation order), its exposed index in the back-to-back layout and block table;
+    /// `[]` until [`Self::finish`] sets it. Block 0 (hot) is always exposed index 0.
+    exposed: std::cell::RefCell<Vec<usize>>,
     /// Ctx ABI only: (header slot, points slot) of each written table whose points are their own block
     /// ([`Self::alloc_tabw`]).
     tabw_split: std::cell::RefCell<Vec<(usize, usize)>>,
@@ -65,10 +85,21 @@ impl<'ctx> StateAlloc<'ctx> {
     pub(super) fn new(ctxp: Option<PointerValue<'ctx>>) -> Self {
         StateAlloc {
             ctxp,
+            blocks_param: std::cell::Cell::new(None),
             slots: std::cell::RefCell::new(Vec::new()),
+            block_base: std::cell::RefCell::new(ctxp.into_iter().collect()),
+            block_ptr_word: std::cell::RefCell::new(vec![0]),
+            block_elem_gep: std::cell::RefCell::new(Vec::new()),
+            exposed: std::cell::RefCell::new(Vec::new()),
             tabw_split: std::cell::RefCell::new(Vec::new()),
             finished: std::cell::Cell::new(false),
         }
+    }
+
+    /// Ctx ABI: record the `void *const *blocks` parameter of `pdlang_init_blocks` so each non-hot block's base
+    /// can be loaded from it as the block is created (2.3). Called by `bgm_entry` right after `ctxp = blocks[0]`.
+    pub(super) fn set_blocks_param(&self, blocks: PointerValue<'ctx>) {
+        self.blocks_param.set(Some(blocks));
     }
 
     /// A pointer to one fresh 4-byte state cell of type `ty` (f32 or i32).
@@ -111,21 +142,82 @@ impl<'ctx> StateAlloc<'ctx> {
             "ctx slot {} allocated after the layout is final",
             name
         );
-        let (block, word) = if hot {
-            (0, self.hot_words())
-        } else {
-            (self.blocks(), 0)
-        };
-        // A block's offset is set by `finish`; a hot slot's is final now.
-        let p = ctx_slot_ptr(builder, c, word, name);
+        if hot {
+            // The hot block (block 0): base `c` (= `ctxp` = `blocks[0]`), next free hot word.
+            let word = self.hot_words();
+            let p = ctx_slot_ptr(builder, c, word, name);
+            self.slots.borrow_mut().push(Slot {
+                name: name.to_string(),
+                ptr: p,
+                block: 0,
+                word,
+                words,
+            });
+            return p;
+        }
+        // A new non-hot block: reserve its base-pointer word in the hot block, load `blocks[i]` once as the
+        // block's base, store it in that word (2.3), and build the slot on that base at word 0.
+        let block = self.blocks();
+        let base = self.new_block_base(builder, c, block);
+        let p = ctx_slot_ptr(builder, base, 0, name);
         self.slots.borrow_mut().push(Slot {
             name: name.to_string(),
             ptr: p,
             block,
-            word,
+            word: 0,
             words,
         });
         p
+    }
+
+    /// Ctx ABI: create block `block`'s base pointer (2.3). Allocates its [`PTR_WORDS`]-word pointer word in the
+    /// hot block, loads `blocks[block]` from `blocks_param`, stores it in the pointer word (so the process /
+    /// send / queue functions can load it), records it as the block's base and returns it. Render ABI never
+    /// reaches here (no non-hot block: every render slot is an alloca).
+    fn new_block_base(
+        &self,
+        builder: &Builder<'ctx>,
+        c: PointerValue<'ctx>,
+        block: usize,
+    ) -> PointerValue<'ctx> {
+        let llctx = c.get_type().get_context();
+        let i8ptr = llctx.ptr_type(AddressSpace::default());
+        // The pointer word is a hot slot, so it lands in the hot block at the current free word.
+        let word = self.hot_words();
+        let wp = ctx_slot_ptr(builder, c, word, &format!("block{}_base", block));
+        self.slots.borrow_mut().push(Slot {
+            name: format!("block{}_base", block),
+            ptr: wp,
+            block: 0,
+            word,
+            words: PTR_WORDS,
+        });
+        // blocks[block], loaded `align 4` (the pointer word sits on a 4-byte slot boundary).
+        let blocks = self
+            .blocks_param
+            .get()
+            .expect("pdlang_init_blocks set the blocks parameter before the first non-hot block");
+        let elem = ctx_slot_ptr_elem(builder, blocks, block, i8ptr, &format!("block{}_p", block));
+        let base = builder
+            .build_load(i8ptr, elem, &format!("block{}_base.v", block))
+            .unwrap()
+            .into_pointer_value();
+        base.as_instruction()
+            .expect("a load")
+            .set_alignment(4)
+            .unwrap();
+        builder
+            .build_store(wp, base)
+            .unwrap()
+            .set_alignment(4)
+            .unwrap();
+        let mut bb = self.block_base.borrow_mut();
+        let mut bw = self.block_ptr_word.borrow_mut();
+        debug_assert_eq!(bb.len(), block, "blocks created in order");
+        bb.push(base);
+        bw.push(word);
+        self.block_elem_gep.borrow_mut().push(elem);
+        base
     }
 
     /// `n` cells of type `ty` that stay in the hot block whatever their size (the queue block, `q_state`,
@@ -165,21 +257,27 @@ impl<'ctx> StateAlloc<'ctx> {
         (h, Some(p))
     }
 
-    /// Ctx ABI, once the layout is final: the word index, from a written table's header `hdr` (its pointer
-    /// in `pdlang_init`), of its first point: `TABW_BUF` when the points follow the header in one slot, else
-    /// the distance in words to its points block. Every index the kernels form from the header at or past
-    /// `TABW_BUF` adds this instead, so it addresses the points block.
-    pub(super) fn tabw_pts(&self, hdr: PointerValue<'ctx>) -> u64 {
+    /// Ctx ABI: a written table header `hdr`'s points slot pointer in `pdlang_init_blocks` when the points are
+    /// their own block ([`Self::alloc_tabw`]), else `None` (the points follow the header). In `pdlang_process`
+    /// the caller remaps it to the points block's base, which a point is then addressed from (B2).
+    pub(super) fn tabw_pts_ptr(&self, hdr: PointerValue<'ctx>) -> Option<PointerValue<'ctx>> {
         let hi = self.index_of(hdr);
-        let split = self
-            .tabw_split
+        self.tabw_split
             .borrow()
             .iter()
             .find(|(h, _)| *h == hi)
-            .copied();
-        match split {
-            None => super::eval::tabsig::TABW_BUF as u64,
-            Some((h, p)) => (self.slot_byte_off(p) - self.slot_byte_off(h)) / CTX_SLOT_BYTES,
+            .map(|(_, p)| self.slots.borrow()[*p].ptr)
+    }
+
+    /// Ctx ABI, once the layout is final: the word index, from the base a point is addressed from
+    /// ([`Self::tabw_pts_ptr`]: the points block's base when they are their own block, else the header `hdr`),
+    /// of a written table's first point: 0 when the points are their own block (B2: the base is the points
+    /// block, so a point is at `base + index`), `TABW_BUF` when they follow the header in one slot.
+    pub(super) fn tabw_pts(&self, hdr: PointerValue<'ctx>) -> u64 {
+        if self.tabw_pts_ptr(hdr).is_some() {
+            0
+        } else {
+            super::eval::tabsig::TABW_BUF as u64
         }
     }
 
@@ -205,27 +303,66 @@ impl<'ctx> StateAlloc<'ctx> {
             .sum()
     }
 
-    /// Ctx ABI: (byte offset, bytes) of each block in the back-to-back layout, block order: each starts at
-    /// the end of the one before and is a multiple of [`CTX_ALIGN`] bytes (the hot block may be empty).
+    /// Ctx ABI: (byte offset, bytes) of each block, indexed by CREATION order, with offsets assigned in the
+    /// back-to-back EXPOSED layout (block-table order; [`Self::finish`] sets the order, allocation order until
+    /// then). Each block starts at the end of the one before it in exposed order and is a multiple of
+    /// [`CTX_ALIGN`] bytes (the hot block may be empty). The hot block is exposed index 0, so its offset is 0.
     pub(super) fn block_layout(&self) -> Vec<(u64, u64)> {
-        let mut words = vec![0usize; self.blocks()];
+        let n = self.blocks();
+        let mut words = vec![0usize; n];
         for s in self.slots.borrow().iter() {
             words[s.block] += s.words;
         }
+        let size = |w: usize| (w as u64 * CTX_SLOT_BYTES).div_ceil(CTX_ALIGN) * CTX_ALIGN;
+        // Creation order until `finish`; exposed order after it.
+        let order: Vec<usize> = {
+            let e = self.exposed.borrow();
+            if e.is_empty() {
+                (0..n).collect()
+            } else {
+                // `e[internal]` = exposed index; invert to exposed -> internal.
+                let mut inv = vec![0usize; n];
+                for (internal, &exp) in e.iter().enumerate() {
+                    inv[exp] = internal;
+                }
+                inv
+            }
+        };
+        let mut out = vec![(0u64, 0u64); n];
         let mut off = 0;
-        words
-            .iter()
-            .map(|w| {
-                let size = (*w as u64 * CTX_SLOT_BYTES).div_ceil(CTX_ALIGN) * CTX_ALIGN;
-                let at = off;
-                off += size;
-                (at, size)
-            })
-            .collect()
+        for internal in order {
+            let s = size(words[internal]);
+            out[internal] = (off, s);
+            off += s;
+        }
+        out
+    }
+
+    /// Ctx ABI: block-table order (exposed index -> creation-order block id), set by [`Self::finish`]. The hot
+    /// block is exposed index 0. Before `finish`, creation order.
+    pub(super) fn exposed_order(&self) -> Vec<usize> {
+        let n = self.blocks();
+        let e = self.exposed.borrow();
+        if e.is_empty() {
+            return (0..n).collect();
+        }
+        let mut inv = vec![0usize; n];
+        for (internal, &exp) in e.iter().enumerate() {
+            inv[exp] = internal;
+        }
+        inv
+    }
+
+    /// Ctx ABI: the hot word of each block's base-pointer word (2.3), block order; block 0 (hot) has no
+    /// pointer word (its entry, word 0, is unused). The process / send / queue functions load block `i`'s base
+    /// from `ctx + 4 * block_ptr_words()[i]`; `pdlang_init_blocks` stored it there.
+    pub(super) fn block_ptr_words(&self) -> Vec<usize> {
+        self.block_ptr_word.borrow().clone()
     }
 
     /// Ctx ABI: the byte offset in the ctx of every slot, slot order (its block's offset plus its place in
-    /// the block).
+    /// the block). Used by the layout tests' `record`.
+    #[cfg(test)]
     pub(super) fn slot_byte_offs(&self) -> Vec<u64> {
         let lay = self.block_layout();
         self.slots
@@ -242,23 +379,57 @@ impl<'ctx> StateAlloc<'ctx> {
     }
 
     /// Ctx ABI: the layout is final (no slot is allocated after this): every non-hot slot's pointer in
-    /// `pdlang_init` gets its block's offset. A module with only hot slots is left as it was built.
-    pub(super) fn finish(&self) {
+    /// Ctx ABI: the layout is final (no slot is allocated after this). `per_sample[i]` is the estimated 4-byte
+    /// accesses per sample of creation-order block `i` (the hot block's is its cell count), used to order the
+    /// block table (docs/DESIGN-memory.md 2.2, 3.1): the hot block is exposed index 0, every other block
+    /// follows by descending `per_sample`, ties smallest-first (then creation order). Patches each non-hot
+    /// block's `blocks[i]` GEP in `pdlang_init_blocks` to its exposed index, and records the order for
+    /// [`Self::block_layout`] / [`Self::exposed_order`]. Every slot's pointer is already built on its block's
+    /// base (the hot block's `ctxp`, or `blocks[i]` loaded when the block was created), so no slot pointer is
+    /// patched. A render module (no block) never calls this.
+    pub(super) fn finish(&self, per_sample: &[u32]) {
         self.finished.set(true);
-        let lay = self.block_layout();
-        #[cfg(test)]
-        layout_tests::record(self, &lay);
-        for s in self.slots.borrow().iter().filter(|s| s.block != 0) {
-            let gep = s
-                .ptr
-                .as_instruction()
-                .expect("a ctx slot pointer is a GEP instruction on the ctx parameter");
-            let llctx = s.ptr.get_type().get_context();
-            let off = llctx.i32_type().const_int(lay[s.block].0, false);
+        let n = self.blocks();
+        assert_eq!(per_sample.len(), n, "one per_sample per block");
+        // Bytes per creation-order block (for the smallest-first tie-break).
+        let mut words = vec![0usize; n];
+        for s in self.slots.borrow().iter() {
+            words[s.block] += s.words;
+        }
+        // Non-hot blocks sorted by (descending per_sample, ascending size, ascending creation id).
+        let mut rest: Vec<usize> = (1..n).collect();
+        rest.sort_by(|&a, &b| {
+            per_sample[b]
+                .cmp(&per_sample[a])
+                .then(words[a].cmp(&words[b]))
+                .then(a.cmp(&b))
+        });
+        // exposed[creation id] = exposed index. The hot block is 0.
+        let mut exposed = vec![0usize; n];
+        for (pos, &internal) in rest.iter().enumerate() {
+            exposed[internal] = pos + 1;
+        }
+        // Patch each non-hot block's blocks[i] GEP element index to its exposed index.
+        let i32t = self
+            .ctxp
+            .expect("ctx ABI")
+            .get_type()
+            .get_context()
+            .i32_type();
+        for (k, gep) in self.block_elem_gep.borrow().iter().enumerate() {
+            let internal = k + 1; // block_elem_gep[k] is block k + 1 (creation order)
+            let gi = gep.as_instruction().expect("a GEP instruction");
+            let idx = i32t.const_int(exposed[internal] as u64, false);
             assert!(
-                gep.set_operand(1, off),
-                "ctx slot GEP has an offset operand"
+                gi.set_operand(1, idx),
+                "the blocks[i] GEP has an index operand"
             );
+        }
+        *self.exposed.borrow_mut() = exposed;
+        #[cfg(test)]
+        {
+            let lay = self.block_layout();
+            layout_tests::record(self, &lay);
         }
     }
 
@@ -298,11 +469,36 @@ impl<'ctx> StateAlloc<'ctx> {
             .expect("pointer was allocated by this StateAlloc")
     }
 
-    /// Ctx ABI: bytes the host must allocate: the end of the last block (whole 16-byte units, at least one).
+    /// Ctx ABI: bytes the host must allocate: the end of the furthest-reaching block (whole 16-byte units, at
+    /// least one).
     pub(super) fn ctx_size(&self) -> u64 {
-        let end = self.block_layout().last().map_or(0, |(o, s)| o + s);
+        // `block_layout` is indexed by creation order; offsets are assigned in exposed order, so the last
+        // creation-order entry is not the highest-addressed block. Take the end of whichever block reaches
+        // furthest.
+        let end = self
+            .block_layout()
+            .iter()
+            .map(|(o, s)| o + s)
+            .max()
+            .unwrap_or(0);
         end.max(CTX_ALIGN)
     }
+}
+
+/// `&blocks[idx]` — element `idx` of a `void *const *` (an `i8**`), for `pdlang_init_blocks` to load block
+/// `idx`'s base. The GEP strides by the target's pointer size (opaque pointers: the element type `elem` on
+/// the GEP, the load type on the load).
+pub(super) fn ctx_slot_ptr_elem<'ctx>(
+    builder: &Builder<'ctx>,
+    blocks: PointerValue<'ctx>,
+    idx: usize,
+    elem: inkwell::types::PointerType<'ctx>,
+    name: &str,
+) -> PointerValue<'ctx> {
+    let llctx = blocks.get_type().get_context();
+    let off = llctx.i32_type().const_int(idx as u64, false);
+    // SAFETY: the host passes a `blocks` array with one entry per block (pdlang_block_info count).
+    unsafe { builder.build_in_bounds_gep(elem, blocks, &[off], name) }.unwrap()
 }
 
 /// `ctx + idx * 4` (an i8 GEP) — slot `idx` of the ctx. Pointers are opaque
@@ -2651,3 +2847,9 @@ mod pdtimed_cycle146_tests;
 #[cfg(test)]
 #[path = "rt/layout_tests.rs"]
 mod layout_tests;
+
+// B2 (docs/DESIGN-memory.md 6): host-placed blocks (`pdlang_init_blocks`), the block table
+// (`pdlang_block_info`) and the `pdlang_init` wrapper.
+#[cfg(test)]
+#[path = "rt/blocks_tests.rs"]
+mod blocks_tests;
