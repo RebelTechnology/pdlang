@@ -340,7 +340,15 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     ELSE pvoc~'s `%s-$1` send name in an abstraction); unit tests: `control/sendname_tests.rs`.
   - **Part 2b (left).** The table-name switches: `set $1` into readers (`tabread`, `tabread~`, `tabwrite`, ...),
     `array` / `text` name inlets from any id (section 60's candidate tables generalised from constant `symbol`
-    boxes to an analysed id range).
+    boxes to an analysed id range). docs/DESIGN-control-runtime.md section 71. NOT built, blocked on files a
+    part-2b Worker task must own: a run-time re-target box (a `set $1` / `symbol $1` message box) is refused during
+    candidate resolution in `pd_tab_set_names` and `pd_array_names`
+    (`crates/pdlang-control/src/control/prims.rs`) — a `$1` argument is not a constant plain symbol — before any
+    owned-file switch runs, and the signal readers' per-sample candidate dispatch is in
+    `crates/pdlang-codegen/src/lower/eval/tabsig.rs`. Cycle 203's task (`w2-tabname-switch`) owned neither file;
+    the scope gap was escalated to the Planner (ESC18, an open escalation) and part 2b stays refused
+    (`QUEUE_SYMID_REFUSAL`, `PD_TAB_SET_REFUSAL`, the `array` name-inlet refusals), `vanilla-inv` unchanged at 209
+    of 241.
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)
