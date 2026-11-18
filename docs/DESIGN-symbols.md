@@ -358,15 +358,21 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     `eval/tabsig.rs` `pd_table_w`, the run-time candidate alts and the no-such-array sentinel). A run-time `set $k`
     into their inlet 0 re-targets them among the declared tables the analysed id range names, the switch storing the
     candidate's index in the reader's selector cell (0 its own table, `k + 1` candidate `k`, `names.len()` an id no
-    declared table binds). Unlike the control readers, the signal readers post `error: NAME: no such array` once at
+    declared table binds). The candidate list is narrowed to that id range once in the control layer
+    (`QSim::pd_sig_tab_names`, cycle 210 w1-tabset-narrow) and carried to codegen on `QueuePlan::tabsel_names`, so a
+    declared table outside the range no longer refuses the reader when another object writes it; codegen's alts read
+    that one list. Unlike the control readers, the signal readers post `error: NAME: no such array` once at
     the `set` (Pd's `arrayvec_set` -> `arrayvec_testvec`, d_array.c) and then read 0, not on each sample. Probes:
-    `harness/testdata/tabsigname-cycle208/probes` (p208, eight); unit tests: `control/tabsigname_tests.rs`.
-    docs/DESIGN-control-runtime.md section 71.
+    `harness/testdata/tabsigname-cycle208/probes` (p208, eight) and `harness/testdata/tabwsetrt-narrow-cycle210/probes`
+    (p210, the narrowing); unit tests: `control/tabsigname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
     **Built too: the signal writer `tabwrite~`** (`eval/tabsig.rs` `tabw_alts` / `tabw_sample_sel`). A run-time
-    `set $k` re-targets it the same way: one `PdTab` slot per declared table in `pd_tab_set_names_rt` order (the
-    queue's selector indices), and the sentinel `names.len()` records nothing after Pd's one `no such array` post at
-    the `set`. Every `set` also stops the writer (Pd's `arrayvec_set` sets the phase to MAX_PHASE) until its next
-    `bang` / `start`. Probes: `harness/testdata/tabwsetrt-cycle209/probes` (p209, eight). `vanilla-inv` is unchanged:
+    `set $k` re-targets it the same way: one `PdTab` slot per declared table of the narrowed candidate list
+    (`QueuePlan::tabsel_names`, the queue's selector indices), and the sentinel `names.len()` records nothing after
+    Pd's one `no such array` post at the `set`. A table outside the id range is not a candidate (cycle 210), so a
+    control `tabwrite` on such a table no longer refuses the writer; an in-range candidate another `tabwrite~` writes
+    or `array size` resizes stays refused. Every `set` also stops the writer (Pd's `arrayvec_set` sets the phase to
+    MAX_PHASE) until its next `bang` / `start`. Probes: `harness/testdata/tabwsetrt-cycle209/probes` (p209, eight) and
+    `harness/testdata/tabwsetrt-narrow-cycle210/probes` (p210). `vanilla-inv` is unchanged:
     the table objects are already lowered (209 of 241).
   - **S5 part 2b, `text` client name inlet.** A `text get` / `size` / `tolist` / `search` / `set` / `insert` /
     `delete` whose name inlet (its rightmost) is fed holds its current text in a cell: a `symbol <id>` (bounded by the

@@ -3481,18 +3481,23 @@ into their inlet 0 re-targets them, through the same candidate set and id analys
 
 - **Candidates and switch.** The box's selector cell (its `tabosc4~`-style cell, `QueuePlan::tabo_cells`) holds 0
   (its own table), `k + 1` (candidate `k`) or `names.len()` (an id no declared table binds). The candidate list is
-  deterministic on both the queue and the codegen side (`pd_tab_set_names_rt` with every declared table), so the
-  codegen builds the per-sample read alts (`TabSig::alts`, eval/tabsig.rs) independently and the selector indices
-  line up; the queue's switch (`QSim::pd_sig_tab_set_rt`, symvals.rs) maps each id of the analysed range to its
-  candidate's index by a `QCond::BitsEq` chain.
+  computed once in the control layer (`QSim::pd_sig_tab_names`, symvals.rs) with the same id-range filter as the
+  control readers (cycle 210, w1-tabset-narrow), and carried to codegen on `QueuePlan::tabsel_names` (per node, the
+  ordered names, own at 0): a declared table whose symbol id lies outside the box's analysed range is not a
+  candidate, so a run-time `set $k` no longer refuses when another object writes such a table. The codegen builds the
+  per-sample read alts (`TabSig::alts`, eval/tabsig.rs) from that one list (not a second `pd_tab_set_names_rt` call),
+  so the selector indices and the alts line up; the queue's switch (`QSim::pd_sig_tab_set_rt`, symvals.rs) maps each
+  id of the analysed range to its candidate's index by a `QCond::BitsEq` chain. A box with only constant `set`s has
+  no id range to narrow by and keeps every declared table, as before.
 - **Unknown names.** Unlike the control readers (which post `"%s: no such array"` on each float), Pd's signal readers
   post it once at the `set` (`arrayvec_set` -> `arrayvec_testvec`, src/d_array.c, when DSP is running) and then read 0
   (`tabread_tilde_perform` with `recover = 0` returns zeros). The switch therefore posts the error in the `set`
   branch and stores the sentinel index; the codegen's last `alts` entry (empty points) reads 0.
 - **Refused.** An id range the analysis does not bound or wider than `MKFN_SET_CAP` (`PD_TAB_NAME_OPEN_REFUSAL`); a
   `set` that is not one constant plain symbol nor a run-time id (a `$1` fed a bang / number, several atoms); a
-  candidate a `tabwrite~` writes (a re-targeted reader over a written table is not built); `pd_tab_set_names` (the
-  constant-only helper) keeps its `set $k` refusal.
+  candidate in the id range that a `tabwrite~` writes (a re-targeted reader over a written table is not built; a
+  table outside the range stops mattering, cycle 210); `pd_tab_set_names` (the constant-only helper) keeps its
+  `set $k` refusal.
 
 Probes (`harness/testdata/tabsigname-cycle208/probes`, the `vanobj-pd` leg): p208a `tabread~`, b `tabread4~` with an
 id no table binds, c a `t a` relay, d a `[symbol]` box, e a constant `set` beside the id, f a `[symbol]` box with an
@@ -3506,18 +3511,21 @@ line-exact trace (including the `no such array` lines) in both pd modes. Unit te
 **Built: class (3), the signal writer** `tabwrite~`. A run-time `set $k` into its inlet 0 re-targets it through the
 same candidate list and switch as the signal readers.
 
-- **Slots.** `tabw_alts` (eval/tabsig.rs) takes its candidates from `pd_tab_set_names_rt` with every declared table,
-  so each candidate's `PdTab` slot (build.rs, keyed `(writer, k + 1, PdTab)`) has the index the queue's switch stores.
-  A reader of a candidate table finds the writer's slot the same way (`tabw_set_writer`).
+- **Slots.** `tabw_alts` (eval/tabsig.rs) takes its candidates from the narrowed list the control layer computed
+  (`QueuePlan::tabsel_names`, cycle 210), so each candidate's `PdTab` slot (build.rs, keyed `(writer, k + 1, PdTab)`)
+  has the index the queue's switch stores and a declared table outside the id range is not a slot. A reader of a
+  candidate table finds the writer's slot from the same narrowed list (`tabw_set_writer`).
 - **Unknown names.** The `set` posts `error: NAME: no such array` once (`QSim::pd_sig_tab_set_rt`) and stores
   `names.len()`; `tabw_sample_sel` has no arm for it, so the writer records nothing, as Pd's writer with no array.
 - **Every `set` stops the writer.** Pd's `arrayvec_set` sets `d_phase` to MAX_PHASE before it looks the name up, so a
   `set` after a `bang` stops the recording until the next `bang` / `start`. `QSim::send_sig_tabsel` stores the stop
   command with every `set` into a re-targeted `tabwrite~` (constant or run-time), and `tabw_sample_sel` stops every
   candidate slot on a tick's command before the selected slot applies it, so the slot left behind never resumes.
-- **Refused, as for the constant `set`.** A candidate `array size` resizes; a candidate another `tabwrite~`, a
-  control `tabwrite` / `array` or a sender writes; a reader of a candidate that Pd runs after the writer; an open id
-  range (`PD_TAB_NAME_OPEN_REFUSAL`). hvcc mode keeps its `set` refusal (`corpus-errors.txt` row `tabw101_set`).
+- **Refused, as for the constant `set`.** A candidate `array size` resizes; a candidate in the id range that another
+  `tabwrite~`, a control `tabwrite` / `array` or a sender writes; a reader of a candidate that Pd runs after the
+  writer; an open id range (`PD_TAB_NAME_OPEN_REFUSAL`). A declared table outside the id range stops mattering (cycle
+  210): a control `tabwrite` on such a table no longer refuses the writer. hvcc mode keeps its `set` refusal
+  (`corpus-errors.txt` row `tabw101_set`).
 
 Probes (`harness/testdata/tabwsetrt-cycle209/probes`, the `vanobj-pd` leg): p209a three tables from `makefilename`,
 each read back by a `tabread~`, b a `t a` relay, c an id no table binds, d a `[symbol]` box, e `tabread4~` readers, f a
@@ -3525,6 +3533,19 @@ constant `set` beside the id (a `set` after the `bang`: the stop), g long tables
 separate metros, h `start 5`; each inf dB with a line-exact trace in both pd modes. Unit tests:
 `control/tabsigname_tests.rs` (the queue) and `src/control_lowering_cycle184_tests.rs` `tabwsetrt` (the whole
 lowering, and the open-range refusal).
+
+**Narrowed candidates (cycle 210, w1-tabset-narrow).** Before cycle 210 the signal reader's alts and the writer's
+slots recomputed their candidates with `pd_tab_set_names_rt(&|_| true, ...)` — every declared table — so a declared
+table outside the box's id range refused it when another object wrote or resized it (a control `tabwrite` on a table
+the counter never names). The candidate list is now computed once in the control layer, narrowed to the id range
+exactly as the control readers' `pd_tab_names_q` is (`QSim::pd_sig_tab_names`, the shared `tab_name_range` helper),
+and carried to codegen on `QueuePlan::tabsel_names`; the reader alts, the writer slots and `tabw_set_writer` all read
+that one list, so the queue's selector index and codegen's candidate never diverge. A box with only constant `set`s
+keeps every declared table (no id range to narrow by). An in-range candidate another `tabwrite~` writes, or that
+`array size` resizes, is still refused. Probes (`harness/testdata/tabwsetrt-narrow-cycle210/probes`, the `vanobj-pd`
+leg): p210a the writer with an out-of-range control `tabwrite`, b `tabread~` and c `tabread4~` likewise, d an
+in-range control-written table (still lowered), e / f ids over a 4-wide range read and written, g an unbound id with
+an out-of-range control `tabwrite`, h a `tabread4~`; each inf dB with a line-exact trace in both pd modes.
 
 ## 72. A `text` client's name inlet from a run-time symbol id in libpd / pdlang mode (D5, docs/DESIGN-symbols.md step S5 part 2b)
 
