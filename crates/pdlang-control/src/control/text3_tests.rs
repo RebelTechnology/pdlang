@@ -98,13 +98,60 @@ fn v(x: &[&str]) -> Vec<String> {
 #[test]
 fn the_line_capacity_is_a_named_constant() {
     assert_eq!(TEXT_LINE_CAP, 64);
+    // Outside a `with_text_line_cap` scope the capacity is the default, and a scope restores it.
+    assert_eq!(text_line_cap(), TEXT_LINE_CAP);
+    with_text_line_cap(7, || assert_eq!(text_line_cap(), 7));
+    assert_eq!(text_line_cap(), TEXT_LINE_CAP);
     // A written text holds its count, the post flag, a shape index per line and `w` atoms per line.
     let q = queue(&pt(
         &writer_patch("text insert \\$0-t", "", "0"),
         CompatMode::Libpd,
     ));
-    let words = 2 + TEXT_LINE_CAP * (1 + 1);
+    let words = 2 + text_line_cap() * (1 + 1);
     assert!(q.cells.len() >= words, "{}", q.cells.len());
+}
+
+#[test]
+fn a_smaller_capacity_drops_the_write_past_it_and_posts_once() {
+    for mode in PD_MODES {
+        let out = with_text_line_cap(4, || {
+            run_ticks(&writer_patch("text insert \\$0-t 1e+09", "", "3"), mode, 8)
+        });
+        let posts: Vec<&String> = out.iter().filter(|s| s.starts_with("error:")).collect();
+        assert_eq!(posts.len(), 1, "{:?}", posts);
+        assert!(
+            posts[0].ends_with(": line capacity 4 full: write dropped"),
+            "{}",
+            posts[0]
+        );
+        // The 5th write (tick 5) is the first dropped one: the count stays 4.
+        assert!(out.ends_with(&v(&["t: 0", "g: 3", "n: 4"])), "{:?}", out);
+        let k = out
+            .iter()
+            .position(|s| s.starts_with("error:"))
+            .expect("post");
+        assert_eq!(out[k - 1], "n: 4");
+    }
+}
+
+#[test]
+fn a_larger_capacity_holds_lines_past_the_default() {
+    for mode in PD_MODES {
+        // 100 inserts at the front: the first one ends at line 99.
+        let out = with_text_line_cap(128, || {
+            run_ticks(&writer_patch("text insert \\$0-t", "", "99"), mode, 100)
+        });
+        assert!(
+            out.iter().all(|s| !s.starts_with("error:")),
+            "{:?}",
+            out.iter().find(|s| s.starts_with("error:"))
+        );
+        assert!(
+            out.ends_with(&v(&["t: 0", "g: 0", "n: 100"])),
+            "{:?}",
+            &out[out.len() - 3..]
+        );
+    }
 }
 
 #[test]

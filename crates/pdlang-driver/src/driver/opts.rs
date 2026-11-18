@@ -51,6 +51,8 @@ pub(crate) struct Options {
     pub(crate) diag_json: bool,
     /// `--max-sample-rate`: the compile-time capacity of every `delwrite~` table.
     pub(crate) max_sample_rate: Option<u32>,
+    /// `--text-line-cap`: the most lines a `text` written at run time holds.
+    pub(crate) text_line_cap: usize,
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
@@ -193,6 +195,10 @@ OPTIONS:
                           (pdlang_expf, ...) are never prefixed: the host provides them and
                           coexisting patches share them. -emit-header declares the prefixed
                           entry points and the unprefixed hooks.
+  --text-line-cap=<n>     The most lines a text written at run time holds (libpd and pdlang
+                          mode), 1..1024; default 64. A write past it is dropped and posts
+                          once. The text's state cells and code grow linearly with <n>. No
+                          effect in hvcc mode.
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -251,6 +257,7 @@ const KNOWN: &[&str] = &[
     "-fmath=",
     "-fprecision=",
     "--symbol-prefix=",
+    "--text-line-cap=",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -436,6 +443,28 @@ fn precision_double_error(mode: &str) -> UsageError {
     ))
 }
 
+/// The value of `--text-line-cap=<n>` as a number: an integer in 1..=1024. The error is the clause
+/// after `invalid value '<n>' in '--text-line-cap'` (shared with the render commands' own parser).
+pub(crate) fn text_line_cap_value(value: &str) -> Result<usize, String> {
+    let n: usize = value.trim().parse().map_err(|e| format!("{}", e))?;
+    if n == 0 || n > pdlang_control::control::TEXT_LINE_CAP_MAX {
+        return Err(format!(
+            "must be 1..{}",
+            pdlang_control::control::TEXT_LINE_CAP_MAX
+        ));
+    }
+    Ok(n)
+}
+
+fn parse_text_line_cap(value: &str) -> Result<usize, UsageError> {
+    text_line_cap_value(value).map_err(|why| {
+        err(format!(
+            "invalid value '{}' in '--text-line-cap': {}",
+            value, why
+        ))
+    })
+}
+
 fn parse_hz(value: &str) -> Result<u32, UsageError> {
     let hz: u32 = value.trim().parse().map_err(|e| {
         err(format!(
@@ -469,6 +498,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         emit_header: None,
         diag_json: false,
         max_sample_rate: None,
+        text_line_cap: pdlang_control::control::TEXT_LINE_CAP,
         noise_seeds: None,
         random_seeds: None,
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
@@ -555,6 +585,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             _ if a.starts_with("--symbol-prefix=") => {
                 o.sym_prefix = parse_sym_prefix(&a["--symbol-prefix=".len()..])?
+            }
+            _ if a.starts_with("--text-line-cap=") => {
+                o.text_line_cap = parse_text_line_cap(&a["--text-line-cap=".len()..])?
             }
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
@@ -1067,6 +1100,27 @@ mod tests {
             );
         }
         assert_eq!(suggestion("--fprecision"), Some("-fprecision="));
+    }
+
+    /// `--text-line-cap=<n>`: 64 by default, an integer in 1..=1024, the last one wins; anything else
+    /// is a usage error naming the value.
+    #[test]
+    fn text_line_cap_is_parsed() {
+        assert_eq!(opts(&["x.pd"]).text_line_cap, 64);
+        assert_eq!(opts(&["--text-line-cap=128", "x.pd"]).text_line_cap, 128);
+        assert_eq!(opts(&["--text-line-cap=1", "x.pd"]).text_line_cap, 1);
+        assert_eq!(opts(&["--text-line-cap=1024", "x.pd"]).text_line_cap, 1024);
+        let last = ["--text-line-cap=8", "--text-line-cap=16", "x.pd"];
+        assert_eq!(opts(&last).text_line_cap, 16);
+        for bad in ["0", "1025", "-3", "abc", "", "6.5"] {
+            let m = msg(&[&format!("--text-line-cap={}", bad), "x.pd"]);
+            assert!(
+                m.contains(&format!("invalid value '{}' in '--text-line-cap'", bad)),
+                "{}",
+                m
+            );
+        }
+        assert!(msg(&["--text-line-cap=0", "x.pd"]).contains("must be 1..1024"));
     }
 
     /// `--symbol-prefix=<id>`: empty by default, a C-identifier prefix as given, the last one wins;

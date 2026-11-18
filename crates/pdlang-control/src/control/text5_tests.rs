@@ -244,3 +244,27 @@ fn tolist_and_the_other_kept_sequence_refusals_still_refuse() {
         PD_TEXT_CLIENT_NO_NAME_REFUSAL,
     );
 }
+
+/// The `-k` contents `0 \; 1 \; ... \; <n-1> \;`: line `i` holds the one float `i`.
+fn numbered_lines(n: usize) -> String {
+    (0..n).map(|i| format!("{} \\; ", i)).collect()
+}
+
+#[test]
+fn a_sequence_and_a_search_reach_a_line_past_the_default_capacity() {
+    // 100 lines: more than the default capacity (64) holds, so the `-k` contents are refused there.
+    let body = seq_patch(
+        &numbered_lines(100),
+        "",
+        &[("seq", "line 99"), ("seq", "step")],
+    )
+        + "#X msg 0 0 99;\n#X obj 0 0 text search t;\n#X obj 0 0 print s;\n#X connect 0 0 13 0;\n\
+           #X connect 13 0 14 0;\n#X connect 14 0 15 0;\n";
+    for mode in PD_MODES {
+        let p = pt(&body, mode);
+        assert!(build(&p).is_err(), "{:?}: the default capacity", mode);
+        let got = with_text_line_cap(128, || prints(&queue(&p), 480));
+        assert!(got.contains(&"o: 99".to_string()), "{:?} {:?}", mode, got);
+        assert!(got.contains(&"s: 99".to_string()), "{:?} {:?}", mode, got);
+    }
+}

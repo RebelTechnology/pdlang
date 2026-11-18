@@ -57,7 +57,7 @@ pub fn main_entry() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... [-march=<cpu>]\n\
+     [--max-sample-rate <hz>] [--text-line-cap=<n>] [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... [-march=<cpu>]\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -178,9 +178,16 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            let (rest, text_line_cap) = match split_text_line_cap(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
             let Some(pd) = rest.get(3) else {
                 eprintln!(
-                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--all]"
+                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] [--all]"
                 );
                 return EXIT_USAGE;
             };
@@ -210,12 +217,16 @@ fn dev(raw_args: &[String]) -> u8 {
             patch.compat = compat;
             // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
-                for l in pdlang_codegen::lower::queue_refusal_census(&patch) {
+                for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
+                    pdlang_codegen::lower::queue_refusal_census(&patch)
+                }) {
                     println!("{}", l);
                 }
                 return 0;
             }
-            match pdlang_codegen::lower::queue_diag(&patch) {
+            match pdlang_control::control::with_text_line_cap(text_line_cap, || {
+                pdlang_codegen::lower::queue_diag(&patch)
+            }) {
                 Ok(s) => {
                     println!("queue: OK {}", s);
                     0
@@ -305,6 +316,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--text-line-cap=<n>`, anywhere in the argv, as the public driver.
+    let (args, text_line_cap) = match split_text_line_cap(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     let args = &args[..];
     let pd = match args.get(2) {
         Some(p) => p.clone(),
@@ -348,6 +367,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         precision: compile::Precision::Double,
         // The render commands never prefix the entry points (the public driver's `--symbol-prefix` is not theirs).
         sym_prefix: "",
+        // The cap of a written `text`: the render commands take `--text-line-cap` too (`split_text_line_cap`).
+        text_line_cap,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
@@ -418,6 +439,22 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     }
 
     0
+}
+
+/// Strip `--text-line-cap=<n>` from the argv (the last one wins); `TEXT_LINE_CAP` when absent.
+fn split_text_line_cap(args: &[String]) -> Result<(Vec<String>, usize), String> {
+    let mut out = Vec::new();
+    let mut cap = pdlang_control::control::TEXT_LINE_CAP;
+    for a in args {
+        match a.strip_prefix("--text-line-cap=") {
+            Some(v) => {
+                cap = driver::opts::text_line_cap_value(v)
+                    .map_err(|why| format!("invalid value '{}' in '--text-line-cap': {}", v, why))?
+            }
+            None => out.push(a.clone()),
+        }
+    }
+    Ok((out, cap))
 }
 
 /// Strip `--max-sample-rate <hz>` / `--max-sample-rate=<hz>` from the argv;

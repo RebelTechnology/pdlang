@@ -95,5 +95,6 @@ fn req(text: &str, abi: Abi) -> Request<'_> {
         math_host: false,
         precision: Precision::Double,
         sym_prefix: "",
+        text_line_cap: 64,
     }
 }
