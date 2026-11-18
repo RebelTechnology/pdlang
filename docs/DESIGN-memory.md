@@ -511,6 +511,20 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   SAMPLE blocks smallest first; the device kit (`harness/owl/devtest/build.sh`) rebuilt. Check: the kit's native
   renders unchanged; the operator measures FascinationMachine I-V, MonoLooper and Cloud_Delay cycles per sample on
   the device (D6).
+  **Done (cycle 207, w2-blocks-b6).** `pdlang_owl_shim.c` now places each ctx block with its own allocation: a
+  `place_blocks` helper (modelled on `examples/host-c/main.c`'s, hot block first, then CONTROL, then SAMPLE
+  smallest-first) reads `pdlang_block_info`, `aligned_alloc`s each block, fills it with 0xA5 and calls
+  `pdlang_init_blocks`; `blocks[0]` (the hot block) is the ctx every other call takes. `-DPDLANG_HOST_ONE_CTX` keeps
+  the flat `pdlang_ctx_size` + `pdlang_init(ctx)` form as the bit-identical reference. The `test_plib.py` `OwlDrive`
+  fake gained `pdlang_block_info` (one 16-byte hot block) and `pdlang_init_blocks`, so the shim links and drives it
+  with the trace and audio unchanged (`harness/test_plib.py`, 19 tests pass). `harness/owl/README.md` section 3 and
+  the device-link recipe tell the operator the `PdlangPatch.hpp` wrapper allocates each block from
+  `pdlang_block_info` (hot first, in DTCM) and calls `pdlang_init_blocks`. Verified against a real 3-block module (a
+  1024-point run-time table: hot + two 4096-byte table blocks): the block-placing drive renders byte-identical trace
+  and audio to the `-DPDLANG_HOST_ONE_CTX` flat drive, and the device kit's 30 native references are sha256-identical
+  to the base build (`build.sh` drives them through `pdlang_param_shim.c`, not the OWL shim, so it was unchanged). No
+  codegen file changed, so no release irdiff. Left to the operator: the device render and the FascinationMachine I-V /
+  MonoLooper / Cloud_Delay cycles-per-sample measurement (D6).
 - **B7. Init-only tables** per the answer to Q2. **B8.** The symbol pool and written texts of DESIGN-symbols.md as
   blocks (2.1), when those steps land.
 
