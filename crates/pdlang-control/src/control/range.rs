@@ -230,8 +230,27 @@ pub(super) fn range_wild_cells(targets: &[QTarget], ext: &HashSet<u32>) -> HashS
     let mut w: HashSet<u32> = ext.clone();
     for t in targets {
         non_store_cells(&t.body, &mut w);
+        store_at_cells(&t.body, &mut w);
     }
     w
+}
+
+/// The cells a `StoreAt` writes (its whole `base .. base + len` span): a dynamic index writes an unknown one of
+/// them, so a load reads any value the span can hold (TOP) and a plain `Store` that copies the span -- Pd's
+/// `text` line shift, which reads one slot and writes another -- does not propagate a value the analysis could
+/// pin. Without this the shift's load/store chain and the growing line count oscillate under widening and
+/// [`range_facts`] gives up, which opens an unrelated bounded input (a counter into a `makefilename`).
+fn store_at_cells(body: &[QStmt], out: &mut HashSet<u32>) {
+    for s in body {
+        match s {
+            QStmt::StoreAt { base, len, .. } => out.extend(*base..base + len),
+            QStmt::If(_, a, b) => {
+                store_at_cells(a, out);
+                store_at_cells(b, out);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// One walk of a flat body for [`range_facts`]. `t0`: Some(cell state) = target 0, flow-sensitive from the exact

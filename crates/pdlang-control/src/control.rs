@@ -619,6 +619,11 @@ mod pdsends_cycle114_tests;
 #[cfg(test)]
 mod value_cycle154_tests;
 
+/// Cycle 207 (w1-nametrap): the fed-name ordering trap in the pd-mode plan routing (a name switch together with a
+/// `text` client or a `makefilename` in one patch).
+#[cfg(test)]
+mod nametrap_tests;
+
 /// Cycle 157 (w1-arrayread, D5): vanilla Pd's reading `array` subcommands in libpd / pdlang mode (`QSim::pd_array_q`).
 #[cfg(test)]
 mod array_cycle157_tests;
