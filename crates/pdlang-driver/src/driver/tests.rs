@@ -926,25 +926,21 @@ fn target_check_lines(h: &str) -> Vec<&str> {
     panic!("unbalanced target check:\n{}", h)
 }
 
-/// The header of a module of target triple `triple` (none: a module no output has stamped).
-fn header_for(triple: Option<&str>) -> String {
+/// The header of an empty module for the target triple `triple`.
+fn header_for(triple: &str) -> String {
     let ctx = inkwell::context::Context::create();
     let m = ctx.create_module("m");
-    if let Some(t) = triple {
-        m.set_triple(&TargetTriple::create(t));
-    }
-    header::generate(&m, "p.pd", "p").unwrap()
+    header::generate(&m, triple, "p.pd", "p").unwrap()
 }
 
-/// The header of a module with a triple defines `PDLANG_TARGET_TRIPLE` and, for an
-/// architecture it knows, checks it before the declarations: the object's condition, then one
-/// `#error` per other architecture naming the object's triple and the compile's architecture,
-/// then "another architecture"; a triple of an architecture the table does not know gets the
-/// macro only, and a module with no triple neither.
+/// The header for a triple defines `PDLANG_TARGET_TRIPLE` and, for an architecture it knows,
+/// checks it before the declarations: the object's condition, then one `#error` per other
+/// architecture naming the object's triple and the compile's architecture, then "another
+/// architecture"; a triple of an architecture the table does not know gets the macro only.
 #[test]
 fn header_target_check_of_each_triple() {
     let arm = "thumbv7em-unknown-none-eabihf";
-    let h = header_for(Some(arm));
+    let h = header_for(arm);
     assert!(h.contains(&format!("#define PDLANG_TARGET_TRIPLE \"{}\"", arm)));
     assert!(h.find("PDLANG_NO_TARGET_CHECK") < h.find("#ifdef __cplusplus"));
     let check = target_check_lines(&h);
@@ -978,7 +974,7 @@ fn header_target_check_of_each_triple() {
         ("arm64-apple-macosx14.0.0", "defined(__aarch64__)"),
         ("wasm32-unknown-unknown", "defined(__wasm32__)"),
     ] {
-        let h = header_for(Some(triple));
+        let h = header_for(triple);
         let check = target_check_lines(&h);
         assert_eq!(check[1], format!("#if !({})", cond), "{}", triple);
         assert_eq!(
@@ -989,10 +985,51 @@ fn header_target_check_of_each_triple() {
         );
         assert_eq!(check.iter().filter(|l| l.starts_with("#error")).count(), 6);
     }
-    let h = header_for(Some("riscv64-unknown-linux-gnu"));
+    let h = header_for("riscv64-unknown-linux-gnu");
     assert!(h.contains("#define PDLANG_TARGET_TRIPLE \"riscv64-unknown-linux-gnu\""));
     assert!(!h.contains("PDLANG_NO_TARGET_CHECK"), "{}", h);
-    assert!(!header_for(None).contains("PDLANG_TARGET_TRIPLE"));
+}
+
+/// `-emit-header` writes the triple of the compile's target (the host's with no `--target`),
+/// for an object and for assembly alike, with its check.
+#[test]
+fn emit_header_names_the_target_of_the_compile() {
+    let d = Dir::new("header_target");
+    let pd = d.write("ptarget.pd", HELLO);
+    let host = TargetMachine::get_default_triple()
+        .as_str()
+        .to_string_lossy()
+        .to_string();
+    for (target, triple) in [
+        (None, host.as_str()),
+        (
+            Some("--target=thumbv7em-none-eabihf"),
+            "thumbv7em-unknown-none-eabihf",
+        ),
+        (Some("--target=wasm32"), "wasm32-unknown-unknown"),
+    ] {
+        for kind in ["-c", "-S"] {
+            let hh = d.p("ptarget.h");
+            let header = format!("-emit-header={}", hh);
+            let out_file = d.p("ptarget.out");
+            let mut args = vec![kind, header.as_str(), pd.as_str(), "-o", out_file.as_str()];
+            args.extend(target);
+            let (rc, out, err) = drive(&args);
+            assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{:?}", args);
+            let h = std::fs::read_to_string(&hh).unwrap();
+            assert!(
+                h.contains(&format!("\n#define PDLANG_TARGET_TRIPLE \"{}\"\n", triple)),
+                "{:?}:\n{}",
+                args,
+                h
+            );
+            // The whole target section of the triple, as the table writes it.
+            let want = header_for(triple);
+            let at = want.find("/* The target the object").unwrap();
+            let section = &want[at..want.find("#ifdef __cplusplus").unwrap()];
+            assert!(h.contains(section), "{:?}:\n{}", args, h);
+        }
+    }
 }
 
 /// Cycle 165 (B132): an `[osc~ <hz>] -> [outlet~]` abstraction at `<d>/<sub>/pinc_v.pd`; its path.

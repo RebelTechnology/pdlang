@@ -188,6 +188,10 @@ int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
 ```
 
+The header also names the object's target, `PDLANG_TARGET_TRIPLE`, and stops a C compile for another architecture with an
+`#error` naming both: an object built without `--target` is a host object, and including its header in a Cortex-M build
+fails there rather than at the link. Define `PDLANG_NO_TARGET_CHECK` to skip the check (CLI.md, `-emit-header`).
+
 `-MD` writes a make dependency file (the patch and every abstraction it loads), so `make` rebuilds when a patch changes:
 
 ```sh gate

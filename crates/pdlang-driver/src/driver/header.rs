@@ -204,10 +204,14 @@ fn target_check(triple: &str) -> String {
     h
 }
 
-/// The header for `module`, compiled from the patch `patch_name`. The target section
-/// ([`target_check`]) is for the module's triple; a module with no triple yet (no output has
-/// stamped it) gets none.
-pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
+/// The header for `module`, compiled from the patch `patch_name` for the target triple `triple`
+/// (the driver writes the header before any output stamps the module with its triple).
+pub(crate) fn generate(
+    module: &Module,
+    triple: &str,
+    patch_name: &str,
+    stem: &str,
+) -> Result<String, String> {
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
     let mut maths: Vec<(String, String)> = Vec::new();
@@ -266,11 +270,7 @@ pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<
     h.push_str(&format!(
         "#ifndef {g}\n#define {g}\n\n#include <stdint.h>\n\n"
     ));
-    let triple = module.get_triple();
-    let triple = triple.as_str().to_string_lossy();
-    if !triple.is_empty() {
-        h.push_str(&target_check(&triple));
-    }
+    h.push_str(&target_check(triple));
     h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
     let mut seen_types: Vec<&str> = Vec::new();
     for e in exports.iter().chain(imports.iter()) {

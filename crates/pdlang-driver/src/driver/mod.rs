@@ -183,6 +183,19 @@ fn report(ds: &[Diagnostic], json: bool, err: &mut dyn Write) {
     }
 }
 
+/// The normalized triple of `target`: the host's for the native target.
+fn triple_of(target: Target) -> TargetTriple {
+    match target {
+        Target::Native => TargetMachine::get_default_triple(),
+        Target::Wasm => {
+            TargetMachine::normalize_triple(&TargetTriple::create("wasm32-unknown-unknown"))
+        }
+        Target::Arm => {
+            TargetMachine::normalize_triple(&TargetTriple::create(pdlang_codegen::ARM_TRIPLE))
+        }
+    }
+}
+
 /// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it and the
 /// mid-end run at `opt` (for the outputs `lib.rs` has no function for: assembly, bitcode, textual
 /// IR). `cpu` is the native target's `-march=<cpu>` ([`Options::cpu`]). Call it once per module:
@@ -193,26 +206,19 @@ fn stamp(
     cpu: Option<&str>,
     opt: u8,
 ) -> Result<TargetMachine, String> {
-    let (triple, cpu, features, level, reloc) = match target {
+    let triple = triple_of(target);
+    let (cpu, features, level, reloc) = match target {
         Target::Native => {
             let (cpu, features) = pdlang_codegen::native_cpu_features(cpu);
-            (
-                TargetMachine::get_default_triple(),
-                cpu,
-                features,
-                OptimizationLevel::Aggressive,
-                RelocMode::PIC,
-            )
+            (cpu, features, OptimizationLevel::Aggressive, RelocMode::PIC)
         }
         Target::Wasm => (
-            TargetMachine::normalize_triple(&TargetTriple::create("wasm32-unknown-unknown")),
             "generic".to_string(),
             String::new(),
             OptimizationLevel::Default,
             RelocMode::Static,
         ),
         Target::Arm => (
-            TargetMachine::normalize_triple(&TargetTriple::create(pdlang_codegen::ARM_TRIPLE)),
             pdlang_codegen::ARM_CPU.to_string(),
             pdlang_codegen::ARM_FEATURES.to_string(),
             OptimizationLevel::Default,
@@ -584,6 +590,7 @@ fn emit_all(
     let header_text = match &dest.header {
         Some(_) => Some(header::generate(
             module,
+            &triple_of(o.target).as_str().to_string_lossy(),
             &Path::new(&o.input)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
