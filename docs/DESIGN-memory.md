@@ -511,7 +511,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   SAMPLE blocks smallest first; the device kit (`harness/owl/devtest/build.sh`) rebuilt. Check: the kit's native
   renders unchanged; the operator measures FascinationMachine I-V, MonoLooper and Cloud_Delay cycles per sample on
   the device (D6).
-  **Done (cycle 207, w2-blocks-b6).** `pdlang_owl_shim.c` now places each ctx block with its own allocation: a
+  **Done.** `pdlang_owl_shim.c` now places each ctx block with its own allocation: a
   `place_blocks` helper (modelled on `examples/host-c/main.c`'s, hot block first, then CONTROL, then SAMPLE
   smallest-first) reads `pdlang_block_info`, `aligned_alloc`s each block, fills it with 0xA5 and calls
   `pdlang_init_blocks`; `blocks[0]` (the hot block) is the ctx every other call takes. `-DPDLANG_HOST_ONE_CTX` keeps

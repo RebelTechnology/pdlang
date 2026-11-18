@@ -1,4 +1,4 @@
-//! The fed-name ordering trap (backlog ff49ef57). A libpd / pdlang-mode patch may carry a run-time name switch (a
+//! The fed-name ordering trap. A libpd / pdlang-mode patch may carry a run-time name switch (a
 //! nameless `send` / `value`, a `;` target `$k`, an `array` / `text` client name inlet; symvals.rs
 //! [`super::symvals::pd_name_switches`]) together with a `text` client or a `makefilename`. Two things must hold:
 //!
@@ -64,10 +64,9 @@ fn insert_patch(readers: &[(&str, usize)]) -> String {
 }
 
 /// A constant-named `text insert` that writes (its line shift) beside a counter-driven `makefilename` naming the
-/// readers `text size` / `text delete`, in one patch. Before the fix the insert's shift (a dynamic-index `StoreAt`
-/// then a plain `Store` / `Load` copy, the line count growing each tick) drove the interval analysis into a
-/// widening oscillation, the queue's Rule I (`range_facts`) gave up, and the bounded counter into the
-/// `makefilename` was wrongly refused as an open input. It lowers now.
+/// reader `text size`, in one patch: the insert's shift (a dynamic-index `StoreAt` then a plain `Store` / `Load`
+/// copy, the line count growing each tick) must not open the bounded counter into the `makefilename`, so the patch
+/// lowers.
 #[test]
 fn a_run_time_name_insert_beside_a_reader_lowers() {
     for mode in PD_MODES {
@@ -124,7 +123,7 @@ fn a_genuinely_open_makefilename_input_is_still_refused() {
     }
 }
 
-/// The ordering half of the trap (backlog ff49ef57 point 2): a patch with a name switch (a nameless `send`) AND a
+/// The ordering half of the trap: a patch with a name switch (a nameless `send`) AND a
 /// `text` client whose shape is refused must get the `text` client's own refusal, not a reason that describes the
 /// switch. plan.rs runs the `text` branch before the `pd_name_switches` fallthrough now. Here a `text set` is fed
 /// a float on its field-number inlet (its third), which `text set` does not lower.

@@ -3518,7 +3518,7 @@ beside the ids, j `size` and `get` of one id; each inf dB with a line-exact trac
 `control/textname_tests.rs` (three fail on the parent commit with the old refusal). `vanilla-inv` and `tabsig-pd` pass
 unchanged.
 
-## 73. The fed-name ordering trap in the plan routing (cycle 207, backlog ff49ef57, docs/DESIGN-symbols.md step S5 part 2b)
+## 73. The fed-name ordering trap in the plan routing (D5, docs/DESIGN-symbols.md step S5 part 2b)
 
 A libpd / pdlang-mode patch may carry more than one fed-name feature at once: a run-time name switch
 (`symvals::pd_name_switches`: a nameless `send` / `value`, a `;` target `$k`, an `array` or `text` client name inlet,

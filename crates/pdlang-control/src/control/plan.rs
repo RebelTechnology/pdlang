@@ -256,10 +256,10 @@ impl ControlPlan {
         }
         // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`, a
         // nameless `value`, an `array` name inlet): the queue switches on the name's id (symvals.rs). This fallthrough
-        // comes AFTER the `array` / `text` / `makefilename` branches above (cycle 207, w1-nametrap, backlog ff49ef57):
-        // a name-switch patch that also has one of those boxes must still run that box's own shape refusal, so its
-        // refusal names the box and not the switch. The queue path is the same (`tabw_queue_plan`); only the branch a
-        // combined patch takes, and so the refusal it reports, changes.
+        // comes AFTER the `array` / `text` / `makefilename` branches above: a name-switch patch that also has one of
+        // those boxes must still run that box's own shape refusal, so its refusal names the box and not the switch.
+        // The queue path is the same (`tabw_queue_plan`); only the branch a combined patch takes, and so the refusal
+        // it reports, changes.
         if patch.compat.follows_pd() && super::symvals::pd_name_switches(patch) {
             return tabw_queue_plan(patch);
         }

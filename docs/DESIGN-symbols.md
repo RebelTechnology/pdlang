@@ -368,7 +368,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     `control/textname_tests.rs`. docs/DESIGN-control-runtime.md section 72. **Left:** `text sequence`'s name inlet
     (its onset state belongs to one text), a non-`symbol` message into a name inlet, the `-s` struct-pointer client and
     the pointer outlet (`PD_TEXT_NAME_INLET_REFUSAL`, `PD_TEXT_POINTER_REFUSAL`). A `text insert` (or any `text`
-    write) beside a counter-driven `makefilename` in one patch now compiles (cycle 207): the write's line shift (a
+    write) beside a counter-driven `makefilename` in one patch now compiles: the write's line shift (a
     dynamic-index `StoreAt`, then a plain `Store` / `Load` copy of the slots, the line count growing each tick) once
     drove Rule I's interval analysis into a widening oscillation that never settled, so it gave up and opened every
     `makefilename` input, refusing a bounded counter with "the interval analysis does not bound". A `StoreAt` span is

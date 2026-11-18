@@ -1767,7 +1767,7 @@ tabsig_hv () {
 #         `makefilename` ids over a counter (and a `[symbol]` box through `t a`) into `text size` /
 #         `get` / `tolist` / `search` / `set` / `insert` / `delete`, one id naming no text (Pd's "text:
 #         couldn't find text buffer" line), a constant `symbol` beside the ids, two clients of one name
-#   p207  the fed-name ordering trap (backlog ff49ef57): a run-time name switch (a counter-driven
+#   p207  the fed-name ordering trap: a run-time name switch (a counter-driven
 #         `makefilename` naming a `send`, a `;` target, a nameless `value`, or a `text` client's name
 #         inlet) together with a `text` client or a `makefilename` in one patch -- a constant-named
 #         `text insert` / `set` / `size` / `delete` beside the switch, and a run-time text name beside a
