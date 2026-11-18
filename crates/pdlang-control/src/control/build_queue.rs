@@ -1020,7 +1020,7 @@ fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
     if shapes.is_empty() {
         return Ok(());
     }
-    let mkfn = c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_switches(&c.g.p);
+    let mkfn = c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_ids(&c.g.p);
     // Every round but the last adds a shape: at most the cap per text before one is over it.
     for _ in 0..TEXT_SHAPE_CAP * shapes.len() + 2 {
         if let Some((name, _)) = shapes.iter().find(|(_, v)| v.len() > TEXT_SHAPE_CAP) {
@@ -1068,7 +1068,7 @@ fn bq_mkfn_domains(
 ) -> Result<super::SymTab, String> {
     let mut syms = super::SymTab::default();
     if !patch.compat.follows_pd()
-        || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_switches(&c.g.p))
+        || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_ids(&c.g.p))
     {
         return Ok(syms);
     }
@@ -1231,6 +1231,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         arr_copy: HashMap::new(),
         arr_sel: HashMap::new(),
         arr_rt: HashMap::new(),
+        txt_rt: HashMap::new(),
         stmt_max: MAX_QUEUE_FLAT_STMTS,
         memo: if pass == 1 {
             Some(QMemo::default())

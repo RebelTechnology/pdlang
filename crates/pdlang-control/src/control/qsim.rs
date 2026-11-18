@@ -158,6 +158,9 @@ pub(super) struct QSim<'a> {
     /// Each such box a name reaches at run time (a `symbol <id>`, `QSim::pd_array_rt_init`) -> the ids that select
     /// its tables, and the strings of the id range that name no table.
     pub(super) arr_rt: HashMap<usize, super::symvals::ArrRt>,
+    /// Each `text` client whose name inlet is fed ([`super::symvals::text::text_rt_name_inlet`]) -> the texts it can
+    /// name, the ids that select them and its current-text cell (`QSim::pd_text_rt_init`).
+    pub(super) txt_rt: HashMap<usize, super::symvals::text::TxRt>,
     /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,

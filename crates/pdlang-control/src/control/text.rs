@@ -109,6 +109,10 @@ mod text3_tests;
 #[path = "text4_tests.rs"]
 mod text4_tests;
 
+#[cfg(test)]
+#[path = "textname_tests.rs"]
+mod textname_tests;
+
 /// The most line shapes a text may have, and the most fixed-shape messages one reader dispatches over: above it the
 /// text (or the reader) is refused (docs/DESIGN-symbols.md Q3).
 pub(crate) const TEXT_SHAPE_CAP: usize = 64;
@@ -203,6 +207,12 @@ pub(crate) const PD_TEXT_POINTER_REFUSAL: &str =
 pub(crate) const PD_TEXT_NAME_INLET_REFUSAL: &str =
     "a message into a `text` client's name inlet (its rightmost; it names another text at run time) is not \
      lowered in libpd / pdlang mode";
+
+/// A `symbol <id>` into a client's name inlet whose id the queue's interval analysis does not bound.
+pub(crate) const PD_TEXT_NAME_OPEN_REFUSAL: &str =
+    "a `text` client's name inlet fed a run-time symbol (an id of the queue's symbol table) that the queue's \
+     interval analysis does not bound to a finite set of at most 4096 ids (an id from an open set) is not lowered \
+     in libpd / pdlang mode";
 
 /// A client with no text name (`text_client_getbuf` finds no buffer: nothing happens until a name inlet sets one).
 pub(crate) const PD_TEXT_NO_NAME_REFUSAL: &str =
@@ -317,6 +327,23 @@ impl TextBox {
             | TextBox::Insert { name, .. }
             | TextBox::Delete(name) => Some(name),
         }
+    }
+
+    /// The client `self` re-pointed at the text `name` (`text define` is returned as it is).
+    fn with_name(&self, name: &str) -> TextBox {
+        let mut b = self.clone();
+        match &mut b {
+            TextBox::Define(_) => {}
+            TextBox::Get { name: m, .. }
+            | TextBox::Size(m)
+            | TextBox::Tolist(m)
+            | TextBox::Search { name: m, .. }
+            | TextBox::Sequence { name: m, .. }
+            | TextBox::Set { name: m, .. }
+            | TextBox::Insert { name: m, .. }
+            | TextBox::Delete(m) => *m = name.to_string(),
+        }
+        b
     }
 
     /// A client's name inlet (its rightmost, `symbolinlet_new`).
@@ -690,6 +717,14 @@ pub(crate) fn text_named_raw(patch: &Patch, name: &str) -> Result<Vec<Raw>, &'st
     text_raw(&n.body)
 }
 
+/// Does a message box send only `symbol NAME` messages (the one message a name inlet takes, `symbolinlet_symbol`)?
+fn msg_is_symbols(n: &Node) -> bool {
+    let local = n.body.split(|t| t == "\\;").next().unwrap_or(&[]);
+    local
+        .split(|t| t == "\\,")
+        .all(|part| matches!(part, [s, _] if s == "symbol"))
+}
+
 /// Does a message box send to `name` (a `;` target)?
 fn msg_sends_to(n: &Node, name: &str) -> bool {
     n.kind == NodeKind::Placeholder
@@ -697,7 +732,23 @@ fn msg_sends_to(n: &Node, name: &str) -> bool {
         && n.body.windows(2).any(|w| w[0] == "\\;" && w[1] == name)
 }
 
-/// Is the text `name` written at run time? A `text set` / `insert` / `delete` names it, or a message into its `text
+/// The name inlet of `text` client `n` when a connection feeds it: the text it names can then change at run time.
+pub(crate) fn text_rt_name_inlet(patch: &Patch, n: &Node) -> Option<usize> {
+    if !is_pd_text_box(n) {
+        return None;
+    }
+    let b = text_box(n).ok()?;
+    b.client_name()?;
+    let k = b.name_inlet();
+    patch
+        .edges
+        .iter()
+        .any(|e| e.dst_node == n.index && e.dst_inlet == k)
+        .then_some(k)
+}
+
+/// Is the text `name` written at run time? A `text set` / `insert` / `delete` names it (a writer whose name inlet
+/// is fed can name any text: every text is then written), or a message into its `text
 /// define`'s left inlet can be `clear`, `set` or `addline`: an edge from anything but a message box, or a message
 /// box whose local part has a message led by one of them or by a `$` atom.
 pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
@@ -705,7 +756,7 @@ pub(crate) fn text_written(patch: &Patch, name: &str) -> bool {
         matches!(
             text_box(n),
             Ok(b @ (TextBox::Set { .. } | TextBox::Insert { .. } | TextBox::Delete(_)))
-                if b.client_name() == Some(name)
+                if b.client_name() == Some(name) || text_rt_name_inlet(patch, n).is_some()
         )
     });
     if writer {
@@ -885,7 +936,19 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
                 .iter()
                 .any(|e| e.dst_node == n.index && e.dst_inlet == k)
         };
-        if fed(name_inlet) {
+        // A name reaches a client's name inlet at run time (`QSim::pd_text_rt_q`), except for `sequence` (its state
+        // belongs to one text) and a connection from an object with no outlets (Pd cannot make it).
+        let dead = patch.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == name_inlet
+                && patch.node(e.src_node).is_some_and(|s| {
+                    (s.kind == NodeKind::Object && s.name == "print")
+                        || (s.kind == NodeKind::Placeholder
+                            && s.name == "msg"
+                            && !msg_is_symbols(s))
+                })
+        });
+        if fed(name_inlet) && (dead || matches!(b, TextBox::Sequence { .. })) {
             return Some((n, PD_TEXT_NAME_INLET_REFUSAL.to_string()));
         }
         if let Some(w) = written_client_refusal(&b, fed, text_written(patch, name)) {
@@ -1420,6 +1483,24 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let b = text_box(n).map_err(|w| cerr(n, w))?;
+        if text_rt_name_inlet(self.p, n).is_some() {
+            return self.pd_text_rt_q(node, n, &b, inlet, msg, out, depth);
+        }
+        self.pd_text_named_q(node, n, b, inlet, msg, out, depth)
+    }
+
+    /// A message into `text` box `n`, `b`, naming the text `b` holds (module doc).
+    #[allow(clippy::too_many_arguments)]
+    fn pd_text_named_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        b: TextBox,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
         if let Some(name) = b.client_name() {
             if inlet == b.name_inlet() {
                 return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
@@ -2520,6 +2601,259 @@ fn restored_lines(args: &[QAtom]) -> Option<Vec<TxNewLine>> {
         }
     }
     cur.is_empty().then_some(lines)
+}
+
+/// The texts a `text` client whose name inlet is fed can name (`QSim::pd_text_rt_init`): the `text define`s the
+/// client can be pointed at (its own first), the strings no `text define` names that a `symbol` can carry (Pd posts
+/// "text: couldn't find text buffer" on each operation), the ids that select each (an index into `names`, or from
+/// `names.len()` on into `unknown`) and the client's current-text cell (none with a single state).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TxRt {
+    pub(crate) names: Vec<String>,
+    pub(crate) unknown: Vec<String>,
+    pub(crate) ids: Vec<(u32, usize)>,
+    pub(crate) cell: Option<u32>,
+}
+
+impl<'a> QSim<'a> {
+    /// The texts of `text` client `b` (box `n`), whose name inlet is fed, built once ([`TxRt`]). An id range from
+    /// the symbol-value analysis keeps the `text define`s whose name is in it; a probe generation (every id
+    /// possible) keeps them all. A `symbol NAME` message box wired to the inlet adds its name.
+    fn pd_text_rt_init(&mut self, node: usize, n: &Node, b: &TextBox) -> Result<(), String> {
+        if self.txt_rt.contains_key(&node) {
+            return Ok(());
+        }
+        let own = b.client_name().expect("a client").to_string();
+        let defined: Vec<String> = text_defs(self.p)
+            .map_err(|(_, w)| cerr(n, w))?
+            .into_iter()
+            .map(|(m, _, _)| m)
+            .collect();
+        let ni = b.name_inlet();
+        let mut consts: Vec<String> = Vec::new();
+        for e in self
+            .p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == node && e.dst_inlet == ni)
+        {
+            if let Some(s) = self
+                .p
+                .node(e.src_node)
+                .filter(|s| s.kind == NodeKind::Placeholder && s.name == "msg")
+            {
+                for w in s.body.windows(2) {
+                    if w[0] == "symbol" && !w[1].starts_with('$') && !consts.contains(&w[1]) {
+                        consts.push(w[1].clone());
+                    }
+                }
+            }
+        }
+        let nsyms = self.syms.names().len() as i64;
+        let dom = self
+            .mkfn
+            .doms
+            .get(&(node, super::makefilename::MkKind::Name(0)))
+            .cloned();
+        // `None`: every `text define` is a candidate (a probe generation, or no site sends the box an id);
+        // `Some(range)`: the analysis's id range, empty when it is open (the name store refuses).
+        let span: Option<(u32, u32)> = if self.mkfn.probe {
+            None
+        } else {
+            dom.map(|iv| {
+                super::makefilename::int_span(&iv, 4_294_967_296.0)
+                    .filter(|(a, b)| {
+                        *a >= 0
+                            && *b < nsyms
+                            && ((*b - *a) as usize) < super::makefilename::MKFN_SET_CAP
+                    })
+                    .map_or((1, 0), |(a, b)| (a as u32, b as u32))
+            })
+        };
+        let mut names = vec![own];
+        for d in &defined {
+            let take = consts.contains(d)
+                || match span {
+                    None => true,
+                    Some((a, b)) => self.syms.get(d).is_some_and(|i| (a..=b).contains(&i)),
+                };
+            if take && !names.contains(d) {
+                names.push(d.clone());
+            }
+        }
+        let mut unknown: Vec<String> = consts
+            .into_iter()
+            .filter(|c| !defined.contains(c))
+            .collect();
+        let mut ids = Vec::new();
+        match span {
+            None => {
+                for (pos, s) in names.iter().enumerate() {
+                    ids.push((self.syms.intern(s), pos));
+                }
+            }
+            Some((a, b)) => {
+                for id in a..=b {
+                    let s = self.syms.names()[id as usize].clone();
+                    let pos = match names.iter().position(|t| *t == s) {
+                        Some(p) => p,
+                        None => {
+                            let j = match unknown.iter().position(|u| *u == s) {
+                                Some(j) => j,
+                                None => {
+                                    unknown.push(s);
+                                    unknown.len() - 1
+                                }
+                            };
+                            names.len() + j
+                        }
+                    };
+                    ids.push((id, pos));
+                }
+            }
+        }
+        let cell = if names.len() + unknown.len() > 1 {
+            let c = self.cells.len() as u32;
+            self.cells.push(0.0);
+            Some(c)
+        } else {
+            None
+        };
+        self.txt_rt.insert(
+            node,
+            TxRt {
+                names,
+                unknown,
+                ids,
+                cell,
+            },
+        );
+        Ok(())
+    }
+
+    /// A message into `text` client `b` (box `n`) whose name inlet is fed: a `symbol` into the name inlet stores
+    /// the text it names in the box's cell (`symbolinlet_symbol`); any other inlet's message dispatches on the cell
+    /// to the client's code over each candidate text, and a name that is no `text define` posts Pd's error and
+    /// does nothing more (`text_client_getbuf`, x_text.c:658-672, which every operation calls first). Only inlet 0
+    /// reads the text: a field inlet stores its number whatever the name.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_text_rt_q(
+        &mut self,
+        node: usize,
+        n: &'a Node,
+        b: &TextBox,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if matches!(b, TextBox::Sequence { .. }) {
+            return Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL));
+        }
+        self.pd_text_rt_init(node, n, b)?;
+        let rt = self.txt_rt.get(&node).cloned().expect("built");
+        if inlet == b.name_inlet() {
+            return self.pd_text_name_q(node, n, msg, &rt, out);
+        }
+        let Some(c) = rt.cell.filter(|_| inlet == 0) else {
+            return self.pd_text_named_q(
+                node,
+                n,
+                b.with_name(&rt.names[0]),
+                inlet,
+                msg,
+                out,
+                depth,
+            );
+        };
+        let states = rt.names.len() + rt.unknown.len();
+        let lv = self.let_(out, QE::Load(c))?;
+        let mut tail: Vec<QStmt> = Vec::new();
+        for i in (0..states).rev() {
+            let mut body = Vec::new();
+            match rt.names.get(i) {
+                Some(name) => {
+                    self.pd_text_named_q(node, n, b.with_name(name), inlet, msg, &mut body, depth)?
+                }
+                None => {
+                    let name = &rt.unknown[i - rt.names.len()];
+                    let atoms = [
+                        "text:",
+                        "couldn't",
+                        "find",
+                        "text",
+                        "buffer",
+                        &format!("'{}'", name),
+                    ]
+                    .iter()
+                    .map(|s| QAtom::Sym(s.to_string()))
+                    .collect();
+                    self.push(
+                        &mut body,
+                        QStmt::Print {
+                            label: "error".to_string(),
+                            atoms,
+                        },
+                    )?;
+                }
+            }
+            if i + 1 == states {
+                tail = body;
+            } else {
+                self.nstmt += 1;
+                tail = vec![QStmt::If(
+                    QCond::BitsEq(lv.clone(), (i as f32).to_bits()),
+                    body,
+                    tail,
+                )];
+            }
+        }
+        out.extend(tail);
+        Ok(())
+    }
+
+    /// A message into the name inlet of `text` client `n`: `symbol <id>` selects by a chain on the id over the
+    /// range's ids (the id's bound is recorded in a probe generation and refused when open), `symbol NAME` stores
+    /// the constant's state; anything else is refused.
+    fn pd_text_name_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        msg: &[QAtom],
+        rt: &TxRt,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        match msg {
+            [QAtom::Sym(s), QAtom::Id(v)] if s == "symbol" => {
+                self.name_span(n, node, super::makefilename::MkKind::Name(0), v, out)
+                    .map_err(|_| cerr(n, PD_TEXT_NAME_OPEN_REFUSAL))?;
+                let Some(c) = rt.cell else {
+                    return Ok(());
+                };
+                let mut ids = rt.ids.clone();
+                ids.sort();
+                let bodies = ids
+                    .into_iter()
+                    .map(|(id, pos)| (id, vec![QStmt::Store(c, QV::K(pos as f32))]))
+                    .collect();
+                self.id_chain(&v.clone(), bodies, Vec::new(), out)
+            }
+            [QAtom::Sym(s), QAtom::Sym(x)] if s == "symbol" => {
+                let pos = rt.names.iter().position(|m| m == x).or_else(|| {
+                    rt.unknown
+                        .iter()
+                        .position(|m| m == x)
+                        .map(|j| rt.names.len() + j)
+                });
+                match (pos, rt.cell) {
+                    (Some(p), Some(c)) => self.push(out, QStmt::Store(c, QV::K(p as f32))),
+                    (Some(_), None) => Ok(()),
+                    (None, _) => Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL)),
+                }
+            }
+            _ => Err(cerr(n, PD_TEXT_NAME_INLET_REFUSAL)),
+        }
+    }
 }
 
 impl<'a> QSim<'a> {
