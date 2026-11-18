@@ -182,11 +182,9 @@ grep -E '^(int32_t|void) pdlang_' "$OUT/tone-h.h"
 ```text gate-expect
 int32_t pdlang_ctx_size(void);
 void pdlang_init(void *ctx, double sr);
-void pdlang_init_blocks(void *const *blocks, double sr);
 void pdlang_process(void *ctx, float *out, int32_t n);
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
-int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
 ```
 
