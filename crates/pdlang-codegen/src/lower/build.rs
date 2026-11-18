@@ -1301,7 +1301,7 @@ fn bgm_tabs(
                     lops_order.len() - 1
                 }
             };
-            // Cycle 170 (w1-tabwset): each table a constant `set` re-targets the writer at gets its own `PdTab` slot,
+            // Cycle 170 (w1-tabwset): each table a `set` (constant or run-time) re-targets the writer at gets its own `PdTab` slot,
             // keyed by `(writer node, k + 1 as f32, PdTab)`, initialised to its own data (bgm_filt_tab resolves it by
             // node + discriminator). The writer records into the selected slot (tabw_sample), clamped to its length.
             let mut alts = Vec::new();

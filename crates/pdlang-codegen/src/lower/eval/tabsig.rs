@@ -59,11 +59,13 @@ pub(in crate::lower) struct TabW {
     /// after it in hvcc's signal order (the writer is emitted before the sample's outputs), `Some(false)` when they run
     /// before it (emitted after them); `None` for a libpd / pdlang-mode writer (`tabw_sample`).
     pub(in crate::lower) hv: Option<bool>,
-    /// Cycle 170 (w1-tabwset): the other tables a constant `set NAME` into the writer's inlet 0 can re-target it at
-    /// (`pdlang_control::control::pd_tab_set_names` order, the writer's own table excluded). Each has its own `PdTab` run-time
+    /// Cycle 170 (w1-tabwset): the other tables a `set` into the writer's inlet 0 can re-target it at
+    /// (`pdlang_control::control::pd_tab_set_names_rt` order, the writer's own table excluded: a constant `set NAME`
+    /// names one, a run-time `set $k` every declared table). Each has its own `PdTab` run-time
     /// slot (`TabWAlt::slot`), keyed in `lops_order` by `(writer node, k + 1 as f32, PdTab)` and initialised to its
-    /// own data; empty for every writer no `set` re-targets. The writer's selector cell holds 0 (its own table) or
-    /// `k + 1` (candidate `k`); `tabw_sample` records into the selected slot, clamped to that table's length.
+    /// own data; empty for every writer no `set` re-targets. The writer's selector cell holds 0 (its own table),
+    /// `k + 1` (candidate `k`) or, for a run-time id no declared table binds, `alts.len() + 1` (no array: nothing is
+    /// recorded); `tabw_sample_sel` records into the selected slot, clamped to that table's length.
     pub(in crate::lower) alts: Vec<TabWAlt>,
 }
 
@@ -950,8 +952,9 @@ pub(in crate::lower) fn tabw_table(
     Ok(data)
 }
 
-/// Cycle 170 (w1-tabwset): the other tables a constant `set NAME` into writer `writer`'s inlet 0 can re-target it at
-/// (`pdlang_control::control::pd_tab_set_names` order, the writer's own table excluded), each with the table as Pd loads it.
+/// Cycle 170 (w1-tabwset): the other tables a `set` into writer `writer`'s inlet 0 can re-target it at
+/// (`pdlang_control::control::pd_tab_set_names_rt` order, the writer's own table excluded; a run-time `set $k` makes
+/// every declared table a candidate), each with the table as Pd loads it.
 /// Empty when no `set` box re-targets the writer. A candidate is lowered only when it is a read-only patch table:
 /// a candidate another signal `tabwrite~` writes, a control `tabwrite` / `array` writes, or any other writer / sender
 /// addresses is refused (two writers, or a run-time-written candidate the writer would also record into — not built
@@ -1142,7 +1145,7 @@ fn tabw_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<WriterS
 }
 
 /// Cycle 170 (w1-tabwset): a reader reads table `name` that no `tabwrite~` names directly; find the unique writer a
-/// constant `set` re-targets at `name` (so the reader must read that writer's candidate slot), its slot discriminator
+/// `set` re-targets at `name` (constant or run-time, so the reader must read that writer's candidate slot), its slot discriminator
 /// `k + 1` (its index in [`tabw_alts`]), or `None` when no writer `set`-targets `name`. Requires the reader to run
 /// before the writer in Pd's DSP order (the reader sees the write only from the next tick), the writer to be lowered
 /// (`q_tabw_target`), and at most one such writer.
@@ -1157,7 +1160,7 @@ fn tabw_set_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Wri
         }
         // Candidate slot index WITHOUT resolving each candidate's table: `tabw_alts` would call `table_of` ->
         // `tabw_writer` -> back into `tabw_set_writer` for a candidate this writer also `set`s, so use the candidate
-        // NAME list (`pd_tab_set_names`, own at position 0, each alt at `k + 1`) directly. The candidate set's
+        // NAME list (`pd_tab_set_names_rt`, own at position 0, each alt at `k + 1`) directly. The candidate set's
         // validity (a control-written or two-writer candidate) is enforced when the writer itself is lowered
         // (`tabw_alts`); a reader resolving here to a slot the writer then refuses makes the whole patch refused.
         let names = pdlang_control::control::pd_tab_set_names_rt(patch, w, &|_| true, false)?.0;
@@ -1919,13 +1922,14 @@ pub(in crate::lower) fn mtab_len<'ctx>(
     )
 }
 
-/// Cycle 170 (w1-tabwset, libpd / pdlang mode): one sample of a `tabwrite~` that a constant `set` re-targets. `slots`
+/// Cycle 170 (w1-tabwset, libpd / pdlang mode): one sample of a `tabwrite~` that a `set` re-targets. `slots`
 /// is the writer's candidate slots `(base, length, first point's word, points base)` in selector order (0: its
 /// own table, `k + 1`: candidate `k`); a slot's points base is `None` when they follow its header in `base`,
 /// else the points block's base (B2).
-/// `sel` holds the selected index (`QueueRt::tabo_words`, the queue resolves it at the `set`, constant across a tick).
-/// Only the selected slot's write runs this sample (its phase advances, its input is staged); the others are left
-/// untouched, as Pd's writer only touches the array it resolved. Each arm is [`tabw_sample`] over its own slot.
+/// `sel` holds the selected index (`QueueRt::tabo_words`, the queue resolves it at the `set`, constant across a tick);
+/// `slots.len()` is a run-time id no declared table binds, where nothing is recorded.
+/// Only the selected slot's write runs this sample (its phase advances, its input is staged); the others only stop
+/// on a command (Pd's one phase), as Pd's writer only touches the array it resolved. Each arm is [`tabw_sample`] over its own slot.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(in crate::lower) fn tabw_sample_sel<'ctx>(
     module: &Module<'ctx>,
@@ -1959,12 +1963,7 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
             .unwrap()
             .into_float_value();
         let any = builder
-            .build_float_compare(
-                F::ONE,
-                flag,
-                f32t.const_zero(),
-                &format!("{}_selcmd", nm),
-            )
+            .build_float_compare(F::ONE, flag, f32t.const_zero(), &format!("{}_selcmd", nm))
             .unwrap();
         for (k, (base, _, _, _)) in slots.iter().enumerate() {
             let php = tabw_word(
