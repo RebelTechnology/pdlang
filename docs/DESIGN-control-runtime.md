@@ -3405,3 +3405,29 @@ Semantics, refusals and Pd citations: `control/text.rs`'s module doc. Probes: `h
 
 Probes: `harness/testdata/text-cycle200/probes` (p200, `vanobj-pd`; specs in `harness/testdata/text-cycle200/specs`,
 written by `harness/mkprobe.py`); unit tests: `control/text4_tests.rs`, `pdlex.rs`, `pdtree/escsep_tests.rs`.
+
+## 71. Run-time table-name switches, not yet built (D5, docs/DESIGN-symbols.md step S5 part 2b)
+
+Part 2b of step S5 (docs/DESIGN-symbols.md) would lower a run-time symbol id into a table-name consumer, generalising
+the constant re-targeting of sections 57-60 to an id the queue's domain analysis bounds (as the send-name switch of
+section 68 generalises a send name):
+
+- **Class (1), `set <id>` into the control and signal readers** `tabread` / `tabread4` / `tabwrite` (control, qsim.rs
+  `pd_tab_q`) and `tabread~` / `tabread4~` / `tabwrite~` (signal, qsim.rs `send_sig_tabsel` plus codegen
+  `eval/tabsig.rs`). A `set $1` whose `$1` is a run-time id would switch the reader's selector cell (`QCond::BitsEq`
+  over the candidate tables in the analysed id range), each case the constant-name store of section 57-59; an id
+  outside the candidate set keeps a named refusal, and an id naming a declared table Pd finds no array for matches
+  Pd's `"<name>: no such array"` print line.
+- **Class (2), the `array` / `text` name inlets from a bounded id** (section 60 generalised): the box's candidate
+  index cell switched by the id over its candidate tables instead of matched against a constant `symbol NAME`.
+
+Status: NOT built. The run-time re-target box (a `set $1` / `symbol $1` message box) is refused today during
+candidate resolution, in `pdlang_control::control::pd_tab_set_names` and `pd_array_names` (prims.rs): a `$1` argument
+is not a constant plain symbol, so the resolver takes its "argument is not one constant plain symbol" refusal arm and
+the whole box is refused before any run-time switch is reached (`dev queue-diag` on a `makefilename ... -> [set $1] ->
+tabread` probe reports `QUEUE_SYMID_REFUSAL`). Lowering part 2b therefore needs changes to prims.rs (recognise a
+run-time re-target box and return its candidate set, feeding both the control dispatch and the signal codegen) and,
+for the signal readers, to `crates/pdlang-codegen/src/lower/eval/tabsig.rs` (the per-sample candidate dispatch
+`TabSig::alts` / `TabW::alts`). Cycle 203's w2 task owned neither file; the gap was escalated to the Planner (ESC18)
+and part 2b stays refused with its text unchanged (`QUEUE_SYMID_REFUSAL`, `PD_TAB_SET_REFUSAL`, the `array`
+name-inlet refusals). The `vanilla-inv` lowered count is unchanged at 209 of 241.
