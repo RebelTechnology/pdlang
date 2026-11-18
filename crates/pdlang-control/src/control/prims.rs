@@ -1423,8 +1423,18 @@ pub(crate) fn pd_array_name_inlet(op: PdArrayOp) -> Option<usize> {
 
 /// `array` box `n` resolved for libpd / pdlang mode over each table it can be pointed at ([`pd_array_names`]: its
 /// own first), or the first refusal naming its subcommand (as [`pd_array_spec`]; each candidate table is checked as
-/// the box's own would be).
+/// the box's own would be). A name that reaches the box at run time ([`pd_array_name_rt`]) adds no table here: the
+/// queue builds those once its id analysis exists ([`pd_array_specs_rt`]).
 pub(crate) fn pd_array_specs(patch: &Patch, n: &Node) -> Result<Vec<PdArraySpec>, String> {
+    pd_array_specs_rt(patch, n, &|_| false)
+}
+
+/// [`pd_array_specs`] over the declared tables `rt_ok` accepts too, when a name reaches the box at run time.
+pub(crate) fn pd_array_specs_rt(
+    patch: &Patch,
+    n: &Node,
+    rt_ok: &dyn Fn(&str) -> bool,
+) -> Result<Vec<PdArraySpec>, String> {
     let (op, _, onset, count) = pd_array_args(n)?;
     let (n_in, n_out) = pd_array_io(op);
     for e in &patch.edges {
@@ -1462,7 +1472,8 @@ pub(crate) fn pd_array_specs(patch: &Patch, n: &Node) -> Result<Vec<PdArraySpec>
             "inside a signal sub-patch (its queue lowering is not built there)",
         ));
     }
-    pd_array_names(patch, n)?
+    pd_array_names_rt(patch, n, rt_ok)?
+        .0
         .into_iter()
         .map(|t| pd_array_spec_on(patch, n, op, t, onset, count))
         .collect()
@@ -1575,10 +1586,43 @@ pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
 /// symbol, of one naming no table of the patch, or of a box with more than one table one of which `array size`
 /// resizes at run time (not built).
 pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
+    pd_array_names_rt(patch, n, &|_| true).map(|(v, _)| v)
+}
+
+/// Does a name reach the table-name inlet of libpd / pdlang-mode `array` box `n` at run time: a connection into it
+/// from an object other than a message box, or a message box's `symbol $k`? Its tables are then the declared tables
+/// the queue's id analysis names ([`pd_array_names_rt`]).
+pub(crate) fn pd_array_name_rt(patch: &Patch, n: &Node) -> bool {
+    is_pd_array_box(n)
+        && pd_array_names_rt(patch, n, &|_| false)
+            .map(|(_, rt)| rt)
+            .unwrap_or(false)
+}
+
+/// The table-name inlet of `array` box `n` when a name reaches it at run time ([`pd_array_name_rt`]).
+pub(crate) fn pd_array_rt_name_inlet(patch: &Patch, n: &Node) -> Option<usize> {
+    if !pd_array_name_rt(patch, n) {
+        return None;
+    }
+    pd_array_args(n)
+        .ok()
+        .and_then(|(op, _, _, _)| pd_array_name_inlet(op))
+}
+
+/// [`pd_array_names`] for a box a name reaches at run time: the tables box `n` can point at, and whether a name
+/// reaches its table-name inlet at run time (an object other than a message box wired to it, or a message box's
+/// `symbol $k`). With one, every declared table `rt_ok` accepts (the queue passes the tables its id analysis can name)
+/// is a candidate after the constant ones.
+pub(crate) fn pd_array_names_rt(
+    patch: &Patch,
+    n: &Node,
+    rt_ok: &dyn Fn(&str) -> bool,
+) -> Result<(Vec<String>, bool), String> {
     let (op, own, _, _) = pd_array_args(n)?;
     let mut out = vec![own];
+    let mut rt = false;
     let Some(ni) = pd_array_name_inlet(op) else {
-        return Ok(out);
+        return Ok((out, false));
     };
     let refuse = |why: String| Err(pd_array_refusal(n, &why));
     for e in patch
@@ -1586,19 +1630,22 @@ pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, Str
         .iter()
         .filter(|e| e.dst_node == n.index && e.dst_inlet == ni)
     {
-        let sp = match patch.node(e.src_node) {
-            Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg" => split_msg(s).ok(),
-            _ => None,
-        };
+        let src = patch.node(e.src_node);
+        if !matches!(src, Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg") {
+            rt = true;
+            continue;
+        }
+        let sp = src.and_then(|s| split_msg(s).ok());
         let Some(sp) = sp else {
             return refuse(format!(
-                "with a connection from node {} into its table-name inlet {}, which is not a message box of \
-                 constant `symbol NAME` messages (a name that reaches the box at run time is not lowered)",
+                "with a connection from node {} into its table-name inlet {}, which is a message box that is not a \
+                 list of messages",
                 e.src_node, ni
             ));
         };
         for l in &sp.local {
             match l.as_slice() {
+                [s, x] if s == "symbol" && pd_dollar_arg_tok(x) => rt = true,
                 [s, x] if s == "symbol" && plain_symbol(x) && x.parse::<f64>().is_err() => {
                     if !pd_table_defined(patch, x) {
                         return refuse(format!(
@@ -1636,6 +1683,13 @@ pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, Str
             }
         }
     }
+    if rt {
+        for t in pd_declared_tables(patch) {
+            if rt_ok(&t) && !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
     if out.len() > 1 {
         let rsz = pd_resizer_tables(patch);
         if let Some(t) = out.iter().find(|t| rsz.contains(*t)) {
@@ -1646,7 +1700,7 @@ pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, Str
             ));
         }
     }
-    Ok(out)
+    Ok((out, rt))
 }
 
 /// Is message box `m` a box of constant `symbol` messages (every local message starts with `symbol`, no remote part)

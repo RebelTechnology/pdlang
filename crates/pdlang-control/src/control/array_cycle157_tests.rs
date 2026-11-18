@@ -223,14 +223,13 @@ fn each_unbuilt_shape_is_refused_by_name() {
         ARR
     );
     assert!(qprints(&pt(&body, CompatMode::Pdlang), 64).is_empty());
+    // A `symbol` object relaying a name into the table-name inlet is lowered too (a run-time id, arrname_tests.rs).
     let body = format!(
         "{}#X obj 0 0 loadbang;\n#X obj 0 0 symbol ta;\n#X obj 0 0 array sum ta;\n#X obj 0 0 print p;\n\
          #X connect 1 0 2 0;\n#X connect 2 0 3 2;\n#X connect 3 0 4 0;\n",
         ARR
     );
-    assert!(refusal(&pt(&body, CompatMode::Pdlang)).contains(
-        "`array sum` with a connection from node 2 into its table-name inlet 2, which is not a message box"
-    ));
+    assert!(qprints(&pt(&body, CompatMode::Pdlang), 64).is_empty());
     // A run-time onset into `array get` (its list length would vary).
     let body = format!(
         "{}#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 array get ta 0 2;\n#X obj 0 0 print p;\n\
