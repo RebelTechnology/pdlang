@@ -3060,10 +3060,11 @@ How pdlang lowers it (hvcc mode keeps the class refused):
    (section 50), so its other readers read the cells the writes land in. A message box of `symbol` messages whose every
    connection goes into an `array` name inlet (`pd_arrname_box`) does not count as a message that writes the table it
    names (`pd_msg_may_write`).
-4. **Refused**, control layer first, each naming the box: a connection into the name inlet from anything but a message
-   box ("which is not a message box of constant `symbol NAME` messages": a relay such as `t a`, a `[symbol]` box, a
-   `[r]`); a message there other than `symbol NAME` (a float, a bare symbol, `set ...`); a `symbol` with no argument;
-   a `symbol` whose argument is not one constant plain symbol (a number, a `$`, two atoms); a `symbol` naming no table
+4. **Refused**, control layer first, each naming the box: a connection into the name inlet from a message box that is
+   not a list of messages (a connection from any other object is a run-time name, section 71); a message there other
+   than `symbol NAME` (a float, a bare symbol, `set ...`); a `symbol` with no argument;
+   a `symbol` whose argument is not one constant plain symbol (a number, two atoms; a `$k` is a run-time name, section
+   71); a `symbol` naming no table
    of the patch; a box with more than one table, one of which `array size` resizes at run time (also a resizing `array
    size` re-targeted itself: "re-targeted by a `symbol` over table `T`, which `array size` resizes at run time"); a
    `-s` / `-f` struct box (its own text, section 49). At run time, a message into the name inlet that is not a
@@ -3439,11 +3440,45 @@ no table binds, c `tabwrite` read back, d a `t a` relay, e a constant `set` besi
 unknown name, g ids from a `[symbol]` box, h one `set` box into `tabread` and `tabread4`; each inf dB with a
 line-exact trace (including the `no such array` lines) in both pd modes. Unit tests: `control/tabname_tests.rs`.
 
+**Built: class (2), the `array` subcommands' name inlet** (`array size` / `sum` / `get` / `max` / `min` / `set` /
+`quantile` / `random`, section 60). A name reaches the inlet at run time when an object other than a message box is
+wired to it (`makefilename`, a `[symbol]` box, a relay such as `t a`) or a message box holds `symbol $k`
+(`pd_array_name_rt`).
+
+- **Candidates** (`pd_array_names_rt`, `pd_array_specs_rt`, prims.rs): the box's own table, its constant `symbol NAME`
+  tables, then, for a run-time name, every declared table the caller's filter accepts. `bq_tables` builds only the
+  own and constant specs; the queue builds the rest on the box's first message (`QSim::pd_array_rt_init`, symvals.rs)
+  with the filter "the table's symbol id lies in the analysed range of the name id" (`MkKind::Name(0)` at the box's
+  node). A probe generation, or a box no site sends an id, accepts every declared table, and a table failing a
+  candidate's checks (`pd_array_data`, the caps, `array get`'s range) is then left out because no id selects it;
+  with a range every candidate in it is checked and a failure refuses the box. The static callers (`pd_ctl_writes`,
+  `pd_mtab_init`) take every declared table for an `array set`, so each table it can write is a run-time table.
+- **Switch** (`QSim::pd_array_name_rt_q`): a `symbol <id>` into the name inlet stores the current-table cell by an `If
+  (QCond::BitsEq(id, k))` chain over the ids of the range (the cell is section 60's `arr_sel`); a `symbol NAME` stores
+  NAME's index as before; a message into inlet 0 dispatches per table under a `BitsEq` branch.
+- **Unknown names.** An id of the range that names no declared table gets a state past the tables
+  (`ArrRt::unknown`). A message into inlet 0 there is Pd's `pd_error(x, "array: couldn't find named array '%s'")`
+  (`array_client_getbuf`, src/x_array.c:285-300), a print line `error: array: couldn't find named array 'NAME'`, and
+  nothing else (`QSim::pd_array_missing_q`): a range operation's or `array random`'s float stores its onset first,
+  `array quantile`'s bang does nothing (no method), `array set` takes any list of floats (one line per list), a `seed`
+  into `array random` still sets the state. Any other message there is refused naming the box.
+- **Refused.** An id range the analysis does not bound or wider than `MKFN_SET_CAP` (`PD_ARRAY_NAME_OPEN_REFUSAL`); a
+  message into the name inlet at run time that is not a `symbol` id or a constant `symbol NAME` of a candidate
+  (`pd_array_name_q`); a message box there that is not a list of messages, a `symbol` with no or several arguments,
+  any other message, a constant `symbol` naming no table (section 60's other refusals, unchanged); a candidate `array
+  size` resizes (section 60). A box whose name comes from an object that can only send floats is refused when the
+  queue lowers that message, not when the box is built.
+
+Probes (`harness/testdata/arrname-cycle205/probes`, the `vanobj-pd` leg): p205a `array size`, b `sum` with an onset, c
+`get`, d `max` and `min` sharing the id, e `array set` read back by `array get` of each table, f `quantile`, g seeded
+`random`, h ids from a `[symbol]` box through `t a`, i a constant `symbol` beside the ids, j two ids; a to g and i
+include an id no table binds (the `couldn't find named array` line); each inf dB with a line-exact trace in both pd
+modes. Unit tests: `control/arrname_tests.rs`. `vanilla-inv` is unchanged (the `array` objects were already lowered,
+209 of 241).
+
 **Left.**
 
-- Class (2), the `array` / `text` name inlets from an id: `pd_array_names` builds its candidate specs before the queue
-  runs (`bq_tables`), so it needs the same range-filtered candidates, and Pd's "couldn't find named array" post for
-  each operation. A `symbol $1` there still takes the refusal text of section 60.
+- The `text` client's name inlet from an id (`PD_TEXT_NAME_INLET_REFUSAL`, text.rs): its refusal is unchanged.
 - The signal readers `tabread~`, `tabread4~`, `tabwrite~`: the per-sample candidate dispatch is `TabSig::alts` /
   `TabW::alts` (crates/pdlang-codegen/src/lower/eval/tabsig.rs), which calls `pd_tab_set_names`; they need the
   `_rt` candidates and the unknown-name case.

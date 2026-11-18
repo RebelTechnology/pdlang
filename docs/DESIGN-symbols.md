@@ -345,12 +345,19 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     declared table binds is Pd's `error: NAME: no such array` print on each float, an id range that is open is
     refused (`PD_TAB_NAME_OPEN_REFUSAL`). Probes: `harness/testdata/tabname-cycle204/probes` (p204, eight, the
     `vanobj-pd` leg); unit tests: `control/tabname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
-    **Left:** the `array` / `text` name inlets from an id (`pd_array_names` still refuses a `symbol $1`: its
-    candidate specs are built before the queue's ranges exist, so they need the same deferred candidate set and a
-    print for Pd's "couldn't find named array"), and the signal readers `tabread~`, `tabread4~`, `tabwrite~`
-    (`pd_tab_set_names` keeps its refusal; the per-sample dispatch is `TabSig::alts` / `TabW::alts` in
-    `crates/pdlang-codegen/src/lower/eval/tabsig.rs`). `vanilla-inv` is unchanged: the table objects are already
-    lowered (209 of 241).
+    **Built too: the `array` subcommands' name inlet** (`symvals.rs` `pd_array_rt_init`, `pd_array_name_rt_q`;
+    `prims.rs` `pd_array_names_rt`, `pd_array_specs_rt`): a name reaching an `array size` / `sum` / `get` / `max` /
+    `min` / `set` / `quantile` / `random` box's name inlet at run time (a `symbol <id>` from `makefilename`, a
+    `[symbol]` box or a relay, or a `[symbol $1(`) selects among the box's own table, its constant `symbol NAME`
+    tables and the declared tables the analysed id range names, each checked as a candidate (`pd_array_specs`); an id
+    of the range no declared table binds is Pd's `error: array: couldn't find named array 'NAME'` print on the
+    operation (`QSim::pd_array_missing_q`), and an open or over-cap range is refused (`PD_ARRAY_NAME_OPEN_REFUSAL`).
+    Probes: `harness/testdata/arrname-cycle205/probes` (p205, ten); unit tests: `control/arrname_tests.rs`.
+    docs/DESIGN-control-runtime.md section 71.
+    **Left:** the `text` client's name inlet from an id (`PD_TEXT_NAME_INLET_REFUSAL` in `control/text.rs`, unchanged),
+    and the signal readers `tabread~`, `tabread4~`, `tabwrite~` (`pd_tab_set_names` keeps its refusal; the per-sample
+    dispatch is `TabSig::alts` / `TabW::alts` in `crates/pdlang-codegen/src/lower/eval/tabsig.rs`). `vanilla-inv` is
+    unchanged: the table objects are already lowered (209 of 241).
 - **S6 open symbols.** The pool and the run-time interner, the run-time integer and `%s` formatter (makefilename
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)

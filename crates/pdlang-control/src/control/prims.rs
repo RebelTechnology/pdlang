@@ -1581,10 +1581,12 @@ pub(crate) fn pd_array_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
 
 /// The tables libpd / pdlang-mode `array` box `n` can read or write: its own (first) and, in order, every other
 /// table a `symbol NAME` message in a message box wired to its table-name inlet names (`array define`: its own only).
-/// The refusal, naming the box, of a connection into that inlet from anything but a message box, of a message there
+/// With a name that reaches the inlet at run time ([`pd_array_name_rt`]) every declared table is a candidate here (the
+/// writers' view; the queue narrows them, [`pd_array_names_rt`]).
+/// The refusal, naming the box, of a message box there that is not a list of messages, of a message there
 /// other than `symbol NAME`, of a `symbol` with no argument or with an argument that is not one constant plain
-/// symbol, of one naming no table of the patch, or of a box with more than one table one of which `array size`
-/// resizes at run time (not built).
+/// symbol (or a `$k`), of one naming no table of the patch, or of a box with more than one table one of which `array
+/// size` resizes at run time (not built).
 pub(crate) fn pd_array_names(patch: &Patch, n: &Node) -> Result<Vec<String>, String> {
     pd_array_names_rt(patch, n, &|_| true).map(|(v, _)| v)
 }
