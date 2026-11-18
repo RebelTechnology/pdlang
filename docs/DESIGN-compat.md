@@ -274,8 +274,10 @@ and `declare_path_relative_to_include_in_pd_modes_only` (`crates/pdlang-front/sr
 The pd modes do NOT implement Pd's full canvas-local order (section 2.20, "Not modelled"): Pd searches a canvas's declared dirs before
 its own dir, does not search the root file's dir from inside an abstraction, and honours an abstraction's own `declare -path`.
 Probes in `harness/testdata/incpath-cycle218/` show libpd and pdlang picking different files in each of the three cases.
-Across the corpus, the OWL library and FascinationMachine no real abstraction load is affected (0 of 246 examined). Whether to
-adopt Pd's order is the operator's open decision (K2); the census is `evidence/cycle218/incpath-census/RESULTS.md` in the loop repo.
+Across the corpus, the OWL library and FascinationMachine no real abstraction load is affected (0 of 246 examined). The operator
+decided (K2, 2026-11-18, ESC21) to DEFER adopting Pd's full canvas-local order. The three cases stay a known, deferred gap, not a
+permanent one, to be revisited only when a real input or user report hits one of them. The census is
+`evidence/cycle218/incpath-census/RESULTS.md` in the loop repo.
 
 ## Static capacities (both pd modes)
 
