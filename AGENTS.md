@@ -88,7 +88,7 @@ values), which the corpus files and baselines name.
 | pdlang vs vanilla Pd, a report (no verdict) on any rows or mode | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
 | libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
 | Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
-| A mode's IR unchanged vs master (master and branch pdlang built first); or, on ONE pdlang, mode spec A's IR vs B's (`mode[+flag...]`, `hvcc+fast-math` = `-fcompat=hvcc -ffast-math`; a flag skips the render kinds, counted `skipped=`) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <master> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]`; `... irdiff_mode.sh --modes <A>,<B> <pdlang> [out] [--sel ... \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
+| A mode's IR unchanged vs the base (base and branch pdlang built first; the base is the commit your task branch was rebased on) or, on ONE pdlang, mode spec A's IR vs B's (`mode[+flag...]`, `hvcc+fast-math` = `-fcompat=hvcc -ffast-math`; a flag skips the render kinds, counted `skipped=`) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base> <branch> [out] [--sel 'cpole~\|rpole~' \| --all]`; `... irdiff_mode.sh --modes <A>,<B> <pdlang> [out] [--sel ... \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
 | Which differing rows hold a selected object: every DIFF line's `tag=own\|abs\|none`, grouped after the summary; the tags alone. A name matches after an optional library prefix (`--sel popmenu` selects `else/popmenu`) | `bash harness/irdiff_mode.sh --tag [--sel REGEX \| --all] PATCH...` | seconds, any host |
 | Write a probe `.pd` from a spec (`LABEL: obj TEXT [@X,Y]` per box, `#A RECORD` below a box for its data record, e.g. a `text define -k`'s contents; `LABEL: array NAME SIZE` for a table, its `#A 0 v...` filling it at load; `LABEL:OUT -> LABEL:IN` per wire), never `#X connect` by hand; errors name an unknown label or a port past a known class's outlets / inlets. The section 6 probe rules still hold | `python3 harness/mkprobe.py SPEC -o p<topic>_x.pd` (format: `--help`) | instant, any host |
 | The differing descriptor and trace lines of each `descN` / `natH` DIFF row of the plib report (the row lines unchanged) | `bash ci/gate.sh plib --show-diff [--only <seo>]` | as the report (all 70 rows ~90 s, store warm) |
@@ -107,16 +107,18 @@ Builds and container runs:
 - Every cargo build and gate run of a worktree sets its own `CARGO_TARGET_DIR` (e.g. `$SCRATCH_DIR/t_<worktree-name>`),
   never a shared one: test binaries keep the `CARGO_MANIFEST_DIR` of the worktree that built them.
 - A probe runner on the debug `pdlang` needs `ci/container.sh run cargo build` (or `bash ci/gate.sh pdref-gate`) first: `quick` does not build it.
-- A master build sets its target dir from a separate variable (zsh expands `A=x B=$A cmd` with the new `A`):
-  `T=$SCRATCH_DIR/master_target` on its own line, then `CARGO_TARGET_DIR=$T ci/container.sh run cargo build --release`
-  from the master worktree.
+- A base build sets its target dir from a separate variable (zsh expands `A=x B=$A cmd` with the new `A`;
+  the base is the commit your task branch was rebased on, `git merge-base HEAD <your task's base branch>`,
+  or the parent of your first commit, checked out in a separate worktree):
+  `T=$SCRATCH_DIR/base_target` on its own line, then `CARGO_TARGET_DIR=$T ci/container.sh run cargo build --release`
+  from the base worktree.
 - A container mounts its worktree and its `SCRATCH_DIR` (plus the read-only hvcc / library checkouts and the reference store):
   every input, json, work and `CARGO_TARGET_DIR` path of a run lies in the first two. A run that reads binaries from several
   builds uses one `SCRATCH_DIR` with a sub-dir per build.
 - Image-only scripts (e.g. `harness/irdiff_mode.sh`) run as `ci/container.sh run ...`; inside the image `PDLANG_CONTAINER=1`.
 - `irdiff_mode.sh` compares release builds (~12 min; debug ~2 h) and its evidence keeps the whole log. A change with no `src/**` or
   `crates/**` change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
-- An irdiff reads COPIES of the master and branch release binaries in your scratch (`cp .../release/pdlang
+- An irdiff reads COPIES of the base and branch release binaries in your scratch (`cp .../release/pdlang
   $SCRATCH_DIR/pdlang_<name>` first): a later release rebuild changes the default-path binary mid-run (cycle 147 w2 lost ~15 min).
 - `ci/container.sh` caps cargo's parallel jobs in your container runs: when `$SCRATCH_DIR/cargo_home/config.toml` is missing
   it writes one holding `[build]` / `jobs = ${PDLANG_CARGO_JOBS:-4}` (cycle 163); set `PDLANG_CARGO_JOBS` on a fresh scratch (or edit
