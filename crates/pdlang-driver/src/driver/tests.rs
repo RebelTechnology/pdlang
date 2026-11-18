@@ -904,6 +904,97 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     assert_eq!(std::fs::read_to_string(&hh).unwrap(), h);
 }
 
+/// The lines of `h` from the target check's `#ifndef` to its last `#endif`, with balanced
+/// conditionals.
+fn target_check_lines(h: &str) -> Vec<&str> {
+    let lines: Vec<&str> = h.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| *l == "#ifndef PDLANG_NO_TARGET_CHECK")
+        .expect("a target check");
+    let mut depth = 0;
+    for (i, l) in lines.iter().enumerate().skip(start) {
+        if l.starts_with("#if") {
+            depth += 1;
+        } else if l.starts_with("#endif") {
+            depth -= 1;
+            if depth == 0 {
+                return lines[start..=i].to_vec();
+            }
+        }
+    }
+    panic!("unbalanced target check:\n{}", h)
+}
+
+/// The header of a module of target triple `triple` (none: a module no output has stamped).
+fn header_for(triple: Option<&str>) -> String {
+    let ctx = inkwell::context::Context::create();
+    let m = ctx.create_module("m");
+    if let Some(t) = triple {
+        m.set_triple(&TargetTriple::create(t));
+    }
+    header::generate(&m, "p.pd", "p").unwrap()
+}
+
+/// The header of a module with a triple defines `PDLANG_TARGET_TRIPLE` and, for an
+/// architecture it knows, checks it before the declarations: the object's condition, then one
+/// `#error` per other architecture naming the object's triple and the compile's architecture,
+/// then "another architecture"; a triple of an architecture the table does not know gets the
+/// macro only, and a module with no triple neither.
+#[test]
+fn header_target_check_of_each_triple() {
+    let arm = "thumbv7em-unknown-none-eabihf";
+    let h = header_for(Some(arm));
+    assert!(h.contains(&format!("#define PDLANG_TARGET_TRIPLE \"{}\"", arm)));
+    assert!(h.find("PDLANG_NO_TARGET_CHECK") < h.find("#ifdef __cplusplus"));
+    let check = target_check_lines(&h);
+    assert_eq!(
+        check[..4],
+        [
+            "#ifndef PDLANG_NO_TARGET_CHECK",
+            "#if !(defined(__ARM_ARCH_7EM__) && defined(__ARM_PCS_VFP))",
+            "#if defined(__x86_64__)",
+            "#error \"pdlang: the object of this header was compiled for thumbv7em-unknown-none-eabihf, but this C compile is for x86_64\"",
+        ]
+    );
+    let errors: Vec<&str> = check
+        .iter()
+        .filter_map(|l| l.strip_prefix("#error \"pdlang: the object of this header was compiled for thumbv7em-unknown-none-eabihf, but this C compile is for "))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "x86_64\"",
+            "aarch64\"",
+            "wasm32\"",
+            "thumbv7em with the soft-float calling convention (no __ARM_PCS_VFP)\"",
+            "32-bit ARM\"",
+            "another architecture\"",
+        ]
+    );
+    for (triple, cond) in [
+        ("x86_64-unknown-linux-gnu", "defined(__x86_64__)"),
+        ("aarch64-unknown-linux-gnu", "defined(__aarch64__)"),
+        ("arm64-apple-macosx14.0.0", "defined(__aarch64__)"),
+        ("wasm32-unknown-unknown", "defined(__wasm32__)"),
+    ] {
+        let h = header_for(Some(triple));
+        let check = target_check_lines(&h);
+        assert_eq!(check[1], format!("#if !({})", cond), "{}", triple);
+        assert_eq!(
+            check.iter().filter(|l| l.contains(cond)).count(),
+            1,
+            "{}: its own architecture is not an #error case",
+            triple
+        );
+        assert_eq!(check.iter().filter(|l| l.starts_with("#error")).count(), 6);
+    }
+    let h = header_for(Some("riscv64-unknown-linux-gnu"));
+    assert!(h.contains("#define PDLANG_TARGET_TRIPLE \"riscv64-unknown-linux-gnu\""));
+    assert!(!h.contains("PDLANG_NO_TARGET_CHECK"), "{}", h);
+    assert!(!header_for(None).contains("PDLANG_TARGET_TRIPLE"));
+}
+
 /// Cycle 165 (B132): an `[osc~ <hz>] -> [outlet~]` abstraction at `<d>/<sub>/pinc_v.pd`; its path.
 fn incpath_voice(d: &Dir, sub: &str, hz: u32) -> String {
     std::fs::create_dir_all(d.0.join(sub)).unwrap();

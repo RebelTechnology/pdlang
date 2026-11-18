@@ -24,6 +24,8 @@ use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
 
 pub mod hostmath;
+#[cfg(test)]
+mod unwind_tests;
 
 /// The module name every compile gives its module.
 pub(crate) const MODULE_NAME: &str = "pdlang_graph";

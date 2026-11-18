@@ -137,7 +137,76 @@ pub(crate) fn guard(stem: &str) -> String {
     format!("PDLANG_{}{}_H", lead, body)
 }
 
-/// The header for `module`, compiled from the patch `patch_name`.
+/// The C compilers' architecture macros: (arch as a triple's first component, the `#if`
+/// condition a C compile for it meets, its name in the `#error`). The thumbv7em row is the
+/// hard-float calling convention pdlang's thumbv7em objects use; a soft-float Cortex-M compile
+/// (no `__ARM_PCS_VFP`) does not meet it and is named by [`OTHER_ARCHES`].
+const ARCHES: &[(&str, &str, &str)] = &[
+    ("x86_64", "defined(__x86_64__)", "x86_64"),
+    ("aarch64", "defined(__aarch64__)", "aarch64"),
+    ("arm64", "defined(__aarch64__)", "aarch64"),
+    ("wasm32", "defined(__wasm32__)", "wasm32"),
+    (
+        "thumbv7em",
+        "defined(__ARM_ARCH_7EM__) && defined(__ARM_PCS_VFP)",
+        "thumbv7em with the hard-float calling convention",
+    ),
+];
+
+/// The architectures the `#error` names for a C compile that does not meet the object's
+/// condition, tried in order (after them: "another architecture").
+const OTHER_ARCHES: &[(&str, &str)] = &[
+    ("defined(__x86_64__)", "x86_64"),
+    ("defined(__aarch64__)", "aarch64"),
+    ("defined(__wasm32__)", "wasm32"),
+    (
+        "defined(__ARM_ARCH_7EM__) && defined(__ARM_PCS_VFP)",
+        "thumbv7em with the hard-float calling convention",
+    ),
+    (
+        "defined(__ARM_ARCH_7EM__)",
+        "thumbv7em with the soft-float calling convention (no __ARM_PCS_VFP)",
+    ),
+    ("defined(__arm__)", "32-bit ARM"),
+];
+
+/// `#define PDLANG_TARGET_TRIPLE "<triple>"` and, for an architecture of [`ARCHES`], the check
+/// that stops a C compile for another architecture with an `#error` naming both (skipped when
+/// the includer defines `PDLANG_NO_TARGET_CHECK`). An object of one target does not link into
+/// another's image, and the linker's message for it is far from the cause.
+fn target_check(triple: &str) -> String {
+    let mut h = format!(
+        "/* The target the object was compiled for (--target; no --target is the host). */\n#define PDLANG_TARGET_TRIPLE \"{}\"\n\n",
+        triple
+    );
+    let arch = triple.split('-').next().unwrap_or("");
+    let Some((_, cond, _)) = ARCHES.iter().find(|a| a.0 == arch) else {
+        return h;
+    };
+    h.push_str(
+        "/* A C compile for another architecture stops here: define PDLANG_NO_TARGET_CHECK to skip the check. */\n",
+    );
+    h.push_str(&format!(
+        "#ifndef PDLANG_NO_TARGET_CHECK\n#if !({})\n",
+        cond
+    ));
+    for (i, (c, name)) in OTHER_ARCHES.iter().filter(|(c, _)| c != cond).enumerate() {
+        let kw = if i == 0 { "#if" } else { "#elif" };
+        h.push_str(&format!(
+            "{} {}\n#error \"pdlang: the object of this header was compiled for {}, but this C compile is for {}\"\n",
+            kw, c, triple, name
+        ));
+    }
+    h.push_str(&format!(
+        "#else\n#error \"pdlang: the object of this header was compiled for {}, but this C compile is for another architecture\"\n#endif\n#endif\n#endif\n\n",
+        triple
+    ));
+    h
+}
+
+/// The header for `module`, compiled from the patch `patch_name`. The target section
+/// ([`target_check`]) is for the module's triple; a module with no triple yet (no output has
+/// stamped it) gets none.
 pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<String, String> {
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
@@ -197,6 +266,11 @@ pub(crate) fn generate(module: &Module, patch_name: &str, stem: &str) -> Result<
     h.push_str(&format!(
         "#ifndef {g}\n#define {g}\n\n#include <stdint.h>\n\n"
     ));
+    let triple = module.get_triple();
+    let triple = triple.as_str().to_string_lossy();
+    if !triple.is_empty() {
+        h.push_str(&target_check(&triple));
+    }
     h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
     let mut seen_types: Vec<&str> = Vec::new();
     for e in exports.iter().chain(imports.iter()) {
