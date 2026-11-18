@@ -3037,7 +3037,7 @@ impl<'a> QSim<'a> {
                 }
                 None => {
                     let name = unknown[i - specs.len()].clone();
-                    self.pd_array_missing_q(node, n, own, msg, &name, odyn, cdyn, &mut b)?;
+                    self.pd_array_missing_q(node, n, own, msg, &name, odyn, cdyn, &mut b, depth)?;
                 }
             }
             if i + 1 == states {
@@ -3058,20 +3058,30 @@ impl<'a> QSim<'a> {
     /// A message into inlet 0 of `array` box `n` (subcommand and creation arguments as `own`'s) while its table name,
     /// `name`, is no table of the patch: every operation looks the table up first and, with none, posts "array:
     /// couldn't find named array" and does nothing more (`array_client_getbuf`, x_array.c:285-300). Before it a range
-    /// operation's or `array random`'s float has stored its onset; `array quantile` has no bang method. Only a bang or
-    /// a float is lowered here.
+    /// operation's or `array random`'s float has stored its onset; `array quantile` has no bang method. Lowered here:
+    /// a bang or a float, `array set`'s list of floats, `array random`'s `seed`.
     #[allow(clippy::too_many_arguments)]
     fn pd_array_missing_q(
         &mut self,
         node: usize,
-        n: &Node,
+        n: &'a Node,
         own: &PdArraySpec,
         msg: &[QAtom],
         name: &str,
         odyn: bool,
         cdyn: bool,
         out: &mut Vec<QStmt>,
+        depth: usize,
     ) -> Result<(), String> {
+        // `array set` takes any list of floats (one error per list); a `seed` into `array random` only sets its
+        // state, with or without a table.
+        if own.op == PdArrayOp::Set && pd_list_floats(msg).is_some() {
+            return self.pd_array_no_table(name, out);
+        }
+        if own.op == PdArrayOp::Random && matches!(msg, [QAtom::Sym(s), QAtom::F(_)] if s == "seed")
+        {
+            return self.pd_array_walk_q(node, n, 0, msg, own, odyn, cdyn, out, depth);
+        }
         let body: Option<Option<QV>> = match msg {
             [QAtom::Bang] => Some(None),
             [QAtom::Sym(s)] if s == "bang" || s == "list" => Some(None),
