@@ -1753,6 +1753,12 @@ impl<'a> QSim<'a> {
         if self.tabw_cell.contains_key(&node) && !is_set {
             return self.send_sig_table(node, n, inlet, msg, out);
         }
+        // Pd's `arrayvec_set` (d_array.c) sets the writer's phase to MAX_PHASE before it looks the name up, so every
+        // `set` into a `tabwrite~` stops it (a later `bang` / `start` restarts it): the stop command, as `stop` stores.
+        // The signal side stops every candidate slot on a command (eval/tabsig.rs `tabw_sample_sel`).
+        if let (true, Some(&tc)) = (is_set && inlet == 0, self.tabw_cell.get(&node)) {
+            self.push(out, QStmt::Store(tc + 1, QV::K(2.0)))?;
+        }
         let c = self.tabsel_cell[&node];
         match (inlet, msg) {
             (0, [QAtom::Sym(s), QAtom::Sym(x)]) if s == "set" && plain_symbol(x) => {

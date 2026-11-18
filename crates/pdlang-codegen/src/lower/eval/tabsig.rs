@@ -974,7 +974,10 @@ pub(in crate::lower) fn tabw_alts(
     }
     let own = table_name(writer).map(|s| s.to_string());
     let mut out = Vec::new();
-    for cand in pdlang_control::control::pd_tab_set_names(patch, writer)?
+    // A run-time `set $k` makes every declared table a candidate (the queue's selector indices use the same list); an
+    // id no declared table binds selects the index past the last candidate, where `tabw_sample_sel` records nothing.
+    for cand in pdlang_control::control::pd_tab_set_names_rt(patch, writer, &|_| true, true)?
+        .0
         .into_iter()
         .filter(|c| Some(c) != own.as_ref())
     {
@@ -1157,7 +1160,7 @@ fn tabw_set_writer(patch: &Patch, src: &pdparse::Node, name: &str) -> Result<Wri
         // NAME list (`pd_tab_set_names`, own at position 0, each alt at `k + 1`) directly. The candidate set's
         // validity (a control-written or two-writer candidate) is enforced when the writer itself is lowered
         // (`tabw_alts`); a reader resolving here to a slot the writer then refuses makes the whole patch refused.
-        let names = pdlang_control::control::pd_tab_set_names(patch, w)?;
+        let names = pdlang_control::control::pd_tab_set_names_rt(patch, w, &|_| true, false)?.0;
         let Some(disc) = names.iter().position(|c| c == name).filter(|p| *p > 0) else {
             continue;
         };
@@ -1942,6 +1945,50 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
         .unwrap()
         .into_float_value();
     let bend = llctx.append_basic_block(func, &format!("{}.selend", nm));
+    // Pd's writer has one phase, set to MAX_PHASE by each `set` (the queue stores the stop command with it): on a
+    // tick's command every candidate slot stops, then the selected arm applies the command to its own slot (a
+    // `bang` / `start` restarts it). The slots not selected thus never record, as Pd writes only the array it holds.
+    let mut flagp = None;
+    if let Some(cp) = cmd {
+        let i32t = llctx.i32_type();
+        let fp = unsafe { builder.build_in_bounds_gep(f32t, cp, &[i32t.const_int(1, false)], "") }
+            .unwrap();
+        flagp = Some(fp);
+        let flag = builder
+            .build_load(f32t, fp, &format!("{}_selflag", nm))
+            .unwrap()
+            .into_float_value();
+        let any = builder
+            .build_float_compare(
+                F::ONE,
+                flag,
+                f32t.const_zero(),
+                &format!("{}_selcmd", nm),
+            )
+            .unwrap();
+        for (k, (base, _, _, _)) in slots.iter().enumerate() {
+            let php = tabw_word(
+                builder,
+                i32t,
+                *base,
+                i32t.const_int(TABW_PH as u64, false),
+                &format!("{}_sel{}php", nm, k),
+            );
+            let ph = builder
+                .build_load(f32t, php, &format!("{}_sel{}ph", nm, k))
+                .unwrap()
+                .into_float_value();
+            let nph = builder
+                .build_select(
+                    any,
+                    f32t.const_float(TABW_STOPPED as f64),
+                    ph,
+                    &format!("{}_sel{}nph", nm, k),
+                )
+                .unwrap();
+            builder.build_store(php, nph).unwrap();
+        }
+    }
     for (k, (base, n, pts, pts_base)) in slots.iter().enumerate() {
         let barm = llctx.append_basic_block(func, &format!("{}.sel{}", nm, k));
         let bnext = llctx.append_basic_block(func, &format!("{}.selnext{}", nm, k));
@@ -1970,7 +2017,11 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
         builder.build_unconditional_branch(bend).unwrap();
         builder.position_at_end(bnext);
     }
-    // No arm matched (should not happen: the selector is 0..slots.len()): fall through.
+    // No arm matched: the selector is `slots.len()`, a run-time `set` id no declared table binds (Pd's "no such
+    // array"): the writer holds no array and records nothing; the command is consumed as an arm's would be.
+    if let Some(fp) = flagp {
+        builder.build_store(fp, f32t.const_zero()).unwrap();
+    }
     builder.build_unconditional_branch(bend).unwrap();
     builder.position_at_end(bend);
 }
