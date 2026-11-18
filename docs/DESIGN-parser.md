@@ -684,7 +684,9 @@ its own dir, does NOT search the root's dir from inside an abstraction in anothe
 up its owner chain and the global path), and honours an abstraction's own `declare -path` (relative to its dir). pdlang's pd modes keep
 hvcc's order there. Measured on `pinc_dev` (`i1/pinc_k.pd` holds `[pinc_m]`, in `root3/` and `i2/`): libpd loads `i2/pinc_m.pd`,
 pdlang (every mode) loads `root3/pinc_m.pd`; by the same rule pdlang finds a root-dir sibling from such an abstraction without `-I`
-too, where Pd would not create the box (from the source; not measured). A follow-up in the loop's backlog (B132).
+too, where Pd would not create the box (from the source; not measured). The operator decided (K2, 2026-11-18, ESC21) to DEFER adopting Pd's canvas-local order here: it stays a known,
+deferred gap (not blessed as permanent), revisited only when a real input or user report hits one of these three cases (loop backlog
+B132; the `harness/testdata/incpath-cycle218/` probes are ready to become tests then).
 
 ### 2.21 A `#X connect` to a missing box, outlet or inlet, or repeated (cycles 166-167, B57, as built and measured)
 
