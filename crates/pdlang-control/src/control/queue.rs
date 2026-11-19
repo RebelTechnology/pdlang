@@ -262,7 +262,7 @@ pub enum QStmt {
     /// rebinds the carried locals and jumps to the loop header; a path with no `Recur` falls out and ends the loop.
     /// The trip count is a run-time host value (the carried floats are message floats, not cells), so no analysis may
     /// assume it runs a fixed number of times. Built only for the plan-level tests (gated off for every real patch,
-    /// `QSim::allow_loops`); NO IR is lowered for it yet (A2; `queue_gen.rs` / `queue_init.rs` error).
+    /// `QSim::allow_loops`); `queue_gen.rs` lowers it to an LLVM loop with one entry-block alloca per carried local.
     Loop {
         carried: Vec<u32>,
         body: Vec<QStmt>,
