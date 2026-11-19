@@ -346,10 +346,13 @@ fn tabplay_done_refusals() {
         None,
     )
     .expect_err("hvcc refuses");
-    // hvcc mode reads the done edge as a signal edge, as before (the vanilla inventory's hvcc column).
+    // hvcc mode reads the done edge as a signal-to-control dispatch (B97): cycle 233 sharpened the generic
+    // "control that reads a signal" text to a `tabplay~`-specific one naming B97 (control/plan.rs
+    // `HV_TABPLAY_DONE_REFUSAL`); the vanilla inventory's hvcc column is synced to it.
     assert!(
-        e.contains("signal edge from `tabplay~` (node 1) into the control object `print` (node 3)"),
+        e.contains("signal edge from `tabplay~` (node 1) outlet 1 into the control object `print` (node 3)"),
         "hvcc: {}",
         e
     );
+    assert!(e.contains("B97"), "hvcc names B97: {}", e);
 }
