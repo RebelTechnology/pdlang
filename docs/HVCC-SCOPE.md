@@ -198,9 +198,9 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    output 0 .. N-1 ascending; a nested-`If` `Recur` accepted; a non-tail recursion refused). A2 (the IR task) lowers
    a `Loop` with alloca'd / phi'd loop-carried locals and a `Recur` as a branch to the loop header (the `If` lowering
    gains a terminator check), turns `allow_loops` on, and reaches `pc223e`-`i` parity.
-   Step A2b (the control layer on real patches, still no IR and no real build changed): the loop path builds every
+   Step A2b (the control layer on real patches, still no IR and no real build changed then): the loop path builds every
    `pc223a`-`i` probe as a queue plan holding a `QStmt::Loop` when a unit test turns it on (`build_queue.rs`
-   `LOOPS_TEST` / `loops_on`, carried onto `ControlPlan::build`'s thread; off in every real build). The simulator
+   `LOOPS_TEST` / `loops_on`, carried onto `ControlPlan::build`'s thread; off in every real build until A3). The simulator
    folds the count to a constant at each step (`f` starts from a `0` message box), so `qsim.rs` `send_loop` WIDENS:
    a send matching an active key with its floats as wildcards marks it, and only when the exact (unrolled) attempt
    fails does the outermost marked header roll back (`LoopSnap`) and regenerate with each float bound to a fresh
@@ -213,10 +213,19 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    `pipebound.rs`) and the pd-mode `makefilename` domains (Rule I) refuse a loop that writes a cell when consulted
    (`loop_writes_refusal`); `timed.rs` runs before the queue and never sees a loop. Proven by
    `control/qloop_real_tests.rs`: every probe's golden trace (`C: 0` .. `C: N-1`) on the reference machine, the
-   `sig~` probes' last count, `pc223a`-`d`'s static schedule unchanged by the switch. A3 turns the loop on for real
-   builds: `loops_on` returns `true` once `queue_gen.rs` lowers `Loop` / `Recur`; that makes `pc223e`-`i` build
-   (no gated row reads them yet, the README's table changes). `poly`'s row in `harness/hvcc-scope.tsv` and
-   `check_hv_poly`'s refusal (`poly_tests.rs`) move only once shape B is lowered too.
+   `sig~` probes' last count, `pc223a`-`d`'s static schedule unchanged by the switch. A3 (w1-poly-loop-shaped) is
+   done: `loops_on` returns `true` for every real build (`LOOPS_TEST` is now a force override, `None` = the real
+   default on), and `qsim.rs` `send_loop` gates the loop to the WIDENED counting-loop shape only. A finite,
+   exactly-unrollable recursion (the vanilla `until`) re-enters its exact header, which a re-entry no longer matches
+   (`ActiveKey::widened_hdr`), so it keeps unrolling into its plain program byte-for-byte; only a loop formed through
+   the widening retry pushes a `QStmt::Loop`. So `pc223a`-`i` build on a real build (`dev queue-diag`: `queue: OK`),
+   and the `param_vectors` leg gates the five print trace rows `pc223a`-`d` (static) and `pc223h` (host-fed, through
+   the widened loop), each line-exact vs hvcc. `pc223g_n8_both` is not gateable (its `sig~` signal path takes the
+   static load-time schedule, which refuses the `spigot` end to end in `render-emit-ctx` though the queue builds);
+   the `sig~`-only rows `pc223e`/`f`/`i` have no print to trace (future audio gating is B131's `.audio.txt` line).
+   `poly`'s row in `harness/hvcc-scope.tsv` and `check_hv_poly`'s refusal (`poly_tests.rs`) stay as they are and move
+   only once shape B (the `$0`-named voice tables) is lowered too, then poly.pd's body is spliced and test_poly joins
+   `ctlvec-pdlang` (B131).
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done
