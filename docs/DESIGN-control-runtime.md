@@ -3715,3 +3715,17 @@ a small, independent, provable piece landable within one task without front-end 
 cycle 231 (w1-poly-splice) therefore landed only the sharpened `POLY_HV_REFUSAL` naming C and D exactly, keeping
 `poly` refused, and left both as design here and in `docs/HVCC-SCOPE.md` section 5.
 
+## 77. `tabplay~` in hvcc mode measured: one design, not landed (D7, B88, B97)
+
+hvcc builds `tabplay~` from libs/pd/tabplay~.pd: a `__switchcase set bang stop` dispatch, an onset path
+(`slice 1 1` -> `__var` -> `- 1` -> `max 0` -> `min` of the table size minus one), a `slice 1 2` length and
+`__tabread_stoppable~f`, whose outlet 0 is the signal and outlet 2 the done bang. `queue-diag --all -fcompat=hvcc` on
+a `tabplay~` fed a `bang` reports the message edge into inlet 0 ("a control edge into a signal object the queue does
+not drive"), the class ("not lowered") and, with the done outlet connected, "a signal -> control edge" (B97).
+The control part uses classes the queue has (`__switchcase`, `slice 1 1`), but its results are consumed only by the
+player, so the three pieces ship together: (a) a queue signal target for `tabplay~` (cells for onset, length, stop
+and start, like `tabosc4~`'s phase cells in pd mode but through hvcc's graph), (b) the hvcc-mode stoppable reader in
+`eval/tabsig.rs` matched to `HvSignalTabread.c`, (c) the done bang as a signal-function-triggered dispatch with an
+in-block sample stamp (B97), of which only the per-process `__hv_bang~` post (`bang~`, `samplerate~`) exists. With the
+done outlet unconnected (c) drops out, (a) and (b) remain. No code changed; `tabplay~` keeps its refusal.
+
