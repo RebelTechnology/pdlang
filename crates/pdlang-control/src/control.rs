@@ -276,7 +276,7 @@ pub(crate) use build_queue::{
     pd_ctl_outlet, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SIZE,
     PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
 };
-pub(in crate::control) use build_queue::{qsize, queue_tabread};
+pub(in crate::control) use build_queue::{qsize, queue_tabread, queue_tabwrite};
 mod hvinit;
 pub use hvinit::lower_hv_init;
 pub(in crate::control) use hvinit::{init_class, init_priority, order_init, InitRx};
@@ -731,6 +731,11 @@ mod fm8_cycle72_tests;
 /// (`harness/testdata/fm9-cycle73/hvcc_quotes.txt` [A1] [B1] [C3]-[C5] [S1]-[S4]).
 #[cfg(test)]
 mod queue_tabread_tests;
+
+/// A control `tabwrite` and `tabread` over a patch table on the hvcc-mode run-time queue (the table's points in queue
+/// cells, hvcc's cTabwrite / cTabread rules).
+#[cfg(test)]
+mod hvtabq_tests;
 
 /// Cycle 81 (w1-ctlbin, B78 BF-5 / BF-7 / BF-19): control binop creation args and a compile-time NaN into a
 /// comparison (`harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt`).

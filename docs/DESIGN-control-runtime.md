@@ -3644,3 +3644,18 @@ fails on the parent commit with `PD_MKFN_OPEN_REFUSAL`; a run-time text name bes
 `makefilename` input is still refused; a name switch with a bad `text` client names the `text`). hvcc keeps every
 fed-name feature refused.
 
+## 74. Control `tabwrite` over a plain-named table in hvcc mode (D7, B131 poly shape B step B1)
+
+hvcc's `tabwrite` / `tabread` (libs/pd/tabwrite.pd, tabread.pd) write and read a `table` at run time. In hvcc mode the
+queue now builds a patch whose control `tabwrite NAME` writes a table the top patch declares and whose `tabread NAME`
+reads it back (`harness/testdata/hvtabq-cycle229/`, README there). The expansion splices both libs (`queue_tabwrite`,
+`queue_tabread`); the written table's points live in queue cells (`bq_hv_mtab_init` fills `QSim::mtab_init`, the same
+cells libpd / pdlang mode use, `QStmt::StoreAt` / `QE::CellAt`; no new variant). The primitives follow hvcc's C, not Pd:
+`QSim::send_hv_tabwrite` sets the index cell only from a float `0 <= f < size` (`QCond::TabIn`; `size` is the length
+for `HV_N_SIMD` 1, the build pdlang models), stores inlet 0's float at that index, and takes `set` of its own table as
+a no-op; `QSim::send_hv_tabread` reads the cells when `mtab_init` holds the table (the index has already been clamped
+by tabread.pd's `max 0` / `min`). Refused by name (`HV_TABWRITE_Q_REFUSAL`, `HV_TABWRITE_SET_REFUSAL`): an undeclared,
+empty, `@hv_table`, `$`-named or sub-patch table, a patch that also has `tabwrite~`, a `set` of another table. libpd /
+pdlang mode IR is unchanged; the release irdiff over the default rows differs only on rows whose plan holds a control
+`tabwrite` in hvcc mode. Unit tests: `control/hvtabq_tests.rs`.
+

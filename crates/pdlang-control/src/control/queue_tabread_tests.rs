@@ -64,13 +64,14 @@ fn set_own_table_noop_other_refused() {
     assert!(e.contains(QUEUE_TABSET_REFUSAL), "{}", e);
 }
 
-/// A patch with a `tabwrite` keeps the cycle-46 refusal on its queue `tabread` (not read-only);
-/// a ROOT-canvas array that is the last of its canvas is never finalized (B59: [7 8 9]).
+/// A patch with a control `tabwrite` of the table its queue `tabread` reads builds in hvcc mode (the table lives in
+/// queue cells, `hvtabq_tests.rs`); a ROOT-canvas array that is the last of its canvas is never finalized (B59: [7 8 9]).
 #[test]
-fn tabwrite_keeps_refusal_constant_index_folds() {
+fn tabwrite_of_the_read_table_builds_constant_index_folds() {
     let w = format!("{}{}#X obj 200 200 tabwrite tb;\n{}", HEAD, ARR, WIRES);
-    let e = build(&w).expect_err("refused");
-    assert!(e.contains(QUEUE_OBJ_REFUSAL), "{}", e);
+    let q = build(&w).expect("lowered").queue.expect("queue");
+    assert_eq!(q.mtabs.len(), 1);
+    assert!(q.tables.is_empty(), "{:?}", q.tables);
     let k = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 10;\n\
                  #X msg 10 70 2;\n#X obj 10 100 tabread tb;\n#X obj 10 130 print b;\n\
                  #X array tb 2 float 1;\n#A 0 7 8 9;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
