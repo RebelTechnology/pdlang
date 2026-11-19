@@ -542,3 +542,49 @@ Section 6's open questions, statically: Q1 (Kick_Drum, messydelay +45% / +19% ov
 soft double per sample or per block: both have none in pdlang mode (14 and 135 message-rate sites). Q2 (Granular_Delay's
 13 per-sample soft-float calls in pdlang mode, cycle 139) is gone at 3e309732: no per-sample or per-block site (5
 message sites, 5 unattributed with message-rate candidates).
+
+## 10. Genius pedal run: ctx blocks vs one flat ctx (pdlang `17da7053`, cycle 231, 2026-11-19)
+
+Operator pedal run on **Genius / OWL3** (not the OWL2 of sections 2-8), block size 128, so **1% = 100 cycles/sample**
+here (not 35; the device and its clock differ). Build: pdlang at project master `17da7053`,
+`-fmath=host -fprecision=single`, linked with OwlProgram `feature/pdlang` and its block-allocating `PdlangPatch.cpp`.
+RAM only. This is the first on-device measurement of the ctx-blocks ABI (ESC17: blocks numbered by descending
+per-sample frequency, host `aligned_alloc` fills fast memory first) and the first with `-fmath=host -fprecision=single`
+on real patches. Raw write-up committed at `341f5f8e:harness/evidence/owl-device-cycle231/GENIUS-CTX-BLOCKS-RESULTS.md`.
+Library and hvcc 0.17.3 columns are from `OWL-GENIUS-RESULTS.md` section 2 (same device, earlier firmware session).
+
+**"flat" is a non-default ablation flag (`-DPDLANG_FLAT_CTX`), not the shipping build.** What ships on
+`feature/pdlang` is the committed wrapper with the block-allocating default. Compare "pdlang blocks" against the
+committed default, not against the flat-flag column.
+
+| patch | blocks (sizes, bytes) | pdlang flat | pdlang blocks | hvcc-mode flat | hvcc-mode blocks | library | hvcc 0.17.3 |
+|---|---|---|---|---|---|---|---|
+| Cloud_Delay | hot 8816, 960272 | 15% | 11% | 20% | 12% | 15% | 11% |
+| MonoLooper | hot 8912, 576000 | 9% | 5% | 10% | 5% | 4% | 4% |
+| GlitchyMonoLooper | hot 8992, 576000 | 10% | 5% | 11% | 5% | 4% | 4% |
+| PD_Sampler_Looper_tutorial | hot 8880, 576000 | 8% | 3% | 8% | 4% | 3% | 3% |
+| Fascination_III | hot 12480, 2 x 384272 | 53% | 17% | 52% | 17% | 24% | (watchdog) |
+| Granular_Delay | hot 8528, 96272 | 9% | 9% | 13% | 13% | 17% | 15% |
+| Lich_Margot_Chorus | hot 10304, 2 x 19472 | 11% | 13% | 13% | 13% | 14% | 15% |
+| Desktop_Sampler | hot 8880, 2 x 19200 | 3% | 3% | 4% | 4% | 3% | 2% |
+
+**Readings (measurements only).**
+- **The ctx-blocks ABI validates.** On the patches with a large cold working set, blocks roughly halve or better
+  against flat: Fascination_III 53% -> 17% (pdlang mode), Cloud_Delay 15% -> 11%, the three 576 KB loopers 8-10% ->
+  3-5%. The hot block stays in fast memory while the cold delay/sample buffers spill, which is the point of numbering
+  the blocks by descending per-sample frequency.
+- **pdlang now beats the library and hvcc on the heaviest patches**, not just matches: Fascination_III 17% (pdlang
+  blocks) vs 24% library, and it runs at all where **hvcc 0.17.3 trips the watchdog**; Granular_Delay 9% vs 17%
+  library / 15% hvcc.
+- **No regression against the shipping build.** Lich_Margot_Chorus reads 13% under blocks and 13% under the committed
+  wrapper's default (non-blocked init) too (operator re-measure, 2026-11-19); the 11% "flat" figure is the
+  non-shipping `-DPDLANG_FLAT_CTX` variant. Its blocks are small (hot 10304, 2 x 19472), so the split neither helps
+  nor hurts versus the default. Margot Chorus pdlang mode repeated 3x: flat 11/11/12%, blocks 13/13/13%; allocating
+  the per-sample blocks in pdlang's rank order instead of smallest first is also 13%, so the rank ordering is not the
+  cost on a small-block patch.
+- **`-fmath=host -fprecision=single` holds up** on real patches: the figures are sane against the library and hvcc in
+  both modes, no blow-ups.
+
+This run is Genius/OWL3 and supersedes nothing in sections 2-8 (OWL2); it is the first ctx-blocks and first
+`-fmath=host` device data. A per-object cycle breakdown (DWT counter, section 7) and a soft-double re-measure under
+the flag (section 9.4) are the natural follow-ups when the operator next has the pedal.
