@@ -1062,10 +1062,11 @@ fn bq_tables(
     }
     // Cycle 158 (w1-mtab, D5 / B88): the tables a control `tabwrite` / `array set` writes at run time (libpd / pdlang
     // mode), each with Pd's load-time contents; every shape not built is refused here (`pd_mtab_init`).
+    // hvcc mode: the tables a control `tabwrite` writes (`bq_hv_mtab_init`), in cells too.
     let mtab_init: HashMap<String, Vec<f32>> = if patch.compat.follows_pd() {
         pd_mtab_init(patch)?
     } else {
-        HashMap::new()
+        bq_hv_mtab_init(patch)?
     };
     Ok((rand_init, tab_defs, arr_spec, mtab_init))
 }
@@ -2394,13 +2395,76 @@ pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
     if p.compat.follows_pd() {
         return false;
     }
-    n.kind == NodeKind::Object
-        && n.name == "tabread"
+    // hvcc mode: a `tabread` of a declared table is spliced whether or not a control `tabwrite` writes it
+    // ([`queue_tabwrite`] splices the writer; `QSim::send_hv_tabread` then reads the table's cells).
+    n.kind == NodeKind::Object && n.name == "tabread" && table_resolves(n, defs)
+}
+
+/// The queue expansion splices libs/pd/tabwrite.pd for `n`: an hvcc-mode control `tabwrite` of a declared table
+/// (`bq_hv_mtab_init` checks the shapes it lowers and refuses the others by name). libpd / pdlang mode lower
+/// `tabwrite` themselves (`QSim::pd_tab_q`).
+pub(super) fn queue_tabwrite(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
+    !p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "tabwrite"
         && table_resolves(n, defs)
-        && !p
+}
+
+/// The diagnostic prefix of every hvcc-mode control `tabwrite` the run-time queue refuses.
+pub(crate) const HV_TABWRITE_Q_REFUSAL: &str = "pdlang lowers a control `tabwrite` in hvcc mode on the run-time queue only for a \
+     table the top patch declares (`table NAME N`, N >= 1, no `@hv_table`), written by a float into its inlet 0 and \
+     indexed by a float into its inlet 1";
+
+/// hvcc mode: the tables control `tabwrite` boxes write at run time, with their load-time contents (hvcc's
+/// `table` / `#X array` data, [`table_defs`]). They live in queue cells ([`QSim::mtab`]) like the libpd / pdlang
+/// mode tables; every shape not lowered is refused here with [`HV_TABWRITE_Q_REFUSAL`] and its cause.
+pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
+    let mut out: HashMap<String, Vec<f32>> = HashMap::new();
+    let writers: Vec<&Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "tabwrite")
+        .collect();
+    if writers.is_empty() {
+        return Ok(out);
+    }
+    let defs = table_defs(patch)?;
+    for n in writers {
+        let refuse = |why: &str| Err(cerr(n, &format!("{}: {}", HV_TABWRITE_Q_REFUSAL, why)));
+        let name = match n.args.as_slice() {
+            [Arg::Sym(s)] if !s.contains(' ') && !s.is_empty() => s.clone(),
+            [] => return refuse("it names no table"),
+            _ => return refuse("its argument is not one plain table name"),
+        };
+        let d = match defs.iter().find(|d| d.name == name) {
+            Some(d) => d,
+            None => return refuse(&format!("`{}` is not a table of the patch", name)),
+        };
+        if d.is_extern {
+            return refuse(&format!(
+                "`{}` is an `@hv_table`, which the host can also write",
+                name
+            ));
+        }
+        if d.len == 0 {
+            return refuse(&format!("`{}` has no points", name));
+        }
+        if patch.nesting.get(&n.index).is_some_and(|(depth, _)| *depth > 1) {
+            return refuse("the box is inside a sub-patch or abstraction");
+        }
+        if name.contains('$') {
+            return refuse("the table name holds a `$`");
+        }
+        if patch
             .nodes
             .iter()
-            .any(|m| m.kind == NodeKind::Object && m.name == "tabwrite")
+            .any(|m| m.kind == NodeKind::Object && m.name == "tabwrite~")
+        {
+            return refuse("the patch also has a `tabwrite~`, which writes a table through the signal path");
+        }
+        out.insert(name, d.init.clone());
+    }
+    Ok(out)
 }
 
 /// Cycle 147 (w2-tabwrite, D5 step 2b): is the edge source `s` a control outlet (a message, not a signal)?

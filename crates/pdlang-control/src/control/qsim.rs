@@ -18,6 +18,7 @@ use super::{
     HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
     HV_TABLEN, HV_TABREAD, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP,
     HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL, HV_TABW_VAL,
+    HV_TABWRITE,
     HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
     PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL,
     PD_ARRAY_WALK_MSG_REFUSAL, PD_BIQUAD_SET_REFUSAL, PD_LINE, PD_RANDOM,
@@ -342,6 +343,12 @@ pub(super) struct QMemo {
 pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
      queue (it re-targets the table at run time) is not lowered (cycle 73 lowers `tabread` of its own read-only \
      table only)";
+
+/// A `set` naming another table (or a run-time symbol) into an hvcc-mode control `tabwrite` on the run-time queue:
+/// hvcc's `cTabwrite` re-targets the writer to that table at run time (inlet 2), which is not lowered.
+pub(crate) const HV_TABWRITE_SET_REFUSAL: &str = "a `set` naming another table into `tabwrite` on the run-time control \
+     queue (hvcc re-targets the writer at run time, and its index is not re-checked against the new table) is not \
+     lowered; a `set` of the box's own table is";
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
 
@@ -1296,6 +1303,9 @@ impl<'a> QSim<'a> {
         if nm == HV_TABLEN || nm == HV_TABREAD {
             return self.send_hv_tabread(node, n, inlet, msg, out, depth);
         }
+        if nm == HV_TABWRITE {
+            return self.send_hv_tabwrite(node, n, inlet, msg, out);
+        }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
         }
@@ -1824,6 +1834,29 @@ impl<'a> QSim<'a> {
             if nm == HV_TABLEN {
                 return self.emit(node, 0, &[QAtom::F(QV::K(len as f32))], out, depth);
             }
+            // A table a control `tabwrite` writes at run time lives in queue cells (`bq_hv_mtab_init`); hvcc's
+            // `cTabread` reads `buffer[(hv_uint32_t) f]` for an `f >= 0` below the table's size (HV_N_SIMD 1: its
+            // length), which `QCond::TabIn` tests and `QE::PdIdx` truncates.
+            if inlet == 0 && self.mtab_init.contains_key(&t) {
+                let f = match &msg[0] {
+                    QAtom::F(v) => v.clone(),
+                    _ => return Ok(()),
+                };
+                let (base, len) = self.mtab(n, &t)?;
+                if let QV::K(x) = f {
+                    if !(x >= 0.0 && x < len as f32) {
+                        return Ok(());
+                    }
+                    let i = self.let_(out, QE::PdIdx(len, QV::K(x)))?;
+                    let v = self.let_(out, QE::CellAt(base, len, i))?;
+                    return self.emit(node, 0, &[QAtom::F(v)], out, depth);
+                }
+                let mut a = Vec::new();
+                let i = self.let_(&mut a, QE::PdIdx(len, f.clone()))?;
+                let v = self.let_(&mut a, QE::CellAt(base, len, i))?;
+                self.emit(node, 0, &[QAtom::F(v)], &mut a, depth)?;
+                return self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()));
+            }
             return match inlet {
                 0 => {
                     let f = match &msg[0] {
@@ -1864,6 +1897,64 @@ impl<'a> QSim<'a> {
             };
         }
         unreachable!("send_hv_tabread: not `__tablen` / `__tabread`")
+    }
+
+    /// hvcc's `__tabwrite` (libs/pd/tabwrite.pd, `cTabwrite_onMessage`) over a table in queue cells. Inlet 1 sets
+    /// the index `x` from a float `f >= 0` with `(hv_uint32_t) f` below the table's size (else it is left alone);
+    /// inlet 0 stores a float at `buffer[x]` (`x` is 0 at creation); inlet 2 (`set`) of the box's own table is a
+    /// no-op and any other table re-targets the writer at run time, which is refused. A non-float on inlets 0 and 1
+    /// does nothing. The size is the table's length (HV_N_SIMD 1, the build pdlang models).
+    fn send_hv_tabwrite(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let t = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => return Err(cerr(n, "a table primitive without a table name (internal)")),
+        };
+        if !self.mtab_init.contains_key(&t) {
+            return Err(cerr(n, "tabwrite's table was not resolved (internal)"));
+        }
+        if inlet == 2 {
+            return match &msg[0] {
+                QAtom::Sym(s) if *s == t => Ok(()),
+                QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, HV_TABWRITE_SET_REFUSAL)),
+                _ => Ok(()),
+            };
+        }
+        if inlet > 2 {
+            return Err(cerr(n, &format!("`__tabwrite` has no inlet {}", inlet)));
+        }
+        let f = match &msg[0] {
+            QAtom::F(v) => v.clone(),
+            _ => return Ok(()),
+        };
+        let (base, len) = self.mtab(n, &t)?;
+        let ix = match self.mtab_ix.get(&node) {
+            Some(c) => *c,
+            None => {
+                let c = self.cells.len() as u32;
+                self.cells.push(0.0);
+                self.mtab_ix.insert(node, c);
+                c
+            }
+        };
+        if inlet == 0 {
+            return self.pd_tabwrite_at(out, base, len, ix, f);
+        }
+        if let QV::K(x) = f {
+            if x >= 0.0 && x < len as f32 {
+                return self.push(out, QStmt::Store(ix, QV::K(x)));
+            }
+            return Ok(());
+        }
+        let a = vec![QStmt::Store(ix, f.clone())];
+        self.nstmt += 1;
+        self.push(out, QStmt::If(QCond::TabIn(f, len), a, Vec::new()))
     }
 
     /// A message into a queue-driven hvcc-abstraction filter's frequency inlet: `bp~`, `lop~` / `hip~`.

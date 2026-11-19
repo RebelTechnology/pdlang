@@ -3,7 +3,7 @@
 use super::pd_symbol_tmpl;
 use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
-    pd_line_creation, pd_line_text, pd_metro_creation_ms, pd_metro_text, queue_tabread, table_defs,
+    pd_line_creation, pd_line_text, pd_metro_creation_ms, pd_metro_text, queue_tabread, queue_tabwrite, table_defs,
     tgl_names_empty, uses_control_tables, Arg, Edge, HashMap, Node, NodeKind, Patch, SynOrigin,
     TObj, Tmpl, LIB_BANG, LIB_DEL, LIB_DELAY, LIB_LINE, LIB_METRO, LIB_PIPE, LIB_SAMPLERATE,
     LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL, QUEUE_SIZE_REFUSAL,
@@ -282,7 +282,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             if n.kind != NodeKind::Object {
                 return None;
             }
-            if queue_tabread(&p, n, &tdefs) {
+            if queue_tabread(&p, n, &tdefs) || queue_tabwrite(&p, n, &tdefs) {
                 return Some((n.clone(), true));
             }
             let has_input = p.edges.iter().any(|e| e.dst_node == n.index);
