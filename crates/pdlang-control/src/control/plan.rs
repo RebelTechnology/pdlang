@@ -57,6 +57,7 @@ impl ControlPlan {
         // Cycle 50: deep (finite) synchronous message recursion is simulated on a thread with
         // a large stack (MAX_DEPTH_SIM); the result is the same as on the caller's thread.
         // Cycle 76 (w1-fm12): a unit test's per-thread Rule I switch follows the build onto that thread.
+        // The synchronous-loop override follows the same way (`None` = the real default, loop on).
         #[cfg(test)]
         let sw = RANGE_SWITCH_TEST.with(|c| c.get());
         #[cfg(test)]

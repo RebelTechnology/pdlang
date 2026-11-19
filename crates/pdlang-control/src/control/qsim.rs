@@ -193,10 +193,11 @@ pub(super) struct QSim<'a> {
     /// binds; symvals.rs [`QSim::pd_value_switch`]).
     pub(super) name_cells: HashMap<usize, u32>,
     /// May this pass emit a [`QStmt::Loop`] / [`QStmt::Recur`] for a tail-recursive synchronous message loop
-    /// (poly.pd's `pd count` through a `spigot`)? `false` for every real build ([`bq_sim`] sets it from
-    /// `build_queue.rs`'s `loops_on`, which only a unit test turns on), so the real `poly` / `pc223*` loops keep
-    /// refusing with [`QUEUE_SIZE_REFUSAL`] (pass 0's `MAX_DEPTH`, pass 1's busy-key internal error) until the IR
-    /// lowers a loop.
+    /// (poly.pd's `pd count` through a `spigot`)? `true` on every real build ([`bq_sim`] sets it from
+    /// `build_queue.rs`'s `loops_on`, which a unit test can force off), but [`QSim::send_loop`] forms a loop only for
+    /// the WIDENED counting-loop shape (poly's count, which the simulator folds to constants so it cannot unroll);
+    /// every finite, exactly-unrollable control recursion (the vanilla `until`) keeps its unrolled program unchanged.
+    /// When a unit test forces it off, the real `poly` / `pc223*` loops refuse again with [`QUEUE_SIZE_REFUSAL`].
     pub(super) allow_loops: bool,
     /// The send keys active on the current send path (the loop-header candidates), innermost last. A send whose key
     /// is already here is a synchronous recursion (poly.pd's `pd count` through the `spigot`). When `allow_loops` is
@@ -283,6 +284,10 @@ pub(super) struct ActiveKey {
     abs: Vec<QKAtom>,
     widen: bool,
     flat: bool,
+    /// This header was pushed by a WIDENING attempt ([`QSim::send_loop`]'s retry, `loop_attempt(.., true)` after the
+    /// exact attempt failed). A re-entry forms a [`QStmt::Recur`] only when it re-enters such a header, so a finite,
+    /// exactly-unrollable recursion (the vanilla `until`), whose header is an exact attempt, keeps unrolling.
+    widened_hdr: bool,
     /// The `Recur`s emitted to this entry so far (a header wraps its body in a loop only when it has one).
     recurs: u32,
 }
@@ -931,9 +936,10 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the synchronous-loop path. OFF for every real patch
-        // (`allow_loops` false), so the real `poly` / `pc223*` loops take the unchanged `send_inner` path below and
-        // keep refusing (pass 0's `MAX_DEPTH`, pass 1's busy-key internal error). ON only for the plan-level tests.
+        // Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the synchronous-loop path. ON for every real patch
+        // ([`loops_on`]), but [`QSim::send_loop`] forms a loop only for the WIDENED poly counting-loop shape and
+        // returns `Ok(None)` for everything else, so a finite, exactly-unrollable recursion (`until`) falls through
+        // to the unchanged `send_inner` below and keeps its unrolled program. A unit test can force the path off.
         if self.allow_loops {
             if let Some(r) = self.send_loop(node, inlet, msg, out, depth)? {
                 return r;
@@ -969,30 +975,36 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the tail-recursive synchronous loop (poly.pd's `pd
-    /// count` through a `spigot`). Returns `Ok(None)` when this send is not loop-related (the caller falls through
-    /// to the plain `send_inner`); `Ok(Some(r))` when it handled the send (`r` is the emit result). `allow_loops` is
-    /// already checked by the caller.
+    /// count` through a `spigot`). Returns `Ok(None)` when this send is not loop-related (the caller falls through to
+    /// the plain `send_inner`). Returns `Ok(Some(r))` when it handled the send: either it emitted a widened
+    /// [`QStmt::Loop`], OR the send is a finite, exactly-unrollable recursion (the vanilla `until`) whose exact
+    /// attempt already unrolled it, in which case that unrolled body is appended unchanged (today's program,
+    /// byte-for-byte). `allow_loops` is already checked by the caller.
     ///
-    /// Recognising the loop: the send's (node, inlet, shape) key. If it is already active on the current path, this
-    /// is a re-entry: emit a [`QStmt::Recur`] carrying the message's run-time floats (the count) and return -- the
-    /// `for` loop of [`QMachine::walk`] stops the body there, so it must be in tail position, which the HEADER frame
-    /// proves before wrapping. Otherwise this frame is a header candidate: push its key, run `send_inner` into a
-    /// fresh body, pop it; if that body recurred to THIS key, the recursion must be tail-position sound
-    /// ([`body_tail_recur_ok`]) -- then wrap the body in a [`QStmt::Loop`] whose carried locals are the run-time
-    /// float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_SIZE_REFUSAL`]. A body that
-    /// did not recur is appended unchanged (no loop).
+    /// Two kinds of recursion reach here, and ONLY the second forms a loop:
+    /// - A recursion that RE-ENTERS the same control shape exactly and terminates by unrolling below `MAX_DEPTH`
+    ///   (the vanilla `until`: its bang re-enters, folds, and stops). The exact attempt `loop_attempt(.., false)`
+    ///   succeeds with no re-entry forming a `Recur` (its header is not a widened one), so its body is the unrolled
+    ///   program; it is appended as before. Gated off the loop so hvcc-mode output does not move for a shipping form.
+    /// - A counting loop whose count the simulator folds to a CONSTANT each step (poly.pd's `pd count` starts its
+    ///   `f` from a `0` message box, so the sends carry `0`, `1`, ... while the `spigot`'s `__if` reads its cell at
+    ///   run time), so no exact re-entry ever happens and the unrolling hits `MAX_DEPTH`. The exact attempt FAILS;
+    ///   the WIDENING retry binds each float atom to a fresh local (`QE::Bin(Add, v, K(-0.0))`, a `Let` before the
+    ///   loop) and re-runs `loop_attempt(.., true)` so the re-entry matches exactly and becomes a `Recur`. Only this
+    ///   path sets the local `widened` flag and pushes a [`QStmt::Loop`].
     ///
-    /// Widening: the simulator folds a counting loop's count to a constant at each step (poly.pd's `pd count`
-    /// starts its `f` from a `0` message box, so the sends carry `0`, `1`, ... while the `spigot`'s `__if` reads its
-    /// cell at run time), so no exact re-entry ever happens and the unrolling hits `MAX_DEPTH`. A send whose key
-    /// matches an active entry only with its floats as wildcards marks that entry (`widen`). The send is first
-    /// generated exactly as today; only when that fails does the OUTERMOST marked frame on the path roll the
-    /// simulator back ([`LoopSnap`]) and regenerate itself with each float atom of its message bound to a fresh
-    /// local (a `Let` before the loop), so the re-entry matches exactly and becomes a `Recur`. A send that builds
-    /// today keeps its exact (unrolled) program, and a failed widening returns the exact attempt's error, so no
-    /// refusal text changes. The widened body is generated flat (pass 1's memo is set aside for it): a `Loop`
-    /// stays inline inside the proc that holds it and a `Recur` is never inside a `Call`, so both passes emit the
-    /// same loop and [`super::build_queue`]'s `share_plan` check compares it like any other statement.
+    /// Recognising the loop: the send's (node, inlet, shape) key. A re-entry (the key is already active) emits a
+    /// [`QStmt::Recur`] carrying the message's run-time floats (the count) -- but only when it re-enters a WIDENED
+    /// header ([`ActiveKey::widened_hdr`]), so an exact re-entry of the unrollable case (whose header is an exact
+    /// attempt) keeps unrolling into its plain body instead. A header candidate pushes its key, runs `send_inner`
+    /// into a fresh body, pops it; if that body recurred to THIS key, the recursion must be tail-position sound
+    /// ([`body_tail_recur_ok`]) -- then the widened body is wrapped in a [`QStmt::Loop`] whose carried locals are the
+    /// run-time float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_SIZE_REFUSAL`]. A
+    /// body that did not recur is appended unchanged (no loop).
+    ///
+    /// The widened body is generated flat (pass 1's memo is set aside for it): a `Loop` stays inline inside the proc
+    /// that holds it and a `Recur` is never inside a `Call`, so both passes emit the same loop and
+    /// [`super::build_queue`]'s `share_plan` check compares it like any other statement.
     fn send_loop(
         &mut self,
         node: usize,
@@ -1013,9 +1025,12 @@ impl<'a> QSim<'a> {
         if let Some(a) = self
             .active
             .iter_mut()
-            .find(|a| a.node == node && a.inlet == inlet && a.shape == shape)
+            .find(|a| a.node == node && a.inlet == inlet && a.shape == shape && a.widened_hdr)
         {
-            // Re-entry: jump to the loop header with the carried floats. Tail position is proven by the header.
+            // Re-entry into a WIDENED header: jump to the loop header with the carried floats. Tail position is
+            // proven by the header. Only a widened header (poly's counting loop) matches here; an exactly
+            // unrollable recursion (`until`) re-enters an exact header, which is not matched, so it keeps unrolling
+            // into its plain body and never forms a loop.
             a.recurs += 1;
             let r = self.push(out, QStmt::Recur(carried));
             return Ok(Some(r));
@@ -1032,6 +1047,9 @@ impl<'a> QSim<'a> {
         let mut at = self.loop_attempt(node, inlet, msg, depth, false);
         let mut pre: Vec<QStmt> = Vec::new();
         let mut wmsg: Vec<QAtom> = msg.to_vec();
+        // Set only when the loop is formed through the WIDENING retry below (poly's counting loop). An exactly
+        // unrollable recursion (`until`) leaves it false: the exact attempt succeeds with no re-entry, so no loop.
+        let mut widened = false;
         if let Err(e) = at.r {
             let me = &at.key;
             if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback(&snap) {
@@ -1056,7 +1074,10 @@ impl<'a> QSim<'a> {
                 }
             })();
             match retry {
-                Ok(a) => at = a,
+                Ok(a) => {
+                    at = a;
+                    widened = true;
+                }
                 Err(()) => {
                     self.loop_rollback(&snap);
                     return Ok(Some(Err(e)));
@@ -1064,9 +1085,11 @@ impl<'a> QSim<'a> {
             }
         }
         let body = std::mem::take(&mut at.body);
-        if at.key.recurs == 0 {
-            // No recursion to this key: the plain body (what today's output holds). A `Recur` it holds belongs to
-            // an outer header, which checks it.
+        if at.key.recurs == 0 || !widened {
+            // Either no recursion to this key, or an exactly-unrollable recursion whose re-entry did not match a
+            // widened header (the vanilla `until`): the plain body is what today's output holds (the exact attempt's
+            // `send_inner` already unrolled it). A `Recur` it holds belongs to an outer widened header, which checks
+            // it. Only a WIDENED loop (poly's counting loop) forms a `QStmt::Loop`.
             out.extend(pre);
             out.extend(body);
             return Ok(Some(Ok(())));
@@ -1097,8 +1120,9 @@ impl<'a> QSim<'a> {
 
     /// One generation of a loop-header candidate ([`QSim::send_loop`]): `msg` into a fresh body with its key active
     /// (pass 1's memo set aside when `flat`, so the body is flat as pass 0's and a `Recur` is never inside a
-    /// `Call`). Returns the result, the body, the key as the body left it (its marks and `Recur` count), whether an
-    /// outer entry was marked, and whether the body recurred to an outer entry.
+    /// `Call`; `flat` also tags the header as a WIDENED one, so only a re-entry of a widened header forms a `Recur`).
+    /// Returns the result, the body, the key as the body left it (its marks and `Recur` count), whether an outer
+    /// entry was marked, and whether the body recurred to an outer entry.
     fn loop_attempt(
         &mut self,
         node: usize,
@@ -1114,6 +1138,9 @@ impl<'a> QSim<'a> {
             abs: abs_shape_key(msg),
             widen: false,
             flat: false,
+            // `flat` is set only by the widening retry (`loop_attempt(.., true)`), so it marks this header as a
+            // widened one: a re-entry forms a `Recur` only when it re-enters a widened header ([`QSim::send_loop`]).
+            widened_hdr: flat,
             recurs: 0,
         };
         let at = self.active.len();

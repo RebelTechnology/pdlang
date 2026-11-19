@@ -110,13 +110,14 @@ pub(super) const MAX_DEPTH: usize = 256;
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a plan body holds a [`super::queue::QStmt::Loop`] (poly.pd's
 /// counting loop), whose trip count is a run-time host value, where an analysis assumes a finite straight-line /
 /// branching body. Each analysis that cannot bound the loop refuses with this text prefixed by its own name (never
-/// silently treating the body as run once); a real build never reaches it (loops are gated off,
-/// [`super::qsim::QSim::allow_loops`]). The `{}` is the analysis's name.
+/// silently treating the body as run once). The widened poly counting loop a real build forms passes the analyses
+/// consulted on its path (its body enqueues nothing, so the pending-slot bound accepts it); a build whose loop a
+/// consulted analysis cannot bound keeps refusing. The `{}` is the analysis's name.
 pub(super) const LOOP_ANALYSIS_REFUSAL: &str =
     "a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the {} analysis";
 
 /// Does any statement of `body` (through `If` arms) hold a [`super::queue::QStmt::Loop`]? Read by the test-only
-/// loop refusals of the analyses no real plan reaches with a loop.
+/// loop refusals and the loop-on queue tests.
 #[cfg(test)]
 pub(super) fn body_has_loop(body: &[super::queue::QStmt]) -> bool {
     use super::queue::QStmt;
