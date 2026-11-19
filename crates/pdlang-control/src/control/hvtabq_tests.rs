@@ -189,12 +189,130 @@ fn refused_shapes_name_their_cause() {
     }
 }
 
-/// A writer inside a sub-patch is refused by name (the `$0-` tables of abstractions are a later step).
+/// A writer inside a sub-patch of a table the top patch declares is refused by name: the declaration and the writer
+/// sit in two canvases.
 #[test]
 fn writer_in_a_sub_patch_is_refused() {
     let b = "#X obj 0 0 table tq 4;\n#N canvas 0 22 450 278 sub 0;\n#X obj 0 0 tabwrite tq;\n\
              #X restore 0 0 pd sub;\n";
     let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
     assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
-    assert!(e.contains("inside a sub-patch"), "{}", e);
+    assert!(e.contains("different canvases"), "{}", e);
+}
+
+/// A sub-patch holding the table, its writer and its reader is one canvas: lowered.
+#[test]
+fn table_and_writer_in_one_sub_patch_are_lowered() {
+    let b = "#N canvas 0 22 450 278 sub 0;\n#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite tq;\n\
+             #X obj 0 0 tabread tq;\n#X restore 0 0 pd sub;\n";
+    let m = bq_hv_mtab_init(&pp(b)).expect("lowered");
+    assert_eq!(m.get("tq").map(|v| v.len()), Some(4));
+}
+
+/// A `tabread` of the table in another canvas than the table and its writer is refused by name.
+#[test]
+fn reader_in_another_canvas_is_refused() {
+    let b = "#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite tq;\n#N canvas 0 22 450 278 sub 0;\n\
+             #X obj 0 0 tabread tq;\n#X restore 0 0 pd sub;\n";
+    let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
+    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
+    assert!(e.contains("`tabread` of `tq`"), "{}", e);
+}
+
+/// A name still holding a `$` after the load (a patch parsed without the abstraction loader) is refused.
+#[test]
+fn unresolved_dollar_name_is_refused() {
+    let b = "#X obj 0 0 table \\$0-t 4;\n#X obj 0 0 tabwrite \\$0-t;\n";
+    let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
+    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
+    assert!(e.contains("holds a `$` the load did not resolve"), "{}", e);
+}
+
+/// Shapes inside a sub-patch keep the top-level refusals: an `@hv_table`, no points, a `tabwrite~` in the patch.
+#[test]
+fn sub_patch_shapes_keep_their_refusals() {
+    let sub = |decl: &str, extra: &str| {
+        format!(
+            "#N canvas 0 22 450 278 sub 0;\n#X obj 0 0 {};\n#X obj 0 0 tabwrite tq;\n{}#X restore 0 0 pd sub;\n",
+            decl, extra
+        )
+    };
+    let cases: [(String, &str); 3] = [
+        (sub("table tq 4 @hv_table", ""), "an `@hv_table`"),
+        (sub("table tq", ""), "`tq` has no points"),
+        (
+            sub("table tq 4", "#X obj 0 0 tabwrite~ tq;\n"),
+            "also has a `tabwrite~`",
+        ),
+    ];
+    for (b, why) in cases {
+        let e = bq_hv_mtab_init(&pp(&b)).expect_err(&b);
+        assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}: {}", b, e);
+        assert!(e.contains(why), "{}: {}", b, e);
+    }
+}
+
+fn load_probe(name: &str) -> Patch {
+    let path = format!(
+        "{}/harness/testdata/hvtabqabs-cycle230/probes/{}",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        name
+    );
+    let text = std::fs::read_to_string(&path).expect("probe");
+    super::hvcc_test::load_patch_file(&path, &text).expect("loads")
+}
+
+/// A `table $0-t` of an abstraction instance: the plan holds its cells under the instance's resolved name, and a write
+/// then a read on the reference machine goes through them.
+#[test]
+fn abstraction_table_cells_write_then_read() {
+    let q = build_queue(&load_probe("hq230a_write_read.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    let (name, base, len) = q.mtabs[0].clone();
+    assert!(!name.contains('$') && name.ends_with("-t"), "{}", name);
+    assert_eq!(len, 8);
+    assert!(q.cells[base as usize..(base + len) as usize]
+        .iter()
+        .all(|c| *c == 0.0));
+    let ev = vec![
+        send("rd", 3.0),
+        send("wi", 3.0),
+        send("wv", 42.0),
+        send("rd", 3.0),
+        Err(8),
+    ];
+    assert_eq!(prints(&q, &ev), vec![0.0, 42.0]);
+}
+
+/// Two instances of the abstraction own two tables (two names, two cell ranges) that do not share a write.
+#[test]
+fn two_abstraction_instances_keep_independent_cells() {
+    let q = build_queue(&load_probe("hq230e_two_instances.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 2);
+    let (a, abase, alen) = q.mtabs[0].clone();
+    let (b, bbase, blen) = q.mtabs[1].clone();
+    assert_ne!(a, b);
+    assert!(
+        abase + alen <= bbase || bbase + blen <= abase,
+        "ranges overlap"
+    );
+    let ev = vec![
+        send("wi", 2.0),
+        send("wa", 5.0),
+        send("wb", 7.0),
+        send("rd", 2.0),
+        send("wa", 11.0),
+        send("rd", 2.0),
+        Err(8),
+    ];
+    // RA, RB per read
+    assert_eq!(prints(&q, &ev), vec![5.0, 7.0, 11.0, 7.0]);
+}
+
+/// The table is declared in the top patch and written by an abstraction: refused by name (two canvases).
+#[test]
+fn table_split_from_its_abstraction_writer_is_refused() {
+    let e = build_queue(&load_probe("hq230f_split_refused.pd")).expect_err("refused");
+    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
+    assert!(e.contains("different canvases"), "{}", e);
 }
