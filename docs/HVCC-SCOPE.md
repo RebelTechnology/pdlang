@@ -218,11 +218,12 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    default on), and `qsim.rs` `send_loop` gates the loop to the WIDENED counting-loop shape only. A finite,
    exactly-unrollable recursion (the vanilla `until`) re-enters its exact header, which a re-entry no longer matches
    (`ActiveKey::widened_hdr`), so it keeps unrolling into its plain program byte-for-byte; only a loop formed through
-   the widening retry pushes a `QStmt::Loop`. So `pc223a`-`i` build on a real build (`dev queue-diag`: `queue: OK`),
-   and the `param_vectors` leg gates the five print trace rows `pc223a`-`d` (static) and `pc223h` (host-fed, through
-   the widened loop), each line-exact vs hvcc. `pc223g_n8_both` is not gateable (its `sig~` signal path takes the
-   static load-time schedule, which refuses the `spigot` end to end in `render-emit-ctx` though the queue builds);
-   the `sig~`-only rows `pc223e`/`f`/`i` have no print to trace (future audio gating is B131's `.audio.txt` line).
+   the widening retry pushes a `QStmt::Loop`. So the queue builds the loop for every `pc223a`-`i` probe (`dev
+   queue-diag`: `queue: OK`), and the `param_vectors` leg gates the five print trace rows `pc223a`-`d` (static) and
+   `pc223h` (host-fed, through the widened loop), each line-exact vs hvcc. `pc223i` (host-fed `sig~`) compiles but has
+   no print to trace. The load-fed `sig~` probes `pc223e`/`f`/`g` still do not compile: their signal path takes the
+   static load-time schedule, which refuses the `spigot` ("value computation is not modelled"), though the queue
+   builds the loop. Their future audio gating is B131's `.audio.txt` line.
    `poly`'s row in `harness/hvcc-scope.tsv` and `check_hv_poly`'s refusal (`poly_tests.rs`) stay as they are and move
    only once shape B (the `$0`-named voice tables) is lowered too, then poly.pd's body is spliced and test_poly joins
    `ctlvec-pdlang` (B131).
