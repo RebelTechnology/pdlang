@@ -2088,6 +2088,15 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     );
                     b.build_call(self.pfns[*proc as usize], &av, "").unwrap();
                 }
+                // Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): no IR is lowered for a queue loop yet. A2
+                // (the IR task) lowers a `Loop` with alloca'd loop-carried locals and a `Recur` as a branch back to
+                // the loop header (the `If` lowering gains a terminator check so a `Recur` in an arm does not fall
+                // through to the merge block). Until then, no real plan holds a loop (`QSim::allow_loops` is false),
+                // so this arm is never reached on a real build; a hand-built loop plan panics here rather than
+                // emitting wrong IR.
+                QStmt::Loop { .. } | QStmt::Recur(_) => {
+                    panic!("a queue loop is not lowered yet (internal)")
+                }
             }
         }
     }

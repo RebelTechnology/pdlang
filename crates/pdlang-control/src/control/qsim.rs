@@ -192,6 +192,20 @@ pub(super) struct QSim<'a> {
     /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
     /// binds; symvals.rs [`QSim::pd_value_switch`]).
     pub(super) name_cells: HashMap<usize, u32>,
+    /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): may this pass emit a [`QStmt::Loop`] / [`QStmt::Recur`]
+    /// for a tail-recursive synchronous message loop (poly.pd's `pd count` through a `spigot`)? `false` for every
+    /// real patch ([`bq_sim`] sets it so, and `ControlPlan::build` builds the plan through that path), so the real
+    /// `poly` / `pc223*` loops keep refusing with [`QUEUE_SIZE_REFUSAL`] exactly as today (pass 0's `MAX_DEPTH`, pass
+    /// 1's busy-key internal error). A2 (the IR task) turns it on once `queue_gen.rs` lowers a loop; the plan-level
+    /// tests set it directly to exercise the loop machinery on hand-built sends.
+    pub(super) allow_loops: bool,
+    /// Cycle 225: the send keys active on the current send path (the loop-header candidates), innermost last. A send
+    /// whose key is already here is a synchronous recursion (poly.pd's `pd count` through the `spigot`). When
+    /// `allow_loops` is set and the recursion is in tail position, the header frame wraps its body in a
+    /// [`QStmt::Loop`] and the re-entry emits a [`QStmt::Recur`]; otherwise the recursion keeps refusing (pass 0's
+    /// `MAX_DEPTH`, pass 1's busy-key internal error, both [`QUEUE_SIZE_REFUSAL`]). Each entry is (node, inlet, the
+    /// message's shape key) with the carried-float locals of the header frame.
+    pub(super) active: Vec<ActiveKey>,
 }
 
 /// `atom_string` of a symbol atom (src/m_atom.c:83-109): a backslash before each `;`, `,`, `\`, space and a `$`
@@ -257,6 +271,16 @@ enum QKAtom {
     IK(u32),
 }
 
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): one send key active on the current path ([`QSim::active`]):
+/// its (node, inlet) and the message's shape key (constant atoms by value, run-time floats by their position, as a
+/// proc key), so a re-entry with the same control shape is recognised as the loop header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ActiveKey {
+    node: usize,
+    inlet: usize,
+    shape: Vec<QKAtom>,
+}
+
 /// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms) -> proc, the procs, and which are being built.
 #[derive(Default)]
 pub(super) struct QMemo {
@@ -272,6 +296,81 @@ pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into
      table only)";
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
+
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): is every [`QStmt::Recur`] in `body` in TAIL position --
+/// the last thing that runs on its path up to the loop header? A `Recur` jumps to the loop header, so a statement
+/// that would run after it (later in a sequence, or in the sequence that encloses an `If` whose arm recurs) makes
+/// the recursion non-tail: hvcc's C recursion would run that code AFTER the recursive call returns, which a bounded
+/// loop cannot reproduce. The sound rule, through nested `If` arms (the `spigot`'s then / else): a `Recur` is
+/// tail-ok only as the LAST statement of a sequence, or inside an `If` that is itself the last statement of a
+/// sequence (then each arm is checked the same way). A body with no `Recur` is trivially tail-ok (it falls out of
+/// the loop). Used to decide whether to emit a loop or keep refusing with [`QUEUE_SIZE_REFUSAL`]
+/// ([`QSim::try_loop_body`]); a non-tail recursion keeps refusing.
+pub(super) fn body_tail_recur_ok(body: &[QStmt]) -> bool {
+    for (i, s) in body.iter().enumerate() {
+        let last = i + 1 == body.len();
+        match s {
+            QStmt::Recur(_) => {
+                if !last {
+                    return false;
+                }
+            }
+            QStmt::If(_, a, b) => {
+                let arm_recurs = body_has_recur(a) || body_has_recur(b);
+                if arm_recurs && !last {
+                    // an If whose arm recurs must be the last statement of this sequence
+                    return false;
+                }
+                if !body_tail_recur_ok(a) || !body_tail_recur_ok(b) {
+                    return false;
+                }
+            }
+            // A `Loop` nested inside this body is a self-contained loop: its own `Recur`s belong to it, not to this
+            // header, so they are not this body's tail recursions. Its own tail-ok was checked when it was built.
+            QStmt::Loop { .. } => {}
+            // Any other statement never holds a `Recur`.
+            _ => {}
+        }
+    }
+    true
+}
+
+/// Cycle 225: does `body` hold a [`QStmt::Recur`] on some path (through `If` arms, not into a nested `Loop`)?
+pub(super) fn body_has_recur(body: &[QStmt]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::Recur(_) => true,
+        QStmt::If(_, a, b) => body_has_recur(a) || body_has_recur(b),
+        QStmt::Loop { .. } => false,
+        _ => false,
+    })
+}
+
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the CONTROL shape of a message for loop-header recognition
+/// ([`QSim::send_loop`]): constant atoms by their bits, run-time floats / ids by the position of their first
+/// occurrence among the message's run-time values (so two sends with the same control shape but different counts in
+/// the same local slots match). Mirrors the proc-key encoding of [`QSim::send`].
+fn shape_key(msg: &[QAtom]) -> Vec<QKAtom> {
+    let mut seen: Vec<QV> = Vec::new();
+    let mut param = |v: &QV| -> u32 {
+        match seen.iter().position(|x| x == v) {
+            Some(i) => i as u32,
+            None => {
+                seen.push(v.clone());
+                (seen.len() - 1) as u32
+            }
+        }
+    };
+    msg.iter()
+        .map(|a| match a {
+            QAtom::Bang => QKAtom::B,
+            QAtom::Sym(s) => QKAtom::S(s.clone()),
+            QAtom::F(QV::K(k)) => QKAtom::K(k.to_bits()),
+            QAtom::F(v @ QV::L(_)) => QKAtom::P(param(v)),
+            QAtom::Id(QV::K(k)) => QKAtom::IK(k.to_bits()),
+            QAtom::Id(v @ QV::L(_)) => QKAtom::I(param(v)),
+        })
+        .collect()
+}
 
 impl<'a> QSim<'a> {
     pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
@@ -777,10 +876,23 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        // Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the synchronous-loop path. OFF for every real patch
+        // (`allow_loops` false), so the real `poly` / `pc223*` loops take the unchanged `send_inner` path below and
+        // keep refusing (pass 0's `MAX_DEPTH`, pass 1's busy-key internal error). ON only for the plan-level tests.
+        if self.allow_loops {
+            if let Some(r) = self.send_loop(node, inlet, msg, out, depth)? {
+                return r;
+            }
+        }
         let r = self.send_inner(node, inlet, msg, out, depth);
+        self.send_plain_err(node, r)
+    }
+
+    /// Cycle 225: the diagnostic rewrite shared by [`QSim::send_plain`] and its loop path -- only a diagnostic
+    /// raised BY this synthetic node names the user's object.
+    fn send_plain_err(&self, node: usize, r: Result<(), String>) -> Result<(), String> {
         match (r, self.origin.get(&node).cloned()) {
             (Err(e), Some((org, on))) => {
-                // Only a diagnostic raised BY this synthetic node names the user's object.
                 let n = self.node(node)?;
                 let own = format!(
                     "control: `{}` (node {}):",
@@ -799,6 +911,81 @@ impl<'a> QSim<'a> {
             }
             (r, _) => r,
         }
+    }
+
+    /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the tail-recursive synchronous loop (poly.pd's `pd
+    /// count` through a `spigot`). Returns `Ok(None)` when this send is not loop-related (the caller falls through
+    /// to the plain `send_inner`); `Ok(Some(r))` when it handled the send (`r` is the emit result). `allow_loops` is
+    /// already checked by the caller.
+    ///
+    /// Recognising the loop: the send's (node, inlet, shape) key. If it is already active on the current path, this
+    /// is a re-entry: emit a [`QStmt::Recur`] carrying the message's run-time floats (the count) and return -- the
+    /// `for` loop of [`QMachine::walk`] stops the body there, so it must be in tail position, which the HEADER frame
+    /// proves before wrapping. Otherwise this frame is a header candidate: push its key, run `send_inner` into a
+    /// fresh body, pop it; if that body recurred to THIS key, the recursion must be tail-position sound
+    /// ([`body_tail_recur_ok`]) -- then wrap the body in a [`QStmt::Loop`] whose carried locals are the run-time
+    /// float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_SIZE_REFUSAL`]. A body that
+    /// did not recur is appended unchanged (no loop).
+    fn send_loop(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<Option<Result<(), String>>, String> {
+        let shape = shape_key(msg);
+        let carried: Vec<QV> = msg
+            .iter()
+            .filter_map(|a| match a {
+                QAtom::F(v) | QAtom::Id(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect();
+        let key = ActiveKey {
+            node,
+            inlet,
+            shape: shape.clone(),
+        };
+        if self.active.iter().any(|k| *k == key) {
+            // Re-entry: jump to the loop header with the carried floats. Tail position is proven by the header.
+            let r = self.push(out, QStmt::Recur(carried));
+            return Ok(Some(r));
+        }
+        // Header candidate: run the send into a fresh body with the key marked active.
+        self.active.push(key.clone());
+        let mut body: Vec<QStmt> = Vec::new();
+        let r = self.send_inner(node, inlet, msg, &mut body, depth);
+        self.active.pop();
+        let r = self.send_plain_err(node, r);
+        if let Err(e) = r {
+            return Ok(Some(Err(e)));
+        }
+        if !body_has_recur(&body) {
+            // No recursion to this key: the plain body (what today's output holds).
+            out.extend(body);
+            return Ok(Some(Ok(())));
+        }
+        if !body_tail_recur_ok(&body) {
+            // A non-tail recursion cannot be a bounded loop: refuse exactly as the size refusal reads.
+            return Ok(Some(Err(cerr(self.node(node)?, QUEUE_SIZE_REFUSAL))));
+        }
+        // The carried locals are the run-time float parameters of the key's message (the count), in order.
+        let carried_locals: Vec<u32> = msg
+            .iter()
+            .filter_map(|a| match a {
+                QAtom::F(QV::L(l)) | QAtom::Id(QV::L(l)) => Some(*l),
+                _ => None,
+            })
+            .collect();
+        let r = self.push(
+            out,
+            QStmt::Loop {
+                carried: carried_locals,
+                body,
+            },
+        );
+        Ok(Some(r))
     }
 
     /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family

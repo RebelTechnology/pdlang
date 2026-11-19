@@ -107,6 +107,29 @@ pub(super) struct Sim<'a> {
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a plan body holds a [`super::queue::QStmt::Loop`] (poly.pd's
+/// counting loop), whose trip count is a run-time host value, where an analysis assumes a finite straight-line /
+/// branching body. Each analysis that cannot bound the loop refuses with this text prefixed by its own name (never
+/// silently treating the body as run once); the real `poly` / `pc223*` patches never reach it (loops are gated off
+/// for every real patch, [`super::qsim::QSim::allow_loops`]). The `{}` is the analysis's name.
+pub(super) const LOOP_ANALYSIS_REFUSAL: &str =
+    "a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the {} analysis";
+
+/// Cycle 225: does any statement of `body` (through `If` arms and nested `Loop`s) hold a [`super::queue::QStmt::Loop`]?
+pub(super) fn body_has_loop(body: &[super::queue::QStmt]) -> bool {
+    use super::queue::QStmt;
+    body.iter().any(|s| match s {
+        QStmt::Loop { .. } => true,
+        QStmt::If(_, a, b) => body_has_loop(a) || body_has_loop(b),
+        _ => false,
+    })
+}
+
+/// Cycle 225: the refusal of the named analysis for a plan holding a loop ([`LOOP_ANALYSIS_REFUSAL`]).
+pub(super) fn loop_analysis_refusal(analysis: &str) -> String {
+    format!("control: {}", LOOP_ANALYSIS_REFUSAL.replace("{}", analysis))
+}
+
 /// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
 /// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
 /// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;

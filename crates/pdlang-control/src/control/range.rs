@@ -5,6 +5,15 @@ use super::{
     QTarget, TWalk, QE, QV,
 };
 
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule I's
+/// interval analysis ([`range_walk`]) joins over a finite branching body; a run-time-counted loop has no fixed
+/// iteration count, so its range facts would be unsound, and it refuses (never treating the body as run once).
+/// Reached only by a hand-built test plan (`QSim::allow_loops` is false for every real patch).
+#[cfg(test)]
+pub(super) fn range_loop_refusal(body: &[QStmt]) -> Option<String> {
+    super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal("Rule I range (`range.rs`)"))
+}
+
 // ---- cycle 76 (w1-fm12, B77 (a), ESCALATE E1): Rule I -- the pending bound under the DECLARED parameter range ------
 //
 // docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12-cycle76/design.txt. Cycles 76-78: INTERNAL and default

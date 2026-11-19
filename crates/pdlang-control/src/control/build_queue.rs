@@ -169,6 +169,13 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             idx: map_qv(idx, f),
             v: map_qv(v, f),
         },
+        // Cycle 225 (w1-poly-loop-plan): the carried locals are definitions (mapped by `def`), the body recurses,
+        // a `Recur`'s values read locals (mapped by `f`). Reasons soundly: a structural rename of the loop.
+        QStmt::Loop { carried, body } => QStmt::Loop {
+            carried: carried.iter().map(|c| def(*c)).collect(),
+            body: body.iter().map(|x| map_stmt(x, f, def)).collect(),
+        },
+        QStmt::Recur(vs2) => QStmt::Recur(vs(vs2)),
     }
 }
 
@@ -177,6 +184,8 @@ pub(super) fn qsize(b: &[QStmt]) -> usize {
     b.iter()
         .map(|s| match s {
             QStmt::If(_, a, c) => 1 + qsize(a) + qsize(c),
+            // Cycle 225: a `Loop` = 1 + its body ([`QStmt::Recur`] counts 1).
+            QStmt::Loop { body, .. } => 1 + qsize(body),
             _ => 1,
         })
         .sum()
@@ -190,6 +199,8 @@ fn count_calls(b: &[QStmt], sites: &mut [u32]) {
                 count_calls(a, sites);
                 count_calls(c, sites);
             }
+            // Cycle 225 (w1-poly-loop-plan): a loop body may hold Calls; count them (sound, structural).
+            QStmt::Loop { body, .. } => count_calls(body, sites),
             _ => {}
         }
     }
@@ -213,6 +224,9 @@ fn body_flat_size(b: &[QStmt], procs: &[QProc], memo: &mut Vec<Option<u64>>) -> 
             QStmt::If(_, a, c) => 1u64
                 .saturating_add(body_flat_size(a, procs, memo))
                 .saturating_add(body_flat_size(c, procs, memo)),
+            // Cycle 225 (w1-poly-loop-plan): a loop counts 1 + its body's flat size: the trip count is a run-time
+            // value, so it multiplies no code (the body is emitted once, A2 lowers it as a counted loop in IR).
+            QStmt::Loop { body, .. } => 1u64.saturating_add(body_flat_size(body, procs, memo)),
             _ => 1,
         };
         n = n.saturating_add(k);
@@ -254,6 +268,15 @@ fn splice(
                 let x2 = splice(x, procs, keep, fin, next);
                 let y2 = splice(y, procs, keep, fin, next);
                 out.push(QStmt::If(c.clone(), x2, y2));
+            }
+            // Cycle 225 (w1-poly-loop-plan): splice the Calls in a loop body too (sound, structural: the carried
+            // locals and the `Recur` values are untouched).
+            QStmt::Loop { carried, body } => {
+                let body2 = splice(body, procs, keep, fin, next);
+                out.push(QStmt::Loop {
+                    carried: carried.clone(),
+                    body: body2,
+                });
             }
             s => out.push(s.clone()),
         }
@@ -307,6 +330,25 @@ fn canon_text(b: &[QStmt]) -> String {
                     let mut y2 = Vec::new();
                     walk(y, m, &mut y2);
                     out.push(QStmt::If(c2, x2, y2));
+                }
+                // Cycle 225 (w1-poly-loop-plan): the carried locals are loop-entry definitions (numbered in order,
+                // as a `Let` is), then the body is walked with the same local map; the `Recur` values inside it read
+                // existing locals. Canonicalises soundly (two bit-identical loops give the same text).
+                QStmt::Loop { carried, body } => {
+                    let carried2: Vec<u32> = carried
+                        .iter()
+                        .map(|c| {
+                            let n = m.len() as u32;
+                            m.insert(*c, n);
+                            n
+                        })
+                        .collect();
+                    let mut body2 = Vec::new();
+                    walk(body, m, &mut body2);
+                    out.push(QStmt::Loop {
+                        carried: carried2,
+                        body: body2,
+                    });
                 }
                 s => {
                     let mr = &*m;
@@ -422,6 +464,8 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
                     renum(a, newid);
                     renum(c, newid);
                 }
+                // Cycle 225 (w1-poly-loop-plan): renumber Calls in a loop body too (sound, structural).
+                QStmt::Loop { body, .. } => renum(body, newid),
                 _ => {}
             }
         }
@@ -1246,6 +1290,9 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         mkfn: c.mkfn.clone(),
         txt: c.txt.clone(),
         name_cells: HashMap::new(),
+        // Cycle 225 (w1-poly-loop-plan): never on the real build path (A2 turns it on with the IR lowering).
+        allow_loops: false,
+        active: Vec::new(),
     }
 }
 
@@ -1968,6 +2015,16 @@ fn bq_delay_bounds(
     pd_pipe: &HashSet<u32>,
 ) -> Result<Option<f64>, String> {
     let nd = delays.len();
+    // Cycle 225 (w1-poly-loop-plan): the pending-slot fixed point and the timing rules below (bounds.rs, t4.rs,
+    // timed.rs, range.rs, pipebound.rs, rule_t.rs) read a finite straight-line / branching flat body; a `QStmt::Loop`
+    // (a run-time-counted synchronous loop) would break their fixed points, so a plan holding one is refused here,
+    // naming the pending-slot analysis. No real patch builds a loop (`QSim::allow_loops` is false), so this never
+    // fires on the real path; a hand-built test plan reaches it.
+    for t in targets.iter() {
+        if let Some(e) = super::bounds::bounds_loop_refusal(&t.body) {
+            return Err(e);
+        }
+    }
     // The pending bound per delay: a fixed point over every body. Cycle 48 (B48): a
     // delay the count cannot bound may get a TIMING bound (`timing_bound`: a delay fed
     // only by one constant-period self-rearming delay); it then holds that value.

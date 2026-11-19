@@ -558,6 +558,9 @@ fn queue_ms_consts(q: &pdlang_control::control::QueuePlan) -> Vec<f32> {
                     walk(a, out);
                     walk(c, out);
                 }
+                // Cycle 225 (w1-poly-loop-plan): collect a loop body's `SetMs` constants too (sound; no real plan
+                // holds a loop yet -- A2 lowers one). `Recur` carries no ms.
+                QStmt::Loop { body, .. } => walk(body, out),
                 _ => {}
             }
         }
