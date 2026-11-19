@@ -832,3 +832,7 @@ mod pdlop_cycle122_tests;
 // -fcompat=libpd / pdlang are Pd's d_math.c perform routines, bit for bit.
 #[cfg(test)]
 mod pdsigmtof_cycle129_tests;
+
+// The queue loop (`QStmt::Loop` / `QStmt::Recur`) lowered to IR, on hand-built plans.
+#[cfg(test)]
+mod qloop_gen_tests;

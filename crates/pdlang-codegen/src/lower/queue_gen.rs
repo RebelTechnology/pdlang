@@ -90,6 +90,7 @@ pub(super) fn build_queue_fns<'ctx>(
             tfns: &tfns,
             pfns: &pfns,
             pd_cells,
+            loops: Default::default(),
         };
         let mut loc = std::collections::HashMap::new();
         for i in 0..pr.nparams {
@@ -116,6 +117,7 @@ pub(super) fn build_queue_fns<'ctx>(
             tfns: &tfns,
             pfns: &pfns,
             pd_cells,
+            loops: Default::default(),
         };
         let mut loc = std::collections::HashMap::new();
         // Cycle 74 (w1-fm10): the shared form when the plan has one.
@@ -454,6 +456,13 @@ struct QGen<'a, 'ctx> {
     pfns: &'a [FunctionValue<'ctx>],
     /// Cycle 104 (B105 step 1): the increment cells of pd-mode (`-fcompat=libpd`) phasor~s; empty in hvcc mode.
     pd_cells: &'a [u32],
+    /// The enclosing loops, innermost last: each one's header block and its carried locals' entry allocas.
+    loops: std::cell::RefCell<
+        Vec<(
+            inkwell::basic_block::BasicBlock<'ctx>,
+            Vec<PointerValue<'ctx>>,
+        )>,
+    >,
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
@@ -724,6 +733,14 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .into_int_value()
     }
 
+    /// Whether the current block already ends in a terminator (a `Recur`'s branch back to its loop header).
+    fn terminated(&self) -> bool {
+        self.builder
+            .get_insert_block()
+            .and_then(|bb| bb.get_terminator())
+            .is_some()
+    }
+
     fn stmts(
         &self,
         body: &[pdlang_control::control::QStmt],
@@ -740,6 +757,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let ptrt = llctx.ptr_type(AddressSpace::default());
         let m1 = i32t.const_int(u32::MAX as u64, false);
         for s in body {
+            assert!(
+                !self.terminated(),
+                "a statement follows a Recur on its path (internal)"
+            );
             match s {
                 QStmt::Let(i, e) => {
                     let v = match e {
@@ -1190,11 +1211,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.position_at_end(bt);
                     let mut lt = loc.clone();
                     self.stmts(x, &mut lt);
-                    b.build_unconditional_branch(bm).unwrap();
+                    // An arm that ended in a `Recur` already branched back to its loop header.
+                    if !self.terminated() {
+                        b.build_unconditional_branch(bm).unwrap();
+                    }
                     b.position_at_end(be);
                     let mut le = loc.clone();
                     self.stmts(y, &mut le);
-                    b.build_unconditional_branch(bm).unwrap();
+                    if !self.terminated() {
+                        b.build_unconditional_branch(bm).unwrap();
+                    }
                     b.position_at_end(bm);
                 }
                 QStmt::Print { label, atoms } => {
@@ -2088,14 +2114,61 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     );
                     b.build_call(self.pfns[*proc as usize], &av, "").unwrap();
                 }
-                // Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): no IR is lowered for a queue loop yet. A2
-                // (the IR task) lowers a `Loop` with alloca'd loop-carried locals and a `Recur` as a branch back to
-                // the loop header (the `If` lowering gains a terminator check so a `Recur` in an arm does not fall
-                // through to the merge block). Until then, no real plan holds a loop (`QSim::allow_loops` is false),
-                // so this arm is never reached on a real build; a hand-built loop plan panics here rather than
-                // emitting wrong IR.
-                QStmt::Loop { .. } | QStmt::Recur(_) => {
-                    panic!("a queue loop is not lowered yet (internal)")
+                // A loop: each carried local lives in an entry-block alloca (mem2reg promotes it), is loaded at the
+                // header for the body, and is rebound by a `Recur` (a store, then a branch back to the header). A
+                // body path with no `Recur` branches to the exit block, where each carried local is reloaded: after
+                // the loop it holds the value of the last iteration, as in the reference machine.
+                QStmt::Loop { carried, body } => {
+                    let slots: Vec<PointerValue<'ctx>> = carried
+                        .iter()
+                        .map(|c| {
+                            let p = entry_alloca(b, f32t, "lp.c");
+                            let v = *loc
+                                .get(c)
+                                .expect("a loop's carried local is defined before the loop");
+                            b.build_store(p, v).unwrap();
+                            p
+                        })
+                        .collect();
+                    let bh = llctx.append_basic_block(self.f, "lp.h");
+                    let bx = llctx.append_basic_block(self.f, "lp.x");
+                    b.build_unconditional_branch(bh).unwrap();
+                    b.position_at_end(bh);
+                    let mut lb = loc.clone();
+                    for (c, p) in carried.iter().zip(&slots) {
+                        let v = b.build_load(f32t, *p, "lp.v").unwrap().into_float_value();
+                        lb.insert(*c, v);
+                    }
+                    self.loops.borrow_mut().push((bh, slots.clone()));
+                    self.stmts(body, &mut lb);
+                    self.loops.borrow_mut().pop();
+                    if !self.terminated() {
+                        b.build_unconditional_branch(bx).unwrap();
+                    }
+                    b.position_at_end(bx);
+                    for (c, p) in carried.iter().zip(&slots) {
+                        let v = b.build_load(f32t, *p, "lp.r").unwrap().into_float_value();
+                        loc.insert(*c, v);
+                    }
+                }
+                QStmt::Recur(vals) => {
+                    let (bh, slots) = self
+                        .loops
+                        .borrow()
+                        .last()
+                        .cloned()
+                        .expect("a Recur is inside a Loop (internal)");
+                    assert_eq!(
+                        vals.len(),
+                        slots.len(),
+                        "a Recur rebinds every carried local of its Loop (internal)"
+                    );
+                    // Every value is read before any is stored: a new count may read another carried local.
+                    let nv: Vec<FloatValue<'ctx>> = vals.iter().map(|x| self.v(x, loc)).collect();
+                    for (p, v) in slots.iter().zip(nv) {
+                        b.build_store(*p, v).unwrap();
+                    }
+                    b.build_unconditional_branch(bh).unwrap();
                 }
             }
         }

@@ -69,7 +69,7 @@ pub(super) struct QLayout {
     /// Cycle 122 (B115 part 2a, pd mode): the last node `pdlang_q_ins` linked in while it is still pending (-1 =
     /// none), the scratch word `dummy`; equal to `words` in hvcc mode.
     pub(super) hint: usize,
-    words: usize,
+    pub(super) words: usize,
     /// Cycle 123 (B115 part 2b-i, [`pdlang_control::control::QueuePlan::sclock`]): pdlang mode's sample clock rule; `None` in
     /// hvcc and libpd mode (see [`qt_ty`]).
     pub(super) sc: Option<pdlang_control::control::SClock>,
@@ -142,7 +142,7 @@ impl QLayout {
     /// The layout of `q`'s queue block. With `split` (the ctx ABI) each run-time table of
     /// [`super::BLOCK_MIN_WORDS`] or more points leaves the `cells` region for a block of its own ([`MtBlock`]),
     /// its base-pointer word appended to the queue block; without one the layout is unchanged.
-    fn of(q: &pdlang_control::control::QueuePlan, nmsk: usize, split: bool) -> QLayout {
+    pub(super) fn of(q: &pdlang_control::control::QueuePlan, nmsk: usize, split: bool) -> QLayout {
         let n = q.capacity as usize;
         let p = q.max_pay as usize;
         let d = q.delays.len();
@@ -558,8 +558,7 @@ fn queue_ms_consts(q: &pdlang_control::control::QueuePlan) -> Vec<f32> {
                     walk(a, out);
                     walk(c, out);
                 }
-                // Cycle 225 (w1-poly-loop-plan): collect a loop body's `SetMs` constants too (sound; no real plan
-                // holds a loop yet -- A2 lowers one). `Recur` carries no ms.
+                // A loop body's `SetMs` constants count too. `Recur` carries no ms.
                 QStmt::Loop { body, .. } => walk(body, out),
                 _ => {}
             }
@@ -1112,7 +1111,11 @@ pub(super) fn build_queue_init<'ctx>(
 ///   target and the payload.
 /// - `void pdlang_q_unlink(ptr base, i32 k)`: unlink `k` from the pending list (`mq_removeMessage`, a walk from the
 ///   head; nothing when absent) and push it on the free list.
-fn build_hv_list_fns<'ctx>(module: &Module<'ctx>, builder: &Builder<'ctx>, lay: &QLayout) {
+pub(super) fn build_hv_list_fns<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    lay: &QLayout,
+) {
     let llctx = module.get_context();
     // Both stay out of line: inlined at every delay slot of every `Clear` / `Sched` they cost FascinationMachineIII
     // 9.4 KB of thumbv7em `.text` (29914 -> 39322; 35ea9b65:harness/evidence/hvqueue-cycle121/RESULTS.md).
