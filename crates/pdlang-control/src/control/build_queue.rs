@@ -2387,9 +2387,8 @@ fn queue_table_defs(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
         .collect())
 }
 
-/// Cycle 73 (w1-fm9): does the queue expansion splice libs/pd/tabread.pd for `n`? A `tabread` whose single
-/// creation-arg table is declared ([`table_resolves`]) in a patch with no `tabwrite` (a written table is not
-/// read-only); every other `tabread` keeps QUEUE_OBJ_REFUSAL unexpanded (B26).
+/// Does the queue expansion splice libs/pd/tabread.pd for `n`? A `tabread` whose single creation-arg table is
+/// declared ([`table_resolves`]); every other `tabread` keeps QUEUE_OBJ_REFUSAL unexpanded.
 pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
     // Cycle 158 (w1-mtab, B88): libpd / pdlang mode lower `tabread` themselves (Pd's clamp, `QSim::pd_tab_q`).
     if p.compat.follows_pd() {

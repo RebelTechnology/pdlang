@@ -1815,11 +1815,12 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let nm = n.name.as_str();
-        // Cycle 73 (w1-fm9, B-OP5 step 9, quotes fm9-cycle73 [C3] [C4]): libs/pd/tabread.pd on the run-time queue,
-        // for a READ-ONLY table (no `tabwrite` in the patch, [`queue_tabread`]). `__tablen` (tabread.pd's `symbol $1`
-        // -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the creation-arg table; `__tabread`
-        // inlet 0: a float f >= 0 with (hv_uint32_t) f < size outputs buffer[f], anything else nothing; inlet 1
-        // (`set`): its own table is a no-op, another table (a run-time re-target) is refused ([S1]-[S4]).
+        // libs/pd/tabread.pd on the run-time queue ([`queue_tabread`], quotes fm9-cycle73 [C3] [C4]). `__tablen`
+        // (tabread.pd's `symbol $1` -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the
+        // creation-arg table; `__tabread` inlet 0: a float f >= 0 with (hv_uint32_t) f < size outputs buffer[f],
+        // anything else nothing; inlet 1 (`set`): its own table is a no-op, another table (a run-time re-target) is
+        // refused ([S1]-[S4]). A table no `tabwrite` writes is the constant `tab_defs` copy; a written one is read
+        // from its cells below.
         if nm == HV_TABLEN || nm == HV_TABREAD {
             let t = match n.args.first() {
                 Some(Arg::Sym(s)) => s.clone(),
