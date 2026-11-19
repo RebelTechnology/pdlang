@@ -69,11 +69,14 @@ fn resolve_fanin(
     // cells); only its signal connections are the input.
     // Cycle 165 (w1-hvtabwrite): so does an hvcc-mode tabwrite~'s (its `inlet~ -~>` passes the messages to the
     // abstraction's control part, the queue's).
+    // Cycle 222 (w1-hilbert): so does an hvcc-mode biquad~'s, for the symbol-only coefficient messages the control
+    // layer drops (`control::hv_biquad_drops_ctl_msg`; hilbert~'s `[msg clear]`): hvcc's receivers act only on a
+    // float, so the message leaves the creation-arg coefficients unchanged. A float / list message is refused earlier,
+    // so only a dropped message edge survives to be retained out here.
     if patch
         .node(dst_node)
         .map(|n| {
-            n.kind == pdparse::NodeKind::Object
-                && ((patch.compat.follows_pd() && n.name == "biquad~") || n.name == "tabwrite~")
+            n.kind == pdparse::NodeKind::Object && (n.name == "biquad~" || n.name == "tabwrite~")
         })
         .unwrap_or(false)
     {

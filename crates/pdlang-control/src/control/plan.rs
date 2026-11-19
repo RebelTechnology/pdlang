@@ -1079,6 +1079,17 @@ impl ControlPlan {
             // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
             return Ok(());
         } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
+            // Cycle 222 (w1-hilbert, DEL7 / B13): hvcc mode drops a symbol-only message into a constant-argument
+            // `biquad~` inlet 0 (hilbert~'s internal `[msg clear]` into its four `biquad~`). hvcc builds biquad~ from
+            // libs/pd/biquad~.pd, where that message fans through `__slice`s into the coefficient inlets, but every
+            // receiver (`cBinop_k_onMessage`, `sBiquad_k_onMessage`) acts only on a float, so a non-float leaves the
+            // loadbang-seeded creation-arg coefficients unchanged — the same filter pdlang already folds statically.
+            // The edge is a run-time no-op: accept it with NO fan-out cell (nothing dispatches to biquad~, matching
+            // hvcc's drop), and `resolve.rs` drops it from the biquad~ inlet-0 signal fold. A float / list message
+            // would change a coefficient at run time and stays refused below (B13); pd modes keep PD_BIQUAD_SET_REFUSAL.
+            if super::msg::hv_biquad_drops_ctl_msg(patch, s, d, e.dst_inlet) {
+                return Ok(());
+            }
             // Cycle 90 (quotes90 CY09): a message into a signal binop inlet that ALSO has a signal connection is the
             // shape hvcc rejects ("A binary operator cannot have both a signal and control connection to the same
             // inlet"); the generic text below ("signal-only object") named the wrong cause.
@@ -1356,7 +1367,36 @@ impl ControlPlan {
                 }
             }
         }
-        let print_only = print_only_nodes(patch, out, send_name, bus, &seq_origin, timed);
+        let mut print_only = print_only_nodes(patch, out, send_name, bus, &seq_origin, timed);
+        // Cycle 222 (w1-hilbert): a `msg` box every one of whose edges is a dropped symbol-message edge into a
+        // constant-argument hvcc-mode `biquad~` (`hv_biquad_drops_ctl_msg`) carries only the symbols hvcc's filter
+        // receivers drop; nothing it sends reaches a real target, so it is print-only like a box every path of which
+        // reaches a `print`. The edge is not in `out` (dropped in `bmc_edge`), so `print_only_nodes` cannot see it:
+        // add such boxes here, so both this parse check and the run-time `Sim` (which reads this set) allow the symbol.
+        // hilbert~'s `[msg clear]` fans to four such biquad~.
+        let biquad_drop: HashSet<usize> = patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.kind == NodeKind::Placeholder
+                    && n.name == "msg"
+                    && patch.edges.iter().any(|e| e.src_node == n.index)
+                    && patch
+                        .edges
+                        .iter()
+                        .filter(|e| e.src_node == n.index)
+                        .all(|e| {
+                            patch
+                                .node(e.dst_node)
+                                .map(|d| {
+                                    super::msg::hv_biquad_drops_ctl_msg(patch, n, d, e.dst_inlet)
+                                })
+                                .unwrap_or(false)
+                        })
+            })
+            .map(|n| n.index)
+            .collect();
+        print_only.extend(&biquad_drop);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
                 let allow = print_only.contains(&n.index);

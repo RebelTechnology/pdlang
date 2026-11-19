@@ -46,13 +46,13 @@ K = methods hvcc does not skip).
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
 | Message Objects | 108 | 108 | 107 | 1 |
-| Signal Objects | 67 | 67 | 65 | 2 |
+| Signal Objects | 67 | 67 | 66 | 1 |
 | Cyclone | 26 | 26 | 26 | 0 |
 | Other externals | 3 | 2 | 2 | 0 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **203** | **3** |
+| **total** | **214** | **206** | **204** | **2** |
 
-Of the 203 lowered rows, 202 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
+Of the 204 lowered rows, 203 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
 run-time queue route. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
@@ -68,18 +68,28 @@ native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd build
 the same body as `knob`; the GUI send name is argument 7, the receive name argument 6, PdParser.py:575-587 at 6fa166d;
 `control/desugar.rs` `GUI_NAME_ARGS` and `else_knob_as_knob`; hvcc mode only: in the pd modes it is ELSE's compiled
 object and stays refused; the `harness/testdata/popmenu-cycle194/` probes, inf dB native and wasm, traces equal to
-hvcc's on the host-parameter oracle). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
+hvcc's on the host-parameter oracle). `hilbert~` lowers as Pd's extra abstraction builds it (four constant-argument
+`biquad~`, each fed a `[msg clear]` into inlet 0 from the abstraction's control inlet): hvcc mode drops a symbol-only
+message into a constant-argument `biquad~` inlet 0 (cycle 222, w1-hilbert; `control/plan.rs` `hv_biquad_drops_ctl_msg`,
+`control/sim.rs`, `lower/resolve.rs` `resolve_fanin`), because hvcc's libs/pd/biquad~.pd receivers
+(`sBiquad_k_onMessage`, `cBinop_k_onMessage`) act only on a float, so the symbol leaves the loadbang-seeded
+creation-arg coefficients unchanged — the filter pdlang already folds; gated vs hvcc by the
+`harness/testdata/hilbert-cycle222/` probes (`philbert_abs`, `philbert_clearfire`), inf dB native and wasm. A float /
+list message into a `biquad~` inlet changes a coefficient at run time and stays refused (B13). The 8 rows hvcc itself does not compile: `pdnam~` (it needs a `.nam` model file; hvcc's checkout has
 none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/add`, `else/avg`, `else/car2pol`,
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (3 rows), by cause
+## 3. Where pdlang refuses what hvcc compiles (2 rows), by cause
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
 | signal-rate table objects | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
-| run-time messages into the signal graph | `hilbert~` | "message edge from `msg` into the signal-only object `biquad~` inlet 0" (its loadbang coefficient lists) | B13 (run-time coefficient messages into filters) |
 | control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop ..., and the voice tables ... are written and read at run time by control `tabwrite` / `tabread`" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
+
+A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message edge into a signal-only object"
+(B13: a run-time coefficient message changes the filter); the hilbert~ census row no longer hits it because its
+`[msg clear]` is symbol-only and hvcc mode drops it (section 2).
 
 ## 4. The suites table
 
@@ -132,8 +142,14 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    the host-parameter oracle over calls of 48 to 144 samples (`harness/testdata/bang-cycle220/` `pbang_print`,
    `pbang_mix`) and `pbang_audio` (a counter into `sig~`) inf dB native and wasm. A `bang~` beside a host parameter
    keeps the host-parameter refusal. The pd modes keep both classes refused.
-4. **Run-time messages into the signal graph**: `hilbert~`'s `biquad~` coefficient lists (B13), `lop~`'s signal right
-   inlet (B70).
+4. **Run-time messages into the signal graph**: `hilbert~` is done (cycle 222, w1-hilbert): hvcc mode drops a
+   symbol-only message into a constant-argument `biquad~` inlet 0 (its `[msg clear]`), matching hvcc's libs/pd
+   biquad~.pd receivers, which act only on a float (`control/plan.rs` `hv_biquad_drops_ctl_msg`, `control/sim.rs`,
+   `lower/resolve.rs` `resolve_fanin`; the `harness/testdata/hilbert-cycle222/` probes `philbert_abs` /
+   `philbert_clearfire`, inf dB native and wasm). A FLOAT / LIST coefficient message into a `biquad~` inlet, which
+   changes the filter at run time, stays refused (B13; `philbert_floatmsg` / `philbert_listmsg`), as does every
+   message into another signal-only object; the pd modes keep their `set` / `clear` refusal. Still open: `lop~`'s
+   signal right inlet (B70).
 5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needs two run-time queue
    shapes in hvcc mode first: a synchronous counting loop through a `spigot` (libs/pd/poly.pd's `pd count`) and control
    `tabwrite` / `tabread` of `$0`-named tables written at run time; then poly.pd's body can be spliced like the other

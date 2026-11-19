@@ -315,6 +315,45 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
     Ok(MsgSplit { local, remote })
 }
 
+/// Cycle 222 (w1-hilbert, D7 step 4 / B13): in hvcc mode, is `src` a `msg` box whose every atom is a non-float
+/// literal (a symbol, `bang` or `stop`; no float and no `$N`), wired into inlet 0 of a constant-argument `biquad~`?
+/// hvcc builds `biquad~` from libs/pd/biquad~.pd, where inlet 0's message fans through five `__slice`s into the five
+/// coefficient inlets of `__biquad_k~f`; both `cBinop_k_onMessage` (the `* -1` on a1/a2) and `sBiquad_k_onMessage`
+/// act only `if (msg_isFloat(m,0))`, so a message carrying no float leaves every coefficient at its loadbang-seeded
+/// creation-arg value (verified on hilbert~'s `clear`, loop evidence cycle222-worker1). Such an edge is a run-time
+/// no-op pdlang's static creation-arg fold already matches, so hvcc mode drops it (`plan.rs` accepts it; `resolve.rs`
+/// drops it from the biquad~ inlet-0 signal fold). A float / list message would change a coefficient at run time and
+/// stays refused (B13); the pd modes keep PD_BIQUAD_SET_REFUSAL.
+pub(crate) fn hv_biquad_drops_ctl_msg(p: &Patch, src: &Node, dst: &Node, dst_inlet: usize) -> bool {
+    if p.compat.follows_pd()
+        || dst_inlet != 0
+        || dst.kind != NodeKind::Object
+        || dst.name != "biquad~"
+        || src.kind != NodeKind::Placeholder
+        || src.name != "msg"
+    {
+        return false;
+    }
+    // Constant creation args only (a non-numeric arg is itself a hard error in `biquad_args`; more than five args is
+    // unverified). Match that bound so a run-time coefficient shape is never silently dropped.
+    if dst.args.len() > 5 || !dst.args.iter().all(|a| a.as_num().is_some()) {
+        return false;
+    }
+    // Every local message the box can send carries only non-float literals. A `;` remote send reaches no biquad.
+    let Ok(split) = split_msg(src) else {
+        return false;
+    };
+    !split.local.is_empty()
+        && split.local.iter().all(|msg| {
+            !msg.is_empty()
+                && msg.iter().all(|t| {
+                    t != "$"
+                        && !t.trim_start_matches('\\').starts_with('$')
+                        && t.parse::<f64>().is_err()
+                })
+        })
+}
+
 /// libpd / pdlang mode: the symbol a raw message-box token holds when it is a symbol atom `;` / `,` (the file's
 /// `\\\;` / `\\\,`, Pd 0.51+): Pd's loaded box holds the symbol, not a separator (pdlex [`Restored`]).
 pub(crate) fn pd_sep_symbol(t: &str) -> Option<&'static str> {
