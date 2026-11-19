@@ -825,7 +825,7 @@ pub(super) fn emit_block_loop<'ctx>(
             })
             .collect();
         // Each delayed `r~` read, and the delayed per-throw reads of a catch~ sum (cycle 38).
-        for (key, block, slot) in g.srp.seeded_reads(&g.var_sends, &g.blk_sends) {
+        for (key, block, slot) in g.srp.seeded_reads(g.var_sends, g.blk_sends) {
             if !block {
                 cache.insert(key, loaded[slot]);
             }
@@ -855,7 +855,7 @@ pub(super) fn emit_block_loop<'ctx>(
         let mut rd: Vec<Option<FloatValue<'ctx>>> = vec![None; dl.blk_bufs.len()];
         let mut get =
             |slot: usize| -> FloatValue<'ctx> { *rd[slot].get_or_insert_with(|| load(slot)) };
-        for (key, block, slot) in g.srp.seeded_reads(&g.var_sends, &g.blk_sends) {
+        for (key, block, slot) in g.srp.seeded_reads(g.var_sends, g.blk_sends) {
             if block {
                 cache.insert(key, get(slot));
             }

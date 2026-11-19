@@ -47,9 +47,9 @@ fn outcome(p: &Patch) -> (Result<(), String>, Result<(), String>) {
         std::panic::catch_unwind(|| -> Result<(), String> {
             let ctx = Context::create();
             let m = if ctx_abi {
-                build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR)?
+                build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", p, None, DEFAULT_MAX_SR)?
             } else {
-                build_module_from_graph_opts(&ctx, "pdlang_graph", &p, None, DEFAULT_MAX_SR)?
+                build_module_from_graph_opts(&ctx, "pdlang_graph", p, None, DEFAULT_MAX_SR)?
             };
             m.verify().map_err(|e| e.to_string())
         })
