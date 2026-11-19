@@ -12,8 +12,9 @@
 //!   `Loop` with its own named message (test-only: no real plan reaches them with a loop), and the pending-slot
 //!   bound (bounds) refuses, by name, a loop whose body enqueues a delivery and accepts one that does not.
 //!
-//! The real `poly` / `pc223*` patches never reach the loop machinery in a real build ([`QSim::allow_loops`] is
-//! false); their unchanged refusals are checked by poly_tests.rs, and the loop on them by qloop_real_tests.rs.
+//! The real `poly` / `pc223*` patches reach the loop machinery only for the WIDENED counting-loop shape in a real
+//! build ([`QSim::send_loop`] / [`QSim::allow_loops`], on by default); their refusals with the loop forced off and
+//! the loop built by default are checked by qloop_real_tests.rs, and `poly` staying refused by poly_tests.rs.
 
 use crate::control::qsim::body_tail_recur_ok;
 use crate::control::*;

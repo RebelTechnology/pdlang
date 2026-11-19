@@ -35,19 +35,22 @@ use super::{
 
 #[cfg(test)]
 thread_local! {
-    /// Unit tests build a real patch with the synchronous-loop path on ([`QSim::allow_loops`]) by setting this on
-    /// their thread; `ControlPlan::build` carries it onto its build thread. Outside tests the loop path is off, so
-    /// every real build keeps the queue's size refusal for a message loop (the IR does not lower a loop yet).
-    pub(in crate::control) static LOOPS_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A unit-test override of the synchronous-loop path ([`QSim::allow_loops`]), set on the test's thread;
+    /// `ControlPlan::build` carries it onto its build thread. `None` (the default) is the real-build behaviour: the
+    /// loop path is ON, and [`QSim::send_loop`] forms a loop for the widened poly counting-loop shape only. A test
+    /// forces it off with `Some(false)` (the `pc223*` refusal tests) or on with `Some(true)`.
+    pub(in crate::control) static LOOPS_TEST: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
 }
 
-/// May this build emit a [`QStmt::Loop`]? Only a unit test that set [`LOOPS_TEST`]; `false` for every real build.
+/// May this build emit a [`QStmt::Loop`]? On for every real build; a unit test may force it off (or on) with
+/// [`LOOPS_TEST`]. `send_loop` further gates a loop to the widened poly counting-loop shape.
 fn loops_on() -> bool {
     #[cfg(test)]
-    if LOOPS_TEST.with(|c| c.get()) {
-        return true;
+    if let Some(b) = LOOPS_TEST.with(|c| c.get()) {
+        return b;
     }
-    false
+    true
 }
 
 /// The smallest flat body (statements, every call expanded) kept as a function when it is reached from >= 2 places.
@@ -186,10 +189,25 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             idx: map_qv(idx, f),
             v: map_qv(v, f),
         },
-        // Cycle 225 (w1-poly-loop-plan): the carried locals are definitions (mapped by `def`), the body recurses,
-        // a `Recur`'s values read locals (mapped by `f`). Reasons soundly: a structural rename of the loop.
+        // Cycle 225 (w1-poly-loop-plan): the carried locals are mapped through `f` (which handles both a body-local
+        // and a proc parameter) and the `QV::L` is extracted; the body recurses, a `Recur`'s values read locals
+        // (mapped by `f`). Reasons soundly: a structural rename of the loop. Using `f` (not `def`, which assumes a
+        // body-local >= nparams) is correct when a carried local is a parameter of a poly counting loop: `splice`'s
+        // `f` maps a parameter `i < nparams` to the call's argument and a body-local to `QV::L(def(i))`, so for a
+        // body-local `f(c) == QV::L(def(c))` -- this stays equivalent for body-locals and additionally correct for a
+        // parameter-carrying loop (where `def(c) = base + (c - nparams)` would underflow). A carried local that `f`
+        // maps to a constant is a bug (a loop cannot carry a constant): panic with a clear message.
         QStmt::Loop { carried, body } => QStmt::Loop {
-            carried: carried.iter().map(|c| def(*c)).collect(),
+            carried: carried
+                .iter()
+                .map(|c| match map_qv(&QV::L(*c), f) {
+                    QV::L(l) => l,
+                    QV::K(_) => panic!(
+                        "a QStmt::Loop carried local {} maps to a constant (build_queue::map_stmt)",
+                        c
+                    ),
+                })
+                .collect(),
             body: body.iter().map(|x| map_stmt(x, f, def)).collect(),
         },
         QStmt::Recur(vs2) => QStmt::Recur(vs(vs2)),
@@ -1313,7 +1331,8 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         mkfn: c.mkfn.clone(),
         txt: c.txt.clone(),
         name_cells: HashMap::new(),
-        // Off on the real build path (the IR does not lower a loop yet); a unit test turns it on ([`LOOPS_TEST`]).
+        // On by every real build; a unit test can force it off ([`loops_on`] / [`LOOPS_TEST`]). `send_loop` forms a
+        // loop only for the widened poly counting-loop shape, never for an exactly-unrollable recursion.
         allow_loops: loops_on(),
         active: Vec::new(),
     }

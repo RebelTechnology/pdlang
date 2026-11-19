@@ -261,8 +261,10 @@ pub enum QStmt {
     /// the recursion re-sends, the count); the body runs the loop iteration. A path that reaches a [`QStmt::Recur`]
     /// rebinds the carried locals and jumps to the loop header; a path with no `Recur` falls out and ends the loop.
     /// The trip count is a run-time host value (the carried floats are message floats, not cells), so no analysis may
-    /// assume it runs a fixed number of times. Built only for the plan-level tests (gated off for every real patch,
-    /// `QSim::allow_loops`); `queue_gen.rs` lowers it to an LLVM loop with one entry-block alloca per carried local.
+    /// assume it runs a fixed number of times. Built on every real build, but only for the WIDENED poly counting-loop
+    /// shape ([`QSim::send_loop`] / [`QSim::allow_loops`]); a finite, exactly-unrollable recursion (the vanilla
+    /// `until`) keeps its unrolled program and forms no loop. `queue_gen.rs` lowers it to an LLVM loop with one
+    /// entry-block alloca per carried local.
     Loop {
         carried: Vec<u32>,
         body: Vec<QStmt>,
