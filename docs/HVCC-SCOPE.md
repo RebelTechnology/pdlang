@@ -153,7 +153,17 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
 5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needs two run-time queue
    shapes in hvcc mode first: a synchronous counting loop through a `spigot` (libs/pd/poly.pd's `pd count`) and control
    `tabwrite` / `tabread` of `$0`-named tables written at run time; then poly.pd's body can be spliced like the other
-   queue abstractions and test_poly joins `ctlvec-pdlang` (B131). `symbolatom` is done (B78): in hvcc mode it is
+   queue abstractions and test_poly joins `ctlvec-pdlang` (B131). The counting loop is measured, not lowered
+   (`harness/testdata/polycount-cycle223/`): fed at load with no signal consumer it already passes (the static
+   schedule simulates the finite recursion, `pc223a`-`d`); fed from a host parameter, or into a `sig~`
+   (`pc223e`-`i`), the queue refuses it ("the run-time control queue dispatch program is too large (or a
+   synchronous message loop)", on `<` and on the `spigot`'s `@hv __if`) in every mode, pd modes included. The
+   queue's simulator (`QSim::send_inner`, `MAX_DEPTH`) unrolls a send chain symbolically and its memoised pass
+   treats a send that reaches its own key as an internal error, so the loop needs a recursive procedure call
+   or a loop statement in `QStmt` plus a change in the simulator (`qsim.rs`) and the statement set (`queue.rs`). hvcc runs the loop as plain C recursion (`cIf_<spigot>_sendMessage` -> right outlet to the
+   outlet first, then `+ 1` -> `f` -> `t f f` ...), output 0 .. N-1 in ascending order, with the stack as
+   its only depth limit: N = 10000 runs, N = 30000 and 100000 segfault (exit -11) on the image's 8 MB stack.
+   `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done
    (section 2).
