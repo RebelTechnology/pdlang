@@ -92,6 +92,39 @@ fn a_delayed_read_reached_only_by_a_sink_lowers() {
     }
 }
 
+/// The same for a `delread~` / `vd~` whose only consumer is a signal -> control object or a `tabwrite~`: its delay table is
+/// interned after the feedback phase, so the table needs its writer's input and its read must be seeded.
+#[test]
+fn a_delay_read_reached_only_by_a_sink_lowers() {
+    for f in [
+        "pvrs_delread_snap.pd",
+        "pvrs_delread_env.pd",
+        "pvrs_delread_tabw.pd",
+        "pvrs_delread_tabw_audible.pd",
+        "pvrs_vd_snap.pd",
+    ] {
+        for mode in MODES {
+            let (render, ctx) = outcome(&probe(f, mode));
+            if f == "pvrs_delread_tabw_audible.pd" && matches!(mode, CompatMode::Hvcc) {
+                // hvcc mode lowers a `tabwrite~` that has readers only in the orders its own rule lists.
+                let e = ctx.expect_err("refused");
+                assert!(
+                    e.starts_with(
+                        "`tabwrite~` (node 3): pdlang lowers `tabwrite~` in hvcc mode only as the one writer"
+                    ),
+                    "{}",
+                    e
+                );
+            } else {
+                assert_eq!(ctx, Ok(()), "{} in {:?}, ctx ABI", f, mode);
+            }
+            if let Err(e) = render {
+                assert!(!e.starts_with("panic"), "{} in {:?}: {}", f, mode, e);
+            }
+        }
+    }
+}
+
 /// The loop's `r~` is node 0, its `s~` node 4: the read is delayed, so its tree is `VarRead(0, slot)`.
 fn loop_patch() -> Patch {
     patch(
