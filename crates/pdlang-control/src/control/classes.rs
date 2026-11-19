@@ -228,14 +228,23 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     check_hv_poly(patch)
 }
 
-/// Why hvcc mode refuses `poly`: the inner shapes of hvcc's `libs/pd/poly.pd` the run-time control queue does not
-/// build (measured by splicing that file into hvcc's test-poly.pd as a user abstraction and listing the queue's
-/// refusals with `pdlang dev queue-diag --all`).
-pub(crate) const POLY_HV_REFUSAL: &str = "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time \
-     control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop \
-     (`f` -> `t f f` -> `<` -> `spigot` -> `t f f` -> `+ 1` -> back into the `f`), and the voice tables \
-     (`table $0-pitches`, `$0-used`, `$0-ids`) are written and read at run time by control `tabwrite` / `tabread`, \
-     which the queue does not lower in hvcc mode; not supported";
+/// Why hvcc mode still refuses `poly`: after the counting loop (`QStmt::Loop`/`Recur`) and the same-canvas `$0-`
+/// control `tabwrite`/`tabread` (`bq_hv_mtab_init`) were lowered, two inner shapes of hvcc's `libs/pd/poly.pd` the
+/// run-time control queue does not build remain (measured by splicing that file into hvcc's test-poly.pd as a user
+/// abstraction and listing the queue's refusals with `pdlang dev queue-diag --all`):
+/// - the voice tables `table $0-pitches`, `$0-used`, `$0-ids` are declared in the `poly` instance's top canvas but
+///   written and read by control `tabwrite` / `tabread` inside its `NoteOn` / `NoteOff` / `Stop` / `Clear`
+///   sub-patches (one shared instance, since a sub-patch inherits its parent's `$0`); the queue lowers a `$0-` table
+///   only when its declaration and all of its `tabwrite` / `tabread` share one canvas;
+/// - the per-voice scan fans a `spigot`-gated message loop across the N voices into a dispatch program the queue caps
+///   as too large (a synchronous message loop that is not the counting-loop shape the loop path folds).
+pub(crate) const POLY_HV_REFUSAL: &str = "hvcc builds `poly` from its libs/pd/poly.pd body; pdlang's run-time control \
+     queue now lowers its counting loop and its same-canvas voice tables, but two shapes remain unlowered: the voice \
+     tables (`table $0-pitches`, `$0-used`, `$0-ids`) are declared in the `poly` instance's top canvas and written \
+     and read by control `tabwrite` / `tabread` inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` sub-patches, which \
+     the queue lowers only for a table whose declaration and every `tabwrite` / `tabread` share one canvas; and the \
+     per-voice scan fans a `spigot`-gated message loop across the voices into a dispatch program the queue refuses as \
+     too large (a synchronous message loop that is not the counting-loop shape the queue folds); not supported";
 
 /// hvcc mode: a `poly` box is refused with [`POLY_HV_REFUSAL`], before any path names a symptom of its body (libpd /
 /// pdlang mode keep their own refusal).

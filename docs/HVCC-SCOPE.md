@@ -85,7 +85,7 @@ object", pdlang `unknown`). They need the user's abstraction or model; pdlang re
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
 | signal-rate table objects | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet) | B88, B97 |
-| control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body, whose shapes pdlang's run-time control queue does not lower: each `pd count` sub-patch counts 0 .. N-1 through a synchronous message loop ..., and the voice tables ... are written and read at run time by control `tabwrite` / `tabread`" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
+| control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body; pdlang's run-time control queue now lowers its counting loop and its same-canvas voice tables, but two shapes remain unlowered: the voice tables ... are declared in the `poly` instance's top canvas and written and read ... inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` sub-patches ...; and the per-voice scan fans a `spigot`-gated message loop across the voices into a dispatch program the queue refuses as too large" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
 
 A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message edge into a signal-only object"
 (B13: a run-time coefficient message changes the filter); the hilbert~ census row no longer hits it because its
@@ -150,10 +150,12 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    changes the filter at run time, stays refused (B13; `philbert_floatmsg` / `philbert_listmsg`), as does every
    message into another signal-only object; the pd modes keep their `set` / `clear` refusal. Still open: `lop~`'s
    signal right inlet (B70).
-5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needs two run-time queue
-   shapes in hvcc mode first: a synchronous counting loop through a `spigot` (libs/pd/poly.pd's `pd count`) and control
-   `tabwrite` / `tabread` of `$0`-named tables written at run time; then poly.pd's body can be spliced like the other
-   queue abstractions and test_poly joins `ctlvec-pdlang` (B131). The counting loop is measured, not lowered
+5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needed four run-time queue
+   shapes in hvcc mode: a synchronous counting loop through a `spigot` (libs/pd/poly.pd's `pd count`, shape A, done)
+   and control `tabwrite` / `tabread` of `$0`-named tables written at run time (shape B, done for the same-canvas
+   case); the cycle-231 re-measure (below) found two more still open — shape C (the voice tables used cross-canvas)
+   and shape D (the voice-scan spigot loop that exceeds the dispatch cap). Only once all four are lowered can poly.pd's
+   body be spliced like the other queue abstractions and test_poly join `ctlvec-pdlang` (B131). The counting loop is measured, not lowered
    (`harness/testdata/polycount-cycle223/`): fed at load with no signal consumer it already passes (the static
    schedule simulates the finite recursion, `pc223a`-`d`); fed from a host parameter, or into a `sig~`
    (`pc223e`-`i`), the queue refuses it ("the run-time control queue dispatch program is too large (or a
@@ -254,9 +256,36 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    in one canvas and written (or read) in another, e.g. the top patch's `table tq` written by an abstraction
    (`hq230f`; the refusal text names the two canvases); an `#X array` table counts as the top patch's. `poly` itself
    keeps `POLY_HV_REFUSAL` (its body is spliced in the next step).
-   `poly`'s row in `harness/hvcc-scope.tsv` and `check_hv_poly`'s refusal (`poly_tests.rs`) stay as they are and move
-   only once shape B (the `$0`-named voice tables) is lowered too, then poly.pd's body is spliced and test_poly joins
-   `ctlvec-pdlang` (B131).
+   Shape measure (cycle 231, w1-poly-splice): with shapes A (the counting loop) and B1/B2 (same-canvas `$0-` tables)
+   landed, poly.pd was re-spliced whole into test-poly.pd as a user abstraction and its queue refusals re-listed
+   (`pdlang dev queue-diag --all -fcompat=hvcc`; the loop repo's `evidence/cycle231-worker1-czc7ufhb/qd-hvcc.log`,
+   `step1-poly-census.md`). The cycle-191 census predated A and B and stopped at the first loop refusal; this one
+   finds exactly **two shapes left**, both larger than one task:
+   - **Shape C — cross-canvas voice tables** (12 `tabwrite` refusals): poly.pd declares `table $0-pitches`,
+     `$0-used`, `$0-ids` in the `poly` instance's TOP canvas but writes and reads them with control `tabwrite` /
+     `tabread` inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` sub-patches, which inherit the parent `$0` (one
+     shared instance). `bq_hv_mtab_init` (build_queue.rs) lowers a `$0-` table only when its declaration and every
+     `tabwrite` / `tabread` share ONE canvas (`decl_canvas`, `node.index / SUB_BASE`). Lifting the same-canvas rule
+     needs the parent/child canvas ancestry on the CONTROL path: the control `Patch` carries only `nesting` (depth +
+     file serial, `plan.rs`), and the `canvases` / `hv_tree` parent trees are filled ONLY by the signal-path S5
+     flattening (`pdparse.rs`), never for a control-only patch. So shape C needs new canvas-ancestry info in the
+     control path (front-end territory, outside w1-poly-splice's owned files) plus a same-instance `$0` match. Size:
+     comparable to shape B (cycles 229-230).
+   - **Shape D — the voice-scan spigot loop** (1 `@hv __if` refusal): the per-voice scan fans a `spigot`-gated message
+     loop across the N voices into a dispatch program that exceeds `MAX_QUEUE_STMTS` (50_000, `params.rs`), reported
+     as "the run-time control queue dispatch program is too large (or a synchronous message loop)" on the `spigot`'s
+     `@hv __if` (node 8388663). This is NOT the counting-loop shape the A3 loop path folds (that path is gated to the
+     WIDENED `pd count` shape only, `qsim.rs` `send_loop`, `qloop_real_tests.rs`); poly's voice scan is a different
+     synchronous spigot fan-out that inlines and blows past the cap. Folding it needs a new loop / outline recognition
+     (a spigot-gated fan-out across a bounded voice count). Size: comparable to shape A (cycles 223-228). The two
+     refusals are reported together by `queue-diag --all`, so shape D is present regardless of shape C.
+   Decision (step 5): neither shape is a small, independent, provable piece that lands within one task without
+   touching non-owned front-end files (C) or building a new loop shape (D), so w1-poly-splice landed only the
+   independent, safe, measured change — it sharpened `POLY_HV_REFUSAL` (`check_hv_poly`, `poly_tests.rs`) to name
+   shapes C and D exactly and to stop claiming the now-built A and B as blocking — and left `poly` refused. The
+   `hvcc-scope.tsv` census row and `test_poly`'s absence from `ctlvec-pdlang` are unchanged. `poly`'s row and refusal
+   move only once BOTH shape C (cross-canvas voice tables) and shape D (the voice-scan spigot loop) are lowered, then
+   poly.pd's body is spliced and test_poly joins `ctlvec-pdlang` (B131).
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done

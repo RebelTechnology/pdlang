@@ -743,9 +743,14 @@ wasmH MATCH), but hvcc itself does not match the golden (hvN=G DIFF at line 8; u
 does not support right inlet")`), so it can never pass the 7-column rule. test_poly: `libs/pd/poly.pd` needs
 `table` / `tabread` / `tabwrite` (`$0-pitches`, `$0-used`, `$0-ids`), `$0`-named internal buses, and five nested
 non-`@hv_obj` sub-canvases (`pd count` x 4 inside `pd NoteOn` / `NoteOff` / `Stop` / `Clear`), which `lib_template`
-does not expand. In hvcc mode `poly` is refused with those inner shapes named (`control::classes::POLY_HV_REFUSAL`): spliced
-into test-poly.pd as a user abstraction, poly.pd's body is refused by the run-time queue for its control `tabwrite` /
-`tabread` (hvcc mode) and for the `pd count` loop, a synchronous message loop through a `spigot`.
+does not expand. In hvcc mode `poly` is refused with its remaining inner shapes named
+(`control::classes::POLY_HV_REFUSAL`). Spliced into test-poly.pd as a user abstraction and re-measured once the
+counting loop (shape A) and the same-canvas `$0-` voice tables (shape B) were lowered (cycle 231, `queue-diag --all`;
+the loop repo's `evidence/cycle231-worker1-czc7ufhb/`), poly.pd's body still refuses for two shapes: the voice tables
+declared in the `poly` top canvas but written and read by control `tabwrite` / `tabread` inside its sub-patches
+(cross-canvas; `bq_hv_mtab_init` lowers only the same-canvas case), and the per-voice scan's `spigot`-gated message
+loop, which exceeds the dispatch cap (`MAX_QUEUE_STMTS`) and is not the counting-loop shape the loop path folds. Both
+are left as design in `docs/HVCC-SCOPE.md` section 5.
 
 ## 16. Strictness: no silent drop (B50), a timing bound for metro-fed delays (B48), print labels (B51) (cycle 48)
 
@@ -3673,4 +3678,40 @@ patch's `table tq` written by an abstraction), when a `$` is still in the name, 
 An `#X array` table has no canvas in `ArrayDecl`, so it counts as the top patch's. Probes and the refused shape:
 `harness/testdata/hvtabqabs-cycle230/`. Unit tests: `control/hvtabq_tests.rs`. `poly` itself keeps `POLY_HV_REFUSAL`
 until its body is spliced.
+
+## 76. poly.pd re-measured: the two shapes left (D7, B131 poly shapes C and D)
+
+With shape A (the `pd count` counting loop, `QStmt::Loop` / `Recur`) and shape B (same-canvas `$0-` control
+`tabwrite` / `tabread`, `bq_hv_mtab_init`) landed, poly.pd was re-spliced whole into test-poly.pd as a user
+abstraction (`polyx`) and its queue refusals re-listed with `pdlang dev queue-diag --all -fcompat=hvcc` (the loop
+repo's `evidence/cycle231-worker1-czc7ufhb/qd-hvcc.log`, `step1-poly-census.md`). The cycle-191 census predated A and
+B and stopped at the first loop refusal; this measure finds exactly two shapes left, each a design change comparable
+to A or B:
+
+- **Shape C — cross-canvas voice tables.** poly.pd declares `table $0-pitches`, `$0-used`, `$0-ids` in the `poly`
+  instance's top canvas and writes and reads them with control `tabwrite` / `tabread` inside its `pd NoteOn` /
+  `NoteOff` / `Stop` / `Clear` sub-patches. A sub-patch inherits its parent's `$0`, so all four sub-patches and the top
+  canvas name the one shared table instance. `bq_hv_mtab_init` (section 74) lowers a `$0-` table only when its
+  declaration and every `tabwrite` / `tabread` share ONE canvas (`decl_canvas`, `node.index / SUB_BASE`). Lifting this
+  needs the parent/child canvas ancestry on the CONTROL path, which is not modelled today: the control `Patch` carries
+  only `nesting` (depth + file serial); `canvases` / `hv_tree` (the parent trees) are filled ONLY by the signal-path
+  S5 flattening (`pdparse`), never for a control-only patch. So shape C needs new canvas-ancestry info on the control
+  path (front-end work) plus a same-instance `$0` match so that the shared cells back all four sub-patches' accesses.
+  Twelve `tabwrite` nodes refuse in poly.pd (`1002-pitches` x3, `1002-used` x5, `1002-ids` x4); the `tabread` nodes
+  are reached once the writes resolve.
+
+- **Shape D — the voice-scan spigot loop.** The per-voice scan fans a `spigot`-gated message loop across the N voices.
+  The queue expands it into a dispatch program that exceeds `MAX_QUEUE_STMTS` (50_000, `params.rs`), refused as "the
+  run-time control queue dispatch program is too large (or a synchronous message loop)" on the `spigot`'s `@hv __if`.
+  This is NOT the counting-loop shape the A3 loop path folds: `qsim.rs` `send_loop` is gated to the WIDENED `pd count`
+  shape only (`qloop_real_tests.rs`), where the count folds to constants and widens into a `QStmt::Loop`. poly's voice
+  scan is a different synchronous spigot fan-out that does not match that shape, so it inlines and blows past the cap.
+  Folding it needs a new loop / outline recognition for a spigot-gated fan-out across a bounded voice count (shape A's
+  machinery — `send_loop`, the active-key cycle detection, the flat-body loop analyses — is the starting point, but
+  the recognition and the widening are new).
+
+The two refusals are reported together by `queue-diag --all`, so shape D is present regardless of shape C. Neither is
+a small, independent, provable piece landable within one task without front-end changes (C) or a new loop shape (D);
+cycle 231 (w1-poly-splice) therefore landed only the sharpened `POLY_HV_REFUSAL` naming C and D exactly, keeping
+`poly` refused, and left both as design here and in `docs/HVCC-SCOPE.md` section 5.
 
