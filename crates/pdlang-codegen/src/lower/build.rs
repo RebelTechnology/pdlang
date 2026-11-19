@@ -1550,6 +1550,27 @@ fn bgm_fma(
         sig_tabpd,
     } = tabs;
 
+    // Every delayed read in a resolved tree must be seeded at the sample start: refuse here rather than fail when the
+    // tree is evaluated.
+    srp.check_seeded(
+        patch,
+        &var_sends,
+        &blk_sends,
+        sig_l
+            .iter()
+            .chain(sig_r.iter())
+            .chain(sig_snap.iter().flatten())
+            .chain(sig_thr.iter())
+            .chain(sig_env.iter().flatten())
+            .chain(sig_qsnap.iter().flatten())
+            .chain(sig_qthr.iter().flatten())
+            .chain(var_inputs.iter())
+            .chain(blk_inputs.iter())
+            .chain(del_inputs.iter().flatten())
+            .chain(tab_ws.iter().map(|t| &t.input))
+            .chain(sig_tabpd.iter().map(|(s, _, _)| s)),
+    )?;
+
     // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
     // unchanged.

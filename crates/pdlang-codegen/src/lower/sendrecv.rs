@@ -2,8 +2,8 @@
 
 use super::pdparse;
 use super::{
-    pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
-    SendRecvPlan,
+    catch_elem_key, pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder,
+    Patch, ReadKind, SendRecvPlan,
 };
 
 impl SendRecvPlan {
@@ -591,5 +591,99 @@ impl SendRecvPlan {
                 v.len() - 1
             }
         }
+    }
+
+    /// Every delayed read the sample start seeds into the memo, as `(memo key, block ring, slot)`: the read's node (or
+    /// its per-throw element key, for a `catch~` sum) and the slot of its writer in `var_sends` (a one-sample var) or
+    /// `blk_sends` (a block ring, `block`). A read whose writer is in neither list has no entry, so nothing seeds it.
+    /// Ordered by read node, and by element within a `catch~` sum.
+    pub(super) fn seeded_reads(
+        &self,
+        var_sends: &[usize],
+        blk_sends: &[usize],
+    ) -> Vec<(usize, bool, usize)> {
+        let mut reads: Vec<(&usize, &ReadKind)> = self.reads.iter().collect();
+        reads.sort_by_key(|x| *x.0);
+        let mut out: Vec<(usize, bool, usize)> = Vec::new();
+        let slot_of = |sends: &[usize], s: usize| sends.iter().position(|x| *x == s);
+        for (r, kind) in reads {
+            match kind {
+                ReadKind::Delayed(s) => {
+                    if let Some(slot) = slot_of(var_sends, *s) {
+                        out.push((*r, false, slot));
+                    }
+                }
+                // The delayed per-throw reads of a catch~ sum.
+                ReadKind::Mix(elems) => {
+                    for (i, (s, delayed)) in elems.iter().enumerate() {
+                        if let (true, Some(slot)) = (*delayed, slot_of(var_sends, *s)) {
+                            out.push((catch_elem_key(*r, 2 * i), false, slot));
+                        }
+                    }
+                }
+                ReadKind::Block(s) => {
+                    if let Some(slot) = slot_of(blk_sends, *s) {
+                        out.push((*r, true, slot));
+                    }
+                }
+                ReadKind::PdSum(elems) => {
+                    for (i, (s, prev)) in elems.iter().enumerate() {
+                        if let (true, Some(slot)) = (*prev, slot_of(blk_sends, *s)) {
+                            out.push((catch_elem_key(*r, 2 * i), true, slot));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Refuses a resolved tree that holds a delayed read nothing seeds (`seeded_reads`): its `r~` / `catch~` has a
+    /// writer whose var or block ring was interned after the lists were taken, so the memo would lack the read's value
+    /// and evaluating it would fail. `trees` are every resolved tree the per-sample body evaluates.
+    pub(super) fn check_seeded<'a>(
+        &self,
+        patch: &Patch,
+        var_sends: &[usize],
+        blk_sends: &[usize],
+        trees: impl IntoIterator<Item = &'a super::Signal>,
+    ) -> Result<(), String> {
+        use std::collections::HashSet;
+        let seeded: HashSet<usize> = self
+            .seeded_reads(var_sends, blk_sends)
+            .into_iter()
+            .map(|(key, _, _)| key)
+            .collect();
+        // A `VarRead`'s memo key is its read node or one of that read's element keys (`resolve_receive_delay`).
+        let mut keys: Vec<(usize, usize)> = Vec::new();
+        for (r, kind) in &self.reads {
+            match kind {
+                ReadKind::Delayed(_) | ReadKind::Block(_) => keys.push((*r, *r)),
+                ReadKind::Mix(e) | ReadKind::PdSum(e) => {
+                    keys.extend((0..e.len()).map(|i| (catch_elem_key(*r, 2 * i), *r)))
+                }
+                _ => {}
+            }
+        }
+        keys.sort_unstable();
+        for t in trees {
+            for (key, r) in &keys {
+                if let Some(super::Signal::VarRead(_, _)) = t.find(*key) {
+                    if !seeded.contains(key) {
+                        let name = patch
+                            .node(*r)
+                            .map(|n| n.name.clone())
+                            .unwrap_or_else(|| "r~".to_string());
+                        return Err(format!(
+                            "{} (node {}): a delayed read whose writer's var or block ring is not seeded at the \
+                             sample start (internal error: the signal's value would be unavailable)",
+                            name, r
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }

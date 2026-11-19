@@ -1,13 +1,13 @@
 //! The two ABIs' process loops: `pdlang_render`'s block loop and the ctx ABI's `pdlang_process`.
 
 use super::{
-    bp_coef_key, build_param_info, catch_elem_key, ctl_elem, ctx_slot_ptr, dac_accumulate,
-    emit_deferred_delivery, emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery,
-    emit_rt_ops, emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
+    bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
+    emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery, emit_rt_ops,
+    emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
     pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode, print_call_args, qwc,
     store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt, DelOp, DelayRt,
     FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
-    OscInstance, PointerValue, QueueRt, ReadKind, SendRecvPlan, Signal, StateAlloc, ThrRt, TimedRt,
+    OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt, TimedRt,
 };
 use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
 
@@ -824,22 +824,10 @@ pub(super) fn emit_block_loop<'ctx>(
                     .into_float_value()
             })
             .collect();
-        for (r, kind) in &g.srp.reads {
-            if let ReadKind::Delayed(s) = kind {
-                if let Some(slot) = g.var_sends.iter().position(|x| x == s) {
-                    cache.insert(*r, loaded[slot]);
-                }
-            }
-            // Cycle 38: the delayed per-throw reads of a catch~ sum.
-            if let ReadKind::Mix(elems) = kind {
-                for (i, (s, delayed)) in elems.iter().enumerate() {
-                    if !*delayed {
-                        continue;
-                    }
-                    if let Some(slot) = g.var_sends.iter().position(|x| x == s) {
-                        cache.insert(catch_elem_key(*r, 2 * i), loaded[slot]);
-                    }
-                }
+        // Each delayed `r~` read, and the delayed per-throw reads of a catch~ sum (cycle 38).
+        for (key, block, slot) in g.srp.seeded_reads(&g.var_sends, &g.blk_sends) {
+            if !block {
+                cache.insert(key, loaded[slot]);
             }
         }
     }
@@ -867,23 +855,9 @@ pub(super) fn emit_block_loop<'ctx>(
         let mut rd: Vec<Option<FloatValue<'ctx>>> = vec![None; dl.blk_bufs.len()];
         let mut get =
             |slot: usize| -> FloatValue<'ctx> { *rd[slot].get_or_insert_with(|| load(slot)) };
-        let mut reads: Vec<(&usize, &ReadKind)> = g.srp.reads.iter().collect();
-        reads.sort_by_key(|x| *x.0);
-        for (r, kind) in reads {
-            if let ReadKind::Block(s) = kind {
-                if let Some(slot) = g.blk_sends.iter().position(|x| x == s) {
-                    cache.insert(*r, get(slot));
-                }
-            }
-            if let ReadKind::PdSum(elems) = kind {
-                for (i, (s, prev)) in elems.iter().enumerate() {
-                    if !*prev {
-                        continue;
-                    }
-                    if let Some(slot) = g.blk_sends.iter().position(|x| x == s) {
-                        cache.insert(catch_elem_key(*r, 2 * i), get(slot));
-                    }
-                }
+        for (key, block, slot) in g.srp.seeded_reads(&g.var_sends, &g.blk_sends) {
+            if block {
+                cache.insert(key, get(slot));
             }
         }
     }
@@ -2591,3 +2565,7 @@ pub(super) fn emit_ctx_process<'ctx>(
 #[cfg(test)]
 #[path = "pdlangblock_cycle141_tests.rs"]
 mod pdlangblock_cycle141_tests;
+
+#[cfg(test)]
+#[path = "vreadseed_tests.rs"]
+mod vreadseed_tests;
