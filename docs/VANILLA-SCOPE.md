@@ -2,7 +2,8 @@
 
 Which vanilla Pd 0.56-5 objects pdlang aims to compile (GOALS D5, set by the operator on 2026-11-12). The object list
 is `harness/forms/vanilla-0.56-5.tsv`: every name vanilla Pd's object maker creates, 317 rows (aliases and subcommand
-forms such as `array get` are rows of their own). This page splits those rows into **in scope** and **excluded**.
+forms such as `array get` are rows of their own). This page splits those rows into **in scope**, **deferred** and
+**excluded**.
 
 ## The rule
 
@@ -12,7 +13,10 @@ is today: audio in and out through the render / process call, host parameters an
 
 An object is **excluded** when it needs something that ABI does not have: the Pd editor or GUI process, the file
 system, drawing (data structures), the network or other processes, the host's clocks, multichannel signals, or a
-libpd-internal hook; or when it is an `extra/` external bundled with Pd rather than a core object.
+libpd-internal hook.
+
+An object is **deferred** when it is an `extra/` external bundled with Pd rather than a core object: a future
+extension, to be supported once the in-scope core objects are (DEL5), and not counted in DEL5's in-scope rows.
 
 Two overrides:
 
@@ -23,7 +27,7 @@ Two overrides:
 Excluded objects are refused with a diagnostic, never miscompiled (C5: no door is closed; a later operator decision
 can widen the ABI and the scope).
 
-## Excluded (76 rows)
+## Excluded (65 rows)
 
 | Category | Why | Rows |
 |---|---|---|
@@ -33,11 +37,19 @@ can widen the ABI and the scope).
 | Network, processes, host clocks | need sockets, a child process or wall-clock time | `netsend` `netreceive` `cputime` `realtime` |
 | libpd internal | libpd's own receive hook, not a Pd object | `libpd_receive` |
 | Multichannel signals | the ABI has fixed mono signal connections | `snake~` `snake~ in` `snake~ out` `snake_in~` `snake_out~` |
-| `extra/` externals | bundled with Pd, not core | `bob~` `bonk~` `choice` `fiddle~` `fiddle` `loop~` `lrshift~` `pd~` `pique` `sigmund~` `stdout` |
 
 None of these is lowered today, and every one is refused in every mode (since cycle 156 none is an unknown class).
 `text` and `array` stay in scope: their in-memory forms are patch state; only their
 file messages (`read` / `write`) are refused.
+
+## Deferred (11 rows)
+
+| Category | Why | Rows |
+|---|---|---|
+| `extra/` externals | bundled with Pd, not core: supported after the in-scope core rows | `bob~` `bonk~` `choice` `fiddle~` `fiddle` `loop~` `lrshift~` `pd~` `pique` `sigmund~` `stdout` |
+
+None of these is lowered today; each is refused with a diagnostic in every mode until it is built, and then moves
+into scope ("built stays in").
 
 ## In scope (241 rows)
 
@@ -96,17 +108,17 @@ These are scope work too: an in-scope object counts as done only where the patch
 
 ## How the scope is checked
 
-The `vanilla-inv` gate measures every tsv row; its in-scope count is the 241 rows above (the excluded list is on this
-page and must stay in step with the tsv). D5's acceptance check (GOALS) counts in-scope rows only.
+The `vanilla-inv` gate measures every tsv row; its in-scope count is the 241 rows above (the excluded and deferred
+lists are on this page and must stay in step with the tsv). D5's acceptance check (GOALS) counts in-scope rows only.
 
-`harness/forms/vanilla.py --check` (the `vanilla-inv` leg of `full`) reads the excluded set from this page: every
-backticked name in the Rows column of the "Excluded" table above. It prints, per mode,
+`harness/forms/vanilla.py --check` (the `vanilla-inv` leg of `full`) reads the excluded and deferred sets from this
+page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above. It prints, per mode,
 `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (lowered = the box probe or the args probe of the
-tsv says `lowered`), the not-lowered in-scope names, and `vanilla-inv excluded <mode>: rows 76, ...` with the excluded
-rows' results. It fails (a
-`vanilla-inv DIFF scope:` line) when an excluded name is not a created tsv row or is listed twice, when the counts in
-this page's "Excluded (76 rows)" and "In scope (241 rows)" headings differ from the computed ones, when an excluded
-row is lowered in any mode (the "built stays in" rule), or when an excluded row is `unknown` (pdlang's `unknown object
-class` error) rather than `refused` in any mode, box or args probe (cycle 156: every name vanilla Pd creates is a known
-class, so an excluded row is refused with a diagnostic). `python3 harness/forms/vanilla.py --scope` runs that part
-alone, from the tsv, with no binary.
+tsv says `lowered`), the not-lowered in-scope names, `vanilla-inv excluded <mode>: rows 65, ...` with the excluded
+rows' results, and `vanilla-inv deferred <mode>: rows 11, lowered N`. It fails (a
+`vanilla-inv DIFF scope:` line) when an excluded or deferred name is not a created tsv row or is listed twice, when the
+counts in this page's "Excluded (65 rows)", "Deferred (11 rows)" and "In scope (241 rows)" headings differ from the
+computed ones, when an excluded or deferred row is lowered in any mode (the "built stays in" rule), or when one is
+`unknown` (pdlang's `unknown object class` error) rather than `refused` in any mode, box or args probe (cycle 156:
+every name vanilla Pd creates is a known class, so an excluded or deferred row is refused with a diagnostic).
+`python3 harness/forms/vanilla.py --scope` runs that part alone, from the tsv, with no binary.

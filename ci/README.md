@@ -217,7 +217,7 @@ In order, each leg failing the tier:
 - **vanilla-inv**: `harness/forms/vanilla.py --check` creates every box of
   `harness/forms/vanilla-0.56-5.tsv` in libpd and compiles a probe of it with pdlang in hvcc, libpd and
   pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when
-  `docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is stale, or when an excluded row of
+  `docs/FORMS.md`'s "Vanilla Pd 0.56-5 objects" section is stale, or when an excluded or deferred row of
   `docs/VANILLA-SCOPE.md` is not refused in every mode. Re-measure after a change that moves a row:
   `ci/container.sh run sh harness/testdata/vanilla-cycle144/build.sh <pure-data f009fd8d source>`.
 
