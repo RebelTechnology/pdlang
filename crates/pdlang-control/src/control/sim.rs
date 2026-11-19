@@ -110,12 +110,14 @@ pub(super) const MAX_DEPTH: usize = 256;
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a plan body holds a [`super::queue::QStmt::Loop`] (poly.pd's
 /// counting loop), whose trip count is a run-time host value, where an analysis assumes a finite straight-line /
 /// branching body. Each analysis that cannot bound the loop refuses with this text prefixed by its own name (never
-/// silently treating the body as run once); the real `poly` / `pc223*` patches never reach it (loops are gated off
-/// for every real patch, [`super::qsim::QSim::allow_loops`]). The `{}` is the analysis's name.
+/// silently treating the body as run once); a real build never reaches it (loops are gated off,
+/// [`super::qsim::QSim::allow_loops`]). The `{}` is the analysis's name.
 pub(super) const LOOP_ANALYSIS_REFUSAL: &str =
     "a run-time queue loop (a bounded synchronous message loop) is not reasoned over by the {} analysis";
 
-/// Cycle 225: does any statement of `body` (through `If` arms and nested `Loop`s) hold a [`super::queue::QStmt::Loop`]?
+/// Does any statement of `body` (through `If` arms) hold a [`super::queue::QStmt::Loop`]? Read by the test-only
+/// loop refusals of the analyses no real plan reaches with a loop.
+#[cfg(test)]
 pub(super) fn body_has_loop(body: &[super::queue::QStmt]) -> bool {
     use super::queue::QStmt;
     body.iter().any(|s| match s {

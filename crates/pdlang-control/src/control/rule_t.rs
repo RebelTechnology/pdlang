@@ -8,8 +8,8 @@ use super::{
 
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
 /// elapsed-time / restartable-feeder walk assumes a finite straight-line / branching body; a run-time-counted loop
-/// has no bounded restart schedule, so it refuses (never treating the body as run once). Reached only by a
-/// hand-built test plan (`QSim::allow_loops` is false for every real patch).
+/// has no bounded restart schedule, so it refuses (never treating the body as run once). Test-only: a real plan
+/// reaches Rule T only through `bq_timing_bound`, behind [`super::bounds::loop_writes_refusal`].
 #[cfg(test)]
 pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body)

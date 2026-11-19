@@ -653,6 +653,10 @@ mod queue_tests;
 #[cfg(test)]
 mod qloop_tests;
 
+// The loop path on real patches (the poly counting-loop probes), built with the test-only loop switch.
+#[cfg(test)]
+mod qloop_real_tests;
+
 /// Cycle 47 (w2-ctlmisc): libs/pd `tgl` / `stripnote` / `random` / `makenote` from their
 /// verbatim text, the empty object box, the shapes hvcc rejects (DESIGN-control-runtime
 /// section 15).

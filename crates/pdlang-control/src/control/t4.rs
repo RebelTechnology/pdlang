@@ -13,7 +13,9 @@ mod t4_cycle157_tests;
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. T4's
 /// per-burst counting walk ([`T4Walk::walk`]) assumes a finite branching body with no run-time-counted loop; a loop
 /// whose trip count is a host value would make its reset-counter bound unsound, so it refuses (never treating the
-/// body as run once). Reached only by a hand-built test plan (`QSim::allow_loops` is false for every real patch).
+/// body as run once). Test-only: a real plan reaches T4 only through `bq_timing_bound`, which a plan whose loop
+/// writes a cell never reaches ([`super::bounds::loop_writes_refusal`]), and a loop that writes no cell is
+/// invisible to T4.
 #[cfg(test)]
 pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body)
