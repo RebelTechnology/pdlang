@@ -256,6 +256,22 @@ pub enum QStmt {
         idx: QV,
         v: QV,
     },
+    /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a bounded tail-recursive loop (poly.pd's `pd count`
+    /// through a `spigot`, hvcc's C recursion). `carried` names the loop's carried-value locals (the message floats
+    /// the recursion re-sends, the count); the body runs the loop iteration. A path that reaches a [`QStmt::Recur`]
+    /// rebinds the carried locals and jumps to the loop header; a path with no `Recur` falls out and ends the loop.
+    /// The trip count is a run-time host value (the carried floats are message floats, not cells), so no analysis may
+    /// assume it runs a fixed number of times. Built only for the plan-level tests (gated off for every real patch,
+    /// `QSim::allow_loops`); NO IR is lowered for it yet (A2; `queue_gen.rs` / `queue_init.rs` error).
+    Loop {
+        carried: Vec<u32>,
+        body: Vec<QStmt>,
+    },
+    /// Cycle 225: jump to the enclosing [`QStmt::Loop`]'s header, rebinding its `carried` locals to `vals` (new
+    /// counts). Sound only in TAIL position on its path (no statement runs after it up to the loop header); the
+    /// simulator proves that before emitting one ([`QSim::body_tail_recur_ok`]). The walk stops the current body
+    /// after it (it never falls out of the loop on a `Recur` path).
+    Recur(Vec<QV>),
 }
 
 /// Cycle 74 (w1-fm10, B77 (b)): one shared dispatch body -- the statements of one (node, inlet, message) send, with
@@ -853,6 +869,7 @@ impl QueuePlan {
             b.iter().any(|s| match s {
                 QStmt::HostSend { .. } => true,
                 QStmt::If(_, a, c) => any(a) || any(c),
+                QStmt::Loop { body, .. } => any(body),
                 _ => false,
             })
         }
@@ -864,6 +881,7 @@ impl QueuePlan {
             b.iter().any(|s| match s {
                 QStmt::Print { .. } => true,
                 QStmt::If(_, a, c) => any(a) || any(c),
+                QStmt::Loop { body, .. } => any(body),
                 _ => false,
             })
         }
@@ -1042,6 +1060,11 @@ pub(super) struct QMachine<'a> {
     us: i64,
     ptk: SClockTick,
     pfrac: u32,
+    /// Cycle 225 (w1-poly-loop-plan): the pending [`QStmt::Recur`] signal. Set when the walk hits a `Recur` inside a
+    /// [`QStmt::Loop`]: the new carried-local values. While it is `Some`, every walk unwinds (no statement after the
+    /// `Recur` runs, through nested `If` arms) up to the enclosing `Loop`, which rebinds the carried locals and
+    /// restarts its body. `None` on every plan without a loop (unchanged behaviour).
+    recur: Option<Vec<f32>>,
 }
 
 /// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
@@ -1122,6 +1145,7 @@ impl<'a> QMachine<'a> {
             us: sclock_us(sr, sclock_rule()),
             ptk: sclock_tick(sr, sclock_rule()),
             pfrac: 0,
+            recur: None,
         };
         if m.sc.is_some() {
             // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample). Cycle 135: Pd's own
@@ -1374,6 +1398,11 @@ impl<'a> QMachine<'a> {
 
     pub(super) fn walk(&mut self, body: &'a [QStmt], ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
         for s in body {
+            // Cycle 225: a pending `Recur` unwinds every enclosing body up to its `Loop` (no statement after the
+            // recursive send runs). `None` on every plan without a loop, so the branch is free there.
+            if self.recur.is_some() {
+                return;
+            }
             match s {
                 QStmt::Let(i, e) => {
                     let v = match e {
@@ -1731,6 +1760,29 @@ impl<'a> QMachine<'a> {
                 QStmt::StoreAt { base, len, idx, v } => {
                     let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
                     self.cells[(*base + i) as usize] = Self::val(loc, v);
+                }
+                // Cycle 225 (w1-poly-loop-plan): a bounded tail-recursive loop. Run the body; a `Recur` on a path
+                // sets `self.recur` with the new carried values and unwinds back to here (no statement after it
+                // runs). Rebind the carried locals and run the body again; a path with no `Recur` falls out (the
+                // body ends with `self.recur` None) and the loop ends. The carried values flow as locals, never
+                // cells, so the body's cell writes compose exactly as hvcc's C recursion down the chain.
+                QStmt::Loop { carried, body } => loop {
+                    self.walk(body, ts, pay, loc);
+                    match self.recur.take() {
+                        Some(vals) => {
+                            for (slot, v) in carried.iter().zip(vals) {
+                                loc[*slot as usize] = v;
+                            }
+                        }
+                        None => break,
+                    }
+                },
+                // Cycle 225: jump to the enclosing `Loop`'s header. Evaluate the new carried values against the
+                // current locals FIRST (a `Recur(count - 1)` reads the current count), then raise the signal; the
+                // `for` loop's guard above stops this body, and every enclosing walk unwinds to the `Loop`.
+                QStmt::Recur(vals) => {
+                    let v: Vec<f32> = vals.iter().map(|x| Self::val(loc, x)).collect();
+                    self.recur = Some(v);
                 }
             }
         }

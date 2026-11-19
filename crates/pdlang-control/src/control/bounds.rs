@@ -44,6 +44,17 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
     n
 }
 
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. The
+/// pending-slot fixed point ([`super::build_queue::bq_finish`], `pend_walk_cap`) walks a finite straight-line /
+/// branching body to a least fixed point; a loop whose trip count is a run-time host value would need an unbounded
+/// walk, so this analysis cannot bound its deliveries soundly and refuses (never treating the body as run once). The
+/// real `poly` / `pc223*` patches never build a loop ([`super::qsim::QSim::allow_loops`] is false), so this is
+/// reached only by a hand-built test plan. A2 (the IR task) gives the pending bound a loop rule.
+pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("pending-slot bound (`bounds.rs`)"))
+}
+
 /// Every statement of `body`, If arms included, with whether it is at top level.
 pub(super) fn walk_stmts<'a>(body: &'a [QStmt], top: bool, out: &mut Vec<(&'a QStmt, bool)>) {
     for s in body {

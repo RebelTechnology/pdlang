@@ -187,6 +187,17 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    `range.rs` / `pipebound.rs` / `queue_gen.rs` behind them). Evidence: the loop repo's
    `evidence/cycle224-worker1-c1mt60dw/` (`queue-diag-before.txt`, the match-arm build log). Shape B (control
    `tabwrite` / `tabread` of the `$0`-named tables) is unchanged and still refused.
+   Cycle 225 (w1-poly-loop-plan) did step A1 (the plan level, ESC22's A1/A2 split): `QStmt::Loop { carried, body }`
+   and `QStmt::Recur(vals)` in `queue.rs` with the reference-machine semantics (a `Recur` rebinds the carried-float
+   locals and jumps to the loop header, a `Recur`-less path falls out), the simulator's active-key cycle detection
+   and tail-position proof (`qsim.rs` `send_loop` / `body_tail_recur_ok`, gated off by `QSim::allow_loops` so every
+   real patch keeps its `QUEUE_SIZE_REFUSAL`), the flat-body analyses' loop handling (the `build_queue.rs` structural
+   transforms reason over a loop; `bounds.rs` / `t4.rs` / `timed.rs` / `range.rs` / `pipebound.rs` / `rule_t.rs`
+   refuse a loop with a message naming each, since their fixed points assume a finite body), and the codegen error
+   (no IR: `queue_gen.rs` / `queue_init.rs`). Proven by `control/qloop_tests.rs` on hand-built plans (N = 0, 1, 8
+   output 0 .. N-1 ascending; a nested-`If` `Recur` accepted; a non-tail recursion refused). A2 (the IR task) lowers
+   a `Loop` with alloca'd / phi'd loop-carried locals and a `Recur` as a branch to the loop header (the `If` lowering
+   gains a terminator check), turns `allow_loops` on, and reaches `pc223e`-`i` parity.
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done

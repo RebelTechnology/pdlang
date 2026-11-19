@@ -1,11 +1,25 @@
 //! The TIMED static class: symbolic timestamps, the decision tree over sample rates (`TimedPlan`).
 
 use super::ms2samples;
+#[cfg(test)]
+use super::QStmt;
 use super::{
     c_float_literal, cerr, ctl_succ, del_arg_ms, del_is_stop, expr_connected_in, is_ctl_supported,
     is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
+
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the TIMED static class runs on the pre-queue control
+/// schedule ([`Sim`], a `Patch`), BEFORE the run-time queue's bodies exist, so it never meets a [`QStmt::Loop`] in
+/// the real pipeline. For symmetry with the other flat-body analyses (work point 3) it still REFUSES a body holding a
+/// loop with its own name, exercised by a hand-built test plan: TIMED's symbolic-timestamp decision tree has no
+/// finite unrolling of a run-time-counted loop, so it could not place its sends in time. Never treats the body as
+/// run once.
+#[cfg(test)]
+pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("TIMED static schedule (`timed.rs`)"))
+}
 
 // ===========================================================================
 // Cycle 45 (task 45.1, B19 step 8): the TIMED static class.

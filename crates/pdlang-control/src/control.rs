@@ -649,6 +649,10 @@ mod timed_tests;
 #[cfg(test)]
 mod queue_tests;
 
+// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the run-time queue's bounded loop statement at the plan level.
+#[cfg(test)]
+mod qloop_tests;
+
 /// Cycle 47 (w2-ctlmisc): libs/pd `tgl` / `stripnote` / `random` / `makenote` from their
 /// verbatim text, the empty object box, the shapes hvcc rejects (DESIGN-control-runtime
 /// section 15).

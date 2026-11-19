@@ -10,6 +10,16 @@ use super::{
 #[cfg(test)]
 mod t4_cycle157_tests;
 
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. T4's
+/// per-burst counting walk ([`T4Walk::walk`]) assumes a finite branching body with no run-time-counted loop; a loop
+/// whose trip count is a host value would make its reset-counter bound unsound, so it refuses (never treating the
+/// body as run once). Reached only by a hand-built test plan (`QSim::allow_loops` is false for every real patch).
+#[cfg(test)]
+pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("T4 counting bound (`t4.rs`)"))
+}
+
 // ---- cycle 78 (w1-fm14, B77 (a)): T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
 // between resets, a metro spaces the resets, a modulo counter gates the sends), proven for sr >= TIMED_SR_FLOOR_HZ ------
 //

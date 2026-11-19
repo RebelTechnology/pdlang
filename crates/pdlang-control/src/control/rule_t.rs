@@ -6,6 +6,16 @@ use super::{
     QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, PD_DELAY_SLOTS_MAX, QE, QV, TIMED_SR_FLOOR_HZ,
 };
 
+/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
+/// elapsed-time / restartable-feeder walk assumes a finite straight-line / branching body; a run-time-counted loop
+/// has no bounded restart schedule, so it refuses (never treating the body as run once). Reached only by a
+/// hand-built test plan (`QSim::allow_loops` is false for every real patch).
+#[cfg(test)]
+pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("Rule T timing (`rule_t.rs`)"))
+}
+
 // ---- cycle 77 (w1-fm13, B77 (a)): Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
 //
 // docs/DESIGN-control-runtime.md section 42, harness/testdata/fm13-cycle77/design.txt. Used ONLY by Rule T (switch ON);
