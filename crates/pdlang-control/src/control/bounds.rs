@@ -44,15 +44,82 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
     n
 }
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. The
-/// pending-slot fixed point ([`super::build_queue::bq_finish`], `pend_walk_cap`) walks a finite straight-line /
-/// branching body to a least fixed point; a loop whose trip count is a run-time host value would need an unbounded
-/// walk, so this analysis cannot bound its deliveries soundly and refuses (never treating the body as run once). The
-/// real `poly` / `pc223*` patches never build a loop ([`super::qsim::QSim::allow_loops`] is false), so this is
-/// reached only by a hand-built test plan. A2 (the IR task) gives the pending bound a loop rule.
+/// REFUSES a plan body holding a [`QStmt::Loop`] whose body (through `If` arms and nested loops) enqueues or times
+/// anything: a `Sched`, `Clear`, `Flush`, `SetMs`, `SetSamples`, a control `line~` / pd-mode `line` / `timer`
+/// statement, or a `Call`. The rule: the pending-slot fixed point ([`super::build_queue::bq_finish`],
+/// `pend_walk_cap`) and the flush check ([`touches_delay`]) count only those statements, and both step over a
+/// `Loop`, so a loop body with none of them contributes nothing to any delay's pending count however many times it
+/// runs (its statements are synchronous: lets, stores, prints, host sends, branches, the `Recur`); exactly one
+/// iteration's synchronous effect or a thousand changes no slot. A loop body that does enqueue would add one
+/// delivery per iteration, and a run-time trip count has no finite bound, so it refuses with the named message.
 pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body)
+    any_loop_body(body, &loop_body_queues)
         .then(|| super::sim::loop_analysis_refusal("pending-slot bound (`bounds.rs`)"))
+}
+
+/// Does some [`QStmt::Loop`] in `body` (through `If` arms and nested loops) have a body for which `f` holds?
+pub(super) fn any_loop_body(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::Loop { body: b, .. } => f(b) || any_loop_body(b, f),
+        QStmt::If(_, a, b) => any_loop_body(a, f) || any_loop_body(b, f),
+        _ => false,
+    })
+}
+
+/// Does `body` (through `If` arms and nested loops) hold a statement that enqueues, cancels or times a delivery?
+fn loop_body_queues(body: &[QStmt]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::If(_, a, b) => loop_body_queues(a) || loop_body_queues(b),
+        QStmt::Loop { body, .. } => loop_body_queues(body),
+        QStmt::Let(..)
+        | QStmt::Store(..)
+        | QStmt::StoreAt { .. }
+        | QStmt::SetBits { .. }
+        | QStmt::SetInc { .. }
+        | QStmt::Print { .. }
+        | QStmt::HostSend { .. }
+        | QStmt::Recur(_) => false,
+        QStmt::Sched { .. }
+        | QStmt::Clear(_)
+        | QStmt::Flush(_)
+        | QStmt::SetMs { .. }
+        | QStmt::SetSamples { .. }
+        | QStmt::LineSet { .. }
+        | QStmt::LineStop(_)
+        | QStmt::PdTimerSet(_)
+        | QStmt::PdLineRamp { .. }
+        | QStmt::PdLineInv(_)
+        | QStmt::PdLineStop(_)
+        | QStmt::Call { .. } => true,
+    })
+}
+
+/// REFUSES consulting the timing rules ([`super::build_queue`]'s `bq_timing_bound`: [`timing_bound`],
+/// [`timing_bound_rel`], Rule I `range.rs`, Rule T `rule_t.rs`, T4 `t4.rs`, with `pipebound.rs`'s windows) for a
+/// plan holding a [`QStmt::Loop`] whose body writes a state cell. Those rules read the cells' values and stores
+/// along each body and step over a `Loop`; a cell written by a loop takes a new value per iteration, a run-time
+/// number of times, which their facts would miss. A loop that writes no cell is invisible to them (its lets are
+/// its own, it schedules nothing by [`bounds_loop_refusal`]), so it is accepted. The same holds for Rule I's
+/// interval facts read by the pd-mode `makefilename` domains (`analysis` names the reader).
+pub(super) fn loop_writes_refusal(targets: &[QTarget], analysis: &str) -> Option<String> {
+    targets
+        .iter()
+        .any(|t| any_loop_body(&t.body, &loop_body_writes))
+        .then(|| super::sim::loop_analysis_refusal(analysis))
+}
+
+/// The timing rules' name in [`loop_writes_refusal`].
+pub(super) const TIMING_RULES: &str =
+    "timing rules (`bounds.rs`, `range.rs`, `rule_t.rs`, `t4.rs`, `pipebound.rs`)";
+
+/// Does `body` (through `If` arms and nested loops) write a state cell?
+fn loop_body_writes(body: &[QStmt]) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::If(_, a, b) => loop_body_writes(a) || loop_body_writes(b),
+        QStmt::Loop { body, .. } => loop_body_writes(body),
+        QStmt::Let(..) | QStmt::Print { .. } | QStmt::HostSend { .. } | QStmt::Recur(_) => false,
+        _ => true,
+    })
 }
 
 /// Every statement of `body`, If arms included, with whether it is at top level.

@@ -8,11 +8,12 @@
 //! - a `Recur` nested in an `If` then-arm is accepted ([`body_tail_recur_ok`]);
 //! - a NON-tail recursion (a statement after the recursive send on its path) is refused with
 //!   [`QUEUE_SIZE_REFUSAL`];
-//! - each flat-body analysis of work point 3 (bounds, t4, timed, range, pipebound, rule_t) refuses a plan body
-//!   holding a `Loop` with its own named message (the option each took, since A2 must live with it).
+//! - each flat-body analysis of work point 3 (t4, timed, range, pipebound, rule_t) refuses a plan body holding a
+//!   `Loop` with its own named message (test-only: no real plan reaches them with a loop), and the pending-slot
+//!   bound (bounds) refuses, by name, a loop whose body enqueues a delivery and accepts one that does not.
 //!
-//! The real `poly` / `pc223*` patches never reach the loop machinery ([`QSim::allow_loops`] is false); their
-//! unchanged refusals are checked by poly_tests.rs and the queue-diag parity in the task evidence.
+//! The real `poly` / `pc223*` patches never reach the loop machinery in a real build ([`QSim::allow_loops`] is
+//! false); their unchanged refusals are checked by poly_tests.rs, and the loop on them by qloop_real_tests.rs.
 
 use crate::control::qsim::body_tail_recur_ok;
 use crate::control::*;
@@ -154,12 +155,24 @@ fn body_with_loop() -> Vec<QStmt> {
 }
 
 #[test]
-fn bounds_refuses_a_loop_naming_itself() {
-    let b = body_with_loop();
+fn bounds_refuses_a_loop_that_enqueues_naming_itself() {
+    // A loop body that schedules a delivery has no finite pending bound: refused by name.
+    let b = vec![QStmt::Loop {
+        carried: vec![0],
+        body: vec![
+            QStmt::Sched {
+                delay: 0,
+                target: 1,
+                pay: vec![],
+            },
+            QStmt::Recur(vec![QV::L(0)]),
+        ],
+    }];
     let e = super::bounds::bounds_loop_refusal(&b).expect("bounds refuses a loop");
     assert!(e.contains("bounds.rs"), "{}", e);
     assert!(e.contains("is not reasoned over"), "{}", e);
-    // A loop-free body is accepted (no refusal).
+    // A loop that enqueues nothing, and a loop-free body, are accepted (no refusal).
+    assert!(super::bounds::bounds_loop_refusal(&body_with_loop()).is_none());
     assert!(super::bounds::bounds_loop_refusal(&[QStmt::Store(0, QV::K(0.0))]).is_none());
 }
 

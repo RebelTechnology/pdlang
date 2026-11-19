@@ -31,8 +31,8 @@ use super::{
 
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. The pd-mode
 /// pipe-bound walk assumes a finite branching body; a run-time-counted loop has no bounded dispatch count, so it
-/// refuses (never treating the body as run once). Reached only by a hand-built test plan (`QSim::allow_loops` is
-/// false for every real patch).
+/// refuses (never treating the body as run once). Test-only: a real plan reaches the pipe bound only through Rule I /
+/// Rule T / T4 in `bq_timing_bound`, behind [`super::bounds::loop_writes_refusal`].
 #[cfg(test)]
 pub(super) fn pipebound_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body)

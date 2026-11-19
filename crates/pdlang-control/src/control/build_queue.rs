@@ -33,6 +33,23 @@ use super::{
 // call back (locals renamed into the caller), and CHECKS that expanding every call gives pass 0's flat bodies (up to
 // local renaming) and that both passes allocated the same cells, targets, delays and tables.
 
+#[cfg(test)]
+thread_local! {
+    /// Unit tests build a real patch with the synchronous-loop path on ([`QSim::allow_loops`]) by setting this on
+    /// their thread; `ControlPlan::build` carries it onto its build thread. Outside tests the loop path is off, so
+    /// every real build keeps the queue's size refusal for a message loop (the IR does not lower a loop yet).
+    pub(in crate::control) static LOOPS_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// May this build emit a [`QStmt::Loop`]? Only a unit test that set [`LOOPS_TEST`]; `false` for every real build.
+fn loops_on() -> bool {
+    #[cfg(test)]
+    if LOOPS_TEST.with(|c| c.get()) {
+        return true;
+    }
+    false
+}
+
 /// The smallest flat body (statements, every call expanded) kept as a function when it is reached from >= 2 places.
 /// A smaller one is inlined at each site: `metro`'s own tick (libs/pd/metro.pd: a `Sched` + its outlet, reached from
 /// the start bang and from every tick) would otherwise turn every metro patch's 2-statement tail into a call.
@@ -1127,6 +1144,12 @@ fn bq_mkfn_domains(
         };
         let (sim, sig_cells, osc_cells, _envs, snaps) = bq_pass(patch, c, 0, syms.clone())?;
         let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
+        if let Some(e) = super::bounds::loop_writes_refusal(
+            &sim.targets,
+            "Rule I range (`range.rs`) of the `makefilename` domains",
+        ) {
+            return Err(e);
+        }
         let facts = super::range_facts(&sim.targets, &sim.cells, &ext, &ranges);
         let nd = mkfn_domains(&sim.targets, &sim.mkfn.probe_tabs, facts.as_ref());
         syms = sim.syms.clone();
@@ -1290,8 +1313,8 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         mkfn: c.mkfn.clone(),
         txt: c.txt.clone(),
         name_cells: HashMap::new(),
-        // Cycle 225 (w1-poly-loop-plan): never on the real build path (A2 turns it on with the IR lowering).
-        allow_loops: false,
+        // Off on the real build path (the IR does not lower a loop yet); a unit test turns it on ([`LOOPS_TEST`]).
+        allow_loops: loops_on(),
         active: Vec::new(),
     }
 }
@@ -2015,11 +2038,9 @@ fn bq_delay_bounds(
     pd_pipe: &HashSet<u32>,
 ) -> Result<Option<f64>, String> {
     let nd = delays.len();
-    // Cycle 225 (w1-poly-loop-plan): the pending-slot fixed point and the timing rules below (bounds.rs, t4.rs,
-    // timed.rs, range.rs, pipebound.rs, rule_t.rs) read a finite straight-line / branching flat body; a `QStmt::Loop`
-    // (a run-time-counted synchronous loop) would break their fixed points, so a plan holding one is refused here,
-    // naming the pending-slot analysis. No real patch builds a loop (`QSim::allow_loops` is false), so this never
-    // fires on the real path; a hand-built test plan reaches it.
+    // A `QStmt::Loop` (a run-time-counted synchronous loop) is accepted by the pending-slot fixed point below only
+    // when its body enqueues nothing (bounds.rs `bounds_loop_refusal`, which names the rule), and by the timing rules
+    // only when it writes no cell (`timing_loop_refusal`, checked where a timing rule is consulted).
     for t in targets.iter() {
         if let Some(e) = super::bounds::bounds_loop_refusal(&t.body) {
             return Err(e);
@@ -2103,6 +2124,11 @@ fn bq_delay_bounds(
             };
             if let Some(d) = (0..nd).find(|d| hi[*d] > lim(*d)) {
                 if hi[d] != u32::MAX && !timed.contains_key(&d) && !wide.contains(&d) {
+                    if let Some(e) =
+                        super::bounds::loop_writes_refusal(targets, super::bounds::TIMING_RULES)
+                    {
+                        return Err(e);
+                    }
                     if let Some(b) = bq_timing_bound(
                         targets,
                         &sim.cells,

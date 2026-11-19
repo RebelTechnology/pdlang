@@ -59,6 +59,8 @@ impl ControlPlan {
         // Cycle 76 (w1-fm12): a unit test's per-thread Rule I switch follows the build onto that thread.
         #[cfg(test)]
         let sw = RANGE_SWITCH_TEST.with(|c| c.get());
+        #[cfg(test)]
+        let loops = super::build_queue::LOOPS_TEST.with(|c| c.get());
         // The written-text line capacity (`--text-line-cap`) is a per-thread setting too: it follows the build.
         let cap = text_line_cap();
         std::thread::scope(|s| {
@@ -67,6 +69,8 @@ impl ControlPlan {
                 .spawn_scoped(s, move || {
                     #[cfg(test)]
                     RANGE_SWITCH_TEST.with(|c| c.set(sw));
+                    #[cfg(test)]
+                    super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
                     with_text_line_cap(cap, || {
                         Self::build_on_stack(patch)
                             .and_then(|p| Self::check_pd_table_lists(patch, p))
