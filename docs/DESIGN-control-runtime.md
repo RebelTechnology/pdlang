@@ -3655,7 +3655,22 @@ cells libpd / pdlang mode use, `QStmt::StoreAt` / `QE::CellAt`; no new variant).
 for `HV_N_SIMD` 1, the build pdlang models), stores inlet 0's float at that index, and takes `set` of its own table as
 a no-op; `QSim::send_hv_tabread` reads the cells when `mtab_init` holds the table (the index has already been clamped
 by tabread.pd's `max 0` / `min`). Refused by name (`HV_TABWRITE_Q_REFUSAL`, `HV_TABWRITE_SET_REFUSAL`): an undeclared,
-empty, `@hv_table`, `$`-named or sub-patch table, a patch that also has `tabwrite~`, a `set` of another table. libpd /
+empty, `@hv_table`, unresolved-`$`-named table, a table written or read from another canvas than its declaration, a patch that also has `tabwrite~`, a `set` of another table. libpd /
 pdlang mode IR is unchanged; the release irdiff over the default rows differs only on rows whose plan holds a control
 `tabwrite` in hvcc mode. Unit tests: `control/hvtabq_tests.rs`.
+
+## 75. The `$0-` table of an abstraction instance on the queue (D7, B131 poly shape B step B2)
+
+libs/pd/poly.pd keeps its voice state in `table $0-pitches $1` and writes and reads it with `tabwrite $0-pitches` /
+`tabread $0-pitches` inside the one abstraction. The loader resolves `\$0` per abstraction instance (1001 for the root,
+then one number per instance in parse order) and `\$1` from the instance's arguments, so by the time
+`bq_hv_mtab_init` runs the table has a plain name (`1003-t`) and its boxes sit in the instance's own flattened canvas
+(`node.index / SUB_BASE`, `pdparse`). The queue path of section 74 is therefore unchanged: the predicate is that the
+`table` object, each `tabwrite` and each `tabread` of the name share one canvas, and each canvas-and-name pair owns its
+cells (`QSim::mtab`, one range per name), so two instances of one abstraction get two independent tables, as hvcc's
+`$0` does. A name keeps its refusal when the declaration and a writer or reader are in different canvases (the top
+patch's `table tq` written by an abstraction), when a `$` is still in the name, and for the shapes of section 74.
+An `#X array` table has no canvas in `ArrayDecl`, so it counts as the top patch's. Probes and the refused shape:
+`harness/testdata/hvtabqabs-cycle230/`. Unit tests: `control/hvtabq_tests.rs`. `poly` itself keeps `POLY_HV_REFUSAL`
+until its body is spliced.
 

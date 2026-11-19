@@ -238,11 +238,22 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    index past it or negative reads the end or the start. A `set` of the writer's own table is a no-op (`hq229j`).
    Still refused, each by name under `HV_TABWRITE_Q_REFUSAL` (`bq_hv_mtab_init`; unit tests in
    `control/hvtabq_tests.rs`): a `tabwrite` of a table the patch does not declare, of a zero-length table, of an
-   `@hv_table`, with no or several arguments, a `$` in the name, inside a sub-patch (the `$0-` tables of poly.pd and
-   the abstraction splice are step B2), and in a patch that also has a `tabwrite~`; a `set` naming another table
+   `@hv_table`, with no or several arguments, a `$` the load left unresolved in the name, in a canvas other than the
+   table's declaration (or with a `tabread` of it in another canvas), and in a patch that also has a `tabwrite~`; a
+   `set` naming another table
    (`HV_TABWRITE_SET_REFUSAL`; a statically proven write past the end after a `set` keeps its static refusal,
    `r50_04`, `r50_09`). A signal reader (`tabread~` and kin) of a written table keeps its own refusal.
    Not probed: the index inlet's `hv_uint32_t` cast of a float of 2^32 or more (C undefined behaviour, as `r50_09`).
+   Shape B step B2 (the `$0-` tables of an abstraction instance) is done: `harness/testdata/hvtabqabs-cycle230/`
+   (five lowered probes `hq230a`-`e`, gated through `paramvec-rows.txt`, line-exact vs hvcc native and emcc; one refused
+   probe `hq230f`). The loader resolves `table \$0-t \$1` of each abstraction instance to its own name (`$0` of the
+   instance, from 1001) and the parser flattens the instance into its own canvas (node index / `SUB_BASE`), so the
+   rule is one predicate: the `table` object, every `tabwrite` and every `tabread` of the name sit in one canvas
+   (`bq_hv_mtab_init`). Lowered: that shape in an abstraction instance or a plain sub-patch (`hq230a`-`d`); two instances
+   of one abstraction own two tables with two names and two cell ranges (`hq230e`). Refused by name: a table declared
+   in one canvas and written (or read) in another, e.g. the top patch's `table tq` written by an abstraction
+   (`hq230f`; the refusal text names the two canvases); an `#X array` table counts as the top patch's. `poly` itself
+   keeps `POLY_HV_REFUSAL` (its body is spliced in the next step).
    `poly`'s row in `harness/hvcc-scope.tsv` and `check_hv_poly`'s refusal (`poly_tests.rs`) stay as they are and move
    only once shape B (the `$0`-named voice tables) is lowered too, then poly.pd's body is spliced and test_poly joins
    `ctlvec-pdlang` (B131).
