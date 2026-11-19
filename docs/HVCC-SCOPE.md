@@ -163,6 +163,30 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    or a loop statement in `QStmt` plus a change in the simulator (`qsim.rs`) and the statement set (`queue.rs`). hvcc runs the loop as plain C recursion (`cIf_<spigot>_sendMessage` -> right outlet to the
    outlet first, then `+ 1` -> `f` -> `t f f` ...), output 0 .. N-1 in ascending order, with the stack as
    its only depth limit: N = 10000 runs, N = 30000 and 100000 segfault (exit -11) on the image's 8 MB stack.
+   Cycle 224 (w1-poly-count-loop, step 1 of 2) attempted shape A (the counting loop) and did not lower it: the
+   blocker is not localised to the simulator, it is the queue's **flat-program invariant**. `build_queue::bq_passes`
+   runs the generation twice: pass 0 (no memo) builds the FULLY UNROLLED flat body that every analysis reads
+   (`QTarget::body`: the pending-slot fixed point in `bounds.rs`, the timing bounds in `t4.rs` / `timed.rs`, the
+   range analysis in `range.rs`, the pipe bound in `pipebound.rs`, the flush check), and `share_plan` (build_queue.rs)
+   CHECKS with `canon_text` that pass 1's shared body (`QStmt::Call` into `procs`) expands bit-for-bit back to pass 0's
+   flat body. Pass 0 runs FIRST and refuses at `MAX_DEPTH` (256, `sim.rs`) before pass 1's busy-key path is ever
+   reached, so the loop cannot be confined to a self-call in pass 1 (the suggested "a proc may call itself in tail
+   position"): pass 0 must itself stop unrolling and emit a bounded loop. That makes a `QStmt::Loop` / `QStmt::Recur`
+   (or a self tail-call) a cross-cutting change, not an additive one: (a) `QSim::send` / `send_plain` / `send_inner`
+   (`qsim.rs`) must gain cycle detection on the active send key in BOTH passes plus a sound tail-position proof (the
+   recursive send is the last statement on its path up to the loop header; the count flows as the message float
+   parameter, not a cell, and the recursion sits inside the `spigot`'s `If` then-arm, so the proof must hold through
+   nested `If`s); (b) the flat-body analyses above (`bounds.rs`, `t4.rs`, `range.rs`, `pipebound.rs`) and
+   `share_plan` / `proc_flat_size` / `splice` / `canon_text` (build_queue.rs) must each reason over a loop whose trip
+   count is a run-time host value, where today they assume a finite straight-line / branching body; (c) the IR walker
+   `QGen::stmts` (`queue_gen.rs`) maps each local to an immutable SSA `FloatValue` and its `QStmt::If` lowering has
+   every arm fall through to a merge block, so a loop-carried value needs alloca'd / phi'd mutable slots and the `If`
+   arms need a terminator check (a `Recur` in a then-arm branches to the loop header, not the merge). The two
+   `QStmt` variants were prototyped and reverted; the match-arm fan-out the task predicted was confirmed by building
+   (non-exhaustive errors in `queue.rs`'s `QMachine::walk` and `build_queue.rs`, with `bounds.rs` / `t4.rs` /
+   `range.rs` / `pipebound.rs` / `queue_gen.rs` behind them). Evidence: the loop repo's
+   `evidence/cycle224-worker1-c1mt60dw/` (`queue-diag-before.txt`, the match-arm build log). Shape B (control
+   `tabwrite` / `tabread` of the `$0`-named tables) is unchanged and still refused.
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done
