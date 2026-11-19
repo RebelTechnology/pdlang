@@ -393,7 +393,7 @@ fn build_graph_module_inner<'ctx>(
         &mut lops_order,
         &mut noises_order,
     )?;
-    let fb = bgm_feedback(
+    let mut fb = bgm_feedback(
         patch,
         &srp,
         &mut oscs_order,
@@ -412,6 +412,14 @@ fn build_graph_module_inner<'ctx>(
         patch,
         &srp,
         qthr_nodes,
+        &mut oscs_order,
+        &mut lops_order,
+        &mut noises_order,
+    )?;
+    bgm_feedback_close(
+        patch,
+        &srp,
+        &mut fb,
         &mut oscs_order,
         &mut lops_order,
         &mut noises_order,
@@ -844,33 +852,56 @@ fn bgm_roots(
 
 /// Phase 4: each interned s~ var's and block ring's input and each used delay table's writer input, repeated until
 /// none grows; then the interned lists.
-#[allow(clippy::needless_borrow)]
 fn bgm_feedback(
     patch: &Patch,
     srp: &SendRecvPlan,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+) -> Result<BgmFb, String> {
+    let mut fb = BgmFb {
+        var_inputs: Vec::new(),
+        blk_inputs: Vec::new(),
+        del_tables: Vec::new(),
+        del_inputs: Vec::new(),
+        var_sends: Vec::new(),
+        blk_sends: Vec::new(),
+        del_used: Vec::new(),
+        vd_used: Vec::new(),
+    };
+    bgm_feedback_close(patch, srp, &mut fb, oscs_order, lops_order, noises_order)?;
+    Ok(fb)
+}
+
+/// Resolves what the vars, block rings and delay tables interned so far still lack (`fb` is extended in place and its
+/// interned lists refreshed), repeating until none grows. Phase 4 runs it once after the dac~ trees; it runs again after
+/// the last phase that resolves a tree (`bgm_tabs`), because a signal -> control input or a table writer's input can
+/// read an `r~` / `catch~` whose var or ring no earlier tree interned: that var's `s~` input and its sample-start seed
+/// must exist for the read to evaluate.
+#[allow(clippy::needless_borrow)]
+fn bgm_feedback_close(
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    fb: &mut BgmFb,
     mut oscs_order: &mut Vec<(usize, f64)>,
     mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
     mut noises_order: &mut Vec<usize>,
-) -> Result<BgmFb, String> {
+) -> Result<(), String> {
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).
-    let mut var_inputs: Vec<Signal> = Vec::new();
-    let mut blk_inputs: Vec<Signal> = Vec::new();
     // Delay lines (cycle 32): the tables of every reached delread~, in
     // first-use order, and each table's writer input (resolved AFTER the dac~
     // trees and s~ vars, so no prior patch's slot order changes; a writer's
     // input may reach more readers of its own table — feedback — hence the loop).
     let dp = &srp.delay;
-    let mut del_tables: Vec<usize> = Vec::new();
-    let mut del_inputs: Vec<Option<Signal>> = Vec::new();
     // Cycle 96 (w2-delsr, B15): a writer's input can intern a var of its own (`r~` into a `delwrite~`: the previous
     // sample's value, pre-seeded at the sample start), and a var's input can reach more delay reads; the two loops
     // therefore repeat until neither grows (a patch with no `s~` / `r~` or no delay line runs each loop once, as before).
     loop {
-        while var_inputs.len() < srp.vars.borrow().len() {
-            let s = srp.vars.borrow()[var_inputs.len()];
-            var_inputs.push(resolve_signal(
+        while fb.var_inputs.len() < srp.vars.borrow().len() {
+            let s = srp.vars.borrow()[fb.var_inputs.len()];
+            fb.var_inputs.push(resolve_signal(
                 patch,
                 s,
                 0,
@@ -881,9 +912,9 @@ fn bgm_feedback(
             )?);
         }
         // Cycle 125 (pd modes): each block ring's writer input (resolving one may intern more rings or vars).
-        while blk_inputs.len() < srp.blocks.borrow().len() {
-            let s = srp.blocks.borrow()[blk_inputs.len()];
-            blk_inputs.push(resolve_signal(
+        while fb.blk_inputs.len() < srp.blocks.borrow().len() {
+            let s = srp.blocks.borrow()[fb.blk_inputs.len()];
+            fb.blk_inputs.push(resolve_signal(
                 patch,
                 s,
                 0,
@@ -896,29 +927,29 @@ fn bgm_feedback(
         loop {
             for ri in dp.used.borrow().iter() {
                 let t = dp.readers[*ri].table;
-                if !del_tables.contains(&t) {
-                    del_tables.push(t);
+                if !fb.del_tables.contains(&t) {
+                    fb.del_tables.push(t);
                 }
             }
             // vd~ tables (cycle 33) after every fixed-reader table: a patch without
             // vd~ keeps its table order (and IR) unchanged.
             for vi in dp.used_vd.borrow().iter() {
                 let t = dp.vds[*vi].table;
-                if !del_tables.contains(&t) {
-                    del_tables.push(t);
+                if !fb.del_tables.contains(&t) {
+                    fb.del_tables.push(t);
                 }
             }
-            if del_inputs.len() == del_tables.len() {
+            if fb.del_inputs.len() == fb.del_tables.len() {
                 break;
             }
-            let tb = &dp.tables[del_tables[del_inputs.len()]];
+            let tb = &dp.tables[fb.del_tables[fb.del_inputs.len()]];
             if tb.bare.is_some() {
                 // Bare vd~ table (cycle 33): never written, no input.
-                del_inputs.push(None);
+                fb.del_inputs.push(None);
                 continue;
             }
             let w = tb.writer;
-            del_inputs.push(Some(resolve_signal(
+            fb.del_inputs.push(Some(resolve_signal(
                 patch,
                 w,
                 0,
@@ -928,26 +959,17 @@ fn bgm_feedback(
                 &srp,
             )?));
         }
-        if var_inputs.len() == srp.vars.borrow().len()
-            && blk_inputs.len() == srp.blocks.borrow().len()
+        if fb.var_inputs.len() == srp.vars.borrow().len()
+            && fb.blk_inputs.len() == srp.blocks.borrow().len()
         {
             break;
         }
     }
-    let var_sends: Vec<usize> = srp.vars.borrow().clone();
-    let blk_sends: Vec<usize> = srp.blocks.borrow().clone();
-    let del_used: Vec<usize> = dp.used.borrow().clone();
-    let vd_used: Vec<usize> = dp.used_vd.borrow().clone();
-    Ok(BgmFb {
-        var_inputs,
-        blk_inputs,
-        del_tables,
-        del_inputs,
-        var_sends,
-        blk_sends,
-        del_used,
-        vd_used,
-    })
+    fb.var_sends = srp.vars.borrow().clone();
+    fb.blk_sends = srp.blocks.borrow().clone();
+    fb.del_used = dp.used.borrow().clone();
+    fb.vd_used = dp.used_vd.borrow().clone();
+    Ok(())
 }
 
 // Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
