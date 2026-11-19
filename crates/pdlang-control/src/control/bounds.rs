@@ -51,7 +51,8 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
 /// real `poly` / `pc223*` patches never build a loop ([`super::qsim::QSim::allow_loops`] is false), so this is
 /// reached only by a hand-built test plan. A2 (the IR task) gives the pending bound a loop rule.
 pub(super) fn bounds_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal("pending-slot bound (`bounds.rs`)"))
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("pending-slot bound (`bounds.rs`)"))
 }
 
 /// Every statement of `body`, If arms included, with whether it is at top level.

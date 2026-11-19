@@ -16,7 +16,8 @@ mod t4_cycle157_tests;
 /// body as run once). Reached only by a hand-built test plan (`QSim::allow_loops` is false for every real patch).
 #[cfg(test)]
 pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal("T4 counting bound (`t4.rs`)"))
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("T4 counting bound (`t4.rs`)"))
 }
 
 // ---- cycle 78 (w1-fm14, B77 (a)): T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches

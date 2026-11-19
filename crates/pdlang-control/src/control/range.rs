@@ -11,7 +11,8 @@ use super::{
 /// Reached only by a hand-built test plan (`QSim::allow_loops` is false for every real patch).
 #[cfg(test)]
 pub(super) fn range_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal("Rule I range (`range.rs`)"))
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("Rule I range (`range.rs`)"))
 }
 
 // ---- cycle 76 (w1-fm12, B77 (a), ESCALATE E1): Rule I -- the pending bound under the DECLARED parameter range ------

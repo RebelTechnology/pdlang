@@ -947,7 +947,7 @@ impl<'a> QSim<'a> {
             inlet,
             shape: shape.clone(),
         };
-        if self.active.iter().any(|k| *k == key) {
+        if self.active.contains(&key) {
             // Re-entry: jump to the loop header with the carried floats. Tail position is proven by the header.
             let r = self.push(out, QStmt::Recur(carried));
             return Ok(Some(r));

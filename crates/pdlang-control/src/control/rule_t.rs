@@ -12,7 +12,8 @@ use super::{
 /// hand-built test plan (`QSim::allow_loops` is false for every real patch).
 #[cfg(test)]
 pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
-    super::sim::body_has_loop(body).then(|| super::sim::loop_analysis_refusal("Rule T timing (`rule_t.rs`)"))
+    super::sim::body_has_loop(body)
+        .then(|| super::sim::loop_analysis_refusal("Rule T timing (`rule_t.rs`)"))
 }
 
 // ---- cycle 77 (w1-fm13, B77 (a)): Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
