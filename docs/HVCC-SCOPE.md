@@ -224,6 +224,25 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    no print to trace. The load-fed `sig~` probes `pc223e`/`f`/`g` still do not compile: their signal path takes the
    static load-time schedule, which refuses the `spigot` ("value computation is not modelled"), though the queue
    builds the loop. Their future audio gating is B131's `.audio.txt` line.
+   Shape B step B1 (control `tabwrite` / `tabread` over a plain-named table, hvcc mode) is done:
+   `harness/testdata/hvtabq-cycle229/` (10 probes, gated in `param_vectors` through `paramvec-rows.txt`, trace
+   line-exact vs hvcc native and emcc). The queue splices libs/pd/tabwrite.pd and tabread.pd for a control `tabwrite` /
+   `tabread` of a table the top patch declares (`queue_tabwrite`, `queue_tabread`); the table of a written name lives
+   in queue cells (`bq_hv_mtab_init`, the pd-mode `QSim::mtab` machinery, `QStmt::StoreAt` / `QE::CellAt`; no new
+   variant) and the two primitives follow hvcc's C, read in hvcc's `HvControlTabwrite.c` / `HvControlTabread.c`:
+   `__tabwrite`'s index inlet takes a float `f >= 0` with `(hv_uint32_t) f` below the table's size (HV_N_SIMD 1, the
+   build pdlang models: its length) and ignores any other value (the index stays); inlet 0 stores a float at the
+   current index (0 at creation, no resize, no clamp); `__tabread` reads `buffer[(hv_uint32_t) f]` for a float already
+   clamped to `0 .. n - 1` by tabread.pd's `max 0` / `min`, so an index never written reads the declared value
+   (`hq229c`), a write index past the end or negative leaves the index alone (`hq229e`, `g`, `i`, `h`) and a read
+   index past it or negative reads the end or the start. A `set` of the writer's own table is a no-op (`hq229j`).
+   Still refused, each by name under `HV_TABWRITE_Q_REFUSAL` (`bq_hv_mtab_init`; unit tests in
+   `control/hvtabq_tests.rs`): a `tabwrite` of a table the patch does not declare, of a zero-length table, of an
+   `@hv_table`, with no or several arguments, a `$` in the name, inside a sub-patch (the `$0-` tables of poly.pd and
+   the abstraction splice are step B2), and in a patch that also has a `tabwrite~`; a `set` naming another table
+   (`HV_TABWRITE_SET_REFUSAL`; a statically proven write past the end after a `set` keeps its static refusal,
+   `r50_04`, `r50_09`). A signal reader (`tabread~` and kin) of a written table keeps its own refusal.
+   Not probed: the index inlet's `hv_uint32_t` cast of a float of 2^32 or more (C undefined behaviour, as `r50_09`).
    `poly`'s row in `harness/hvcc-scope.tsv` and `check_hv_poly`'s refusal (`poly_tests.rs`) stay as they are and move
    only once shape B (the `$0`-named voice tables) is lowered too, then poly.pd's body is spliced and test_poly joins
    `ctlvec-pdlang` (B131).

@@ -216,10 +216,10 @@ fn a_read_only_table_keeps_its_constant_results() {
 
 #[test]
 fn hvcc_mode_is_unchanged() {
-    // hvcc has no `array`: the class stays refused there, over a written table (whose `tabwrite` hvcc's queue refuses
-    // first, as on master) and over a read-only one.
+    // hvcc has no `array`: the class stays refused there, over a written table (the control `tabwrite` of which the
+    // queue now lowers, so the `array` is the first refusal) and over a read-only one.
     let e = refusal(&pt(METRO_RANGE, CompatMode::Hvcc));
-    assert!(e.contains("`tabwrite` (node 9): is not lowered"), "{}", e);
+    assert!(e.contains("`array` (node 11): is not lowered"), "{}", e);
     let body = "#X obj 0 0 table tt 4;\n#X obj 0 0 loadbang;\n#X obj 0 0 array sum tt;\n#X obj 0 0 print s;\n\
                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let e = refusal(&pt(body, CompatMode::Hvcc));

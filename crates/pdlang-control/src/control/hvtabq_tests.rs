@@ -1,0 +1,200 @@
+//! A control `tabwrite` and `tabread` over a patch table on the hvcc-mode run-time queue: the table's points live in
+//! queue cells, written by hvcc's `cTabwrite` rules (the index inlet takes a float `f >= 0` below the size; inlet 0
+//! stores at the current index) and read through libs/pd/tabread.pd's clamp. The probes are
+//! `harness/testdata/hvtabq-cycle229/` (gated against hvcc's own build).
+
+use super::build_queue::{bq_hv_mtab_init, HV_TABWRITE_Q_REFUSAL};
+use super::hvcc_test::parse_patch_file;
+use super::qsim::HV_TABWRITE_SET_REFUSAL;
+use super::*;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+fn pp(body: &str) -> Patch {
+    parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses")
+}
+
+/// Nodes: 0 `table tq N`, 1 `r wv`, 2 `r wi`, 3 `r rd`, 4 `tabwrite tq`, 5 `tabread tq`, 6 `print R`.
+fn body(table: &str) -> String {
+    format!(
+        "#X obj 0 0 {};\n#X obj 0 0 r wv @hv_param -100 100 0;\n#X obj 0 0 r wi @hv_param -100 100 0;\n\
+         #X obj 0 0 r rd @hv_param -100 100 0;\n#X obj 0 0 tabwrite tq;\n#X obj 0 0 tabread tq;\n\
+         #X obj 0 0 print R;\n#X connect 1 0 4 0;\n#X connect 2 0 4 1;\n#X connect 3 0 5 0;\n\
+         #X connect 5 0 6 0;\n",
+        table
+    )
+}
+
+fn plan(b: &str) -> QueuePlan {
+    build_queue(&pp(b)).expect("lowered")
+}
+
+fn send(name: &str, f: f32) -> HostEvent {
+    Ok((hv_hash_str(name), 0.0, vec![f]))
+}
+
+/// The floats the reference machine prints for a host event list.
+fn prints(q: &QueuePlan, ev: &[HostEvent]) -> Vec<f32> {
+    q.run_host(48000.0, ev)
+        .0
+        .into_iter()
+        .map(|(_, _, v)| match v.as_slice() {
+            [TVal::F(x)] => *x,
+            other => panic!("not one float: {:?}", other),
+        })
+        .collect()
+}
+
+/// The plan holds the table's points in queue cells (zeros here), not as a read-only table.
+#[test]
+fn plan_holds_the_tables_cells() {
+    let q = plan(&body("table tq 8"));
+    assert_eq!(q.mtabs.len(), 1);
+    let (name, base, len) = q.mtabs[0].clone();
+    assert_eq!((name.as_str(), len), ("tq", 8));
+    assert!(q.cells[base as usize..(base + len) as usize]
+        .iter()
+        .all(|c| *c == 0.0));
+    assert!(q.tables.is_empty(), "no read-only copy: {:?}", q.tables);
+}
+
+/// A table declared with data starts from it; a read of an index nothing wrote gives it.
+#[test]
+fn declared_data_is_the_start() {
+    let t = "#N canvas 0 22 450 278 (subpatch) 0;\n#X array tq 3 float 3;\n#A 0 1.5 2.5 3.5;\n\
+             #X coords 0 1 3 -1 200 140 1;\n#X restore 0 0 graph;\n";
+    let b = body("table zz 1").replacen("#X obj 0 0 table zz 1;\n", t, 1);
+    let q = plan(&b);
+    let (_, base, len) = q.mtabs[0].clone();
+    assert_eq!(
+        q.cells[base as usize..(base + len) as usize],
+        [1.5, 2.5, 3.5]
+    );
+    let ev = vec![send("rd", 2.0), Err(8)];
+    assert_eq!(prints(&q, &ev), vec![3.5]);
+}
+
+/// Write then read the same index, a second index, an overwrite, and the last index.
+#[test]
+fn write_then_read() {
+    let q = plan(&body("table tq 8"));
+    let ev = vec![
+        send("wi", 3.0),
+        send("wv", 42.0),
+        send("rd", 3.0),
+        send("wi", 7.0),
+        send("wv", 9.0),
+        send("wv", 10.0),
+        send("rd", 7.0),
+        send("rd", 3.0),
+        send("rd", 4.0),
+        Err(8),
+    ];
+    assert_eq!(prints(&q, &ev), vec![42.0, 10.0, 42.0, 0.0]);
+}
+
+/// An index past the end, a negative one and a NaN-free fraction: the write index changes only for `0 <= f < size`
+/// and truncates; a read clamps (tabread.pd's `max 0` / `min`).
+#[test]
+fn index_rules() {
+    let q = plan(&body("table tq 4"));
+    let ev = vec![
+        send("wi", 2.7),
+        send("wv", 6.0),
+        send("wi", 4.0),
+        send("wv", 7.0),
+        send("wi", -1.0),
+        send("wv", 8.0),
+        send("rd", 2.0),
+        send("rd", 9.0),
+        send("rd", -3.0),
+        send("rd", 0.0),
+        Err(8),
+    ];
+    assert_eq!(prints(&q, &ev), vec![8.0, 0.0, 0.0, 0.0]);
+}
+
+/// A table of one point.
+#[test]
+fn table_of_one_point() {
+    let q = plan(&body("table tq 1"));
+    let ev = vec![send("wi", 1.0), send("wv", 3.0), send("rd", 5.0), Err(8)];
+    assert_eq!(prints(&q, &ev), vec![3.0]);
+}
+
+/// `set` of the writer's own table is a no-op; another table is refused with its text.
+#[test]
+fn set_own_table_noop_other_refused() {
+    let own = format!(
+        "{}#X msg 0 0 set tq;\n#X obj 0 0 r st @hv_param 0 1 0;\n#X connect 8 0 7 0;\n#X connect 7 0 4 0;\n",
+        body("table tq 4")
+    );
+    let q = plan(&own);
+    let ev = vec![
+        send("wi", 2.0),
+        send("st", 1.0),
+        send("wv", 7.0),
+        send("rd", 2.0),
+        Err(8),
+    ];
+    assert_eq!(prints(&q, &ev), vec![7.0]);
+    let other = format!(
+        "{}#X obj 0 0 table tz 4;\n#X msg 0 0 set tz;\n#X obj 0 0 r st @hv_param 0 1 0;\n\
+         #X connect 9 0 8 0;\n#X connect 8 0 4 0;\n",
+        body("table tq 4")
+    );
+    let e = build_queue(&pp(&other)).expect_err("refused");
+    assert!(e.contains(HV_TABWRITE_SET_REFUSAL), "{}", e);
+}
+
+/// Each shape the queue leaves refused names its cause under [`HV_TABWRITE_Q_REFUSAL`].
+#[test]
+fn refused_shapes_name_their_cause() {
+    let cases: [(&str, &str); 6] = [
+        // a table the patch does not declare
+        (
+            "#X obj 0 0 tabwrite nope;\n#X obj 0 0 table tq 4;\n",
+            "`nope` is not a table of the patch",
+        ),
+        // a table with no points
+        (
+            "#X obj 0 0 table tq;\n#X obj 0 0 tabwrite tq;\n",
+            "`tq` has no points",
+        ),
+        // a table the host can also write
+        (
+            "#X obj 0 0 table tq 4 @hv_table;\n#X obj 0 0 tabwrite tq;\n",
+            "an `@hv_table`",
+        ),
+        // no table name
+        (
+            "#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite;\n",
+            "it names no table",
+        ),
+        // two arguments
+        (
+            "#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite tq tq;\n",
+            "not one plain table name",
+        ),
+        // a signal writer in the same patch
+        (
+            "#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite tq;\n#X obj 0 0 tabwrite~ tq;\n",
+            "also has a `tabwrite~`",
+        ),
+    ];
+    for (b, why) in cases {
+        let e = bq_hv_mtab_init(&pp(b)).expect_err(b);
+        assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}: {}", b, e);
+        assert!(e.contains(why), "{}: {}", b, e);
+    }
+}
+
+/// A writer inside a sub-patch is refused by name (the `$0-` tables of abstractions are a later step).
+#[test]
+fn writer_in_a_sub_patch_is_refused() {
+    let b = "#X obj 0 0 table tq 4;\n#N canvas 0 22 450 278 sub 0;\n#X obj 0 0 tabwrite tq;\n\
+             #X restore 0 0 pd sub;\n";
+    let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
+    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
+    assert!(e.contains("inside a sub-patch"), "{}", e);
+}

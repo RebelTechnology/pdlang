@@ -2449,7 +2449,11 @@ pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>
         if d.len == 0 {
             return refuse(&format!("`{}` has no points", name));
         }
-        if patch.nesting.get(&n.index).is_some_and(|(depth, _)| *depth > 1) {
+        if patch
+            .nesting
+            .get(&n.index)
+            .is_some_and(|(depth, _)| *depth > 1)
+        {
             return refuse("the box is inside a sub-patch or abstraction");
         }
         if name.contains('$') {
@@ -2460,7 +2464,9 @@ pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>
             .iter()
             .any(|m| m.kind == NodeKind::Object && m.name == "tabwrite~")
         {
-            return refuse("the patch also has a `tabwrite~`, which writes a table through the signal path");
+            return refuse(
+                "the patch also has a `tabwrite~`, which writes a table through the signal path",
+            );
         }
         out.insert(name, d.init.clone());
     }
