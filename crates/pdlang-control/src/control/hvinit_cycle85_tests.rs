@@ -291,7 +291,22 @@ fn until_arg_and_symbolatom_text() {
         "{H}#X obj 20 20 loadbang;\n#X msg 20 40 symbol foo;\n#X symbolatom 20 60 10 0 0 0 - - -;\n\
          #X obj 20 80 print o0;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n"
     );
-    let e = build(&sa).unwrap_err();
-    assert!(e.contains(SYMBOLATOM_REFUSAL), "{}", e);
-    assert!(!e.contains("host input"), "{}", e);
+    // hvcc mode lowers it (libs/pd/symbolatom.pd = [symbol $1]): the `symbol foo` message is forwarded to the print.
+    assert_eq!(
+        symbolatom_cycle221_tests::lines(&sa),
+        vec!["o0: symbol foo"]
+    );
+    // the pd modes keep the refusal
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = crate::pdparse::parse_patch(&sa).expect("parses");
+        p.compat = mode;
+        let e = ControlPlan::build(&p).unwrap_err();
+        assert!(e.contains(SYMBOLATOM_REFUSAL), "{}", e);
+        assert!(!e.contains("host input"), "{}", e);
+    }
 }
+
+mod symbolatom_cycle221_tests;

@@ -183,12 +183,12 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 | 15 | `tgl` (control) | 22 | 12 | 7 | 0 | 3 | 0 | no | [harness/forms/tgl.md](../harness/forms/tgl.md) |
 | 15 | `bng` (control) | 14 | 12 | 1 | 0 | 1 | 0 | no | [harness/forms/bng.md](../harness/forms/bng.md) |
 | 15 | `floatatom` (control) | 15 | 11 | 3 | 0 | 1 | 0 | no | [harness/forms/floatatom.md](../harness/forms/floatatom.md) |
-| 15 | `symbolatom` (control) | 8 | 0 | 8 | 0 | 0 | 0 | no | [harness/forms/symbolatom.md](../harness/forms/symbolatom.md) |
+| 15 | `symbolatom` (control) | 8 | 8 | 0 | 0 | 0 | 0 | yes | [harness/forms/symbolatom.md](../harness/forms/symbolatom.md) |
 | 15 | `nbx` (control) | 16 | 11 | 4 | 0 | 1 | 0 | no | [harness/forms/nbx.md](../harness/forms/nbx.md) |
 | 15 | `hsl` (control) | 16 | 11 | 4 | 0 | 1 | 0 | no | [harness/forms/hsl.md](../harness/forms/hsl.md) |
 | 15 | `vsl` (control) | 16 | 11 | 4 | 0 | 1 | 0 | no | [harness/forms/vsl.md](../harness/forms/vsl.md) |
-| 15 | `loadbang` (control) | 17 | 6 | 9 | 1 | 1 | 0 | no | [harness/forms/loadbang_obj.md](../harness/forms/loadbang_obj.md) |
-| 15 | `until` (control) | 17 | 15 | 1 | 0 | 0 | 1 | no | [harness/forms/until.md](../harness/forms/until.md) |
+| 15 | `loadbang` (control) | 17 | 16 | 0 | 0 | 1 | 0 | yes | [harness/forms/loadbang_obj.md](../harness/forms/loadbang_obj.md) |
+| 15 | `until` (control) | 17 | 16 | 0 | 0 | 0 | 1 | no | [harness/forms/until.md](../harness/forms/until.md) |
 | 16 | `list append` (control) | 22 | 21 | 1 | 0 | 0 | 0 | no | [harness/forms/list_append.md](../harness/forms/list_append.md) |
 | 16 | `list prepend` (control) | 12 | 11 | 1 | 0 | 0 | 0 | no | [harness/forms/list_prepend.md](../harness/forms/list_prepend.md) |
 | 16 | `list split` (control) | 20 | 18 | 1 | 0 | 0 | 1 | no | [harness/forms/list_split.md](../harness/forms/list_split.md) |

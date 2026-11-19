@@ -91,12 +91,21 @@ fn unproven_shapes_are_left_alone() {
         "#X obj 0 0 loadbang;\n#X obj 0 0 s x;\n#X obj 0 0 {} x x {};\n#X connect 0 0 1 0;\n",
         HSL, TAIL
     ));
-    // an unnamed bng / tgl keeps its cycle-43 / cycle-47 path untouched; a connected symbolatom
+    // an unnamed bng / tgl keeps its cycle-43 / cycle-47 path untouched
     same(
         "#X obj 0 0 loadbang;\n#X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -1 -1 -1;\n\
               #X obj 0 0 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
     );
-    same("#X obj 0 0 loadbang;\n#X symbolatom 0 0 10 0 0 0 - - -;\n#X connect 0 0 1 0;\n");
+    // a connected symbolatom is libs/pd/symbolatom.pd's `__var` in hvcc mode only
+    let sa = "#X obj 0 0 loadbang;\n#X symbolatom 0 0 10 0 0 0 - - -;\n#X connect 0 0 1 0;\n";
+    let d = desugar_gui(&pp(sa));
+    assert_eq!(
+        class(&d, 1),
+        (NodeKind::Object, "@hv __symatom".into(), vec![])
+    );
+    let mut pd = pp(sa);
+    pd.compat = crate::pdparse::CompatMode::Libpd;
+    assert_eq!(class(&desugar_gui(&pd), 1).1, "symbolatom");
 }
 
 /// Inert: FED but its value never leaves -> a comment, its inputs dropped; an unconnected
