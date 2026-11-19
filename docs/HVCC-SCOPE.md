@@ -84,7 +84,7 @@ object", pdlang `unknown`). They need the user's abstraction or model; pdlang re
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
-| signal-rate table objects | `tabplay~` | "signal edge from `tabplay~` into the control object `print`: control that reads a signal is outside the static loadbang schedule" (its done-bang outlet; with no done edge: "a control edge into a signal object the queue does not drive", the message into its inlet; see section 5 point 1 for the three pieces left) | B88, B97 |
+| signal-rate table objects | `tabplay~` | done outlet into a control object: "signal edge from `tabplay~` outlet 1 into the control object `print`: B97, hvcc's done bang, is a signal-to-control dispatch pdlang does not lower in hvcc mode yet ..."; a driving message into its inlet 0: "message edge from `msg` into `tabplay~` inlet 0: pdlang does not lower `tabplay~` in hvcc mode yet (hvcc builds it from libs/pd/tabplay~.pd and `__tabread_stoppable~f`): it needs a run-time-queue signal target ... and the `__tabread_stoppable~f` player ..., which are one design" (see section 5 point 1 for the pieces left) | B88, B97 |
 | control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body; pdlang's run-time control queue now lowers its counting loop and its same-canvas voice tables, but two shapes remain unlowered: the voice tables ... are declared in the `poly` instance's top canvas and written and read ... inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` sub-patches ...; and the per-voice scan fans a `spigot`-gated message loop across the voices into a dispatch program the queue refuses as too large" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
 
 A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message edge into a signal-only object"
@@ -122,14 +122,20 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    order; a `set`, a second writer, a writer in a sub-patch, an `@hv_table` and readers on both sides are refused, each
    with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a table of fewer
    than 2 points, a signal into the phase inlet are refused, each with its cause). `tabplay~` is measured and still
-   refused (cycle 232, evidence `cycle232-worker1-4i2ut3a9/MEASURE.md`): no piece is lowerable alone. Every use sends it
-   a message (`bang`, a float onset, `stop`), refused as "a control edge into a signal object the queue does not drive"
-   because the queue has no hvcc-mode `tabplay~` target (`q_tabplay_target` is pd-mode only); the class itself is
-   "not lowered". What remains is one design: (a) a queue signal target with cells for onset / length / stop / start
-   from libs/pd/tabplay~.pd's control part (`__switchcase set bang stop`, the onset `__var` clamped by `max 0` /
-   `min` (n - 1), the `slice 1 2` length; `__switchcase` and `slice 1 1` already exist in `libs.rs`), (b) a hvcc-mode
-   `__tabread_stoppable~f` player in `eval/tabsig.rs` matched to `HvSignalTabread.c`, and (c) for the done-bang outlet
-   B97's signal-to-control edge (a dispatch from the signal function with an in-block stamp; only the per-process
+   refused (cycle 232, evidence `cycle232-worker1-4i2ut3a9/MEASURE.md`): no piece is lowerable alone. Cycle 233
+   (evidence `cycle233-worker1-r8z1ul8x/`) sharpened the refusal to a `tabplay~`-specific one naming the pieces left
+   and did not land (a) / (b): keeping them out of an unverifiable half-build is the step-5 exit, since neither is
+   observable (hence SNR-measurable against hvcc) without the other. A driving message into inlet 0 (`bang`, a float
+   onset, `stop`) is refused "pdlang does not lower `tabplay~` in hvcc mode yet (hvcc builds it from
+   libs/pd/tabplay~.pd and `__tabread_stoppable~f`): it needs a run-time-queue signal target ... and the
+   `__tabread_stoppable~f` player ..., which are one design" (`control/plan.rs` `HV_TABPLAY_INLET_REFUSAL`); the done
+   outlet into a control object is refused "B97, hvcc's done bang, is a signal-to-control dispatch ..."
+   (`HV_TABPLAY_DONE_REFUSAL`). What remains is one design: (a) a queue signal target with cells for onset / length /
+   stop / start from libs/pd/tabplay~.pd's control part (`__switchcase set bang stop`, the onset `__var` clamped by
+   `max 0` / `min` (n - 1), the `slice 1 2` length; `__switchcase` and `slice 1 1` already exist in `libs.rs`), (b) a
+   hvcc-mode `__tabread_stoppable~f` player in `eval/tabsig.rs` matched to `HvSignalTabread.c` (head / end / playing,
+   negative-onset wrap, the per-`HV_N_SIMD`-block advance and end-stop), and (c) for the done-bang outlet B97's
+   signal-to-control edge (a dispatch from the signal function with an in-block stamp; only the per-process
    `__hv_bang~` post exists). A shape with the done outlet unconnected still needs (a) and (b). The front end cannot
    splice tabplay~.pd to measure the pieces (it refuses `pd @hv_obj` boxes in a user abstraction). The pd modes already lower all five over constant and run-time tables (gated in
    `tabsig-pd` / `vanobj-pd`); hvcc mode needs hvcc's own semantics (C3: matched against hvcc). B-OP7's `tabwrite~`

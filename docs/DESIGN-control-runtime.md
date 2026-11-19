@@ -3729,3 +3729,41 @@ and start, like `tabosc4~`'s phase cells in pd mode but through hvcc's graph), (
 in-block sample stamp (B97), of which only the per-process `__hv_bang~` post (`bang~`, `samplerate~`) exists. With the
 done outlet unconnected (c) drops out, (a) and (b) remain. No code changed; `tabplay~` keeps its refusal.
 
+
+## 78. hvcc-mode `tabplay~`: the sharpened refusal and the player / queue-target design (D7, B88, B97)
+
+Cycle 233 took the step-5 exit on `tabplay~` in hvcc mode: it did not land the player or the queue target, because
+neither is observable — hence SNR-measurable against hvcc, the only acceptance bar — without the other, and a
+half-built `tabplay~` that compiles but whose playback or stop is wrong vs hvcc is worse than an honest refusal. What
+landed is the refusal, sharpened from the generic "signal-only object" / "control that reads a signal" texts to two
+`tabplay~`-specific ones in `control/plan.rs`, each pinned by `control/tabplay_hv_tests.rs`:
+
+- `HV_TABPLAY_INLET_REFUSAL`, on a message into inlet 0 (every useful `tabplay~`'s driving `bang` / float onset /
+  `stop`): it names the two pieces one design needs and hvcc's oracle (libs/pd/tabplay~.pd, `__tabread_stoppable~f`,
+  `HvSignalTabread.c`), and that neither is observable alone.
+- `HV_TABPLAY_DONE_REFUSAL`, on the done outlet (outlet 1 of the flattened box) into a control object: it leads with
+  B97 so the census row's first wrapped line (`MAX_LINE` = 200) names it, and explains hvcc fires the done bang from
+  the player inside process() with an in-block sample stamp, of which only the per-process `__hv_bang~` post exists.
+
+The design the next cycle lands, from hvcc's static `HvSignalTabread.c` (the oracle, not the pd-mode kernel in
+`eval/tabsig.rs` `tabplay_sample`, whose per-sample semantics differ):
+
+- (a) **The queue signal target.** A hvcc-mode `tabplay~` route beside `hv_tabw_queue_plan` (`control/plan.rs`),
+  reached through `ControlPlan::build` and `queue_plan_with_signal_cells`, with cells spliced from tabplay~.pd's
+  control part: the `__switchcase set bang stop` dispatch (so `bang` -> start head 0 playing; a float onset -> head =
+  |onset|, negative wraps from the table end, and output the new head on outlet 1; symbol `stop` -> head 0 playing
+  false), the onset path `slice 1 1` -> `__var` -> `- 1` -> `max 0` -> `min (size - 1)`, and the `slice 1 2`
+  length -> end = head + |len|. `__switchcase` and `slice 1 1` are already in `control/libs.rs`. The cells store
+  onset / length / stop / start as the pd-mode `tabp_cells` do, but through hvcc's graph and semantics.
+- (b) **The player.** A hvcc-mode `__tabread_stoppable~f` in `eval/tabsig.rs` beside `pd_tabplay` / `tabplay_sample`,
+  with its own IR and slots in `lower/build.rs` (the `pdtabplay{i}_st` precedent) and `lower/resolve.rs`. Its state is
+  hvcc's `SignalTabread`: `head`, `end`, `playing`. Each process() block (hvcc advances per `HV_N_SIMD`, not per
+  sample): if `head >= allocated` stop; if not playing, silence; else if `end > head` read `buf[head]` and advance
+  `head` by the block stride; else stop, silence, and (connected-done only, piece (c)/B97) fire the done bang. The
+  signal outlet 0 only for the done-unconnected shape.
+- (c) **The done bang** stays B97: a signal-function-triggered dispatch with an in-block sample stamp, not landed.
+
+With the done outlet unconnected, (c) drops out and (a) + (b) suffice. Evidence of the step-1 confirmation and the
+sharpened refusals: `cycle233-worker1-r8z1ul8x/`.
+
+
