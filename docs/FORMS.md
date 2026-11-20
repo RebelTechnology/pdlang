@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 157 | 160 | 0 | 0 |
 | fed inlets | pdlang | 157 | 160 | 0 | 0 |
 | args | hvcc | 170 | 147 | 0 | 0 |
-| args | libpd | 205 | 112 | 0 | 0 |
-| args | pdlang | 205 | 112 | 0 | 0 |
+| args | libpd | 206 | 111 | 0 | 0 |
+| args | pdlang | 206 | 111 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 106 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 105 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -276,7 +276,7 @@ Class gaps (libpd mode lowers neither probe): 106 of 317 created rows.
 | `vslider` |  | GUI | c | c | no |  |  | refused | lowered | lowered | `vslider 15 128 0 1 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1` | refused | lowered | lowered | no |
 | `tgl` |  | GUI | c | c | yes | 15 | no | refused | lowered | lowered | `tgl 19 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 1` | lowered | lowered | lowered | no |
 | `toggle` | tgl | GUI | c | c | no | 15 | no | refused | lowered | lowered | `toggle 19 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 1` | refused | lowered | lowered | no |
-| `vu` |  | GUI | cc | cc | no |  |  | refused | refused | refused | `vu` | refused | refused | refused | yes |
+| `vu` |  | GUI | cc | cc | no |  |  | refused | refused | refused | `vu` | refused | lowered | lowered | no |
 | `inlet` |  | control | - | c | yes |  |  | refused | refused | refused | `pd p145w [inlet -> outlet]` | lowered | lowered | lowered | no |
 | `inlet~` |  | signal | c | sc | yes |  |  | refused | refused | refused | `pd p145w [inlet~ -> *~ 1 -> outlet~]` | lowered | lowered | lowered | no |
 | `outlet` |  | control | c | - | yes |  |  | refused | refused | refused | `pd p145w [inlet -> outlet]` | lowered | lowered | lowered | no |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (106): `savestate`, `hdl`, `vdl`, `vu`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
+Class gaps (105): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -599,7 +599,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `savestate`: `savestate` (object 4): class `savestate` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
 - `hdl`: `hdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
 - `vdl`: `vdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
-- `vu`: `vu` (object 4): class `vu` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to
+- `vu`: `vu` (object 4): a message `vu` has no method for (Pd posts an error) is not lowered
 - `inlet`: `inlet` (object 4): class `inlet` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (PdParser.__PD_CLASSES /
 - `inlet~`: `inlet~` (object 4): top-level graphs may not contain inlet~ or outlet~ objects (use adc~ and dac~): hvcc rejects it too (ERROR_NO_TOPLEVEL_SIGNAL_LETS)
 - `outlet`: `outlet` (object 4): class `outlet` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (PdParser.__PD_CLASSES /
@@ -760,7 +760,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `savestate` (`savestate`): refused: `savestate` (object 4): is not a supported control target
 - `hdl` (`hdl 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0`): refused: `hdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
 - `vdl` (`vdl 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0`): refused: `vdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
-- `vu` (`vu`): refused: `vu` (object 4): is not a supported control target
 - `struct` (`struct`): refused: `struct` (object 4): is not a supported control target
 - `template` (`template`): refused: `template` (object 4): is not a supported control target
 - `drawpolygon` (`drawpolygon`): refused: `drawpolygon` (object 4): is not a supported control target
