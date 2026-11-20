@@ -270,6 +270,18 @@ impl ControlPlan {
         if patch.compat.follows_pd() && patch.nodes.iter().any(super::vu::is_pd_vu_box) {
             return tabw_queue_plan(patch);
         }
+        // A libpd / pdlang-mode patch with a `bag` goes to the run-time queue too (its list lives in queue cells); a
+        // box's creation-argument refusal comes first, naming `bag`.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(super::bag::is_pd_bag_box) {
+            if let Some((n, why)) = patch
+                .nodes
+                .iter()
+                .find_map(|n| super::bag::pd_bag_shape_refusal(n).map(|w| (n, w)))
+            {
+                return Err(cerr(n, why));
+            }
+            return tabw_queue_plan(patch);
+        }
         // And a `samplerate~`: its output is the queue's run-time `(float) sr` (samplerate.rs).
         if patch.compat.follows_pd()
             && patch

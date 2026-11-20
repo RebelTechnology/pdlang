@@ -3908,4 +3908,69 @@ stored sample, the receiver's place in the tick and the ring each stay at Pd's p
 buffer size. The vanilla census row `tabsend~ p145t` lowers (`tabsend~` over its `table p145t 64`, no reader):
 in-scope lowered 215 of 241 in libpd and pdlang mode, hvcc mode unchanged.
 
+## 81. `bag` in libpd / pdlang mode (D5, G6)
+
+**Pd's rule** (pure-data f009fd8d `src/x_midi.c:1152-1309`, `bag_new` / `bag_float` / `bag_bang` / `bag_clear` /
+`bag_flush` / `bag_count` / `bag_unique`). A `bag` is a singly linked list of floats in insertion order with two inlets
+(left: float, bang, messages; right: a `floatinlet` into `x_velo`, 0 at creation) and two outlets (0: float; 1: list,
+used by `count` and by the duplicate bang). The creation argument is one optional symbol: `-u` sets `x_unique`, any other
+symbol posts `bag <s>: unknown flag` and leaves it clear (a number cannot create the box). A float `f` on the left
+inlet with `x_velo != 0` is appended at the END (under `x_unique`, if an element equals `f` it is not added and a bang
+leaves outlet 1); with `x_velo == 0` the FIRST element equal to `f` is removed (nothing if there is none; the compare is
+the C float `==`, so a NaN matches nothing and `-0` equals `0`). `bang` outputs every element, oldest first, one
+`outlet_float` each, depth first (the whole downstream of an element runs before the next), the list kept; `clear`
+empties it; `flush` is `bang` then `clear`; `count <f>` puts the number of elements equal to `f` on outlet 1; `unique
+<f>` sets the flag to `f != 0` (duplicates already in stay). While `bang` outputs `x_reenter` is set, and `float` and
+`clear` post `bag: sorry, unable to reenter` and do nothing. A list goes through `obj_list`: atom 1 is sent to the
+right inlet (a float sets the velocity), then atom 0 to the float method, atoms past the second have no inlet and are
+dropped; a bang, a list of two floats or any other selector into the right inlet is `inlet_wrong`'s `inlet: expected
+'float' but got '<selector>'` error post, no state change.
+
+**Lowered** (libpd and pdlang mode; hvcc mode keeps its refusal byte for byte, hvcc has no `bag`). `control/bag.rs`
+(`QSim::pd_bag_q`, routed from `send_inner` and from `plan.rs`'s pd-mode queue route like `value` and `vu`) holds one
+box's state in `4 + BAG_CAP` queue cells from its `cell_of` cell: the count `cnt`, the unique flag `uniq` (1 for
+`-u`), the velocity `velo`, the overflow flag `posted`, then the elements `el` in insertion order, the first `cnt` live
+(a removal moves the later ones down, so the list stays packed and order is the cell order). It uses the statements
+the queue already has, no new `QStmt` / `QE` / `QCond`: `Load` / `Store` of a cell for the flags and the shifts,
+`StoreAt` at index `cnt` for the append, and an unrolled pass over the `BAG_CAP` slots, each guarded by `i < cnt`, for
+the searches: the duplicate search and `count` sum `(el[i] == f) * (i < cnt)`; the removal finds the first live match by
+folding from the last slot down (`idx += match * (i - idx)`, `BAG_CAP` for none) and shifts slot `j + 1` onto slot `j`
+for every `j >= idx`. `bang` is the unrolled output loop: slot `i` is `if i < cnt { emit outlet 0 (el[i]) }`, so the
+queue's depth-first walk runs one element's whole downstream (the send is a `Call` in the shared program) before the
+next, exactly as Pd; `flush` is the loop and a store of 0 into `cnt`. `emit` into outlet 1 is the duplicate bang and
+`count`'s float. An outlet with no connection emits nothing. The flat program of one message into a bag (`bag_tests.rs`
+`the_emitted_program_stays_small_per_message`, a patch with both outlets printed): a bang 129 statements, a `count`
+162, a float 539 (the velocity test, the duplicate search at 5 per slot, the append, the removal at 7 per slot and 4 per
+slot of shift).
+
+**The cap** is `BAG_CAP = 32` elements where Pd's list is unbounded (K8: every mode stays static). 32 is twice a
+16-voice `poly`'s voices and more than a hand holds; it is 36 words of queue state per box, and a search costs 5 to 11
+statements per slot, so 64 would put a float message at about 1000 statements per send site. An add on a full bag is
+dropped and the first one of the box posts `bag: capacity 32 full: element dropped` (the `error` print label, as the
+written `text`'s cap), later ones are silent. A removal frees a slot, so a later add fits. The deviation is a row of
+`docs/DESIGN-compat.md`.
+
+**Re-entry is refused, not reproduced.** Pd's guard depends on how far an output loop has got when the downstream
+feeds back into the same bag, which a program built by one walk of the graph cannot follow: the program of a send is
+generated once and shared by every place that sends the same message (`QStmt::Call`), so a rule that holds "inside this
+bag's own output" would have to be a property of the caller. The walk keeps the set of bags whose output loop it is
+inside; a float, list, `clear`, `flush` or `bang` that reaches one of them is refused by `PD_BAG_REENTER_REFUSAL`. The
+flat pass 0 sees every path, so the refusal comes whether or not the shared program would have hidden the feedback. A
+`count`, a `unique` and a float into the right inlet from the output are lowered (Pd allows them).
+
+**Refused**, each naming `bag` and pinned in `control/bag_tests.rs`: a creation argument that is a number or more than
+one atom (`PD_BAG_ARGS_REFUSAL`); a creation flag other than `-u` (`PD_BAG_FLAG_REFUSAL`, Pd posts `unknown flag` at
+creation); a message into the left inlet other than a bang, a float, a list of floats, `clear`, `flush`, `count <f>` or
+`unique <f>` (`PD_BAG_MSG_REFUSAL`; a missing or non-float argument of `count` / `unique`, extra atoms after `clear` /
+`flush`, a symbol); a symbol or selector into the right inlet (`PD_BAG_INLET1_REFUSAL`); the re-entry above. A bang or a
+list into the right inlet is lowered as `inlet_wrong`'s post (the unit test; the `p245` probes keep Pd's console clean).
+
+**Measured** (`harness/testdata/bag-cycle245/`, `bash ci/gate.sh vanobj-pd`): 14 probes, each audible, inf dB vs libpd
+and line-exact in its print trace in libpd and pdlang mode, every step from a `[metro 65]`: add then bang (the list is
+kept), the first match removed and a miss, duplicates removed and counted one by one, `bag -u`, `count`, `flush`,
+`clear`, `unique 1` mid-stream with duplicates already in, a bang feeding a `[delay]` and a `[pipe]`, lists (`x v`),
+two bags in a chain, a fraction / negative velocity, `-0` equal to 0, and one element through a fan-out before the
+next. The vanilla census row `bag` lowers in libpd and pdlang mode (in-scope lowered 221 of 241), refused in hvcc mode
+with the text it had.
+
 

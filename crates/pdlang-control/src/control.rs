@@ -286,6 +286,8 @@ pub(crate) use hvinit::{
     HV_INIT_BOUND_REFUSAL, HV_INIT_EXTERN_REFUSAL, HV_INIT_GUI_REFUSAL, HV_INIT_PRIO_RANGE_REFUSAL,
     HV_INIT_PRIO_TEXT_REFUSAL, HV_INIT_SEND_REFUSAL,
 };
+/// Vanilla Pd's `bag` in libpd / pdlang mode (x_midi.c), on the run-time queue.
+mod bag;
 /// Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule.
 mod ctlexpr;
 /// Vanilla Pd's `samplerate~` in libpd / pdlang mode (d_ugen.c), on the run-time queue.
