@@ -307,6 +307,11 @@ pub(super) enum Signal {
     /// = the base, which class of `log~` it is)`. Lowered by `kernels::pd_log_tilde_f32`: double `log`, one rounding
     /// to float, `-1000` for a value <= 0. [`LogClass`] says which of Pd's two perform routines the base selects.
     LogBin(usize, Box<Signal>, BinRight, LogClass),
+    /// libpd / pdlang mode only: vanilla Pd 0.56-5's signal `pow~` (`src/d_arithmetic.c` `pow_tilde_perform` and its
+    /// scalar form). `(source node index, left signal = the base, right operand = the exponent)`, the operand shape of
+    /// [`Signal::Pow`]. Lowered by `kernels::pd_pow_tilde_f32`: Pd's guard (`0 ^ negative` and a negative base to a
+    /// non-integer exponent give 0) around a double `pow` rounded once to float. hvcc mode keeps [`Signal::Pow`].
+    PdPow(usize, Box<Signal>, BinRight),
     /// Cycle 56 (w1-cyclone): hvcc's cyclone comparison binops (`PdBinopObject
     /// __PD_HEAVY_DICT_CYCLONE`: `lessthan~` `<~` ... `notequals~`, also spelled
     /// `cyclone/…`) and the cyclone bitwise abstractions (`libs/cyclone/bitand~.pd` =
@@ -891,6 +896,7 @@ impl Signal {
             | Signal::Min(_, l, r)
             | Signal::Pow(_, l, r)
             | Signal::LogBin(_, l, r, _)
+            | Signal::PdPow(_, l, r)
             | Signal::Cmp(_, _, l, r) => std::iter::once(&**l).chain(br(r)).collect(),
             Signal::Fma(_, a, b, c) => std::iter::once(&**a).chain(br(b)).chain(br(c)).collect(),
             Signal::Atan2(_, a, b) | Signal::Samphold(_, _, a, b) => vec![&**a, &**b],
@@ -955,6 +961,7 @@ impl Signal {
             Signal::Min(ni, _, _) => *ni,
             Signal::Pow(ni, _, _) => *ni,
             Signal::LogBin(ni, _, _, _) => *ni,
+            Signal::PdPow(ni, _, _) => *ni,
             Signal::Cmp(ni, _, _, _) => *ni,
             Signal::BitNot(ni, _) => *ni,
             Signal::Atan2(ni, _, _) => *ni,

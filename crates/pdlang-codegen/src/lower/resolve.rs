@@ -1114,7 +1114,12 @@ fn resolve_binop(
                 noises_order,
                 srp,
             )?;
-            Ok(Signal::Pow(src.index, Box::new(left), right))
+            // libpd / pdlang mode computes Pd's guarded `pow~` (`Signal::PdPow`); hvcc mode keeps hvcc's unguarded `powf`.
+            if patch.compat.follows_pd() {
+                Ok(Signal::PdPow(src.index, Box::new(left), right))
+            } else {
+                Ok(Signal::Pow(src.index, Box::new(left), right))
+            }
         }
         _ => unreachable!("resolve_edge sends only vanilla binop classes to resolve_binop"),
     }
@@ -3318,6 +3323,11 @@ mod pdrpole_cycle123_tests;
 #[cfg(test)]
 #[path = "logsig_tests.rs"]
 mod logsig_tests;
+
+/// libpd / pdlang mode `pow~` (`Signal::PdPow`, `kernels::pd_pow_tilde_f32`).
+#[cfg(test)]
+#[path = "powsig_tests.rs"]
+mod powsig_tests;
 
 /// libpd / pdlang mode `slop~` (`resolve_slop`, `pd_slop_inlets`, `eval::pd_slop_step`).
 #[cfg(test)]
