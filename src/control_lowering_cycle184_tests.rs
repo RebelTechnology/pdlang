@@ -1817,3 +1817,139 @@ mod strict_tests {
         assert!(e.contains("`zzz` (node 3)") && !e.contains("yyy"), "{}", e);
     }
 }
+
+/// `vu` in libpd / pdlang mode (crates/pdlang-control/src/control/vu.rs): a `vu` between two objects through the whole
+/// lowering, the reference machine against the JIT of the ctx module; hvcc mode keeps the class refused.
+mod vu_cycle237 {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+    /// A metro counter `c` (10 ms) times 0.0173 into `vu` (node 4) into `+ 100` into `sig~` (node 6) -> `dac~`; the
+    /// right outlet (the peak, -101 until the right inlet gets a value) into the right channel's `sig~` (node 8).
+    const BODY: &str =
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+         #X obj 0 0 vu;\n#X obj 0 0 + 100;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~;\n\
+         #X obj 0 0 * 0.0173;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+         #X connect 2 0 9 0;\n#X connect 9 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+         #X connect 6 0 7 0;\n#X connect 4 1 8 0;\n#X connect 8 0 7 1;\n";
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let mut p =
+            crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    fn queue(p: &Patch) -> QueuePlan {
+        ControlPlan::build(&desugar_gui(p))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan")
+    }
+
+    /// dac~ channel `ch` of the JIT'd ctx module of `p` over `n` samples (48 kHz, host blocks of 64).
+    fn jit(p: &Patch, n: usize, ch: usize) -> Vec<f32> {
+        use inkwell::context::Context;
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m =
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * 64];
+        let mut l = Vec::with_capacity(n);
+        unsafe { init.call(cp, 48000.0) };
+        while l.len() < n {
+            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            l.extend_from_slice(&out[ch * 64..ch * 64 + 64]);
+        }
+        l.truncate(n);
+        l
+    }
+
+    /// The reference machine's per-sample value of the cell the `sig~` at `node` reads.
+    fn ref_sig(p: &Patch, node: usize, n: usize) -> Vec<f32> {
+        let q = queue(p);
+        let c = q
+            .sig_cells
+            .iter()
+            .find(|(m, _)| *m == node)
+            .map(|(_, c)| *c)
+            .expect("a queue-driven sig~");
+        q.run_cell(48000.0, n as u64, c).0
+    }
+
+    #[test]
+    fn a_vu_between_two_objects_lowers_in_both_pd_modes() {
+        // Counter c = 0, 1, 2, ... at 0, 10, 20 ms: vu rounds 0.0173 c to hundredths, + 100 into the left channel;
+        // the peak outlet stays -101.
+        let model = |c: u32| 100.0 + pdlang_control_model(0.0173f32 * c as f32);
+        for m in PD_MODES {
+            let p = pt(BODY, m);
+            let r = ref_sig(&p, 6, 2880);
+            let j = jit(&p, 2880, 0);
+            assert_eq!(&j[..], &r[..], "{:?}", m);
+            // 10 ms = 480 samples: the middle of each step holds that step's value.
+            for c in 0..5u32 {
+                assert_eq!(r[(c as usize) * 480 + 240], model(c), "{:?} c = {}", m, c);
+            }
+            let rp = ref_sig(&p, 8, 2880);
+            assert_eq!(&jit(&p, 2880, 1)[..], &rp[..], "{:?}", m);
+            assert!(rp[2879] == 0.0 || rp[2879] == -101.0, "{:?}", m);
+        }
+    }
+
+    /// Pd's `vu_float` on `x` (libpd.a's computation: a double sum, `cvttsd2si`, a wrapping int subtraction, a double
+    /// product stored into a float).
+    fn pdlang_control_model(x: f32) -> f32 {
+        let i = (100.0 * (x as f64) + 10000.5) as i32;
+        (0.01 * ((i - 10000) as f32 as f64)) as f32
+    }
+
+    #[test]
+    fn hvcc_mode_keeps_vu_refused_through_the_whole_lowering() {
+        // The refusal text of the base: connected (a loadbang float into it) and unconnected.
+        let unconnected = "control: `vu` (node 2): class `vu` is not lowered by pdlang (an unconnected or unreachable \
+box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"vu\")";
+        for (body, want) in [
+            (
+                "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 vu;\n#X obj 0 0 print p;\n\
+                 #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n\
+                 #X connect 4 0 5 0;\n",
+                "control: `vu` (node 2): is not a supported control target",
+            ),
+            (
+                "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 vu;\n#X obj 0 0 sig~;\n\
+                 #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n",
+                unconnected,
+            ),
+        ] {
+            let p = pt(body, CompatMode::Hvcc);
+            let ctx = inkwell::context::Context::create();
+            let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
+                .err()
+                .expect("refused");
+            assert_eq!(e, want);
+        }
+    }
+}
