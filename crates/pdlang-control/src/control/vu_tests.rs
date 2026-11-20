@@ -114,7 +114,7 @@ fn edge_floats() -> Vec<f32> {
         1e-3,
         1e-5,
         1e-7,
-        123456.789,
+        123_456.79,
         1_000_000.0,
         16_777_216.0,
         21_474_735.0,
@@ -133,8 +133,8 @@ fn edge_floats() -> Vec<f32> {
         -1e30,
         f32::MAX,
         f32::MIN,
-        1.17549435e-38,
-        -1.17549435e-38,
+        f32::MIN_POSITIVE,
+        -f32::MIN_POSITIVE,
         3.4e-38,
     ];
     // Around every value that rounds at a hundredth boundary and at the int boundaries.

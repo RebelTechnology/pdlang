@@ -1947,8 +1947,7 @@ box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't k
             let p = pt(body, CompatMode::Hvcc);
             let ctx = inkwell::context::Context::create();
             let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
-                .err()
-                .expect("refused");
+                .expect_err("refused");
             assert_eq!(e, want);
         }
     }

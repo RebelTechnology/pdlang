@@ -84,12 +84,14 @@ pub(crate) fn is_pd_vu_box(n: &Node) -> bool {
 }
 
 /// `PD_BADFLOAT` on the bits of `x` (m_pd.h).
+#[cfg(test)]
 pub(crate) fn pd_badfloat(x: f32) -> bool {
     let e = x.to_bits() & 0x7f80_0000;
     e == 0x7f80_0000 || (e == 0 && x != 0.0)
 }
 
 /// x86 `cvttsd2si` to a 32-bit register: C's `(int) d`, `INT_MIN` out of range or NaN.
+#[cfg(test)]
 fn d2i(d: f64) -> i32 {
     if d.is_nan() || d >= 2_147_483_648.0 || d <= -2_147_483_649.0 {
         i32::MIN
@@ -100,6 +102,7 @@ fn d2i(d: f64) -> i32 {
 
 /// What `vu_float` / `vu_ft1` output for the float `x`, or `None` when it ignores it: libpd.a's computation (a double
 /// sum, `cvttsd2si`, an int subtraction that wraps, a double product stored into a float).
+#[cfg(test)]
 pub(crate) fn pd_vu_model(x: f32) -> Option<f32> {
     if pd_badfloat(x) {
         return None;
@@ -142,8 +145,8 @@ pub(crate) fn lower_pd_vu_receive(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (gui, name) in named {
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (gui, name)) in (first..).zip(named) {
         p.nodes.push(Node {
             index: next,
             kind: NodeKind::Object,
@@ -160,7 +163,6 @@ pub(crate) fn lower_pd_vu_receive(patch: &Patch) -> Patch {
         if let Some(m) = patch.nesting.get(&gui).cloned() {
             p.nesting.insert(next, m);
         }
-        next += 1;
     }
     p
 }
@@ -171,14 +173,6 @@ fn vu_expr(text: &str) -> Ex {
         .unwrap_or_else(|e| panic!("vu expression `{}`: {}", text, e.render()));
     pdfold::check(&b.exprs).unwrap_or_else(|e| panic!("vu expression `{}`: {:?}", text, e));
     b.exprs[0].clone()
-}
-
-/// The quantiser of `x` as the three expressions' composition on the f32 values of `pdfold`: the test model of the
-/// queue's `QE::PdExpr` chain.
-#[cfg(test)]
-pub(crate) fn quantise_by_expr(x: f32) -> f32 {
-    let w = pdfold::eval_rt(&vu_expr(VU_SCALE), &[x]);
-    pdfold::eval_rt(&vu_expr(VU_QUANT), &[w])
 }
 
 impl<'a> QSim<'a> {
