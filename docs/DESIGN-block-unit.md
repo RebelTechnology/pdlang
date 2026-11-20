@@ -139,9 +139,48 @@ state pair that both touch. The pairs are the existing ones; the rule is to let 
 `pd_canvas_sort` `:527`, `pd_writer_first` `:315`) with the unit classes added to its signal-only set (`pd_order_src`,
 `delay.rs:574`) and to refuse by name any pair Pd orders within a tick across a segment boundary except those whose
 semantics do not depend on the within-tick order: a previous-block `r~` / `catch~` read (`ReadKind::Block`, a 64-ring), and a
-`delread~` whose delay is at least a tick. Whether Pd's `delread~` minimum delay is one block (so no short delay can read
-the same tick's write) is read from `src/d_delay.c`, not from this document: the first build task proves it with a probe
-before relying on it.
+`delread~` whose delay is at least a tick (the `delwrite~` / `delread~` rule below).
+
+**`delread~` and the tick (settled, U1).** `src/d_delay.c` (Pd 0.56-5, f009fd8d) fixes the delay a `delread~` has from the
+DSP sort: `sigdelread_dsp` (`:284-285`) sets `x_zerodel` to 0 when the `delwrite~` was put on the chain earlier in the same
+sort (`delwriter->x_sortno == ugen_getsortno()`) and to the block size otherwise, and `sigdelread_float` (`:243-247`) turns
+the delay `R = (int)(0.5 + sr_ms * ms)` into `delsamps = R + n - x_zerodel`, clamped to `[n, c_n]` (`n` the block, 64).
+`sigdelread_perform` (`:251-270`) reads `delsamps` behind the write phase, which already includes this tick's samples when the
+writer ran first. So the lag behind the `delwrite~` input is `clamp(R, 0, c_n - 64)` for a reader sorted after its writer,
+which can be below a tick, and `clamp(R, 64, c_n)` for a reader sorted before it, which never is. The probe (`osc~ 440 ->
+delwrite~ d 100`, `osc~ -> dac~` left, `delread~ d <ms> -> dac~` right; the `delread~` created first, so Pd sorts the writer
+first, or created last, so the reader first; 12 patches, one per cell) measures the lag of the right channel behind the left
+bit for bit in libpd's own render (`harness/plibpd.py --rows`, 48 kHz, 64-frame blocks; `-fcompat=libpd` and
+`-fcompat=pdlang` render the same bits in every cell, `inf` dB):
+
+| `delread~ d <ms>` (samples at 48 kHz) | writer sorted first: lag | reader sorted first: lag |
+|---|---|---|
+| 0 (0) | **0** | 64 |
+| 0.5 (24) | **24** | 64 |
+| 1 (48) | **48** | 64 |
+| 1.3333333 (64) | 64 | 64 |
+| 2 (96) | 96 | 96 |
+
+A delay below a tick is therefore clamped to one tick only when the reader is sorted first; a reader sorted after its writer
+has any lag from 0, and at a lag `d < 64` the sample it reads at frame `i` of a tick is the writer's input at frame `i - d`,
+which is in the same tick for every `i >= d`.
+
+**What the cut keeps and what it refuses.** A cut tick runs every delay read in segment 0 and every write in the last
+segment, so every read of a patch with a unit sees the previous ticks only. That equals Pd's read exactly when the read reaches
+no further forward than the last tick: a reader sorted first (lag `>= 64`) and any delay of at least a tick (the reader's
+samples were all written before this tick starts). The only pair the cut changes is a `delread~` that Pd sorts after its
+`delwrite~` with a lag below a tick, and `bgm_units` refuses it before the plan is built (`lower/delay/unit_pairs.rs`), in
+`-fcompat=libpd` and `-fcompat=pdlang`, naming the `delread~` and `delwrite~` nodes, the delay and the first unit
+(`delread~ (node 0) reads delwrite~ (node 3) in the same tick: Pd runs the writer first, and the delay of 1 ms is 8 samples
+at 8000 Hz, below one tick (64 samples); the block unit ... (node 2) cuts the tick ...`). The lag in samples grows with the
+sample rate, which `pdlang_init` gives at run time, so the pair is judged at 8000 Hz, the lowest rate a delay is judged at
+(`UNIT_PAIR_SR_FLOOR_HZ`): a delay of 8 ms or more is a tick at every rate. A `delwrite~` line shorter than a tick clamps the
+lag below a tick (`c_n - 64`), so it is refused too. Legal, built and bit-equal to the same patch without the unit: a reader
+Pd sorts before its writer at any delay (so a feedback loop through `delwrite~ d 100` / `delread~ d 2.6666667`, 128 samples,
+as in `unit_inside_a_delay_feedback_renders_the_same`), and a reader after its writer with a delay of at least a tick. A
+reader the graph never reaches is not checked. Because the cut puts all reads in the first segment and all writes in the
+last, no pair shares a segment: a patch with a unit has no pair the cut leaves whole, and the rule above is the whole
+condition. The tests are `lower/delay/unit_pairs_tests.rs`.
 
 ### 2.3 Whole ticks, the host call and the K7 split
 
@@ -240,9 +279,11 @@ a new body kind and the ctx slot sizes it asks for. Nothing in 2.2-2.5 names `ff
   unscheduled with the same wording as `delay.rs:486-492`, naming the unit when a unit is one of them. The first build task
   puts this check before the levels, which also removes the stack overflow above for every patch with a unit (a patch without
   one keeps today's behaviour until the same check is made unconditional: see section 7, defect D2).
-- **A unit behind a delay or a send / receive is legal**: `delwrite~` / `delread~` (delay >= a tick) and a previous-block
-  `r~` / `catch~` read are values from an earlier tick (2.2 "Ordering inside one tick"), so the loop's tick edge breaks the
-  cycle. A same-tick `r~` read whose writer Pd sorts earlier cannot sit across a segment boundary: refused by name.
+- **A unit behind a delay or a send / receive is legal**: `delwrite~` / `delread~` (a reader Pd sorts first, or a delay of at
+  least a tick) and a previous-block `r~` / `catch~` read are values from an earlier tick (2.2 "Ordering inside one tick"), so
+  the loop's tick edge breaks the cycle. A `delread~` Pd sorts after its `delwrite~` with a delay below a tick is refused by
+  name (2.2, `lower/delay/unit_pairs.rs`). A same-tick `r~` read whose writer Pd sorts earlier cannot sit across a segment
+  boundary: refused by name.
 - **Latency.** `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~` at the root's 64-point block add none: Pd runs them in the same
   tick (`src/d_fft.c:102-141` performs in place on the tick's vectors). A reblocked canvas adds `N - B` (table in 2.4; Pd's
   own rule, the 192 / 960 above). Both are in Pd's DSP order, so a loop through a delay line measures the same latency in
@@ -451,7 +492,8 @@ hold BT4 and later until the Planner decides how much of ELSE's phase-vocoder fa
   `tabreceive~`'s reblocking are refused (`switch.rs:190-199`, `tabsig.rs:3838`). BT0 fixes it.
 - **D2 (defect, measured).** A true signal cycle makes `render-emit-ctx` overflow the stack in all three modes (`refusals/pcycle.pd`,
   exit 134, debug build). BT0 / BT1.
-- **U1.** Whether Pd's `delread~` clamps below one block (`src/d_delay.c`): read before relying on it (2.2).
+- **U1 (settled).** Pd's `delread~` clamps a delay below one block only when it is sorted before its `delwrite~`; sorted after, it
+  reads the writer's same-tick samples down to a lag of 0 (`src/d_delay.c:236-249`, `:284-285`; probe table in 2.2).
 - **U2.** The block size a pdlang-built patch is called with on OWL; the Cortex-M4 time of an `N`-point transform (code size only
   was measured).
 - **U3.** Whether any tutorial no-argument `block~` is later `set` (only morph~ and pvoc.live~ were inspected, both `set`).

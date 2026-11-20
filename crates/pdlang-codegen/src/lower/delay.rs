@@ -2098,3 +2098,8 @@ mod precision_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;
+
+mod unit_pairs;
+pub(in crate::lower) use unit_pairs::refuse_split_delay_pairs;
+#[cfg(test)]
+mod unit_pairs_tests;

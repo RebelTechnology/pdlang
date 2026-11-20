@@ -3855,6 +3855,7 @@ fn bgm_units<'ctx>(
         .chain(del_rt.inputs.iter().flatten())
         .chain(sigs.blk_inputs.iter())
         .collect();
+    super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes)?;
     let plan = super::unit::build_plan(
         patch,
         &sigs.unit_nodes,
