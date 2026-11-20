@@ -4281,3 +4281,7 @@ mod arrsizesig_tests;
 #[cfg(test)]
 #[path = "tabreceive_cycle239_tests.rs"]
 mod tabreceive_cycle239_tests;
+
+#[cfg(test)]
+#[path = "tabsend_cycle240_tests.rs"]
+mod tabsend_cycle240_tests;

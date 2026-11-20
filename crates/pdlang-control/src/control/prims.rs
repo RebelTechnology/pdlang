@@ -2443,6 +2443,9 @@ mod sigset_cycle169_tests;
 #[path = "tabreceive_tests.rs"]
 mod tabreceive_tests;
 #[cfg(test)]
+#[path = "tabsend_tests.rs"]
+mod tabsend_tests;
+#[cfg(test)]
 #[path = "tabset_cycle167_tests.rs"]
 mod tabset_cycle167_tests;
 #[cfg(test)]
