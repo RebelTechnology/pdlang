@@ -415,15 +415,15 @@ examples/host-c/typo.pd:2:14: note: did you mean 'osc~'?
 examples/host-c/typo.pd:2:14: note: object 0 at canvas position (30, 30)
 ```
 
-An object that exists in Pure Data and that pdlang does not compile (here `rfft~`):
+An object that exists in Pure Data and that pdlang does not compile (here `lrshift~`):
 
 ```sh gate-fail
 pdlang -c examples/host-c/expr.pd -o "$OUT/expr.o"
 ```
 
 ```text gate-expect
-examples/host-c/expr.pd:3:14: error: unsupported object class 'rfft~': pdlang does not lower it yet
-#X obj 30 70 rfft~;
+examples/host-c/expr.pd:3:14: error: unsupported object class 'lrshift~': pdlang does not lower it yet
+#X obj 30 70 lrshift~;
              ^
 examples/host-c/expr.pd:3:14: note: object 1 at canvas position (30, 70)
 examples/host-c/expr.pd:3:14: note: see docs/OBJECTS.md for the objects pdlang compiles

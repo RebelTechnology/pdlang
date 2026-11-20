@@ -5632,6 +5632,19 @@ mod cli97_tests {
     }
 
     #[test]
+    fn every_outlet_of_the_fft_family_is_a_signal_outlet() {
+        for class in ["fft~", "ifft~", "rfft~", "rifft~", "framp~"] {
+            let f = tree(&format!(
+                "#X obj 30 30 {};\n#X obj 30 70 print c;\n#X connect 0 0 1 0;\n#X connect 0 1 1 0;\n",
+                class
+            ));
+            let s = signal_into_control(&f, &[]);
+            assert_eq!(s.len(), 2, "{}", class);
+            assert_eq!(s[0].src_class, class);
+        }
+    }
+
+    #[test]
     fn valid_signal_and_message_connections_are_not_reported() {
         // message box into a signal inlet, signal into signal objects, a control object into a
         // control object, and a signal object with a control outlet (snapshot~) are all fine
