@@ -519,3 +519,273 @@ hold BT4 and later until the Planner decides how much of ELSE's phase-vocoder fa
 - **U5.** That the pd-mode flattening keeps the `inlet~` / `outlet~` boundary objects of a canvas as hvcc's S5 flattening does
   (section 5): the first step of BT4.
 - **U6.** The census counts boxes by text; an FFT class typed with a `$1`-built name or created by a message is not seen.
+
+## 8. Control-side units: `print~`, `bang~`, `vsnapshot~` (spike; G6, DEL5)
+
+Status: design and measurement only; no compiler file changed. Three vanilla classes act on the control side at a tick
+(`print~` posts the tick's samples, `bang~` bangs once per tick, `vsnapshot~` reads a stored block at a message's offset).
+pdlang files are at project main `741a8631`; Pd files are cited as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`,
+`sh harness/pd_src.sh`), every cited line opened. Measured against libpd (`plibpd.py --mode libpd`, 48 kHz, 94 host blocks
+of 512, plus `pd_io_driver` runs at host blocks 512 / 64 / 37 / 480 for host messages), 24 probes; the probes, specs, traces,
+the scripts and the commands are in the spike's evidence directory (`probes/`, `traces/`, `hostrun/`, `scripts/`,
+`commands.txt`; `census3.out`). pdlang refuses all 24 rows today (`plibpd-libpd.log`: the three classes' refusal texts of
+`harness/forms/vanilla-0.56-5.tsv` lines 187, 233, 234, and "patch has no dac~ node" for a probe with no `dac~`), so every
+measurement is libpd's; a pdlang-mode column is **unrun** (nothing to render). hvcc mode is unchanged by everything below
+(`bang~` is lowered there as a bang per `process()` call, `queue_libs.rs` `LIB_BANG`; `print~` and `vsnapshot~` stay refused
+there: hvcc rejects the classes).
+
+### 8.1 The answer
+
+| Class | Pd rule | Where the effect lands (measured) | Mechanism | Build |
+|---|---|---|---|---|
+| `bang~` | `d_misc.c:97-112`: perform `clock_delay(x_clock, 0)`; the clock's tick is `outlet_bang` | at the next tick start, before that tick's samples: **not** mid-chain | a signal-less per-tick clock kernel on the run-time queue (the `tabplay~` done bang with its condition always true) | CT1, first |
+| `vsnapshot~` | `d_ctl.c:535-577`: perform copies the tick's block and stamps `x_time`; a bang reads that block at `(now - x_time)` samples | the previous tick's block at the message's own sample offset in its tick; a host message: index 0 | a signal-to-queue edge as `snapshot~` has, with a published 64-word block and one new `QE` | CT2 |
+| `print~` | `d_misc.c:22-85`: a bang or float arms a count; perform posts the 64 samples | the tick's end, after every control line of that tick | a signal-to-queue kernel that posts through a new host hook | CT3, needs decision E1 |
+
+None is a block unit (8.3). `print~` is the only one that needs a new host-facing entry; if the operator declines it,
+`print~` stays refused by design (8.2).
+
+### 8.2 Per class
+
+#### `bang~`
+
+- **Pd rule.** `bang_tilde_perform` (`d_misc.c:97-102`) is `clock_delay(x->x_clock, 0)`; the clock calls `outlet_bang`
+  (`:109-112`). `clock_delay` sets the clock to `pd_systime + 0` (`m_sched.c:113-119`) and during `dsp_tick` `pd_systime` is the
+  tick end `A` (`:386-389`), so the clock runs in the next `sched_tick` (`:365-377`) with `systime = A`: the bang is a control
+  message at the next tick start, exactly as `threshold~` and `env~` (rule S, section "`env~` / `threshold~` -> control as
+  built" of `docs/DESIGN-pd-ticks.md`) and the `tabplay~` done bang. The task statement's "from its place in the DSP chain, so
+  downstream control runs mid-chain" is **not** what Pd does; the perform only sets a clock.
+- **Measured** (`traces/p246ba_first` .. `p246bf_block256`; `p246b*`):
+  - `ba_first`: `bang~ -> print B` posts `@1.333 B: bang`, `@2.667`, ... one per tick, 751 lines, the last `@1001.333`: tick 0
+    runs DSP, its bang is stamped `A_1` and runs in tick 1's clock phase; tick 751's bang would run after the render ends.
+  - `bb_loadbang`: `@0.000 lb: bang` (loadbang) precedes the first `bang~` line `@1.333`.
+  - `bc_dsptoggle`: `del 10 -> [; pd dsp 0(`: the last bang is `@9.333`, none `@10.667`; `del 20 -> [; pd dsp 1(`: the first bang
+    after is `@21.333`, the tick after the one that turned DSP on.
+  - `bd_snaptab`: the sixth bang (`@8.000`, tick 6's start) bangs a `snapshot~` and a `tabwrite~` of one `phasor~` ramp
+    (sample `n` has the value `n / 4096`): `snapshot~` prints 0.0935059 = 383 / 4096, the last sample of tick 5; `tabwrite~`,
+    armed in the same clock phase, records tick 6 (`arr[0] = 0.09375` = 384 / 4096). So a bang~ is delivered after the last
+    tick's samples and before this tick's: control it reaches reads the tick that just ended, and a table it arms records the
+    tick that follows.
+  - `be_two`: two `bang~` in one tick: `b2` (created second) before `b1`, every tick: the clocks run in DSP order, which Pd
+    sorts last-created first (`print~` agrees, below); `lower::delay::pd_dsp_order` already gives that order to `env~` /
+    `threshold~` / `tabplay~`.
+  - `bf_block256`: a `bang~` in a canvas with `block~ 256` bangs every 4 ticks (`@1.333`, `@6.667`, `@12.000`, 188 lines): the
+    clock follows the canvas's block period. A reblocked canvas is refused (BT4) before this matters.
+- **Smallest mechanism.** A per-tick clock kernel, no signal read, no state cell, no host hook: `QBang { node, target }`
+  (`queue.rs`, beside `QTabDone` `:359`), `SigCtl::Bang(k)` (`abi.rs:101`) and `build_pd_bang_kernel(base, x, ts)`, which at the
+  tick's last sample calls `pd_queue_now` (`queue_init.rs:1907`) for the target that bangs the outlet's downstream
+  (`build_pd_tabpdone_kernel`, `queue_init.rs:2456-2534`, minus its `fired` cell). The call runs in `pd_sigctl_order`
+  (`abi.rs:1495`), Pd's DSP order, so the clocks of one tick queue in Pd's order. One node per `bang~` is added to the queue
+  capacity (`build_queue.rs:2288`).
+- **A node with no signal edge.** A `bang~` is never reached by the walk of `build_plan` or by a `sig_*` tree, so the resolver
+  must instantiate it (a constant-zero root) and `pd_dsp_order` / `pd_order_src` (`delay.rs:574`, `:671`) must place it:
+  this is the same "sink with no signal outlet is always instantiated and ordered" rule `docs/DESIGN-externals.md` 2.5 asks
+  of `avg~`. CT1 builds it for a kernel; DE3 builds it for a unit.
+- **Files** (the precedent, the done-bang of `tabplay~`, was 14 files: 6 in the control crate, 8 in codegen, 2 of those test
+  files): control `queue.rs`, `build_queue.rs` (a `bq_bang_targets` beside `bq_tabpd_targets` `:1832`; `bq_probe_cells` `:1355`;
+  capacity `:2288`), `qsim.rs` (`bangs_plan` beside `tabpd_plan` `:102`), `plan.rs` and `params.rs` (the queue entry,
+  `c64_queue_entry` `params.rs:1520`, `pd_sigctl_src` `:1041`: a `bang~` is a control source; and the sites that list the
+  signal classes with a control outlet, `params.rs:765`, `:782`), `desugar.rs` (the six `"snapshot~" | "threshold~" | "env~"`
+  sites, `:543`, `:652`, `:775`, `:912`, `:1062`, `:1161`), `classes.rs` (`:802`: the pd modes stop skipping the class),
+  `msg.rs` (`:65`: its refusal text keeps hvcc's), `control.rs` (`:232` re-export);
+  codegen `queue_init.rs`, `abi.rs`, `build.rs` (`bgm_pd_sigctl_order` `:1298`; the `unsupported` list of `bgm_units`
+  `:3823-3849` gains `bang~`), `delay.rs`, `eval/tabsig.rs` (`:211`, `:413` already name `bang~` a control outlet). No
+  `unit_class(` caller (`build.rs:998`, `delay.rs:641`, `:659`, `resolve.rs:165`, `:521-522`, `unit.rs:291`) and no `QStmt`
+  file changes: a bang~ target's body is the existing propagation of a bang.
+- **Stays refused.** `bang~` in a patch with a block unit (the cut refuses a signal -> control kernel, `build.rs:3834-3840`,
+  and every segment would call it); in a reblocked or `switch~` canvas (the first is refused by `block~` already, the
+  second was not measured); a `; pd dsp 0` / `dsp 1` toggle is not handled by the control crate (`git grep` finds no `dsp`
+  message there), so the measured stop and resume of `bc_dsptoggle` has no pdlang counterpart. hvcc mode keeps its once-per-
+  `process()` bang.
+- **pdlang-mode host messages (Q1).** None: a `bang~` reads no host message and its bang is queued at the tick end in both pd
+  modes, as `threshold~`'s (`docs/DESIGN-pd-ticks.md` "pdlang mode ... Unchanged"). The patch is not a unit patch, so section
+  2.3 does not apply.
+
+#### `vsnapshot~`
+
+- **Pd rule.** `vsnapshot_tilde_perform` (`d_ctl.c:535-546`) copies the tick's block into `x_vec` and sets `x_time =
+  clock_getlogicaltime()` = `pd_systime` = the tick end `A` during `dsp_tick` (`m_sched.c:147-150`, `:386-389`) and
+  `x_gotone = 1`. `vsnapshot_tilde_bang` (`:563-577`) outputs `x_vec[idx]`, `idx = (int)(clock_gettimesince(x_time) *
+  x_sampspermsec)` (`m_sched.c:156-159`: `(pd_systime - x_time) / TIMEUNITPERMSEC`, `x_sampspermsec = sr / 1000` as a binary32,
+  `d_ctl.c:559`) clamped to `0 .. n - 1`, or `0` while `x_gotone` is 0. A message handled in tick `j` has `pd_systime = s`, its
+  own exact time (`m_sched.c:372-373`), `A_j <= s < A_(j+1)`; the block in `x_vec` is tick `j - 1`'s, stamped `A_j`. So the
+  object returns **the previous tick's block at the message's own offset inside its tick**, not "the value at the sample the
+  message arrives in the current tick".
+- **Measured** (`p246va_load` .. `p246vg_dspoff`; `hostrun/vf`): the signal is a `phasor~` ramp, sample `n` = `n / 4096`.
+  - `va_load`: a bang from `loadbang`: `@0.000 V: 0` (`x_gotone` is 0, no tick has run).
+  - `vb_metro`: `metro 1`: the first two bangs (`@0.000`, `@1.000`) print 0 (before the first DSP stamp), then every line is
+    `block(j - 1)[floor((s - A_j) * 48 / 14112)]`: `@2.000` 0.0078125 = sample 32 of tick 0 (offset 0.667 ms = 32 samples).
+    `scripts/check_vsnap_rule.py` evaluates the rule in Pd's own arithmetic (f64 time, binary32 tick, binary32
+    `sr / 1000`) on 1003 `metro` lines, 3 `del` lines (10.2, 10.5, 11.9 ms: samples 425, 440, 507 = offsets 41, 56, 59 of the
+    previous tick) and 2 `t b b` lines: **0 mismatches**.
+  - `vd_two` / `ve_vs_snap`: two bangs in one tick read the same value (430); a `snapshot~` on the same bang returns the last
+    sample of the tick before (447), `vsnapshot~` the sample at the offset (430).
+  - `vf_host`: a host bang at a block start (`send vb`, host blocks of 512) reads index 0 of the previous tick (samples 1472,
+    1984, 448 = 4544 mod 4096). `hostrun/vf`: host bangs at samples 1061, 1100, 2112, 3172 with host blocks 512 / 64 / 37 /
+    480: libpd delivers each at a tick boundary decided by its host block (the first bang at `@21.333` at 512 and 64, `@22.667`
+    at 37, `@20.000` at 480) and the value is always index 0 of the tick before (960 / 1024 / 1024 / 896 for the first bang at
+    512 / 64 / 37 / 480), so the value depends on the host block size, not on the sample the host asked for.
+  - `vg_dspoff`: after `; pd dsp 0` a bang returns index 63 of the last block that ran (`@20.000`: 0.0466309 = sample 191, tick
+    2): the clamp. (The rule script does not model DSP off, so that one line mismatches by construction.)
+- **Smallest mechanism.** A signal -> queue edge with `snapshot~`'s shape (`pd_snap_msg`, `qsim.rs:691`: a bang is a `Let` of
+  a cell load and the float leaves the outlet in the same dispatch, depth first) and these differences: the kernel writes a
+  64-word **stage** one sample per call and publishes it (copies it to a 64-word **held** block) at the tick's last sample; the
+  bang loads `held[idx]` through a new `QE::PdVSnap(held)` beside `QE::PdTimer` (`queue.rs:70`, lowered at
+  `queue_gen.rs:936` from the same `QP_CUR` cell), `idx = (int)((cur - A) / 14112 * (double)(sr / 1000.0f))` clamped to 0..63,
+  `A` the queue's `QP_A` (`q_pd_now`, `queue_init.rs:683`: the last tick end, which is `x_time` while a tick's clocks run).
+  The held block is zero before the first publish, so `x_gotone` needs no cell. Publishing (not reading the stage) keeps the
+  value the previous whole tick's for a message delivered mid-tick in pdlang mode. The kernel reuses the `pdlang_qsnap<k>` call
+  slot (`abi.rs:1464-1485`, `build.rs:1267-1291`) through a field on `QSnap` (`queue.rs:336`), so `abi.rs` does not change;
+  the 128 cells sit in the queue block (below the 256-word block rule of `lower/rt.rs`).
+  In libpd mode a host message has `cur = A`, so idx is 0, as measured; in pdlang mode, see E2.
+- **Files.** control: `queue.rs` (`QSnap` field, `QE::PdVSnap`), `qsim.rs` (`pd_vsnap_msg`), `build_queue.rs`
+  (`bq_snap_targets` `:1764-1790`), the class tables that list `snapshot~` (`classes.rs:287`, `:348`, `:559`; `desugar.rs:543`,
+  `:652`, `:775`, `:912`, `:1062`, `:1161`; `params.rs:765`, `:782`, `:1090`; `plan.rs:1110`, `:1343`; `msg.rs:65`),
+  codegen `queue_init.rs` (`build_snap_kernel` `:2540` gains the block branch), `queue_gen.rs`, `build.rs`, `delay.rs:671`
+  (`pd_sigctl_src` family). Adding a `QE` variant touches every file that matches on `QE`: the nine of `git grep -ln
+  'QStmt::StoreAt\|QE::CellAt' crates` (`queue_gen.rs`, `bag.rs`, `bounds.rs`, `build_queue.rs`, `qsim.rs`, `queue.rs`,
+  `range.rs`, `t4.rs`, `text.rs`). No new `QStmt`, no `unit_class(` caller.
+- **Stays refused.** The timed (static) path (`timed.rs:1067` handles `snapshot~` there; a `vsnapshot~` forces the queue
+  entry, as an `env~` does); a patch with a block unit; a reblocked or `switch~` canvas (not measured: `x_n` and `x_vec` follow
+  the canvas's block, `d_ctl.c:550-558`); a message other than `bang` (Pd has none: a float is the main signal inlet's scalar,
+  which `insert_binop_vars` already makes a message-fed `sig~`).
+
+#### `print~`
+
+- **Pd rule.** `print_bang` sets `x_count = 1`, `print_float` sets `x_count = (int)max(f, 0)` (`d_misc.c:57-66`; the float
+  method overrides the main signal inlet's scalar); `print_perform` (`:22-49`), when `x_count` is set, posts `name:` (the
+  creation argument, else `print~`; `:71`), then the block as rows of 8 values, each `%.4g` followed by two spaces, and
+  decrements `x_count`. The posts go through `startpost` / `endpost`, so libpd's print hook receives them as separate
+  lines. Multichannel input prints a `channel N:` line per channel (`:34-38`; pdlang's signals are mono, U4).
+- **Measured** (`p246pa_one` .. `p246pk_host`; each print~ is 9 lines: `A:` and 8 rows):
+  - `pa_one`: `del 10 -> print~ A` (the ramp): nine lines `@10.667`, the first value 0.1094 = sample 448 (tick 7's start): the
+    block of the tick in which the bang was handled, stamped with that tick's end `A_8`.
+  - `pb_twosame` / `pj_rearm`: two bangs in one tick print once; a bang re-arms to 1, not +1 (`4` at tick 7, a bang at 12.5 ms:
+    three prints, ticks 7, 8, 9, not four); `pc_twotick`: two bangs in two ticks print twice (`@10.667`, `@21.333`);
+    `pd_float3`: the float `3` prints in three consecutive ticks (`@10.667`, `@12.000`, `@13.333`).
+  - `pe_unnamed`: `print~:` as the header; `pf_silent`: an armed `print~` with nothing connected prints 64 zeros (`0  0 ...`).
+  - `pg_order`: `t b b b` into `print before`, `print~ A`, `print after`: `before` and `after` (`@10.000`) both precede the
+    `print~` lines (`@10.667`); `ph_next`: a control print at 10.2 ms precedes, one at 11 ms follows; control prints carry
+    their message's own time `s`, `print~` the tick end.
+  - `pi_dsporder`: three `print~` armed by one bang post `C`, `B`, `A`: last-created first, as `bang~` and Pd's sort.
+  - `pk_host`, `hostrun/pk`: a host bang prints the control `print` at the tick boundary libpd delivers it and the `print~`
+    block one tick later (`@22.667` / `@24.000` at host block 37, `@21.333` / `@22.667` at 512 and 64, `@20.000` / `@21.333` at 480).
+- **Smallest mechanism.** A signal -> queue kernel (the `env~` / `snapshot~` shape): one count cell (`Store` of 1, or of
+  `floor(max(f, 0))`, from the dispatch body: no new `QStmt`) and a 64-word stage written one sample per call; at the tick's
+  last sample, if the count is above 0 the kernel decrements it and calls a host hook with the label, the sample stamp of
+  the tick end (rule P: `64 (k + 1)`) and the 64 floats. It posts from the signal side, not from a dispatch, so it lands after
+  every control line of its tick, as measured. The kernel call order is `pd_sigctl_order`, so several `print~` post in Pd's
+  order.
+- **The host hook is the open point (E1).** The existing hook `pdlang_host_print(ctx, label, ts, atoms, n)` (`rt.rs:1514`,
+  `docs/STATE-ABI.md`) is formatted by the host as `label: atoms`, with `%g` for a float (`harness/pdlang_param_shim.c:81-89`):
+  no label-less row and no `%.4g` with two spaces. A line-exact trace needs `print~`'s nine lines. The smallest ABI is one new
+  host-defined import, **`pdlang_host_print_block(ctx, label, ts, const float *v, int32_t n)`**, declared on first use like
+  `pdlang_host_print` (a patch without `print~` gains no import and no host breaks) and never prefixed (STATE-ABI hooks rule); the
+  host formats the nine lines, with the reference formatter in the harness shim and `examples/`. A text-formatting kernel inside
+  the module (`%.4g` in IR, no libc on Cortex-M) is not recommended. Alternative: refuse `print~` by design.
+- **Files.** As `vsnapshot~` for the control side (`QSnap`-like `QPrint { node, count_cell, stage }`, `qsim.rs` handler
+  `pd_print_msg`, the class tables), `queue_init.rs` (kernel, import declaration beside `print_call_args`, `rt.rs:1514`),
+  `docs/STATE-ABI.md`, `crates/pdlang-driver/src/driver/header.rs` (the hook list of `-emit-header`), `harness/pdlang_param_shim.c`
+  and the other hosts' shims, `harness/plibpd.py` (`pdlang_trace` accepts the nine lines).
+- **Stays refused.** Multichannel (a `channel N:` line per channel); a patch with a block unit; a reblocked or `switch~` canvas
+  (not measured); `print~` in hvcc mode.
+
+### 8.3 Why none of the three is a block unit
+
+A unit (sections 2.2 and 2.5) is the cut of the tick into segments around a block-rate call whose result is a signal; its
+price is a segmented tick (host calls with `n % 64 == 0` until BT6, host messages at tick start, Q1) and the refusal of every
+signal -> control kernel in the patch (`build.rs:3834-3840`). Making a class a unit would put that price on a patch that
+needs none of it. The three need no cut: `vsnapshot~` and `print~` read one signal sample at a time and publish at the tick's
+last sample, inside the fused loop where `snapshot~`, `env~` and `threshold~` already do; `bang~` reads no signal. The unit
+body (`UnitCall`, `unit.rs:49-58`) also has no way to post text or to queue a message, so a unit route would need the
+same host hook and `pd_queue_now` this section needs anyway. No `match` on a unit body exists to change (`UnitClass.body` is a
+function pointer called at `unit.rs:523`) and none of the `unit_class(` callers (seven lines in four files, listed in 8.2) changes. Q1 (section 7) is not
+triggered; a patch holding both a block unit and one of these classes is refused by name through the `unsupported` list of
+`bgm_units` (`build.rs:3823-3849`), so no pdlang-mode timing changes for it. Carrying the kernels across segments (the kernel
+calls only in the last segment) is a possible later step, needed only for a patch that combines them with `fft~` or a reblocked
+canvas (ELSE's `pvoc.live~` is one: `bang~` inside `block~`); it would then take Q1's tick-start rule.
+
+Host messages in pdlang mode (operator decision K4: sample-accurate): `bang~` and `print~` need nothing (`print~`'s armed
+count is read at the tick's last sample, so a bang at sample `m` of tick `k` prints at tick `k`'s end; libpd delivers the same
+host bang at a boundary its host block decides, so the print can fall in the same tick (host block 512, `pk_host`) or a tick
+later (host block 37), the K4 effect `docs/DESIGN-compat.md` already lists for every host message). `vsnapshot~` is the one
+object whose output depends on the message's sample: E2.
+
+### 8.4 Relation to `QStmt::ExtCall` (`docs/DESIGN-externals.md` 1.2, 2.6, 2.7)
+
+Two designs, one shared primitive. The primitive is **a perform-time clock queued at `A` in Pd's DSP order**:
+`pd_queue_now` called from a per-sample kernel slot in `pd_sigctl_order` (`build_pd_tabpdone_kernel`), which section 2.7 of
+the externals design names for `clock_delay(c, 0)` from `perform` (`peakamp~`, DE7), plus the rule that a node with no signal
+edge is still instantiated and ordered (2.5). CT1 builds exactly that and nothing else. What CT1 does **not** share: `QStmt::ExtCall`,
+the callback table and the shim, which belong to a method called from the queue and an outlet that re-enters it; `bang~`'s
+body is the existing propagation of a bang. So the control seam of DEL8 (DE5) is unaffected by CT1-CT3, and the first DEL8
+compiler task (DE3, the signal seam) reuses nothing of them; DE7 (clocks) shrinks, because the slot, the clock-at-`A` call and
+the signal-less ordering already exist and are tested. Nothing in this section depends on the externals design being built.
+
+### 8.5 Build plan
+
+Sizes are the spike's estimate (tool calls), none measured; the precedent for CT1's file count is the `tabplay~` done-bang
+(14 files, 891 changed lines, 355 of them tests). Each task: one topic, at most five Definition-of-Done items, the probes (at
+least 8 per `p<digits>` prefix, the measured ones of 8.2 are the starting set; a probe with no signal path to a sink also
+needs the `[r pin]` and `[*~ 0]` carrier of `AGENTS.md` section 6, and a `dac~`), owned files. Every task runs
+`python3 harness/check_layers.py`, `gate worker`, the probes' `vanobj-pd` leg in both pd modes (a new
+`harness/testdata/ctlunit-<n>/probes` dir in `VANOBJ_PD_PROBES`, `ci/run.sh:1818`), `plibpd-gate`, `fmpd-gate` (queue cells
+are added) and an irdiff of the default rows in hvcc mode, **0 differing rows** (a patch without these classes emits today's
+IR; hvcc mode lowers none of the three differently).
+
+Order: **CT1, CT2, CT3**, one cycle each. CT2 does not need CT1's code, but both edit `queue.rs`, `build_queue.rs`, `qsim.rs`,
+`classes.rs` and `desugar.rs`, so they do not run in parallel. CT3 needs decision E1 and CT2's stage kernel.
+
+**CT1 (~80 calls): `bang~`, the cheapest first build.** Pd rule `d_misc.c:97-133`, `m_sched.c:365-390`. Owned: the control and
+codegen files of 8.2 "Files", `docs/STATE-ABI.md` (one queue node per `bang~`), `docs/STATUS.md`, `docs/OBJECTS.md`
+(regenerated), `harness/forms/vanilla-0.56-5.tsv` (row 234), `harness/testdata/ctlunit-<n>/probes/`, `ci/run.sh`, a new test file
+`crates/pdlang-codegen/src/lower/bang_tilde_tests.rs`. DoD: (1) `bang~` lowered in libpd and pdlang mode on the run-time queue,
+hvcc mode keeps its lowering unchanged; (2) every probe inf dB / silent with a line-exact trace in both pd modes at host blocks
+64, 512, 37; (3) the kernel's order against `env~`, `threshold~` and a second `bang~` in one tick is Pd's; (4) a `bang~` in a
+patch with a block unit, in a reblocked canvas or beside a `; pd dsp` message is refused by a text naming it; (5) `gate worker`,
+the form row and `STATUS.md` moved, irdiff hvcc 0 rows. Probes (`p<n>`): `a_first` (751 bangs), `b_loadbang`, `c_snaptab` (the
+sixth bang: snapshot~ and tabwrite~), `d_two` (b2 before b1), `e_envorder` (bang~ and `env~` created in both orders),
+`f_throrder` (with `threshold~`), `g_del` (bang~ into `del 0` and `del 1`), `h_hostblock` (the same patch at host blocks 37 / 480),
+`i_unit` (refused with an `rfft~`), `j_block` (refused in `block~ 256`).
+
+**CT2 (~130 calls): `vsnapshot~`.** Pd rule `d_ctl.c:510-594`, `m_sched.c:147-159`. Owned: the control and codegen files of its
+"Files" list, `docs/DESIGN-compat.md` (the pdlang-mode host-index row, if E2 is answered "formula"), `docs/STATE-ABI.md` (128
+queue cells per `vsnapshot~`), `STATUS.md`, `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 187), probes, `ci/run.sh`. DoD: (1) a `bang`
+into `vsnapshot~` (inlet 0 signal, outlet a float) lowered on the queue in both pd modes, the timed path refused by name;
+(2) `check_vsnap_rule`-style unit test: the `QE` against Pd's arithmetic over the 1003-line `metro 1` set at 48 kHz and a 44.1 kHz
+set (binary32 `sr / 1000` is inexact there), 0 mismatches; (3) every probe inf dB with a line-exact trace in both pd modes,
+including host bangs at host blocks 512 / 64 / 37 / 480; (4) the three refusals named (block unit, reblocked canvas, a message
+other than a bang that is not a float); (5) `gate worker`, irdiff hvcc 0 rows, `fmpd-gate`. Probes: `a_load` (0), `b_metro` (1 ms),
+`c_del` (10.2 / 10.5 / 11.9 ms), `d_two`, `e_vs_snap`, `f_host` (block-start host bangs), `g_dspoff_refused`, `h_float_scalar`
+(a float into the signal inlet), `i_44k` (44.1 kHz), `j_hostoffset` (host bangs at 1061 / 1100 / 2112 / 3172, host blocks 37 / 480).
+
+**CT3 (~110 calls): `print~`.** Needs E1. Pd rule `d_misc.c:11-85`. Owned: as `print~`'s "Files" list, `docs/STATE-ABI.md` (the new
+hook, the count cell, the 64-word stage), `docs/USER-GUIDE.md` (a host that links a patch with `print~`), `STATUS.md`,
+`OBJECTS.md`, `vanilla-0.56-5.tsv` (row 233), probes, `ci/run.sh`. DoD: (1) `print~` (bang, float, named, unnamed) lowered in both pd
+modes, hvcc mode keeps the refusal; (2) the shim and `examples/` define the hook and format `name:` plus rows of 8 `%.4g` with two
+spaces; every probe's trace line-exact vs libpd in both pd modes; (3) the kernel posts after the control lines of its tick and in
+Pd's order across `print~`s; (4) a patch without `print~` links with no new symbol (`nm` over the default rows' objects); (5) `gate
+worker`, irdiff hvcc 0 rows. Probes: the eleven `p246p*` rows of 8.2 (`a_one`, `b_twosame`, `c_twotick`, `d_float3`, `e_unnamed`,
+`f_silent`, `g_order`, `h_next`, `i_dsporder`, `j_rearm`, `k_host`).
+
+**Not scheduled: CT4, the kernels across a cut.** Only a patch with a block unit and one of these classes needs it; the sole
+recorded one (`pvoc.live~`) also needs BT4, BT5 and `expr~`. Revisit with BT5.
+
+What stays refused, and why: `print~` unless E1 is answered yes (an ABI addition that no recorded library patch needs: the 26 ELSE
+`print~` boxes are in 14 help or tutorial files, none in `Abstractions/`, none in the OWL library or FascinationMachine); multichannel
+`print~`; all three in a block-unit patch, a reblocked canvas or a `switch~` canvas. Value: `bang~` 17 boxes in 11 ELSE files (3
+abstractions, which also need `block~` / FFT: `bang~` alone lowers none), `vsnapshot~` 7 boxes in 3 tutorial files, OWL and
+FascinationMachine none of the three (`census3.out`). The three close three DEL5 rows; CT1 is the cheap one and the pathfinder for DE7.
+
+### 8.6 Decisions and unknowns
+
+- **E1 (operator, via the Curator).** A host hook for `print~` (8.2): a new host-defined import, or refuse by design. Text:
+  `escalation.md` in the spike's evidence directory. Recommendation: add the import, schedule CT3 last.
+- **E2 (operator).** `vsnapshot~` for a host message in pdlang mode: the index of the message's own sample (K4's rule applied to
+  Pd's formula, one code path, a deviation row) or index 0 (libpd's value, not sample-accurate). Recommendation: the formula.
+- **U7.** All measurements are 48 kHz; `x_sampspermsec` is binary32 (`d_ctl.c:559`), inexact at 44.1 kHz, so CT2's 44.1 kHz set
+  is the check. **Unrun:** 44.1 and 32 kHz; `print~` / `vsnapshot~` / `bang~` in `switch~` and reblocked canvases (only `bang~` in
+  `block~ 256` ran); `vsnapshot~` after a block-size change (`x_gotone` reset, `d_ctl.c:550-558`); multichannel `print~`; a
+  negative or fractional float into `print~`; every pdlang-mode column (the classes are refused).
+- **U8.** `QP_A` at dispatch time equals Pd's `x_time` by the comment of `q_pd_now` (`queue_init.rs:681-683`); CT2's first step
+  proves it with the 1003-line set before any other code.
