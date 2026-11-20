@@ -581,6 +581,20 @@ impl SendRecvPlan {
         }
     }
 
+    /// A `tabreceive~` (`recv`) that runs before the `tabsend~` `sender` of its table: intern the sender's 64-sample ring
+    /// (seeded with the table's first points, `data`) and note the receiver's read of it.
+    pub(super) fn tab_ring(&self, recv: usize, sender: usize, data: &std::rc::Rc<[f32]>) {
+        self.block_slot(sender);
+        let mut rings = self.tab_rings.borrow_mut();
+        if !rings.iter().any(|(r, _)| *r == recv) {
+            rings.push((recv, sender));
+        }
+        let mut seeds = self.tab_seeds.borrow_mut();
+        if !seeds.iter().any(|(s, _)| *s == sender) {
+            seeds.push((sender, data.clone()));
+        }
+    }
+
     /// Intern the one-sample var slot written by `s~` node `s`.
     pub(super) fn var_slot(&self, s: usize) -> usize {
         let mut v = self.vars.borrow_mut();

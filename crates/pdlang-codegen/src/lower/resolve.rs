@@ -1,5 +1,6 @@
 //! Resolving a signal edge to the value it carries (`resolve_edge` and friends).
 
+use super::signal::TabFeed;
 use super::{
     adc_channels, adc_out_key, arg_f32, biquad_args, bp_args, catch_elem_key, cfilt_out1_key,
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
@@ -9,6 +10,32 @@ use super::{
     PhasorMode, ReadKind, SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
+
+/// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
+/// (the main signal inlet's float, 0, which a float message cannot change: such a message is refused) when nothing is
+/// connected.
+pub(super) fn resolve_tabsend_input(
+    patch: &Patch,
+    sender: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    if patch.edges.iter().any(|e| e.dst_node == sender.index) {
+        resolve_signal(
+            patch,
+            sender.index,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )
+    } else {
+        Ok(Signal::Sig(zero_inlet_key(sender.index), 0.0))
+    }
+}
 
 /// Cycle 123 (w2-pdrpole): the memo key of the `Signal::Sig` that carries a libpd / pdlang-mode `rpole~` /
 /// `rzero~` / `rzero_rev~` creation arg into its unconnected coefficient inlet. `usize::MAX / 4096` downward,
@@ -1724,19 +1751,42 @@ fn resolve_table(
                 .unwrap_or(&[]);
             Ok(match tabsig::pd_tabrecv(patch, src, mtabs)? {
                 None => Signal::Sig(src.index, 0.0),
-                Some(data) => Signal::TabRecv(
-                    src.index,
-                    Box::new(tabsig::TabSig {
-                        interp: false,
-                        name: match src.args.first() {
-                            Some(pdparse::Arg::Sym(s)) => s.clone(),
-                            _ => String::new(),
-                        },
-                        data,
-                        slot: None,
-                        alts: Vec::new(),
-                    }),
-                ),
+                Some((data, sender)) => {
+                    // A `tabsend~` writes the table once a tick at its place in Pd's DSP order: before the receiver,
+                    // the receiver copies this tick's flushed input; after it, the one stored a tick ago.
+                    let feed = match sender.and_then(|s| patch.node(s)) {
+                        None => TabFeed::Table,
+                        Some(s) => {
+                            if tabsig::tabsend_runs_first(patch, src, s)? {
+                                TabFeed::Direct(Box::new(resolve_tabsend_input(
+                                    patch,
+                                    s,
+                                    oscs_order,
+                                    lops_order,
+                                    noises_order,
+                                    srp,
+                                )?))
+                            } else {
+                                srp.tab_ring(src.index, s.index, &data);
+                                TabFeed::Ring
+                            }
+                        }
+                    };
+                    Signal::TabRecv(
+                        src.index,
+                        Box::new(tabsig::TabSig {
+                            interp: false,
+                            name: match src.args.first() {
+                                Some(pdparse::Arg::Sym(s)) => s.clone(),
+                                _ => String::new(),
+                            },
+                            data,
+                            slot: None,
+                            alts: Vec::new(),
+                        }),
+                        feed,
+                    )
+                }
             })
         }
         _ => unreachable!("resolve_edge sends only pd-mode table classes to resolve_table"),
