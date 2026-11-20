@@ -400,11 +400,6 @@ fn each_unlowered_shape_is_refused_naming_tabsend() {
             shape("tt", "", "#X connect 0 0 1 1;\n"),
             "reaches its inlet 1, out of its range",
         ),
-        (
-            "a block~ that reblocks",
-            shape("tt", "#X obj 0 0 block~ 128;\n", ""),
-            "`block~` (node 3) may change the block length",
-        ),
     ];
     let mut bad = Vec::new();
     for mode in MODES {
@@ -416,6 +411,21 @@ fn each_unlowered_shape_is_refused_naming_tabsend() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A `block~` that reblocks the canvas of a `tabsend~` is refused by `lower::switch`'s `block~` refusal (it runs before
+/// the lowering and names the lowest-numbered signal object of the canvas, here the `osc~`), in both pd modes.
+#[test]
+fn a_block_that_reblocks_a_tabsend_canvas_is_refused() {
+    let text = shape("tt", "#X obj 0 0 block~ 128;\n", "");
+    for mode in MODES {
+        let e = refusal(&text, mode);
+        assert!(
+            e.contains("`block~` (node 3): reblocks its canvas")
+                && e.contains("signal object `osc~` (node 0)"),
+            "{mode:?}: {e}"
+        );
+    }
 }
 
 /// A table a control layer object writes or reads, and a table `array size` resizes, are refused by the control layer's
