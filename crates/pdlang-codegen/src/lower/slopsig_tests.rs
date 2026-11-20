@@ -735,7 +735,8 @@ fn dsp_order_knows_log_and_slop_sources() {
     }
 }
 
-/// `phasor~ 5 -> *~ 24 -> -~ 4` into three sources of `class` (bases 2, 10, 0.5 for `log~`) that all feed one `*~ 1`.
+/// `phasor~ 5 -> *~ 24 -> -~ 4` into three sources that all feed one `*~ 0.001` (dac left) and one `clip~ -3 3 -> *~ 0.25`
+/// (dac right): the Curator's `pj235a_fan3` shape, where the base's sum order differed in the `clip~` path.
 fn fan3_patch(classes: [&str; 3]) -> String {
     let mut p = Pd::default();
     let ph = p.obj("phasor~ 5");
@@ -743,14 +744,36 @@ fn fan3_patch(classes: [&str; 3]) -> String {
     let o = p.obj("-~ 4");
     p.wire(ph, m, 0);
     p.wire(m, o, 0);
-    let sum = p.obj("*~ 1");
-    for c in classes {
-        let s = p.obj(c);
-        p.wire(o, s, 0);
-        p.wire(s, sum, 0);
+    let srcs: Vec<usize> = classes.iter().map(|c| p.obj(c)).collect();
+    let sc = p.obj("*~ 0.001");
+    let cl = p.obj("clip~ -3 3");
+    let sc2 = p.obj("*~ 0.25");
+    let d = p.obj("dac~");
+    for s in &srcs {
+        p.wire(o, *s, 0);
     }
-    p.dac(sum);
+    for s in &srcs {
+        p.wire(*s, sc, 0);
+    }
+    for s in &srcs {
+        p.wire(*s, cl, 0);
+    }
+    p.wire(cl, sc2, 0);
+    p.wire(sc, d, 0);
+    p.wire(sc2, d, 1);
     p.text()
+}
+
+/// The two channels `fan3_patch` renders for a sum of the sources `s`: `sum * 0.001` and `clip(sum, -3, 3) * 0.25`.
+fn fan3_channels(sum: f32) -> (f32, f32) {
+    let clipped = if sum < -3.0 {
+        -3.0
+    } else if sum > 3.0 {
+        3.0
+    } else {
+        sum
+    };
+    (sum * 0.001, clipped * 0.25)
 }
 
 /// Pd's `log_tilde_perform_scalar` with a constant base, as in `logsig_tests`.
@@ -776,19 +799,24 @@ fn fan_in_of_three_log_sums_in_pds_order() {
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     for mode in PD_MODES {
         let (x, _) = run(ramp, mode, Precision::Double, 9600);
-        let (got, _) = run(
+        let (gl, gr) = run(
             &fan3_patch(["log~ 2", "log~ 10", "log~ 0.5"]),
             mode,
             Precision::Double,
             9600,
         );
         let mut differs = false;
-        for (i, (xi, g)) in x.iter().zip(&got).enumerate() {
+        for (i, xi) in x.iter().enumerate() {
             let (a, b, c) = (pd_log(*xi, 2.0), pd_log(*xi, 10.0), pd_log(*xi, 0.5));
-            let pd = (b + c) + a;
-            let edge = (a + b) + c;
-            assert!(same(*g, pd), "{mode:?} sample {i}: got {g} want {pd}");
-            differs |= !same(edge, pd);
+            let (wl, wr) = fan3_channels((b + c) + a);
+            let (el, er) = fan3_channels((a + b) + c);
+            assert!(
+                same(gl[i], wl) && same(gr[i], wr),
+                "{mode:?} sample {i}: got {} {} want {wl} {wr}",
+                gl[i],
+                gr[i]
+            );
+            differs |= !same(el, wl) || !same(er, wr);
         }
         assert!(
             differs,
@@ -815,23 +843,60 @@ fn fan_in_of_three_slop_sums_in_pds_order() {
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     for mode in PD_MODES {
         let (x, _) = run(ramp, mode, Precision::Double, 9600);
-        let (got, _) = run(&fan3_patch(classes), mode, Precision::Double, 9600);
+        let (gl, gr) = run(&fan3_patch(classes), mode, Precision::Double, 9600);
         let mut models = [Model::new(), Model::new(), Model::new()];
         let mut differs = false;
-        for (i, (xi, g)) in x.iter().zip(&got).enumerate() {
+        for (i, xi) in x.iter().enumerate() {
             let y: Vec<f32> = models
                 .iter_mut()
                 .zip(&args)
                 .map(|(m, a)| m.step([*xi, a[0], a[1], a[2], a[3], a[4]]))
                 .collect();
-            let pd = (y[1] + y[2]) + y[0];
-            let edge = (y[0] + y[1]) + y[2];
-            assert!(same(*g, pd), "{mode:?} sample {i}: got {g} want {pd}");
-            differs |= !same(edge, pd);
+            let (wl, wr) = fan3_channels((y[1] + y[2]) + y[0]);
+            let (el, er) = fan3_channels((y[0] + y[1]) + y[2]);
+            assert!(
+                same(gl[i], wl) && same(gr[i], wr),
+                "{mode:?} sample {i}: got {} {} want {wl} {wr}",
+                gl[i],
+                gr[i]
+            );
+            differs |= !same(el, wl) || !same(er, wr);
         }
         assert!(
             differs,
             "the run does not tell Pd's order from the edge order"
         );
+    }
+}
+
+/// `-fprecision=single` and `-fmath=host` need no new work: the kernel is all binary32 with no libm call, so each flag
+/// builds and gives the default build's kernel IR line for line.
+#[test]
+fn precision_and_math_flags_leave_the_kernel_alone() {
+    let text = slop_patch(
+        " 2000 0.3 500 0.2 3000",
+        [Some("1"), None, None, None, None, None],
+    );
+    let kernel = |s: &str| {
+        s.lines()
+            .filter(|l| l.contains("%pdslop"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    for mode in PD_MODES {
+        let default = ir(&text, mode, Precision::Double, false);
+        assert!(kernel(&default).contains("%pdslop_out"));
+        for (precision, host) in [
+            (Precision::Single, false),
+            (Precision::Double, true),
+            (Precision::Single, true),
+        ] {
+            let t = ir(&text, mode, precision, host);
+            assert_eq!(
+                kernel(&t),
+                kernel(&default),
+                "{mode:?} {precision:?} {host}"
+            );
+        }
     }
 }
