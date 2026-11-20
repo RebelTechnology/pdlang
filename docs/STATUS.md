@@ -297,7 +297,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A vanilla alias as its target (`toggle` is `tgl`, `rdb` is `hradio`, a `page` sub-canvas is `pd`, ...) | PASS |
 | A bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` (no creation arguments) as Pd's defaults | PASS |
 | `vu` as Pd's: rounded to hundredths in double, the int range, bad floats ignored, a bang sends the peak then the rms, starts at -101 | PASS |
-| A `receive` message into a `vu`, or a list of several atoms | refused |
+| A `receive` message, a bang or symbol into a `vu`'s right inlet, a list whose second atom is no float | refused |
 | `hdl` / `vdl` (Pd's old dial: `x_compat` list output) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
