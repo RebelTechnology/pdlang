@@ -1335,7 +1335,7 @@ impl PdFile {
 }
 
 /// Classes of vanilla Pd / hvcc whose outlets are ALL signal outlets. A deliberately short list:
-/// `snapshot~`, `env~`, `bang~`, `sigmund~`, `fft~` and the like have control outlets and are not in it.
+/// `snapshot~`, `env~`, `bang~`, `sigmund~` and the like have control outlets and are not in it.
 #[rustfmt::skip]
 const SIGNAL_OUTLET_CLASSES: &[&str] = &[
     "osc~", "phasor~", "noise~", "cos~", "tabosc4~", "sig~", "*~", "+~", "-~", "/~", "max~", "min~",
@@ -1343,7 +1343,7 @@ const SIGNAL_OUTLET_CLASSES: &[&str] = &[
     "mtof~", "ftom~", "dbtorms~", "rmstodb~", "powtodb~", "dbtopow~", "lop~", "hip~", "bp~", "vcf~",
     "slop~", "biquad~", "rpole~", "rzero~", "rzero_rev~", "cpole~", "czero~", "czero_rev~", "line~",
     "vline~", "delread~", "delread4~", "vd~", "tabread~", "tabread4~", "adc~", "r~", "receive~",
-    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~",
+    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~", "fft~", "ifft~",
 ];
 
 /// Classes of vanilla Pd / hvcc with NO signal inlet: every inlet takes messages only. Again short

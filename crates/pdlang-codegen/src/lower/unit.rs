@@ -1,7 +1,7 @@
 //! The block-unit seam (docs/DESIGN-block-unit.md section 2): the cut of the fused per-sample loop at a block unit.
 //!
-//! A **unit** is a node whose body is a function over 64-sample vectors (the seam's only test class is the identity
-//! `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
+//! A **unit** is a node whose body is a function over 64-sample vectors (`fft~` and `ifft~`, `unit/fft.rs`; the
+//! tests add the identity `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
 //! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
 //! segment holds every sink (`dac~`, `s~` / `throw~` rings, delay writers). Each segment is one [`emit_block_loop`]
 //! call over the tick's 64 samples.
@@ -19,6 +19,8 @@
 //!
 //! A patch without a unit has the single segment [`SegRole::Only`], which `emit_block_loop` lowers as it always did.
 
+mod fft;
+
 use super::abi::{emit_block_loop, SampleGraph, SegRole};
 use super::{
     entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
@@ -33,9 +35,28 @@ const TICK: u64 = 64;
 #[cfg(test)]
 pub(in crate::lower) const COPY_UNIT: &str = "block_unit_copy~";
 
-/// A unit body: reads the input vectors, writes the output vectors (each `TICK` floats).
-type UnitBodyFn =
-    for<'ctx> fn(&'ctx Context, &Builder<'ctx>, &[PointerValue<'ctx>], &[PointerValue<'ctx>]);
+/// The float type a unit's kernel computes in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::lower) enum KernelFloat {
+    /// binary32: the pdlang-mode kernel (deviation `fft-float`) and any kernel under `-fprecision=single`.
+    F32,
+    /// binary64: what Pd computes in, libpd mode.
+    F64,
+}
+
+/// What a unit body is called with: the module and builder it emits into, the kernel's float type, and the input and
+/// output vectors (each `TICK` binary32 floats).
+pub(in crate::lower) struct UnitCall<'a, 'ctx> {
+    pub(in crate::lower) ctx: &'ctx Context,
+    pub(in crate::lower) module: &'a Module<'ctx>,
+    pub(in crate::lower) builder: &'a Builder<'ctx>,
+    pub(in crate::lower) float: KernelFloat,
+    pub(in crate::lower) ins: &'a [PointerValue<'ctx>],
+    pub(in crate::lower) outs: &'a [PointerValue<'ctx>],
+}
+
+/// A unit body: emits the block-rate function of the tick's input vectors into its output vectors.
+type UnitBodyFn = for<'a, 'ctx> fn(&UnitCall<'a, 'ctx>);
 
 /// What a unit class is: its signal inlets and outlets and its body.
 #[derive(Clone, Copy)]
@@ -45,9 +66,20 @@ pub(in crate::lower) struct UnitClass {
     pub(in crate::lower) body: UnitBodyFn,
 }
 
-/// The unit class `name` names, if any. No shipping class is a unit yet.
+/// The unit class `name` names, if any: `fft~` and `ifft~` (two signal inlets, two signal outlets), and in the tests
+/// the identity unit.
 pub(in crate::lower) fn unit_class(name: &str) -> Option<UnitClass> {
     match name {
+        "fft~" => Some(UnitClass {
+            n_in: 2,
+            n_out: 2,
+            body: fft::fft_body,
+        }),
+        "ifft~" => Some(UnitClass {
+            n_in: 2,
+            n_out: 2,
+            body: fft::ifft_body,
+        }),
         #[cfg(test)]
         COPY_UNIT => Some(UnitClass {
             n_in: 1,
@@ -60,22 +92,19 @@ pub(in crate::lower) fn unit_class(name: &str) -> Option<UnitClass> {
 
 /// The identity unit: the output vector is the input vector.
 #[cfg(test)]
-fn copy_body<'ctx>(
-    ctx: &'ctx Context,
-    builder: &Builder<'ctx>,
-    ins: &[PointerValue<'ctx>],
-    outs: &[PointerValue<'ctx>],
-) {
-    let bytes = ctx.i32_type().const_int(TICK * CTX_SLOT_BYTES, false);
-    builder.build_memcpy(outs[0], 4, ins[0], 4, bytes).unwrap();
+fn copy_body(call: &UnitCall<'_, '_>) {
+    let bytes = call.ctx.i32_type().const_int(TICK * CTX_SLOT_BYTES, false);
+    call.builder
+        .build_memcpy(call.outs[0], 4, call.ins[0], 4, bytes)
+        .unwrap();
 }
 
-/// `patch` with each test unit renamed to `+~`, a class the control crate's table knows.
+/// `patch` with the test-only identity unit renamed to `+~`, a class the control crate's table knows.
 #[cfg(test)]
 pub(in crate::lower) fn as_known_class(patch: &Patch) -> Patch {
     let mut p = patch.clone();
     for n in &mut p.nodes {
-        if unit_class(&n.name).is_some() {
+        if n.name == COPY_UNIT {
             n.name = "+~".to_string();
         }
     }
@@ -104,6 +133,9 @@ pub(in crate::lower) struct UnitInst {
     pub(in crate::lower) node: usize,
     pub(in crate::lower) level: usize,
     pub(in crate::lower) class: UnitClass,
+    /// The float type of the unit's kernel: binary32 under the pdlang-mode deviation `fft-float` and under
+    /// `-fprecision=single`, else binary64 as Pd computes.
+    pub(in crate::lower) float: KernelFloat,
     /// The first `unit<K>_in<E>` / `unit<K>_out<P>` buffer of this unit in [`DelayRt::unit_in`] / `unit_out`.
     pub(in crate::lower) in_base: usize,
     pub(in crate::lower) out_base: usize,
@@ -224,6 +256,11 @@ pub(in crate::lower) fn build_plan(
             what
         ));
     }
+    let float = if patch.compat.deviates("fft-float") || super::delay::single_precision() {
+        KernelFloat::F32
+    } else {
+        KernelFloat::F64
+    };
     let mut units: Vec<UnitInst> = Vec::new();
     let (mut n_in, mut n_out) = (0, 0);
     for &node in nodes {
@@ -234,6 +271,7 @@ pub(in crate::lower) fn build_plan(
             node,
             level: 0,
             class,
+            float,
             in_base: n_in,
             out_base: n_out,
         });
@@ -459,7 +497,14 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             let inst = &plan.units[u];
             let ins = &env.dl.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
             let outs = &env.dl.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
-            (inst.class.body)(ctx, builder, ins, outs);
+            (inst.class.body)(&UnitCall {
+                ctx,
+                module: env.module,
+                builder,
+                float: inst.float,
+                ins,
+                outs,
+            });
         }
     }
     let t_next = builder
@@ -470,5 +515,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
     builder.position_at_end(tend);
 }
 
+#[cfg(test)]
+mod fft_tests;
 #[cfg(test)]
 mod unit_tests;

@@ -750,9 +750,10 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         }
         // libpd / pdlang mode lower the vanilla signal `log~` (lower's `Signal::LogBin`); hvcc has no `log~`, so hvcc
         // mode keeps the class refused. Likewise the signal `slop~` (lower's `FilterKind::PdSlop`; its `set` message is
-        // refused by lower's front end).
+        // refused by lower's front end). And the complex transforms `fft~` / `ifft~`, block units (lower/unit.rs);
+        // hvcc has no FFT class, so hvcc mode keeps them refused.
         if n.kind == NodeKind::Object
-            && matches!(n.name.as_str(), "log~" | "slop~")
+            && matches!(n.name.as_str(), "log~" | "slop~" | "fft~" | "ifft~")
             && patch.compat.follows_pd()
         {
             continue;

@@ -159,6 +159,13 @@ fn fold_fanin(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     if order.is_empty() {
+        // Pd's signal inlet with no connection reads zeros: a block unit's unconnected inlet is the constant 0.
+        let is_unit = patch
+            .node(dst_node)
+            .is_some_and(|n| super::unit::unit_class(&n.name).is_some());
+        if is_unit && patch.compat.follows_pd() {
+            return Ok(Signal::Sig(dst_node, 0.0));
+        }
         return Err(format!(
             "no connection into node {} inlet {}",
             dst_node, dst_inlet
@@ -509,7 +516,8 @@ pub(super) fn resolve_edge(
             srp,
         ),
         // libpd / pdlang mode: a block unit's output port (`lower/unit.rs`); the unit's own inputs are resolved after
-        // the output trees (`bgm_feedback_close`). No shipping class is a unit.
+        // the output trees (`bgm_feedback_close`). hvcc mode has no unit class (`fft~` and `ifft~` fall to the
+        // refusal below).
         name if patch.compat.follows_pd() && super::unit::unit_class(name).is_some() => {
             let n_out = super::unit::unit_class(name).map_or(0, |c| c.n_out);
             if edge.src_outlet >= n_out {
