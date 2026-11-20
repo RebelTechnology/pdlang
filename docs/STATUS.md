@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 220
+Last updated: cycle 235
 
 ## Legend
 
@@ -40,6 +40,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `-~` `/~` | arithmetic | full | inf | inf |
 | `max~` `min~` | maximum / minimum | full | inf | inf |
 | `pow~` | power | subset | 171 dB | 171 dB |
+| `log~` | logarithm to a base | subset | pd only | pd only |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -275,6 +276,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `powtodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
 | `rmstodb` as Pd's: 0 at <= 0, `log` in double, a negative result is 0, static and run-time | PASS |
 | `mtof~` `ftom~` `dbtopow~` `dbtorms~` `powtodb~` `rmstodb~` as Pd's: the control objects' clamps and branches, `exp` / `log` in double, rounded once | PASS |
+| `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
 | `osc~` in pdlang mode: 1-word only for a constant \|f\| >= max_sr/512 with an empty left inlet, else Pd's step (K6) | PASS |

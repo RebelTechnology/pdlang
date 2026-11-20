@@ -5,8 +5,8 @@ use super::{
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
     is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, osc_signal_driven, q_lop_driven,
     q_phase_driven, q_vcf_driven, resolve_binop_right, unop_abs_key, unop_inlet_check,
-    vcf_inner_key, wrap_inner_key, zero_inlet_key, BinRight, FilterKind, Patch, PhasorMode,
-    ReadKind, SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
+    vcf_inner_key, wrap_inner_key, zero_inlet_key, BinRight, FilterKind, LogClass, Patch,
+    PhasorMode, ReadKind, SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
 
@@ -377,6 +377,10 @@ pub(super) fn resolve_edge(
             resolve_hv_tabread(patch, src, oscs_order, lops_order, noises_order, srp)
         }
         "pow~" => resolve_binop(patch, src, oscs_order, lops_order, noises_order, srp),
+        // libpd / pdlang mode only: hvcc has no `log~`, so hvcc mode keeps the walk's unknown-class refusal below.
+        "log~" if patch.compat.follows_pd() => {
+            resolve_log(patch, src, oscs_order, lops_order, noises_order, srp)
+        }
         "clip~" | "wrap~" => resolve_range(
             patch,
             src,
@@ -1075,6 +1079,150 @@ fn resolve_binop(
         }
         _ => unreachable!("resolve_edge sends only vanilla binop classes to resolve_binop"),
     }
+}
+
+/// The argument [`pd_log_tilde_inlets`] gives a `log~` whose right inlet takes messages: Pd's float inlet / unconnected
+/// signal inlet, whose value is the float last sent to it (the scalar class of `log~`, whatever the `sig~` that carries
+/// that float looks like to the walk). A symbol no box can spell, so a user's own argument never matches it.
+pub(super) const PD_LOG_MSG_BASE: &str = "@pd log~ msgbase";
+
+/// libpd / pdlang mode: the front-end rewrite that gives every `log~` the shape [`resolve_log`] reads (hvcc mode and a
+/// patch without `log~` are returned unchanged).
+/// * An argument makes the box Pd's scalar class (`log_tilde_new`, `argc != 0`) with `atom_getfloatarg` of the first
+///   one (a symbol is 0, further arguments are ignored).
+/// * No argument and nothing on the right inlet: the signal inlet's scalar, 0 -> the argument 0.
+/// * The right inlet takes messages only (with or without an argument): a message-driven `sig~` carries the value
+///   (the static plan and the run-time queue drive it as any `sig~`, initial value the argument or 0) and the box's
+///   argument is [`PD_LOG_MSG_BASE`], which keeps the scalar class (a user's `sig~` into a bare `log~` is a signal:
+///   the vector class). The control edges are re-pointed into the `sig~`, in edge order.
+/// * A signal on the right inlet is left as it is: bare, the vector class; with an argument [`resolve_binop_right`]
+///   refuses it as it does for the other binops.
+pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
+    use pdparse::{Arg, Edge, Node, NodeKind};
+    let is_log = |n: &Node| n.kind == NodeKind::Object && n.name == "log~";
+    if !patch.compat.follows_pd() || !patch.nodes.iter().any(is_log) {
+        return patch.clone();
+    }
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(pdlang_control::control::tabw_ctl_src)
+            .unwrap_or(false)
+    };
+    let mut p = patch.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for n in patch.nodes.iter().filter(|n| is_log(n)) {
+        let arg = n.args.first().map(|a| a.as_num().unwrap_or(0.0));
+        let right: Vec<Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            .cloned()
+            .collect();
+        let msg_only = !right.is_empty() && right.iter().all(|e| ctl(e.src_node));
+        let new_args = match (arg, right.is_empty(), msg_only) {
+            (_, _, true) => vec![Arg::Sym(PD_LOG_MSG_BASE.to_string())],
+            (Some(k), _, false) => vec![Arg::Num(k)],
+            (None, true, false) => vec![Arg::Num(0.0)],
+            (None, false, false) => Vec::new(),
+        };
+        if let Some(b) = p.nodes.iter_mut().find(|m| m.index == n.index) {
+            b.args = new_args;
+        }
+        if !msg_only {
+            continue;
+        }
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(arg.unwrap_or(0.0))],
+            body: Vec::new(),
+        });
+        p.edges
+            .retain(|e| !(e.dst_node == n.index && e.dst_inlet == 1));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: n.index,
+            dst_inlet: 1,
+        });
+        for e in right {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&n.index).cloned() {
+            p.nesting.insert(next, m);
+        }
+        next += 1;
+    }
+    p
+}
+
+/// libpd / pdlang mode `log~` (vanilla Pd's `log_tilde_perform` and `log_tilde_perform_scalar`, `Signal::LogBin`),
+/// after [`pd_log_tilde_inlets`]: inlet 0 is the value, a signal; the base is the numeric argument (scalar class), the
+/// message-driven right inlet ([`PD_LOG_MSG_BASE`], scalar class) or a signal on the right inlet (vector class).
+/// A left inlet with no signal is Pd's other forms (`log_tilde_perform_reversescalar` for a scalar value over a signal
+/// base, a scalar over a scalar): refused, never approximated.
+fn resolve_log(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let into = |inlet: usize| {
+        patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
+    };
+    if !into(0) {
+        let right_sig = src.args.is_empty() && into(1);
+        return Err(format!(
+            "`log~` (node {}) has no signal on its left inlet{}: Pd's {} form is not lowered in libpd / pdlang mode",
+            src.index,
+            if right_sig {
+                " and a signal on its right inlet"
+            } else {
+                ""
+            },
+            if right_sig {
+                "reverse scalar (`log_tilde_perform_reversescalar`, a scalar value over a signal base)"
+            } else {
+                "scalar-value"
+            },
+        ));
+    }
+    let left = resolve_signal(
+        patch,
+        src.index,
+        0,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    let right = resolve_binop_right(
+        patch,
+        src,
+        "log~",
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )?;
+    let msg_base = matches!(src.args.first(), Some(pdparse::Arg::Sym(s)) if s == PD_LOG_MSG_BASE);
+    let class = match (&right, msg_base) {
+        (BinRight::Signal(_), false) => LogClass::Vector,
+        _ => LogClass::Scalar,
+    };
+    Ok(Signal::LogBin(src.index, Box::new(left), right, class))
 }
 
 /// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
@@ -2902,3 +3050,8 @@ fn resolve_sig_let(
 
 #[cfg(test)]
 mod pdrpole_cycle123_tests;
+
+/// libpd / pdlang mode `log~` (`resolve_log`, `Signal::LogBin`, `kernels::pd_log_tilde_f32`).
+#[cfg(test)]
+#[path = "logsig_tests.rs"]
+mod logsig_tests;

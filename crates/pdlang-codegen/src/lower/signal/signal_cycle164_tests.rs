@@ -554,6 +554,16 @@ fn every_variant() -> Vec<(Signal, usize, Vec<usize>)> {
         ),
         (Signal::Pow(9, bs(9001), sig_r(9002)), 9, vec![9001, 9002]),
         (
+            Signal::LogBin(45, bs(45_001), sig_r(45_002), LogClass::Vector),
+            45,
+            vec![45_001, 45_002],
+        ),
+        (
+            Signal::LogBin(46, bs(46_001), BinRight::Scalar(2.0), LogClass::Scalar),
+            46,
+            vec![46_001],
+        ),
+        (
             Signal::Cmp(10, CmpOp::Lt, bs(10_001), sig_r(10_002)),
             10,
             vec![10_001, 10_002],

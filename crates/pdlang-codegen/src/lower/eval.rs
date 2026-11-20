@@ -4,11 +4,12 @@ use super::sigexpr;
 use super::{
     bp_coef_key, build_fp_binop_intrinsic, cfilt_out1_key, cos_expansion_input, fabs_f32,
     floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32, pd_bq_coef_key,
-    pd_cos_out, pd_osc_1word_node, pd_osc_split, pd_osc_step, pd_osc_word, pd_phase_out, pd_step,
-    pd_vcf_step, pd_vd_ir, phasor_sample_mode, unary_f32, BinRight, BiquadState, Builder, CmpOp,
-    ExprSem, FilterInstance, FilterKind, FloatValue, IntPredicate, Module, OscInstance,
-    PointerValue, QueueRt, Signal, UnOp, VdInst, C3, C5, HV_NOISE_LCG_MUL, HV_NOISE_OUT_SCALE,
-    PD_COSTAB, PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL, PD_NOISE_OUT_SCALE, TWO_PI,
+    pd_cos_out, pd_log_tilde_f32, pd_osc_1word_node, pd_osc_split, pd_osc_step, pd_osc_word,
+    pd_phase_out, pd_step, pd_vcf_step, pd_vd_ir, phasor_sample_mode, unary_f32, BinRight,
+    BiquadState, Builder, CmpOp, ExprSem, FilterInstance, FilterKind, FloatValue, IntPredicate,
+    LogBase, LogClass, Module, OscInstance, PointerValue, QueueRt, Signal, UnOp, VdInst, C3, C5,
+    HV_NOISE_LCG_MUL, HV_NOISE_OUT_SCALE, PD_COSTAB, PD_NOISE_ADD, PD_NOISE_MD, PD_NOISE_MUL,
+    PD_NOISE_OUT_SCALE, TWO_PI,
 };
 
 /// Evaluate a resolved `Signal` to an f32 value inside the inner loop, MEMOISED
@@ -260,6 +261,23 @@ pub(super) fn eval_node<'ctx>(
                 ),
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.pow.f32", l, r, "pow")
+        }
+        Signal::LogBin(_, left, right, class) => {
+            // libpd / pdlang mode `log~` (Pd's `log_tilde_perform` / `log_tilde_perform_scalar`): `l` = the value (inlet 0),
+            // the argument or the right inlet the base; the kernel is `pd_log_tilde_f32`.
+            let l = eval_node(
+                left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+            );
+            let base = match (right, class) {
+                (BinRight::Scalar(s), _) => LogBase::Const(*s as f32),
+                (BinRight::Signal(rs), LogClass::Scalar) => LogBase::Scalar(eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+                )),
+                (BinRight::Signal(rs), LogClass::Vector) => LogBase::Vector(eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+                )),
+            };
+            pd_log_tilde_f32(module, builder, f32t, l, base)
         }
         Signal::Floor(_, input) => {
             // Internal unary floor (wrap~'s inner `__floor~f`): a call to the

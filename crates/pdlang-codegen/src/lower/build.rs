@@ -305,6 +305,8 @@ pub(super) fn front_end_passes(
     let cyc = pdlang_control::control::expand_lop_controls(&cyc);
     // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
     let cyc = pdlang_control::control::insert_binop_vars(&cyc);
+    // libpd / pdlang mode: a `log~`'s right inlet is Pd's scalar (argument or message-set) or signal base.
+    let cyc = super::pd_log_tilde_inlets(&cyc);
     // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
     let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     Ok(pdlang_control::control::desugar_gui(&cyc))
