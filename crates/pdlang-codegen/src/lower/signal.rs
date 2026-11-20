@@ -109,6 +109,13 @@ pub(super) enum FilterKind {
     /// the [`PD_FILT_WORDS`] one of `PdLop` (`last`, the sample count in Pd's block, the `PD_BIGORSMALL` flush of
     /// `last` after each 64-sample block); `k` is `x_coef = (2 * 3.14159) / sr`, taken once at dsp time.
     PdSlop,
+    /// libpd / pdlang mode only: a `lop~` whose cutoff inlet 1 has a signal connection, Pd 0.56-5's `siglop_perf_vector`
+    /// (`src/d_filter.c`) as a `Signal::CFilt` of two inputs (`ins` = the input and the cutoff signal) and one output.
+    /// Each sample forms `coef = clamp(cutoff * x_conversion, 0, 1)` and `last = coef * in + (1 - coef) * last`, then
+    /// the block-end `PD_BIGORSMALL` flush of `last`. The slot is the [`PD_FILT_WORDS`] one of `PdLop`; `k` is
+    /// `x_conversion = (2 * 3.14159) / sr`, taken once at dsp time. The creation argument is the cutoff's scalar, unused
+    /// while a signal is connected.
+    PdLopSig,
     /// Cycle 124 (w3-pdcpole, D2): `rpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigrpole_perform`
     /// (`Signal::RPoleSig`): `last = last * coef + in`, the `PD_BIGORSMALL` flush of `last` after each 64-sample
     /// block. The [`PD_FILT_WORDS`] slot of `PdLop` (`ym_ptr`), no init constants.
