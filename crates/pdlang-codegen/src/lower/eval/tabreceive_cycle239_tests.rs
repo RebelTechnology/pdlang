@@ -303,7 +303,9 @@ fn each_unlowered_shape_is_refused_naming_tabreceive() {
         (
             "a block~ that reblocks",
             shape("tt", "#X obj 0 0 block~ 128;\n", ""),
-            "`block~` (node 2) may change the block length",
+            // (The block~ refusal of `lower::switch`, which runs before the lowering and names this `tabreceive~` as the
+            // signal object it would reblock.)
+            "`block~` (node 2): reblocks its canvas",
         ),
     ];
     let mut bad = Vec::new();
