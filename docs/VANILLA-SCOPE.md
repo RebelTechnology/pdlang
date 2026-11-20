@@ -92,8 +92,8 @@ in ELSE's abstractions:
 Items 4 and 5 (and a connected `symbolatom`) need symbol values made at run time; their census, design and build
 steps are `docs/DESIGN-symbols.md`.
 
-Then `clone` (18), `slop~` (18), `vu` (15), `tabsend~` / `tabreceive~` (18), `rfft~` / `rifft~` (13), `samplerate~`
-(8), `vline~`, `bang~`, `bag`.
+Then `clone` (18), `tabsend~` / `tabreceive~` (18), `rfft~` / `rifft~` (13), `samplerate~` (8), `vline~`, `bang~`,
+`bag`.
 
 Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
 (an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):

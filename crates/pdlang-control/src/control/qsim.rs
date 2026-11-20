@@ -67,6 +67,8 @@ pub(super) struct QSim<'a> {
     pub(super) pack_cells: HashMap<(usize, usize), u32>,
     /// Cycle 138 (w1-qexpr): each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
     pub(super) expr_cells: HashMap<usize, u32>,
+    /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
+    pub(super) pd_vu_cell: HashMap<usize, u32>,
     pub(super) delays: Vec<QDelay>,
     pub(super) delay_of: HashMap<usize, u32>,
     pub(super) targets: Vec<QTarget>,
@@ -1256,6 +1258,10 @@ impl<'a> QSim<'a> {
             QAtom::F(v) => Some(v.clone()),
             _ => None,
         };
+        // libpd / pdlang mode's `vu` (g_vumeter.c; vu.rs).
+        if self.p.compat.follows_pd() && super::vu::is_pd_vu_box(n) {
+            return self.pd_vu_q(node, n, inlet, msg, out, depth);
+        }
         // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.follows_pd() && is_pd_array_box(n) {
             return self.pd_array_q(node, n, inlet, msg, out, depth);
