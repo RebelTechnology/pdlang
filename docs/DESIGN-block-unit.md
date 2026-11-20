@@ -323,7 +323,9 @@ is single precision, so a double kernel is software arithmetic there), textbook 
 at `N / 2` each). Speed on Cortex-M4 is not measured (C6).
 
 **Modes.** `-fcompat=libpd` takes the double kernel (bit-equal to libpd); `-fcompat=pdlang` the float kernel (>= 135 dB
-measured, a row in `docs/DESIGN-compat.md`, the project's "faster kernels virtually indistinguishable from vanilla Pd"). On
+measured, a row in `docs/DESIGN-compat.md`, the project's "faster kernels virtually indistinguishable from vanilla Pd"), except
+in a patch that holds a `framp~`, whose threshold tests a binary32 spectrum flips: that patch takes the double kernel in
+pdlang mode too (`-fprecision=single` keeps the float kernel). On
 Cortex-M the libpd mode double kernel works (soft double) but is slow; the float kernel is the pedal's. One generic emitter
 parameterised by the internal float type produces both.
 
@@ -454,7 +456,9 @@ constant zero vector, then stores Pd's zeros above bin 32 and at the imaginary o
 Hermitian spectrum from bins 0..=32 and `-im` mirrored, ignoring the imaginary parts of bins 0 and 32 and everything above bin 32);
 a packed real transform would halve the arithmetic and is not done. `framp~` (`lower/unit/framp.rs`) is Pd's loop as a binary32
 loop over samples 1..=30 with selects for the two branches, `pow > 1e-19` compared as a double, then `llvm.sqrt.f32`; it has no
-float deviation, so it is the same code in every mode. `fft-float` covers `rfft~` / `rifft~`. A float on inlet 0 (and inlet 1) of
+float deviation, so it is the same code in every mode. `fft-float` covers `rfft~` / `rifft~`, except in a patch that holds a
+`framp~`: its threshold tests (`pow <= 1e-19`, `|detune| > 2`) flip on a binary32 spectrum, so `build_plan` runs every transform of
+that patch in binary64 in pdlang mode too (rows `p244n` .. `p244r`). A float on inlet 0 (and inlet 1) of
 all five classes becomes a message-fed `sig~` in `insert_binop_vars`. Measured on `blockunit-pd` (13 `p244` rows and
 `p243m_floatleft`): pdlang mode 137.26 .. 147.97 dB (`p244g_frampsilent` inf); libpd mode 2 rows inf (`p244a_rfftosc`,
 `p244g_frampsilent`), the rows with a transform 176.94 .. 324.68 dB (an ulp where a result cancels: the radix-2 kernel is not
