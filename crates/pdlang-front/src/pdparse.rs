@@ -367,7 +367,8 @@ fn string_arg(class: &str, pos: usize) -> bool {
     match class {
         "print" | "s" | "send" | "r" | "receive" | "s~" | "send~" | "r~" | "receive~"
         | "throw~" | "catch~" | "table" | "array" | "tabread" | "tabwrite" | "tabread~"
-        | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "declare" | "bng" | "tgl"
+        | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "tabreceive~" | "declare" | "bng"
+        | "tgl"
         | "toggle" | "nbx" | "hsl" | "vsl" | "hslider" | "vslider" | "hradio" | "vradio"
         | "hdl" | "vdl" | "cnv" | "knob" | "my_numbox" | "my_canvas" | "rdb" | "radiobut"
         | "radiobutton" | "symbol" | "list" | "route" | "sel" | "select" | "pack" | "unpack"
