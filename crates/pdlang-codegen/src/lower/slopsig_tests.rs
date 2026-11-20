@@ -202,7 +202,7 @@ fn big_or_small(x: f32) -> bool {
 
 /// `x_coef = (2 * 3.14159) / sr` as `slop_tilde_dsp` computes it: a double quotient stored to a float.
 fn coef(sr: f32) -> f32 {
-    (2.0 * 3.14159 / f64::from(sr)) as f32
+    (super::super::eval::PD_FILT_TWOPI / f64::from(sr)) as f32
 }
 
 /// `a > b ? a : b` and `a < b ? a : b`: SSE's `maxss` / `minss`, which `-ffast-math` libpd.a uses for the clamps (a NaN
@@ -270,8 +270,10 @@ impl Model {
 
 /// The C source's own arithmetic (`if (x < 0) x = 0; else if (x > 1) x = 1`, `if (m < 0) m = 0`, no flush), for the
 /// inputs where it and the reference's `maxss` / `minss` agree: no NaN and no `-0`.
+#[allow(clippy::manual_clamp)] // the source's `if` chain, which is not `clamp` for a NaN
 fn c_step(last: f32, coef: f32, ins: [f32; 6]) -> f32 {
     let [x, freq, neglimit, negfreq, poslimit, posfreq] = ins;
+    #[allow(clippy::manual_clamp)]
     let c01 = |mut v: f32| {
         if v < 0.0 {
             v = 0.0;
@@ -766,14 +768,7 @@ fn fan3_patch(classes: [&str; 3]) -> String {
 
 /// The two channels `fan3_patch` renders for a sum of the sources `s`: `sum * 0.001` and `clip(sum, -3, 3) * 0.25`.
 fn fan3_channels(sum: f32) -> (f32, f32) {
-    let clipped = if sum < -3.0 {
-        -3.0
-    } else if sum > 3.0 {
-        3.0
-    } else {
-        sum
-    };
-    (sum * 0.001, clipped * 0.25)
+    (sum * 0.001, sum.clamp(-3.0, 3.0) * 0.25)
 }
 
 /// Pd's `log_tilde_perform_scalar` with a constant base, as in `logsig_tests`.
