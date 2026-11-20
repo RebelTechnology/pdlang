@@ -1262,6 +1262,9 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::vu::is_pd_vu_box(n) {
             return self.pd_vu_q(node, n, inlet, msg, out, depth);
         }
+        if self.p.compat.follows_pd() && super::bag::is_pd_bag_box(n) {
+            return self.pd_bag_q(node, n, inlet, msg, out, depth);
+        }
         // libpd / pdlang mode's `samplerate~` (d_ugen.c; samplerate.rs).
         if self.p.compat.follows_pd() && super::samplerate::is_pd_samplerate_box(n) {
             return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
