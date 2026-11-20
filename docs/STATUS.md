@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 244
+Last updated: cycle 245
 
 ## Legend
 
@@ -109,6 +109,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `float`/`f` `int`/`i` | storage | static | trace | trace |
 | `symbol` | symbol storage | subset | trace | trace |
 | `value`/`v` | shared named float | subset | pd only | pd only |
+| `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -351,6 +352,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
+| `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
+| `bag` in libpd / pdlang mode: a flag but `-u`, a symbol into inlet 1, a message reaching the bag from its own bang / flush output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `block~` in libpd / pdlang mode that reblocks (size, overlap, resampling, offset) a canvas holding signal objects, below it too | refused |
@@ -395,7 +398,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 86 of 87 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 118 of 121 listed |
+| Control objects whose Parser cell is not `none` | 119 of 122 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
