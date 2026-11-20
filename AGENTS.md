@@ -104,6 +104,7 @@ values), which the corpus files and baselines name.
 Builds and container runs:
 - Run each long measurement (an irdiff, mutants, coverage, a gate) in the foreground within one turn, one command under 30 min,
   and commit its log before the next step: a background run ends with the wake and its scratch is reclaimed.
+  A run that must go detached (longer than one tool call) is awaited with `sh ci/waitrc.sh <log>.rc [seconds]`: it prints the `.rc` code and exits with it (3 on timeout: run it again).
 - Every cargo build and gate run of a worktree sets its own `CARGO_TARGET_DIR` (e.g. `$SCRATCH_DIR/t_<worktree-name>`),
   never a shared one: test binaries keep the `CARGO_MANIFEST_DIR` of the worktree that built them.
 - A probe runner on the debug `pdlang` needs `ci/container.sh run cargo build` (or `bash ci/gate.sh pdref-gate`) first: `quick` does not build it.
