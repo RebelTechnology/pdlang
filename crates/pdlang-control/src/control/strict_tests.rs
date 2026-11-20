@@ -1331,17 +1331,31 @@ fn samplerate_lowered_in_hvcc_mode() {
         );
     }
     assert!(chk(SIG, "#X obj 100 100 samplerate~;", SIG_CONN).is_ok());
+    // The pd modes lower Pd's own `samplerate~` (samplerate.rs) once the front end's first rewrite has renamed the
+    // box: the class check passes it and the plan is a queue plan printing the host's rate at each rate. A box that
+    // was not renamed is not the lowered class there.
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let mut p = parse_patch(&format!("{}#X obj 100 100 samplerate~;\n{}", SIG, SIG_CONN))
-            .expect("parses");
+        let mut p = parse_patch(body).expect("parses");
         p.compat = mode;
-        let e = check_lowered_classes(&p).unwrap_err();
-        assert!(
-            e.contains("hvcc knows the class (libs/pd/samplerate~.pd)"),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        assert!(check_lowered_classes(&p).is_err(), "{:?}: raw box", mode);
+        let d = desugar_gui(&p);
+        assert!(check_lowered_classes(&d).is_ok(), "{:?}", mode);
+        let q = ControlPlan::build(&d)
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan");
+        for sr in [44100.0, 48000.0, 96000.0] {
+            let got = q.run(sr, 64);
+            assert!(
+                matches!(got.as_slice(), [(0, l, a)] if l == "K"
+                    && matches!(a.as_slice(), [TVal::F(f)] if f.to_bits() == (sr as f32 / 1000.0f32).to_bits())),
+                "{:?} sr {}: {:?}",
+                mode,
+                sr,
+                got
+            );
+        }
     }
 }
 

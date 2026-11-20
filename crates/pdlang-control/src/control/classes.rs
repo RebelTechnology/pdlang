@@ -768,8 +768,16 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         // hvcc mode lowers `samplerate~` (libs/pd/samplerate~.pd) on the run-time queue, which expands it from
-        // the verbatim abstraction (plan.rs `hv_samplerate_entry`); the pd modes keep the class refused.
+        // the verbatim abstraction (plan.rs `hv_samplerate_entry`). libpd / pdlang mode lower Pd's own
+        // (samplerate.rs): the box arrives renamed by `lower_pd_samplerate`, refused here when it holds a rate
+        // factor it does not build; a `samplerate~` that was not renamed keeps the refusal below.
         if n.kind == NodeKind::Object && n.name == "samplerate~" && !patch.compat.follows_pd() {
+            continue;
+        }
+        if super::samplerate::is_pd_samplerate_box(n) && patch.compat.follows_pd() {
+            if let Some(why) = super::samplerate::refusal(n) {
+                return Err(cerr(n, &why));
+            }
             continue;
         }
         // And `bang~` (libs/pd/bang~.pd: `[loadbang]` and `[r __hv_bang~]` into its outlet), which the queue expands
