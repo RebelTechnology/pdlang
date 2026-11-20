@@ -1,0 +1,647 @@
+# DESIGN — Pd externals: the shim, the descriptor, the two seams (design spike; G3 carve-out, DEL8a, DEL8b)
+
+Status: design and measurement only; no compiler, harness, CI or gate file changed. Pd modes only (`-fcompat=libpd`,
+`-fcompat=pdlang`): hvcc has no such classes and keeps refusing them. A third-party external is pre-existing compiled C that
+pdlang LINKS and never emits (GOALS G3 carve-out); pdlang emits the call sites and the host-placed state, the `m_pd.h` shim
+is hand-written C, and clang builds the external and the shim. Arbitrary user-supplied externals stay out: only a curated,
+generator-processed set with committed descriptors is in scope. `docs/PROPOSAL-EXTERNALS.md` is the earlier sketch; this
+document supersedes its sections 3 and 4 where they differ.
+
+**Sources and how every number was made.** pdlang files are cited as `path:line` of this tree; Pd files as `src/<file>.c` /
+`extra/<dir>/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`); cyclone is `pd-cyclone` `9bc7fd1`
+(`/work/pd-libs/pd-cyclone`, `cyclone_objects/binaries/{audio,control}/*.c`, `shared/`); ELSE is
+`pd-else` `ea4610c`. The 2026-11-12 inventory is `git show 35ea9b65:harness/evidence/libinv-2026-11-12/{INVENTORY.md,library-objects.tsv,report.txt}`.
+Measured with the scripts kept in the spike's evidence directory (the task report names its path); each is cited by file name:
+`proto/` (`shim.c`, `descgen.c`, `build.sh`, `run_all.sh`, `oracle_lets.sh`, `bob_ser.sh`: the prototype of section 4),
+`census_api.py` (the `m_pd.h` calls per source file), `coverage.py` + `rule.py` + `tiers.py` + `census_table.py` (DEL8b's rule),
+`armbuild.sh`, `gccbuild.sh`, `wasmbuild.sh` (the cross-compile checks), `plan_files_check.sh` (every file section 5 names).
+The image's `libpd.a` is a `-ffast-math` build (`docs/TOOLCHAIN.md`); `ar t /opt/libpd/lib/libpd.a` holds `bob~.o bonk~.o
+choice.o fiddle~.o loop~.o lrshift~.o pique.o pd~.o sigmund~.o stdout.o`, and `libpd_init` calls their `*_setup` (`nm z_libpd.o`
+shows `bob_tilde_setup`, `choice_setup`, `lrshift_tilde_setup`, ... undefined in it). Unknowns are listed in section 7 (C6).
+
+## 1. Answers
+
+Each answer: the decision, what it rests on, what stays unknown.
+
+### 1.1 K8: `getbytes` / `resizebytes` / `freebytes` against a host-placed block
+
+**Decision.** An external's memory is served by two host-placed ctx blocks per instance, sized at compile time from the
+descriptor: `ext<K>_obj` (the object struct, `class_new`'s `size` argument: `pd_new` returns this block) and `ext<K>_heap` (a
+bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `freebytes`). The heap size is
+`heap_ctor + heap_msg`, both words of the descriptor:
+
+- `heap_ctor` is what the constructor and the `dsp` method allocate. It is a function of the creation arguments (a pitch
+  tracker's window length, a delay line's size), so the descriptor holds it as a **size rule over the creation arguments**
+  (`const N`, `arg<i> * c`, `arg<i> * c + d`, a table of the arguments the committed patches use), found by the generator
+  (section 2.3), which runs the constructor and `dsp` for several argument vectors and refuses a class whose measured peak is
+  not matched by one rule at every probe. pdlang evaluates the rule at compile time on the patch's constant creation
+  arguments (they are patch text after `$` expansion). A class whose size depends on a run-time value, or on an argument the
+  rule does not cover, is refused with the arguments named (as a size not known at descriptor time is refused: DEL8a).
+- `heap_msg` is what message methods may allocate later (`choice`'s `add` grows its template vector with `resizebytes`,
+  `extra/choice/choice.c:67-68`; nothing bounds how many `add`s a patch sends). It is a per-class cap written in the
+  descriptor by the person who audits the class (default 16 KiB), K8's "compile-time caps where Pd is unbounded". An
+  allocation that does not fit is **not served**: the shim posts once per instance (`pdlang: <class> heap full (<n> bytes
+  requested), message dropped`) and abandons the method call by `longjmp` to the frame the call site set; the instance state
+  stays as the external left it before the failing allocation (`choice_add` allocates first, so a failed `add` changes
+  nothing). Listed as a `docs/DESIGN-compat.md` deviation row with a probe (section 3).
+- An external that allocates **in `perform`** (`dsp_add`'s routine): the shim serves it from the same heap (a perform-time
+  `getbytes` is legal C), but an allocation that does not fit in `perform` returns the call, zeroes the unit's outputs for
+  that tick and posts once. The generator runs a short audio probe (zero, noise and a ramp input, 16 ticks) with allocation
+  tracing and writes `alloc_in_perform: yes/no` in the descriptor; `yes` is accepted only with a `heap_perform` cap and is a
+  second deviation row. None of the five DEL8a classes allocates in `perform` (`lrshift~`, `avg~`: not at all; `bob~`,
+  `peakamp~`, `choice`: only `getbytes` / `resizebytes` in the constructor or a message method).
+- `malloc`, `calloc`, `realloc`, `free` called directly by an external are refused (K8: no internal allocation): 7 of the
+  201 cyclone classes (1.8).
+- The class and symbol tables (`class_new`, `class_addmethod`, `gensym`) live in the ctx too, in one `ext_shim` block per ctx
+  (caps: 16 classes, 64 methods per class, 256 symbols; the generator counts the real use and the descriptor lists the
+  numbers). `setup` runs once per `pdlang_init`, so a second `pdlang_init` on the same ctx rebuilds them (STATE-ABI: init
+  "also RESETS all state", `docs/STATE-ABI.md:66`).
+
+*Rests on.* `docs/STATE-ABI.md:56-66,117-125` (the host allocates the ctx; blocks are addressed through a table stored at
+init, so a ctx holds absolute pointers already and is not relocatable after init: an external's pointers are no new
+restriction); `docs/DESIGN-memory.md` 2.1 and 6 and `lower/rt.rs:56,120,253,440` (`StateAlloc`: a slot of 256 words or more
+gets a block of its own); `docs/DESIGN-block-unit.md` 5 (units' host-placed buffers); `GOALS.md` K8; the prototype's arena
+(`proto/shim.c`: the peak of each class's constructor is in `proto_desc_out.txt`: 80 B `avg~`, 144 B `peakamp~`, 80 B
+`lrshift~`, 256 B `bob~`, 80 B `choice`, each including the object struct and the let records). *Unknown:* the heap
+peak of `sigmund~`-sized classes (a 4096-point window); `heap_msg` defaults for the 124 admitted cyclone classes (33 of them
+allocate: 1.8), set when each is audited.
+
+### 1.2 The control seam: the queue calls a method, an outlet injects back
+
+**Decision.** One new statement and one new target kind; **no change to the unrolling, no raised cap, no injection buffer
+for the method path.** Exact change in 2.6. In short:
+
+- `QStmt::ExtCall { inst, method, args }`: the queue calls the shim, which finds the method of the class's table (`bang`,
+  `float`, `list`, `symbol`, `anything` or a named one) and calls it. The method is **resolved at compile time**: the
+  simulator knows the message shape (`QAtom`s) and the class's method list, and applies Pd's own default rules
+  (`src/m_class.c:298-390`: `pd_defaultbang`, `pd_defaultfloat`, `pd_defaultsymbol`, `pd_defaultlist`, `pd_defaultanything`) to
+  pick the method, so the run-time call carries a method index, not a selector.
+- `outlet_float` / `outlet_bang` / `outlet_list` / `outlet_symbol` / `outlet_anything` inside the method call the pdlang-emitted
+  dispatcher through a callback table the init code writes into the ext block. The dispatcher runs the downstream of that
+  outlet **at once, depth first**, as Pd's `outlet_float` does (`src/m_obj.c:601-610`): it is a `QStmt::Call` of a shared
+  procedure `QProc` that the simulator built for `(instance, outlet, message shape)` with the message's floats as parameters
+  (the existing mechanism of `QProc`, `queue.rs:279-287`, `queue_gen.rs:54-100`). So the order of everything an external
+  emits is the order of its `outlet_*` calls and each emission's downstream is complete before the next, exactly as in Pd, with
+  no buffer and therefore no overflow to report in this path.
+- What cannot be static is **which** outlet and **which shape** fire; the descriptor declares the shapes each outlet may emit
+  (`out 0 float`, `out 0 list 3`, `out 1 bang`), the simulator builds one procedure per declared shape, and the dispatcher is a
+  `switch` over `(instance, outlet, shape)`. An emission whose shape is not declared is dropped with one post per instance
+  (`pdlang: <class> outlet <n> emitted an undeclared shape`): a deviation row. The five DEL8a classes emit floats only
+  (`avg~`, `peakamp~`, `choice`: `outlet_float`; `lrshift~`, `bob~`: signal outlets).
+- **Re-entrancy is refused at build time**, not run: if the downstream procedure of an outlet reaches a `QStmt::ExtCall` of the
+  same instance (a feedback loop through the external), the simulator refuses it by name. Pd would recurse until its own stack
+  limit (`stackcount_add`, `src/m_obj.c:604`); pdlang's unrolling cannot. Loops through other objects are refused by the
+  existing `MAX_DEPTH` / queue-size checks (`qsim.rs:1229-1231`).
+- Time order inside a tick needs nothing new: a method call runs at the dispatch's own timestamp `ts` like every body.
+
+*Why not the host-message path* (an external as a "host": `QStmt::HostSend` out, `pdlang_send_message` back): it needs no new
+statement, but the messages come back as queue nodes delivered FIFO after the current dispatch, not depth first, so a chain
+through two externals reorders against Pd; host targets carry at most four floats and a bang (`queue.rs:174-177`, the
+`plain_host` shape); and every outlet would add a hashed name to `pdlang_param_info`. Rejected; kept as the fallback if the
+`ExtCall` arm cannot be made to pass the analyses of 2.6.
+
+*Rests on.* `crates/pdlang-control/src/control/queue.rs:163-277` (`QStmt`), `:279-319` (`QProc`, `QTarget`),
+`qsim.rs:1221-1250` (`send_inner`: the per-class `is_*_box` branches, the `MAX_DEPTH` check, the run-time symbol refusal that an
+external does not pass through `takes_sym_id`), `queue_gen.rs:2106-2116` (a `Call` is an LLVM call of `pdlang_q_p<j>`),
+`TASKS.md`'s note on `build_queue::bq_passes`: pass 0 (fully unrolled) runs before pass 1 (memo) and every analysis reads
+pass 0, so **the `ExtCall` arm and the ext-out procedures must be visible to pass 0's analyses** (a busy-key, a cell
+reachability, `MAX_QUEUE_STMTS` / `MAX_QUEUE_FLAT_STMTS` counting): DE5's first step reads `build_queue.rs` `bq_passes` and the
+nine files `git grep -ln 'QStmt::StoreAt\|QE::CellAt' crates` names, and adds the arm to each. *Unknown:* whether an analysis
+that walks only `QTarget::body` (not `procs`) under-counts the ext-out procedures; found out by DE5's first test, a patch
+whose external's downstream holds a `[delay]`.
+
+### 1.3 The shim: the `m_pd.h` census
+
+The shim implements the functions Pd's own `m_pd.h` (unmodified, vendored; `struct _signal`, `t_atom`, `t_object` layouts are
+therefore Pd's) declares. Census of what the candidates call (`census_api.py` over each source; `census_table.py` for the
+cyclone files; counts are source FILES that call the function, `class_new` = one per class file):
+
+| Function | DEL8a's five | 109 admitted cyclone files | Behaviour |
+|---|---|---|---|
+| `class_new`, `gensym`, `pd_new`, `outlet_new` | 5 | 109 | real: class and symbol tables, struct allocation, let records |
+| `class_addmethod` | 5 | 82 | real: method table with Pd's arg-type list (`A_FLOAT`, `A_DEFFLOAT`, `A_SYMBOL`, `A_DEFSYM`, `A_GIMME`, `A_CANT`) |
+| `dsp_add` | 4 | 47 | real: records `(routine, args)`; `perform` walks the chain |
+| `outlet_float` | 3 | 56 | real: the callback of 1.2 |
+| `class_addbang`, `class_doaddfloat` (`class_addfloat`), `class_addlist`, `class_addsymbol`, `class_addanything` | 2 / 0 / 1 / 0 / 0 | 51 / 66 / 29 / 13 / 15 | real: the five default-method slots |
+| `inlet_new` / `floatinlet_new` / `symbolinlet_new` / `signalinlet_new` / `inlet_free` | 2 / 0 / 0 / 0 / 0 | 46 / 18 / 0 / 0 / 14 | real: let records (kind, message selector the inlet forwards) |
+| `outlet_bang` / `outlet_list` / `outlet_symbol` / `outlet_anything` / `outlet_free` | 0 | 14 / 20 / 8 / 6 / 7 | real (symbol and anything shapes: a later DE10.. batch, 1.2) |
+| `class_domainsignalin` (`CLASS_MAINSIGNALIN`), `nullfn` (the `"signal"` method) | 2 / 2 | 13 / 34 | real: the main inlet is a signal inlet (`src/m_class.c:632-640`, `:836-841`) |
+| `getbytes`, `resizebytes`, `freebytes` | 1 | 27, 13, 30 | real: the arena of 1.1 |
+| `atom_getfloat`, `atom_getfloatarg`, `atom_getsymbol`, `atom_getsymbolarg`, `atom_getintarg` | 0, 1, 0, 0, 0 | 5, 28, 2, 16, 1 | real, a few lines each |
+| `post`, `pd_error`, `bug` | 2, 0, 0 | 6, 41, 1 | real: formatted by `vsnprintf` into the print hook (1.6 and section 3) |
+| `sys_getsr`, `sys_getblksize` | 1, 0 | 9, 2 | real: the sample rate `pdlang_init` was given, 64 |
+| `clock_new`, `clock_delay`, `clock_free` | 1 | 8 | real: the queue (2.7) |
+| `clock_unset`, `clock_getlogicaltime`, `clock_gettimesince` | 0 | 2, 3, 1 | real: logical time only |
+| `signal_setmultiout` | 1 | 1 | real, one channel only (a call with `nchans != 1` is a generator refusal) |
+| `pd_float`, `pd_free`, `pd_error` self-sends | 0 | 24, 3, 41 | real when the target is a shim object, which is the only kind an external can reach |
+| `class_sethelpsymbol`, `class_setsavefn`, `class_setpropertiesfn`, `canvas_getcurrent`, `canvas_update_dsp`, `canvas_dirty` | 0 | 13, ... | stubs (no-ops; `canvas_getcurrent` returns a dummy) |
+| data: `s_float`, `s_signal`, `s_`, `s_list`, `s_bang`, `s_anything`, `s_symbol`, `pd_compatibilitylevel` (56) | 2, 1, 0, 0, 0, 0, 0, 1 | 50, 42, 13, 19, 13, 11, 2, 0 | real; `gensym("signal")` must return `&s_signal` (the prototype failed until it did) |
+
+72 function and data names in all (`rule.py`'s `SHIM`), plus `pd_compatibilitylevel`. **Behaviours that need real code, the
+rest being stubs:** `clock_*` (a queue node per clock), symbol interning (a table in the ctx), atom lists (`t_atom` as Pd's
+header declares it), `post` / `pd_error` (printf into the print hook), the creation-argument marshalling of `pd_typedmess`
+(`src/m_class.c:1001-1198`, up to `MAXPDARG` 5 typed arguments; the shim ports that switch, the licence allows it). **Refused
+with a diagnostic** (each a category of 1.8, none a stub): the GUI (`sys_vgui`, `glist_*`, `class_setwidget`, `gfxstub_*`), files
+(`canvas_open`, `open_via_path`, `sys_fopen`, `binbuf_read` / `write`, `fopen`), threads (`pthread_*`), named state (`pd_bind` /
+`pd_unbind` / `pd_findbyclass` / `garray_*`), pointers (`class_addpointer`, `outlet_pointer`), patch-topology reads
+(`linetraverser_*`, `obj_findsignalscalar`), the wall clock (`sys_getrealtime`, `time`), `malloc`, stdio. *Unknown:* the size of
+the production shim: the prototype's `proto/shim.c` is 270 lines (235 of code) for the five classes' lets, methods, arena, atoms,
+`dsp_add` chain and a clock list; the estimate for the full set (the `pd_typedmess` port, the default-method rules, the symbol
+pool, the callback table, `setjmp` frames, `t_signal` building) is 900-1200 lines of C (an estimate, not measured).
+
+### 1.4 The descriptor generator
+
+**Decision.** The generator is the **runtime shim built in a logging mode**, driven by a small host program, plus the real
+libpd as a cross-check. It runs once at integration time on a dev host; pdlang never runs C at compile time and the
+descriptors are committed (`externals/descriptors/<class>.desc`, text).
+
+1. Compile the external's source and `shim.c` with the host `cc` against Pd's own `m_pd.h` (the prototype does exactly this:
+   `proto/build.sh`).
+2. Run `<class>_setup()`, then the class's constructor with each creation-argument vector the manifest lists, through the same
+   marshalling the runtime uses. The shim logs every `class_new` (name, `size`, flags, argument types), `class_addmethod` /
+   `class_add*` (selector, argument types), `class_domainsignalin`, `inlet_new` / `floatinlet_new` / `signalinlet_new` (kind and
+   forwarded selector), `outlet_new` (the type hint symbol, `&s_signal` or other), `clock_new` (count), and `getbytes` /
+   `resizebytes` (sizes, peak). The output of one run is the transcript below; `proto_desc_out.txt` holds the five.
+3. Optionally run a short audio probe (`dsp`, 16 ticks of zero, noise and ramp, `perform` each) with allocation tracing, for
+   `alloc_in_perform` and for a perform-time outlet call (`outlet_*` in `perform` sets `emits_from_perform`).
+4. **Cross-check against vanilla Pd**: the same classes are created by real libpd (`harness/forms/pd_classes.c` extended with
+   the external's `*_setup`, `proto/oracle_lets.sh`) and the inlet and outlet kinds are compared (`obj_issignalinlet`,
+   `obj_issignaloutlet`, `obj_ninlets`, `obj_noutlets`: `src/m_obj.c:879-921`). Any difference refuses the descriptor.
+
+The descriptor is
+
+```
+class        avg~
+setup        avg_tilde_setup
+library      cyclone 9bc7fd1  cyclone_objects/binaries/audio/avg.c  sha256 <hex>  licence BSD-3
+pd           0.56-5 f009fd8d  shim 1
+creation     (none)                       # argument types as class_new lists them: A_DEFFLOAT ...
+inlets       s                            # one letter per let: s signal, c control; `main` is inlet 0
+outlets      c:float                      # kind[:shapes emitted, comma separated]
+methods      bang  signal  dsp(!)         # the table as registered; ! = A_CANT
+size         64                           # class_new's size argument
+heap_ctor    80                           # a size rule (const / argN*c+d / table), probed at the manifest's vectors
+heap_msg     0                            # the audited message-time cap
+clocks       0
+alloc_in_perform  no
+emits_from_perform no
+variadic     none                         # or: outlets = arg0 + 1 ; or: table (args cover the committed patches)
+```
+
+**Variadic externals** (the let shape depends on creation arguments): the manifest lists the argument vectors to probe, the
+generator records the shape at each and fits one of three forms (`const`, `arg<i> + c` / `arg<i> * c`, `count(args) + c`); if no
+form fits at every probe, the descriptor holds the measured **table** and pdlang refuses a patch whose creation arguments are
+not a table row ("creation arguments (N) are not covered by the descriptor of `<class>`"). None of the five is variadic;
+cyclone's variadic classes (`pak`, `unpack`-like, `funnel`) are the first users, in DE9.
+
+**Cross-check and refusal on mismatch** (proposal section 4, item 5), at four places: (a) the generator's libpd comparison
+(above); (b) **link time**: pdlang emits an undefined reference to `<setup>` and to the shim's entry points, so a missing symbol
+is a link error naming it, and the object carries a shim ABI version cell the shim checks at init; (c) **init time**: the
+object's init code passes the let shape it compiled against (the descriptor's, constant) to `pdlang_ext_new`, which compares it
+with the lets the constructor actually created; a difference makes `pdlang_ext_new` return failure, the instance inert (its
+outputs zero, its methods no-ops) with one post, and sets the ext failure cell a test reads (`pdlang_init` returns void,
+`docs/STATE-ABI.md:14`, so the failure cannot be its return value); (d) the leg's negative probe, a tampered descriptor, which
+must fail. (b) and (c) are the memory-safety guard: a wrong let kind never reaches a `perform`.
+
+### 1.5 Targets: where the C is compiled and linked
+
+**Decision.** pdlang emits only its own object through `TargetMachine` (AGENTS.md section 3: unchanged). The external's C and the
+shim are compiled by clang for the target as **non-DSP, non-emitted pieces** (GOALS G3 carve-out) into one static library per
+target, `externals/build.sh <target> <outdir>` (a new script modelled on `examples/host-c/build.sh:41-60`), and the host links
+that library with the patch object, as it already links its own C. `-emit-header` gains an `externals` section naming the
+setup symbols and the library the object needs.
+
+| Target | Compiler (all in the image) | Libc | Measured |
+|---|---|---|---|
+| native | `/opt/llvm/bin/clang` (the image's) | glibc | the prototype builds with the host `cc` (gcc 7) too |
+| wasm32 | wasi-sdk 34 `clang --target=wasm32-wasip1 --sysroot=/opt/wasi-sdk/share/wasi-sysroot` | wasi-libc | `wasmbuild.sh`: all five compile; undefined besides Pd's API: `log` (choice) and wasm's own `__indirect_function_table`, `__stack_pointer` |
+| thumbv7em | `/opt/llvm/bin/clang --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -Os -isystem /opt/arm-gnu/arm-none-eabi/include`; the OWL toolchain's `arm-none-eabi-gcc` builds the same sources too | newlib | `armbuild.sh`, `gccbuild.sh` |
+
+thumbv7em, `-Os`, `.text + .data` bytes (clang / gcc): `lrshift~` 494 / 410, `avg~` 400 / 340, `peakamp~` 796 / 622, `choice`
+1173 / 929, `bob~` 2238 / 2096. The undefined symbols besides Pd's API (`arm_compile_out.txt`): `lrshift~` `__aeabi_memclr4`; `avg~`
+none; `peakamp~` `__aeabi_d2f / dmul / f2d`; `choice` the same plus `log`, `sqrt`; `bob~` soft-double helpers (`__aeabi_dadd` ...):
+Cortex-M4's FPU is single precision and `bob~` computes in `double` (`extra/bob~/bob~.c:9`), so it links and is slow there. A
+class that calls files, threads or `malloc` does not link on the device; the rule of 1.8 refuses them for every target, so one
+admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos` ...) is the target's libm, not pdlang's
+`-fmath=host` hooks (those apply to emitted code only): the OWL link needs newlib's libm, a flash-size question for the operator
+(section 7, U6). Of the eight Pd `extra/` externals, `bonk~` (files: `canvas_open`, `fopen`), `pd~` (processes, `binbuf`) and `pique`
+(a table: `garray_*`, `pd_findbyclass`) do not cross-compile to run on the device; `sigmund~`, `fiddle~`, `loop~` compile
+(`armbuild.sh`); `loop~` needs nothing further, `sigmund~` needs `mayer_realfft` and a table (`garray_*`), `fiddle~` needs `pd_fft` (Pd's own
+`d_fft.c`, which the shim would have to provide).
+
+### 1.6 The oracle: libpd with the real external, and the leg
+
+**Decision.** The leg is **`externals-pd`**, a sibling of `blockunit-pd` (`ci/run.sh:1875-1890`, `blockunit_pd_run`), running
+`harness/plibpd.py` over a probe directory in `-fcompat=libpd` and `-fcompat=pdlang`. Bar: every row **>= 90 dB** vs libpd
+(DEL8a's acceptance), not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held means inf), audible,
+with the print trace line-exact except Pd's console posts, which the by-value compare drops as for every object
+(`plibpd.py`'s `is_console` / `value_compare`, D116). At least 8 rows per prefix (the existing leg rule). hvcc mode keeps its
+refusal and has no row.
+
+How libpd gets the real external: three of the five (`lrshift~`, `bob~`, `choice`) are **already in the image's libpd**
+(`libpd_init` runs their `*_setup`), so their oracle needs nothing. For a cyclone class (`avg~`, `peakamp~`, and every DEL8b
+class) the harness's libpd host is built with the class's C compiled against the image's `m_pd.h` and its `*_setup` called after
+`libpd_init`: `harness/pd_io_driver.c:144` gets an `#ifdef PDLANG_EXT_SETUPS` hook and `harness/plibpd.py:285-300`
+(`build_driver`) adds the `-D` and the sources (`externals/src/...`, vendored so they are inside the container's mounts). The
+prototype did the same on `harness/forms/pd_classes.c` (`proto/oracle_lets.sh`): `avg~`, `peakamp~` created by libpd with the
+cyclone objects linked, the lets read through `obj_issignalinlet`, identical to the shim's (4.1).
+
+The expected margin: the external's C is the same in both sides; pdlang's build compiles it without fast-math (C4), libpd's copy
+of the extras is compiled `-ffast-math`. `proto/bob_ser.sh` compiles `bob~`'s C both ways and runs it through the shim over 25 600
+samples of sine plus noise: **inf dB** (bit-equal, host gcc 7, x86_64). So the bar is expected to hold with room for the
+`-ffast-math` classes; it is not measured against the image's `libpd.a` build of `bob~`, nor for `choice`'s `log` / `sqrt` (unknown,
+measured in DE4).
+
+**A `clock_delay`-based external is judged like any other: by its outputs in logical time.** Pd's clocks run on the logical
+clock, not the wall clock (`src/m_sched.c:147-160`; `sched_tick` runs every clock with `settime < next_sys_time` before the DSP
+tick, `:365-388`), so `peakamp~`'s `clock_delay(x_clock, 0)` from `perform` fires at the next tick start in libpd, deterministically.
+pdlang schedules it the same way (2.7), and the oracle compares its float output and its downstream `print` lines. An external
+that reads the wall clock (`sys_getrealtime`, `time`, `clock_gettime`) has no deterministic oracle and is refused (1.8). The
+deviation row for tick-start host messages already exists: `docs/DESIGN-compat.md`, row `sample-clock`, the sentence "Block
+units: a patch with a block unit delivers host messages at the start of the next 64-sample tick, as libpd mode does"; the
+externals' rows are in section 3.
+
+### 1.7 DEL8a's externals
+
+| External | Source (licence) | Lets in -> out | Kind | Why | thumbv7em `-Os` |
+|---|---|---|---|---|---|
+| **`lrshift~`** | `extra/lrshift~/lrshift~.c`, 80 lines (Pd, BSD) | `s` -> `s` | signal-only | the smallest signal external: one creation float, `CLASS_MAINSIGNALIN`, `dsp_add`, no state, no method; calls `signal_setmultiout` with one channel; already in libpd | 494 B |
+| **`bob~`** | `extra/bob~/bob~.c`, 258 lines (Pd, BSD, "BSD license" in the file) | `sss` -> `s` | signal lets, five message methods (`saturation`, `oversample`, `clear`, `print`, `error`) | a real stateful filter: three signal inlets by `inlet_new`, `double` Runge-Kutta, `pd_compatibilitylevel`, `post`; shows methods on a signal object; already in libpd | 2238 B (soft double) |
+| **`choice`** | `extra/choice/choice.c`, 128 lines (Pd, MSP's permission notice, retained in the file) | `c` -> `c:float` | control-only | `A_GIMME` method (`add`), `list` method, `resizebytes` in a message method (the K8 case), `post` in `print`, `log` / `sqrt`; already in libpd | 1173 B |
+| **`avg~`** | cyclone `.../audio/avg.c`, 64 lines (BSD-3) | `s` -> `c:float` | MIXED, minimal | a signal inlet by the `"signal"` method and a control outlet fired by `bang`: the smallest mixed object; no allocation, no clock | 400 B |
+| **`peakamp~`** | cyclone `.../audio/peakamp.c`, 109 lines (BSD-3) | `sc` -> `c:float` | MIXED with a clock | `inlet_new(&s_float, "ft1")` a named control inlet, `sys_getsr()` in the constructor, `clock_delay(x_clock, 0)` from `perform`, `bang`; the clock case | 796 B |
+
+Coverage:
+
+| | signal-only | control-only | mixed | native | wasm32 | thumbv7em | in libpd already | needs a clock | allocates |
+|---|---|---|---|---|---|---|---|---|---|
+| `lrshift~` | yes | | | built | built | built, 494 B | yes | | |
+| `bob~` | (yes, + methods) | | | built, run in the shim | built | built, soft double | yes | | ctor |
+| `choice` | | yes | | built, run in the shim | built (`log`) | built (`log`, `sqrt`) | yes | | message |
+| `avg~` | | | yes | built, run in the shim | built | built, 400 B | no (cyclone) | | |
+| `peakamp~` | | | yes | built, run in the shim | built | built | no (cyclone) | yes | ctor |
+
+"built" = compiled for the target by `armbuild.sh` / `wasmbuild.sh` / the host `cc`; "run in the shim" = executed through the
+prototype's `descgen` (4.1). All five cross-compile to thumbv7em, so the device path can be proven on any; the plan proves it on
+`avg~` (smallest, no libm) and lists `bob~` and `choice` as needing the soft-double and libm link. Every oracle is
+deterministic: no GUI, no files, no threads, no wall-clock reads; `peakamp~`'s clock is logical. Rejected for DEL8a: `bonk~`
+(files, `canvas_open`; `clock_gettimesince`), `pd~` (a subprocess), `pique` (`garray_*`), `sigmund~` / `fiddle~` (1938 / 1838
+lines, `mayer_realfft`, `pd_fft`, `garray`; DEL8b candidates after the generator is proven), `loop~` (signal-only, 169 lines,
+adds nothing `lrshift~` + `bob~` do not).
+
+### 1.8 DEL8b: the target library, the rule, the counts
+
+**Library: cyclone.** One licence for the whole library (`pd-cyclone/LICENSE.txt`, standard improved BSD, copyright notices kept
+in each file); 192 class source files in `cyclone_objects/binaries/{audio,control}` and 11 shared C files; 6 files use
+`CLASS_MULTICHANNEL`. ELSE: 373 class source files in `Source/{Audio,Control}`, **190** of them `CLASS_MULTICHANNEL`, 28 GUI, mixed
+licences (the repository holds BSD, CC, FFTEASE, GNU, LGPL, MIT and WTFPL texts; the sources name GPL, BSD, MIT), so a
+whole-library import needs a licence decision that cyclone does not. ELSE stays the follow-on library (its mono-capable classes
+admit through the same rule).
+
+**Selection rule** (driven by the generator's coverage; each step a command):
+
+1. Population: the compiled cyclone classes the 2026-11-12 inventory records as unknown to pdlang.
+   `awk -F'\t' '$1=="cyclone" && $3=="compiled" && $4=="" && $5 ~ /^unknown/' library-objects.tsv | wc -l` -> **201** (of 232
+   compiled non-vanilla names; 28 are hvcc-lowered already, 3 refused; vanilla-named classes are not in scope).
+2. For each class, its source file and the closure of the `shared/` C files it links. `python3 -I coverage.py $PD
+   $CYCLONE $OUT` compiles the 192 files with the host `cc` against Pd's `m_pd.h` (191 compile; `scope_dialog.c` is a Tcl
+   string) and the 11 shared files, and takes `nm -u` of each object: the Pd API it calls plus libc / libm.
+3. A class is **admitted** if none of its undefined symbols is in a refusal category and every Pd API symbol is in the shim set
+   (72 names, `rule.py`'s `SHIM`); otherwise it is refused with its first cause. `python3 -I rule.py library-objects.tsv
+   cov_cyclone_files.tsv $CYCLONE --list` prints the per-class result.
+
+Result (`rule_cyclone_out.txt`):
+
+| Outcome | Classes (of 201) | Cause (symbols) |
+|---|---|---|
+| **admitted** | **124** (in 109 source files) | the shim set |
+| refused: GUI | 22 | `sys_vgui`, `sys_gui`, `gfxstub_*`, `glist_*`, `class_setwidget`, `sys_hostfontsize` |
+| refused: patch topology | 12 | `linetraverser_*`, `obj_nexttraverseoutlet`, `obj_findsignalscalar`, `canvas_setcurrent` |
+| refused: proxy inlets | 11 | `class_addpointer` (the `bondo`, `buddy`, `gate`, `switch` proxy-inlet pattern, `Append`, `wave~`) |
+| refused: named state | 9 | `pd_bind`, `pd_unbind`, `pd_findbyclass`, `garray_*`, `pd_pushsym` |
+| refused: stdio / os | 7 | `stderr`, `fprintf`, `time`, `rand`, `sys_getrealtime` |
+| refused: heap | 7 | `malloc`, `calloc`, `realloc`, `free` |
+| refused: text / binbuf | 2 | `binbuf_*`, `atom_string` |
+| not mapped to a file | 7 | `!-`, `!-~`, `!/`, `!/~`, `%~`, `+=~` (aliases made in `cyclone_lib.c`) and `cyclone` (the library class) |
+
+124 + 22 + 12 + 11 + 9 + 7 + 7 + 2 + 7 = 201. Among the admitted: control 75, mixed (a `dsp_add` and a control outlet call) 33,
+signal 16; 8 use a clock; 33 allocate (`getbytes` / `resizebytes`). The count is a function of the shim set, so the rule is
+**driven by coverage**: `python3 -I tiers.py ...` gives the tiers (`tiers_out.txt`): the 25 API names the five DEL8a classes
+need admit **14** classes; the message surface (50 names: all `outlet_*`, `floatinlet_new`, `class_add*`, `atom_*`, `pd_error`)
+**76**; the full set (72 names) **124**. DE9 and the batches add the shim functions in that order and re-run the rule.
+Refused classes get a diagnostic naming the category and the first symbol, and are listed in `docs/EXTERNALS.md` (new, DE9).
+Not an estimate: each number above is the output of the command beside it; they depend on the inventory's file and the two
+checkouts' commits named at the top. Two caveats (section 7): the rule is static (a class the generator then cannot describe,
+e.g. a variadic with no fit, leaves the admitted set at DE9), and "admitted" means *can be described and linked*, not that its
+output has been compared with libpd: that is each batch's own probes.
+
+## 2. Mechanism
+
+### 2.1 The pieces
+
+```
+ patch (.pd) ──► pdlang (Rust, emits IR) ──► patch.o  ── calls ──►  <setup>(), pdlang_ext_new / _dsp / _call ...
+                     ▲                                                     │ undefined symbols, resolved at link
+ externals/descriptors/<class>.desc  (committed, generated once)            ▼
+                                                  externals/lib<target>.a = shim.c + the external's C (clang, per target)
+```
+
+pdlang's output for a patch with an external: the **descriptor-driven let shape** in the node tables, a **unit** (signal lets)
+or **queue statements** (control lets), one `ext<K>_*` state group per instance, and an init sequence. It emits no C and no
+function-pointer table of its own units.
+
+### 2.2 The shim
+
+`externals/shim/pdshim.c` (new, hand-written, one file) implements `m_pd.h`'s declared API (1.3) against a `struct ext_shim`
+in the ctx: classes, symbols, the instance list, the callback table, the frame stack. Its entry points, called from the
+emitted IR (all `pdlang_ext_*`, prefixed with `--symbol-prefix`): `ext_setup_done`, `ext_new(inst, class, argc, atoms,
+expected_lets)`, `ext_dsp(inst, sig[])`, `ext_perform(inst)`, `ext_call(inst, method, argc, atoms)`, `ext_clock_fire(inst, c)`.
+It holds a **current-ctx pointer** (Pd's API has no ctx argument; libpd without `PDINSTANCE` has the same global), set by each
+entry; two threads must not run two ctxs of a patch with externals at once (section 3). A `frame` (the call site's `base`, the
+dispatch `ts`, a `jmp_buf`, the mode `METHOD` / `PERFORM` / `INIT`) is pushed by `ext_call` / `ext_perform` and popped on
+return, depth at most the instance count plus one (re-entrancy is refused at build time, 1.2).
+
+### 2.3 The descriptor
+
+1.4. The compiler reads descriptors through `crates/pdlang-control/src/control/ext.rs` (new: parse, validate, the class table;
+no LLVM, so `harness/check_layers.py` is unaffected), builds the patch's `ExtInst` list (instance, class, constant creation
+atoms, the size rule evaluated), makes the front end know the class (the names join `user_classes`, `pdtree.rs:1266`, as
+abstraction stems do), and gives each node its let shape. A descriptor class is consulted in `libpd` / `pdlang` mode only; in
+`hvcc` mode the class is refused as before.
+
+### 2.4 The handle and the state block
+
+One instance = one `t_object`-headed struct in `ext<K>_obj` (Pd's own layout, the external reads `x->x_obj.ob_outlet` and its
+own fields), its heap `ext<K>_heap`, a `t_signal` array and a perform chain record in `ext<K>_sig` (a signal external only):
+`n_in + n_out` `t_signal` structs whose `s_vec` point at the instance's `unit<K>_in<E>` / `unit<K>_out<P>` vectors
+(`lower/unit.rs:15-16`), `s_n` 64, `s_sr` the init rate, `s_nchans` 1; `dsp_add` routines recorded as `(fn, args[<=16])`, at most
+8 per instance. Names appear in `pdlang_block_info` (`docs/STATE-ABI.md`). Init order: the shim's `setup` of every class used,
+every constructor in box order (`ext_new`), every `dsp` method, then the patch's `loadbang` chain, then ticks. The order of
+`loadbang` and `dsp` is not fixed by this design: the oracle's host sends `pd dsp 1` BEFORE it opens the patch
+(`harness/pd_io_driver.c:147-152`), so Pd's own order depends on where `canvas_loadbang` and `canvas_resume_dsp` run when a
+patch loads; DE3's first probe measures it with an external that posts from `dsp` and from a method, and the init sequence
+follows the measurement (the five DEL8a classes show no difference: their `dsp` only records the rate and the chain). Pd gives an unconnected signal inlet a scalar
+vector filled from the field `CLASS_MAINSIGNALIN` names; the existing machinery that makes a float into a unit's inlet a constant
+signal (`docs/DESIGN-block-unit.md` 4) does that, and the shim also stores a control float into that field as
+`pd_floatforsignal` does (`src/m_class.c:819-826`). *Unknown:* whether an external reads that field itself in `perform`; the
+five do not; checked per class by the generator's audio probe.
+
+### 2.5 The signal seam
+
+The unit-body-kind hook of `DESIGN-block-unit.md` 2.6 made concrete. `UnitClass` (`lower/unit.rs:63-67`) is today
+`{ n_in, n_out, body: fn }` found by name; it becomes `{ n_in, n_out, body: UnitBody }` with
+`UnitBody::Emitted(UnitBodyFn) | UnitBody::External(ExtId)`, and `unit_class(name)` (`unit.rs:71`) takes the patch's descriptor
+table. The callers are `lower/build.rs:998`, `lower/delay.rs:641,659`, `lower/resolve.rs:165,521-522` and `unit.rs:268`: all
+change in DE3. The body of an `External` unit is one call, `pdlang_ext_perform(inst)`, emitted at `unit.rs:496-508` where the
+emitted bodies are called; the cut, levels, taps, `UnitOut` seeds and the cycle check are unchanged and apply to the external as
+to `fft~`. Two additions the external needs and `fft~` did not:
+
+- **A unit with no signal outlet** (`avg~`, `peakamp~`) is never read by a tree, so the walk of `build_plan` never reaches it.
+  An external unit is a **sink unit**: always instantiated, its inputs fed in the segment of its level, called once per tick in
+  `pd_dsp_order`, and counted in `sinks` of the last segment's roots (its position among units follows `delay.rs`'s
+  `pd_order_src`, to which the ext classes are added, and the `pd_sigctl_src` skip of control sources that `params.rs:1041`
+  names: a signal object with a control outlet is not a control source).
+- **A unit that emits control messages from `perform`** (`avg~` does not; `peakamp~`'s `perform` calls `clock_delay`): see 2.7.
+
+A patch with a signal external takes the unit rules unchanged: the host call size `n % 64 == 0` until the staging queue lands,
+host messages at the tick start (K4, section 3), no reblocked canvas around it (refused by name until BT4), the DSP-loop
+check.
+
+### 2.6 The control seam: the exact change
+
+In `crates/pdlang-control/src/control/queue.rs`:
+
+```rust
+// QStmt, after Recur:
+/// Call method `method` of external instance `inst` ([`QueuePlan::exts`]) with the message's floats `args` (a bang has none).
+/// The shim's outlet calls re-enter the dispatch through [`QExtOut::proc`] depth first.
+ExtCall { inst: u32, method: u32, args: Vec<QV> },
+
+pub struct QueuePlan { ..., pub exts: Vec<QExt> }      // empty on every earlier plan: layout and IR unchanged
+
+pub struct QExt {
+    pub node: usize,                  // the patch node
+    pub class: String, pub setup: String, pub creation: Vec<QAtom>,   // constants
+    pub methods: Vec<QExtMethod>,     // { selector, shape: Vec<QShape> }, the resolved ones the patch calls
+    pub outs: Vec<QExtOut>,           // { outlet, shape: Vec<QShape>, proc: u32 }  one QProc per declared shape
+    pub clocks: u32, pub heap_msg: u32,
+}
+// QTarget gets: pub ext_clock: Option<(u32, u32)>   // (instance, clock): the target a clock's queue node runs
+```
+
+`QueuePlan::capacity` (the queue-node count, `queue.rs:406`) gains one node per external clock and per `perform`-time outlet
+slot (2.7). The simulator arm is `send_inner`'s `if is_ext_box(n) { return self.ext_q(node, n, inlet, msg, out, depth); }`
+(`qsim.rs:1221`, after the `takes_sym_id` check), in a new `control/ext_q.rs`: it resolves the method, pushes
+`QStmt::ExtCall`, builds (once per outlet and shape) the shared `QProc` whose body is the downstream propagation the simulator
+already produces for a built-in object's outlet (`send` to each connection in Pd's order). The reference machine (`queue.rs`'s
+interpreter) takes an `ExtHost` trait object for `ExtCall` so unit tests run a scripted external without C. Lowering
+(`queue_gen.rs`): an `ExtCall` is a call of `pdlang_ext_call(frame{base, pctx, ts}, inst, method, argc, atoms)`; the callback
+table the init code stores holds the internal function `pdlang_q_ext_emit(base, pctx, ts, inst, outlet, shape, args...)`, a
+`switch` over `(inst, outlet, shape)` calling `pdlang_q_p<proc>` (`queue_gen.rs:54-100`). A function-pointer table is right
+here: the callee is an external's C, which cannot name an internal LLVM function.
+
+The files a statement change touches (`git grep -ln 'QStmt::StoreAt\|QE::CellAt' crates`): `lower/queue_gen.rs`,
+`control/{bounds,build_queue,qsim,queue,range,t4,text}.rs` and the test file `mtabrange_cycle159_tests.rs`; with `QueuePlan`
+fields, also `control.rs`, `lower/abi.rs`, `lower/build.rs`, `lower/queue_init.rs` (the `tabp_dones` users).
+
+### 2.7 Clocks, and messages an external emits from `perform`
+
+Two contexts call `outlet_*` and `clock_*`: a message method or clock callback (**method context**, the queue is dispatching)
+and `perform` (**perform context**, inside a unit call).
+
+- **Method context.** `outlet_*` -> depth-first callback (1.2). `clock_delay(c, ms)` / `clock_set` / `clock_unset`: a queue node
+  of `QTarget { ext_clock: Some((inst, c)) }` is inserted at Pd time `cur + ms` (`cur` = the dispatched node's time), replacing a
+  pending node of the same clock (Pd's `clock_set` unsets first, `src/m_sched.c:88-95`); the node's body is
+  `ExtCall { method: clock c }`, which the shim runs as `clock->c_fn(owner)`. The node count is fixed (one per clock).
+- **Perform context.** `clock_delay(c, 0)` from `perform` is Pd's idiom for "emit after the DSP tick" (`peakamp~`; `tabplay~`
+  does the same, which pdlang already lowers: `build_pd_tabpdone_kernel`, `lower/queue_init.rs:2456-2480`: the clock is queued
+  at Pd's time `A`, the next tick start, in per-sample call order). The shim, seeing the `PERFORM` frame, calls the same
+  scheduling function with `A` as the time. An `outlet_*` called directly in `perform` is **scheduled, not run**: the
+  shim writes it as a queue node of the `(inst, outlet, shape)` target at time `A` through the `sched_out` entry of the
+  callback table (the way `env~` / `threshold~` queue their messages, `QEnv`, `queue.rs:321-340`). So a message from `perform`
+  is delivered at the next tick start, where Pd delivers it mid-tick (a deviation row: it matters only to a downstream signal
+  object that would read the new value later in the same tick). Per-instance cap `heap`-style: `emit_slots` nodes (default 8);
+  an overflow drops the message and posts once.
+- `clock_getlogicaltime` / `clock_gettimesince` read the queue's Pd time (the logical clock the queue keeps, `control::pd_tpt`).
+
+### 2.8 Build, link, header
+
+`externals/` (new directory): `shim/pdshim.c`, `include/m_pd.h` (Pd's, vendored with its licence), `src/<library>/<class>.c`
+(vendored unmodified with licence and a `PROVENANCE` line: upstream path, commit, sha256), `descriptors/<class>.desc`,
+`build.sh`. `pdlang -c -emit-header` lists the setup symbols and the ext ABI version in the header (`driver/header.rs`);
+`examples/host-c/build.sh` and the harness hosts link `externals/lib<target>.a`.
+
+## 3. Deviations and constraints
+
+**Deviation rows** (`docs/DESIGN-compat.md`; `PDLANG_DEVIATIONS`, `pdparse.rs:280`, gates those that are pdlang-mode only; one
+Worker per cycle owns the file):
+
+1. **K4: host messages at the tick start** in a patch with a signal external (a unit): the existing `sample-clock` row's
+   "Block units" sentence applies unchanged (libpd mode does this anyway). A patch whose externals have **no signal let**
+   (`choice`) has no unit, no cut, and keeps K4's sample-accurate delivery: the charter's wording (every patch using an external)
+   is wider than the mechanism needs; the Curator may keep the wide wording (a patch with any external takes tick-start
+   delivery, one rule, simpler to test) or narrow it (section 6, E2). Recommendation: narrow.
+2. `ext-heap-cap` (K8): a message-time allocation beyond `heap_msg` is dropped with one post; Pd's allocation never fails.
+3. `ext-outlet-shape`: an emission of a shape the descriptor did not declare is dropped with one post.
+4. `ext-perform-out`: a message an external emits from `perform` is delivered at the next tick start.
+5. `ext-no-reentry`: a feedback path from an external's outlet to its own inlet through control objects is refused at compile time
+   (Pd recurses to its stack limit).
+6. `ext-post`: `post` / `pd_error` text goes to the print hook as a console line; compared by value like every console post (D116).
+
+**What a patch with an external cannot do.** Use it in `-fcompat=hvcc`; create or load an external at run time; use a class the
+selection rule refuses (GUI, files, threads, named state, proxy inlets, `malloc`, wall clock); send a run-time symbol or a list
+of run-time length into a method (K8: `QUEUE_SYMID_REFUSAL`, `qsim.rs:1238`; symbol and `anything` shapes come in a later DE10.. batch);
+put a signal external in a `switch~` or reblocked canvas (refused by name until the region unit exists); feed it a multichannel
+signal (pdlang's signals are mono: one channel); run two ctxs of the patch concurrently on two threads (the shim's current-ctx
+pointer); expect the external's `getbytes` to fail; expect `post` ordering relative to `[print]` beyond the queue's own order;
+supply an external of its own (arbitrary externals remain out of scope: a descriptor the generator wrote and the Curator
+committed is the only entry).
+
+**Constraints inherited:** K8 (one host-allocated ctx, no internal allocation; caps where Pd is unbounded); `n % 64 == 0` per
+`pdlang_process` call for a patch with a signal external until BT6's staging; DSP-loop check and `delread~`-pair refusal
+(`lower/delay/unit_pairs.rs`) apply to external units; C4 (no fast-math in pdlang's output; the external's C is compiled without it).
+
+## 4. The prototype
+
+### 4.1 What was built and what it showed
+
+`proto/shim.c` (270 lines, 235 of code) + `proto/descgen.c` (34 lines) implement the shim of 1.4 for five real sources, compiled
+unmodified against Pd's own `m_pd.h` with the host `cc`. Each class's `setup` and constructor ran and the descriptor printed;
+real libpd (harness `pd_classes.c` + the cyclone setups) created the same objects and the lets matched in every one of the
+five (`proto_desc_out.txt` vs `proto_oracle_out.txt`): `avg~` `s`/`c`, `peakamp~` `sc`/`c`, `lrshift~` `s`/`s`, `bob~` `sss`/`s`,
+`choice` `c`/`c`. A run mode drove `avg~` (3 ticks of a ramp, then `bang`: 0.815 = the mean absolute value, `proto_run_out.txt`) and
+`peakamp~ 10` (10 ticks: `clock_delay` called from `perform`, the clock fired, `outlet_float` 1.13) through `dsp`, `perform`,
+a message method and a clock.
+
+**Beyond the census** the five needed: the macro-hidden functions (`class_doaddfloat` behind `class_addfloat`,
+`class_domainsignalin` behind `CLASS_MAINSIGNALIN`, the casting wrappers `class_addbang` etc. which a definition must `#undef`),
+the data symbols (`s_float`, `s_signal`, `pd_compatibilitylevel`), and two behaviours the census cannot show, each of which cost
+a failed run: `gensym("signal")` must be the same pointer as `&s_signal` (without it `lrshift~`'s outlet and `avg~`'s main inlet read as
+control), and `dsp_add`'s chain keeps the routine as `w[0]` with the arguments after it (`perform` reads `w[1]`). A class
+creation call that takes a typed float needs a typed call (the prototype covers none / one / two float arguments; the shim proper
+ports Pd's marshalling). The shim stayed within 270 lines for five classes.
+
+### 4.2 Not shown
+
+`outlet_*` into a downstream (the prototype prints the call), the ctx-resident tables, `setjmp` frames, `pd_typedmess`
+marshalling beyond floats, `inlet_new` with a destination other than the owner (the proxy pattern, refused), and anything on the
+device. The `bob~` SER of 1.6 is host `cc` against host `cc`, not against libpd.
+
+## 5. Build plan
+
+Sizes are the spike's estimate in tool calls (none measured). Each task: one topic, at most five Definition-of-Done items, the
+Pd rule or source it implements, the files it owns (`plan_files_check.sh`: every file named as existing exists, every file named
+"new" does not; the `unit_class(` callers and the nine `QStmt` files are the `git grep` lists of 2.5 and 2.6). Every task runs
+`python3 harness/check_layers.py` and `gate worker`; a codegen task also `tabsig-pd`, `vanobj-pd`, `blockunit-pd`, `plibpd-gate`
+and an irdiff of the default rows in all three modes, **0 differing rows** (a patch without an external emits today's IR).
+
+**DE1 (~130): the shim, the generator, the five descriptors, the vendored sources.** Tooling only: no compiler file.
+Pd rule: `src/m_class.c:534` (`class_new`), `:1001-1198` (`pd_typedmess`'s marshalling), `src/m_obj.c:58-90,547-570` (lets),
+`src/m_sched.c:60-125` (clocks). Owned (all new, `ls` checked absent): `externals/shim/pdshim.c`, `externals/include/m_pd.h`,
+`externals/src/**`, `externals/descriptors/*.desc`, `externals/PROVENANCE`, `harness/ext_descgen.py`, `harness/ext_descgen_driver.c`,
+`harness/test_ext_descgen.py`. DoD: (1) the shim compiles with the image's clang for native, wasm32 and thumbv7em; (2) the
+generator emits the five descriptors and `ext_descgen.py --check` finds them equal to libpd's lets (`pd_classes.c` with the cyclone
+setups); (3) a host test runs `avg~` (tick, `bang`), `peakamp~` (clock), `choice` (`add`, list, a full heap -> dropped, one post), `bob~`
+and `lrshift~` (perform vs the same C compiled by `cc` directly) through the shim; (4) a tampered descriptor and a variadic probe
+(a synthetic class) are refused; (5) `gate worker`. Parallel-safe with BT3 (no shared file) and with DE2.
+
+**DE2 (~80): front end and descriptor table.** `control/ext.rs` (new: parse, validate, size rules), the class names into the
+known-class path (`pdtree.rs:1266` `user_classes`, `is_known_class`), let shapes from descriptors, `Request` field and its
+literals (`compile.rs:54`, `driver/mod.rs`, `pdlang-driver/src/lib.rs`), a refusal text for a creation argument no rule covers,
+hvcc mode unchanged. Owned: `crates/pdlang-control/src/control/ext.rs` (new), `control.rs` (the `mod`), `classes.rs`,
+`crates/pdlang-front/src/pdtree.rs`, `crates/pdlang-codegen/src/compile.rs`, `crates/pdlang-driver/src/driver/mod.rs`,
+`crates/pdlang-driver/src/lib.rs`, tests. DoD: (1) a patch naming an admitted class is known in pd modes and unknown in hvcc mode,
+text unchanged for every other refusal; (2) let counts and kinds of the five come from the descriptors; (3) the size-rule
+evaluator and its refusals have unit tests; (4) no `lower` / `inkwell` use in the control crate (`check_layers.py`); (5) `gate worker`.
+Parallel-safe with DE1.
+
+**DE3 (~150): the signal seam: `UnitBody::External`, init, `dsp`, `perform`.** Needs **BT3 landed** (it edits `unit_class`'s
+arms, `delay.rs`, `resolve.rs`) and DE1, DE2. Pd rule: `src/d_ugen.c` `dsp_add`, `ugen_done_graph` order (as `delay.rs` already
+models), `src/m_class.c:819-841`. Owned: `lower/unit.rs`, `lower/unit/ext.rs` (new), `lower/build.rs`, `lower/delay.rs`,
+`lower/resolve.rs`, `lower/rt.rs`, `lower/abi.rs`, `lower/signal.rs`, `lower.rs` (the `mod`), `docs/STATE-ABI.md`
+(`ext<K>_*` blocks), `control/params.rs` (`pd_sigctl_src`). DoD: (1) `lrshift~` and `bob~` lower in pd modes; a render equals the
+shim-hosted run of the same C on the same input (>= 120 dB; expected inf); (2) a sink unit with no signal outlet is called every
+tick; (3) a patch with no external emits byte-identical IR (irdiff 0 rows, three modes); (4) the let-shape mismatch check (1.4 c)
+fails an inert instance, tested; (5) `gate worker` + the legs above.
+
+**DE4 (~110): the `externals-pd` leg, the oracle, signal probes.** Needs DE3. Owned: `ci/run.sh` (the leg and its header),
+`harness/plibpd.py` (`build_driver`: the setup hook and sources), `harness/pd_io_driver.c` (the `PDLANG_EXT_SETUPS` hook),
+`harness/testdata/externals-<topic>/probes/**`, `harness/baselines/externals-pd-libpd.txt`, `externals-pd-pdlang.txt` (all new
+except the first three), `docs/DESIGN-compat.md` (the `ext-*` rows, the one owner of the file this cycle), `docs/STATUS.md`,
+`docs/OBJECTS.md` (regenerated). DoD: (1) leg `externals-pd`: every row audible, >= 90 dB vs libpd, not below its held dB, trace
+by value, >= 8 rows per prefix; (2) `lrshift~` (shift 0, 1, 16, 63, 64, 100, -5, -64) and `bob~` (constant cutoff, swept cutoff,
+`saturation`, `oversample`, `clear`, `print`, a host message, two in series) rows pass in both pd modes; (3) a tampered-descriptor
+negative row fails; (4) the leg is in `full` after `blockunit-pd`; (5) `gate worker` + `bash ci/gate.sh quick`.
+
+**DE5 (~150): the control seam and `choice`.** Needs DE3 (the block layout) and DE4 (the leg). Pd rule: `src/m_class.c:298-390`
+(default methods), `src/m_obj.c:601-610` (`outlet_float` depth first). Owned: `control/queue.rs`, `qsim.rs`, `build_queue.rs`,
+`bounds.rs`, `range.rs`, `t4.rs`, `text.rs`, `control/ext_q.rs` (new), `control.rs`, `lower/queue_gen.rs`, `lower/queue_init.rs`,
+`lower/queue_gen/ext.rs` (new), `lower/build.rs`, `mtabrange_cycle159_tests.rs` (the new arm). First step: read `bq_passes` and
+make the arm visible to pass 0 (1.2). DoD: (1) `QStmt::ExtCall`, `QExt`, `QTarget::ext_clock` as 2.6; every `match` on `QStmt`
+handles it; (2) `choice`: `add`, list, `clear`, `print`, the heap cap row; >= 8 rows in the leg; (3) a downstream with a `[delay]`
+and two outlets keeps Pd's depth-first order (a probe with `[print]` in both orders); (4) re-entrancy refused by name; (5) the
+three-mode irdiff of the default rows has 0 differing rows and `fmpd-gate` passes (a queue change).
+
+**DE6 (~110): a mixed external and perform-context emission: `avg~`.** Needs DE5. Owned: `lower/unit/ext.rs`,
+`lower/queue_gen/ext.rs`, `lower/queue_init.rs`, `control/ext_q.rs`, probes, baselines. DoD: (1) `avg~` and a `[metro]` driven
+`bang`, the outlet's downstream in the queue, rows >= 8; (2) `ext-perform-out` (`sched_out`, the node cap and the overflow post)
+with a synthetic class; (3) the shim's `PERFORM` / `METHOD` frame modes tested; (4) irdiff 0; (5) `gate worker`.
+
+**DE7 (~100): clocks: `peakamp~`.** Needs DE6. Pd rule: `src/m_sched.c:71-123`, `:365-388`; precedent `build_pd_tabpdone_kernel`.
+DoD: (1) `clock_delay` from method and perform context, `clock_unset`, one node per clock; (2) `peakamp~ 0`, `10`, `100`, the `ft1`
+inlet, `bang`: rows >= 8, trace by value; (3) a clock firing in the same tick as a host message orders as Pd (a probe); (4) irdiff
+0; (5) `gate worker`.
+
+**DE8 (~80): wasm32, thumbv7em, the header, the OWL emit-and-link.** Needs DE6 (`avg~` has no clock or libm). Owned:
+`externals/build.sh` (new), `crates/pdlang-driver/src/driver/header.rs`, `examples/host-c/build.sh`, `docs/USER-GUIDE.md`,
+`docs/CLI.md`, `docs/TOOLCHAIN.md`. DoD: (1) `externals/build.sh native|wasm32|arm` builds the library from the vendored sources;
+(2) `avg~` and `lrshift~` patches render on wasm32 (wasmtime) with the native result bit for bit; (3) an `avg~` patch links for
+thumbv7em with the OWL toolchain (`arm links` leg) and its size is recorded in `docs/OWL-PROFILING.md`'s way; the operator runs
+the device (D16); (4) `-emit-header` lists the externals; (5) `gate worker`.
+
+**DE9 (~100): DEL8b tooling and the tier-1 descriptors.** Parallel-safe with DE6 and DE7 (new files only). Owned:
+`harness/ext_census.py` (new: `coverage.py`, `rule.py`, `tiers.py` made one tool with a self-test, its counts compared to a
+committed table), `externals/descriptors/**`, `externals/src/cyclone/**`, `docs/EXTERNALS.md` (new: the admitted and refused
+lists with diagnostics). DoD: (1) the commands of 1.8 reproduce 201 / 124 admitted / 70 refused / 7 unmapped from the committed tool;
+(2) the generator describes a first batch of up to 12 classes of tier 1 (no clock, no allocation) or names why not; (3) refused
+classes get the diagnostic of their category; (4) the licence texts are kept; (5) `gate worker`.
+
+**DE10..DEn (~100 each): DEL8b batches.** Each lowers at most 12 admitted classes in an order driven by tier (1.8), with >= 8
+probes per prefix, a held dB each, and the diagnostics of the refused neighbours. Not scheduled in detail: the first batch fixes
+the per-class effort.
+
+**Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
+`DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
+DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
+no file with BT3 and may run beside it; nothing that edits `lower/unit.rs` (DE3) starts before BT3 lands.**
+
+**DEL8a's acceptance leg:** `externals-pd` (DE4 for the signal rows; DE5, DE6, DE7 add their classes' rows), bar >= 90 dB vs libpd
+with the real external loaded, per row, in `libpd` and `pdlang` mode, held in `harness/baselines/externals-pd-<mode>.txt`. DEL8a is
+met when the five classes have their rows, DE8 has linked the device image and the operator has run it.
+
+## 6. Escalations (for the Curator)
+
+Written out in full in the spike's evidence (`escalations.md`); one line each here, none decided by this document:
+
+- **E1 licence and dependency:** vendor the five DEL8a sources (Pd BSD, MSP's permission notice, cyclone BSD-3) and Pd's `m_pd.h`
+  into the project tree with their notices; DEL8b adds the cyclone `shared/` and per-batch sources, or mounts a pinned cyclone
+  checkout as a new CI input (`PDLANG_CYCLONE_SRC`, an image / `ci/container.sh` change).
+- **E2 charter wording:** tick-start host messages apply to patches with a signal external; the charter says any external.
+- **E3 scope line:** descriptors a Worker generates and the Curator commits are the whole entry path; a user-supplied external stays out.
+- **E4 hardware / device:** the OWL proof of DEL8a needs the operator to run the image; the libm and soft-double link size on the pedal.
+- **E5 library:** cyclone as DEL8b's library; ELSE needs a licence decision first.
+
+## 7. Questions, unknowns and defects found (C6)
+
+- **U1** The production shim's size (estimate 900-1200 lines) and the real cost of the `pd_typedmess` port.
+- **U2** Whether the `ExtCall` arm survives every analysis that reads pass 0 of `bq_passes` (1.2): first test of DE5.
+- **U3** The `-ffast-math` margin against the image's own `libpd.a` build of `bob~` and `choice`: only the host-gcc `bob~` run is measured (inf).
+- **U4** How `post` / `pd_error` text reaches the trace in pdlang (the print hook's label and atom form): the leg compares console posts by value, so DE5 may choose the form; line-exact is open.
+- **U5** Whether any external reads the `CLASS_MAINSIGNALIN` field in `perform` (2.4).
+- **U6** OWL: the block size a pdlang patch is called with, the device time of any external, the flash cost of newlib's libm and soft-double (the unit design's U2, still open).
+- **U7** The 7 unmapped cyclone names, and the admitted classes the generator may still fail to describe (a variadic with no fitting size rule, a perform-time allocation): DE9 reports the final admitted number.
+- **U8** `sigmund~`-class heap rules (arguments a 4096-point window): the first variadic-size class, not in DEL8a.
+- **U9** `proxy inlets` (11 classes) need `inlet_new` to a second object and message forwarding; designed no further, refused in v1.
+- **U10** Pd's order between `loadbang` and an object's `dsp` method when a patch opens with DSP already on (2.4): measured in DE3's first probe.
+- **U11** Whether `pdlang_ext_*` calls from a unit body need the object's `--symbol-prefix`; the callback table makes the shim -> pdlang direction prefix-free, the pdlang -> shim names are prefixed by DE1's build script.
+- **D1 (defect in the inventory)** `libinv` counts `lrshift~`, `bob~`, `choice`, `loop~`, `sigmund~`, `bonk~`, `fiddle~`, `pique` as vanilla (`vanilla-0.56-5.tsv:251-260` "refused: unsupported object class"), though they are externals shipped in `extra/`: DEL8a's three Pd-extra classes are therefore already "known" and refused today by name, not unknown.

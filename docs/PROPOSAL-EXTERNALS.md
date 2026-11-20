@@ -1,5 +1,7 @@
 # Proposal: Pd externals support as a new phase (operator, 2026-11-20)
 
+> The design that answers this proposal's open questions, picks DEL8a's externals and DEL8b's library, and plans the build is `docs/DESIGN-externals.md`.
+
 Status: PROPOSAL for the Planner to charter. Externals are a NON-GOAL today
 (`crates/pdlang-front/src/pdtree.rs`, `VANILLA_PD_CLASSES` comment: "a third-party external ... is a non-goal").
 This document proposes making them a goal as a NEW phase/deliverable (provisionally M10 / DEL8), after the
