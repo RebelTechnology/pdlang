@@ -3830,7 +3830,7 @@ pub(in crate::lower) fn pd_tabrecv(
             .map(pdlang_control::control::tabw_ctl_src)
             .unwrap_or(true)
     };
-    for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
+    if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
         let set = patch
             .node(e.src_node)
             .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))

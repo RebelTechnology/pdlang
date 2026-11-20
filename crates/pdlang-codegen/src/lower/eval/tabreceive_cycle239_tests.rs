@@ -197,13 +197,15 @@ fn readers_of_one_table_coexist() {
 /// The ctx's tick cell exists only in a patch with a `tabreceive~` (one with none keeps its IR).
 #[test]
 fn a_patch_with_no_tabreceive_holds_no_tick_cell() {
-    let ir = |text: &str, mode| {
+    // (The binding drops the module's temporaries before `ctx`: a tail expression would outlive it.)
+    #[allow(clippy::let_and_return)]
+    fn ir(text: &str, mode: pdparse::CompatMode) -> String {
         let ctx = Context::create();
         let m =
             build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).expect("lowers");
         let s = m.print_to_string().to_string();
         s
-    };
+    }
     let reader =
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 3;\n#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n"
             .to_string()
