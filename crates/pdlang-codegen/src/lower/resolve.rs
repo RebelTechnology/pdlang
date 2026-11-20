@@ -1091,11 +1091,11 @@ fn resolve_binop(
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
         "pow~" => {
-            // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
-            // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
-            // plus a signal there is refused, as hvcc's `signal outlet connected to nonsignal inlet`). Lowered to
-            // `llvm.pow.f32` (= hvcc's libm `powf`), emitted in eval_node. A bare `pow~` with nothing on inlet 1 reaches
-            // here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
+            // The same PdBinopObject as the other vanilla binops, so the same operand shape (left inlet 0 the base, a signal;
+            // right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument plus a signal there is refused, as
+            // hvcc's `signal outlet connected to nonsignal inlet`). hvcc mode lowers `llvm.pow.f32` (= hvcc's libm `powf`),
+            // libpd / pdlang mode Pd's guarded double `pow` (`Signal::PdPow`), both emitted in eval_node. A bare `pow~` with
+            // nothing on inlet 1 reaches here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
             let left = resolve_signal(
                 patch,
                 src.index,
