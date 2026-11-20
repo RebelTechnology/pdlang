@@ -6,6 +6,50 @@ This document proposes making them a goal as a NEW phase/deliverable (provisiona
 existing deliverables. It is a charter change to `GOALS.md`, which is why it comes to the Planner as an
 operator proposal, not a backlog item. Nothing here is scheduled; the ask is a scoping decision.
 
+CHARTER UPDATE (operator, 2026-11-20): GOALS.md has been edited this session — DEL8 added, the externals non-goal
+narrowed, the compiled-C / G3 carve-out written. This proposal is now the DESIGN BACKING for that charter, not a
+request to charter. See section 0 for how it was reconciled with the block-unit seam as actually built (B134).
+
+## 0. Reconciliation with B134 as built (operator review, 2026-11-20)
+
+This proposal was written BEFORE the B134 spike ran. The spike (resolved; `docs/DESIGN-block-unit.md`, commits
+`3e82a117` design + `46b0a4b2` the cut) built the signal seam more richly than this document's section 3 sketch.
+What the real seam confirms, and what it changes for externals:
+
+- **CONFIRMED — the seam is the signal half of external integration.** The spike's "unit" is exactly the block-rate
+  callable this proposal's signal seam needs: `DESIGN-block-unit.md` section 2.6 ("A unit whose body pdlang did not
+  emit") explicitly keeps the signal-edge seam open for a unit body pdlang did not generate, as
+  `(symbol, in-vector count, out-vector count, N, state bytes)` — essentially this proposal's descriptor, framed as
+  a "body kind". Externals reuse the BT1 cut (segments / taps / levels / `Signal::UnitOut`), they do not re-invent it.
+- **CONFIRMED — feedback needs no new design (my section 3 open question Q1 is answered).** The spike added an
+  acyclic cut check (Pd's DSP-loop sort, refuse a true signal cycle naming the member) and the rule that a unit
+  behind a `delwrite~`/`delread~` or previous-block `r~`/`catch~` is legal (the tick edge breaks the cycle). An
+  external unit inherits this unchanged.
+- **CONFIRMED — K8 / host-placed state holds for a unit, exactly as the Planner flagged for externals.** The spike
+  puts every unit's buffers and state in host-placed ctx blocks via `StateAlloc` (`DESIGN-block-unit.md` section 5,
+  D121), no run-time allocation. So an external's `init` must serve its state from a ctx block whose size is fixed
+  at descriptor time (creation args are patch constants), NOT from a run-time `malloc` — the K8 reading the Planner
+  asked me to confirm. Confirmed: externals follow the unit's host-placed-state rule; a size not known at descriptor
+  time is refused.
+- **NEW CONSTRAINT externals inherit — the K4 host-message deviation (`DESIGN-block-unit.md` Q1).** A block unit
+  forces pdlang mode to deliver host messages at the TICK START, not at their own sample (K4), because a per-sample
+  split cannot cross a segment boundary. Any patch using an external (a unit) therefore takes the libpd-style
+  tick-start delivery, listed as a `docs/DESIGN-compat.md` deviation. This was not in the original proposal; it is a
+  real cost of the seam that externals share.
+- **UNCHANGED — the control seam is still future work the spike did not build.** B134 built only the SIGNAL seam
+  (for FFT / reblocked canvases). The CONTROL seam of section 3.2 (queue calls an external message method;
+  `outlet_*` injects back into the queue) is untouched and remains the hard piece (the Planner expects a new
+  dispatch statement kind + a fixed-capacity injection buffer with a K8 cap, not a change to the queue unrolling).
+  The generic shim and the generated per-external descriptor (section 3.3) are also unbuilt. So the externals design
+  spike (the first DEL8 task) still has to design the control seam, the shim, and the descriptor generator on top of
+  B134's signal seam.
+- **DEL8b target sharpened.** The library inventory (`35ea9b65:harness/evidence/libinv-2026-11-12/`) counts ~201
+  compiled cyclone and ~400 ELSE class names pdlang does not know, many GUI or multichannel. DEL8b must be a CURATED
+  SUBSET chosen by the descriptor generator's coverage, not a whole library. "cyclone-sized" is the scale, not a
+  literal whole-cyclone target.
+
+The rest of this document (sections 1-5) stands as the forward design, read with section 0's corrections.
+
 ## 1. What and why
 
 A Pd *external* is a compiled C object (`.pd_linux` / `.dll` / a `.o`/`.a` in our AOT world) built against Pd's
