@@ -1,7 +1,7 @@
 //! The block-unit seam (docs/DESIGN-block-unit.md section 2): the cut of the fused per-sample loop at a block unit.
 //!
-//! A **unit** is a node whose body is a function over 64-sample vectors (`fft~` and `ifft~`, `unit/fft.rs`; the
-//! tests add the identity `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
+//! A **unit** is a node whose body is a function over 64-sample vectors (`fft~`, `ifft~`, `rfft~` and `rifft~`,
+//! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
 //! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
 //! segment holds every sink (`dac~`, `s~` / `throw~` rings, delay writers). Each segment is one [`emit_block_loop`]
 //! call over the tick's 64 samples.
@@ -20,6 +20,7 @@
 //! A patch without a unit has the single segment [`SegRole::Only`], which `emit_block_loop` lowers as it always did.
 
 mod fft;
+mod framp;
 
 use super::abi::{emit_block_loop, SampleGraph, SegRole};
 use super::{
@@ -66,8 +67,8 @@ pub(in crate::lower) struct UnitClass {
     pub(in crate::lower) body: UnitBodyFn,
 }
 
-/// The unit class `name` names, if any: `fft~` and `ifft~` (two signal inlets, two signal outlets), and in the tests
-/// the identity unit.
+/// The unit class `name` names, if any: the FFT family (`fft~` / `ifft~` / `framp~`: two signal inlets, two outlets;
+/// `rfft~`: one inlet, two outlets; `rifft~`: two inlets, one outlet), and in the tests the identity unit.
 pub(in crate::lower) fn unit_class(name: &str) -> Option<UnitClass> {
     match name {
         "fft~" => Some(UnitClass {
@@ -79,6 +80,21 @@ pub(in crate::lower) fn unit_class(name: &str) -> Option<UnitClass> {
             n_in: 2,
             n_out: 2,
             body: fft::ifft_body,
+        }),
+        "rfft~" => Some(UnitClass {
+            n_in: 1,
+            n_out: 2,
+            body: fft::rfft_body,
+        }),
+        "rifft~" => Some(UnitClass {
+            n_in: 2,
+            n_out: 1,
+            body: fft::rifft_body,
+        }),
+        "framp~" => Some(UnitClass {
+            n_in: 2,
+            n_out: 2,
+            body: framp::framp_body,
         }),
         #[cfg(test)]
         COPY_UNIT => Some(UnitClass {

@@ -1343,7 +1343,7 @@ const SIGNAL_OUTLET_CLASSES: &[&str] = &[
     "mtof~", "ftom~", "dbtorms~", "rmstodb~", "powtodb~", "dbtopow~", "lop~", "hip~", "bp~", "vcf~",
     "slop~", "biquad~", "rpole~", "rzero~", "rzero_rev~", "cpole~", "czero~", "czero_rev~", "line~",
     "vline~", "delread~", "delread4~", "vd~", "tabread~", "tabread4~", "adc~", "r~", "receive~",
-    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~", "fft~", "ifft~",
+    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~", "fft~", "ifft~", "rfft~", "rifft~", "framp~",
 ];
 
 /// Classes of vanilla Pd / hvcc with NO signal inlet: every inlet takes messages only. Again short
