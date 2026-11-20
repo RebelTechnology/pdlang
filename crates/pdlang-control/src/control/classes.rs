@@ -742,7 +742,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         }
         // libpd / pdlang mode lower the vanilla signal `log~` (lower's `Signal::LogBin`); hvcc has no `log~`, so hvcc
         // mode keeps the class refused.
-        if n.kind == NodeKind::Object && n.name == "log~" && patch.compat.follows_pd() {
+        // Likewise the signal `slop~` (lower's `FilterKind::PdSlop`).
+        if n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "log~" | "slop~")
+            && patch.compat.follows_pd()
+        {
             continue;
         }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader

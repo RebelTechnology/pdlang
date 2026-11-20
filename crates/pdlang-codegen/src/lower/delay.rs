@@ -577,6 +577,7 @@ fn pd_canvas_sort(
 /// outlet; a connected right outlet is refused before any order is asked for).
 fn pd_order_src(s: &str, tab: bool) -> bool {
     pdlang_control::control::is_signal_only_outlet_class(s)
+        || matches!(s, "log~" | "slop~")
         || (tab
             && matches!(
                 s,

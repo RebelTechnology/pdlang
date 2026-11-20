@@ -345,8 +345,11 @@ pub(super) fn eval_node<'ctx>(
                 | FilterKind::PdCZero
                 | FilterKind::PdCZeroRev
                 | FilterKind::Vcf
-                | FilterKind::PdVcf => {
-                    unreachable!("biquad~/cpole~/czero~/vcf~ slots are lowered by Biquad/CFilt")
+                | FilterKind::PdVcf
+                | FilterKind::PdSlop => {
+                    unreachable!(
+                        "biquad~/cpole~/czero~/vcf~/slop~ slots are lowered by Biquad/CFilt"
+                    )
                 }
                 FilterKind::Samphold => {
                     unreachable!("samphold~ slots are lowered by Signal::Samphold")
@@ -1256,6 +1259,20 @@ pub(super) fn eval_node<'ctx>(
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
                     pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0)
                 }
+                FilterKind::PdSlop => {
+                    // Pd's slop_tilde_perform; ins = the six signal inlets (resolve), one output.
+                    let g = |j: usize| v[j].expect("pd slop~ inputs are set (resolve)");
+                    let coef = f.k.expect("pd slop~ slot has k");
+                    let y = pd_slop_step(
+                        builder,
+                        f32t,
+                        i32t,
+                        c0,
+                        coef,
+                        [g(0), g(1), g(2), g(3), g(4), g(5)],
+                    );
+                    (y, y)
+                }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
                     // Cycle 124 (w3-pdcpole, D2): Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
                     // computes them (`objdump -d d_filter.o`; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md):
@@ -1397,6 +1414,73 @@ fn pd_minss<'ctx>(
         .build_select(c, a, b, name)
         .unwrap()
         .into_float_value()
+}
+
+/// One sample of Pd 0.56-5's `slop~` (`slop_tilde_perform`, d_filter.c) as the `-ffast-math` libpd.a computes it
+/// (`objdump -d d_filter.o`; every operation is binary32, no fma):
+/// - `diff = in - last`; the three increments are `freq * coef`, `posfreq * coef`, `negfreq * coef`, each clamped with
+///   `minss 1` then `maxss 0` (a NaN becomes 1, a -0 becomes +0), the two limits with `maxss 0` (a NaN becomes 0);
+/// - `diff > maxdiff` (ordered): `posinc * (diff - maxdiff) + inc * maxdiff`; else `-mindiff > diff` (ordered):
+///   `neginc * (diff + mindiff) - inc * mindiff`; else `inc * diff`;
+/// - `last = out = last + diffinc`, then the block-end flush of `last` ([`pd_filt_store`]).
+///
+/// `ins` = the six signal inlets' samples in Pd's order (input, frequency, negative limit, negative frequency,
+/// positive limit, positive frequency); `coef` is the slot's `x_coef`; `base` the [`PD_FILT_WORDS`] slot.
+pub(super) fn pd_slop_step<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    base: PointerValue<'ctx>,
+    coef: FloatValue<'ctx>,
+    ins: [FloatValue<'ctx>; 6],
+) -> FloatValue<'ctx> {
+    let [x, freq, neglimit, negfreq, poslimit, posfreq] = ins;
+    let zero = f32t.const_float(0.0);
+    let one = f32t.const_float(1.0);
+    let b = builder;
+    let last = b
+        .build_load(f32t, base, "pdslop_last")
+        .unwrap()
+        .into_float_value();
+    let diff = b.build_float_sub(x, last, "pdslop_diff").unwrap();
+    let inc_of = |f: FloatValue<'ctx>, n: &str| {
+        let m = b.build_float_mul(f, coef, &format!("{}_m", n)).unwrap();
+        let lo = pd_minss(b, m, one, &format!("{}_lo", n));
+        pd_maxss(b, lo, zero, n)
+    };
+    let inc = inc_of(freq, "pdslop_inc");
+    let posinc = inc_of(posfreq, "pdslop_pinc");
+    let neginc = inc_of(negfreq, "pdslop_ninc");
+    let maxdiff = pd_maxss(b, poslimit, zero, "pdslop_maxd");
+    let mindiff = pd_maxss(b, neglimit, zero, "pdslop_mind");
+    // The three outcomes, then the two ordered compares pick one (no side effect in either).
+    let over = b.build_float_sub(diff, maxdiff, "pdslop_over").unwrap();
+    let pp = b.build_float_mul(posinc, over, "pdslop_pp").unwrap();
+    let pl = b.build_float_mul(inc, maxdiff, "pdslop_pl").unwrap();
+    let pos = b.build_float_add(pp, pl, "pdslop_pos").unwrap();
+    let under = b.build_float_add(diff, mindiff, "pdslop_under").unwrap();
+    let np = b.build_float_mul(neginc, under, "pdslop_np").unwrap();
+    let nl = b.build_float_mul(inc, mindiff, "pdslop_nl").unwrap();
+    let neg = b.build_float_sub(np, nl, "pdslop_neg").unwrap();
+    let mid = b.build_float_mul(inc, diff, "pdslop_mid").unwrap();
+    let is_pos = b
+        .build_float_compare(inkwell::FloatPredicate::OGT, diff, maxdiff, "pdslop_ispos")
+        .unwrap();
+    let nmin = b.build_float_neg(mindiff, "pdslop_nmind").unwrap();
+    let is_neg = b
+        .build_float_compare(inkwell::FloatPredicate::OGT, nmin, diff, "pdslop_isneg")
+        .unwrap();
+    let lower = b
+        .build_select(is_neg, neg, mid, "pdslop_lo2")
+        .unwrap()
+        .into_float_value();
+    let diffinc = b
+        .build_select(is_pos, pos, lower, "pdslop_inc2")
+        .unwrap()
+        .into_float_value();
+    let out = b.build_float_add(last, diffinc, "pdslop_out").unwrap();
+    pd_filt_store(b, f32t, i32t, base, out, "pdslop");
+    out
 }
 
 /// Cycle 122 (w2-pdlop): Pd's lop~ `x_conversion = (2*3.14159)/s_sr` (d_filter.c:226): a double divide by the
