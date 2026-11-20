@@ -394,6 +394,11 @@ Boundaries and invariants:
 - **Mode is a value of questions, loop form is a container choice** (R1.2 orthogonal options, R2.5): mode picks
   kernels and message rules through named `ModeRules` questions; block size / vectorisation (B111) picks the
   container; neither tests the other.
+- **A block unit is a container choice, owned by codegen** (`docs/DESIGN-block-unit.md`): a node whose body is a block-rate
+  function (an FFT, a reblocked canvas) cuts the per-sample graph into segments that `emit_block_loop` emits one after the other
+  over a tick, with taps carrying shared values across the cut; a patch without a unit has one segment and today's IR.
+  The cut pass and the unit emitters are `pub(super)` items of `crates/pdlang-codegen/src/lower/`; the front end and `control`
+  gain no use of `lower` or `inkwell` (O1), and no unit names an object in the segment driver.
 - **Explicit imports inside a family** (R3.1): each file of `control/` / `lower/` names what it uses, so the
   layering inside a family becomes visible and checkable.
 - **Printed stage forms** (R1.1 textual IR, R1.2 `-lang fir`, R1.4 `.clif` file tests): `Patch` after the passes and
