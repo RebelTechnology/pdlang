@@ -109,8 +109,7 @@ const RUNTIME_SENDERS: &[&str] = &["qlist", "textfile"];
 
 /// The diagnostic prefix of every pd-mode `tabreceive~` refusal.
 pub(in crate::lower) const TABRECV_REFUSAL: &str =
-    "pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes or that one \
-     `tabsend~` writes";
+    "pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes";
 
 /// The diagnostic prefix of every pd-mode `tabsend~` refusal.
 pub(in crate::lower) const TABSEND_REFUSAL: &str =

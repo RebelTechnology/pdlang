@@ -3192,7 +3192,8 @@ fn bgm_blk_rings<'ctx>(
     // Cycle 125 (w1-pdsendrecv, pd modes): one zeroed 64-word ring per previous-block writer (as a delay buffer: an
     // internal global in the render ABI, a ctx slot in the ctx ABI) and their shared tick. None without one.
     // A patch with a `tabreceive~` keeps the tick too (the sample's index in Pd's 64-sample tick, which a host
-    // message that splits a tick does not move), and then holds no ring.
+    // message that splits a tick does not move); it holds a ring only for a `tabsend~` some `tabreceive~` runs before,
+    // seeded with its table's first points (`seeds`).
     if !blk_sends.is_empty() || tabrecv {
         for i in 0..blk_sends.len() {
             let buf = match st.ctxp {
