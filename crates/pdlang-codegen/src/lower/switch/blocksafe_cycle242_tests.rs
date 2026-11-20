@@ -8,7 +8,8 @@ use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
-const A: &str = include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242a_block256.pd");
+const A: &str =
+    include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242a_block256.pd");
 const B: &str =
     include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242b_block256_root.pd");
 const C: &str = include_str!("../../../../../harness/testdata/blocksafe-cycle242/p242c_overlap.pd");
@@ -123,7 +124,10 @@ fn a_block_that_keeps_64_stays_lowered_and_is_output_neutral() {
         // The same patch without the `block~` box (the box stays in place, only its text changes, so node numbers and
         // wires are the same) builds the same module.
         let plain = G.replace("block~ 64", "print neutral");
-        assert_eq!(ir(G, mode).expect("lowered"), ir(&plain, mode).expect("lowered"));
+        assert_eq!(
+            ir(G, mode).expect("lowered"),
+            ir(&plain, mode).expect("lowered")
+        );
     }
     // Every spelling of "does not reblock" is accepted over signals.
     for args in ["", " 64", " 0", " 64 1 1", " 0 0 0 0"] {
@@ -134,7 +138,14 @@ fn a_block_that_keeps_64_stays_lowered_and_is_output_neutral() {
     }
     // Every spelling of "reblocks" is refused over signals.
     for args in [
-        " 32", " 128", " 64 2", " 64 1 2", " 64 1 0.5", " 64 1 1 1", " 128 1 0 0", " foo",
+        " 32",
+        " 128",
+        " 64 2",
+        " 64 1 2",
+        " 64 1 0.5",
+        " 64 1 1 1",
+        " 128 1 0 0",
+        " foo",
     ] {
         let text = G.replace("block~ 64", &format!("block~{}", args));
         for mode in PD_MODES {
