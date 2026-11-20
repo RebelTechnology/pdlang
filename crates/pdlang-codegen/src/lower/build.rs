@@ -308,7 +308,7 @@ pub(super) fn front_end_passes(
     // libpd / pdlang mode: a `log~`'s right inlet is Pd's scalar (argument or message-set) or signal base.
     let cyc = super::pd_log_tilde_inlets(&cyc);
     // libpd / pdlang mode: each of a `slop~`'s six signal inlets is its connected signal or Pd's scalar.
-    let cyc = super::pd_slop_inlets(&cyc);
+    let cyc = super::pd_slop_inlets(&cyc)?;
     // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
     let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     Ok(pdlang_control::control::desugar_gui(&cyc))

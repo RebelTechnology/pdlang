@@ -741,8 +741,8 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             continue;
         }
         // libpd / pdlang mode lower the vanilla signal `log~` (lower's `Signal::LogBin`); hvcc has no `log~`, so hvcc
-        // mode keeps the class refused.
-        // Likewise the signal `slop~` (lower's `FilterKind::PdSlop`).
+        // mode keeps the class refused. Likewise the signal `slop~` (lower's `FilterKind::PdSlop`; its `set` message is
+        // refused by lower's front end).
         if n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "log~" | "slop~")
             && patch.compat.follows_pd()

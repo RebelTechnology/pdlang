@@ -1268,11 +1268,26 @@ fn pd_slop_scalar(n: &pdparse::Node, k: usize) -> f32 {
 /// * an inlet that also has a signal connection ignores the float in Pd, so its control edges are dropped.
 ///
 /// An inlet with no connection keeps its scalar for [`resolve_slop`].
-pub(super) fn pd_slop_inlets(patch: &Patch) -> Patch {
+///
+/// Pd's `set <float>` into the left inlet (`slop_tilde_set`, which overwrites the filter's last output) is not
+/// lowered: a message box that holds a `set` and feeds a `slop~`'s left inlet is refused by name, here, ahead of the
+/// control plan's own text for a `set` symbol, which does not say which object it was for.
+pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, String> {
     use pdparse::{Arg, Edge, Node, NodeKind};
     let is_slop = |n: &Node| n.kind == NodeKind::Object && n.name == "slop~";
     if !patch.compat.follows_pd() || !patch.nodes.iter().any(is_slop) {
-        return patch.clone();
+        return Ok(patch.clone());
+    }
+    for e in patch.edges.iter().filter(|e| e.dst_inlet == 0) {
+        let sets = patch.node(e.src_node).is_some_and(|m| {
+            m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "set")
+        });
+        if sets && patch.node(e.dst_node).is_some_and(is_slop) {
+            return Err(format!(
+                "`slop~` (node {}): the `set` message is not lowered (Pd's `set <float>` sets its last output)",
+                e.dst_node
+            ));
+        }
     }
     let ctl = |i: usize| {
         patch
@@ -1327,7 +1342,7 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Patch {
             next += 1;
         }
     }
-    p
+    Ok(p)
 }
 
 /// libpd / pdlang mode `slop~` (vanilla Pd's `slop_tilde_perform`, `FilterKind::PdSlop` through `Signal::CFilt`), after
@@ -3225,3 +3240,8 @@ mod pdrpole_cycle123_tests;
 #[cfg(test)]
 #[path = "logsig_tests.rs"]
 mod logsig_tests;
+
+/// libpd / pdlang mode `slop~` (`resolve_slop`, `pd_slop_inlets`, `eval::pd_slop_step`).
+#[cfg(test)]
+#[path = "slopsig_tests.rs"]
+mod slopsig_tests;
