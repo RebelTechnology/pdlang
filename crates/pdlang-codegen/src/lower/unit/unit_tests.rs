@@ -5,10 +5,14 @@ use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_front::pdparse::CompatMode;
 
-const SR: f64 = 48000.0;
+pub(super) const SR: f64 = 48000.0;
 const UNIT: &str = "block_unit_copy~";
 
-fn module<'c>(ctx: &'c Context, text: &str, mode: CompatMode) -> Result<Module<'c>, String> {
+pub(super) fn module<'c>(
+    ctx: &'c Context,
+    text: &str,
+    mode: CompatMode,
+) -> Result<Module<'c>, String> {
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = mode;
     build_ctx_module_from_graph_opts(ctx, "t", &patch, None, DEFAULT_MAX_SR)
@@ -22,7 +26,7 @@ fn strip(s: &str) -> String {
 }
 
 /// The ctx module's text of `text` in `mode`.
-fn ir_text(text: &str, mode: CompatMode) -> String {
+pub(super) fn ir_text(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     let m = module(&ctx, text, mode).expect("builds");
     strip(&m.print_to_string().to_string())
@@ -38,7 +42,7 @@ fn render_text(text: &str, mode: CompatMode) -> String {
 }
 
 /// JIT the ctx module and call `pdlang_process` once per entry of `parts`; returns each call's `(left, right)`.
-fn render(text: &str, mode: CompatMode, parts: &[usize]) -> Vec<(Vec<f32>, Vec<f32>)> {
+pub(super) fn render(text: &str, mode: CompatMode, parts: &[usize]) -> Vec<(Vec<f32>, Vec<f32>)> {
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
     let m = module(&ctx, text, mode).expect("builds");
@@ -67,12 +71,12 @@ fn render(text: &str, mode: CompatMode, parts: &[usize]) -> Vec<(Vec<f32>, Vec<f
         .collect()
 }
 
-fn bits(v: &[f32]) -> Vec<u32> {
+pub(super) fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
-const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
-const HEAD: &str = "#N canvas 0 0 450 300 12;\n";
+pub(super) const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+pub(super) const HEAD: &str = "#N canvas 0 0 450 300 12;\n";
 
 /// `osc~ 440 -> [unit]* -> dac~ inlet 0`, with `fan` also `osc~ -> dac~ inlet 1`.
 fn osc_chain(units: usize, fan: bool) -> String {
