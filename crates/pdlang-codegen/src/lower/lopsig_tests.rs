@@ -253,6 +253,7 @@ impl Model {
 
 /// The C source's own arithmetic (`if (coef > 1) coef = 1; else if (coef < 0) coef = 0`, no flush), for the inputs where
 /// it and the reference's `maxss` / `minss` agree: no NaN and no `-0`.
+#[allow(clippy::manual_clamp)] // the source's `if` chain, which is not `clamp` for a NaN
 fn c_step(last: f32, conv: f32, x: f32, cutoff: f32) -> f32 {
     let mut coef = cutoff * conv;
     if coef > 1.0 {
