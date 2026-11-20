@@ -118,6 +118,26 @@ fn a_reblocking_block_over_control_objects_stays_lowered() {
 }
 
 #[test]
+fn signal_objects_outside_the_reblocked_canvas_do_not_count() {
+    // The root's `osc~ -> dac~` is above and beside the sub-patch, not below its `block~ 128`.
+    let text = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 440;\n#X obj 10 90 dac~;\n\
+                #N canvas 0 0 450 300 ctl 0;\n#X obj 10 10 inlet;\n#X obj 10 40 samplerate~;\n\
+                #X obj 10 70 outlet;\n#X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X restore 10 50 pd ctl;\n#X obj 200 10 loadbang;\n#X obj 200 40 print R;\n\
+                #X connect 0 0 1 0;\n#X connect 3 0 2 0;\n#X connect 2 0 4 0;\n";
+    for mode in PD_MODES {
+        lower(text, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        // The same box at the root, beside the same `osc~`, reblocks it.
+        let root = text.replace(
+            "#X obj 200 40 print R;",
+            "#X obj 200 40 print R;\n#X obj 10 130 block~ 128;",
+        );
+        let e = refusal(&root, mode);
+        assert!(e.contains(BLOCK_REBLOCK_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
+
+#[test]
 fn a_block_that_keeps_64_stays_lowered_and_is_output_neutral() {
     for mode in PD_MODES {
         lower(G, mode).expect("lowered");
