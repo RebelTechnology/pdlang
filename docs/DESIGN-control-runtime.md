@@ -3804,21 +3804,100 @@ readers do not interact). With no argument the box outputs 0.
 `eval/tabreceive_cycle239_tests.rs`, `control/tabreceive_tests.rs` and `src/control_lowering_cycle184_tests.rs`: more than one
 name; a name that is not a patch table (Pd posts "no such array"); a number for the name; a table anything writes (a
 control `tabwrite`, an `array` box, `tabwrite~`, `tabsend~`, `soundfiler`, a message box or `send` that addresses the
-table: the writer's own text, so a `tabsend~` that shares the table is refused as "`tabsend~` writes it") or that
+table: the writer's own text; the one exception is the single `tabsend~` of section 80) or that
 `array size` resizes (the length, and so the copy, changes); any connection into its inlet (a float, bang or list is a
 Pd error; a `set` message box wired in re-targets it, which is not lowered; a signal cannot connect); a connection from an
 outlet past the first; a `tabreceive~` in a signal sub-patch (an `inlet~` / `outlet~` canvas, `check_sig_subpatch`: its
 place in the parent's DSP order is not modelled) or in a patch with a `block~` / `switch~` whose arguments reblock
 (Pd's `n` is then not 64; the owner chain of a canvas is not recorded in the pd modes, so any reblocking box of the
 patch counts). A `switch~` canvas is refused by the `switch~` lowering's own class list.
-`tabsend~` keeps its refusal text.
 
-**Next step (not built): `tabsend~ NAME`.** It writes `in[0..min(n, size))` into the table once per tick (a value
-`PD_BIGORSMALL` flags, very large or very small in magnitude, is stored as 0) at its place in Pd's DSP order. Read by a
-`tabreceive~` only, per-sample interleaving gives Pd's result exactly: at sample `j` the receiver reads `table[j]` as the
-sender left it, this tick's value when the sender runs earlier in DSP order and the previous tick's when it runs later.
-A `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` or a control object that reads that table would see all 64 new points
-from the tick's first sample in Pd, so those readers must stay refused over a `tabsend~` table. This is a claim read
-from the source: no `tabsend~` patch is built here, so it is not measured against libpd.
+**Next step: `tabsend~ NAME`, built in section 80.** The claim that per-sample interleaving gives Pd's result for a
+`tabreceive~` over a table a `tabsend~` writes, and only for it, is measured there against libpd.
+
+## 80. `tabsend~` over a table only `tabreceive~` reads, in libpd / pdlang mode (D5, G6)
+
+**Pd's rule** (pure-data f009fd8d `src/d_array.c`, `tabsend_new` / `_perform` / `_dsp` / `_set`, `arrayvec_init`,
+`dsparray_get_array`; the libpd.a disassembly of `tabsend_perform` agrees on every width and on the order: `n` and
+`maxindex` are signed ints, the count is `min(maxindex, n)` by a signed compare, each input sample is the f32 at a
+stride of 4 bytes, each point is written as the f32 at the start of an 8-byte `t_word`, and a sample is replaced by 0
+when bit 29 of its bits equals bit 30, `PD_BIGORSMALL`: magnitude from 2^65 up or below 2^-63, and NaN or inf; the points
+past the count are untouched). `tabsend~ NAME` has one signal inlet (`CLASS_MAINSIGNALIN`: a float into it is the scalar
+the box writes when no signal is connected) and no outlet; its only method is `set`. Once per DSP tick, at the box's
+place in Pd's DSP chain, with `n` the tick's block length (64), it copies `min(n, points)` samples of its input into
+points 0..min(n, points)-1 of the table (the redraw is GUI only). One name per channel: several names make a multichannel
+input; no argument is one channel with the empty name, which finds no array and writes nothing, with no error (the "no
+such array" post is guarded by the name being non-empty); a number where a name belongs posts "expected symbolic array
+name, got number instead" and leaves the channel unset.
+
+**What a `tabreceive~` of that table sees** depends on Pd's DSP order: at sample `j` it reads `table[j]` for `j` below
+`min(points, 64)` and 0 after. A sender that runs earlier in the tick's chain has stored this tick's sample `j`; one that
+runs later has not, so the receiver sees the table as the previous tick left it (the table's `#A` data on the first
+tick). Interleaving the two per sample is therefore exact for a `tabreceive~` reader and only for it: a `tabread~` /
+`tabread4~` / `tabosc4~` / `tabplay~` or a control object reading that table would see all 64 new points from the tick's
+first sample in Pd, which a per-sample body cannot show, so those readers stay refused over a sent table.
+
+**How the DSP order is decided.** `delay::pd_dsp_order_tab` models d_ugen.c's sort (the sort list runs from the last
+created object; each object with no signal connection in is a source and starts a depth-first walk; an object is
+scheduled when its last signal connection in is walked; an outlet's connections are walked newest first), with the
+table readers and `tabreceive~` known as sources. A `tabsend~` is a sink placed by the walk of its input's source, or a
+source of its own (at its creation place) when its input is unconnected, which writes zeros. `eval/tabsig.rs`
+`tabsend_runs_first` compares the positions of the sender and each receiver of its table in that order. Where the order is
+not modelled (a signal edge from a class `pd_order_src` does not know as signal-only, a sub-patch or abstraction layout
+`pd_dsp_order_nested` returns `None` for) or one of the two is not scheduled (a DSP loop), the pair is refused with a
+diagnostic naming `tabsend~`, the receiver and the order. A `tabsend~` in a signal sub-patch (`check_sig_subpatch`) and
+a patch with a reblocking `block~` / `switch~` (Pd's `n` is then not 64) are refused as for `tabreceive~`. The order is
+asked per receiver, so one sender can run before one receiver of its table and after another.
+
+**Lowered** (libpd and pdlang mode; hvcc mode keeps its refusal byte for byte, `tabsend~` is an unknown object there):
+exactly one `tabsend~` with one name naming a patch table (`#X array NAME SIZE` with `#A` data, or `table NAME SIZE`, a
+`$0-` table of an abstraction instance too: one ring per instance) that nothing else writes (no `tabwrite` /
+`tabwrite~` / second `tabsend~` / `soundfiler` / `array` box / message or `send` addressing it / `array size` resize)
+and that is read only by `tabreceive~` objects (none, one or several; with no reader the sender lowers and its writes
+are unobservable, so nothing is emitted for it); a `tabsend~` with no argument (writes nothing, and writes no table); the
+sender at either side of each receiver in DSP order; a table of fewer than 64 points (the receiver's zeros past the size)
+and of more (points past 63 are never touched); a sender input of any signal expression, or none (zeros).
+**Two feeds** of a receiver (`Signal::TabRecv`'s `TabFeed`): `Direct`, when the sender runs first, evaluates the sender's
+input at the receiver's own sample (`eval_node` memoises it, so a shared input runs once) and stores it as the sender
+does (0 for a `PD_BIGORSMALL` value); `Ring`, when the sender runs after, reads the point the sender stored at the same
+place of the previous tick. In both the receiver keeps its place in the tick (`TABRECV_TICK_KEY`, the tick cell of
+section 79) and outputs 0 from `min(points, 64)` on.
+
+**The ring and its seed.** A `Ring` feed interns the sender in the previous-block ring table the pd modes use for `s~` /
+`throw~` writers (`SendRecvPlan::tab_ring` -> `blocks`, the writer's input resolved with the other ring inputs): a
+64-word `srblk<I>_buf` per sender, `ring[tick]` stored after each sample with the same `PD_BIGORSMALL` flush, and the
+shared tick advanced. Unlike a `catch~` ring the ring is seeded at init with the table's first `min(points, 64)` points
+(zero-padded; a 64-word constant global `pdlang_tabsend<I>_seed`, a `memcpy`), so a receiver that runs before the sender's
+first store reads Pd's table as loaded. Each receiver's sample start loads `ring[tick]` into its own memo key
+(`tabrecv_ring_key`), as a previous-block `r~` is loaded. Ctx cells added: none for a patch without a `tabsend~` (its IR
+is unchanged), none for a pair whose sender runs first; one 64-word ring (the existing hot-block `srblk<I>_buf` class,
+no new D121 block-table entry) per sender some receiver precedes, plus the tick cell (`srblk_tick`) a `tabreceive~`
+already adds; in the render ABI the ring is an internal global re-seeded at every call (docs/STATE-ABI.md).
+
+**Refused**, each with a diagnostic that names `tabsend~` and the reason, pinned in `eval/tabsend_cycle240_tests.rs`,
+`control/tabsend_tests.rs` and `src/control_lowering_cycle184_tests.rs`: more than one name; a name that is not a patch
+table (Pd posts "no such array"); a number for the name; a second `tabsend~`, or any other writer or resize, of the same
+table (two writers of one table are refused by design: their order within a tick is not modelled); a reader of the table
+that is not a `tabreceive~` (`tabread~`, `tabread4~`, `tabosc4~`, `tabplay~` that name it or name no table, a message
+box naming it, the control layer's `tabread` / `tabread4` / `array` readers by their own text) with the reason of the
+previous section; any message into its inlet (a `set` re-targets it, a float is its scalar input); a connection into an
+inlet past the first or out of it; a `tabsend~` in a signal sub-patch or a patch with a reblocking `block~` / `switch~`;
+a pair whose DSP order is not modelled. `tabreceive~`'s refusal over a written table (section 79) stays for every
+writer except the one `tabsend~`; a table with two `tabsend~`, or a `tabsend~` and another writer, is refused by the
+receiver too with both named.
+
+**Measured** (`harness/testdata/tabsend-cycle240/`, `bash ci/gate.sh vanobj-pd`): 16 probes, each audible, inf dB vs
+libpd and line-exact in its print trace in libpd and pdlang mode, both DSP orders in each of a table of 64, 16 and 200
+points, the flush above 2^65 and below 2^-63, two receivers of one table, a sender nothing reads and a nameless one, a
+`$0-` table in two abstractions of opposite order, `env~` and `snapshot~` readers, a host float into the sender's input
+at a tick start, a sender with no input and a sender in a `pd` sub-patch. Pd's own render of the six table-size probes
+shows the section 79 claim, to the precision of `osc~`'s cosine table (6.3e-7): with the receiver created before the
+sender's source (the sender runs first) its output at sample `j` is the `osc~` sample `j`; with the receiver created
+after it (the receiver runs first) it is the table's `#A` data in tick 0 and the `osc~` sample `j - 64` after, and in
+both orders zero from `min(points, 64)` on in each tick. The unit tests add what the
+probes cannot reach: a host message at sample 100 (and 37, 64, 1, 200) splits a tick in pdlang mode, and the sender's
+stored sample, the receiver's place in the tick and the ring each stay at Pd's place, in both orders, at every host
+buffer size. The vanilla census row `tabsend~ p145t` lowers (`tabsend~` over its `table p145t 64`, no reader):
+in-scope lowered 215 of 241 in libpd and pdlang mode, hvcc mode unchanged.
 
 

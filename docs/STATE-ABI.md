@@ -537,6 +537,16 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   tick's last sample a set mark is cleared and the target queued at Pd's time `A`, so the bang leaves at the next tick
   start (one per tick at most). Its filter slot is unchanged (2 words); a player whose signal reaches nothing still
   gets its slot and steps each sample. A player that takes no message gets no cell and no target (it never plays).
+* **`tabsend~` / `tabreceive~` in libpd / pdlang mode (additive).** A `tabreceive~` keeps the sample's index in Pd's
+  64-sample tick in the previous-block rings' tick cell (`srblk_tick`, 4 bytes, the one cell a patch with a
+  `tabreceive~` and no ring adds). A `tabsend~` that runs before no `tabreceive~` of its table in Pd's DSP order adds
+  nothing (the receivers evaluate its input directly, in the same sample). A `tabsend~` that runs after a
+  `tabreceive~` of its table adds one 64-word ring `srblk<I>_buf` (group 4 like every previous-block ring, in
+  `blk_sends` order, after the rings of `s~` / `throw~` writers): `ring[tick]` holds the point the sender stored at
+  that place of the previous tick (`PD_BIGORSMALL` -> 0), and the ring is seeded at init with the table's first
+  `min(points, 64)` points (the `#A` values, the rest 0), so a receiver that runs before the sender's first store sees
+  Pd's table as loaded. Render ABI: the same ring as an internal global, re-seeded at every call. No new block-table
+  entry: the ring is the existing hot-block `srblk<I>_buf` class (docs/DESIGN-memory.md, the hot block's row).
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
   256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
 * **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
