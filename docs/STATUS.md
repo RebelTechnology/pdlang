@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 242
+Last updated: cycle 243
 
 ## Legend
 
@@ -42,6 +42,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pow~` | power | subset | 171 dB | 171 dB |
 | `log~` | logarithm to a base | subset | pd only | pd only |
 | `slop~` | slewing low-pass | subset | pd only | pd only |
+| `fft~` `ifft~` | complex transform over the tick | subset | pd only | pd only |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -284,6 +285,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `pow~` as Pd's: 0 to a negative power and a negative base to a non-integer power are 0; `pow` in double, rounded once | PASS |
 | `slop~` as Pd's: clamped increments and limits, both slews, the block-end state flush; `set` refused; a `log~` / `slop~` fan-in sums in DSP order | PASS |
+| `fft~` `ifft~` as Pd's: unnormalised radix-2 over the 64-point tick, binary64 in libpd mode, binary32 in pdlang mode (`fft-float`) | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
 | `osc~` in pdlang mode: 1-word only for a constant \|f\| >= max_sr/512 with an empty left inlet, else Pd's step (K6) | PASS |

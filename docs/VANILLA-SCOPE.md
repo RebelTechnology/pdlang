@@ -67,6 +67,8 @@ leg's line `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (be
   (`fswap` is now read as `swap` in libpd and pdlang mode.)
 - Signal: `switch~` `samplerate~` `bang~` `vline~` `vsnapshot~` `tabsend~` `tabreceive~` `fft~` `ifft~` `rfft~`
   `rifft~` `framp~` `lop~` (a signal cutoff) `slop~` `log~` `rsqrt~` `q8_rsqrt~` `print~`.
+  (`fft~` and `ifft~` are lowered in libpd and pdlang mode as block units over the root's 64-point tick, refused in hvcc
+  mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`. `rfft~` `rifft~` `framp~` are next.)
 
 ## Priority (recorded use)
 
