@@ -1,1 +1,381 @@
-//! `tabreceive~` over a read-only table in libpd / pdlang mode (eval/tabsig.rs `pd_tabrecv`, `tabrecv_sample`).
+//! `tabreceive~` over a read-only table in libpd / pdlang mode (eval/tabsig.rs `pd_tabrecv`, `tabrecv_sample`), vanilla
+//! Pd 0.56-5's `tabreceive_perform` (src/d_array.c): each DSP tick it copies the first `min(points, 64)` points of the
+//! table to its output and writes zeros after them. The JIT of the ctx module against that model, with the host buffer
+//! split at every size and a host message at an offset that is no multiple of 64 (pdlang mode splits the tick there, and
+//! the table index must stay the sample's place in Pd's tick); every shape not lowered is refused with a text naming
+//! `tabreceive~`; hvcc mode keeps its refusal; a patch with no `tabreceive~` holds no tick cell.
+use crate::lower::*;
+
+const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
+
+fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
+    let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// The table's points: distinct values, none 0 (exact in f32).
+fn points(n: usize) -> Vec<f32> {
+    (1..=n).map(|i| i as f32 * 0.25).collect()
+}
+
+/// An `#X array NAME N` graph sub-patch holding [`points`].
+fn array(name: &str, n: usize) -> String {
+    let vals: Vec<String> = points(n).iter().map(|v| format!("{}", v)).collect();
+    format!(
+        "#N canvas 0 0 1 1 (subpatch) 0;\n#X array {name} {n} float 0;\n#A 0 {};\n#X restore 0 0 graph;\n",
+        vals.join(" ")
+    )
+}
+
+/// `tabreceive~ tt` (node 0) times a gain (`r host` -> `sig~ 1`, nodes 1-2; `*~` node 3) into `dac~` (node 4), over an
+/// array `tt` of `n` points.
+fn gained(n: usize) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 r host;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 *~;\n\
+         #X obj 0 0 dac~;\n{}#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+        array("tt", n)
+    )
+}
+
+/// `tabreceive~ tt` straight into `dac~`, over an array of `n` points.
+fn plain(n: usize) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n",
+        array("tt", n)
+    )
+}
+
+/// dac~ channel 0 of `text` in `mode` at `sr` over `total` samples, in host buffers of `part` samples; `msg`: a host
+/// float `v` into `r host` that lands at sample `k` of the stream.
+fn run(
+    text: &str,
+    mode: pdparse::CompatMode,
+    sr: f64,
+    msg: Option<(f64, f32)>,
+    part: usize,
+    total: usize,
+) -> Vec<f32> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let sz = unsafe { size.call() } as usize;
+    // A scribbled ctx: the tick cell must be set by `pdlang_init`, not found zero.
+    let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    unsafe { init.call(cp, sr) };
+    if let Some((k, v)) = msg {
+        let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.unwrap();
+        let h = pdlang_control::control::hv_hash_str("host");
+        let f = [v];
+        unsafe { send.call(cp, h, k * 1000.0 / sr, f.as_ptr(), 1) };
+    }
+    let mut out = vec![0f32; 2 * part.max(1)];
+    let mut l = Vec::new();
+    let mut left = total;
+    while left > 0 {
+        let c = left.min(part);
+        unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+        l.extend_from_slice(&out[..c]);
+        left -= c;
+    }
+    l
+}
+
+/// Pd's output at sample `j` of the stream: `table[j % 64]` while that is inside the table, else 0.
+fn window(n: usize, j: usize) -> f32 {
+    let t = j % 64;
+    if t < n {
+        points(n)[t]
+    } else {
+        0.0
+    }
+}
+
+fn assert_bits(got: &[f32], want: &[f32], what: &str) {
+    assert_eq!(got.len(), want.len(), "{what}");
+    if let Some(i) = (0..got.len()).find(|i| got[*i].to_bits() != want[*i].to_bits()) {
+        panic!("{what}: sample {i}: jit {} model {}", got[i], want[i]);
+    }
+}
+
+/// The table of 16, 64, 100 and 200 points, in both pd modes and at every host buffer size (a buffer of 37 or 1
+/// sample, one of 256), is the same 64-sample window each tick: `table[j]` for j below the table's length, 0 after it.
+#[test]
+fn a_tabreceive_copies_the_first_64_points_every_tick() {
+    for mode in MODES {
+        for n in [1usize, 16, 63, 64, 65, 100, 200] {
+            let want: Vec<f32> = (0..512).map(|j| window(n, j)).collect();
+            for part in [64usize, 37, 1, 256, 512] {
+                let got = run(&plain(n), mode, 48000.0, None, part, 512);
+                assert_bits(&got, &want, &format!("{mode:?} n {n} part {part}"));
+            }
+        }
+    }
+}
+
+/// A host message at sample 100 (or 37, or 64) splits a tick in pdlang mode: the table index of each sample stays its
+/// place in Pd's tick, not its place in the run the message cut, at two sample rates and every buffer size. The
+/// message is a gain `v` from the sample it lands on (`*~`'s right inlet through `sig~`).
+#[test]
+fn the_tick_position_survives_a_host_message_that_splits_a_tick() {
+    for sr in [48000.0, 44100.0] {
+        for (k, n) in [
+            (100usize, 40usize),
+            (100, 100),
+            (37, 64),
+            (64, 20),
+            (1, 200),
+            (200, 16),
+        ] {
+            let v = 0.5f32;
+            let want: Vec<f32> = (0..384)
+                .map(|j| window(n, j) * if j >= k { v } else { 1.0 })
+                .collect();
+            for part in [64usize, 37, 1, 256, 384] {
+                let got = run(
+                    &gained(n),
+                    pdparse::CompatMode::Pdlang,
+                    sr,
+                    Some((k as f64, v)),
+                    part,
+                    384,
+                );
+                assert_bits(&got, &want, &format!("sr {sr} k {k} n {n} part {part}"));
+            }
+        }
+    }
+}
+
+/// A `tabreceive~` with no argument outputs zeros (Pd's empty array name: no error); a `table` is zeros too.
+#[test]
+fn no_argument_and_a_table_of_zeros_are_silent() {
+    let noarg =
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n";
+    let table = "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ z;\n#X obj 0 0 dac~;\n#X obj 0 0 table z 32;\n\
+                 #X connect 0 0 1 0;\n";
+    for mode in MODES {
+        for text in [noarg, table] {
+            let got = run(text, mode, 48000.0, None, 64, 256);
+            assert!(got.iter().all(|v| v.to_bits() == 0), "{mode:?}: {text}");
+        }
+    }
+}
+
+/// Two `tabreceive~` of one table, and a `tabread~` of it, lower together (read-only readers do not interact).
+#[test]
+fn readers_of_one_table_coexist() {
+    let text = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 *~ 0.5;\n\
+         #X obj 0 0 sig~ 3;\n#X obj 0 0 tabread~ tt;\n#X obj 0 0 +~;\n#X obj 0 0 +~;\n#X obj 0 0 dac~;\n{}\
+         #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 0 0 5 0;\n#X connect 2 0 5 1;\n#X connect 5 0 6 0;\n\
+         #X connect 4 0 6 1;\n#X connect 6 0 7 0;\n",
+        array("tt", 64)
+    );
+    for mode in MODES {
+        let got = run(&text, mode, 48000.0, None, 64, 128);
+        let want: Vec<f32> = (0..128)
+            .map(|j| (window(64, j) + window(64, j) * 0.5) + points(64)[3])
+            .collect();
+        assert_bits(&got, &want, &format!("{mode:?}"));
+    }
+}
+
+/// The ctx's tick cell exists only in a patch with a `tabreceive~` (one with none keeps its IR).
+#[test]
+fn a_patch_with_no_tabreceive_holds_no_tick_cell() {
+    let ir = |text: &str, mode| {
+        let ctx = Context::create();
+        let m =
+            build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).expect("lowers");
+        let s = m.print_to_string().to_string();
+        s
+    };
+    let reader =
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 3;\n#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n"
+            .to_string()
+            + &array("tt", 64)
+            + "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    for mode in MODES {
+        assert!(!ir(&reader, mode).contains("srblk_tick"), "{mode:?}");
+        assert!(ir(&plain(64), mode).contains("srblk_tick"), "{mode:?}");
+    }
+}
+
+fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
+    let ctx = Context::create();
+    let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).err();
+    e.unwrap_or_else(|| panic!("lowered: {text}"))
+}
+
+/// `tabreceive~ ARGS` (node 0) into `dac~` (node 1), then `extra` boxes from node 2 on, the table `tt` of 64 points
+/// last, and `edges`.
+fn shape(args: &str, extra: &str, edges: &str) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ {args};\n#X obj 0 0 dac~;\n{extra}{}#X connect 0 0 1 0;\n{edges}",
+        array("tt", 64)
+    )
+}
+
+/// Every shape not lowered fails with a diagnostic that names `tabreceive~` and its reason, in both pd modes.
+#[test]
+fn each_unlowered_shape_is_refused_naming_tabreceive() {
+    let sig = "#X obj 0 0 sig~ 1;\n";
+    let cases: Vec<(&str, String, &str)> = vec![
+        (
+            "two names",
+            shape("tt tt", "", ""),
+            "it names more than one table",
+        ),
+        (
+            "no such table",
+            shape("nope", "", ""),
+            "no `#X array` or `table` named `nope`",
+        ),
+        ("a number", shape("3", "", ""), "not a table name"),
+        (
+            "a tabwrite~ writes it",
+            shape(
+                "tt",
+                &format!("#X obj 0 0 tabwrite~ tt;\n{sig}"),
+                "#X connect 3 0 2 0;\n",
+            ),
+            "table `tt` is written at run time: `tabwrite~` writes it",
+        ),
+        (
+            "a tabsend~ writes it",
+            shape(
+                "tt",
+                &format!("#X obj 0 0 tabsend~ tt;\n{sig}"),
+                "#X connect 3 0 2 0;\n",
+            ),
+            "`tabsend~` writes it",
+        ),
+        (
+            "a soundfiler may load it",
+            shape("tt", "#X obj 0 0 soundfiler;\n", ""),
+            "`soundfiler` may load it",
+        ),
+        (
+            "a message box names it",
+            shape("tt", "#X msg 0 0 \\; tt 1 2 3;\n", ""),
+            // The control layer turns the box's `;` receiver into a `send tt`.
+            "`s` sends a message to it",
+        ),
+        (
+            "a send addresses it",
+            shape("tt", "#X obj 0 0 send tt;\n", ""),
+            "`send` sends a message to it",
+        ),
+        (
+            "an array set writes it",
+            shape("tt", "#X obj 0 0 array set tt;\n", ""),
+            // The control layer's own text (an `array set` is a run-time table writer it owns).
+            "which `array set` (node 2) writes at run time",
+        ),
+        (
+            "a float into the inlet",
+            shape("tt", "#X msg 0 0 3;\n", "#X connect 2 0 0 0;\n"),
+            "its only method is `set`, which re-targets it at run time",
+        ),
+        (
+            "a bang into the inlet",
+            shape("tt", "#X msg 0 0 bang;\n", "#X connect 2 0 0 0;\n"),
+            "its only method is `set`, which re-targets it at run time",
+        ),
+        (
+            "a set message box wired in",
+            shape("tt", "#X msg 0 0 set tt;\n", "#X connect 2 0 0 0;\n"),
+            "its only method is `set`, which re-targets it at run time",
+        ),
+        (
+            "a signal into the inlet",
+            shape("tt", sig, "#X connect 2 0 0 0;\n"),
+            "a signal from node 2 reaches its inlet",
+        ),
+        (
+            "a block~ that reblocks",
+            shape("tt", "#X obj 0 0 block~ 128;\n", ""),
+            "`block~` (node 2) may change the block length",
+        ),
+    ];
+    let mut bad = Vec::new();
+    for mode in MODES {
+        for (what, text, why) in &cases {
+            let e = refusal(text, mode);
+            if !(e.contains("`tabreceive~`") && e.contains(why)) {
+                bad.push(format!("{mode:?} {what}: {e}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A `tabreceive~` in a signal sub-patch is refused (its place in the parent's DSP order is not modelled).
+#[test]
+fn a_tabreceive_in_a_signal_sub_patch_is_refused() {
+    let text = format!(
+        "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 outlet~;\n\
+         #X connect 0 0 1 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n",
+        array("tt", 64)
+    );
+    for mode in MODES {
+        let e = refusal(&text, mode);
+        assert!(
+            e.contains("`tabreceive~`") && e.contains("inside a signal sub-patch"),
+            "{mode:?}: {e}"
+        );
+    }
+}
+
+/// The two writer shapes the control layer owns name `tabreceive~` and the table: a control `tabwrite` and an
+/// `array size` resize.
+#[test]
+fn a_table_the_control_layer_writes_or_resizes_is_refused() {
+    let tw = shape(
+        "tt",
+        "#X obj 0 0 loadbang;\n#X obj 0 0 tabwrite tt;\n",
+        "#X connect 2 0 3 0;\n",
+    );
+    let rs = shape(
+        "tt",
+        "#X obj 0 0 loadbang;\n#X msg 0 0 8;\n#X obj 0 0 array size tt;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+    );
+    for mode in MODES {
+        let e = refusal(&tw, mode);
+        assert!(
+            e.contains("`tabreceive~`") && e.contains("`tt`") && e.contains("writes"),
+            "{mode:?}: {e}"
+        );
+        let e = refusal(&rs, mode);
+        assert!(
+            e.contains("`tabreceive~`") && e.contains("resized at run time"),
+            "{mode:?}: {e}"
+        );
+    }
+}
+
+/// hvcc mode rejects the class as before: the walk's unknown-class text, which the driver prints as
+/// "unsupported object class 'tabreceive~'".
+#[test]
+fn hvcc_mode_keeps_its_refusal() {
+    let e = refusal(&plain(64), pdparse::CompatMode::Hvcc);
+    assert!(
+        e.contains("node 1 inlet 0 is driven by `tabreceive~`, expected osc~/phasor~/sig~"),
+        "{e}"
+    );
+}

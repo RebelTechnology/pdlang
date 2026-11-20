@@ -2439,6 +2439,9 @@ mod arrsizesig_tests;
 #[path = "sigset_cycle169_tests.rs"]
 mod sigset_cycle169_tests;
 #[cfg(test)]
+#[path = "tabreceive_tests.rs"]
+mod tabreceive_tests;
+#[cfg(test)]
 #[path = "tabset_cycle167_tests.rs"]
 mod tabset_cycle167_tests;
 #[cfg(test)]

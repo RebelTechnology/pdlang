@@ -3861,7 +3861,11 @@ pub(in crate::lower) fn pd_tabrecv(
         };
         return Err(refuse(src, &why));
     }
-    if let Some(e) = patch.edges.iter().find(|e| e.src_node == src.index && e.src_outlet > 0) {
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.src_node == src.index && e.src_outlet > 0)
+    {
         return Err(refuse(
             src,
             &format!(
@@ -3886,7 +3890,10 @@ pub(in crate::lower) fn pd_tabrecv(
     if let Some((n, why)) = writer_of(patch, &name, None, false) {
         return Err(refuse(
             src,
-            &format!("table `{}` is written at run time: {} (node {})", name, why, n),
+            &format!(
+                "table `{}` is written at run time: {} (node {})",
+                name, why, n
+            ),
         ));
     }
     if mtabs.iter().any(|(t, _, _)| *t == name) {

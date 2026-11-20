@@ -3092,11 +3092,7 @@ fn bgm_state_slots<'ctx>(
 
 /// Phase 14: the delay runtime and, in the pd modes, one zeroed 64-word ring per previous-block writer.
 #[allow(clippy::needless_borrow)]
-fn bgm_blk_rings<'ctx>(
-    ir: BgmIr<'_, 'ctx>,
-    blk_sends: &[usize],
-    tabrecv: bool,
-) -> DelayRt<'ctx> {
+fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize], tabrecv: bool) -> DelayRt<'ctx> {
     let BgmIr {
         ctx,
         module,

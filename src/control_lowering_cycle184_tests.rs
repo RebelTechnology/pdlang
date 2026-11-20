@@ -2099,3 +2099,163 @@ mod samplerate_cycle238 {
         assert!(j[128..].iter().all(|v| *v == 48.0f32), "{}", j[200]);
     }
 }
+
+/// `tabreceive~` over a read-only table (pd modes) in a patch the control layer lowers: a run-time queue drives its
+/// gain, a message into it is refused by name, hvcc mode keeps its refusal (the codegen-only tests are in
+/// `crates/pdlang-codegen/src/lower/eval/tabreceive_cycle239_tests.rs`).
+mod tabreceive_cycle239 {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+    const POINTS: usize = 40;
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let text = format!("#N canvas 0 0 400 300 10;\n{}", body);
+        let mut p = crate::pdtree::parse_patch_file("t.pd", &text).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    /// The table `tt` of 40 points 0.25, 0.5, ... as a graph sub-patch.
+    fn table() -> String {
+        let v: Vec<String> = (1..=POINTS)
+            .map(|i| format!("{}", i as f32 * 0.25))
+            .collect();
+        format!(
+            "#N canvas 0 0 1 1 (subpatch) 0;\n#X array tt {POINTS} float 0;\n#A 0 {};\n#X restore 0 0 graph;\n",
+            v.join(" ")
+        )
+    }
+
+    /// `tabreceive~ tt` (0) times a `sig~` (5) a counter drives through a `metro` (loadbang 1, metro 2, `f` 3,
+    /// `+ 1` 4), into `dac~` (7); the table last.
+    fn gained() -> String {
+        format!(
+            "#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 1.37;\n#X obj 0 0 f;\n\
+             #X obj 0 0 + 1;\n#X obj 0 0 sig~;\n#X obj 0 0 *~;\n#X obj 0 0 dac~;\n{}\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 1;\n\
+             #X connect 3 0 5 0;\n#X connect 0 0 6 0;\n#X connect 5 0 6 1;\n#X connect 6 0 7 0;\n",
+            table()
+        )
+    }
+
+    fn queue(p: &Patch) -> QueuePlan {
+        ControlPlan::build(&desugar_gui(p))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan")
+    }
+
+    /// dac~ channel 0 of the JIT'd ctx module of `p` over `n` samples at 48 kHz (host blocks of 64).
+    fn jit(p: &Patch, n: usize) -> Vec<f32> {
+        use inkwell::context::Context;
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m =
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * 64];
+        let mut l = Vec::with_capacity(n);
+        unsafe { init.call(cp, 48000.0) };
+        while l.len() < n {
+            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            l.extend_from_slice(&out[..64]);
+        }
+        l.truncate(n);
+        l
+    }
+
+    /// A `tabreceive~` beside a run-time queue lowers in both pd modes: the whole graph's output is the table's
+    /// 64-sample window times the gain the queue's reference machine computes for the `sig~`, every bit.
+    #[test]
+    fn a_tabreceive_beside_run_time_control_lowers_in_both_pd_modes() {
+        for m in PD_MODES {
+            let p = pt(&gained(), m);
+            let q = queue(&p);
+            let c = q
+                .sig_cells
+                .iter()
+                .find(|(n, _)| *n == 5)
+                .map(|(_, c)| *c)
+                .expect("a queue-driven sig~");
+            let gain = q.run_cell(48000.0, 512, c).0;
+            let want: Vec<f32> = (0..512)
+                .map(|j| {
+                    let t = j % 64;
+                    let v = if t < POINTS {
+                        (t + 1) as f32 * 0.25
+                    } else {
+                        0.0
+                    };
+                    v * gain[j]
+                })
+                .collect();
+            let got = jit(&p, 512);
+            assert!(gain.iter().any(|g| *g != 0.0), "{:?}: the gain moves", m);
+            assert_eq!(
+                got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{:?}",
+                m
+            );
+        }
+    }
+
+    /// A message into `tabreceive~` (its only method is `set`) is refused by the control layer, naming it.
+    #[test]
+    fn a_message_into_it_is_refused_by_name() {
+        for body in [
+            "#X msg 0 0 set tt;\n",
+            "#X msg 0 0 3;\n",
+            "#X msg 0 0 bang;\n",
+        ] {
+            let text = format!(
+                "#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n{body}{}#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n",
+                table()
+            );
+            for m in PD_MODES {
+                let e = ControlPlan::build(&desugar_gui(&pt(&text, m))).expect_err("refused");
+                assert!(
+                    e.contains("`tabreceive~` (node 0) inlet 0")
+                        && e.contains("its only method is `set`"),
+                    "{:?} {}: {}",
+                    m,
+                    body,
+                    e
+                );
+            }
+        }
+    }
+
+    /// hvcc mode rejects the class as it did: the control layer passes it on and the signal walk refuses it ("driven
+    /// by `tabreceive~`", which the driver prints as an unsupported object class).
+    #[test]
+    fn hvcc_mode_keeps_its_refusal_through_the_whole_lowering() {
+        let p = pt(&gained(), CompatMode::Hvcc);
+        let ctx = inkwell::context::Context::create();
+        let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
+            .expect_err("refused");
+        assert!(
+            e.contains("node 6 inlet 0 is driven by `tabreceive~`, expected osc~/phasor~/sig~"),
+            "{}",
+            e
+        );
+    }
+}

@@ -328,8 +328,10 @@ fn each_unbuilt_shape_keeps_its_refusal() {
     let cases: Vec<(String, String)> = vec![
         (
             written("#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n", "#X connect 8 0 9 0;\n"),
-            // A class pdlang does not lower in any mode: the class check comes first.
-            "`tabreceive~` (node 8): class `tabreceive~` is not lowered".to_string(),
+            // `tabreceive~` is lowered over a read-only table only: over a table a control `tabwrite` writes at run
+            // time the refusal names `tabreceive~` and the written table.
+            "`tabreceive~` (node 8): `tabreceive~` over table `tt`, which `tabwrite` (node 5) writes at run time"
+                .to_string(),
         ),
         (
             written(&format!("#X obj 0 0 tabwrite~ tt;\n{sig}"), "#X connect 10 0 8 0;\n"),
