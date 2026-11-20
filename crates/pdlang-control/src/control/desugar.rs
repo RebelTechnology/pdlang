@@ -297,6 +297,11 @@ pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, 
 /// record of Pd's defaults ([`PD_BARE_IEMGUI`]), so every later rewrite sees the box Pd creates. A patch without one is
 /// returned unchanged.
 pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
+    // `samplerate~` is a control object: renamed before any pass takes its `~` for a signal object, with the
+    // canvas factor of the `block~` / `switch~` boxes around it (samplerate.rs).
+    if super::samplerate::has_raw_samplerate(patch) {
+        return pd_class_aliases(&super::samplerate::lower_pd_samplerate(patch));
+    }
     let target = |n: &Node| -> Option<&'static str> {
         if n.kind != NodeKind::Object {
             return None;
@@ -1327,6 +1332,15 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
 /// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
 pub fn desugar_gui(patch: &Patch) -> Patch {
+    // libpd / pdlang mode: a `samplerate~` not yet renamed (the lowering's first rewrite, `pd_class_aliases`, does it
+    // for every driver path) is a control object, whatever its name ends in.
+    let renamed;
+    let patch = if super::samplerate::has_raw_samplerate(patch) {
+        renamed = super::samplerate::lower_pd_samplerate(patch);
+        &renamed
+    } else {
+        patch
+    };
     let p = desugar_gui_hvcc(patch);
     if p.compat.follows_hvcc() {
         return symbolatom_hvcc(p);

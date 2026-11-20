@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 157 | 160 | 0 | 0 |
 | fed inlets | pdlang | 157 | 160 | 0 | 0 |
 | args | hvcc | 170 | 147 | 0 | 0 |
-| args | libpd | 206 | 111 | 0 | 0 |
-| args | pdlang | 206 | 111 | 0 | 0 |
+| args | libpd | 207 | 110 | 0 | 0 |
+| args | pdlang | 207 | 110 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 105 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 104 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -501,7 +501,7 @@ Class gaps (libpd mode lowers neither probe): 105 of 317 created rows.
 | `writesf~` |  | signal | s | - | no |  |  | refused | refused | refused | `writesf~` | refused | refused | refused | yes |
 | `block~` |  | signal | c | - | yes |  |  | refused | refused | refused | `block~ 64` | lowered | lowered | lowered | no |
 | `switch~` |  | signal | c | - | no |  |  | refused | lowered | lowered | `switch~ 64` | refused | lowered | lowered | no |
-| `samplerate~` |  | signal | c | c | yes |  |  | lowered | refused | refused | `samplerate~` | lowered | refused | refused | yes |
+| `samplerate~` |  | signal | c | c | yes |  |  | lowered | refused | refused | `samplerate~` | lowered | lowered | lowered | no |
 | `libpd_receive` |  | control | c | - | no |  |  | refused | refused | refused | `libpd_receive` | refused | refused | refused | yes |
 | `bob~` |  | extra | sss | s | no |  |  | refused | refused | refused | `bob~` | refused | refused | refused | yes |
 | `bonk~` |  | extra | s | cc | no |  |  | refused | refused | refused | `bonk~` | refused | refused | refused | yes |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (105): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `samplerate~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
+Class gaps (104): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `bag`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `tabsend~`, `tabreceive~`, `vline~`, `vsnapshot~`, `fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `lop~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -696,7 +696,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `readsf~`: unsupported object class 'readsf~': pdlang does not lower it yet
 - `writesf~`: `writesf~` (object 4): class `writesf~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `block~`: `block~` (object 4): class `block~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box (output-neutral in hvcc)
-- `samplerate~`: `samplerate~` (object 4): class `samplerate~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class
+- `samplerate~`: `samplerate~` (object 4): takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered
 - `libpd_receive`: `libpd_receive` (object 4): class `libpd_receive` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too
 - `bob~`: unsupported object class 'bob~': pdlang does not lower it yet
 - `bonk~`: `bonk~` (object 4): class `bonk~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
@@ -821,7 +821,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `soundfiler` (`soundfiler`): refused: `soundfiler` (object 4): is not a supported control target
 - `readsf~` (`readsf~`): refused: signal edge from `readsf~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `writesf~` (`writesf~`): refused: `writesf~` (object 4): class `writesf~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `samplerate~` (`samplerate~`): refused: `samplerate~` (object 4): value computation is not modelled by the static loadbang schedule
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target
 - `bob~` (`bob~`): refused: unsupported object class 'bob~': pdlang does not lower it yet
 - `bonk~` (`bonk~`): refused: signal edge from `bonk~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
