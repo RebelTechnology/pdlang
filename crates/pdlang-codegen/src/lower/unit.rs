@@ -1,0 +1,478 @@
+//! The block-unit seam (docs/DESIGN-block-unit.md section 2): the cut of the fused per-sample loop at a block unit.
+//!
+//! A **unit** is a node whose body is a function over 64-sample vectors (the seam's only test class is the identity
+//! `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
+//! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
+//! segment holds every sink (`dac~`, `s~` / `throw~` rings, delay writers). Each segment is one [`emit_block_loop`]
+//! call over the tick's 64 samples.
+//!
+//! - A unit's level is the number of units on its deepest input path ([`build_plan`]); the loop that feeds it is
+//!   segment `level`.
+//! - A node evaluated in one segment whose value a later segment also reads is evaluated once, stored in a 64-float
+//!   `tap<K>` buffer at the end of its sample and seeded into the later segment's memo at the sample start, so a
+//!   stateful node still advances once per sample. The message-driven kernels and the delay / ring reads are seeded
+//!   by the first segment alone; a later segment takes them through a tap.
+//! - A unit input is the 64-word buffer `unit<K>_in<E>`, an output `unit<K>_out<P>`; a later segment seeds
+//!   [`Signal::UnitOut`] from it.
+//! - Message delivery and the loading of message-written cells run in the first segment; the sample clock and the
+//!   tick cells advance in the last (`abi.rs`, [`SegRole`]).
+//!
+//! A patch without a unit has the single segment [`SegRole::Only`], which `emit_block_loop` lowers as it always did.
+
+use super::abi::{emit_block_loop, SampleGraph, SegRole};
+use super::{
+    entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
+    IntValue, Module, OscInstance, Patch, PointerValue, Signal, StateAlloc, CTX_SLOT_BYTES,
+};
+use std::collections::{HashMap, HashSet};
+
+/// The Pd tick: a unit's vectors are this long.
+const TICK: u64 = 64;
+
+/// The class name of the identity unit the tests register.
+#[cfg(test)]
+pub(in crate::lower) const COPY_UNIT: &str = "block_unit_copy~";
+
+/// A unit body: reads the input vectors, writes the output vectors (each `TICK` floats).
+type UnitBodyFn =
+    for<'ctx> fn(&'ctx Context, &Builder<'ctx>, &[PointerValue<'ctx>], &[PointerValue<'ctx>]);
+
+/// What a unit class is: its signal inlets and outlets and its body.
+#[derive(Clone, Copy)]
+pub(in crate::lower) struct UnitClass {
+    pub(in crate::lower) n_in: usize,
+    pub(in crate::lower) n_out: usize,
+    pub(in crate::lower) body: UnitBodyFn,
+}
+
+/// The unit class `name` names, if any. No shipping class is a unit yet.
+pub(in crate::lower) fn unit_class(name: &str) -> Option<UnitClass> {
+    match name {
+        #[cfg(test)]
+        COPY_UNIT => Some(UnitClass {
+            n_in: 1,
+            n_out: 1,
+            body: copy_body,
+        }),
+        _ => None,
+    }
+}
+
+/// The identity unit: the output vector is the input vector.
+#[cfg(test)]
+fn copy_body<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    ins: &[PointerValue<'ctx>],
+    outs: &[PointerValue<'ctx>],
+) {
+    let bytes = ctx.i32_type().const_int(TICK * CTX_SLOT_BYTES, false);
+    builder.build_memcpy(outs[0], 4, ins[0], 4, bytes).unwrap();
+}
+
+/// `patch` with each test unit renamed to `+~`, a class the control crate's table knows.
+#[cfg(test)]
+pub(in crate::lower) fn as_known_class(patch: &Patch) -> Patch {
+    let mut p = patch.clone();
+    for n in &mut p.nodes {
+        if unit_class(&n.name).is_some() {
+            n.name = "+~".to_string();
+        }
+    }
+    p
+}
+
+/// The memo key of output `port` of the unit at `node`: a region of its own, apart from the other synthetic keys.
+pub(in crate::lower) fn unit_out_key(node: usize, port: usize) -> usize {
+    usize::MAX / 3 - 16 * node - port
+}
+
+/// A leaf the first segment's sample start seeds into the memo (its value is not computed from a tree).
+fn is_seeded_leaf(s: &Signal) -> bool {
+    matches!(
+        s,
+        Signal::Ctl(_)
+            | Signal::DelRead(..)
+            | Signal::VarRead(..)
+            | Signal::Adc(..)
+            | Signal::VcfCoef(..)
+    )
+}
+
+/// One unit of the patch, in the order the resolver reached them.
+pub(in crate::lower) struct UnitInst {
+    pub(in crate::lower) node: usize,
+    pub(in crate::lower) level: usize,
+    pub(in crate::lower) class: UnitClass,
+    /// The first `unit<K>_in<E>` / `unit<K>_out<P>` buffer of this unit in [`DelayRt::unit_in`] / `unit_out`.
+    pub(in crate::lower) in_base: usize,
+    pub(in crate::lower) out_base: usize,
+}
+
+/// What one segment's loop does beyond the roots every segment shares.
+#[derive(Default)]
+pub(in crate::lower) struct SegPlan {
+    /// The unit inputs this segment feeds: `(flat input buffer, signal)`.
+    pub(in crate::lower) feeds: Vec<(usize, Signal)>,
+    /// The nodes this segment evaluates (or finds seeded) that a later segment reads: `(signal, tap)`.
+    pub(in crate::lower) tap_stores: Vec<(Signal, usize)>,
+    /// The memo keys this segment seeds from a tap at the sample start: `(key, tap)`.
+    pub(in crate::lower) tap_seeds: Vec<(usize, usize)>,
+    /// The unit outputs this segment reads: `(memo key, flat output buffer)`.
+    pub(in crate::lower) unit_seeds: Vec<(usize, usize)>,
+    /// The units that run after this segment (their level is its index).
+    pub(in crate::lower) calls: Vec<usize>,
+}
+
+/// The cut of one patch: its units and its segments (one more than the deepest unit level, plus the sink segment).
+pub(in crate::lower) struct UnitPlan {
+    pub(in crate::lower) units: Vec<UnitInst>,
+    pub(in crate::lower) segs: Vec<SegPlan>,
+    pub(in crate::lower) n_in: usize,
+    pub(in crate::lower) n_out: usize,
+    pub(in crate::lower) n_taps: usize,
+}
+
+/// The state of [`build_plan`]'s walk over the segments' trees.
+struct Walk {
+    segs: Vec<SegPlan>,
+    /// Per memo key: the segment that evaluates it (0 for a seeded leaf) and its signal.
+    evaluated: HashMap<usize, (usize, Signal)>,
+    taps: HashMap<usize, usize>,
+    /// The flat output buffer of each unit output key.
+    outs: HashMap<usize, usize>,
+    visited: HashSet<usize>,
+}
+
+impl Walk {
+    fn tap_use(&mut self, key: usize, seg: usize) {
+        let ti = match self.taps.get(&key) {
+            Some(t) => *t,
+            None => {
+                let (e, sig) = self.evaluated[&key].clone();
+                let t = self.taps.len();
+                self.taps.insert(key, t);
+                self.segs[e].tap_stores.push((sig, t));
+                t
+            }
+        };
+        self.segs[seg].tap_seeds.push((key, ti));
+    }
+
+    /// Visit the tree `sig` as a root of segment `seg`.
+    fn visit(&mut self, sig: &Signal, seg: usize) {
+        let key = sig.node_index();
+        if let Signal::UnitOut(..) = sig {
+            if self.visited.insert(key) {
+                if let Some(o) = self.outs.get(&key) {
+                    self.segs[seg].unit_seeds.push((key, *o));
+                }
+            }
+            return;
+        }
+        if !self.visited.insert(key) {
+            return;
+        }
+        let earlier = self.evaluated.get(&key).map(|(e, _)| *e);
+        if matches!(earlier, Some(e) if e < seg) {
+            self.tap_use(key, seg);
+            return;
+        }
+        if is_seeded_leaf(sig) && seg >= 1 {
+            self.evaluated.insert(key, (0, sig.clone()));
+            self.tap_use(key, seg);
+            return;
+        }
+        self.evaluated.insert(key, (seg, sig.clone()));
+        for k in sig.kids() {
+            self.visit(k, seg);
+        }
+    }
+}
+
+/// Every unit the tree `sig` reads, by node.
+fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
+    if let Signal::UnitOut(node, _) = sig {
+        out.push(*node);
+        return;
+    }
+    for k in sig.kids() {
+        unit_reads(k, out);
+    }
+}
+
+/// The cut of a patch whose resolved trees reach the units `nodes` (inputs `inputs`, one tree per signal inlet),
+/// with `sinks` the roots of the last segment. `unsupported` names what the patch holds that a cut tick does not
+/// carry yet: the first is the refusal's cause.
+pub(in crate::lower) fn build_plan(
+    patch: &Patch,
+    nodes: &[usize],
+    inputs: Vec<Vec<Signal>>,
+    sinks: &[&Signal],
+    unsupported: &[&str],
+) -> Result<UnitPlan, String> {
+    let label = |node: usize| {
+        patch
+            .node(node)
+            .map(|n| n.name.clone())
+            .unwrap_or_else(|| "block unit".to_string())
+    };
+    if let Some(what) = unsupported.first() {
+        let first = nodes[0];
+        return Err(format!(
+            "{} (node {}) is a block unit, and a patch with a block unit does not build {} yet",
+            label(first),
+            first,
+            what
+        ));
+    }
+    let mut units: Vec<UnitInst> = Vec::new();
+    let (mut n_in, mut n_out) = (0, 0);
+    for &node in nodes {
+        let name = patch.node(node).map(|n| n.name.as_str()).unwrap_or("");
+        let class = unit_class(name)
+            .ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
+        units.push(UnitInst {
+            node,
+            level: 0,
+            class,
+            in_base: n_in,
+            out_base: n_out,
+        });
+        n_in += class.n_in;
+        n_out += class.n_out;
+    }
+    let index_of: HashMap<usize, usize> = nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    // The level of a unit is one more than the deepest unit its inputs read.
+    let reads: Vec<Vec<usize>> = inputs
+        .iter()
+        .map(|ins| {
+            let mut v = Vec::new();
+            for s in ins {
+                unit_reads(s, &mut v);
+            }
+            v
+        })
+        .collect();
+    for _ in 0..=units.len() {
+        let mut changed = false;
+        for (i, rs) in reads.iter().enumerate() {
+            let lvl = rs
+                .iter()
+                .filter_map(|r| index_of.get(r))
+                .map(|j| units[*j].level + 1)
+                .max()
+                .unwrap_or(0);
+            if lvl != units[i].level {
+                units[i].level = lvl;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+        if units.iter().any(|u| u.level > units.len()) {
+            return Err(format!(
+                "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
+                label(units[0].node),
+                units[0].node
+            ));
+        }
+    }
+    let nseg = units.iter().map(|u| u.level).max().unwrap_or(0) + 2;
+    let mut w = Walk {
+        segs: (0..nseg).map(|_| SegPlan::default()).collect(),
+        evaluated: HashMap::new(),
+        taps: HashMap::new(),
+        outs: HashMap::new(),
+        visited: HashSet::new(),
+    };
+    for u in &units {
+        for p in 0..u.class.n_out {
+            w.outs.insert(unit_out_key(u.node, p), u.out_base + p);
+        }
+    }
+    for s in 0..nseg {
+        w.visited.clear();
+        if s + 1 == nseg {
+            for sink in sinks {
+                w.visit(sink, s);
+            }
+        } else {
+            for (i, u) in units.iter().enumerate().filter(|(_, u)| u.level == s) {
+                for (e, sig) in inputs[i].iter().enumerate() {
+                    w.segs[s].feeds.push((u.in_base + e, sig.clone()));
+                    w.visit(sig, s);
+                }
+            }
+        }
+    }
+    for (i, u) in units.iter().enumerate() {
+        w.segs[u.level].calls.push(i);
+    }
+    let n_taps = w.taps.len();
+    Ok(UnitPlan {
+        units,
+        segs: w.segs,
+        n_in,
+        n_out,
+        n_taps,
+    })
+}
+
+/// Allocate the unit and tap buffers (ctx slots of 64 words, zeroed) into `dl`.
+pub(in crate::lower) fn alloc_bufs<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    plan: &UnitPlan,
+    dl: &mut DelayRt<'ctx>,
+) -> Result<(), String> {
+    let c = st.ctxp.ok_or_else(|| {
+        "a block unit needs the ctx ABI: the render ABI does not carry one".to_string()
+    })?;
+    let f32t = ctx.f32_type();
+    let one = |name: String| {
+        let p = st.alloc_words(builder, c, f32t.into(), &name, TICK as usize);
+        builder
+            .build_memset(
+                p,
+                4,
+                ctx.i8_type().const_zero(),
+                ctx.i32_type().const_int(TICK * CTX_SLOT_BYTES, false),
+            )
+            .unwrap();
+        p
+    };
+    for (k, u) in plan.units.iter().enumerate() {
+        for e in 0..u.class.n_in {
+            dl.unit_in.push(one(format!("unit{}_in{}", k, e)));
+        }
+        for p in 0..u.class.n_out {
+            dl.unit_out.push(one(format!("unit{}_out{}", k, p)));
+        }
+    }
+    for t in 0..plan.n_taps {
+        dl.taps.push(one(format!("tap{}", t)));
+    }
+    Ok(())
+}
+
+/// What [`emit_tick_loop`] lowers with: the function being built and the per-sample body's handles.
+pub(in crate::lower) struct TickEnv<'a, 'ctx> {
+    pub(in crate::lower) ctx: &'ctx Context,
+    pub(in crate::lower) module: &'a Module<'ctx>,
+    pub(in crate::lower) builder: &'a Builder<'ctx>,
+    pub(in crate::lower) func: FunctionValue<'ctx>,
+    pub(in crate::lower) fma_fn: FunctionValue<'ctx>,
+    pub(in crate::lower) oscs: &'a [OscInstance<'ctx>],
+    pub(in crate::lower) lops: &'a [FilterInstance<'ctx>],
+    pub(in crate::lower) noises: &'a [PointerValue<'ctx>],
+    pub(in crate::lower) var_ptrs: &'a [PointerValue<'ctx>],
+    pub(in crate::lower) dl: &'a DelayRt<'ctx>,
+    pub(in crate::lower) ctl: Option<&'a CtlRt<'ctx>>,
+}
+
+/// The ctx ABI's `pdlang_process` body of a patch with units: per 64-sample tick, segment 0, the units of level 0,
+/// segment 1, ..., the last segment. A call whose `n` is not a multiple of 64 writes nothing. Leaves the builder at
+/// the end of the tick loop; the caller returns.
+pub(in crate::lower) fn emit_tick_loop<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    g: &SampleGraph,
+    plan: &UnitPlan,
+    out: PointerValue<'ctx>,
+    n: IntValue<'ctx>,
+) {
+    let (ctx, builder, func) = (env.ctx, env.builder, env.func);
+    let i32t = ctx.i32_type();
+    let i64t = ctx.i64_type();
+    let low = builder
+        .build_and(n, i32t.const_int(TICK - 1, false), "unit.nlow")
+        .unwrap();
+    let aligned = builder
+        .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "unit.aligned")
+        .unwrap();
+    let go = ctx.append_basic_block(func, "unit.go");
+    let bad = ctx.append_basic_block(func, "unit.badn");
+    builder.build_conditional_branch(aligned, go, bad).unwrap();
+    builder.position_at_end(bad);
+    builder.build_return(None).unwrap();
+    builder.position_at_end(go);
+    let n64 = builder.build_int_z_extend(n, i64t, "unit.n64").unwrap();
+    let ticks = builder
+        .build_right_shift(n64, i64t.const_int(6, false), false, "unit.ticks")
+        .unwrap();
+    let t_slot = entry_alloca(builder, i64t, "unit.t");
+    builder.build_store(t_slot, i64t.const_zero()).unwrap();
+    let tcheck = ctx.append_basic_block(func, "unit.t.check");
+    let tbody = ctx.append_basic_block(func, "unit.t.body");
+    let tend = ctx.append_basic_block(func, "unit.t.end");
+    builder.build_unconditional_branch(tcheck).unwrap();
+    builder.position_at_end(tcheck);
+    let t_cur = builder
+        .build_load(i64t, t_slot, "unit.t.cur")
+        .unwrap()
+        .into_int_value();
+    let more = builder
+        .build_int_compare(IntPredicate::ULT, t_cur, ticks, "unit.t.lt")
+        .unwrap();
+    builder.build_conditional_branch(more, tbody, tend).unwrap();
+    builder.position_at_end(tbody);
+    let base = builder
+        .build_int_mul(t_cur, i64t.const_int(TICK, false), "unit.base")
+        .unwrap();
+    let no_sig: Option<Signal> = None;
+    let nseg = plan.segs.len();
+    for (s, sp) in plan.segs.iter().enumerate() {
+        let last = s + 1 == nseg;
+        let gs = SampleGraph {
+            seg: match (s, last) {
+                (0, _) => SegRole::First,
+                (_, true) => SegRole::Last,
+                _ => SegRole::Middle,
+            },
+            sig_l: if last { g.sig_l } else { &no_sig },
+            sig_r: if last { g.sig_r } else { &no_sig },
+            var_inputs: if last { g.var_inputs } else { &[] },
+            blk_inputs: if last { g.blk_inputs } else { &[] },
+            unit_feeds: &sp.feeds,
+            tap_stores: &sp.tap_stores,
+            tap_seeds: &sp.tap_seeds,
+            unit_seeds: &sp.unit_seeds,
+            ..*g
+        };
+        emit_block_loop(
+            ctx,
+            env.module,
+            builder,
+            func,
+            env.fma_fn,
+            env.oscs,
+            env.lops,
+            env.noises,
+            env.var_ptrs,
+            env.dl,
+            env.ctl,
+            &gs,
+            out,
+            base,
+            n64,
+            None,
+        );
+        for &u in &sp.calls {
+            let inst = &plan.units[u];
+            let ins = &env.dl.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
+            let outs = &env.dl.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
+            (inst.class.body)(ctx, builder, ins, outs);
+        }
+    }
+    let t_next = builder
+        .build_int_add(t_cur, i64t.const_int(1, false), "unit.t.next")
+        .unwrap();
+    builder.build_store(t_slot, t_next).unwrap();
+    builder.build_unconditional_branch(tcheck).unwrap();
+    builder.position_at_end(tend);
+}
+
+#[cfg(test)]
+mod unit_tests;

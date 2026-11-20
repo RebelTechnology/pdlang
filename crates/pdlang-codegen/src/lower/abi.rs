@@ -55,6 +55,40 @@ pub(super) struct SampleGraph<'a> {
     /// Each `tabreceive~` that runs before the `tabsend~` writing its table: `(the memo key its point is seeded under,
     /// the sender's ring in `blk_bufs`)`. The sample start loads `ring[tick]` into the memo, as for a previous-block `r~`.
     pub(super) tab_rings: &'a [(usize, usize)],
+    /// A patch with block units (`lower/unit.rs`): the cut of its tick; `None` for every other patch.
+    pub(super) unit: Option<&'a super::unit::UnitPlan>,
+    /// Which of a cut tick's segments this loop is ([`SegRole::Only`]: the whole tick, as without a unit).
+    pub(super) seg: SegRole,
+    /// The unit inputs this segment stores at the end of each sample: `(flat input buffer, signal)`.
+    pub(super) unit_feeds: &'a [(usize, Signal)],
+    /// The nodes this segment stores for a later one at the end of each sample: `(signal, tap)`.
+    pub(super) tap_stores: &'a [(Signal, usize)],
+    /// The memo keys this segment seeds from a tap at the sample start: `(key, tap)`.
+    pub(super) tap_seeds: &'a [(usize, usize)],
+    /// The unit outputs this segment seeds at the sample start: `(memo key, flat output buffer)`.
+    pub(super) unit_seeds: &'a [(usize, usize)],
+}
+
+/// Which of a cut tick's segments one `emit_block_loop` call is. The first one delivers the tick's messages and
+/// seeds the message-driven kernels and the delay / ring reads; the last one runs the sinks and advances the sample
+/// clock and the tick cells; a middle one only evaluates its roots.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SegRole {
+    /// A tick that is not cut: every role at once.
+    Only,
+    First,
+    Middle,
+    Last,
+}
+
+impl SegRole {
+    fn first(self) -> bool {
+        matches!(self, SegRole::Only | SegRole::First)
+    }
+
+    fn last(self) -> bool {
+        matches!(self, SegRole::Only | SegRole::Last)
+    }
 }
 
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
@@ -111,6 +145,44 @@ fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
     }
 }
 
+/// A cut tick's vector (a unit buffer or a tap): the float at the sample's place `i` in the tick.
+fn seg_vec_load<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    buf: PointerValue<'ctx>,
+    i: IntValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    // SAFETY: `i` is in 0..64 (a cut tick's loop) and every unit buffer and tap holds 64 words.
+    let p = unsafe {
+        builder
+            .build_in_bounds_gep(f32t, buf, &[i], &format!("{}_p", name))
+            .unwrap()
+    };
+    builder
+        .build_load(f32t, p, &format!("{}_v", name))
+        .unwrap()
+        .into_float_value()
+}
+
+/// Store `v` at the sample's place `i` of a cut tick's vector ([`seg_vec_load`]).
+fn seg_vec_store<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    buf: PointerValue<'ctx>,
+    i: IntValue<'ctx>,
+    v: FloatValue<'ctx>,
+    name: &str,
+) {
+    // SAFETY: as in `seg_vec_load`.
+    let p = unsafe {
+        builder
+            .build_in_bounds_gep(f32t, buf, &[i], &format!("{}_wp", name))
+            .unwrap()
+    };
+    builder.build_store(p, v).unwrap();
+}
+
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
 /// `out[block_base + i]` (L) and `out[block_base + bs + i]` (R). Shared by the
 /// render ABI (inside its block loop) and the ctx ABI's `pdlang_process`
@@ -142,6 +214,18 @@ pub(super) fn emit_block_loop<'ctx>(
     // Cycle 160 (w1-mtabsig, B88): the queue, for a pd-mode `tabread~` / `tabread4~` over a table a control object
     // writes at run time (it reads the table's queue cells, `QueueRt::mtab_words`).
     let qrt: Option<&QueueRt<'ctx>> = ctl.and_then(|cl| cl.queue.as_ref());
+    // A cut tick (`lower/unit.rs`): this call is one segment, which loops over the tick's 64 samples (`block_base` is
+    // the tick's first sample, `bs64` the host call's length, the R channel's offset). The first segment alone
+    // delivers and seeds; the clock and the tick cells advance in the last, so the others derive the sample's
+    // place from the loop counter.
+    let seg = g.seg;
+    let pre = seg.first();
+    let cut = seg != SegRole::Only;
+    let bs_loop = if cut {
+        i64t.const_int(PD_BLOCK, false)
+    } else {
+        bs64
+    };
     let icheck = ctx.append_basic_block(func, "i.check");
     let ibody = ctx.append_basic_block(func, "i.body");
     let iinc = ctx.append_basic_block(func, "i.inc");
@@ -165,7 +249,7 @@ pub(super) fn emit_block_loop<'ctx>(
     // message-written cells loaded once per run. hvcc mode keeps the per-sample loop (unchanged IR).
     // Cycle 141 (B111 step 2): pdlang mode too; its runs also end at a waiting host message's sample (K4), and the
     // header delivers at every run start (`BlkKind::Pdlang`).
-    let blk_k: Option<BlkKind> = ctl.and_then(block_loop_kind);
+    let blk_k: Option<BlkKind> = ctl.and_then(block_loop_kind).filter(|_| pre);
     let blk_b: Option<u64> = blk_k.map(|_| PD_BLOCK);
     let jend_slot = blk_b.map(|_| {
         if in_entry {
@@ -204,7 +288,7 @@ pub(super) fn emit_block_loop<'ctx>(
         .unwrap()
         .into_int_value();
     let i_lt = builder
-        .build_int_compare(IntPredicate::ULT, i_cur, bs64, "i.lt")
+        .build_int_compare(IntPredicate::ULT, i_cur, bs_loop, "i.lt")
         .unwrap();
     // B111 prototype: the values the per-sample body reads from message-written cells, loaded once per block in
     // the block header (empty without a block loop).
@@ -339,17 +423,18 @@ pub(super) fn emit_block_loop<'ctx>(
             .build_int_sub(i32t.const_int(b, false), low, "blk.rem")
             .unwrap();
         // Cycle 141 (pdlang mode, K4): the run also ends at the sample where the queue's waiting host message is due.
-        let rem = match (&cl.queue, pdl) {
+        // A cut tick (a patch with a block unit) takes no split: a host message waits for the next tick start.
+        let rem = match (&cl.queue, pdl && !cut) {
             (Some(q), true) => emit_pdlang_host_run(ctx, builder, func, q, low, rem),
             _ => rem,
         };
         let rem64 = builder.build_int_z_extend(rem, i64t, "blk.rem64").unwrap();
         let jb = builder.build_int_add(i_cur, rem64, "blk.jb").unwrap();
         let jlt = builder
-            .build_int_compare(IntPredicate::ULT, jb, bs64, "blk.jlt")
+            .build_int_compare(IntPredicate::ULT, jb, bs_loop, "blk.jlt")
             .unwrap();
         let jend = builder
-            .build_select(jlt, jb, bs64, "blk.jend.v")
+            .build_select(jlt, jb, bs_loop, "blk.jend.v")
             .unwrap()
             .into_int_value();
         builder.build_store(js, jend).unwrap();
@@ -420,184 +505,359 @@ pub(super) fn emit_block_loop<'ctx>(
             .build_load(i32t, cl.now, "ctl_now.v")
             .unwrap()
             .into_int_value();
+        // A segment before the last reads a clock that has not advanced this tick (cut tick): the sample's own time
+        // is the tick's start plus the loop counter.
+        let now_v = if seg.last() {
+            now_v
+        } else {
+            let i32c = builder.build_int_truncate(i_cur, i32t, "seg.i").unwrap();
+            builder.build_int_add(now_v, i32c, "seg.now").unwrap()
+        };
         now_cur = Some(now_v);
-        if let (false, Some(t)) = (blk_on, &cl.timed) {
-            // Cycle 84 (B93): a threshold~ whose bangs reach a print can hold a bang from the previous call.
-            let thr_flush =
-                t.sc.as_ref()
-                    .and_then(|s| s.thr.as_ref())
-                    .filter(|th| th.outs.iter().any(|o| !o.is_empty()));
-            // Cycle 52: deferred (`list store` `send`) events, at a block's first sample.
-            if let Some(d) = &t.def {
-                let first = builder
-                    .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "tdv.i0")
-                    .unwrap();
-                if let Some(th) = thr_flush {
-                    // A held bang and the deferred events share the timestamp only after a 1-sample call (the
-                    // bang: that call's sample; the events: its start): the bang was queued first (M22), so
-                    // it goes first then; otherwise the events' earlier timestamp goes first.
-                    let prev = builder
-                        .build_load(i32t, d.prev, "thrf.prev")
-                        .unwrap()
-                        .into_int_value();
-                    let pts = builder
-                        .build_load(i32t, th.pts, "thrf.pts0")
-                        .unwrap()
-                        .into_int_value();
-                    let tie = builder
-                        .build_int_compare(IntPredicate::EQ, pts, prev, "thrf.tie")
+        if pre {
+            if let (false, Some(t)) = (blk_on, &cl.timed) {
+                // Cycle 84 (B93): a threshold~ whose bangs reach a print can hold a bang from the previous call.
+                let thr_flush =
+                    t.sc.as_ref()
+                        .and_then(|s| s.thr.as_ref())
+                        .filter(|th| th.outs.iter().any(|o| !o.is_empty()));
+                // Cycle 52: deferred (`list store` `send`) events, at a block's first sample.
+                if let Some(d) = &t.def {
+                    let first = builder
+                        .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "tdv.i0")
                         .unwrap();
-                    let c = builder.build_and(first, tie, "thrf.c0").unwrap();
-                    emit_thr_flush(ctx, module, builder, func, t, th, c);
-                }
-                emit_deferred_delivery(ctx, module, builder, func, t, d, now_v, first);
-            }
-            if let Some(th) = thr_flush {
-                let first = builder
-                    .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "thrf.i0")
-                    .unwrap();
-                emit_thr_flush(ctx, module, builder, func, t, th, first);
-            }
-            emit_timed_delivery(ctx, module, builder, func, t, now_v);
-        }
-        if let Some(q) = &cl.queue {
-            if !blk_on {
-                emit_queue_delivery(ctx, builder, func, q, now_v);
-            }
-            // Cycle 68 (w1-fm4, Rule E, quotes fm4-cycle68 [O4] [O5] [Q1]): a phase the queue set during this
-            // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
-            // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
-            for (slot, w) in q.phase_words.iter().filter(|_| !blk_on) {
-                let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
-                let flag = builder
-                    .build_load(f32t, fp, "qphs.f")
-                    .unwrap()
-                    .into_float_value();
-                let set = builder
-                    .build_float_compare(
-                        inkwell::FloatPredicate::UNE,
-                        flag,
-                        f32t.const_zero(),
-                        "qphs.set",
-                    )
-                    .unwrap();
-                let bits = builder
-                    .build_load(i32t, qwc(builder, q.base, *w, "qphs.bp"), "qphs.b")
-                    .unwrap()
-                    .into_int_value();
-                let pp = oscs[*slot].phase_ptr;
-                let old = builder
-                    .build_load(i32t, pp, "qphs.old")
-                    .unwrap()
-                    .into_int_value();
-                let ph = builder
-                    .build_select(set, bits, old, "qphs.ph")
-                    .unwrap()
-                    .into_int_value();
-                builder.build_store(pp, ph).unwrap();
-                builder.build_store(fp, f32t.const_zero()).unwrap();
-            }
-            // Cycle 149 (w1-tabplay, pd modes): a command the queue left for a `tabplay~` during this sample's due
-            // messages sets its phase and limit before the sample's signal (Pd runs a message before the tick's DSP).
-            for (i, (node, slot)) in g.tab_ps.iter().enumerate() {
-                if let Some((_, w)) = q.tabp_words.iter().find(|(n, _)| n == node) {
-                    let cp = qwc(builder, q.base, *w, &format!("tabp{}_cmd", i));
-                    super::eval::tabsig::tabplay_apply(
-                        module,
-                        builder,
-                        lops[*slot].ym_ptr,
-                        cp,
-                        &format!("tabp{}", i),
-                    );
-                }
-                // Cycle 151 (w1-taboscphase): a phase the queue left for a `tabosc4~` becomes its `x_phase` at the
-                // next tick start (eval/tabsig.rs `tabosc_apply`).
-                if let Some((_, w)) = q.tabo_words.iter().find(|(n, _)| n == node) {
-                    let cp = qwc(builder, q.base, *w, &format!("tabo{}_ph", i));
-                    super::eval::tabsig::tabosc_apply(
-                        module,
-                        builder,
-                        lops[*slot].ym_ptr,
-                        cp,
-                        &format!("tabo{}", i),
-                    );
-                }
-            }
-            // Cycle 150 (w1-tabplaydone): each done-connected tabplay~'s phase before this sample's step.
-            for (k, (_, slot, _)) in g.sig_tabpd.iter().enumerate() {
-                tabpd_ph0.push(super::eval::tabsig::tabplay_phase(
-                    builder,
-                    lops[*slot].ym_ptr,
-                    &format!("tpd{}_ph0", k),
-                ));
-            }
-            // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
-            // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
-            // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
-            for (k, (node, w)) in q.sig_words.iter().enumerate() {
-                let y = if blk_on {
-                    h_qsig[k]
-                } else {
-                    builder
-                        .build_load(f32t, qwc(builder, q.base, *w, "qsig.p"), "qsig.v")
-                        .unwrap()
-                        .into_float_value()
-                };
-                cache.insert(*node, y);
-            }
-            for (k, (node, slot, w, lw)) in q.inc_words.iter().enumerate() {
-                let inc = if blk_on {
-                    h_qinc[k].0
-                } else {
-                    builder
-                        .build_load(i32t, qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v")
-                        .unwrap()
-                        .into_int_value()
-                };
-                // Cycle 126 (w1-pdoscmsg): libpd mode's queue cell pair is Pd's whole step.
-                // Cycle 135 (K6): every queue-driven osc~ has a frequency edge, so it is exact.
-                if let (Some(lw), true) = (lw, oscs[*slot].pd) {
-                    let lo = match (blk_on, h_qinc.get(k).and_then(|h| h.1)) {
-                        (true, Some(lo)) => lo,
-                        _ => builder
-                            .build_load(i32t, qwc(builder, q.base, *lw, "qosclo.p"), "qosc_lo.v")
+                    if let Some(th) = thr_flush {
+                        // A held bang and the deferred events share the timestamp only after a 1-sample call (the
+                        // bang: that call's sample; the events: its start): the bang was queued first (M22), so
+                        // it goes first then; otherwise the events' earlier timestamp goes first.
+                        let prev = builder
+                            .build_load(i32t, d.prev, "thrf.prev")
                             .unwrap()
-                            .into_int_value(),
+                            .into_int_value();
+                        let pts = builder
+                            .build_load(i32t, th.pts, "thrf.pts0")
+                            .unwrap()
+                            .into_int_value();
+                        let tie = builder
+                            .build_int_compare(IntPredicate::EQ, pts, prev, "thrf.tie")
+                            .unwrap();
+                        let c = builder.build_and(first, tie, "thrf.c0").unwrap();
+                        emit_thr_flush(ctx, module, builder, func, t, th, c);
+                    }
+                    emit_deferred_delivery(ctx, module, builder, func, t, d, now_v, first);
+                }
+                if let Some(th) = thr_flush {
+                    let first = builder
+                        .build_int_compare(IntPredicate::EQ, i_cur, i64t.const_zero(), "thrf.i0")
+                        .unwrap();
+                    emit_thr_flush(ctx, module, builder, func, t, th, first);
+                }
+                emit_timed_delivery(ctx, module, builder, func, t, now_v);
+            }
+            if let Some(q) = &cl.queue {
+                if !blk_on {
+                    emit_queue_delivery(ctx, builder, func, q, now_v);
+                }
+                // Cycle 68 (w1-fm4, Rule E, quotes fm4-cycle68 [O4] [O5] [Q1]): a phase the queue set during this
+                // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
+                // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
+                for (slot, w) in q.phase_words.iter().filter(|_| !blk_on) {
+                    let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
+                    let flag = builder
+                        .build_load(f32t, fp, "qphs.f")
+                        .unwrap()
+                        .into_float_value();
+                    let set = builder
+                        .build_float_compare(
+                            inkwell::FloatPredicate::UNE,
+                            flag,
+                            f32t.const_zero(),
+                            "qphs.set",
+                        )
+                        .unwrap();
+                    let bits = builder
+                        .build_load(i32t, qwc(builder, q.base, *w, "qphs.bp"), "qphs.b")
+                        .unwrap()
+                        .into_int_value();
+                    let pp = oscs[*slot].phase_ptr;
+                    let old = builder
+                        .build_load(i32t, pp, "qphs.old")
+                        .unwrap()
+                        .into_int_value();
+                    let ph = builder
+                        .build_select(set, bits, old, "qphs.ph")
+                        .unwrap()
+                        .into_int_value();
+                    builder.build_store(pp, ph).unwrap();
+                    builder.build_store(fp, f32t.const_zero()).unwrap();
+                }
+                // Cycle 149 (w1-tabplay, pd modes): a command the queue left for a `tabplay~` during this sample's due
+                // messages sets its phase and limit before the sample's signal (Pd runs a message before the tick's DSP).
+                for (i, (node, slot)) in g.tab_ps.iter().enumerate() {
+                    if let Some((_, w)) = q.tabp_words.iter().find(|(n, _)| n == node) {
+                        let cp = qwc(builder, q.base, *w, &format!("tabp{}_cmd", i));
+                        super::eval::tabsig::tabplay_apply(
+                            module,
+                            builder,
+                            lops[*slot].ym_ptr,
+                            cp,
+                            &format!("tabp{}", i),
+                        );
+                    }
+                    // Cycle 151 (w1-taboscphase): a phase the queue left for a `tabosc4~` becomes its `x_phase` at the
+                    // next tick start (eval/tabsig.rs `tabosc_apply`).
+                    if let Some((_, w)) = q.tabo_words.iter().find(|(n, _)| n == node) {
+                        let cp = qwc(builder, q.base, *w, &format!("tabo{}_ph", i));
+                        super::eval::tabsig::tabosc_apply(
+                            module,
+                            builder,
+                            lops[*slot].ym_ptr,
+                            cp,
+                            &format!("tabo{}", i),
+                        );
+                    }
+                }
+                // Cycle 150 (w1-tabplaydone): each done-connected tabplay~'s phase before this sample's step.
+                for (k, (_, slot, _)) in g.sig_tabpd.iter().enumerate() {
+                    tabpd_ph0.push(super::eval::tabsig::tabplay_phase(
+                        builder,
+                        lops[*slot].ym_ptr,
+                        &format!("tpd{}_ph0", k),
+                    ));
+                }
+                // Cycle 59 (B67): the queue-driven signal cells, read AFTER this sample's due messages
+                // (Heavy_NAME.cpp's per-sample loop, quotes paramsig-cycle59 [Q2]): a sig~ is
+                // `__hv_varread_f` ([S2]), an osc~ the osc~ kernel with the cell's increment.
+                for (k, (node, w)) in q.sig_words.iter().enumerate() {
+                    let y = if blk_on {
+                        h_qsig[k]
+                    } else {
+                        builder
+                            .build_load(f32t, qwc(builder, q.base, *w, "qsig.p"), "qsig.v")
+                            .unwrap()
+                            .into_float_value()
                     };
-                    // Cycle 135 (K6): a message-driven osc~ is always exact (pdlang mode too).
-                    let y = pd_osc_step(
+                    cache.insert(*node, y);
+                }
+                for (k, (node, slot, w, lw)) in q.inc_words.iter().enumerate() {
+                    let inc = if blk_on {
+                        h_qinc[k].0
+                    } else {
+                        builder
+                            .build_load(i32t, qwc(builder, q.base, *w, "qosc.p"), "qosc_inc.v")
+                            .unwrap()
+                            .into_int_value()
+                    };
+                    // Cycle 126 (w1-pdoscmsg): libpd mode's queue cell pair is Pd's whole step.
+                    // Cycle 135 (K6): every queue-driven osc~ has a frequency edge, so it is exact.
+                    if let (Some(lw), true) = (lw, oscs[*slot].pd) {
+                        let lo = match (blk_on, h_qinc.get(k).and_then(|h| h.1)) {
+                            (true, Some(lo)) => lo,
+                            _ => builder
+                                .build_load(
+                                    i32t,
+                                    qwc(builder, q.base, *lw, "qosclo.p"),
+                                    "qosc_lo.v",
+                                )
+                                .unwrap()
+                                .into_int_value(),
+                        };
+                        // Cycle 135 (K6): a message-driven osc~ is always exact (pdlang mode too).
+                        let y = pd_osc_step(
+                            module,
+                            builder,
+                            f32t,
+                            i32t,
+                            oscs[*slot].phase_ptr,
+                            inc,
+                            lo,
+                            false,
+                        );
+                        cache.insert(*node, y);
+                        continue;
+                    }
+                    let y = osc_sample(
                         module,
+                        builder,
+                        fma_fn,
+                        f32t,
+                        i32t,
+                        oscs[*slot].phase_ptr,
+                        inc,
+                        false,
+                    );
+                    cache.insert(*node, y);
+                }
+                // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
+                // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
+                for (k, (node, slot, w)) in q.phasor_words.iter().enumerate() {
+                    let inc = if blk_on {
+                        h_qph[k]
+                    } else {
+                        builder
+                            .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
+                            .unwrap()
+                            .into_int_value()
+                    };
+                    let y = phasor_sample_mode(
                         builder,
                         f32t,
                         i32t,
                         oscs[*slot].phase_ptr,
                         inc,
-                        lo,
-                        false,
+                        oscs[*slot].pd,
+                    );
+                    cache.insert(*node, y);
+                }
+                // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
+                // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
+                for (node, w) in q.line_words.iter() {
+                    // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on
+                    // its seven cells (control::line_words).
+                    if q.pd.is_some() {
+                        let c: [PointerValue; 7] =
+                            std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
+                        let y = emit_pd_line_sample(builder, f32t, i32t, now_v, c, "qpdln");
+                        cache.insert(*node, y);
+                        continue;
+                    }
+                    let np = qwc(builder, q.base, *w, "qln.np");
+                    let xp = qwc(builder, q.base, *w + 1, "qln.xp");
+                    let n = builder
+                        .build_load(i32t, np, "qln.n")
+                        .unwrap()
+                        .into_int_value();
+                    let x = builder
+                        .build_load(f32t, xp, "qln.x")
+                        .unwrap()
+                        .into_float_value();
+                    let m = builder
+                        .build_load(f32t, qwc(builder, q.base, *w + 2, "qln.mp"), "qln.m")
+                        .unwrap()
+                        .into_float_value();
+                    let t = builder
+                        .build_load(f32t, qwc(builder, q.base, *w + 3, "qln.tp"), "qln.t")
+                        .unwrap()
+                        .into_float_value();
+                    let neg = builder
+                        .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), "qln.neg")
+                        .unwrap();
+                    let y = builder
+                        .build_select(neg, t, x, "qln.y")
+                        .unwrap()
+                        .into_float_value();
+                    let n1 = builder
+                        .build_int_sub(n, i32t.const_int(1, false), "qln.n1")
+                        .unwrap();
+                    builder.build_store(np, n1).unwrap();
+                    let x1 = builder.build_float_add(x, m, "qln.x1").unwrap();
+                    builder.build_store(xp, x1).unwrap();
+                    cache.insert(*node, y);
+                }
+                // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
+                // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
+                for (k, (node, w)) in q.bp_words.iter().enumerate() {
+                    for j in 0..3 {
+                        let v = if blk_on {
+                            h_qbp[k][j]
+                        } else {
+                            builder
+                                .build_load(f32t, qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
+                                .unwrap()
+                                .into_float_value()
+                        };
+                        cache.insert(bp_coef_key(*node, j), v);
+                    }
+                }
+                // Cycle 68 (w1-fm4, Rule D, [V1] [R2] [Q1]): a queue-driven lop~ / hip~'s gain and rpole coefficient,
+                // read after this sample's due messages (the __var~f values hvcc's signal reads every sample).
+                for (k, (slot, w)) in q.lop_words.iter().enumerate() {
+                    for j in 0..2 {
+                        let v = if blk_on {
+                            h_qlop[k][j]
+                        } else {
+                            builder
+                                .build_load(f32t, qwc(builder, q.base, *w + j, "qlop.p"), "qlop.v")
+                                .unwrap()
+                                .into_float_value()
+                        };
+                        cache.insert(lop_coef_key(*slot, j), v);
+                    }
+                }
+                // Cycle 69 (w1-fm5): a queue-driven vcf~'s three k-rate values (the __var~f values its *~ / min~ read
+                // every sample, quotes fm5-cycle69 [V11]), after this sample's due messages ([Q1]).
+                for (k, (slot, w)) in q.vcf_words.iter().enumerate() {
+                    for j in 0..3 {
+                        let v = if blk_on {
+                            h_qvcf[k][j]
+                        } else {
+                            builder
+                                .build_load(f32t, qwc(builder, q.base, *w + j, "qvcf.p"), "qvcf.v")
+                                .unwrap()
+                                .into_float_value()
+                        };
+                        cache.insert(vcf_coef_key(*slot, j), v);
+                    }
+                }
+            }
+            if cl.ndisp > 0 && !blk_on {
+                emit_static_dispatch(ctx, builder, func, cl, oscs, now_v);
+            }
+            for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
+                // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~ is Pd's block ramp.
+                if let Some([bi, f, rt]) = cl.line_pd.get(li) {
+                    let y = emit_pd_line_sample(
+                        builder,
+                        f32t,
+                        i32t,
+                        now_v,
+                        [*np, *xp, *mp, *tp, *bi, *f, *rt],
+                        &format!("pdline{}", li),
                     );
                     cache.insert(*node, y);
                     continue;
                 }
-                let y = osc_sample(
-                    module,
-                    builder,
-                    fma_fn,
-                    f32t,
-                    i32t,
-                    oscs[*slot].phase_ptr,
-                    inc,
-                    false,
-                );
+                // __hv_line_f HV_SIMD_NONE (HvSignalLine.h:74-78):
+                //   out = (n < 0) ? t : x; n -= 1; x += m;
+                let nm = |s: &str| format!("line{}_{}", li, s);
+                let n = builder
+                    .build_load(i32t, *np, &nm("n.v"))
+                    .unwrap()
+                    .into_int_value();
+                let x = builder
+                    .build_load(f32t, *xp, &nm("x.v"))
+                    .unwrap()
+                    .into_float_value();
+                let m = builder
+                    .build_load(f32t, *mp, &nm("m.v"))
+                    .unwrap()
+                    .into_float_value();
+                let t = builder
+                    .build_load(f32t, *tp, &nm("t.v"))
+                    .unwrap()
+                    .into_float_value();
+                let neg = builder
+                    .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), &nm("neg"))
+                    .unwrap();
+                let y = builder
+                    .build_select(neg, t, x, &nm("y"))
+                    .unwrap()
+                    .into_float_value();
+                let n1 = builder
+                    .build_int_sub(n, i32t.const_int(1, false), &nm("n1"))
+                    .unwrap();
+                builder.build_store(*np, n1).unwrap();
+                let x1 = builder.build_float_add(x, m, &nm("x1")).unwrap();
+                builder.build_store(*xp, x1).unwrap();
                 cache.insert(*node, y);
             }
-            // Cycle 67 (w1-fm3, quotes fm3-cycle67 [P5]): a queue-driven phasor~ = __hv_phasor_k_f with the
-            // cell's increment (read after this sample's due messages, [Q1]); no cosine stage.
-            for (k, (node, slot, w)) in q.phasor_words.iter().enumerate() {
+            for (k, (node, slot, incp)) in cl.kph.iter().enumerate() {
+                // __hv_phasor_k_f with the increment read from its cell.
                 let inc = if blk_on {
-                    h_qph[k]
+                    h_kph[k]
                 } else {
                     builder
-                        .build_load(i32t, qwc(builder, q.base, *w, "qph.p"), "qph_inc.v")
+                        .build_load(i32t, *incp, "kph_inc.v")
                         .unwrap()
                         .into_int_value()
                 };
@@ -611,211 +871,52 @@ pub(super) fn emit_block_loop<'ctx>(
                 );
                 cache.insert(*node, y);
             }
-            // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
-            // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
-            for (node, w) in q.line_words.iter() {
-                // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on
-                // its seven cells (control::line_words).
-                if q.pd.is_some() {
-                    let c: [PointerValue; 7] =
-                        std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
-                    let y = emit_pd_line_sample(builder, f32t, i32t, now_v, c, "qpdln");
-                    cache.insert(*node, y);
-                    continue;
-                }
-                let np = qwc(builder, q.base, *w, "qln.np");
-                let xp = qwc(builder, q.base, *w + 1, "qln.xp");
-                let n = builder
-                    .build_load(i32t, np, "qln.n")
-                    .unwrap()
-                    .into_int_value();
-                let x = builder
-                    .build_load(f32t, xp, "qln.x")
-                    .unwrap()
-                    .into_float_value();
-                let m = builder
-                    .build_load(f32t, qwc(builder, q.base, *w + 2, "qln.mp"), "qln.m")
-                    .unwrap()
-                    .into_float_value();
-                let t = builder
-                    .build_load(f32t, qwc(builder, q.base, *w + 3, "qln.tp"), "qln.t")
-                    .unwrap()
-                    .into_float_value();
-                let neg = builder
-                    .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), "qln.neg")
-                    .unwrap();
-                let y = builder
-                    .build_select(neg, t, x, "qln.y")
-                    .unwrap()
-                    .into_float_value();
-                let n1 = builder
-                    .build_int_sub(n, i32t.const_int(1, false), "qln.n1")
-                    .unwrap();
-                builder.build_store(np, n1).unwrap();
-                let x1 = builder.build_float_add(x, m, "qln.x1").unwrap();
-                builder.build_store(xp, x1).unwrap();
-                cache.insert(*node, y);
-            }
-            // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
-            // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
-            for (k, (node, w)) in q.bp_words.iter().enumerate() {
-                for j in 0..3 {
-                    let v = if blk_on {
-                        h_qbp[k][j]
-                    } else {
-                        builder
-                            .build_load(f32t, qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
-                            .unwrap()
-                            .into_float_value()
-                    };
-                    cache.insert(bp_coef_key(*node, j), v);
-                }
-            }
-            // Cycle 68 (w1-fm4, Rule D, [V1] [R2] [Q1]): a queue-driven lop~ / hip~'s gain and rpole coefficient,
-            // read after this sample's due messages (the __var~f values hvcc's signal reads every sample).
-            for (k, (slot, w)) in q.lop_words.iter().enumerate() {
-                for j in 0..2 {
-                    let v = if blk_on {
-                        h_qlop[k][j]
-                    } else {
-                        builder
-                            .build_load(f32t, qwc(builder, q.base, *w + j, "qlop.p"), "qlop.v")
-                            .unwrap()
-                            .into_float_value()
-                    };
-                    cache.insert(lop_coef_key(*slot, j), v);
-                }
-            }
-            // Cycle 69 (w1-fm5): a queue-driven vcf~'s three k-rate values (the __var~f values its *~ / min~ read
-            // every sample, quotes fm5-cycle69 [V11]), after this sample's due messages ([Q1]).
-            for (k, (slot, w)) in q.vcf_words.iter().enumerate() {
-                for j in 0..3 {
-                    let v = if blk_on {
-                        h_qvcf[k][j]
-                    } else {
-                        builder
-                            .build_load(f32t, qwc(builder, q.base, *w + j, "qvcf.p"), "qvcf.v")
-                            .unwrap()
-                            .into_float_value()
-                    };
-                    cache.insert(vcf_coef_key(*slot, j), v);
-                }
-            }
-        }
-        if cl.ndisp > 0 && !blk_on {
-            emit_static_dispatch(ctx, builder, func, cl, oscs, now_v);
-        }
-        for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
-            // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode line~ is Pd's block ramp.
-            if let Some([bi, f, rt]) = cl.line_pd.get(li) {
-                let y = emit_pd_line_sample(
+            for (k, (node, slot, incp)) in cl.kosc.iter().enumerate() {
+                // Cycle 36: a message-driven osc~ = the osc~ kernel (phasor + cosine
+                // polynomial, unchanged) with the increment read from its cell.
+                let inc = if blk_on {
+                    h_kosc[k]
+                } else {
+                    builder
+                        .build_load(i32t, *incp, "kosc_inc.v")
+                        .unwrap()
+                        .into_int_value()
+                };
+                // Cycle 135 (K6): a frequency-driven osc~ is always exact (pdlang mode too); an osc~ here
+                // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
+                // init step, and a phase message writes word 0 only, as in libpd mode.
+                let ow = pd_osc_1word_node(module, *node);
+                let y = osc_sample(
+                    module,
                     builder,
+                    fma_fn,
                     f32t,
                     i32t,
-                    now_v,
-                    [*np, *xp, *mp, *tp, *bi, *f, *rt],
-                    &format!("pdline{}", li),
+                    oscs[*slot].phase_ptr,
+                    inc,
+                    ow,
                 );
                 cache.insert(*node, y);
-                continue;
             }
-            // __hv_line_f HV_SIMD_NONE (HvSignalLine.h:74-78):
-            //   out = (n < 0) ? t : x; n -= 1; x += m;
-            let nm = |s: &str| format!("line{}_{}", li, s);
-            let n = builder
-                .build_load(i32t, *np, &nm("n.v"))
-                .unwrap()
-                .into_int_value();
-            let x = builder
-                .build_load(f32t, *xp, &nm("x.v"))
-                .unwrap()
-                .into_float_value();
-            let m = builder
-                .build_load(f32t, *mp, &nm("m.v"))
-                .unwrap()
-                .into_float_value();
-            let t = builder
-                .build_load(f32t, *tp, &nm("t.v"))
-                .unwrap()
-                .into_float_value();
-            let neg = builder
-                .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), &nm("neg"))
+            for (k, (node, vp)) in cl.sigs.iter().enumerate() {
+                // Cycle 36: `__hv_varread_f` of a message-driven sig~'s value.
+                let y = if blk_on {
+                    h_ksig[k]
+                } else {
+                    builder
+                        .build_load(f32t, *vp, "ksig.v")
+                        .unwrap()
+                        .into_float_value()
+                };
+                cache.insert(*node, y);
+            }
+        }
+        if seg.last() {
+            let now1 = builder
+                .build_int_add(now_v, i32t.const_int(1, false), "ctl_now.next")
                 .unwrap();
-            let y = builder
-                .build_select(neg, t, x, &nm("y"))
-                .unwrap()
-                .into_float_value();
-            let n1 = builder
-                .build_int_sub(n, i32t.const_int(1, false), &nm("n1"))
-                .unwrap();
-            builder.build_store(*np, n1).unwrap();
-            let x1 = builder.build_float_add(x, m, &nm("x1")).unwrap();
-            builder.build_store(*xp, x1).unwrap();
-            cache.insert(*node, y);
+            builder.build_store(cl.now, now1).unwrap();
         }
-        for (k, (node, slot, incp)) in cl.kph.iter().enumerate() {
-            // __hv_phasor_k_f with the increment read from its cell.
-            let inc = if blk_on {
-                h_kph[k]
-            } else {
-                builder
-                    .build_load(i32t, *incp, "kph_inc.v")
-                    .unwrap()
-                    .into_int_value()
-            };
-            let y = phasor_sample_mode(
-                builder,
-                f32t,
-                i32t,
-                oscs[*slot].phase_ptr,
-                inc,
-                oscs[*slot].pd,
-            );
-            cache.insert(*node, y);
-        }
-        for (k, (node, slot, incp)) in cl.kosc.iter().enumerate() {
-            // Cycle 36: a message-driven osc~ = the osc~ kernel (phasor + cosine
-            // polynomial, unchanged) with the increment read from its cell.
-            let inc = if blk_on {
-                h_kosc[k]
-            } else {
-                builder
-                    .build_load(i32t, *incp, "kosc_inc.v")
-                    .unwrap()
-                    .into_int_value()
-            };
-            // Cycle 135 (K6): a frequency-driven osc~ is always exact (pdlang mode too); an osc~ here
-            // with only phase messages (an empty left inlet) can be a 1-word slot: its cell keeps the
-            // init step, and a phase message writes word 0 only, as in libpd mode.
-            let ow = pd_osc_1word_node(module, *node);
-            let y = osc_sample(
-                module,
-                builder,
-                fma_fn,
-                f32t,
-                i32t,
-                oscs[*slot].phase_ptr,
-                inc,
-                ow,
-            );
-            cache.insert(*node, y);
-        }
-        for (k, (node, vp)) in cl.sigs.iter().enumerate() {
-            // Cycle 36: `__hv_varread_f` of a message-driven sig~'s value.
-            let y = if blk_on {
-                h_ksig[k]
-            } else {
-                builder
-                    .build_load(f32t, *vp, "ksig.v")
-                    .unwrap()
-                    .into_float_value()
-            };
-            cache.insert(*node, y);
-        }
-        let now1 = builder
-            .build_int_add(now_v, i32t.const_int(1, false), "ctl_now.next")
-            .unwrap();
-        builder.build_store(cl.now, now1).unwrap();
     }
     // Delayed r~ reads (cycle 23): load every var slot FIRST (hvcc schedules
     // these reads before the var's write) and seed the memo for each r~ node.
@@ -840,10 +941,20 @@ pub(super) fn emit_block_loop<'ctx>(
     // Cycle 125 (pd modes): previous-block r~ / catch~ reads load ring[tick] (written 64 samples ago) at the sample
     // start and seed the memo, like the one-sample vars above.
     let blk_t: Option<IntValue<'ctx>> = dl.blk_tick.map(|p| {
-        builder
+        let t = builder
             .build_load(i32t, p, "srblk_tick.v")
             .unwrap()
-            .into_int_value()
+            .into_int_value();
+        if seg.last() {
+            t
+        } else {
+            // The cell advances in the last segment: here the sample's place is the cell plus the loop counter.
+            let i32c = builder.build_int_truncate(i_cur, i32t, "seg.ti").unwrap();
+            let t1 = builder.build_int_add(t, i32c, "seg.tick").unwrap();
+            builder
+                .build_and(t1, i32t.const_int(63, false), "seg.tick.w")
+                .unwrap()
+        }
     });
     if let (true, Some(t)) = (g.tabrecv, blk_t) {
         // `tabreceive~` reads the table at the sample's place in the tick (eval/tabsig.rs `tabrecv_sample`).
@@ -852,7 +963,7 @@ pub(super) fn emit_block_loop<'ctx>(
             .unwrap();
         cache.insert(super::eval::tabsig::TABRECV_TICK_KEY, tf);
     }
-    if let Some(t) = blk_t {
+    if let (true, Some(t)) = (pre, blk_t) {
         let load = |slot: usize| -> FloatValue<'ctx> {
             // SAFETY: tick is in 0..64 and every ring holds 64 words.
             let p = unsafe {
@@ -877,6 +988,20 @@ pub(super) fn emit_block_loop<'ctx>(
         for (key, slot) in g.tab_rings {
             cache.insert(*key, get(*slot));
         }
+    }
+    // A cut tick: the unit outputs this segment reads and the values an earlier segment stored for it, seeded like
+    // the ring reads above (the sample's place in the tick is the loop counter).
+    for (key, buf) in g.unit_seeds {
+        cache.insert(
+            *key,
+            seg_vec_load(builder, f32t, dl.unit_out[*buf], i_cur, "unit_out"),
+        );
+    }
+    for (key, tap) in g.tap_seeds {
+        cache.insert(
+            *key,
+            seg_vec_load(builder, f32t, dl.taps[*tap], i_cur, "tap"),
+        );
     }
     // Delay lines (cycle 32): hvcc's per-sample order (DelayPlan): readers that
     // feed their own writer first, then every table write, then the other
@@ -978,16 +1103,19 @@ pub(super) fn emit_block_loop<'ctx>(
         };
         match g.srp.delay.hv_seq.as_ref() {
             None => {
+                // A cut tick reads in the first segment and writes in the last (a delay of a tick or more).
                 for k in 0..dl.readers.len() {
-                    if dl.readers[k].2 {
+                    if dl.readers[k].2 && pre {
                         read(k, &mut cache);
                     }
                 }
                 for ti in 0..dl.inputs.len() {
-                    write_table(ti, &mut cache, &mut mirror_due);
+                    if seg.last() {
+                        write_table(ti, &mut cache, &mut mirror_due);
+                    }
                 }
                 for k in 0..dl.readers.len() {
-                    if !dl.readers[k].2 {
+                    if !dl.readers[k].2 && pre {
                         read(k, &mut cache);
                     }
                 }
@@ -1065,33 +1193,36 @@ pub(super) fn emit_block_loop<'ctx>(
     // `+0.0` (R27, cycle 34). An unconnected dac~ inlet stores 0.0 (+0.0, hvcc
     // creates no add and stores the zeroed buffer).
     let zero_out = f32t.const_float(0.0);
-    // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l.
-    let sample_l = match g.sig_l {
-        Some(sl) => {
-            let s = eval_node(
-                sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
-            );
-            dac_accumulate(builder, f32t, s, "dac_l")
-        }
-        None => zero_out,
-    };
-    let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
-    store_at(builder, f32t, out, idx_l, sample_l);
-    // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
-    // already lowered for L this sample), store at idx_r.
-    let sample_r = match g.sig_r {
-        Some(sr_sig) => {
-            let s = eval_node(
-                sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
-                &mut cache,
-            );
-            dac_accumulate(builder, f32t, s, "dac_r")
-        }
-        None => zero_out,
-    };
-    let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
-    let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
-    store_at(builder, f32t, out, idx_r, sample_r);
+    // L sample: evaluate the signal feeding dac~ inlet 0, store at idx_l. (Only the last segment of a cut tick.)
+    if seg.last() {
+        let sample_l = match g.sig_l {
+            Some(sl) => {
+                let s = eval_node(
+                    sl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                    &mut cache,
+                );
+                dac_accumulate(builder, f32t, s, "dac_l")
+            }
+            None => zero_out,
+        };
+        let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
+        store_at(builder, f32t, out, idx_l, sample_l);
+        // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
+        // already lowered for L this sample), store at idx_r.
+        let sample_r = match g.sig_r {
+            Some(sr_sig) => {
+                let s = eval_node(
+                    sr_sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                    &mut cache,
+                );
+                dac_accumulate(builder, f32t, s, "dac_r")
+            }
+            None => zero_out,
+        };
+        let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
+        let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
+        store_at(builder, f32t, out, idx_r, sample_r);
+    }
     // Cycle 53 (w1-sigctl): the signal -> control objects, after this sample's messages and its
     // signal [O1]: hvcc runs __hv_sample_f / __hv_schmitt_f in the chunk's signal functions.
     if let (Some(cl), Some(now_v)) = (ctl, now_cur) {
@@ -1403,6 +1534,20 @@ pub(super) fn emit_block_loop<'ctx>(
             }
         }
     }
+    // A cut tick: this segment's unit inputs, then the values a later segment reads, at the sample's place in the
+    // tick (the loop counter).
+    for (buf, sig) in g.unit_feeds {
+        let v = eval_node(
+            sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
+        );
+        seg_vec_store(builder, f32t, dl.unit_in[*buf], i_cur, v, "unit_in");
+    }
+    for (sig, tap) in g.tap_stores {
+        let v = eval_node(
+            sig, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, &mut cache,
+        );
+        seg_vec_store(builder, f32t, dl.taps[*tap], i_cur, v, "tap");
+    }
     // Delayed vars: evaluate each s~ input (memoised, once per sample) and
     // store it for the NEXT sample's read (hvcc's `__hv_varwrite_f`).
     for (i, input) in g.var_inputs.iter().enumerate() {
@@ -1413,7 +1558,7 @@ pub(super) fn emit_block_loop<'ctx>(
     }
     // Cycle 125 (pd modes): store each block ring's writer input at ring[tick] (read 64 samples later), then advance
     // the tick.
-    if let (Some(p), Some(t)) = (dl.blk_tick, blk_t) {
+    if let (true, Some(p), Some(t)) = (seg.last(), dl.blk_tick, blk_t) {
         for (i, input) in g.blk_inputs.iter().enumerate() {
             let v = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
@@ -1568,7 +1713,7 @@ pub(super) fn emit_block_loop<'ctx>(
         );
     }
     // Cycle 117 (w1-pdvd): the next sample's tick index.
-    if let (Some(p), Some(t)) = (dl.pd_tick, pd_tick_v) {
+    if let (true, Some(p), Some(t)) = (seg.last(), dl.pd_tick, pd_tick_v) {
         let t1 = builder
             .build_int_add(t, i32t.const_int(1, false), "pdvd_tick.n")
             .unwrap();
@@ -2384,26 +2529,47 @@ pub(super) fn emit_ctx_process<'ctx>(
         pd_tick: dl.pd_tick.map(remap),
         blk_bufs: dl.blk_bufs.iter().map(|p| remap(*p)).collect(),
         blk_tick: dl.blk_tick.map(remap),
+        unit_in: dl.unit_in.iter().map(|p| remap(*p)).collect(),
+        unit_out: dl.unit_out.iter().map(|p| remap(*p)).collect(),
+        taps: dl.taps.iter().map(|p| remap(*p)).collect(),
     };
-    let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
-    emit_block_loop(
-        ctx,
-        module,
-        builder,
-        pf,
-        fma_fn,
-        &p_oscs,
-        &p_lops,
-        &p_noises,
-        &p_vars,
-        &p_dl,
-        p_ctl.as_ref(),
-        g,
-        out,
-        i64t.const_zero(),
-        bs64,
-        inp,
-    );
+    if let Some(plan) = g.unit {
+        // A patch with block units: per tick, the cut segments with the unit calls between them.
+        let env = super::unit::TickEnv {
+            ctx,
+            module,
+            builder,
+            func: pf,
+            fma_fn,
+            oscs: &p_oscs,
+            lops: &p_lops,
+            noises: &p_noises,
+            var_ptrs: &p_vars,
+            dl: &p_dl,
+            ctl: p_ctl.as_ref(),
+        };
+        super::unit::emit_tick_loop(&env, g, plan, out, n);
+    } else {
+        let bs64 = builder.build_int_z_extend(n, i64t, "bs64").unwrap();
+        emit_block_loop(
+            ctx,
+            module,
+            builder,
+            pf,
+            fma_fn,
+            &p_oscs,
+            &p_lops,
+            &p_noises,
+            &p_vars,
+            &p_dl,
+            p_ctl.as_ref(),
+            g,
+            out,
+            i64t.const_zero(),
+            bs64,
+            inp,
+        );
+    }
     builder.build_return(None).unwrap();
     // Order the block table by each block's estimated per-sample 4-byte accesses (docs/DESIGN-memory.md 2.2,
     // 3.1) and give each non-hot block its exposed index, then the layout is final.

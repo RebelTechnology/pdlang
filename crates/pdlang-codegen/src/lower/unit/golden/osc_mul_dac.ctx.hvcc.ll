@@ -1,0 +1,125 @@
+; ModuleID = 't'
+source_filename = "t"
+
+
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+declare float @llvm.fma.f32(float, float, float) #0
+
+define void @pdlang_init_blocks(ptr %blocks, double %sr) {
+entry:
+  %block0_p = getelementptr inbounds ptr, ptr %blocks, i32 0
+  %ctx = load ptr, ptr %block0_p, align 4
+  %two32_over_sr = fdiv double f0x41F0000000000000, %sr
+  %freq_scaled = fmul double 4.400000e+02, %two32_over_sr
+  %inc = fptosi double %freq_scaled to i32
+  %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
+  store i32 0, ptr %phase_l, align 4
+  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
+  store i32 %inc, ptr %osc0_inc, align 4
+  ret void
+}
+
+define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
+entry:
+  %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
+  %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
+  %osc0_inc.v = load i32, ptr %osc0_inc, align 4
+  %bs64 = zext i32 %n to i64
+  %i = alloca i64, align 8
+  store i64 0, ptr %i, align 4
+  br label %i.check
+
+i.check:                                          ; preds = %i.inc, %entry
+  %i.cur = load i64, ptr %i, align 4
+  %i.lt = icmp ult i64 %i.cur, %bs64
+  br i1 %i.lt, label %i.body, label %i.end
+
+i.body:                                           ; preds = %i.check
+  %phase = load i32, ptr %phase_l, align 4
+  %phase_sh = lshr i32 %phase, 9
+  %phase_or = or i32 %phase_sh, 1065353216
+  %phase_f = bitcast i32 %phase_or to float
+  %p = fsub float %phase_f, 1.000000e+00
+  %phase_next = add i32 %phase, %osc0_inc.v
+  store i32 %phase_next, ptr %phase_l, align 4
+  %pm = fsub float %p, 5.000000e-01
+  %absf = call float @llvm.fabs.f32(float %pm)
+  %y = fsub float %absf, 2.500000e-01
+  %x = fmul float %y, f0x40C90FDB
+  %x2 = fmul float %x, %x
+  %x3 = fmul float %x, %x2
+  %x5 = fmul float %x3, %x2
+  %s1 = call float @llvm.fma.f32(float %x3, float f0xBE2AAAAB, float %x)
+  %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)
+  %mul = fmul float %s2, 5.000000e-01
+  %dac_l = fadd float %mul, 0.000000e+00
+  %idx_l = add i64 0, %i.cur
+  %gep = getelementptr float, ptr %out, i64 %idx_l
+  store float %dac_l, ptr %gep, align 4
+  %dac_r = fadd float %mul, 0.000000e+00
+  %idx_r0 = add i64 0, %bs64
+  %idx_r = add i64 %idx_r0, %i.cur
+  %gep1 = getelementptr float, ptr %out, i64 %idx_r
+  store float %dac_r, ptr %gep1, align 4
+  br label %i.inc
+
+i.inc:                                            ; preds = %i.body
+  %i.next = add i64 %i.cur, 1
+  store i64 %i.next, ptr %i, align 4
+  br label %i.check
+
+i.end:                                            ; preds = %i.check
+  ret void
+}
+
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+declare float @llvm.fabs.f32(float) #0
+
+define i32 @pdlang_ctx_size() {
+entry:
+  ret i32 16
+}
+
+define void @pdlang_init(ptr %ctx, double %sr) {
+entry:
+  %blocks = alloca [1 x ptr], align 8
+  %block0_at = getelementptr inbounds i8, ptr %ctx, i32 0
+  %blocks0 = getelementptr inbounds ptr, ptr %blocks, i32 0
+  store ptr %block0_at, ptr %blocks0, align 8
+  call void @pdlang_init_blocks(ptr %blocks, double %sr)
+  ret void
+}
+
+define i32 @pdlang_block_info(i32 %0, ptr %1) {
+entry:
+  %isnull = icmp eq ptr %1, null
+  br i1 %isnull, label %null, label %fill
+
+null:                                             ; preds = %entry
+  ret i32 1
+
+fill:                                             ; preds = %entry
+  switch i32 %0, label %invalid [
+    i32 0, label %b
+  ]
+
+invalid:                                          ; preds = %fill
+  ret i32 1
+
+b:                                                ; preds = %fill
+  %bi.f = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 0
+  store ptr @bi.0.name, ptr %bi.f, align 8
+  %bi.f1 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 1
+  store i32 16, ptr %bi.f1, align 4
+  %bi.f2 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 2
+  store i32 16, ptr %bi.f2, align 4
+  %bi.f3 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 3
+  store i32 0, ptr %bi.f3, align 4
+  %bi.f4 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 4
+  store i32 2, ptr %bi.f4, align 4
+  %bi.f5 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 5
+  store i32 0, ptr %bi.f5, align 4
+  ret i32 1
+}
+
+attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
