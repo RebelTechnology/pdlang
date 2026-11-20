@@ -731,10 +731,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         // Cycle 147 (w2-tabwrite): `tabwrite~` too; lower checks the writer and its table (eval/tabsig.rs).
         // Cycle 148 (w1-tabosc): `tabosc4~` too (eval/tabsig.rs `pd_tabosc`).
         // Cycle 149 (w1-tabplay): `tabplay~` too (eval/tabsig.rs `pd_tabplay`).
+        // `tabreceive~` too, over a read-only table (eval/tabsig.rs `pd_tabrecv`).
         if n.kind == NodeKind::Object
             && matches!(
                 n.name.as_str(),
-                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~"
+                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "tabreceive~"
             )
             && patch.compat.follows_pd()
         {

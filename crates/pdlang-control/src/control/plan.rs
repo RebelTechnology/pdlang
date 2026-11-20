@@ -837,7 +837,7 @@ impl ControlPlan {
             && n.kind == NodeKind::Object
             && matches!(
                 n.name.as_str(),
-                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~"
+                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "tabreceive~"
             )
         {
             return Ok(());
@@ -1107,6 +1107,11 @@ impl ControlPlan {
             // Cycle 151 (w1-taboscphase): a message into its phase inlet makes
             // the patch take the run-time queue (`tabw_queue_plan`), so none reaches this schedule.
             return Ok(());
+        } else if d.name == "tabreceive~" && patch.compat.follows_pd() {
+            return Err(format!(
+                "control: message edge from `{}` (node {}) into `tabreceive~` (node {}) inlet {}: {}",
+                s.name, s.index, d.index, e.dst_inlet, PD_TABRECV_MSG_REFUSAL
+            ));
         } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
             // Cycle 222 (w1-hilbert, DEL7 / B13): hvcc mode drops a symbol-only message into a constant-argument
             // `biquad~` inlet 0 (hilbert~'s internal `[msg clear]` into its four `biquad~`). hvcc builds biquad~ from
@@ -2203,6 +2208,12 @@ fn msg_sends_tempo(n: &Node) -> bool {
     }
     false
 }
+
+/// Why a message into a libpd / pdlang-mode `tabreceive~` is not lowered: its only method is `set`, which renames the
+/// table it copies at run time (a `set` message box wired in, or a float / bang / list, which Pd rejects).
+pub(crate) const PD_TABRECV_MSG_REFUSAL: &str =
+    "a message into `tabreceive~` is not lowered: its only method is `set`, which re-targets it at run time (a float, \
+     bang or list into it is a Pd error)";
 
 /// Cycle 147 (w2-tabwrite): why a pd-mode `tabwrite~` patch's message into a signal object is not lowered (the queue
 /// path it takes lowers the run-time queue's signal targets and `tabwrite~` commands only).

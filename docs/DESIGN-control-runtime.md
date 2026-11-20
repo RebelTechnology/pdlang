@@ -3766,4 +3766,59 @@ The design the next cycle lands, from hvcc's static `HvSignalTabread.c` (the ora
 With the done outlet unconnected, (c) drops out and (a) + (b) suffice. Evidence of the step-1 confirmation and the
 sharpened refusals: `cycle233-worker1-r8z1ul8x/`.
 
+## 79. `tabreceive~` over a read-only table in libpd / pdlang mode (D5, G6)
+
+**Pd's rule** (pure-data f009fd8d `src/d_array.c`, `tabreceive_new` / `_perform` / `_set` / `_dsp`, `arrayvec_init`,
+`dsparray_get_array`; the libpd.a disassembly of `tabreceive_perform` agrees on every width and on the order:
+`n` and `maxindex` are signed ints, the count is `min(maxindex, n)` by a signed compare, each point is the f32 at the
+start of an 8-byte `t_word`, then `n - maxindex` zeros when that is positive, and `n` zeros when the array is not
+found). `tabreceive~ NAME` has one signal outlet and one inlet that takes only `set`. Once per DSP tick, with `n` the
+tick's block length (64), it copies the first `min(points, 64)` points of the table to its output and writes zeros for
+the rest of the tick, so the output at sample `j` of every tick is `table[j]` for `j` below the table's length and 0
+after it: a 64-sample window of the table, repeated each tick. Only points 0..63 are ever read. One name per channel:
+several names make a multichannel outlet; no argument is one channel with the empty name, which outputs zeros and posts
+no error (the "no such array" post is guarded by the name being non-empty). A number where a name belongs posts
+"expected symbolic array name, got number instead" and leaves the channel unset.
+
+**Where the tick position comes from.** pdlang mode splits a tick at each due host message (section on the block loop,
+K7), so a loop index inside a run is not the sample's place in Pd's tick. The object reads the position from the tick
+cell the pd modes already keep for the previous-block `r~` / `catch~` rings (`srblk_tick`, an i32 that
+the sample loop increments, wrapping at 64, at the end of every sample whether or not anything reads it). A patch with a
+`tabreceive~` and no previous-block ring allocates the cell too, and holds no ring; a patch with no `tabreceive~` keeps
+its IR. The sample's start seeds the memo (`TABRECV_TICK_KEY`, the position as an f32 below 64) and
+`Signal::TabRecv` reads it: a stateless leaf, `table[pos]` from the table's constant global when `pos` is below
+`min(points, 64)` and 0 otherwise (a table of 64 points or more needs no select). A per-node state cell would drift in
+a sample where nothing evaluates the node (a consumer that is skipped), and a loop index is wrong after a split; the
+shared cell is advanced by the loop itself. No ctx layout cell is added to a patch that already keeps previous-block
+rings, and none to a patch with no `tabreceive~`; with a `tabreceive~` and no ring the one added cell is `srblk_tick`
+(the same name, 4 bytes in the hot block).
+
+**Lowered** (libpd and pdlang mode; hvcc mode keeps its refusal, `tabreceive~` is an unknown object there): one name
+naming a patch table (`#X array NAME SIZE` with its `#A` data, or `table NAME SIZE`, a `$0-` table of an abstraction
+instance too) that nothing writes, as `eval/tabsig.rs` `table_of` resolves a read-only table for `tabread~`. The table
+is the one Pd sizes and fills at load (the first points from `#A`, the rest 0; 100 points when the size is below 1).
+Two or more `tabreceive~` of one table, and a `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` of it, coexist (read-only
+readers do not interact). With no argument the box outputs 0.
+
+**Refused**, each with a diagnostic that names `tabreceive~` and the reason, pinned in
+`eval/tabreceive_cycle239_tests.rs`, `control/tabreceive_tests.rs` and `src/control_lowering_cycle184_tests.rs`: more than one
+name; a name that is not a patch table (Pd posts "no such array"); a number for the name; a table anything writes (a
+control `tabwrite`, an `array` box, `tabwrite~`, `tabsend~`, `soundfiler`, a message box or `send` that addresses the
+table: the writer's own text, so a `tabsend~` that shares the table is refused as "`tabsend~` writes it") or that
+`array size` resizes (the length, and so the copy, changes); any connection into its inlet (a float, bang or list is a
+Pd error; a `set` message box wired in re-targets it, which is not lowered; a signal cannot connect); a connection from an
+outlet past the first; a `tabreceive~` in a signal sub-patch (an `inlet~` / `outlet~` canvas, `check_sig_subpatch`: its
+place in the parent's DSP order is not modelled) or in a patch with a `block~` / `switch~` whose arguments reblock
+(Pd's `n` is then not 64; the owner chain of a canvas is not recorded in the pd modes, so any reblocking box of the
+patch counts). A `switch~` canvas is refused by the `switch~` lowering's own class list.
+`tabsend~` keeps its refusal text.
+
+**Next step (not built): `tabsend~ NAME`.** It writes `in[0..min(n, size))` into the table once per tick (a value
+`PD_BIGORSMALL` flags, very large or very small in magnitude, is stored as 0) at its place in Pd's DSP order. Read by a
+`tabreceive~` only, per-sample interleaving gives Pd's result exactly: at sample `j` the receiver reads `table[j]` as the
+sender left it, this tick's value when the sender runs earlier in DSP order and the previous tick's when it runs later.
+A `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` or a control object that reads that table would see all 64 new points
+from the tick's first sample in Pd, so those readers must stay refused over a `tabsend~` table. This is a claim read
+from the source: no `tabsend~` patch is built here, so it is not measured against libpd.
+
 

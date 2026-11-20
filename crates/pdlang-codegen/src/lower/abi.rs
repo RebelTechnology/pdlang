@@ -49,6 +49,9 @@ pub(super) struct SampleGraph<'a> {
     /// command before the signal (eval/tabsig.rs `tabplay_apply`); empty otherwise. Cycle 151 (w1-taboscphase): and
     /// the resolved `tabosc4~`s, whose queue phase is applied at a tick start (`tabosc_apply`).
     pub(super) tab_ps: &'a [(usize, usize)],
+    /// A pd-mode patch with a `tabreceive~`: each sample seeds the memo with its index in Pd's tick
+    /// (`eval::tabsig::TABRECV_TICK_KEY`), the tick cell of `dl.blk_tick`.
+    pub(super) tabrecv: bool,
 }
 
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
@@ -839,6 +842,13 @@ pub(super) fn emit_block_loop<'ctx>(
             .unwrap()
             .into_int_value()
     });
+    if let (true, Some(t)) = (g.tabrecv, blk_t) {
+        // `tabreceive~` reads the table at the sample's place in the tick (eval/tabsig.rs `tabrecv_sample`).
+        let tf = builder
+            .build_signed_int_to_float(t, f32t, "tabrecv_tick")
+            .unwrap();
+        cache.insert(super::eval::tabsig::TABRECV_TICK_KEY, tf);
+    }
     if let Some(t) = blk_t {
         let load = |slot: usize| -> FloatValue<'ctx> {
             // SAFETY: tick is in 0..64 and every ring holds 64 words.

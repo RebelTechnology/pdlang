@@ -478,7 +478,7 @@ fn build_graph_module_inner<'ctx>(
     let oscs = bgm_osc_slots(ir, patch, &srp, &oscs_order, steps);
     let lops = bgm_filters(ir, patch, &srp, &lops_order, &sigs.tab_ws);
     let (noises, var_ptrs) = bgm_state_slots(ir, pd_noise, &noise_inits, &sigs.var_sends)?;
-    let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends);
+    let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
     bgm_ctl_tables(ir, patch, &srp)?;
@@ -562,6 +562,9 @@ struct BgmSigs {
     sig_tabpd: Vec<(Signal, usize, usize)>,
     tab_ws: Vec<TabW>,
     tab_ps: Vec<(usize, usize)>,
+    /// A libpd / pdlang-mode patch with a `tabreceive~`: the sample's index in Pd's tick is kept ([`bgm_blk_rings`]) and
+    /// seeded into the memo each sample.
+    tabrecv: bool,
 }
 
 /// Cycle 162: the used delay tables, their writers' inputs and capacities, the used readers ([`bgm_delay_lines`]).
@@ -1666,6 +1669,11 @@ fn bgm_fma(
             sig_tabpd,
             tab_ws,
             tab_ps,
+            tabrecv: patch.compat.follows_pd()
+                && patch
+                    .nodes
+                    .iter()
+                    .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabreceive~"),
         },
         BgmDel {
             del_tables,
@@ -3084,7 +3092,7 @@ fn bgm_state_slots<'ctx>(
 
 /// Phase 14: the delay runtime and, in the pd modes, one zeroed 64-word ring per previous-block writer.
 #[allow(clippy::needless_borrow)]
-fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize]) -> DelayRt<'ctx> {
+fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize], tabrecv: bool) -> DelayRt<'ctx> {
     let BgmIr {
         ctx,
         module,
@@ -3114,7 +3122,9 @@ fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize]) -> DelayRt<'ctx
     let mut del_rt = DelayRt::default();
     // Cycle 125 (w1-pdsendrecv, pd modes): one zeroed 64-word ring per previous-block writer (as a delay buffer: an
     // internal global in the render ABI, a ctx slot in the ctx ABI) and their shared tick. None without one.
-    if !blk_sends.is_empty() {
+    // A patch with a `tabreceive~` keeps the tick too (the sample's index in Pd's 64-sample tick, which a host
+    // message that splits a tick does not move), and then holds no ring.
+    if !blk_sends.is_empty() || tabrecv {
         for i in 0..blk_sends.len() {
             let buf = match st.ctxp {
                 None => {
@@ -3698,6 +3708,7 @@ fn bgm_finish<'ctx>(
         sig_tabpd,
         tab_ws,
         tab_ps,
+        tabrecv,
     } = sigs;
 
     let (out, bs, nblk) = match render_params {
@@ -3735,6 +3746,7 @@ fn bgm_finish<'ctx>(
                     sig_tabpd: &sig_tabpd,
                     tab_ws: &tab_ws,
                     tab_ps: &tab_ps,
+                    tabrecv,
                 },
             );
             if let Some(h) = hv_bang_hash(srp) {
@@ -3814,6 +3826,7 @@ fn bgm_finish<'ctx>(
             sig_tabpd: &sig_tabpd,
             tab_ws: &tab_ws,
             tab_ps: &tab_ps,
+            tabrecv,
         },
         out,
         block_base,

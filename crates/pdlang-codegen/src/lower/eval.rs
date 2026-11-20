@@ -1029,6 +1029,14 @@ pub(super) fn eval_node<'ctx>(
             };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
+        Signal::TabRecv(_, t) => {
+            // Pd's tabreceive~ over a read-only table (eval/tabsig.rs `tabrecv_sample`): the sample's index in the
+            // tick, seeded into the memo at the sample's start by the per-sample body (abi.rs).
+            let tick = *cache
+                .get(&tabsig::TABRECV_TICK_KEY)
+                .expect("a patch with a tabreceive~ seeds the tick index");
+            tabsig::tabrecv_sample(module, builder, t, tick)
+        }
         Signal::Gate(_, g) => {
             // Cycle 155 (w1-switch, D5): Pd's `block_prolog` skips a switched-off canvas (d_ugen.c:306-307) and its
             // outlet~s give zeros (g_io.c:671-676). The flag and the canvas's inputs first (they dominate the branch),
