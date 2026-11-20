@@ -1952,3 +1952,138 @@ box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't k
         }
     }
 }
+
+/// `samplerate~` in libpd / pdlang mode (crates/pdlang-control/src/control/samplerate.rs): one between two objects
+/// through the whole lowering, the reference machine against the JIT of the ctx module, at the host's rate and with
+/// the up- and down-sampling of a `block~` / `switch~` around it; hvcc mode keeps its own route.
+mod samplerate_cycle238 {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+    /// `loadbang -> samplerate~ -> / 1000 -> sig~ -> dac~` (the `sig~` is node 3).
+    const BODY: &str = "#X obj 0 0 loadbang;\n#X obj 0 0 samplerate~;\n#X obj 0 0 / 1000;\n#X obj 0 0 sig~;\n\
+         #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let mut p =
+            crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    fn queue(p: &Patch) -> QueuePlan {
+        ControlPlan::build(&desugar_gui(p))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan")
+    }
+
+    /// dac~ channel 0 of the JIT'd ctx module of `p` over `n` samples at host rate `sr` (blocks of 64).
+    fn jit(p: &Patch, n: usize, sr: f64) -> Vec<f32> {
+        use inkwell::context::Context;
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m =
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * 64];
+        let mut l = Vec::with_capacity(n);
+        unsafe { init.call(cp, sr) };
+        while l.len() < n {
+            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            l.extend_from_slice(&out[..64]);
+        }
+        l.truncate(n);
+        l
+    }
+
+    /// The reference machine's per-sample value of the cell the `sig~` at `node` reads.
+    fn ref_sig(p: &Patch, node: usize, sr: f64, n: usize) -> Vec<f32> {
+        let q = queue(p);
+        let c = q
+            .sig_cells
+            .iter()
+            .find(|(m, _)| *m == node)
+            .map(|(_, c)| *c)
+            .expect("a queue-driven sig~");
+        q.run_cell(sr, n as u64, c).0
+    }
+
+    #[test]
+    fn a_samplerate_between_two_objects_lowers_in_both_pd_modes() {
+        for m in PD_MODES {
+            let p = pt(BODY, m);
+            for sr in [22050.0, 44100.0, 48000.0, 96000.0] {
+                let want = (sr as f32) / 1000.0f32;
+                let r = ref_sig(&p, 3, sr, 256);
+                let j = jit(&p, 256, sr);
+                assert_eq!(&j[..], &r[..], "{:?} at {}", m, sr);
+                assert!(j[128..].iter().all(|v| *v == want), "{:?} at {}: {}", m, sr, j[200]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_block_factor_reaches_the_jit() {
+        // `samplerate~` in a sub-patch whose `block~` has up-sampling 2: twice the rate; the sub-patch carries no
+        // signal, so the block does not reblock anything. Node 0 is the sub-patch, `loadbang` node 1.
+        let body = "#N canvas 0 0 300 200 sub 0;\n#X obj 0 0 inlet;\n#X obj 0 0 block~ 64 1 2;\n\
+             #X obj 0 0 samplerate~;\n#X obj 0 0 outlet;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X restore 0 0 pd sub;\n#X obj 0 0 loadbang;\n#X obj 0 0 / 1000;\n#X obj 0 0 sig~;\n\
+             #X obj 0 0 dac~;\n#X connect 1 0 0 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n";
+        for m in PD_MODES {
+            let p = pt(body, m);
+            let want = 96000.0f32 / 1000.0f32;
+            let r = ref_sig(&p, 3, 48000.0, 256);
+            let j = jit(&p, 256, 48000.0);
+            assert_eq!(&j[..], &r[..], "{:?}", m);
+            assert!(j[128..].iter().all(|v| *v == want), "{:?}: {}", m, j[200]);
+        }
+    }
+
+    #[test]
+    fn a_refused_block_is_refused_by_name_through_the_whole_lowering() {
+        let body = "#N canvas 0 0 300 200 sub 0;\n#X obj 0 0 inlet;\n#X obj 0 0 block~ 64 1 3;\n\
+             #X obj 0 0 samplerate~;\n#X obj 0 0 outlet;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X restore 0 0 pd sub;\n#X obj 0 0 loadbang;\n#X obj 0 0 / 1000;\n#X obj 0 0 sig~;\n\
+             #X obj 0 0 dac~;\n#X connect 1 0 0 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 4 0;\n";
+        for m in PD_MODES {
+            let p = pt(body, m);
+            let ctx = inkwell::context::Context::create();
+            let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
+                .expect_err("refused");
+            assert!(e.contains("`samplerate~`") && e.contains("`block~`"), "{:?}: {}", m, e);
+        }
+    }
+
+    #[test]
+    fn hvcc_mode_keeps_its_route_through_the_whole_lowering() {
+        let p = pt(BODY, CompatMode::Hvcc);
+        let r = ref_sig(&p, 3, 48000.0, 256);
+        let j = jit(&p, 256, 48000.0);
+        assert_eq!(&j[..], &r[..]);
+        assert!(j[128..].iter().all(|v| *v == 48.0f32), "{}", j[200]);
+    }
+}
