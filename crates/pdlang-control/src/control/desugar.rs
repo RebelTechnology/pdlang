@@ -1331,7 +1331,10 @@ pub fn desugar_gui(patch: &Patch) -> Patch {
     if p.compat.follows_hvcc() {
         return symbolatom_hvcc(p);
     }
-    lower_pd_values(&lower_iemgui_init(patch, &lower_pd_sends(&p)))
+    super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
+        patch,
+        &lower_pd_sends(&p),
+    )))
 }
 
 /// hvcc mode: a `symbolatom` that survived the inert pass (it has a connection) is libs/pd/symbolatom.pd, a `__var`

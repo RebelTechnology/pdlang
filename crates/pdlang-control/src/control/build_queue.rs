@@ -1272,6 +1272,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         cell_of: HashMap::new(),
         pack_cells: HashMap::new(),
         expr_cells: HashMap::new(),
+        pd_vu_cell: HashMap::new(),
         delays: delays.clone(),
         delay_of: delay_of.clone(),
         targets: vec![QTarget::default()],
