@@ -150,6 +150,26 @@ fn a_block_that_keeps_64_stays_lowered_and_is_output_neutral() {
 }
 
 #[test]
+fn a_patch_that_trips_both_the_block_and_the_samplerate_refusal_gets_the_block_one() {
+    // `block~ 64 1 3` (an up-sampling that is not a power of two) over a `samplerate~` AND an `osc~`: the `block~` refusal
+    // runs first (the front-end rewrite chain, before the control layer's `samplerate~` lowering). Without a signal
+    // object the `samplerate~` refusal is the one that fires.
+    let text = |extra: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 samplerate~;\n#X obj 0 0 print;\n\
+             #X obj 0 0 block~ 64 1 3;\n{extra}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+        )
+    };
+    for mode in PD_MODES {
+        let e = refusal(&text("#X obj 0 0 osc~ 440;\n"), mode);
+        assert!(e.contains(BLOCK_REBLOCK_REFUSAL), "{}", e);
+        assert!(!e.contains("multiplies the sample rate"), "{}", e);
+        let e = refusal(&text(""), mode);
+        assert!(e.contains("multiplies the sample rate"), "{}", e);
+    }
+}
+
+#[test]
 fn a_reblocking_switch_keeps_its_own_refusal() {
     for mode in PD_MODES {
         let e = refusal(H, mode);

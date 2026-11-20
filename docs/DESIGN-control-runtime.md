@@ -2485,6 +2485,14 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    a source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
 
+   A `block~` that reblocks (the same arguments `SWITCH_ARGS_REFUSAL` lists) is refused by the same pass
+   (`check_reblocking`, `BLOCK_REBLOCK_REFUSAL`, naming the box and one signal object below it) when its canvas or a
+   canvas below it holds a signal object (a class name ending in `~` other than `block~` / `switch~` / `samplerate~`, a
+   kept `inlet~` / `outlet~` included; a canvas whose owner chain the front end did not record counts as below):
+   Pd delays such a canvas's output by N - 64 samples (`block_prolog` / `block_epilog`, `vinlet_doprolog` /
+   `voutlet_doepilog`), which pdlang does not model; over control objects only, or with arguments that keep 64, it is
+   lowered as before, and hvcc mode (which ignores `block~`) is untouched.
+
 Evidence: `35ea9b65:harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, the `vanobj-pd` leg of `full`, the
 always-on mutant, the unit tests `crates/pdlang-codegen/src/lower/switch_cycle155_tests.rs`).
 
