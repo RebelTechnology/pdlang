@@ -1,7 +1,7 @@
 //! The graph walk's value types (`Signal`, osc / filter instances), `adc~` keys, the signal unops and cyclone classes.
 
 use super::pdparse;
-use super::{vcf_coef_key, BinRight, FloatValue, IntValue, Patch, PointerValue};
+use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, Patch, PointerValue};
 
 // ===========================================================================
 // Cycle 11 (Phase 3 CONSOLIDATION) — ONE graph-walking lowering pass.
@@ -282,6 +282,11 @@ pub(super) enum Signal {
     /// PW14). Lowered to the `llvm.pow.f32` intrinsic (D-OP1: libm / LLVM intrinsics, never hvcc's own approximation), which
     /// is a `powf` call in every object. 0 fast-math (C2), no new kernel. NOT commutative.
     Pow(usize, Box<Signal>, BinRight),
+    /// libpd / pdlang mode only (hvcc has no `log~`): vanilla Pd 0.56-5's signal `log~` (`src/d_arithmetic.c`
+    /// `log_tilde_perform`, `log_tilde_perform_scalar`). `(source node index, left signal = the value, right operand
+    /// = the base, which class of `log~` it is)`. Lowered by `kernels::pd_log_tilde_f32`: double `log`, one rounding
+    /// to float, `-1000` for a value <= 0. [`LogClass`] says which of Pd's two perform routines the base selects.
+    LogBin(usize, Box<Signal>, BinRight, LogClass),
     /// Cycle 56 (w1-cyclone): hvcc's cyclone comparison binops (`PdBinopObject
     /// __PD_HEAVY_DICT_CYCLONE`: `lessthan~` `<~` ... `notequals~`, also spelled
     /// `cyclone/…`) and the cyclone bitwise abstractions (`libs/cyclone/bitand~.pd` =
@@ -860,6 +865,7 @@ impl Signal {
             | Signal::Max(_, l, r)
             | Signal::Min(_, l, r)
             | Signal::Pow(_, l, r)
+            | Signal::LogBin(_, l, r, _)
             | Signal::Cmp(_, _, l, r) => std::iter::once(&**l).chain(br(r)).collect(),
             Signal::Fma(_, a, b, c) => std::iter::once(&**a).chain(br(b)).chain(br(c)).collect(),
             Signal::Atan2(_, a, b) | Signal::Samphold(_, _, a, b) => vec![&**a, &**b],
@@ -921,6 +927,7 @@ impl Signal {
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
             Signal::Pow(ni, _, _) => *ni,
+            Signal::LogBin(ni, _, _, _) => *ni,
             Signal::Cmp(ni, _, _, _) => *ni,
             Signal::BitNot(ni, _) => *ni,
             Signal::Atan2(ni, _, _) => *ni,

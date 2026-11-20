@@ -740,6 +740,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
+        // libpd / pdlang mode lower the vanilla signal `log~` (lower's `Signal::LogBin`); hvcc has no `log~`, so hvcc
+        // mode keeps the class refused.
+        if n.kind == NodeKind::Object && n.name == "log~" && patch.compat.follows_pd() {
+            continue;
+        }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
         // and its table where the walk reaches it (eval/tabsig.rs `hv_table`). And `tabosc4~`: lower's front end checks
         // it and splits off its `phasor~` (eval/tabsig.rs `expand_hv_tabosc`), the rest is a reader.

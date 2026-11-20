@@ -1963,6 +1963,120 @@ pub(super) fn pd_acoustic_single_f32<'ctx>(
     }
 }
 
+/// The base operand of [`pd_log_tilde_f32`], by the class of `log~` ([`LogClass`]).
+pub(super) enum LogBase<'ctx> {
+    /// `log~ <k>`: the creation argument, known at lowering.
+    Const(f32),
+    /// A base that is constant over the block, read as a value: the float last sent to the right inlet.
+    Scalar(FloatValue<'ctx>),
+    /// A signal on the right inlet, read per sample.
+    Vector(FloatValue<'ctx>),
+}
+
+/// The multiplier of Pd's `log_tilde_perform_scalar` for a base known at lowering, `(base > 0 && base != 1) ? 1. /
+/// log(base) : 1` stored in a `t_sample` (float); `log` is the host's libm `log` (`ln`), and under
+/// `-fprecision=single` (`single`) `logf` with a float division.
+fn log_tilde_const_mult(k: f32, single: bool) -> f32 {
+    if !(k > 0.0 && k != 1.0) {
+        1.0
+    } else if single {
+        1.0f32 / k.ln()
+    } else {
+        (1.0f64 / f64::from(k).ln()) as f32
+    }
+}
+
+/// Vanilla Pd 0.56-5's signal `log~` on one sample (`src/d_arithmetic.c` `log_tilde_perform` /
+/// `log_tilde_perform_scalar`), in libpd / pdlang mode. `x <= 0` gives -1000 (a NaN is not `<= 0` and reaches `log`).
+/// The arithmetic is in double with the target libm's `log` (a `nobuiltin` call, D-OP1) and one `fptrunc` to float:
+/// - [`LogBase::Vector`] (`log_tilde_perform`, `g` the base sample): `g == 1 || g <= 0` -> `logf(x)` (libpd.a's
+///   `-ffast-math` build narrows that branch's `log(f)`, stored to a float, to the float function), else
+///   `log(x) / log(g)` in double.
+/// - [`LogBase::Scalar`] / [`LogBase::Const`] (`log_tilde_perform_scalar`): the multiplier is a float,
+///   `(g > 0 && g != 1) ? (float) (1. / log(g)) : 1`; the result is `log(x) * multiplier`.
+///
+/// A constant base's multiplier is computed at lowering ([`log_tilde_const_mult`]), so the `-fmath=host` import
+/// replaces only the per-sample `log`. Under `-fprecision=single` ([`crate::compile::lowering_precision`]) every
+/// step is binary32 with `logf` (Pd's formula, float arithmetic): `log(x) * multiplier` with `1.f / logf(g)`, and
+/// `logf(x) / logf(g)`. No flags (C4).
+pub(super) fn pd_log_tilde_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    x: FloatValue<'ctx>,
+    base: LogBase<'ctx>,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as FP;
+    let b = builder;
+    let single = crate::compile::lowering_precision() == crate::compile::Precision::Single;
+    let f64t = module.get_context().f64_type();
+    let kf = |v: f32| f32t.const_float(v.into());
+    let cmp =
+        |p: FP, v: FloatValue<'ctx>, k: f32| b.build_float_compare(p, v, kf(k), "pdlg_c").unwrap();
+    let sel = |c, p: FloatValue<'ctx>, q: FloatValue<'ctx>| {
+        b.build_select(c, p, q, "pdlg_s")
+            .unwrap()
+            .into_float_value()
+    };
+    // `log` of a float value: the double libm function on its extension, or `logf` on the float.
+    let log_of = |v: FloatValue<'ctx>| -> FloatValue<'ctx> {
+        if single {
+            libm_call_f32(module, b, f32t, "logf", &[v])
+        } else {
+            let d = b.build_float_ext(v, f64t, "pdlg_d").unwrap();
+            libm_call_f32(module, b, f64t, "log", &[d])
+        }
+    };
+    // The result of `log` in the working width, back to float.
+    let to_f32 = |v: FloatValue<'ctx>| -> FloatValue<'ctx> {
+        if single {
+            v
+        } else {
+            b.build_float_trunc(v, f32t, "pdlg_f").unwrap()
+        }
+    };
+    let lx = log_of(x);
+    let one = if single {
+        f32t.const_float(1.0)
+    } else {
+        f64t.const_float(1.0)
+    };
+    // `log(x) * multiplier` with a float multiplier (promoted to double in the double kernel).
+    let scaled = |m: FloatValue<'ctx>| -> FloatValue<'ctx> {
+        let m = if single {
+            m
+        } else {
+            b.build_float_ext(m, f64t, "pdlg_m").unwrap()
+        };
+        to_f32(b.build_float_mul(lx, m, "pdlg_p").unwrap())
+    };
+    let out = match base {
+        LogBase::Const(k) => scaled(kf(log_tilde_const_mult(k, single))),
+        LogBase::Scalar(g) => {
+            let pos = cmp(FP::OGT, g, 0.0);
+            let ne1 = cmp(FP::UNE, g, 1.0);
+            let ok = b.build_and(pos, ne1, "pdlg_ok").unwrap();
+            let inv = to_f32(b.build_float_div(one, log_of(g), "pdlg_inv").unwrap());
+            scaled(sel(ok, inv, kf(1.0)))
+        }
+        LogBase::Vector(g) => {
+            let eq1 = cmp(FP::OEQ, g, 1.0);
+            let le0 = cmp(FP::OLE, g, 0.0);
+            let plain = b.build_or(eq1, le0, "pdlg_pl").unwrap();
+            let q = to_f32(b.build_float_div(lx, log_of(g), "pdlg_q").unwrap());
+            // libpd.a's `*out = log(f)` branch (`g == 1 || g <= 0`) is `logf(f)`: the `-ffast-math` build narrows a
+            // `log` whose double result is stored to float. The `log(f) / log(g)` branch stays double (`divsd`).
+            let plain_v = if single {
+                lx
+            } else {
+                libm_call_f32(module, b, f32t, "logf", &[x])
+            };
+            sel(plain, plain_v, q)
+        }
+    };
+    sel(cmp(FP::OLE, x, 0.0), kf(-1000.0), out)
+}
+
 /// `-fprecision=single`'s signal acoustic kernels: IR shape, constants, values and the default build unchanged.
 #[cfg(test)]
 #[path = "kernels/precision_tests.rs"]

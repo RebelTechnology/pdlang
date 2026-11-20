@@ -14,6 +14,19 @@ pub(super) enum BinRight {
     Signal(Box<Signal>),
 }
 
+/// Which of vanilla Pd's two `log~` perform routines a `Signal::LogBin` is (`src/d_arithmetic.c`): the class follows
+/// the base's inlet, not its value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LogClass {
+    /// `log_tilde_perform_scalar`: the base is a float that is constant over the block, the creation argument
+    /// (`BinRight::Scalar`) or the float last sent to the right inlet (`BinRight::Signal` of a message-driven `sig~`).
+    /// The multiplier `1 / log(base)` (or 1) is taken once per block and multiplies `log(value)`.
+    Scalar,
+    /// `log_tilde_perform`: a signal is connected to the right inlet, the base is read per sample and the result is
+    /// `log(value) / log(base)`, or `log(value)` for a base that is 1 or at most 0.
+    Vector,
+}
+
 /// How one signal `r~`/`receive~` node resolves (cycle 23, D47).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ReadKind {
@@ -752,6 +765,7 @@ impl FmaPlan {
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
             Signal::Pow(ni, l, r) => Signal::Pow(ni, bx(l)?, br(r)?),
+            Signal::LogBin(ni, l, r, class) => Signal::LogBin(ni, bx(l)?, br(r)?, class),
             Signal::Cmp(ni, op, l, r) => Signal::Cmp(ni, op, bx(l)?, br(r)?),
             Signal::BitNot(ni, s) => Signal::BitNot(ni, bx(s)?),
             Signal::Atan2(ni, l, r) => Signal::Atan2(ni, bx(l)?, bx(r)?),
