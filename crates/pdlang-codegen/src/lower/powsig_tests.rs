@@ -143,7 +143,7 @@ fn single_pow(f: f32, g: f32) -> f32 {
 /// The guard's verdict: the output is 0, not `pow(f, g)`. libpd.a's vector body takes the pow when
 /// `(0 <= f && (0 <= g || f != 0)) || (f < 0 && g - (int) g == 0)`.
 fn guarded(f: f32, g: f32) -> bool {
-    let int_g = if g >= -2147483648.0 && g < 2147483648.0 {
+    let int_g = if (-2147483648.0..2147483648.0).contains(&g) {
         g as i32 as f32
     } else {
         -2147483648.0
