@@ -3844,6 +3844,9 @@ fn reblocking_box(patch: &Patch) -> Option<&pdparse::Node> {
     })
 }
 
+/// A `tabreceive~`'s table: its load-time points and the node of the `tabsend~` that writes it, if one ([`pd_tabrecv`]).
+type RecvTable = (Rc<[f32]>, Option<usize>);
+
 /// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it, and the `tabsend~` node that writes it, if one:
 /// `Ok(Some((points, sender)))` for a patch table that nothing writes or that one `tabsend~` writes, `Ok(None)` for a box
 /// with no argument (Pd's empty array name: it outputs zeros and posts no error), or the refusal naming `tabreceive~` and
@@ -3852,7 +3855,7 @@ pub(in crate::lower) fn pd_tabrecv(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<Option<(Rc<[f32]>, Option<usize>)>, String> {
+) -> Result<Option<RecvTable>, String> {
     let name = match src.args.as_slice() {
         [] => None,
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.clone()),
