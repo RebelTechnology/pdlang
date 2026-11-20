@@ -1403,6 +1403,92 @@ pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, String> {
     Ok(p)
 }
 
+/// Is `e` an edge from a signal outlet (not a message outlet) into a `lop~`?
+fn lop_signal_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
+    patch
+        .node(e.src_node)
+        .is_some_and(|s| !pdlang_control::control::tabw_ctl_src(s))
+}
+
+/// Does the libpd / pdlang-mode `lop~` `node` have a signal connection into its cutoff inlet 1 (vanilla Pd's
+/// `siglop_perf_vector`, [`resolve_lop_sig`])? Always false in hvcc mode.
+fn lop_has_signal_cutoff(patch: &Patch, node: usize) -> bool {
+    patch.compat.follows_pd()
+        && patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == node && e.dst_inlet == 1 && lop_signal_edge(patch, e))
+}
+
+/// libpd / pdlang mode: a `lop~` whose cutoff inlet has a signal connection ignores every float sent to that inlet
+/// (the inlet's scalar is used only while nothing is connected), so the message edges into it are dropped. Any other
+/// patch is returned unchanged.
+pub(super) fn pd_lop_inlets(patch: &Patch) -> Patch {
+    use pdparse::NodeKind;
+    let todo: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "lop~")
+        .filter(|n| lop_has_signal_cutoff(patch, n.index))
+        .map(|n| n.index)
+        .collect();
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    p.edges.retain(|e| {
+        !(todo.contains(&e.dst_node) && e.dst_inlet == 1 && !lop_signal_edge(patch, e))
+    });
+    p
+}
+
+/// The signal-cutoff `lop~` of libpd / pdlang mode (vanilla Pd's `siglop_perf_vector`, `FilterKind::PdLopSig` through
+/// `Signal::CFilt`): `ins` = [the input, the cutoff]. An unconnected input inlet reads zeros. One outlet.
+fn resolve_lop_sig(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    let mut ins: Vec<Option<Signal>> = Vec::with_capacity(2);
+    for k in 0..2 {
+        let connected = patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+        ins.push(Some(if connected {
+            resolve_signal(
+                patch,
+                src.index,
+                k,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?
+        } else {
+            Signal::Sig(pd_slop_key(src.index, k), 0.0)
+        }));
+    }
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            lops_order.push((src.index, 0.0, FilterKind::PdLopSig));
+            lops_order.len() - 1
+        }
+    };
+    Ok(Signal::CFilt(
+        src.index,
+        src.index,
+        slot,
+        FilterKind::PdLopSig,
+        0,
+        ins,
+    ))
+}
+
 /// libpd / pdlang mode `slop~` (vanilla Pd's `slop_tilde_perform`, `FilterKind::PdSlop` through `Signal::CFilt`), after
 /// [`pd_slop_inlets`]: each of the six signal inlets is its connected signal or its scalar ([`pd_slop_scalar`], a
 /// constant for the whole run). One outlet.
@@ -1985,14 +2071,21 @@ fn resolve_simple_filter(
             // Cycle 68 (w1-fm4, Rule D): except cutoff edges into a lop~ the run-time queue
             // drives (its plan holds the gain / b cells; quotes fm4-cycle68 [L1]).
             let q_lop = q_lop_driven(srp, src.index);
+            // libpd / pdlang mode: a signal connection into the cutoff inlet is Pd's signal-cutoff lop~.
+            let sig_cutoff = lop_has_signal_cutoff(patch, src.index);
             if let Some(e) = patch.edges.iter().find(|e| {
-                e.dst_node == src.index && e.dst_inlet != 0 && !(q_lop && e.dst_inlet == 1)
+                e.dst_node == src.index
+                    && e.dst_inlet != 0
+                    && !((q_lop || sig_cutoff) && e.dst_inlet == 1)
             }) {
                 return Err(format!(
                     "lop~ (node {}) inlet {} is connected (from node {}); runtime cutoff \
                      changes (control inlet 1) are out of the signal-graph scope",
                     src.index, e.dst_inlet, e.src_node
                 ));
+            }
+            if sig_cutoff {
+                return resolve_lop_sig(patch, src, oscs_order, lops_order, noises_order, srp);
             }
             // $1 = cutoff fc, default 22050 (hvcc `@hv_arg $1 fc float 22050`); a
             // non-numeric arg is a hard error (C6). hvcc's fc is a C `float`
@@ -3357,3 +3450,8 @@ mod powsig_tests;
 #[cfg(test)]
 #[path = "slopsig_tests.rs"]
 mod slopsig_tests;
+
+/// libpd / pdlang mode `lop~` with a signal cutoff (`resolve_lop_sig`, `pd_lop_inlets`, `FilterKind::PdLopSig`).
+#[cfg(test)]
+#[path = "lopsig_tests.rs"]
+mod lopsig_tests;

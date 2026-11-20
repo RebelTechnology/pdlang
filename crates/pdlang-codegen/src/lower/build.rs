@@ -309,6 +309,8 @@ pub(super) fn front_end_passes(
     let cyc = super::pd_log_tilde_inlets(&cyc);
     // libpd / pdlang mode: each of a `slop~`'s six signal inlets is its connected signal or Pd's scalar.
     let cyc = super::pd_slop_inlets(&cyc)?;
+    // libpd / pdlang mode: a `lop~` with a signal on its cutoff inlet ignores the messages sent to that inlet.
+    let cyc = super::pd_lop_inlets(&cyc);
     // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
     let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     Ok(pdlang_control::control::desugar_gui(&cyc))
@@ -2274,6 +2276,7 @@ fn bgm_filters<'ctx>(
                 | FilterKind::PdHip
                 | FilterKind::PdVcf
                 | FilterKind::PdSlop
+                | FilterKind::PdLopSig
                 | FilterKind::Samphold => bgm_filt_pd(&f, i, fc, kind),
                 FilterKind::PdFexpr
                 | FilterKind::PdTabOsc
@@ -2856,20 +2859,26 @@ fn bgm_filt_pd<'ctx>(
                 pts_ptr: None,
             }
         }
-        FilterKind::PdSlop => {
-            // Pd's slop~ (slop_tilde_new / slop_tilde_dsp, d_filter.c): `x_last = 0` and the block count 0;
-            // `x_coef = (2 * 3.14159) / s_sr` is taken once from the runtime rate.
-            let coef = pd_lop_conv(&builder, f32t, sr, &format!("pdslop{}_coef", i));
-            let base = st.alloc_array(&builder, i32t, &format!("pdslop{}_st", i), PD_FILT_WORDS);
+        FilterKind::PdSlop | FilterKind::PdLopSig => {
+            // Pd's slop~ (slop_tilde_new / slop_tilde_dsp, d_filter.c) and a lop~ with a signal cutoff (siglop_new /
+            // siglop_dsp): `last = 0` and the block count 0; `x_coef` / `x_conversion = (2 * 3.14159) / s_sr` is
+            // taken once from the runtime rate.
+            let p = if *kind == FilterKind::PdSlop {
+                "pdslop"
+            } else {
+                "pdlopsig"
+            };
+            let coef = pd_lop_conv(&builder, f32t, sr, &format!("{}{}_coef", p, i));
+            let base = st.alloc_array(&builder, i32t, &format!("{}{}_st", p, i), PD_FILT_WORDS);
             builder.build_store(base, zero).unwrap();
             builder
                 .build_store(
-                    pd_osc_word(&builder, i32t, base, 1, &format!("pdslop{}_np", i)),
+                    pd_osc_word(&builder, i32t, base, 1, &format!("{}{}_np", p, i)),
                     i32t.const_zero(),
                 )
                 .unwrap();
             FilterInstance {
-                kind: FilterKind::PdSlop,
+                kind: *kind,
                 ym_ptr: base,
                 k: Some(coef),
                 b: zero,

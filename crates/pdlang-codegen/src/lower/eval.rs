@@ -361,9 +361,10 @@ pub(super) fn eval_node<'ctx>(
                 | FilterKind::PdCZeroRev
                 | FilterKind::Vcf
                 | FilterKind::PdVcf
-                | FilterKind::PdSlop => {
+                | FilterKind::PdSlop
+                | FilterKind::PdLopSig => {
                     unreachable!(
-                        "biquad~/cpole~/czero~/vcf~/slop~ slots are lowered by Biquad/CFilt"
+                        "biquad~/cpole~/czero~/vcf~/slop~/signal-cutoff lop~ slots are lowered by Biquad/CFilt"
                     )
                 }
                 FilterKind::Samphold => {
@@ -1319,6 +1320,19 @@ pub(super) fn eval_node<'ctx>(
                         coef,
                         [g(0), g(1), g(2), g(3), g(4), g(5)],
                     );
+                    (y, y)
+                }
+                FilterKind::PdLopSig => {
+                    // Pd's siglop_perf_vector; ins = [input, cutoff signal] (resolve), one output. The coefficient is
+                    // formed per sample from the cutoff, as the scalar kernel forms its block's.
+                    let g =
+                        |j: usize| v[j].expect("pd lop~ signal-cutoff inputs are set (resolve)");
+                    let conv = f.k.expect("pd lop~ signal-cutoff slot has k");
+                    let coef = pd_lop_coef(builder, f32t, g(1), conv, "pdlopsig_coef");
+                    let fb = builder
+                        .build_float_sub(f32t.const_float(1.0), coef, "pdlopsig_fb")
+                        .unwrap();
+                    let y = pd_lop_step(builder, f32t, i32t, c0, g(0), coef, fb);
                     (y, y)
                 }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
