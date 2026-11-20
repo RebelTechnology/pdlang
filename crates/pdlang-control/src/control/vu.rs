@@ -26,7 +26,7 @@
 //! the double product `0.01 * k` rounded to float: the integers `k` of a float are never within 1e-9 relative of a
 //! float midpoint after the division).
 
-use super::{cerr, Arg, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, GUI_GEN_TAG, QE};
+use super::{cerr, Arg, Node, NodeKind, Patch, QAtom, QCond, QSim, QStmt, GUI_GEN_TAG, QE, QV};
 use crate::expr::{self, pdfold, Ex, Profile};
 
 #[cfg(test)]
@@ -59,8 +59,10 @@ pub(crate) const VU_RECEIVE_REFUSAL: &str =
 pub(crate) const VU_NO_METHOD_REFUSAL: &str =
     "a message `vu` has no method for (Pd posts an error) is not lowered";
 
-/// A list of several atoms: `obj_list` hands the later atoms to the other inlet.
-pub(crate) const VU_LIST_REFUSAL: &str = "a list of several atoms into `vu` is not lowered";
+/// A list whose second atom is not a float: `obj_list` hands it to the other inlet, whose typed `ft1` method
+/// posts an error.
+pub(crate) const VU_LIST_REFUSAL: &str =
+    "a list into `vu` whose second atom is not a float (Pd posts an error) is not lowered";
 
 /// The messages that only change how a `vu` is drawn (`class_addmethod` in `g_vumeter_setup`).
 const VU_DRAW_METHODS: &[&str] = &[
@@ -221,22 +223,44 @@ impl<'a> QSim<'a> {
                 let r = self.let_(out, QE::Load(fr))?;
                 self.emit(node, 0, &[QAtom::F(r)], out, depth)
             }
-            [QAtom::F(v)] => {
-                let bad = self.let_(out, QE::PdExpr(Box::new(vu_expr(VU_BAD)), vec![v.clone()]))?;
-                let w = self.let_(
-                    out,
-                    QE::PdExpr(Box::new(vu_expr(VU_SCALE)), vec![v.clone()]),
-                )?;
-                let q = self.let_(out, QE::PdExpr(Box::new(vu_expr(VU_QUANT)), vec![w]))?;
-                // `vu_float` stores `x_fr` and then sends it; `vu_ft1` stores `x_fp` and then sends it.
-                let (cell, outlet) = if inlet == 0 { (fr, 0) } else { (fp, 1) };
-                let mut run = Vec::new();
-                self.push(&mut run, QStmt::Store(cell, q.clone()))?;
-                self.emit(node, outlet, &[QAtom::F(q)], &mut run, depth)?;
-                self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))
+            [QAtom::F(a), rest @ ..] => {
+                if inlet == 0 {
+                    // `obj_list`: atom 1 goes to the box's other inlet (`ft1`) first, then atom 0 to the float
+                    // method; atoms past the second have no inlet and are dropped.
+                    match rest {
+                        [] => {}
+                        [QAtom::F(b), ..] => self.pd_vu_float(node, 1, b, (fr, fp), out, depth)?,
+                        _ => return Err(cerr(n, VU_LIST_REFUSAL)),
+                    }
+                }
+                // A list into the typed `ft1` inlet is `ft1` with its first atom; the rest is dropped.
+                self.pd_vu_float(node, inlet, a, (fr, fp), out, depth)
             }
-            [_, _, ..] => Err(cerr(n, VU_LIST_REFUSAL)),
             _ => Err(cerr(n, VU_NO_METHOD_REFUSAL)),
         }
+    }
+
+    /// `vu_float` (`inlet` 0) or `vu_ft1` (1) on the float `v`: a bad float is ignored; else the rounded value is
+    /// stored as `x_fr` / `x_fp` and sent out of the left / right outlet.
+    fn pd_vu_float(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        v: &QV,
+        (fr, fp): (u32, u32),
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let bad = self.let_(out, QE::PdExpr(Box::new(vu_expr(VU_BAD)), vec![v.clone()]))?;
+        let w = self.let_(
+            out,
+            QE::PdExpr(Box::new(vu_expr(VU_SCALE)), vec![v.clone()]),
+        )?;
+        let q = self.let_(out, QE::PdExpr(Box::new(vu_expr(VU_QUANT)), vec![w]))?;
+        let (cell, outlet) = if inlet == 0 { (fr, 0) } else { (fp, 1) };
+        let mut run = Vec::new();
+        self.push(&mut run, QStmt::Store(cell, q.clone()))?;
+        self.emit(node, outlet, &[QAtom::F(q)], &mut run, depth)?;
+        self.push(out, QStmt::If(QCond::NonZero(bad), Vec::new(), run))
     }
 }

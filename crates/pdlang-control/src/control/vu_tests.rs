@@ -287,6 +287,21 @@ fn bad_floats_are_ignored_and_keep_the_state() {
     }
 }
 
+/// `obj_list`: atom 1 goes to the right inlet first, then atom 0 to the float method; later atoms are dropped. A
+/// list into the typed right inlet is `ft1` with its first atom.
+#[test]
+fn a_list_goes_to_the_inlets_in_pds_order() {
+    for m in PD_MODES {
+        let p = patch("vu", &["1.5 2.5 9", "R 3.5 4.5", "bang"], m);
+        assert_eq!(
+            prints(&p),
+            ["R: 2.5", "L: 1.5", "R: 3.5", "R: 3.5", "L: 1.5"],
+            "{:?}",
+            m
+        );
+    }
+}
+
 #[test]
 fn draw_state_messages_are_no_ops() {
     for m in PD_MODES {
@@ -318,7 +333,7 @@ fn a_receive_message_is_refused_naming_vu_and_receive() {
 #[test]
 fn a_message_vu_has_no_method_for_is_refused() {
     for m in PD_MODES {
-        for msg in ["set 3", "symbol foo", "R bang", "1 2"] {
+        for msg in ["set 3", "symbol foo", "R bang", "1 foo", "foo 1"] {
             let e = refusal(&patch("vu", &[msg], m));
             assert!(e.contains("`vu`"), "{} -> {}", msg, e);
         }

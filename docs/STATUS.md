@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 236
+Last updated: cycle 237
 
 ## Legend
 
@@ -131,6 +131,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `floatatom` | number box | subset | trace | trace |
 | `symbolatom` | symbol box | subset | trace | trace |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | subset | trace | trace |
+| `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
 | `hdl` `vdl` | old dial (list output) | none | — | — |
@@ -295,6 +296,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A fed init-on `tgl` with a nonzero other than 1 | refused |
 | A vanilla alias as its target (`toggle` is `tgl`, `rdb` is `hradio`, a `page` sub-canvas is `pd`, ...) | PASS |
 | A bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` (no creation arguments) as Pd's defaults | PASS |
+| `vu` as Pd's: rounded to hundredths in double, the int range, bad floats ignored, a bang sends the peak then the rms, starts at -101 | PASS |
+| A `receive` message into a `vu`, or a list of several atoms | refused |
 | `hdl` / `vdl` (Pd's old dial: `x_compat` list output) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
