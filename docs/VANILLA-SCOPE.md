@@ -96,7 +96,12 @@ steps are `docs/DESIGN-symbols.md`.
 
 Then `clone` (18), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
 reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays
-refused), `vline~`, `bang~`, `bag`.
+refused), `vline~`, `bang~`.
+
+`bag` is lowered in libpd / pdlang mode on the run-time queue (its list in queue cells, at most 32 elements where Pd's is
+unbounded: docs/DESIGN-compat.md; a creation flag other than `-u`, a symbol or a selector into its velocity inlet, and a
+message that reaches the bag again from its own `bang` / `flush` output stay refused by name:
+docs/DESIGN-control-runtime.md section 81); hvcc has no `bag`, so hvcc mode keeps refusing it.
 
 Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
 (an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):

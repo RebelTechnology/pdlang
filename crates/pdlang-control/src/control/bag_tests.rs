@@ -292,12 +292,25 @@ fn a_message_the_bag_has_no_method_for_is_refused_by_name() {
             let e = refusal(&pt(&seq("", &[(text, 0)]), m));
             assert!(e.contains(PD_BAG_MSG_REFUSAL), "{}: {}", text, e);
         }
-        // The velocity inlet takes one float only.
-        for text in ["bang", "1 2", "foo"] {
+        // The velocity inlet takes a float; a symbol or a selector is refused.
+        for text in ["foo", "symbol a", "clear"] {
             let e = refusal(&pt(&seq("", &[(text, 1)]), m));
             assert!(e.contains(PD_BAG_INLET1_REFUSAL), "{}: {}", text, e);
         }
     }
+}
+
+#[test]
+fn a_bang_or_list_into_the_velocity_inlet_posts_inlet_wrong_and_changes_nothing() {
+    // The velocity stays 0 after both, so the float is a removal of nothing and the bag stays empty.
+    let got = run("", &[("bang", 1), ("1 2", 1), ("5", 0), ("bang", 0)]);
+    assert_eq!(
+        got,
+        vec![
+            "@0 error: inlet: expected 'float' but got 'bang'",
+            "@0 error: inlet: expected 'float' but got 'list'"
+        ]
+    );
 }
 
 #[test]
@@ -312,6 +325,35 @@ fn an_output_that_feeds_back_into_its_own_bag_is_refused_by_name() {
         let e = refusal(&pt(feedback, m));
         assert!(e.contains(PD_BAG_REENTER_REFUSAL), "{}", e);
     }
+}
+
+fn stmts(b: &[QStmt]) -> usize {
+    b.iter()
+        .map(|s| match s {
+            QStmt::If(_, a, c) => 1 + stmts(a) + stmts(c),
+            _ => 1,
+        })
+        .sum()
+}
+
+/// The statements of every dispatch body of the plan of `seq("", steps)` (the flat program).
+fn plan_size(steps: &[(&str, usize)]) -> usize {
+    let q = build(&pt(&seq("", steps), CompatMode::Pdlang))
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("queue");
+    q.targets.iter().map(|t| stmts(&t.body)).sum()
+}
+
+#[test]
+fn the_emitted_program_stays_small_per_message() {
+    // The whole flat program of a patch of one message into one bag with both outlets printed (the loadbang chain
+    // and the two prints included): a bang is one guarded output per slot, a count one comparison per slot, a float
+    // the velocity test, the duplicate search (5 statements per slot), the append and the removal (7 per slot and a
+    // shift of 4 per slot).
+    let size = |m: &str| plan_size(&[(m, 0)]);
+    assert_eq!((size("bang"), size("count 5"), size("5")), (129, 162, 539));
 }
 
 #[test]

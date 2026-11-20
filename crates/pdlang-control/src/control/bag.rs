@@ -61,10 +61,10 @@ pub(crate) const PD_BAG_FLAG_REFUSAL: &str =
 pub(crate) const PD_BAG_MSG_REFUSAL: &str =
     "a message into `bag` other than a bang, a float, a list of floats, `clear`, `flush`, `count <f>` or `unique <f>` \
      (Pd posts an error and changes nothing) is not lowered in libpd / pdlang mode";
-/// A message into the right inlet that is not one float.
+/// A symbol or a message with a selector into the right inlet (a float, a bang and a list of floats are lowered).
 pub(crate) const PD_BAG_INLET1_REFUSAL: &str =
-    "a message other than one float into a `bag`'s inlet 1 (Pd's velocity inlet takes a float; anything else is an \
-     error post) is not lowered in libpd / pdlang mode";
+    "a symbol or a message with a selector into a `bag`'s inlet 1 (Pd's velocity inlet takes a float; anything else \
+     is an error post) is not lowered in libpd / pdlang mode";
 /// A float, list, `clear`, `flush` or `bang` back into a bag from its own bang / flush output.
 pub(crate) const PD_BAG_REENTER_REFUSAL: &str =
     "a bang, float, list, `clear` or `flush` reaching a `bag` again from its own `bang` / `flush` output (Pd posts \
@@ -163,8 +163,14 @@ impl<'a> QSim<'a> {
             _ => msg,
         };
         if inlet == 1 {
-            return match body {
-                [QAtom::F(v)] => self.push(out, QStmt::Store(c.velo, v.clone())),
+            // The velocity inlet is a `floatinlet`: a float (or a one-float list) sets it, a bang or a list is
+            // `inlet_wrong`'s error post and changes nothing, any other message is refused.
+            return match (msg, body) {
+                (_, [QAtom::F(v)]) => self.push(out, QStmt::Store(c.velo, v.clone())),
+                ([QAtom::Bang], _) => self.bag_inlet_wrong(out, "bang"),
+                (_, b) if b.iter().all(|a| matches!(a, QAtom::F(_))) => {
+                    self.bag_inlet_wrong(out, "list")
+                }
                 _ => Err(cerr(n, PD_BAG_INLET1_REFUSAL)),
             };
         }
@@ -200,6 +206,28 @@ impl<'a> QSim<'a> {
             }
             _ => Err(cerr(n, PD_BAG_MSG_REFUSAL)),
         }
+    }
+
+    /// `inlet_wrong` (m_obj.c): the error post of a message the velocity inlet has no method for.
+    fn bag_inlet_wrong(&mut self, out: &mut Vec<QStmt>, got: &str) -> Result<(), String> {
+        let atoms = [
+            "inlet:",
+            "expected",
+            "'float'",
+            "but",
+            "got",
+            &format!("'{}'", got),
+        ]
+        .iter()
+        .map(|s| QAtom::Sym(s.to_string()))
+        .collect();
+        self.push(
+            out,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )
     }
 
     /// A message that `bag_reenter` blocks in Pd reaches bag `node`: refused while its output loop is running.
