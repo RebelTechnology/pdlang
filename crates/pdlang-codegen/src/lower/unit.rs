@@ -128,8 +128,6 @@ pub(in crate::lower) struct SegPlan {
 pub(in crate::lower) struct UnitPlan {
     pub(in crate::lower) units: Vec<UnitInst>,
     pub(in crate::lower) segs: Vec<SegPlan>,
-    pub(in crate::lower) n_in: usize,
-    pub(in crate::lower) n_out: usize,
     pub(in crate::lower) n_taps: usize,
 }
 
@@ -314,8 +312,6 @@ pub(in crate::lower) fn build_plan(
     Ok(UnitPlan {
         units,
         segs: w.segs,
-        n_in,
-        n_out,
         n_taps,
     })
 }

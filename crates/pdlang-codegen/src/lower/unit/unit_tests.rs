@@ -193,9 +193,9 @@ fn delay_loop(unit: bool) -> String {
     if unit {
         s.push_str(&format!("#X obj 10 70 {};\n", UNIT));
     }
-    s.push_str(&format!(
-        "#X obj 10 90 delwrite~ d 100;\n#X obj 80 90 delread~ d 2.6666667;\n#X obj 80 130 *~ 0.5;\n#X obj 10 170 dac~;\n"
-    ));
+    s.push_str(
+        "#X obj 10 90 delwrite~ d 100;\n#X obj 80 90 delread~ d 2.6666667;\n#X obj 80 130 *~ 0.5;\n#X obj 10 170 dac~;\n",
+    );
     // nodes: 0 osc, 1 +~, [2 unit,] w delwrite~, w+1 delread~, w+2 *~, w+3 dac~
     s.push_str("#X connect 0 0 1 0;\n");
     if unit {
@@ -250,9 +250,7 @@ fn true_cycle(unit: bool) -> String {
 fn a_signal_loop_is_refused_by_name() {
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         let ctx = Context::create();
-        let e = module(&ctx, &true_cycle(false), mode)
-            .err()
-            .expect("refused");
+        let e = module(&ctx, &true_cycle(false), mode).expect_err("refused");
         assert!(
             e.contains("is in a signal loop: Pd does not schedule it (DSP loop)")
                 && (e.starts_with("+~ (node 1)") || e.starts_with("*~ (node 2)")),
@@ -265,9 +263,7 @@ fn a_signal_loop_is_refused_by_name() {
     }
     for mode in MODES {
         let ctx = Context::create();
-        let e = module(&ctx, &true_cycle(true), mode)
-            .err()
-            .expect("refused");
+        let e = module(&ctx, &true_cycle(true), mode).expect_err("refused");
         assert_eq!(
             e,
             format!(
@@ -284,9 +280,7 @@ fn ir_refusal_render(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = mode;
-    build_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR)
-        .err()
-        .expect("refused")
+    build_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR).expect_err("refused")
 }
 
 #[test]
@@ -383,9 +377,7 @@ fn a_call_that_is_not_a_whole_tick_writes_nothing() {
 #[test]
 fn a_unit_is_refused_in_hvcc_mode_and_the_render_abi() {
     let ctx = Context::create();
-    let e = module(&ctx, &osc_chain(1, false), CompatMode::Hvcc)
-        .err()
-        .expect("refused");
+    let e = module(&ctx, &osc_chain(1, false), CompatMode::Hvcc).expect_err("refused");
     assert!(e.contains(UNIT), "{}", e);
     let e = ir_refusal_render(&osc_chain(1, false), CompatMode::Libpd);
     assert!(
