@@ -103,6 +103,12 @@ pub(super) enum FilterKind {
     /// The [`PD_FILT_WORDS`] slot of `PdLop`. A constant cutoff's `k` is `coef` and `g` is `normal`; a queue-driven
     /// one's `k` is Pd's `x_sr` (f32).
     PdHip,
+    /// libpd / pdlang mode only (hvcc has no `slop~`): vanilla Pd 0.56-5's `slop_tilde_perform` (`src/d_filter.c`), the
+    /// slewing low-pass, as a `Signal::CFilt` of six inputs (`ins` = the six signal inlets in Pd's order: input,
+    /// frequency, negative limit, negative frequency, positive limit, positive frequency) and one output. The slot is
+    /// the [`PD_FILT_WORDS`] one of `PdLop` (`last`, the sample count in Pd's block, the `PD_BIGORSMALL` flush of
+    /// `last` after each 64-sample block); `k` is `x_coef = (2 * 3.14159) / sr`, taken once at dsp time.
+    PdSlop,
     /// Cycle 124 (w3-pdcpole, D2): `rpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigrpole_perform`
     /// (`Signal::RPoleSig`): `last = last * coef + in`, the `PD_BIGORSMALL` flush of `last` after each 64-sample
     /// block. The [`PD_FILT_WORDS`] slot of `PdLop` (`ym_ptr`), no init constants.

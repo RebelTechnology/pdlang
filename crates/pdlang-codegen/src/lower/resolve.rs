@@ -381,6 +381,16 @@ pub(super) fn resolve_edge(
         "log~" if patch.compat.follows_pd() => {
             resolve_log(patch, src, oscs_order, lops_order, noises_order, srp)
         }
+        // libpd / pdlang mode only: hvcc has no `slop~`, so hvcc mode keeps the walk's unknown-class refusal below.
+        "slop~" if patch.compat.follows_pd() => resolve_slop(
+            patch,
+            edge,
+            src,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        ),
         "clip~" | "wrap~" => resolve_range(
             patch,
             src,
@@ -1223,6 +1233,181 @@ fn resolve_log(
         _ => LogClass::Scalar,
     };
     Ok(Signal::LogBin(src.index, Box::new(left), right, class))
+}
+
+/// The number of signal inlets of vanilla Pd's `slop~`: the input, then the frequency, the negative limit, the negative
+/// frequency, the positive limit and the positive frequency (`slop_tilde_perform`'s `sp[0]`..`sp[5]`).
+const SLOP_INLETS: usize = 6;
+
+/// The memo key of the `Signal::Sig` that carries the scalar of an unconnected inlet of a libpd / pdlang-mode `slop~`
+/// (`inlet` < [`SLOP_INLETS`]): `usize::MAX / 65536` downward, below every other synthetic key range.
+fn pd_slop_key(node: usize, inlet: usize) -> usize {
+    usize::MAX / 65536 - SLOP_INLETS * node - inlet
+}
+
+/// Pd's initial scalar of inlet `k` of a `slop~`: inlet 0 is the main signal inlet's `x_f` (0); inlet `k >= 1` takes
+/// creation argument `k - 1` through `signalinlet_new(.., atom_getfloatarg(k - 1, ..))`, so a missing or symbol argument
+/// is 0. A t_float: the number rounded once to f32.
+fn pd_slop_scalar(n: &pdparse::Node, k: usize) -> f32 {
+    match k {
+        0 => 0.0,
+        _ => n
+            .args
+            .get(k - 1)
+            .and_then(|a| a.as_num())
+            .map_or(0.0, |v| v as f32),
+    }
+}
+
+/// libpd / pdlang mode: the front-end rewrite that gives every `slop~` signal inlet its scalar (hvcc mode and a patch
+/// without `slop~` are returned unchanged). A signal inlet's float is the constant the inlet reads while no signal is
+/// connected to it (a connected signal replaces the constant), so:
+/// * an inlet fed only by control edges gets a message-driven `sig~` (the static plan and the run-time queue drive it
+///   as any `sig~`, initial value [`pd_slop_scalar`]) whose signal outlet feeds the inlet, and its control edges are
+///   re-pointed into the `sig~` in edge order;
+/// * an inlet that also has a signal connection ignores the float in Pd, so its control edges are dropped.
+///
+/// An inlet with no connection keeps its scalar for [`resolve_slop`].
+///
+/// Pd's `set <float>` into the left inlet (`slop_tilde_set`, which overwrites the filter's last output) is not
+/// lowered: a message box that holds a `set` and feeds a `slop~`'s left inlet is refused by name, here, ahead of the
+/// control plan's own text for a `set` symbol, which does not say which object it was for.
+pub(super) fn pd_slop_inlets(patch: &Patch) -> Result<Patch, String> {
+    use pdparse::{Arg, Edge, Node, NodeKind};
+    let is_slop = |n: &Node| n.kind == NodeKind::Object && n.name == "slop~";
+    if !patch.compat.follows_pd() || !patch.nodes.iter().any(is_slop) {
+        return Ok(patch.clone());
+    }
+    for e in patch.edges.iter().filter(|e| e.dst_inlet == 0) {
+        let sets = patch.node(e.src_node).is_some_and(|m| {
+            m.kind == NodeKind::Placeholder && m.name == "msg" && m.body.iter().any(|t| t == "set")
+        });
+        if sets && patch.node(e.dst_node).is_some_and(is_slop) {
+            return Err(format!(
+                "`slop~` (node {}): the `set` message is not lowered (Pd's `set <float>` sets its last output)",
+                e.dst_node
+            ));
+        }
+    }
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(pdlang_control::control::tabw_ctl_src)
+            .unwrap_or(false)
+    };
+    let mut p = patch.clone();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for n in patch.nodes.iter().filter(|n| is_slop(n)) {
+        for k in 0..SLOP_INLETS {
+            let into: Vec<Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+                .cloned()
+                .collect();
+            let (ctl_in, sig_in): (Vec<Edge>, Vec<Edge>) =
+                into.into_iter().partition(|e| ctl(e.src_node));
+            if ctl_in.is_empty() {
+                continue;
+            }
+            p.edges
+                .retain(|e| !(e.dst_node == n.index && e.dst_inlet == k && ctl(e.src_node)));
+            if !sig_in.is_empty() {
+                continue;
+            }
+            p.nodes.push(Node {
+                index: next,
+                kind: NodeKind::Object,
+                name: "sig~".to_string(),
+                args: vec![Arg::Num(pd_slop_scalar(n, k) as f64)],
+                body: Vec::new(),
+            });
+            p.edges.push(Edge {
+                src_node: next,
+                src_outlet: 0,
+                dst_node: n.index,
+                dst_inlet: k,
+            });
+            for e in ctl_in {
+                p.edges.push(Edge {
+                    src_node: e.src_node,
+                    src_outlet: e.src_outlet,
+                    dst_node: next,
+                    dst_inlet: 0,
+                });
+            }
+            if let Some(m) = patch.nesting.get(&n.index).cloned() {
+                p.nesting.insert(next, m);
+            }
+            next += 1;
+        }
+    }
+    Ok(p)
+}
+
+/// libpd / pdlang mode `slop~` (vanilla Pd's `slop_tilde_perform`, `FilterKind::PdSlop` through `Signal::CFilt`), after
+/// [`pd_slop_inlets`]: each of the six signal inlets is its connected signal or its scalar ([`pd_slop_scalar`], a
+/// constant for the whole run). One outlet.
+fn resolve_slop(
+    patch: &Patch,
+    edge: &pdparse::Edge,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    if let Some(e) = patch
+        .edges
+        .iter()
+        .find(|e| e.dst_node == src.index && e.dst_inlet >= SLOP_INLETS)
+    {
+        return Err(format!(
+            "slop~ (node {}) inlet {} is connected (from node {}); slop~ has {} signal inlets",
+            src.index, e.dst_inlet, e.src_node, SLOP_INLETS
+        ));
+    }
+    if edge.src_outlet != 0 {
+        return Err(format!(
+            "slop~ (node {}) outlet {} is connected; slop~ has one outlet",
+            src.index, edge.src_outlet
+        ));
+    }
+    let mut ins: Vec<Option<Signal>> = Vec::with_capacity(SLOP_INLETS);
+    for k in 0..SLOP_INLETS {
+        let connected = patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == k);
+        ins.push(Some(if connected {
+            resolve_signal(
+                patch,
+                src.index,
+                k,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?
+        } else {
+            Signal::Sig(pd_slop_key(src.index, k), pd_slop_scalar(src, k))
+        }));
+    }
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+        Some(i) => i,
+        None => {
+            lops_order.push((src.index, 0.0, FilterKind::PdSlop));
+            lops_order.len() - 1
+        }
+    };
+    Ok(Signal::CFilt(
+        src.index,
+        src.index,
+        slot,
+        FilterKind::PdSlop,
+        0,
+        ins,
+    ))
 }
 
 /// The pd-mode table readers: `tabread~`, `tabread4~`, `tabosc4~` and `tabplay~` (`resolve_edge`'s arms; libpd /
@@ -3055,3 +3240,8 @@ mod pdrpole_cycle123_tests;
 #[cfg(test)]
 #[path = "logsig_tests.rs"]
 mod logsig_tests;
+
+/// libpd / pdlang mode `slop~` (`resolve_slop`, `pd_slop_inlets`, `eval::pd_slop_step`).
+#[cfg(test)]
+#[path = "slopsig_tests.rs"]
+mod slopsig_tests;
