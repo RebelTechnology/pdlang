@@ -574,14 +574,14 @@ fn pd_canvas_sort(
 /// and with `tab` (the `tabwrite~` order check, [`pd_dsp_order_tab`]) also `adc~` and the pd-mode table readers
 /// `tabread~` / `tabread4~` (one signal outlet each). Every other caller keeps its order (no other row moves).
 /// Cycle 148 (w1-tabosc): and `tabosc4~` (one signal outlet). Cycle 149 (w1-tabplay): and `tabplay~` (its signal
-/// outlet; a connected right outlet is refused before any order is asked for).
+/// outlet; a connected right outlet is refused before any order is asked for). And `tabreceive~` (one signal outlet).
 fn pd_order_src(s: &str, tab: bool) -> bool {
     pdlang_control::control::is_signal_only_outlet_class(s)
         || matches!(s, "log~" | "slop~")
         || (tab
             && matches!(
                 s,
-                "adc~" | "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~"
+                "adc~" | "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
             ))
 }
 

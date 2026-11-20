@@ -557,6 +557,10 @@ pub(super) enum Signal {
     /// (`FilterKind::PdTabPlay`), its table)`. A leaf: its messages arrive through the queue's cells; lowered per
     /// sample by `eval::tabsig::tabplay_sample` (vanilla Pd's d_array.c as libpd.a computes it).
     TabPlay(usize, usize, Box<super::eval::TabSig>),
+    /// A libpd / pdlang-mode `tabreceive~` over a read-only table -- `(node index, its table)`. A stateless leaf:
+    /// the table's first `min(points, 64)` points by the sample's index in Pd's tick, zeros after them
+    /// (`eval::tabsig::tabrecv_sample`; the index is the memo's `TABRECV_TICK_KEY` cell).
+    TabRecv(usize, Box<super::eval::TabSig>),
     /// Cycle 155 (w1-switch, D5): one output of a `switch~` canvas -- `(memo key: the `outlet~` let's node index, or
     /// `switch::root_gate_key(channel)` on the root canvas, the canvas's whole gate)`. Lowered by `eval_node`: every
     /// exit of the gate in one branch taken while its flag is non-zero, 0.0 otherwise (`lower::switch`).
@@ -908,6 +912,7 @@ impl Signal {
             | Signal::Ctl(..)
             | Signal::Adc(..)
             | Signal::TabPlay(..)
+            | Signal::TabRecv(..)
             | Signal::VcfCoef(..) => Vec::new(),
         }
     }
@@ -965,6 +970,7 @@ impl Signal {
             Signal::TabRead(ni, _, _, _) => *ni,
             Signal::TabOsc(ni, _, _, _) => *ni,
             Signal::TabPlay(ni, _, _) => *ni,
+            Signal::TabRecv(ni, _) => *ni,
             Signal::Gate(key, _) => *key,
         }
     }

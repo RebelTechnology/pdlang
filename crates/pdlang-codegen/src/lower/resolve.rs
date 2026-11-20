@@ -368,7 +368,9 @@ pub(super) fn resolve_edge(
             srp,
         ),
         // libpd / pdlang mode only: hvcc mode keeps the walk's unknown-class refusal below.
-        "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" if patch.compat.follows_pd() => {
+        "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
+            if patch.compat.follows_pd() =>
+        {
             resolve_table(patch, src, oscs_order, lops_order, noises_order, srp)
         }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode's readers, as libs/pd/tabread~.pd / tabread4~.pd build them;
@@ -1710,6 +1712,32 @@ fn resolve_table(
                     alts: Vec::new(),
                 }),
             ))
+        }
+        // libpd / pdlang mode's `tabreceive~` over a read-only patch table (eval/tabsig.rs `pd_tabrecv`): the table's
+        // first 64 points by the sample's index in Pd's tick; with no argument Pd's empty array name outputs zeros.
+        "tabreceive~" => {
+            let mtabs: &[(String, u32, u32)] = srp
+                .ctl
+                .as_ref()
+                .and_then(|c| c.queue.as_ref())
+                .map(|q| q.mtabs.as_slice())
+                .unwrap_or(&[]);
+            Ok(match tabsig::pd_tabrecv(patch, src, mtabs)? {
+                None => Signal::Sig(src.index, 0.0),
+                Some(data) => Signal::TabRecv(
+                    src.index,
+                    Box::new(tabsig::TabSig {
+                        interp: false,
+                        name: match src.args.first() {
+                            Some(pdparse::Arg::Sym(s)) => s.clone(),
+                            _ => String::new(),
+                        },
+                        data,
+                        slot: None,
+                        alts: Vec::new(),
+                    }),
+                ),
+            })
         }
         _ => unreachable!("resolve_edge sends only pd-mode table classes to resolve_table"),
     }

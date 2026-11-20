@@ -2210,7 +2210,8 @@ pub(crate) const PD_RESIZE_SIG_CLASSES: &[(&str, &str)] = &[
     ),
     (
         "tabreceive~",
-        "(`tabreceive~` is not lowered in libpd / pdlang mode)",
+        "(a `tabreceive~` over a table resized at run time is not built: it copies the table's first `min(length, \
+         64)` points each tick, and the length changes)",
     ),
     (
         "tabsend~",

@@ -837,7 +837,7 @@ impl ControlPlan {
             && n.kind == NodeKind::Object
             && matches!(
                 n.name.as_str(),
-                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~"
+                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "tabreceive~"
             )
         {
             return Ok(());

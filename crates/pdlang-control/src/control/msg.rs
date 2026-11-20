@@ -66,8 +66,8 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
             "control that reads a signal is outside the static loadbang schedule"
         }
         "outlet" | "noteout" | "ctlout" => "control output is outside the static loadbang schedule",
-        // The signal-rate table objects (`tabread~` `tabread4~` `tabwrite~` `tabosc4~` `tabplay~`) are not here: lower
-        // lowers them or refuses each with its cause (lower/eval/tabsig.rs).
+        // The signal-rate table objects (`tabread~` `tabread4~` `tabwrite~` `tabosc4~` `tabplay~` `tabreceive~`) are
+        // not here: lower lowers them or refuses each with its cause (lower/eval/tabsig.rs).
         "table" | "tabread" | "tabwrite" | "array" => {
             "tables are outside the static loadbang schedule"
         }

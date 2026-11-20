@@ -107,11 +107,17 @@ const TABLE_WRITERS: &[&str] = &["tabwrite", "tabwrite~", "tabsend~", "soundfile
 /// Classes that send messages named at run time (a `qlist` / `textfile` line `NAME ...` addresses any receiver).
 const RUNTIME_SENDERS: &[&str] = &["qlist", "textfile"];
 
+/// The diagnostic prefix of every pd-mode `tabreceive~` refusal.
+pub(in crate::lower) const TABRECV_REFUSAL: &str =
+    "pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes";
+
 fn refuse(src: &pdparse::Node, why: &str) -> String {
-    format!(
-        "`{}` (node {}): {}: {}",
-        src.name, src.index, TABSIG_REFUSAL, why
-    )
+    let prefix = if src.name == "tabreceive~" {
+        TABRECV_REFUSAL
+    } else {
+        TABSIG_REFUSAL
+    };
+    format!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
 }
 
 /// Pd's `atom_getfloat` of a binbuf atom: the decimal read as a double (`strtod`), then stored as a t_float.
@@ -3762,6 +3768,185 @@ pub(in crate::lower) fn tabplay_sample<'ctx>(
     out
 }
 
+/// The memo key under which the per-sample body seeds the sample's index in Pd's 64-sample tick (an f32 holding 0..63;
+/// abi.rs `emit_block_loop`, from the tick cell `bgm_blk_rings` allocates for a patch with a `tabreceive~`), read by
+/// [`tabrecv_sample`]. A region no other key uses (`zero_inlet_key` is MAX/2048, `sigexpr_out_key` MAX/16384).
+pub(in crate::lower) const TABRECV_TICK_KEY: usize = usize::MAX / 131072;
+
+/// Pd's `block_set` arguments (d_ugen.c) of a `block~` / `switch~` box that leave the block length at the parent's
+/// 64: block size 0 or 64, overlap 0 or 1, up-sampling 0 or 1 (a non-positive one is 1), offset 0.
+fn block_args_keep_64(n: &pdparse::Node) -> bool {
+    let ok = |i: usize, allowed: &[f64]| match n.args.get(i) {
+        None => true,
+        Some(Arg::Num(v)) => allowed.contains(v),
+        Some(Arg::Sym(_)) => false,
+    };
+    n.args.len() <= 4
+        && ok(0, &[0.0, 64.0])
+        && ok(1, &[0.0, 1.0])
+        && ok(2, &[0.0, 1.0])
+        && ok(3, &[0.0])
+}
+
+/// The box of `patch` that may change the block length of a `tabreceive~`'s canvas (Pd copies `n` points a tick, `n` the
+/// canvas's block length): a `block~` / `switch~` whose arguments reblock. The owner chain of a canvas is not recorded
+/// in the pd modes, so any such box of the patch counts.
+fn reblocking_box(patch: &Patch) -> Option<&pdparse::Node> {
+    patch.nodes.iter().find(|m| {
+        m.kind == NodeKind::Object
+            && matches!(m.name.as_str(), "block~" | "switch~")
+            && !block_args_keep_64(m)
+    })
+}
+
+/// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it: `Ok(Some(points))` for a patch table that nothing
+/// writes, `Ok(None)` for a box with no argument (Pd's empty array name: it outputs zeros and posts no error), or the
+/// refusal naming `tabreceive~` and why the shape is not lowered. `mtabs` is the queue plan's run-time-written tables.
+pub(in crate::lower) fn pd_tabrecv(
+    patch: &Patch,
+    src: &pdparse::Node,
+    mtabs: &[(String, u32, u32)],
+) -> Result<Option<Rc<[f32]>>, String> {
+    let name = match src.args.as_slice() {
+        [] => None,
+        [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.clone()),
+        [_] => {
+            return Err(refuse(
+                src,
+                "its argument is not a table name (Pd: \"expected symbolic array name, got number instead\", and the \
+                 output is zeros)",
+            ))
+        }
+        _ => {
+            return Err(refuse(
+                src,
+                "it names more than one table (a multichannel `tabreceive~` is not lowered)",
+            ))
+        }
+    };
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(pdlang_control::control::tabw_ctl_src)
+            .unwrap_or(true)
+    };
+    for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
+        let set = patch
+            .node(e.src_node)
+            .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
+            .unwrap_or(false);
+        let why = if e.dst_inlet > 0 {
+            format!(
+                "a connection from node {} reaches its inlet {}, out of its range (Pd's tabreceive~ has one inlet)",
+                e.src_node, e.dst_inlet
+            )
+        } else if set {
+            format!(
+                "a `set` message (node {}) re-targets it at run time, which is not lowered (Pd's `set` renames the \
+                 table it copies)",
+                e.src_node
+            )
+        } else if !ctl(e.src_node) && !pdlang_control::control::pd_ctl_edge(patch, e) {
+            format!(
+                "a signal from node {} reaches its inlet (Pd's tabreceive~ has no signal inlet: \"can't connect \
+                 signal outlet to control inlet\")",
+                e.src_node
+            )
+        } else {
+            format!(
+                "a message from node {} reaches its inlet (its only method is `set`: a float, bang or list into it \
+                 is a Pd error)",
+                e.src_node
+            )
+        };
+        return Err(refuse(src, &why));
+    }
+    if let Some(e) = patch.edges.iter().find(|e| e.src_node == src.index && e.src_outlet > 0) {
+        return Err(refuse(
+            src,
+            &format!(
+                "a connection from its outlet {} is out of its range (Pd's tabreceive~ has one outlet)",
+                e.src_outlet
+            ),
+        ));
+    }
+    if let Some(b) = reblocking_box(patch) {
+        return Err(refuse(
+            src,
+            &format!(
+                "`{}` (node {}) may change the block length (Pd copies one block of the table per tick, which is not \
+                 64 samples there)",
+                b.name, b.index
+            ),
+        ));
+    }
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    if let Some((n, why)) = writer_of(patch, &name, None, false) {
+        return Err(refuse(
+            src,
+            &format!("table `{}` is written at run time: {} (node {})", name, why, n),
+        ));
+    }
+    if mtabs.iter().any(|(t, _, _)| *t == name) {
+        return Err(refuse(
+            src,
+            &format!(
+                "table `{}` is written at run time by a control `tabwrite` / `array set`",
+                name
+            ),
+        ));
+    }
+    // `table_of` reads the patch's `#X array` / `table` as Pd sizes and fills it; a `tabwrite~` writer was refused above.
+    let (data, writer) = table_of(patch, src, &name, &[])?;
+    if writer.is_some() {
+        return Err(refuse(
+            src,
+            &format!("table `{}` is written by a `tabwrite~`", name),
+        ));
+    }
+    Ok(Some(data))
+}
+
+/// A pd-mode `tabreceive~`'s output at the tick position `tick` (an f32 holding 0..63, [`TABRECV_TICK_KEY`]): Pd's
+/// `tabreceive_perform` copies the table's first `min(points, 64)` points each tick and writes zeros after them.
+pub(in crate::lower) fn tabrecv_sample<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    t: &TabSig,
+    tick: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let idx = builder
+        .build_float_to_signed_int(tick, i32t, "trc_idx")
+        .unwrap();
+    let g = table_global(module, f32t, t);
+    let lim = t.data.len().min(64) as u64;
+    if lim >= 64 {
+        return load_at(builder, f32t, g, idx, "trc_v");
+    }
+    let inside = builder
+        .build_int_compare(I::SLT, idx, i32t.const_int(lim, false), "trc_in")
+        .unwrap();
+    let safe = builder
+        .build_select(inside, idx, i32t.const_zero(), "trc_safe")
+        .unwrap()
+        .into_int_value();
+    let v = load_at(builder, f32t, g, safe, "trc_v");
+    builder
+        .build_select(inside, v, f32t.const_zero(), "trc_out")
+        .unwrap()
+        .into_float_value()
+}
+
 #[cfg(test)]
 #[path = "arrsizesig_tests.rs"]
 mod arrsizesig_tests;
+
+#[cfg(test)]
+#[path = "tabreceive_cycle239_tests.rs"]
+mod tabreceive_cycle239_tests;
