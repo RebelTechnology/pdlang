@@ -1091,11 +1091,11 @@ fn resolve_binop(
             Ok(Signal::Min(src.index, Box::new(left), right))
         }
         "pow~" => {
-            // Cycle 99 (w1-pow, quotes99 PW01-PW18): the same PdBinopObject as the other vanilla binops, so the same operand
-            // shape (left inlet 0 the base, a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument
-            // plus a signal there is refused, as hvcc's `signal outlet connected to nonsignal inlet`). Lowered to
-            // `llvm.pow.f32` (= hvcc's libm `powf`), emitted in eval_node. A bare `pow~` with nothing on inlet 1 reaches
-            // here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
+            // The same PdBinopObject as the other vanilla binops, so the same operand shape (left inlet 0 the base, a signal;
+            // right a scalar `pow~ <k>` argument or a signal on inlet 1 -- the argument plus a signal there is refused, as
+            // hvcc's `signal outlet connected to nonsignal inlet`). hvcc mode lowers `llvm.pow.f32` (= hvcc's libm `powf`),
+            // libpd / pdlang mode Pd's guarded double `pow` (`Signal::PdPow`), both emitted in eval_node. A bare `pow~` with
+            // nothing on inlet 1 reaches here as `pow~ 0` (control::insert_binop_vars): x ^ 0.
             let left = resolve_signal(
                 patch,
                 src.index,
@@ -1114,7 +1114,12 @@ fn resolve_binop(
                 noises_order,
                 srp,
             )?;
-            Ok(Signal::Pow(src.index, Box::new(left), right))
+            // libpd / pdlang mode computes Pd's guarded `pow~` (`Signal::PdPow`); hvcc mode keeps hvcc's unguarded `powf`.
+            if patch.compat.follows_pd() {
+                Ok(Signal::PdPow(src.index, Box::new(left), right))
+            } else {
+                Ok(Signal::Pow(src.index, Box::new(left), right))
+            }
         }
         _ => unreachable!("resolve_edge sends only vanilla binop classes to resolve_binop"),
     }
@@ -3318,6 +3323,11 @@ mod pdrpole_cycle123_tests;
 #[cfg(test)]
 #[path = "logsig_tests.rs"]
 mod logsig_tests;
+
+/// libpd / pdlang mode `pow~` (`Signal::PdPow`, `kernels::pd_pow_tilde_f32`).
+#[cfg(test)]
+#[path = "powsig_tests.rs"]
+mod powsig_tests;
 
 /// libpd / pdlang mode `slop~` (`resolve_slop`, `pd_slop_inlets`, `eval::pd_slop_step`).
 #[cfg(test)]

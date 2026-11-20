@@ -2077,6 +2077,72 @@ pub(super) fn pd_log_tilde_f32<'ctx>(
     sel(cmp(FP::OLE, x, 0.0), kf(-1000.0), out)
 }
 
+/// Vanilla Pd 0.56-5's signal `pow~` on one sample (`src/d_arithmetic.c` `pow_tilde_perform` and `_scalar`), in libpd /
+/// pdlang mode, as libpd.a's `-ffast-math` `d_arithmetic.o` computes it: `f` the base (inlet 0), `g` the exponent.
+/// The result is `pow(f, g)` unless
+/// `(f == 0 && g < 0) || (f < 0 && (g - (int) g) != 0)`, which gives +0 (a zero base to a negative power is not
+/// infinite, a negative base to a non-integer power is not NaN). The guard is float arithmetic and the vector body's
+/// comparison forms: `take = (0 <= f && (0 <= g || f != 0)) || (f < 0 && g - (int) g == 0)`, so a NaN base gives 0.
+/// `(int) g` is x86's `cvttss2si`: outside `[-2^31, 2^31)` and for a NaN it is `INT_MIN`, so a negative base to any
+/// power of magnitude above 2^31 (or exactly 2^31, or infinite) gives 0. `pow` is the target libm's double function
+/// on the operands' extensions (a `nobuiltin` call, D-OP1) rounded once to float; under `-fprecision=single` it is
+/// `powf` on the floats. No flags (C4).
+pub(super) fn pd_pow_tilde_f32<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    f: FloatValue<'ctx>,
+    g: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as FP;
+    let b = builder;
+    let single = crate::compile::lowering_precision() == crate::compile::Precision::Single;
+    let ctx = module.get_context();
+    let f64t = ctx.f64_type();
+    let i32t = ctx.i32_type();
+    let kf = |v: f32| f32t.const_float(v.into());
+    let cmp =
+        |p: FP, v: FloatValue<'ctx>, k: f32| b.build_float_compare(p, v, kf(k), "pdpw_c").unwrap();
+    // `(float) (int) g`: the truncation inside the int range, `INT_MIN` outside it and for a NaN (the select keeps
+    // `fptosi` away from a value it would make poison).
+    let int_min = -2147483648.0f32;
+    let in_lo = cmp(FP::OGE, g, int_min);
+    let in_hi = cmp(FP::OLT, g, 2147483648.0);
+    let in_range = b.build_and(in_lo, in_hi, "pdpw_in").unwrap();
+    let safe = b
+        .build_select(in_range, g, kf(0.0), "pdpw_safe")
+        .unwrap()
+        .into_float_value();
+    let gi = b.build_float_to_signed_int(safe, i32t, "pdpw_i").unwrap();
+    let gif = b.build_signed_int_to_float(gi, f32t, "pdpw_if").unwrap();
+    let gtrunc = b
+        .build_select(in_range, gif, kf(int_min), "pdpw_tr")
+        .unwrap()
+        .into_float_value();
+    let frac = b.build_float_sub(g, gtrunc, "pdpw_fr").unwrap();
+    let frac_zero = cmp(FP::OEQ, frac, 0.0);
+    // The vector body's mask: `(0 <= f) & ((0 <= g) | (f != 0))` or `(f < 0) & (g - (int) g == 0)`.
+    let f_nonneg = cmp(FP::OGE, f, 0.0);
+    let g_nonneg = cmp(FP::OGE, g, 0.0);
+    let f_ne0 = cmp(FP::UNE, f, 0.0);
+    let f_neg = cmp(FP::OLT, f, 0.0);
+    let not_zero_neg = b.build_or(g_nonneg, f_ne0, "pdpw_nzn").unwrap();
+    let pos_ok = b.build_and(f_nonneg, not_zero_neg, "pdpw_pos").unwrap();
+    let neg_ok = b.build_and(f_neg, frac_zero, "pdpw_neg").unwrap();
+    let take = b.build_or(pos_ok, neg_ok, "pdpw_take").unwrap();
+    let p = if single {
+        libm_call_f32(module, b, f32t, "powf", &[f, g])
+    } else {
+        let fd = b.build_float_ext(f, f64t, "pdpw_fd").unwrap();
+        let gd = b.build_float_ext(g, f64t, "pdpw_gd").unwrap();
+        let pd = libm_call_f32(module, b, f64t, "pow", &[fd, gd]);
+        b.build_float_trunc(pd, f32t, "pdpw_p").unwrap()
+    };
+    b.build_select(take, p, kf(0.0), "pdpw_out")
+        .unwrap()
+        .into_float_value()
+}
+
 /// `-fprecision=single`'s signal acoustic kernels: IR shape, constants, values and the default build unchanged.
 #[cfg(test)]
 #[path = "kernels/precision_tests.rs"]

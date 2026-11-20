@@ -774,6 +774,7 @@ impl FmaPlan {
             Signal::Min(ni, l, r) => Signal::Min(ni, bx(l)?, br(r)?),
             Signal::Pow(ni, l, r) => Signal::Pow(ni, bx(l)?, br(r)?),
             Signal::LogBin(ni, l, r, class) => Signal::LogBin(ni, bx(l)?, br(r)?, class),
+            Signal::PdPow(ni, l, r) => Signal::PdPow(ni, bx(l)?, br(r)?),
             Signal::Cmp(ni, op, l, r) => Signal::Cmp(ni, op, bx(l)?, br(r)?),
             Signal::BitNot(ni, s) => Signal::BitNot(ni, bx(s)?),
             Signal::Atan2(ni, l, r) => Signal::Atan2(ni, bx(l)?, bx(r)?),
