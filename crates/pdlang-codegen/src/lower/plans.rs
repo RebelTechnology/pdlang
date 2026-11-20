@@ -134,6 +134,9 @@ pub(super) struct SendRecvPlan {
     /// Cycle 132 (libpd / pdlang mode only): each `~` object's position in Pd's DSP chain (`delay::pd_dsp_order`), the
     /// order Pd adds the sources of a signal fan-in in. `None` in hvcc mode and where the sort model gives none.
     pub(super) pd_pos: Option<std::collections::HashMap<usize, usize>>,
+    /// libpd / pdlang mode: the block units a resolved tree reached (`lower/unit.rs`), first-encounter order. Each
+    /// unit's input is resolved after the output trees, as the `s~` vars' are.
+    pub(super) units: std::cell::RefCell<Vec<usize>>,
 }
 
 /// Pseudo-inlet holding the REST of an identity binop's split left-inlet list
@@ -855,6 +858,7 @@ impl FmaPlan {
             | Signal::Phasor(..)
             | Signal::Noise(..)
             | Signal::VarRead(..)
+            | Signal::UnitOut(..)
             | Signal::DelRead(..)
             | Signal::Adc(..)
             | Signal::TabPlay(..)

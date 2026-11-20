@@ -508,6 +508,22 @@ pub(super) fn resolve_edge(
             noises_order,
             srp,
         ),
+        // libpd / pdlang mode: a block unit's output port (`lower/unit.rs`); the unit's own inputs are resolved after
+        // the output trees (`bgm_feedback_close`). No shipping class is a unit.
+        name if patch.compat.follows_pd() && super::unit::unit_class(name).is_some() => {
+            let n_out = super::unit::unit_class(name).map_or(0, |c| c.n_out);
+            if edge.src_outlet >= n_out {
+                return Err(format!(
+                    "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",
+                    name, src.index, n_out, dst_node, edge.src_outlet
+                ));
+            }
+            let mut units = srp.units.borrow_mut();
+            if !units.contains(&src.index) {
+                units.push(src.index);
+            }
+            Ok(Signal::UnitOut(src.index, edge.src_outlet))
+        }
         // Cycle 62 (B72 = B-OP3 S5): a kept sub-patch `inlet~` / `outlet~` (resolve_sig_let).
         n if (n == pdparse::SIG_LET_IN || n == pdparse::SIG_LET_OUT) && edge.src_outlet == 0 => {
             resolve_sig_let(patch, src, oscs_order, lops_order, noises_order, srp)

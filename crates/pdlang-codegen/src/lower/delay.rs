@@ -570,6 +570,84 @@ fn pd_canvas_sort(
     order
 }
 
+/// Pd's "DSP loop detected" (`src/d_ugen.c:1307-1313`): a true signal loop, run over the whole resolved graph (the
+/// canvases' signal lets are nodes of it, so a loop through a sub-patch box is one), before the resolver walks the
+/// edges (a loop would recurse without end) and in every mode. The sort is [`pd_canvas_sort`]'s: it leaves out every
+/// object a loop keeps from being scheduled, with the objects downstream of it. A feedback through `delwrite~` /
+/// `delread~` or `s~` / `r~` / `throw~` / `catch~` has no signal edge between the two halves, so it is no loop.
+/// The refusal names the block unit when one is unscheduled, else a member of a loop.
+pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
+    use std::collections::{HashMap, HashSet};
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
+    let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
+    for e in &patch.edges {
+        if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
+            continue;
+        }
+        let (s, d) = (name_of(e.src_node), name_of(e.dst_node));
+        if !pdparse::is_sig_let(s) && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
+            continue;
+        }
+        // `delread~` has no signal inlet (Pd drops the connection at load); a control inlet is no DSP edge.
+        if d == "delread~" || !(d.ends_with('~') || pdparse::is_sig_let(d)) {
+            continue;
+        }
+        edges.push((e.src_node, (e.src_outlet, usize::MAX), e.dst_node));
+    }
+    let mut objs: Vec<usize> = edges.iter().flat_map(|(a, _, b)| [*a, *b]).collect();
+    objs.sort_unstable();
+    objs.dedup();
+    objs.reverse();
+    let mut groups: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+    for (a, g, _) in &edges {
+        let v = groups.entry(*a).or_default();
+        if !v.contains(g) {
+            v.push(*g);
+        }
+    }
+    for v in groups.values_mut() {
+        v.sort_unstable();
+    }
+    let scheduled: HashSet<usize> = pd_canvas_sort(&objs, &edges, &groups).into_iter().collect();
+    let mut left: Vec<usize> = objs
+        .iter()
+        .copied()
+        .filter(|o| !scheduled.contains(o))
+        .collect();
+    if left.is_empty() {
+        return Ok(());
+    }
+    left.sort_unstable();
+    // An object on a loop reaches itself along the signal edges.
+    let on_loop = |x: usize| {
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut stack = vec![x];
+        while let Some(n) = stack.pop() {
+            for (_, _, d) in edges.iter().filter(|e| e.0 == n) {
+                if *d == x {
+                    return true;
+                }
+                if seen.insert(*d) {
+                    stack.push(*d);
+                }
+            }
+        }
+        false
+    };
+    let pick = left
+        .iter()
+        .copied()
+        .find(|o| super::unit::unit_class(name_of(*o)).is_some())
+        .or_else(|| left.iter().copied().find(|o| on_loop(*o)))
+        .unwrap_or(left[0]);
+    Err(format!(
+        "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
+        name_of(pick),
+        pick
+    ))
+}
+
 /// Cycle 147 (w2-tabwrite): a class whose outlets [`pd_dsp_order`] knows as signal-only: pdlang's signal-only classes,
 /// and with `tab` (the `tabwrite~` order check, [`pd_dsp_order_tab`]) also `adc~` and the pd-mode table readers
 /// `tabread~` / `tabread4~` (one signal outlet each). Every other caller keeps its order (no other row moves).
@@ -578,6 +656,7 @@ fn pd_canvas_sort(
 fn pd_order_src(s: &str, tab: bool) -> bool {
     pdlang_control::control::is_signal_only_outlet_class(s)
         || matches!(s, "log~" | "slop~")
+        || super::unit::unit_class(s).is_some()
         || (tab
             && matches!(
                 s,

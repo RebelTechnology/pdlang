@@ -77,6 +77,7 @@ mod queue_gen;
 use queue_gen::*;
 // Cycle 155 (w1-switch, D5): `switch~` without reblocking in libpd / pdlang mode.
 mod switch;
+mod unit;
 
 /// hvcc's exact literal constants for the osc~ sine polynomial
 /// (docs/SLICE0-OSC-NOTES.md §2). These MUST match hvcc bit-for-bit as f32.

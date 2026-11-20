@@ -16,7 +16,7 @@ use super::{
     PD_VCF_TWOPI, PD_VCF_WORDS,
 };
 use super::{pdparse, sigexpr, tabsig};
-use super::{BiquadState, SampleGraph, TabSig};
+use super::{BiquadState, SampleGraph, SegRole, TabSig};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -357,6 +357,12 @@ fn build_graph_module<'ctx>(
     let desugared = front_end_passes(patch, &graph_checks, &mut |w| eprintln!("{}", w))?;
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
+    // The control crate's class table does not know the test-only identity unit: it is checked as the signal class
+    // it stands in for.
+    #[cfg(test)]
+    let known = super::unit::as_known_class(patch);
+    #[cfg(test)]
+    let patch = &known;
     pdlang_control::control::check_lowered_classes_env(
         patch,
         matches!(abi, StateAbi::Ctx),
@@ -383,6 +389,8 @@ fn build_graph_module_inner<'ctx>(
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
     let dac = bgm_dac(patch)?;
+    // Pd's "DSP loop detected": a true signal loop is refused before any tree is walked (it would recurse without end).
+    super::delay::signal_loop_check(patch)?;
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let mut noises_order: Vec<usize> = Vec::new();
@@ -429,7 +437,7 @@ fn build_graph_module_inner<'ctx>(
         &mut lops_order,
         &mut noises_order,
     )?;
-    let (sigs, del) = bgm_fma(
+    let (mut sigs, del) = bgm_fma(
         patch,
         &srp,
         &srp.delay,
@@ -481,6 +489,7 @@ fn build_graph_module_inner<'ctx>(
     let (noises, var_ptrs) = bgm_state_slots(ir, pd_noise, &noise_inits, &sigs.var_sends)?;
     let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
+    bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
     let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
     bgm_ctl_tables(ir, patch, &srp)?;
     bgm_finish(
@@ -527,6 +536,9 @@ struct BgmFb {
     blk_sends: Vec<usize>,
     del_used: Vec<usize>,
     vd_used: Vec<usize>,
+    /// The block units the trees reached (`SendRecvPlan::units`) and each one's resolved signal inlets.
+    unit_nodes: Vec<usize>,
+    unit_inputs: Vec<Vec<Signal>>,
 }
 
 /// Cycle 162: the signals into the signal -> control objects ([`bgm_sigctl`]).
@@ -571,6 +583,10 @@ struct BgmSigs {
     tab_rings: Vec<(usize, usize)>,
     /// Each such ring's load-time contents: `(its ring in blk_sends, the table's first 64 points, zero-padded)`.
     tab_seeds: Vec<(usize, Vec<f32>)>,
+    /// The block units the trees reached and their resolved inlets; `unit` is their cut ([`bgm_units`]).
+    unit_nodes: Vec<usize>,
+    unit_inputs: Vec<Vec<Signal>>,
+    unit: Option<super::unit::UnitPlan>,
 }
 
 /// Cycle 162: the used delay tables, their writers' inputs and capacities, the used readers ([`bgm_delay_lines`]).
@@ -904,6 +920,8 @@ fn bgm_feedback(
         blk_sends: Vec::new(),
         del_used: Vec::new(),
         vd_used: Vec::new(),
+        unit_nodes: Vec::new(),
+        unit_inputs: Vec::new(),
     };
     bgm_feedback_close(patch, srp, &mut fb, oscs_order, lops_order, noises_order)?;
     Ok(fb)
@@ -972,6 +990,27 @@ fn bgm_feedback_close(
             };
             fb.blk_inputs.push(input);
         }
+        // Each reached block unit's signal inlets (resolving one may intern more units, vars or rings).
+        while fb.unit_inputs.len() < srp.units.borrow().len() {
+            let u = srp.units.borrow()[fb.unit_inputs.len()];
+            let n_in = patch
+                .node(u)
+                .and_then(|n| super::unit::unit_class(&n.name))
+                .map_or(0, |c| c.n_in);
+            let mut ins = Vec::new();
+            for e in 0..n_in {
+                ins.push(resolve_signal(
+                    patch,
+                    u,
+                    e,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?);
+            }
+            fb.unit_inputs.push(ins);
+        }
         loop {
             for ri in dp.used.borrow().iter() {
                 let t = dp.readers[*ri].table;
@@ -1009,10 +1048,12 @@ fn bgm_feedback_close(
         }
         if fb.var_inputs.len() == srp.vars.borrow().len()
             && fb.blk_inputs.len() == srp.blocks.borrow().len()
+            && fb.unit_inputs.len() == srp.units.borrow().len()
         {
             break;
         }
     }
+    fb.unit_nodes = srp.units.borrow().clone();
     fb.var_sends = srp.vars.borrow().clone();
     fb.blk_sends = srp.blocks.borrow().clone();
     fb.del_used = dp.used.borrow().clone();
@@ -1584,6 +1625,8 @@ fn bgm_fma(
         blk_sends,
         del_used,
         vd_used,
+        unit_nodes,
+        unit_inputs,
     } = fb;
     let BgmSc {
         sig_snap,
@@ -1614,6 +1657,7 @@ fn bgm_fma(
             .chain(sig_qthr.iter().flatten())
             .chain(var_inputs.iter())
             .chain(blk_inputs.iter())
+            .chain(unit_inputs.iter().flatten())
             .chain(del_inputs.iter().flatten())
             .chain(tab_ws.iter().map(|t| &t.input))
             .chain(sig_tabpd.iter().map(|(s, _, _)| s)),
@@ -1650,6 +1694,14 @@ fn bgm_fma(
         .into_iter()
         .map(|s| fma_plan.apply(s))
         .collect::<Result<Vec<Signal>, String>>()?;
+    let unit_inputs = unit_inputs
+        .into_iter()
+        .map(|ins| {
+            ins.into_iter()
+                .map(|s| fma_plan.apply(s))
+                .collect::<Result<Vec<Signal>, String>>()
+        })
+        .collect::<Result<Vec<Vec<Signal>>, String>>()?;
     let tab_ws = tab_ws
         .into_iter()
         .map(|mut t| {
@@ -1738,6 +1790,9 @@ fn bgm_fma(
                     .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabreceive~"),
             tab_rings,
             tab_seeds,
+            unit_nodes,
+            unit_inputs,
+            unit: None,
         },
         BgmDel {
             del_tables,
@@ -3752,6 +3807,66 @@ fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Resul
     Ok(())
 }
 
+/// Phase 16a: the cut of a patch with block units (`lower/unit.rs`): the plan, and the unit and tap buffers in the
+/// ctx. A patch without a unit is untouched. What a cut tick does not carry yet is refused by name.
+fn bgm_units<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
+    srp: &SendRecvPlan,
+    abi: StateAbi,
+    sigs: &mut BgmSigs,
+    del_rt: &mut DelayRt<'ctx>,
+) -> Result<(), String> {
+    if sigs.unit_nodes.is_empty() {
+        return Ok(());
+    }
+    let mut unsupported: Vec<&str> = Vec::new();
+    if matches!(abi, StateAbi::Render) {
+        unsupported.push("the render ABI (use the ctx ABI)");
+    }
+    if !sigs.var_sends.is_empty() {
+        unsupported.push("a one-sample `s~` / `r~` variable");
+    }
+    if sigs.tabrecv || !sigs.tab_ws.is_empty() || !sigs.sig_tabpd.is_empty() {
+        unsupported.push("table writers or `tabreceive~`");
+    }
+    let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
+    if some(&sigs.sig_snap)
+        || sigs.sig_thr.is_some()
+        || some(&sigs.sig_env)
+        || some(&sigs.sig_qsnap)
+        || some(&sigs.sig_qthr)
+    {
+        unsupported.push("a signal -> control object");
+    }
+    if srp.num_inputs > 0 {
+        unsupported.push("`adc~`");
+    }
+    if !del_rt.vds.is_empty() || del_rt.pd_tick.is_some() {
+        unsupported.push("`vd~`");
+    }
+    if srp.ctl.as_ref().is_some_and(|c| c.timed.is_some()) {
+        unsupported.push("a timed control plan");
+    }
+    let sinks: Vec<&Signal> = sigs
+        .sig_l
+        .iter()
+        .chain(sigs.sig_r.iter())
+        .chain(del_rt.inputs.iter().flatten())
+        .chain(sigs.blk_inputs.iter())
+        .collect();
+    let plan = super::unit::build_plan(
+        patch,
+        &sigs.unit_nodes,
+        std::mem::take(&mut sigs.unit_inputs),
+        &sinks,
+        &unsupported,
+    )?;
+    super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
+    sigs.unit = Some(plan);
+    Ok(())
+}
+
 /// Phase 17: ctx ABI: `pdlang_process` and `ctx_size` (`emit_ctx_process`); render ABI: the block loop around the
 /// shared per-sample body, then the return.
 #[allow(
@@ -3802,6 +3917,9 @@ fn bgm_finish<'ctx>(
         tabrecv,
         tab_rings,
         tab_seeds: _,
+        unit_nodes: _,
+        unit_inputs: _,
+        unit,
     } = sigs;
 
     let (out, bs, nblk) = match render_params {
@@ -3841,6 +3959,12 @@ fn bgm_finish<'ctx>(
                     tab_ps: &tab_ps,
                     tabrecv,
                     tab_rings: &tab_rings,
+                    unit: unit.as_ref(),
+                    seg: SegRole::Only,
+                    unit_feeds: &[],
+                    tap_stores: &[],
+                    tap_seeds: &[],
+                    unit_seeds: &[],
                 },
             );
             if let Some(h) = hv_bang_hash(srp) {
@@ -3922,6 +4046,12 @@ fn bgm_finish<'ctx>(
             tab_ps: &tab_ps,
             tabrecv,
             tab_rings: &tab_rings,
+            unit: None,
+            seg: SegRole::Only,
+            unit_feeds: &[],
+            tap_stores: &[],
+            tap_seeds: &[],
+            unit_seeds: &[],
         },
         out,
         block_base,

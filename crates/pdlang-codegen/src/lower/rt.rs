@@ -634,6 +634,11 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) blk_bufs: Vec<PointerValue<'ctx>>,
     /// Cycle 125: the rings' shared index (0..63, the sample's place in Pd's 64-sample tick); `None` without rings.
     pub(super) blk_tick: Option<PointerValue<'ctx>>,
+    /// A patch with block units (`lower/unit.rs`): each unit's input vectors (`unit<K>_in<E>`) and output vectors
+    /// (`unit<K>_out<P>`), 64 words each, and the taps (`tap<K>`) a cut tick's segments hand each other.
+    pub(super) unit_in: Vec<PointerValue<'ctx>>,
+    pub(super) unit_out: Vec<PointerValue<'ctx>>,
+    pub(super) taps: Vec<PointerValue<'ctx>>,
 }
 
 /// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,

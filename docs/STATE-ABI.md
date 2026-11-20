@@ -568,6 +568,36 @@ returns 16, since `malloc(0)` is not portable). Example: test-osc.pd = 2 phases 
 feedback s~/r~) = 20 slots = 80 bytes. The layout may change between pdlang
 versions: always size from `pdlang_ctx_size()`.
 
+## Block units: the cut tick (libpd / pdlang mode, ctx ABI; docs/DESIGN-block-unit.md section 2)
+
+A block unit is a node whose body is a function over whole 64-sample vectors (no shipping class is one yet; the tests
+register an identity unit). A patch with a unit runs each Pd tick as segments: the per-sample loop over what the
+level-0 units read, those units, the next segment, ..., the last segment (every sink: `dac~`, `s~` / `throw~` rings,
+delay writers). Message delivery and the loading of message-written cells happen in the first segment; the sample
+clock (`ctl_now`) and the tick cells (`srblk_tick`, `pdvd_tick`) advance in the last. A patch without a unit has one
+segment and its code is unchanged. The ctx holds, in the hot block (64 words each, zeroed by `pdlang_init`, SAMPLE
+class in `pdlang_block_info`):
+
+| Slot | Words | Holds |
+|---|---|---|
+| `unit<K>_in<E>` | 64 | the tick's input vector `E` of unit `K` (units in the order the walk reached them), written by the segment that feeds it |
+| `unit<K>_out<P>` | 64 | the tick's output vector `P` of unit `K`, written by the unit's body, read by every later segment that uses it |
+| `tap<K>` | 64 | a node (a stateful one, a message-driven kernel or a delay read) one segment evaluates and a later segment also reads: evaluated once, stored at the sample's place in the tick, seeded into the later segment's per-sample memo |
+
+- **`n % 64 == 0`.** A unit patch's `pdlang_process(ctx, out, n)` processes whole ticks only: a call with any other `n`
+  writes nothing and changes no state (a later multiple-of-64 call is unaffected). A host that calls in other sizes
+  needs the staging of a later step. `n = 0` is a no-op.
+- **Host messages in pdlang mode** reach a unit patch at the start of the next tick, as in libpd mode: the run split at a
+  host message's own sample (K4) is not taken, because the segments after the first would see it at earlier samples.
+- **Not carried yet** (the lowering refuses the patch naming the first it finds): the render ABI, a one-sample `s~` /
+  `r~` variable, table writers and `tabreceive~`, signal -> control objects, `adc~`, `vd~`, a timed control plan. A
+  `delwrite~` / `delread~` pair across a unit must be a tick or more apart: the reads run in the first segment and the
+  writes in the last.
+- **A signal loop is refused in every mode** (before any tree is walked): `<class> (node N) is in a signal loop: Pd
+  does not schedule it (DSP loop)`, naming a unit when one is among the objects Pd's sort leaves unscheduled. A feedback
+  through `delwrite~` / `delread~` or `s~` / `r~` / `throw~` / `catch~` has no signal edge between its halves and is no
+  loop.
+
 ## Why it is bit-identical to `pdlang_render`
 
 - `pdlang_init` runs the **unchanged** init instruction sequence (same f32/f64 op

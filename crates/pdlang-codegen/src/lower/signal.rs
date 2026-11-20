@@ -411,6 +411,9 @@ pub(super) enum Signal {
     /// the END of the sample. An ALIAS `r~` (read after write) has no variant:
     /// it resolves directly to the `s~` input signal.
     VarRead(usize, usize),
+    /// One output port of a block unit (`lower/unit.rs`): `(unit node index, port)`. A leaf: the segment that reads it
+    /// loads `unit<K>_out<P>[tick]` at the sample start and seeds the memo under [`unit_out_key`].
+    UnitOut(usize, usize),
     /// hvcc's `__fma~f` (cycle 26, R16; see `FmaPlan`) — `(add memo key, a, b,
     /// c)` = `fmaf(a, b, c)`: a `*~` (`a` times `b`, `b` a scalar arg or a
     /// signal) fused into the `__add~f` it alone feeds, `c` that add's other
@@ -880,7 +883,7 @@ pub(crate) use pdlang_control::cyclone_classes::{
 
 impl Signal {
     /// Cycle 66: the direct sub-trees of this node (every operand, in no particular order).
-    fn kids(&self) -> Vec<&Signal> {
+    pub(super) fn kids(&self) -> Vec<&Signal> {
         fn br(r: &BinRight) -> Option<&Signal> {
             match r {
                 BinRight::Signal(s) => Some(s),
@@ -930,6 +933,7 @@ impl Signal {
             | Signal::Phasor(..)
             | Signal::Noise(..)
             | Signal::VarRead(..)
+            | Signal::UnitOut(..)
             | Signal::DelRead(..)
             | Signal::Ctl(..)
             | Signal::Adc(..)
@@ -972,6 +976,7 @@ impl Signal {
             Signal::Noise(ni, _) => *ni,
             Signal::Biquad(ni, _, _) => *ni,
             Signal::VarRead(ni, _) => *ni,
+            Signal::UnitOut(ni, port) => super::unit::unit_out_key(*ni, *port),
             Signal::Fma(ni, _, _, _) => *ni,
             Signal::Unary(ni, _, _) => *ni,
             Signal::SqrtPos(ni, _) => *ni,

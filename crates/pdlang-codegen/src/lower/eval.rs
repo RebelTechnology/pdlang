@@ -862,6 +862,13 @@ pub(super) fn eval_node<'ctx>(
                 ni, slot
             )
         }
+        Signal::UnitOut(ni, port) => {
+            // A segment of a cut tick loads each unit output it reads at the sample start (`emit_block_loop`).
+            unreachable!(
+                "block unit output (node {}, port {}) must be seeded at sample start",
+                ni, port
+            )
+        }
         Signal::Fma(..)
             if module.get_global(PD_COSTAB).is_some() && cos_expansion_input(sig).is_some() =>
         {
