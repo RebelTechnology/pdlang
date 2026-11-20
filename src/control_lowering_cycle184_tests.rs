@@ -1965,7 +1965,8 @@ mod samplerate_cycle238 {
     const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
     /// `loadbang -> samplerate~ -> / 1000 -> sig~ -> dac~` (the `sig~` is node 3).
-    const BODY: &str = "#X obj 0 0 loadbang;\n#X obj 0 0 samplerate~;\n#X obj 0 0 / 1000;\n#X obj 0 0 sig~;\n\
+    const BODY: &str =
+        "#X obj 0 0 loadbang;\n#X obj 0 0 samplerate~;\n#X obj 0 0 / 1000;\n#X obj 0 0 sig~;\n\
          #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
          #X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
 
@@ -2038,7 +2039,13 @@ mod samplerate_cycle238 {
                 let r = ref_sig(&p, 3, sr, 256);
                 let j = jit(&p, 256, sr);
                 assert_eq!(&j[..], &r[..], "{:?} at {}", m, sr);
-                assert!(j[128..].iter().all(|v| *v == want), "{:?} at {}: {}", m, sr, j[200]);
+                assert!(
+                    j[128..].iter().all(|v| *v == want),
+                    "{:?} at {}: {}",
+                    m,
+                    sr,
+                    j[200]
+                );
             }
         }
     }
@@ -2074,7 +2081,12 @@ mod samplerate_cycle238 {
             let ctx = inkwell::context::Context::create();
             let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
                 .expect_err("refused");
-            assert!(e.contains("`samplerate~`") && e.contains("`block~`"), "{:?}: {}", m, e);
+            assert!(
+                e.contains("`samplerate~`") && e.contains("`block~`"),
+                "{:?}: {}",
+                m,
+                e
+            );
         }
     }
 

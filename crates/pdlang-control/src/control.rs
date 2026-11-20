@@ -288,10 +288,10 @@ pub(crate) use hvinit::{
 };
 /// Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule.
 mod ctlexpr;
-/// Vanilla Pd's `vu` in libpd / pdlang mode (g_vumeter.c), on the run-time queue.
-mod vu;
 /// Vanilla Pd's `samplerate~` in libpd / pdlang mode (d_ugen.c), on the run-time queue.
 mod samplerate;
+/// Vanilla Pd's `vu` in libpd / pdlang mode (g_vumeter.c), on the run-time queue.
+mod vu;
 pub(in crate::control) use ctlexpr::{check_expr_boxes, expr_connected_in, is_expr_obj};
 pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL};
 /// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.

@@ -271,7 +271,11 @@ impl ControlPlan {
             return tabw_queue_plan(patch);
         }
         // And a `samplerate~`: its output is the queue's run-time `(float) sr` (samplerate.rs).
-        if patch.compat.follows_pd() && patch.nodes.iter().any(super::samplerate::is_pd_samplerate_box)
+        if patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(super::samplerate::is_pd_samplerate_box)
         {
             return tabw_queue_plan(patch);
         }

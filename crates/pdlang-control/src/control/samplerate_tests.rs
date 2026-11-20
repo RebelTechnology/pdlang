@@ -103,7 +103,11 @@ fn prints_the_host_rate_at_every_rate() {
 fn the_class_check_passes_in_the_pd_modes_and_hvcc_keeps_its_route() {
     for mode in PD_MODES {
         let p = simple("", "", mode);
-        assert!(check_lowered_classes(&desugar_gui(&p)).is_ok(), "{:?}", mode);
+        assert!(
+            check_lowered_classes(&desugar_gui(&p)).is_ok(),
+            "{:?}",
+            mode
+        );
         // the renamed box: not a signal object, a queue plan
         let d = desugar_gui(&p);
         assert!(d.nodes.iter().any(is_pd_samplerate_box));
@@ -145,8 +149,18 @@ fn the_output_is_a_value_like_any_float() {
             let sr32 = sr as f32;
             let got = floats(&p, sr);
             let want = |l: &str, v: f32| (l.to_string(), v.to_bits());
-            assert!(got.contains(&want("K", sr32 / 1000.0)), "{:?}: {:?}", sr, got);
-            assert!(got.contains(&want("M", sr32 * 0.001)), "{:?}: {:?}", sr, got);
+            assert!(
+                got.contains(&want("K", sr32 / 1000.0)),
+                "{:?}: {:?}",
+                sr,
+                got
+            );
+            assert!(
+                got.contains(&want("M", sr32 * 0.001)),
+                "{:?}: {:?}",
+                sr,
+                got
+            );
             assert!(got.contains(&want("F", sr32)), "{:?}: {:?}", sr, got);
         }
     }
@@ -165,7 +179,12 @@ fn several_and_repeated_bangs_each_print() {
         let got = floats(&p, 22050.0);
         let sr = 22050.0f32.to_bits();
         // trigger fires right to left
-        assert_eq!(got, vec![("B".to_string(), sr), ("A".to_string(), sr)], "{:?}", mode);
+        assert_eq!(
+            got,
+            vec![("B".to_string(), sr), ("A".to_string(), sr)],
+            "{:?}",
+            mode
+        );
     }
 }
 
@@ -201,7 +220,11 @@ fn only_a_bang_is_a_method() {
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
             mode,
         );
-        assert!(refusal(&p).contains("`samplerate~` takes a bang only"), "{:?}", mode);
+        assert!(
+            refusal(&p).contains("control: `samplerate~` (node 2): takes a bang only"),
+            "{:?}",
+            mode
+        );
         // a bang from a message box, a `t b`, and the empty list are bangs
         for src in ["#X msg 0 0 bang;\n", "#X obj 0 0 t b;\n"] {
             let p = pt(
@@ -220,7 +243,11 @@ fn only_a_bang_is_a_method() {
              #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
             mode,
         );
-        assert!(refusal(&p).contains("`samplerate~` has no inlet but the first"), "{:?}", mode);
+        assert!(
+            refusal(&p).contains("control: `samplerate~` (node 1): has no inlet but the first"),
+            "{:?}",
+            mode
+        );
     }
 }
 
@@ -259,7 +286,14 @@ fn the_block_factor_is_pds_product_over_the_canvas_chain() {
             let p = nested(SUB_OUTER, &sub_inner(blocks), SUB_WIRES, mode);
             for sr in RATES {
                 let want = ((sr as f32) * factor).to_bits();
-                assert_eq!(floats(&p, sr), vec![("K".to_string(), want)], "{:?} `{}` {}", mode, blocks, sr);
+                assert_eq!(
+                    floats(&p, sr),
+                    vec![("K".to_string(), want)],
+                    "{:?} `{}` {}",
+                    mode,
+                    blocks,
+                    sr
+                );
             }
         }
     }
@@ -335,7 +369,9 @@ fn a_block_the_product_would_not_be_exact_for_is_refused_by_name() {
             let p = nested(SUB_OUTER, &sub_inner(blocks), SUB_WIRES, mode);
             let e = refusal(&p);
             assert!(
-                e.contains(SAMPLERATE_BLOCK_REFUSAL) && e.contains("`block~` (node 1048"),
+                e.starts_with("control: `samplerate~` (node 1048")
+                    && e.contains(SAMPLERATE_BLOCK_REFUSAL)
+                    && e.contains("`block~` (node 1048"),
                 "{:?} `{}`: {}",
                 mode,
                 blocks,

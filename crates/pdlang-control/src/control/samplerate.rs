@@ -16,7 +16,7 @@
 //! would coerce or reject (a symbol argument, an up- or down-sampling that is not a power of two) makes the box
 //! refused by name instead, as does an owner canvas whose chain the front end did not record.
 
-use super::{cerr, Arg, BinOp, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV};
+use super::{Arg, BinOp, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV};
 
 #[cfg(test)]
 #[path = "samplerate_tests.rs"]
@@ -27,12 +27,17 @@ pub(crate) const PD_SAMPLERATE: &str = "@pd samplerate";
 
 /// A message `samplerate~` has no method for (Pd posts an error and outputs nothing).
 pub(crate) const SAMPLERATE_NO_METHOD_REFUSAL: &str =
-    "`samplerate~` takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered";
+    "takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered";
+
+/// A refusal of the box `n` under the class name Pd (and the patch) knows it by, not the generated one.
+pub(crate) fn err(n: &Node, what: &str) -> String {
+    format!("control: `samplerate~` (node {}): {}", n.index, what)
+}
 
 /// The prefix of the refusal for a `block~` / `switch~` whose rate factor is not built.
 pub(crate) const SAMPLERATE_BLOCK_REFUSAL: &str =
-    "`samplerate~` multiplies the sample rate by the up- and down-sampling of the `block~` / `switch~` in its canvas \
-     and in each owner canvas; this one is not built:";
+    "multiplies the sample rate by the up- and down-sampling of the `block~` / `switch~` in its canvas and in each \
+     owner canvas; this one is not built:";
 
 /// Is `n` a `samplerate~` box [`lower_pd_samplerate`] renamed?
 pub(crate) fn is_pd_samplerate_box(n: &Node) -> bool {
@@ -66,14 +71,7 @@ fn pow2(x: i64) -> bool {
 /// `(upsample, downsample)` of a `block~` / `switch~` box as `block_set` computes them from its third argument, or
 /// the reason Pd would coerce or reject it.
 fn block_factors(n: &Node) -> Result<(i64, i64), String> {
-    let shown = |why: &str| {
-        format!(
-            "`{}` (node {}) {}",
-            n.name,
-            n.index,
-            why
-        )
-    };
+    let shown = |why: &str| format!("`{}` (node {}) {}", n.name, n.index, why);
     if n.args.iter().take(4).any(|a| matches!(a, Arg::Sym(_))) {
         return Err(shown("has a symbol where Pd wants a float"));
     }
@@ -190,10 +188,10 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         if let Some(why) = refusal(n) {
-            return Err(cerr(n, &why));
+            return Err(err(n, &why));
         }
         if inlet > 0 {
-            return Err(cerr(n, "`samplerate~` has no inlet but the first"));
+            return Err(err(n, "has no inlet but the first"));
         }
         // `pd_defaultlist`: a list of no atom is a bang; a leading `list` selector is the same.
         let body: &[QAtom] = match msg {
@@ -211,7 +209,7 @@ impl<'a> QSim<'a> {
                 };
                 self.emit(node, 0, &[QAtom::F(v)], out, depth)
             }
-            _ => Err(cerr(n, SAMPLERATE_NO_METHOD_REFUSAL)),
+            _ => Err(err(n, SAMPLERATE_NO_METHOD_REFUSAL)),
         }
     }
 }

@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 237
+Last updated: cycle 238
 
 ## Legend
 
@@ -136,6 +136,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
 | `hdl` `vdl` | old dial (list output) | none | — | — |
 | `bang~` | bang per process() call | subset | trace | trace |
+| `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
 | `midiin` `midirealtimein` | raw MIDI input | subset | trace | trace |
 | `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | subset | trace | trace |
@@ -298,6 +299,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A bare `tgl` `hsl` `vsl` `nbx` `hradio` `vradio` (no creation arguments) as Pd's defaults | PASS |
 | `vu` as Pd's: rounded to hundredths in double, the int range, bad floats ignored, a bang sends the peak then the rms, starts at -101 | PASS |
 | A `receive` message, a bang or symbol into a `vu`'s right inlet, a list whose second atom is no float | refused |
+| `samplerate~` as Pd's: a bang sends the host's rate times the up- and down-sampling of the `block~` / `switch~` of its canvas and owners | PASS |
+| A float, symbol or list into `samplerate~`; a `block~` / `switch~` around it with a symbol argument or a sampling that is no power of two | refused |
 | `hdl` / `vdl` (Pd's old dial: `x_compat` list output) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |

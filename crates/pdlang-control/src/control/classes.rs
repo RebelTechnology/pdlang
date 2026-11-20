@@ -776,7 +776,7 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         }
         if super::samplerate::is_pd_samplerate_box(n) && patch.compat.follows_pd() {
             if let Some(why) = super::samplerate::refusal(n) {
-                return Err(cerr(n, &why));
+                return Err(super::samplerate::err(n, &why));
             }
             continue;
         }
