@@ -1,8 +1,16 @@
-//! `fft~` and `ifft~`: Pd's complex transforms over the tick (`src/d_fft.c:84-141`, `mayer_fft` / `mayer_ifft` of
-//! `src/d_fft_fftsg.c`), unnormalised, as block units (`lower/unit.rs`).
+//! `fft~`, `ifft~`, `rfft~` and `rifft~`: Pd's transforms over the tick (`src/d_fft.c:84-320`, `mayer_fft` /
+//! `mayer_ifft` / `mayer_realfft` / `mayer_realifft` of `src/d_fft_fftsg.c`), unnormalised, as block units
+//! (`lower/unit.rs`).
 //!
-//! Both read the real part from signal inlet 0 and the imaginary part from inlet 1 and write two signal outlets.
-//! The forward transform is `X[k] = sum x[j] exp(-2 pi i j k / N)`, the inverse the same with `+`, no scaling.
+//! `fft~` and `ifft~` read the real part from signal inlet 0 and the imaginary part from inlet 1 and write two signal
+//! outlets. The forward transform is `X[k] = sum x[j] exp(-2 pi i j k / N)`, the inverse the same with `+`, no scaling.
+//!
+//! `rfft~` takes one real signal and writes the half spectrum: bins `0..=N/2` of the real part at outlet 0 and bins
+//! `1..N/2` of the imaginary part at outlet 1, every other sample of both zero. `rifft~` reads that half spectrum from
+//! its two inlets (the imaginary parts of bins 0 and `N/2`, and everything above bin `N/2`, are ignored), rebuilds the
+//! Hermitian spectrum and writes the real signal, scaled as the complex inverse (`x[j] = sum X[k] exp(+2 pi i j k / N)`,
+//! no `1/N`). Both run the complex emitter over the full `N` points on the real signal or the Hermitian spectrum: the
+//! results are those of Pd's real transform up to the rounding of a different binary64 algorithm.
 //!
 //! One emitter, [`emit_fft`], writes an iterative radix-2 decimation-in-time transform over `N` points, any power
 //! of two from 4 up. The internal float type is a parameter ([`KernelFloat`]): binary64 reproduces the double
@@ -28,6 +36,32 @@ pub(in crate::lower) fn fft_body(call: &UnitCall<'_, '_>) {
 /// The body of `ifft~`: the unnormalised inverse transform of the tick's `TICK` points.
 pub(in crate::lower) fn ifft_body(call: &UnitCall<'_, '_>) {
     emit_call(call, true);
+}
+
+/// The body of `rfft~`: the half spectrum of the tick's real signal.
+pub(in crate::lower) fn rfft_body(call: &UnitCall<'_, '_>) {
+    emit_rfft(
+        call.ctx,
+        call.module,
+        call.builder,
+        call.float,
+        TICK as usize,
+        call.ins[0],
+        [call.outs[0], call.outs[1]],
+    );
+}
+
+/// The body of `rifft~`: the real signal of the tick's half spectrum.
+pub(in crate::lower) fn rifft_body(call: &UnitCall<'_, '_>) {
+    emit_rifft(
+        call.ctx,
+        call.module,
+        call.builder,
+        call.float,
+        TICK as usize,
+        [call.ins[0], call.ins[1]],
+        call.outs[0],
+    );
 }
 
 fn emit_call(call: &UnitCall<'_, '_>, inverse: bool) {
@@ -62,7 +96,7 @@ fn twiddle(k: usize, n: usize) -> (f64, f64) {
 }
 
 /// The constant global `name` holding `init`, created the first time the module asks for it.
-fn const_table<'ctx, T: BasicType<'ctx>>(
+pub(super) fn const_table<'ctx, T: BasicType<'ctx>>(
     module: &Module<'ctx>,
     name: &str,
     ty: T,
@@ -80,7 +114,7 @@ fn const_table<'ctx, T: BasicType<'ctx>>(
 }
 
 /// `for i in start..end { body(i) }` over i32, the builder left after the loop.
-fn for_range<'ctx>(
+pub(super) fn for_range<'ctx>(
     ctx: &'ctx Context,
     builder: &Builder<'ctx>,
     func: FunctionValue<'ctx>,
@@ -115,7 +149,7 @@ fn for_range<'ctx>(
 }
 
 /// The element `idx` of the array of `ty` at `base`.
-fn elem<'ctx>(
+pub(super) fn elem<'ctx>(
     builder: &Builder<'ctx>,
     ty: impl BasicType<'ctx>,
     base: PointerValue<'ctx>,
@@ -126,7 +160,7 @@ fn elem<'ctx>(
     unsafe { builder.build_in_bounds_gep(ty, base, &[idx], name) }.unwrap()
 }
 
-fn load_f<'ctx>(
+pub(super) fn load_f<'ctx>(
     builder: &Builder<'ctx>,
     ty: FloatType<'ctx>,
     p: PointerValue<'ctx>,
@@ -137,7 +171,7 @@ fn load_f<'ctx>(
     v.into_float_value()
 }
 
-fn store_f<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, v: FloatValue<'ctx>) {
+pub(super) fn store_f<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, v: FloatValue<'ctx>) {
     builder.build_store(p, v).unwrap().set_alignment(4).unwrap();
 }
 
@@ -310,4 +344,138 @@ pub(in crate::lower) fn emit_fft<'ctx>(
             narrow(builder, yi),
         );
     });
+}
+
+/// The builder's function and the `i32` / `f32` types the real transforms store with.
+fn real_env<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+) -> (
+    FunctionValue<'ctx>,
+    inkwell::types::IntType<'ctx>,
+    FloatType<'ctx>,
+) {
+    let func = builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .expect("builder is inside a function");
+    (func, ctx.i32_type(), ctx.f32_type())
+}
+
+/// Emit `rfft~` over `n` points (a power of two of at least 4): the half spectrum of the real vector `input` into
+/// `outs` (real part, imaginary part), at the builder's position, which is left after it. The transform is the
+/// complex one over `n` points of `input` and a constant zero vector; the samples Pd leaves zero are stored zero.
+pub(in crate::lower) fn emit_rfft<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    float: KernelFloat,
+    n: usize,
+    input: PointerValue<'ctx>,
+    outs: [PointerValue<'ctx>; 2],
+) {
+    let (func, i32t, f32t) = real_env(ctx, builder);
+    let c32 = |v: u64| i32t.const_int(v, false);
+    let zeros = const_table(
+        module,
+        &format!("pdlang_fft_zero{}", n),
+        f32t,
+        f32t.const_array(&vec![f32t.const_zero(); n]),
+    );
+    emit_fft(ctx, module, builder, float, n, false, [input, zeros], outs);
+    let half = n as u64 / 2;
+    // The real outlet holds bins 0..=n/2; the imaginary one bins 1..n/2 (bins 0 and n/2 of a real signal are real).
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rfft.rehi",
+        c32(half + 1),
+        c32(n as u64),
+        &mut |i| {
+            store_f(
+                builder,
+                elem(builder, f32t, outs[0], i, "rfft.re"),
+                f32t.const_zero(),
+            );
+        },
+    );
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rfft.imhi",
+        c32(half),
+        c32(n as u64),
+        &mut |i| {
+            store_f(
+                builder,
+                elem(builder, f32t, outs[1], i, "rfft.imh"),
+                f32t.const_zero(),
+            );
+        },
+    );
+    store_f(builder, outs[1], f32t.const_zero());
+}
+
+/// Emit `rifft~` over `n` points: the real vector `out` of the half spectrum `ins` (real part, imaginary part), at the
+/// builder's position, which is left after it. Bins above `n/2` and the imaginary parts of bins 0 and `n/2` are not
+/// read: the spectrum is rebuilt Hermitian, `X[n-k] = conj X[k]`, and its unnormalised inverse transform is the output.
+pub(in crate::lower) fn emit_rifft<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    float: KernelFloat,
+    n: usize,
+    ins: [PointerValue<'ctx>; 2],
+    out: PointerValue<'ctx>,
+) {
+    let (func, i32t, f32t) = real_env(ctx, builder);
+    let c32 = |v: u64| i32t.const_int(v, false);
+    let half = n as u64 / 2;
+    let vec_t = f32t.array_type(n as u32);
+    let (tr, ti, sink) = (
+        entry_alloca(builder, vec_t, "rifft.tr"),
+        entry_alloca(builder, vec_t, "rifft.ti"),
+        entry_alloca(builder, vec_t, "rifft.sink"),
+    );
+    let n_i = c32(n as u64);
+    let at = |base: PointerValue<'ctx>, i: IntValue<'ctx>| elem(builder, f32t, base, i, "rifft.p");
+    // bins 0..=n/2 of the real part
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rifft.re",
+        c32(0),
+        c32(half + 1),
+        &mut |k| {
+            let v = load_f(builder, f32t, at(ins[0], k), "rifft.rek");
+            store_f(builder, at(tr, k), v);
+        },
+    );
+    // bins 1..n/2 and their conjugates at n-k
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rifft.conj",
+        c32(1),
+        c32(half),
+        &mut |k| {
+            let nk = builder.build_int_sub(n_i, k, "rifft.nk").unwrap();
+            let re = load_f(builder, f32t, at(ins[0], k), "rifft.rec");
+            let im = load_f(builder, f32t, at(ins[1], k), "rifft.imc");
+            store_f(builder, at(tr, nk), re);
+            store_f(builder, at(ti, k), im);
+            store_f(
+                builder,
+                at(ti, nk),
+                builder.build_float_neg(im, "rifft.neg").unwrap(),
+            );
+        },
+    );
+    store_f(builder, at(ti, c32(0)), f32t.const_zero());
+    store_f(builder, at(ti, c32(half)), f32t.const_zero());
+    emit_fft(ctx, module, builder, float, n, true, [tr, ti], [out, sink]);
 }

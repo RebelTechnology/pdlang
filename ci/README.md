@@ -94,7 +94,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr` `[control_vectors.py args]` | The control-vector legs (below). | yes | ~26 s (`cyclone`) |
 | `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
-| `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
+| `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -215,13 +215,14 @@ In order, each leg failing the tier:
   time, `set` re-targeting) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
   needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
-- **blockunit-pd**: the block units `fft~` and `ifft~` (`crates/pdlang-codegen/src/lower/unit.rs`) on
+- **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) on
   `harness/testdata/blockunit-cycle243/probes` (`BLOCKUNIT_PD_PROBES`), at least 8 rows per prefix, in
   libpd and pdlang mode. Every row audible, line-exact in its print trace, at least 120 dB vs libpd
   (`BLOCKUNIT_PD_BAR`) and not below the dB `harness/baselines/blockunit-pd-<mode>.txt` holds for it
   (`inf` held: inf). `vanobj-pd`'s inf bar does not fit: pdlang mode's kernel is binary32 (the
   deviation `fft-float`, `docs/DESIGN-compat.md`) and libpd mode's binary64 kernel is not Ooura's own,
-  so a few results that cancel to near zero round to a neighbouring binary32. A row above its held dB is
+  so a few results that cancel to near zero round to a neighbouring binary32; and `framp~`'s amplitude outlet
+  takes libpd.a's vectorised `rsqrtps` square root (one binary32 ulp off the IEEE one the unit emits). A row above its held dB is
   reported as `improved`; raise the list by hand, never to hide a fall. `BLOCKUNIT_PD_BASELINES`
   replaces the lists' directory, for testing the check (pass it inside the container:
   `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).

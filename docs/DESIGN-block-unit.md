@@ -449,6 +449,19 @@ rifft of a hand spectrum; the packed layout (bin 0, bin `n/2` real only); framp~
 outlets); framp~ with a silent input (the `pow > 1e-19` branch); rfft~ with its right inlet's imaginary half-spectrum; rfft~ in series
 with a gain and `rifft~`. DoD as BT2 for the three classes. Exit rows: all five `fft~` family rows lowered.
 
+*Built.* `rfft~` and `rifft~` run `emit_fft` over the full 64 points (`lower/unit/fft.rs`: `emit_rfft` feeds the real signal and a
+constant zero vector, then stores Pd's zeros above bin 32 and at the imaginary outlet's bins 0 and 32; `emit_rifft` rebuilds the
+Hermitian spectrum from bins 0..=32 and `-im` mirrored, ignoring the imaginary parts of bins 0 and 32 and everything above bin 32);
+a packed real transform would halve the arithmetic and is not done. `framp~` (`lower/unit/framp.rs`) is Pd's loop as a binary32
+loop over samples 1..=30 with selects for the two branches, `pow > 1e-19` compared as a double, then `llvm.sqrt.f32`; it has no
+float deviation, so it is the same code in every mode. `fft-float` covers `rfft~` / `rifft~`. A float on inlet 0 (and inlet 1) of
+all five classes becomes a message-fed `sig~` in `insert_binop_vars`. Measured on `blockunit-pd` (13 `p244` rows and
+`p243m_floatleft`): pdlang mode 137.26 .. 147.97 dB (`p244g_frampsilent` inf); libpd mode 2 rows inf (`p244a_rfftosc`,
+`p244g_frampsilent`), the rows with a transform 176.94 .. 324.68 dB (an ulp where a result cancels: the radix-2 kernel is not
+Ooura's `rdft`), and the three rows through `framp~`'s amplitude outlet 144.78 .. 147.03 dB: libpd.a's `-ffast-math` `sigsqrt_perform`
+is vectorised with `rsqrtps` and a Newton step, one binary32 ulp from the IEEE square root, on 808 of 48128 samples of `p244m`
+(`framp~` alone). All 14 rows have line-exact traces in both modes.
+
 **BT4 (~150 calls): the reblocked canvas.** Static `block~ N [overlap]` / `switch~ N [overlap]` regions (`N` a multiple of 64,
 `>= 64 * overlap`, no resampling, no offset, no run-time `set`; a load-time constant `set N O` folds in). Rule: `src/d_ugen.c:1113-1162`,
 `:1217-1246`, `:1259-1280`, `:1333-1334`, `src/g_io.c:198-309`, `:457-666`. Codegen step (rings): `abi.rs`, `rt.rs`, `build.rs`, `eval.rs`,

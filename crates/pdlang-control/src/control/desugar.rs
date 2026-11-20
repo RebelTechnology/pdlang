@@ -923,7 +923,17 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         // Cycle 90: + the six cyclone comparisons (the same `PdBinopObject`, quotes90 CY01 CY02); their control-only
         // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars` (cycle 57).
         let cmp = crate::cyclone_classes::is_cyclone_comparison(&n.name);
-        if n.kind != NodeKind::Object || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp) {
+        // libpd / pdlang mode: the FFT-family block units (lower/unit.rs) take a float on a signal inlet as a
+        // constant signal (Pd's `inlet_float` on a signal inlet: the main inlet 0, and the `inlet_new(.., &s_signal,
+        // &s_signal)` inlet 1), the same message-driven `sig~` as a binop's.
+        let unit = patch.compat.follows_pd()
+            && matches!(
+                n.name.as_str(),
+                "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~"
+            );
+        if n.kind != NodeKind::Object
+            || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
+        {
             continue;
         }
         let ins = |inlet: usize| -> Vec<&Edge> {
@@ -955,7 +965,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         if ctl_only(&right) {
             if n.args.is_empty() {
                 todo.push((n.index, 1, 0.0, false));
-            } else if n.args.len() == 1 || cmp {
+            } else if (n.args.len() == 1 || cmp) && !unit {
                 // Cycle 90 (B78 BF-31, quotes90 CY02 CY05): a comparison reads only obj_args[0] (an extra argument
                 // is ignored, batch 19 lt14), and an unconnected left inlet is pd2hv's `var 0`, a signal.
                 let left_sig = left_ctl

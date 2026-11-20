@@ -657,8 +657,8 @@ fn every_unknown_class_is_reported_and_known_ones_are_not() {
 #[test]
 fn a_known_class_that_is_not_lowered_says_unsupported() {
     let d = Dir::new("unsupported");
-    // Cycle 142: `fexpr~` is lowered in the default (pdlang) mode; `rfft~` stays refused in every mode.
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 rfft~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    // `lrshift~` is a class pdlang knows and does not lower, in every mode.
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 lrshift~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("c03_expr.pd", src);
     let pd = "c03_expr.pd";
     let (rc, out, err) = drive_in(&d, &[pd, "-o", "x.o"]);
@@ -668,7 +668,7 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:3:14: error: unsupported object class 'rfft~': pdlang does not lower it yet",
+            "{}:3:14: error: unsupported object class 'lrshift~': pdlang does not lower it yet",
             pd
         )
     );

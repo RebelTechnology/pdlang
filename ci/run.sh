@@ -100,7 +100,7 @@
 #                     # hvcc mode vs hvcc (>= 90 dB); vanilla Pd objects (value, switch~, array, run-time tables)
 #                     # vs libpd (inf dB, traces line-exact)
 #   ci/run.sh blockunit-pd
-#                     # GATED, a leg of `full` after vanobj-pd: the block units (fft~, ifft~) in the pd modes vs
+#                     # GATED, a leg of `full` after vanobj-pd: the block units (fft~, ifft~, rfft~, rifft~, framp~) in the pd modes vs
 #                     # libpd: every row >= 120 dB with a line-exact trace and not below the dB held in
 #                     # harness/baselines/blockunit-pd-<mode>.txt
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
@@ -469,7 +469,7 @@ full () {
   tabsig_pd_run "$BIN"  # table signal objects (tabread~, tabwrite~, tabosc4~, tabplay~) vs libpd, inf dB
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
   vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
-  blockunit_pd_run "$BIN"  # block units (fft~, ifft~) vs libpd, >= 120 dB and the held dB, traces line-exact
+  blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -1872,8 +1872,8 @@ vanobj_pd () {
   say "vanobj-pd tier: PASS"
 }
 
-# blockunit-pd: GATED, a leg of `full` after vanobj-pd. The block units (`fft~`, `ifft~`: lower/unit.rs) in libpd /
-# pdlang mode vs libpd. Every probe of $BLOCKUNIT_PD_PROBES (one folder per row, its main file <row>/<row>.pd, a host
+# blockunit-pd: GATED, a leg of `full` after vanobj-pd. The block units (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`:
+# lower/unit.rs) in libpd / pdlang mode vs libpd. Every probe of $BLOCKUNIT_PD_PROBES (one folder per row, its main file <row>/<row>.pd, a host
 # event list beside it as <row>.events.txt) goes through harness/plibpd.py and must be audible with a line-exact print
 # trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least $BLOCKUNIT_PD_BAR (120) and not below
 # the dB harness/baselines/blockunit-pd-<mode>.txt holds for it (`inf` held means inf). vanobj-pd's bar (inf dB) does
@@ -1885,7 +1885,12 @@ vanobj_pd () {
 #         inlet, the inverse of a ramp and a sine spectrum, a Hann-windowed sine, both outlets on both channels, the
 #         tap (an osc~ into the unit and the dac~), two units in series (levels 0 and 1), the unit inside a
 #         delwrite~ / delread~ loop of 128 samples, a sig~ constant, a host message ([r fq]) and a metro driving the
-#         osc~ frequency into the unit
+#         osc~ frequency into the unit, and a float (a message box) on the left inlet
+#   p244  rfft~ / rifft~ / framp~: the half spectrum of a sine, rfft~ -> rifft~ (gain 1/64), the inverse of a ramp and a
+#         sine half spectrum, the packed layout at bin 0 and bin 32, framp~ of an rfft~ (both outlets), of a faint
+#         spectrum (both sides of its `pow > 1e-19` test), of silence and of two oscillators, a spectral gain, a signal
+#         in the imaginary inlet, the pair inside a delwrite~ / delread~ loop of 128 samples, a host message into the
+#         osc~ frequency and a float on rifft~'s left inlet
 BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"

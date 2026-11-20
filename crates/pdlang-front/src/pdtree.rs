@@ -1343,7 +1343,7 @@ const SIGNAL_OUTLET_CLASSES: &[&str] = &[
     "mtof~", "ftom~", "dbtorms~", "rmstodb~", "powtodb~", "dbtopow~", "lop~", "hip~", "bp~", "vcf~",
     "slop~", "biquad~", "rpole~", "rzero~", "rzero_rev~", "cpole~", "czero~", "czero_rev~", "line~",
     "vline~", "delread~", "delread4~", "vd~", "tabread~", "tabread4~", "adc~", "r~", "receive~",
-    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~", "fft~", "ifft~",
+    "catch~", "==~", "!=~", ">~", "<~", ">=~", "<=~", "fft~", "ifft~", "rfft~", "rifft~", "framp~",
 ];
 
 /// Classes of vanilla Pd / hvcc with NO signal inlet: every inlet takes messages only. Again short
@@ -5629,6 +5629,19 @@ mod cli97_tests {
         assert_eq!(s[1].dst_text, "message box");
         // a user abstraction of that name shadows the built-in
         assert!(signal_into_control(&f, &["print".to_string(), "osc~".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn every_outlet_of_the_fft_family_is_a_signal_outlet() {
+        for class in ["fft~", "ifft~", "rfft~", "rifft~", "framp~"] {
+            let f = tree(&format!(
+                "#X obj 30 30 {};\n#X obj 30 70 print c;\n#X connect 0 0 1 0;\n#X connect 0 1 1 0;\n",
+                class
+            ));
+            let s = signal_into_control(&f, &[]);
+            assert_eq!(s.len(), 2, "{}", class);
+            assert_eq!(s[0].src_class, class);
+        }
     }
 
     #[test]
