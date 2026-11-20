@@ -658,7 +658,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `tabplay~`: `tabplay~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
 - `tabread~`: `tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
 - `tabread4~`: `tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
-- `tabreceive~`: `tabreceive~` (object 4): pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes or that one `tabsend~` writes: a message from
+- `tabreceive~`: `tabreceive~` (object 4): pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes: a message from object 0 reaches its inlet (its
 - `tabread`: `tabread` (object 4): `tabread` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `tabread4`: `tabread4` (object 4): `tabread4` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `tabwrite`: `tabwrite` (object 4): `tabwrite` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
