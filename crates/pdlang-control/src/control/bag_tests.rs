@@ -35,7 +35,6 @@ fn qprints(p: &Patch) -> Vec<String> {
                     TVal::F(f) => format!("{}", f),
                     TVal::S(s) => s.clone(),
                     TVal::Bang => "bang".to_string(),
-                    a => format!("{:?}", a),
                 })
                 .collect();
             format!("@{} {}: {}", t, label, v.join(" "))
