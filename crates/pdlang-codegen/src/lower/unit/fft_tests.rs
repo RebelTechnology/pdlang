@@ -891,7 +891,9 @@ fn framp_patch_is_pds_loop_over_the_spectrum_of_the_osc() {
         HEAD
     );
     for mode in MODES {
-        let s = render(&spectrum, mode, &[128]);
+        // the spectrum framp~ reads is the binary64 transform's in both modes (a patch with framp~ keeps it in pdlang
+        // mode), which the patch without framp~ renders in libpd mode
+        let s = render(&spectrum, CompatMode::Libpd, &[128]);
         let got = render(&full, mode, &[128]);
         for t in 0..2 {
             let r = t * 64..t * 64 + 64;
@@ -951,6 +953,61 @@ fn the_kernel_float_of_the_real_transforms_follows_the_mode_and_the_precision() 
     for t in [&lp, &pd, &single] {
         assert!(!t.contains("pdlang_fft_tw") && t.contains("llvm.sqrt.f32"));
         assert!(t.contains("fpext float"), "the double comparison of pow");
+    }
+}
+
+/// `osc~ -> rfft~ -> framp~ -> rifft~` and `osc~ -> fft~ -> ifft~`, all four transforms of the family beside one `framp~`
+/// (`with_framp`), or the same chains with `framp~` left out of the first one.
+fn transforms_beside_framp(with_framp: bool) -> String {
+    let (middle, wires) = if with_framp {
+        (
+            "#X obj 10 70 framp~;\n",
+            "#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n",
+        )
+    } else {
+        (
+            "#X obj 10 70 +~;\n",
+            "#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 1 1 3 1;\n",
+        )
+    };
+    format!(
+        "{}#X obj 10 10 osc~ 1234;\n#X obj 10 50 rfft~;\n{}#X obj 10 90 rifft~;\n#X obj 110 10 osc~ 777;\n\
+         #X obj 110 50 fft~;\n#X obj 110 90 ifft~;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n{}\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 5 1 6 1;\n#X connect 3 0 7 0;\n#X connect 6 0 7 1;\n",
+        HEAD, middle, wires
+    )
+}
+
+/// Whether `ir` holds the binary64 / binary32 transform tables (`f`: "f64" / "f32").
+fn has_table(ir: &str, f: &str) -> bool {
+    ir.contains(&format!("pdlang_fft_tw64_{}", f))
+}
+
+#[test]
+fn a_patch_with_framp_plans_binary64_transforms_in_pdlang_mode() {
+    // every transform of the family beside the `framp~`, in libpd mode as well
+    let text = transforms_beside_framp(true);
+    for mode in MODES {
+        let t = ir_text(&text, mode);
+        assert!(has_table(&t, "f64") && !has_table(&t, "f32"), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_patch_without_framp_plans_binary32_transforms_in_pdlang_mode() {
+    let text = transforms_beside_framp(false);
+    let t = ir_text(&text, CompatMode::Pdlang);
+    assert!(has_table(&t, "f32") && !has_table(&t, "f64"));
+    let t = ir_text(&text, CompatMode::Libpd);
+    assert!(has_table(&t, "f64") && !has_table(&t, "f32"), "libpd mode");
+}
+
+#[test]
+fn single_precision_plans_binary32_transforms_beside_framp() {
+    let text = transforms_beside_framp(true);
+    for mode in MODES {
+        let t = with_lowering_precision(Precision::Single, || ir_text(&text, mode));
+        assert!(has_table(&t, "f32") && !has_table(&t, "f64"), "{:?}", mode);
     }
 }
 

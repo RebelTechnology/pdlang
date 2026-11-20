@@ -39,9 +39,10 @@ pub(in crate::lower) const COPY_UNIT: &str = "block_unit_copy~";
 /// The float type a unit's kernel computes in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::lower) enum KernelFloat {
-    /// binary32: the pdlang-mode kernel (deviation `fft-float`) and any kernel under `-fprecision=single`.
+    /// binary32: the pdlang-mode kernel (deviation `fft-float`) of a patch without `framp~`, and any kernel under
+    /// `-fprecision=single`.
     F32,
-    /// binary64: what Pd computes in, libpd mode.
+    /// binary64: what Pd computes in: libpd mode, and pdlang mode in a patch that holds `framp~`.
     F64,
 }
 
@@ -272,11 +273,17 @@ pub(in crate::lower) fn build_plan(
             what
         ));
     }
-    let float = if patch.compat.deviates("fft-float") || super::delay::single_precision() {
-        KernelFloat::F32
-    } else {
-        KernelFloat::F64
-    };
+    // `framp~` zeroes a bin on a threshold of its inputs, so a binary32 spectrum moves bins across it: a patch that holds
+    // one keeps Pd's binary64 transforms in pdlang mode.
+    let has_framp = nodes
+        .iter()
+        .any(|&n| patch.node(n).is_some_and(|x| x.name == "framp~"));
+    let float =
+        if super::delay::single_precision() || (patch.compat.deviates("fft-float") && !has_framp) {
+            KernelFloat::F32
+        } else {
+            KernelFloat::F64
+        };
     let mut units: Vec<UnitInst> = Vec::new();
     let (mut n_in, mut n_out) = (0, 0);
     for &node in nodes {
