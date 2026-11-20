@@ -275,6 +275,8 @@ pub(crate) struct Deviation {
 /// 35ea9b65:harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
 /// Cycle 139 (B125): `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
 /// term (docs/DESIGN-compat.md; 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md).
+/// `fft-float`: the block units `fft~` / `ifft~` transform in binary32 where Pd (and libpd mode) use double
+/// (docs/DESIGN-compat.md).
 pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "osc-1word",
@@ -287,6 +289,10 @@ pub(crate) const PDLANG_DEVIATIONS: &[Deviation] = &[
     Deviation {
         name: "vd-float",
         kernel: "vd~ / delread4~",
+    },
+    Deviation {
+        name: "fft-float",
+        kernel: "fft~ / ifft~",
     },
 ];
 
@@ -1368,9 +1374,17 @@ mod tests {
                 Deviation {
                     name: "vd-float",
                     kernel: "vd~ / delread4~"
+                },
+                Deviation {
+                    name: "fft-float",
+                    kernel: "fft~ / ifft~"
                 }
             ]
         );
+        // fft-float, on only in pdlang mode.
+        assert!(CompatMode::Pdlang.deviates("fft-float"));
+        assert!(!CompatMode::Libpd.deviates("fft-float"));
+        assert!(!CompatMode::Hvcc.deviates("fft-float"));
         // Cycle 139 (B125): vd-float, on only in pdlang mode.
         assert!(CompatMode::Pdlang.deviates("vd-float"));
         assert!(!CompatMode::Libpd.deviates("vd-float"));
