@@ -564,7 +564,12 @@ fn run_framp(re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
                 outs: &[p[2], p[3]],
             })
         },
-        [r.as_mut_ptr(), i.as_mut_ptr(), f.as_mut_ptr(), a.as_mut_ptr()],
+        [
+            r.as_mut_ptr(),
+            i.as_mut_ptr(),
+            f.as_mut_ptr(),
+            a.as_mut_ptr(),
+        ],
     );
     (f, a)
 }
@@ -615,7 +620,11 @@ fn rfft_kernel_matches_a_naive_dft_and_packs_like_pd() {
             // the packed layout, bit for bit: zeros above bin n/2 in the real outlet, and in the imaginary outlet
             // at bins 0 and n/2 and above
             for out in [&d, &s] {
-                assert!(out.0[n / 2 + 1..].iter().all(|v| v.to_bits() == 0), "{}", name);
+                assert!(
+                    out.0[n / 2 + 1..].iter().all(|v| v.to_bits() == 0),
+                    "{}",
+                    name
+                );
                 assert_eq!(out.1[0].to_bits(), 0, "{}", name);
                 assert!(out.1[n / 2..].iter().all(|v| v.to_bits() == 0), "{}", name);
             }
@@ -631,7 +640,9 @@ fn rfft_of_a_constant_is_bin_zero_only() {
         assert_eq!(re[0], 32.0, "{:?}", float);
         assert!(re[1..].iter().all(|v| *v == 0.0), "{:?}", float);
         assert!(im.iter().all(|v| *v == 0.0), "{:?}", float);
-        let alt: Vec<f32> = (0..64).map(|i| if i % 2 == 0 { 1.0 } else { -1.0 }).collect();
+        let alt: Vec<f32> = (0..64)
+            .map(|i| if i % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
         let (re, im) = run_rfft(float, 64, &alt);
         assert_eq!(re[32], 64.0, "{:?}", float);
         assert!(re[..32].iter().all(|v| *v == 0.0), "{:?}", float);
@@ -747,7 +758,8 @@ fn framp_ref(re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
 #[test]
 fn framp_is_pds_loop_bit_for_bit() {
     let sine_spec = packed_rdft(&signals(64)[1].1);
-    let scaled = |s: f32, seed: u32| -> Vec<f32> { noise(64, seed).iter().map(|v| v * s).collect() };
+    let scaled =
+        |s: f32, seed: u32| -> Vec<f32> { noise(64, seed).iter().map(|v| v * s).collect() };
     let mut cases: Vec<(&str, Vec<f32>, Vec<f32>)> = vec![
         ("sine spectrum", sine_spec.0, sine_spec.1),
         ("noise", noise(64, 51), noise(64, 52)),
@@ -785,7 +797,12 @@ fn framp_of_a_spectrum_peak_finds_its_frequency() {
     let (re, im) = packed_rdft(&signals(64)[1].1);
     let (f, a) = run_framp(&re, &im);
     let peak = (1..31).max_by(|x, y| a[*x].total_cmp(&a[*y])).unwrap();
-    assert!((f[peak] - 5.37).abs() < 0.2, "frequency {} at bin {}", f[peak], peak);
+    assert!(
+        (f[peak] - 5.37).abs() < 0.2,
+        "frequency {} at bin {}",
+        f[peak],
+        peak
+    );
 }
 
 /// `class` with the unit's inlets fed by `osc~ 1234` (inlet 0) and `osc~ 700` (inlet 1, when it has one).
@@ -827,8 +844,16 @@ fn rfft_and_rifft_patches_are_the_transforms_in_both_modes() {
         let db = snr(&want, &(got[0].0.clone(), got[0].1.clone()));
         assert!(db >= bar(mode), "rfft~ {:?}: {} dB", mode, db);
         assert!(got[0].0[..=32].iter().any(|v| v.abs() > 1.0), "audible");
-        assert!(got[0].0[33..].iter().all(|v| v.to_bits() == 0), "{:?}", mode);
-        assert!(got[0].1[32..].iter().all(|v| v.to_bits() == 0), "{:?}", mode);
+        assert!(
+            got[0].0[33..].iter().all(|v| v.to_bits() == 0),
+            "{:?}",
+            mode
+        );
+        assert!(
+            got[0].1[32..].iter().all(|v| v.to_bits() == 0),
+            "{:?}",
+            mode
+        );
         assert_eq!(got[0].1[0].to_bits(), 0, "{:?}", mode);
         // rifft~ with osc~ 1234 as the real parts and osc~ 700 as the imaginary ones
         let got = render(&unit_of_oscs("rifft~", true), mode, &[64]);
@@ -839,7 +864,12 @@ fn rfft_and_rifft_patches_are_the_transforms_in_both_modes() {
         let one = render(&unit_of_oscs("rifft~", false), mode, &[64]);
         let want = packed_irdft(&x, &zeros(64));
         let db = snr(&(want, zeros(64)), &(one[0].0.clone(), zeros(64)));
-        assert!(db >= bar(mode), "rifft~, no imaginary part, {:?}: {} dB", mode, db);
+        assert!(
+            db >= bar(mode),
+            "rifft~, no imaginary part, {:?}: {} dB",
+            mode,
+            db
+        );
     }
 }
 
@@ -863,7 +893,13 @@ fn framp_patch_is_pds_loop_over_the_spectrum_of_the_osc() {
         for t in 0..2 {
             let r = t * 64..t * 64 + 64;
             let want = framp_ref(&s[0].0[r.clone()], &s[0].1[r.clone()]);
-            assert_eq!(bits(&got[0].0[r.clone()]), bits(&want.0), "{:?} tick {}", mode, t);
+            assert_eq!(
+                bits(&got[0].0[r.clone()]),
+                bits(&want.0),
+                "{:?} tick {}",
+                mode,
+                t
+            );
             assert_eq!(bits(&got[0].1[r]), bits(&want.1), "{:?} tick {}", mode, t);
         }
         assert!(got[0].1[1..31].iter().any(|v| *v != 0.0), "audible");
@@ -892,7 +928,11 @@ fn the_kernel_float_of_the_real_transforms_follows_the_mode_and_the_precision() 
         assert!(has(&pd, "f32") && !has(&pd, "f64"), "{} pdlang mode", class);
         let single =
             with_lowering_precision(Precision::Single, || ir_text(&text, CompatMode::Libpd));
-        assert!(has(&single, "f32") && !has(&single, "f64"), "{} single", class);
+        assert!(
+            has(&single, "f32") && !has(&single, "f64"),
+            "{} single",
+            class
+        );
         for t in [&lp, &pd, &single] {
             for lib in ["@cos", "@sin", "llvm.cos", "llvm.sin", "@pow"] {
                 assert!(!t.contains(lib), "{}: {}", class, lib);
@@ -926,7 +966,11 @@ fn the_new_classes_build_under_single_precision() {
 /// `msg` fed by a loadbang into inlet `inlet` of `class`, the other inlet and the dac as `osc_unit`: a float on a signal
 /// inlet is a constant signal in the pd modes.
 fn float_fed(class: &str, inlet: usize, value: f64) -> String {
-    let second = if class == "rifft~" { "" } else { "#X connect 2 1 3 1;\n" };
+    let second = if class == "rifft~" {
+        ""
+    } else {
+        "#X connect 2 1 3 1;\n"
+    };
     format!(
         "{}#X obj 10 10 loadbang;\n#X msg 10 30 {};\n#X obj 10 50 {};\n#X obj 10 90 dac~;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 {};\n#X connect 2 0 3 0;\n{}",
@@ -966,7 +1010,11 @@ fn a_float_on_the_left_inlet_is_a_constant_signal() {
         // a float on the right inlet is a constant signal as well (ifft~'s imaginary part, to its second outlet)
         let got = render(&float_fed("ifft~", 1, 0.5), mode, &[64]);
         assert_eq!(got[0].1[0], 32.0, "ifft~ right {:?}", mode);
-        assert!(got[0].1[1..].iter().all(|v| *v == 0.0), "ifft~ right {:?}", mode);
+        assert!(
+            got[0].1[1..].iter().all(|v| *v == 0.0),
+            "ifft~ right {:?}",
+            mode
+        );
     }
 }
 
@@ -1005,7 +1053,10 @@ fn the_real_units_are_refused_where_a_cut_tick_cannot_carry_them() {
             );
             let e = refusal(&class_in_sub(class, "switch~"), mode);
             assert!(
-                e.contains(&format!("`{}` inside a `switch~` canvas is not built", class)),
+                e.contains(&format!(
+                    "`{}` inside a `switch~` canvas is not built",
+                    class
+                )),
                 "{:?}: {}",
                 mode,
                 e

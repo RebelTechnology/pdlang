@@ -350,7 +350,11 @@ pub(in crate::lower) fn emit_fft<'ctx>(
 fn real_env<'ctx>(
     ctx: &'ctx Context,
     builder: &Builder<'ctx>,
-) -> (FunctionValue<'ctx>, inkwell::types::IntType<'ctx>, FloatType<'ctx>) {
+) -> (
+    FunctionValue<'ctx>,
+    inkwell::types::IntType<'ctx>,
+    FloatType<'ctx>,
+) {
     let func = builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
@@ -381,12 +385,36 @@ pub(in crate::lower) fn emit_rfft<'ctx>(
     emit_fft(ctx, module, builder, float, n, false, [input, zeros], outs);
     let half = n as u64 / 2;
     // The real outlet holds bins 0..=n/2; the imaginary one bins 1..n/2 (bins 0 and n/2 of a real signal are real).
-    for_range(ctx, builder, func, "rfft.rehi", c32(half + 1), c32(n as u64), &mut |i| {
-        store_f(builder, elem(builder, f32t, outs[0], i, "rfft.re"), f32t.const_zero());
-    });
-    for_range(ctx, builder, func, "rfft.imhi", c32(half), c32(n as u64), &mut |i| {
-        store_f(builder, elem(builder, f32t, outs[1], i, "rfft.imh"), f32t.const_zero());
-    });
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rfft.rehi",
+        c32(half + 1),
+        c32(n as u64),
+        &mut |i| {
+            store_f(
+                builder,
+                elem(builder, f32t, outs[0], i, "rfft.re"),
+                f32t.const_zero(),
+            );
+        },
+    );
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rfft.imhi",
+        c32(half),
+        c32(n as u64),
+        &mut |i| {
+            store_f(
+                builder,
+                elem(builder, f32t, outs[1], i, "rfft.imh"),
+                f32t.const_zero(),
+            );
+        },
+    );
     store_f(builder, outs[1], f32t.const_zero());
 }
 
@@ -414,23 +442,39 @@ pub(in crate::lower) fn emit_rifft<'ctx>(
     let n_i = c32(n as u64);
     let at = |base: PointerValue<'ctx>, i: IntValue<'ctx>| elem(builder, f32t, base, i, "rifft.p");
     // bins 0..=n/2 of the real part
-    for_range(ctx, builder, func, "rifft.re", c32(0), c32(half + 1), &mut |k| {
-        let v = load_f(builder, f32t, at(ins[0], k), "rifft.rek");
-        store_f(builder, at(tr, k), v);
-    });
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rifft.re",
+        c32(0),
+        c32(half + 1),
+        &mut |k| {
+            let v = load_f(builder, f32t, at(ins[0], k), "rifft.rek");
+            store_f(builder, at(tr, k), v);
+        },
+    );
     // bins 1..n/2 and their conjugates at n-k
-    for_range(ctx, builder, func, "rifft.conj", c32(1), c32(half), &mut |k| {
-        let nk = builder.build_int_sub(n_i, k, "rifft.nk").unwrap();
-        let re = load_f(builder, f32t, at(ins[0], k), "rifft.rec");
-        let im = load_f(builder, f32t, at(ins[1], k), "rifft.imc");
-        store_f(builder, at(tr, nk), re);
-        store_f(builder, at(ti, k), im);
-        store_f(
-            builder,
-            at(ti, nk),
-            builder.build_float_neg(im, "rifft.neg").unwrap(),
-        );
-    });
+    for_range(
+        ctx,
+        builder,
+        func,
+        "rifft.conj",
+        c32(1),
+        c32(half),
+        &mut |k| {
+            let nk = builder.build_int_sub(n_i, k, "rifft.nk").unwrap();
+            let re = load_f(builder, f32t, at(ins[0], k), "rifft.rec");
+            let im = load_f(builder, f32t, at(ins[1], k), "rifft.imc");
+            store_f(builder, at(tr, nk), re);
+            store_f(builder, at(ti, k), im);
+            store_f(
+                builder,
+                at(ti, nk),
+                builder.build_float_neg(im, "rifft.neg").unwrap(),
+            );
+        },
+    );
     store_f(builder, at(ti, c32(0)), f32t.const_zero());
     store_f(builder, at(ti, c32(half)), f32t.const_zero());
     emit_fft(ctx, module, builder, float, n, true, [tr, ti], [out, sink]);

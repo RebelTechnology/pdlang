@@ -67,8 +67,8 @@ leg's line `vanilla-inv in-scope <mode>: rows 241, lowered N, not lowered M` (be
   (`fswap` is now read as `swap` in libpd and pdlang mode.)
 - Signal: `switch~` `samplerate~` `bang~` `vline~` `vsnapshot~` `tabsend~` `tabreceive~` `fft~` `ifft~` `rfft~`
   `rifft~` `framp~` `lop~` (a signal cutoff) `slop~` `log~` `rsqrt~` `q8_rsqrt~` `print~`.
-  (`fft~` and `ifft~` are lowered in libpd and pdlang mode as block units over the root's 64-point tick, refused in hvcc
-  mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`. `rfft~` `rifft~` `framp~` are next.)
+  (`fft~` `ifft~` `rfft~` `rifft~` and `framp~` are lowered in libpd and pdlang mode as block units over the root's
+  64-point tick, refused in hvcc mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`.)
 
 ## Priority (recorded use)
 
@@ -96,7 +96,7 @@ steps are `docs/DESIGN-symbols.md`.
 
 Then `clone` (18), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
 reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays
-refused), `rfft~` / `rifft~` (13), `vline~`, `bang~`, `bag`.
+refused), `vline~`, `bang~`, `bag`.
 
 Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
 (an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):
