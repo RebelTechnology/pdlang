@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 245
+Last updated: cycle 246
 
 ## Legend
 
@@ -288,6 +288,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `pow~` as Pd's: 0 to a negative power and a negative base to a non-integer power are 0; `pow` in double, rounded once | PASS |
 | `slop~` as Pd's: clamped increments and limits, both slews, the block-end state flush; `set` refused; a `log~` / `slop~` fan-in sums in DSP order | PASS |
+| `lop~` with a signal cutoff as Pd's: a clamped coefficient per sample, a float beside the signal ignored, the block-end flush; hvcc refuses | PASS |
 | `fft~` `ifft~` as Pd's: unnormalised radix-2 over the 64-point tick, binary64 in libpd mode, binary32 in pdlang mode (`fft-float`) | PASS |
 | `rfft~` `rifft~` as Pd's: the packed half spectrum (zeros above bin 32), `rifft~` unnormalised, binary64 in libpd mode, binary32 in pdlang mode | PASS |
 | `framp~` as Pd's: bins 1-30 by the neighbour formula, `pow > 1e-19`, zeros elsewhere, binary32 and a square root in every mode | PASS |

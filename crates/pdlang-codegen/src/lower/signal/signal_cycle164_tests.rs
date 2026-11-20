@@ -71,6 +71,8 @@ fn filter_kind_composites_are_lop_hip_bp() {
         PdVcf,
         PdLop,
         PdHip,
+        PdSlop,
+        PdLopSig,
         PdRPole,
         PdCPole,
         PdCZero,

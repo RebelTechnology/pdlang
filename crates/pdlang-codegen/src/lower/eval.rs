@@ -1325,7 +1325,8 @@ pub(super) fn eval_node<'ctx>(
                 FilterKind::PdLopSig => {
                     // Pd's siglop_perf_vector; ins = [input, cutoff signal] (resolve), one output. The coefficient is
                     // formed per sample from the cutoff, as the scalar kernel forms its block's.
-                    let g = |j: usize| v[j].expect("pd lop~ signal-cutoff inputs are set (resolve)");
+                    let g =
+                        |j: usize| v[j].expect("pd lop~ signal-cutoff inputs are set (resolve)");
                     let conv = f.k.expect("pd lop~ signal-cutoff slot has k");
                     let coef = pd_lop_coef(builder, f32t, g(1), conv, "pdlopsig_coef");
                     let fb = builder

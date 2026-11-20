@@ -1436,8 +1436,9 @@ pub(super) fn pd_lop_inlets(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut p = patch.clone();
-    p.edges
-        .retain(|e| !(todo.contains(&e.dst_node) && e.dst_inlet == 1 && !lop_signal_edge(patch, e)));
+    p.edges.retain(|e| {
+        !(todo.contains(&e.dst_node) && e.dst_inlet == 1 && !lop_signal_edge(patch, e))
+    });
     p
 }
 
@@ -3449,3 +3450,8 @@ mod powsig_tests;
 #[cfg(test)]
 #[path = "slopsig_tests.rs"]
 mod slopsig_tests;
+
+/// libpd / pdlang mode `lop~` with a signal cutoff (`resolve_lop_sig`, `pd_lop_inlets`, `FilterKind::PdLopSig`).
+#[cfg(test)]
+#[path = "lopsig_tests.rs"]
+mod lopsig_tests;
