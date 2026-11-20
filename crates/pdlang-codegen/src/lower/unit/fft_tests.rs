@@ -706,8 +706,11 @@ fn framp_ref(re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
     let len = re.len();
     let mut n = len / 2;
     let (mut freq, mut amp) = (vec![0f32; len], vec![0f32; len]);
-    let (mut lastreal, mut currentreal, mut nextreal) = (0f32, re[0], re[1]);
-    let (mut lastimag, mut currentimag, mut nextimag) = (0f32, im[0], im[1]);
+    // Pd starts both `last` values at 0; the first pass overwrites them from `current` before they are read
+    let (mut lastreal, mut currentreal, mut nextreal): (f32, f32, f32);
+    let (mut lastimag, mut currentimag, mut nextimag): (f32, f32, f32);
+    (currentreal, nextreal) = (re[0], re[1]);
+    (currentimag, nextimag) = (im[0], im[1]);
     let mut m = n + 1;
     let mut fbin = 1f32;
     let oneovern2 = 1f32 / (n as f32 * n as f32);
@@ -784,7 +787,7 @@ fn framp_is_pds_loop_bit_for_bit() {
             assert!(out[31..].iter().all(|v| v.to_bits() == 0), "{}", name);
             assert_eq!(out[0].to_bits(), 0, "{}", name);
         }
-        zero_amp |= got.1[1..31].iter().any(|v| *v == 0.0);
+        zero_amp |= got.1[1..31].contains(&0.0);
         live_amp |= got.1[1..31].iter().any(|v| *v != 0.0);
     }
     // the cases reach both the live and the silent branch of `pow > 1e-19`
