@@ -345,8 +345,10 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             "`tabwrite~` (node 8) may write it (a second writer".to_string(),
         ),
         (
+            // A `tabsend~` is lowered over a table only `tabreceive~` reads; as the second writer of a table a control
+            // `tabwrite` writes, the control layer's refusal names it and the second writer.
             written(&format!("#X obj 0 0 tabsend~ tt;\n{sig}"), "#X connect 10 0 8 0;\n"),
-            "`tabsend~` (node 8): class `tabsend~` is not lowered".to_string(),
+            "`tabsend~` (node 8) may write it (a second writer".to_string(),
         ),
         (
             written("#X obj 0 0 soundfiler;\n#X msg 0 0 read x.wav tt;\n", "#X connect 9 0 8 0;\n"),

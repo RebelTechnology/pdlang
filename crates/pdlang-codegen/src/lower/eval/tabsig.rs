@@ -111,11 +111,16 @@ const RUNTIME_SENDERS: &[&str] = &["qlist", "textfile"];
 pub(in crate::lower) const TABRECV_REFUSAL: &str =
     "pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes";
 
+/// The diagnostic prefix of every pd-mode `tabsend~` refusal.
+pub(in crate::lower) const TABSEND_REFUSAL: &str =
+    "pdlang lowers `tabsend~` in libpd and pdlang mode only as the one writer of a patch table that only `tabreceive~` \
+     objects read";
+
 fn refuse(src: &pdparse::Node, why: &str) -> String {
-    let prefix = if src.name == "tabreceive~" {
-        TABRECV_REFUSAL
-    } else {
-        TABSIG_REFUSAL
+    let prefix = match src.name.as_str() {
+        "tabreceive~" => TABRECV_REFUSAL,
+        "tabsend~" => TABSEND_REFUSAL,
+        _ => TABSIG_REFUSAL,
     };
     format!("`{}` (node {}): {}: {}", src.name, src.index, prefix, why)
 }
@@ -1269,6 +1274,18 @@ fn table_of(
     name: &str,
     tabsel_names: &[(usize, Vec<String>)],
 ) -> Result<TableData, String> {
+    table_of_skip(patch, reader, name, tabsel_names, None)
+}
+
+/// [`table_of`] that does not count the `tabsend~` node `sent_by` as a writer of the table (the caller, a `tabsend~` or a
+/// `tabreceive~` of the table it writes, checks it).
+fn table_of_skip(
+    patch: &Patch,
+    reader: &pdparse::Node,
+    name: &str,
+    tabsel_names: &[(usize, Vec<String>)],
+    sent_by: Option<usize>,
+) -> Result<TableData, String> {
     let name = name.to_string();
     let writer = tabw_writer(patch, reader, &name, tabsel_names)?;
     let skip = patch
@@ -1282,11 +1299,29 @@ fn table_of(
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
         .map(|n| n.index);
-    let writes = writer_of(patch, &name, skip, false);
+    let writes = writer_of_skip(
+        patch,
+        &name,
+        &skip.into_iter().chain(sent_by).collect::<Vec<_>>(),
+        false,
+    );
     if let Some((n, why)) = writes {
+        // A `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` over a table a `tabsend~` writes would see all 64 new points
+        // from the tick's first sample, as Pd's `tabsend~` writes them in one call.
+        let sent = patch
+            .node(n)
+            .map(|w| w.kind == NodeKind::Object && w.name == "tabsend~")
+            .unwrap_or(false);
+        let more = if sent && reader.name != "tabsend~" && reader.name != "tabreceive~" {
+            " every tick, and only a `tabreceive~` is lowered over such a table: Pd's `tabsend~` writes the tick's 64 \
+             points in one call, so this reader would see all of them from the tick's first sample, which a \
+             per-sample body cannot show"
+        } else {
+            ""
+        };
         return Err(refuse(
             reader,
-            &format!("table `{}`: {} (node {})", name, why, n),
+            &format!("table `{}`: {} (node {}){}", name, why, n, more),
         ));
     }
     let mut found: Vec<Vec<f32>> = Vec::new();
@@ -1440,6 +1475,12 @@ fn table_of(
 /// the `tabwrite~` that names it (cycle 147: checked by [`tabw_writer`] instead). Cycle 160 (w1-mtabsig): `ctl`, the
 /// table is a run-time-written queue table, whose control `tabwrite` / `array` boxes naming it are the queue's.
 fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Option<(usize, String)> {
+    writer_of_skip(patch, name, &skip.into_iter().collect::<Vec<_>>(), ctl)
+}
+
+/// [`writer_of`] that passes over every node of `skip` (a `tabsend~` the caller checks itself, besides the `tabwrite~`).
+/// A `tabsend~` with no argument writes nothing (Pd's empty array name), so it is no writer of any table.
+fn writer_of_skip(patch: &Patch, name: &str, skip: &[usize], ctl: bool) -> Option<(usize, String)> {
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
     // Cycle 169 (w1-sigset): a message box of `set NAME` messages wired only to signal readers' inlet 0
     // (`pd_sigset_box`) re-targets those readers and writes no table.
@@ -1450,7 +1491,10 @@ fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Optio
             && !pdlang_control::control::pd_sigset_box(patch, n)
     });
     for n in &patch.nodes {
-        if Some(n.index) == skip {
+        if skip.contains(&n.index) {
+            continue;
+        }
+        if n.kind == NodeKind::Object && n.name == "tabsend~" && n.args.is_empty() {
             continue;
         }
         if ctl
@@ -3799,14 +3843,18 @@ fn reblocking_box(patch: &Patch) -> Option<&pdparse::Node> {
     })
 }
 
-/// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it: `Ok(Some(points))` for a patch table that nothing
-/// writes, `Ok(None)` for a box with no argument (Pd's empty array name: it outputs zeros and posts no error), or the
-/// refusal naming `tabreceive~` and why the shape is not lowered. `mtabs` is the queue plan's run-time-written tables.
+/// A `tabreceive~`'s table: its load-time points and the node of the `tabsend~` that writes it, if one ([`pd_tabrecv`]).
+type RecvTable = (Rc<[f32]>, Option<usize>);
+
+/// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it, and the `tabsend~` node that writes it, if one:
+/// `Ok(Some((points, sender)))` for a patch table that nothing writes or that one `tabsend~` writes, `Ok(None)` for a box
+/// with no argument (Pd's empty array name: it outputs zeros and posts no error), or the refusal naming `tabreceive~` and
+/// why the shape is not lowered. `mtabs` is the queue plan's run-time-written tables.
 pub(in crate::lower) fn pd_tabrecv(
     patch: &Patch,
     src: &pdparse::Node,
     mtabs: &[(String, u32, u32)],
-) -> Result<Option<Rc<[f32]>>, String> {
+) -> Result<Option<RecvTable>, String> {
     let name = match src.args.as_slice() {
         [] => None,
         [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.clone()),
@@ -3887,12 +3935,60 @@ pub(in crate::lower) fn pd_tabrecv(
     let Some(name) = name else {
         return Ok(None);
     };
-    if let Some((n, why)) = writer_of(patch, &name, None, false) {
+    // The `tabsend~` boxes that name the table: exactly one is the table's writer, lowered by `pd_tabsend`.
+    let senders: Vec<&pdparse::Node> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "tabsend~"
+                && n.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+        })
+        .collect();
+    if senders.len() > 1 {
         return Err(refuse(
             src,
             &format!(
-                "table `{}` is written at run time: {} (node {})",
-                name, why, n
+                "table `{}` is written by {} `tabsend~` objects (nodes {}): two writers of one table are not lowered",
+                name,
+                senders.len(),
+                senders
+                    .iter()
+                    .map(|s| s.index.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+    }
+    let sender = senders.first().map(|s| s.index);
+    if let Some(s) = senders.first() {
+        if s.args.len() != 1 {
+            return Err(refuse(
+                src,
+                &format!(
+                    "`tabsend~` (node {}) names more than one table (a multichannel `tabsend~` is not lowered)",
+                    s.index
+                ),
+            ));
+        }
+    }
+    if let Some((n, why)) =
+        writer_of_skip(patch, &name, &sender.into_iter().collect::<Vec<_>>(), false)
+    {
+        let also = match sender {
+            Some(s) => format!(
+                ", besides `tabsend~` (node {}): two writers of one table are not lowered",
+                s
+            ),
+            None => String::new(),
+        };
+        return Err(refuse(
+            src,
+            &format!(
+                "table `{}` is written at run time: {} (node {}){}",
+                name, why, n, also
             ),
         ));
     }
@@ -3906,14 +4002,244 @@ pub(in crate::lower) fn pd_tabrecv(
         ));
     }
     // `table_of` reads the patch's `#X array` / `table` as Pd sizes and fills it; a `tabwrite~` writer was refused above.
-    let (data, writer) = table_of(patch, src, &name, &[])?;
+    let (data, writer) = table_of_skip(patch, src, &name, &[], sender)?;
     if writer.is_some() {
         return Err(refuse(
             src,
             &format!("table `{}` is written by a `tabwrite~`", name),
         ));
     }
+    Ok(Some((data, sender)))
+}
+
+/// Whether the `tabsend~` `sender` runs before the `tabreceive~` `recv` of its table in Pd's DSP chain (a tick of the
+/// receiver then holds the sender's samples of the same tick), from the sort of d_ugen.c (`delay::pd_dsp_order_tab`), or
+/// the refusal when the patch's order is not modelled or one of the two is not scheduled.
+pub(in crate::lower) fn tabsend_runs_first(
+    patch: &Patch,
+    recv: &pdparse::Node,
+    sender: &pdparse::Node,
+) -> Result<bool, String> {
+    let what = |why: &str| {
+        refuse(
+            recv,
+            &format!(
+                "whether the `tabsend~` (node {}) that writes its table runs before it in Pd's DSP order: {}",
+                sender.index, why
+            ),
+        )
+    };
+    let Some(ord) = crate::lower::delay::pd_dsp_order_tab(patch) else {
+        return Err(what("Pd's DSP order of this patch is not modelled"));
+    };
+    let pos = |n: usize| ord.iter().position(|x| *x == n);
+    match (pos(sender.index), pos(recv.index)) {
+        (Some(s), Some(r)) => Ok(s < r),
+        _ => Err(what("one of the two is not scheduled (a DSP loop)")),
+    }
+}
+
+/// The memo key under which the sample start seeds the point a `tabsend~` that runs after the `tabreceive~` `recv` stored
+/// one tick ago ([`TabFeed::Ring`](crate::lower::signal::TabFeed)); a region no other key uses (below [`TABRECV_TICK_KEY`]).
+pub(in crate::lower) fn tabrecv_ring_key(recv: usize) -> usize {
+    usize::MAX / 262144 + recv
+}
+
+/// A pd-mode `tabsend~`'s table: `Ok(Some(points))` for the patch table it writes (as Pd loads it, which a ring seeds with
+/// its first `min(points, 64)`), `Ok(None)` for a box with no argument (Pd's empty array name: it writes nothing and posts
+/// no error), or the refusal naming `tabsend~` and why the shape is not lowered. Checked for every `tabsend~` of the patch,
+/// reached by a `tabreceive~` or not. `mtabs` is the queue plan's run-time-written tables.
+pub(in crate::lower) fn pd_tabsend(
+    patch: &Patch,
+    src: &pdparse::Node,
+    mtabs: &[(String, u32, u32)],
+) -> Result<Option<Rc<[f32]>>, String> {
+    let name = match src.args.as_slice() {
+        [] => None,
+        [Arg::Sym(s)] if !s.is_empty() && !s.contains(' ') => Some(s.clone()),
+        [_] => {
+            return Err(refuse(
+                src,
+                "its argument is not a table name (Pd: \"expected symbolic array name, got number instead\", and it \
+                 writes nothing)",
+            ))
+        }
+        _ => {
+            return Err(refuse(
+                src,
+                "it names more than one table (a multichannel `tabsend~` is not lowered)",
+            ))
+        }
+    };
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(pdlang_control::control::tabw_ctl_src)
+            .unwrap_or(true)
+    };
+    for e in patch.edges.iter().filter(|e| e.dst_node == src.index) {
+        let why = if e.dst_inlet > 0 {
+            format!(
+                "a connection from node {} reaches its inlet {}, out of its range (Pd's tabsend~ has one inlet)",
+                e.src_node, e.dst_inlet
+            )
+        } else if !ctl(e.src_node) && !pdlang_control::control::pd_ctl_edge(patch, e) {
+            continue;
+        } else {
+            format!(
+                "a message from node {} reaches its inlet (a `set` re-targets it at run time, and a float is the \
+                 scalar it writes when no signal is connected; neither is lowered)",
+                e.src_node
+            )
+        };
+        return Err(refuse(src, &why));
+    }
+    if let Some(e) = patch.edges.iter().find(|e| e.src_node == src.index) {
+        return Err(refuse(
+            src,
+            &format!(
+                "a connection from its outlet {} to node {} is out of its range (Pd's tabsend~ has no outlet)",
+                e.src_outlet, e.dst_node
+            ),
+        ));
+    }
+    if let Some(b) = reblocking_box(patch) {
+        return Err(refuse(
+            src,
+            &format!(
+                "`{}` (node {}) may change the block length (Pd copies one block of the input per tick, which is not \
+                 64 samples there)",
+                b.name, b.index
+            ),
+        ));
+    }
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    if mtabs.iter().any(|(t, _, _)| *t == name) {
+        return Err(refuse(
+            src,
+            &format!(
+                "table `{}` is written at run time by a control `tabwrite` / `array set` (two writers of one table are \
+                 not lowered)",
+                name
+            ),
+        ));
+    }
+    if let Some((n, why)) = writer_of_skip(patch, &name, &[src.index], false) {
+        return Err(refuse(
+            src,
+            &format!(
+                "table `{}` has a second writer: {} (node {}); two writers of one table are not lowered",
+                name, why, n
+            ),
+        ));
+    }
+    if let Some((n, class)) = non_receive_reader(patch, &name, src.index) {
+        return Err(refuse(
+            src,
+            &format!(
+                "table `{}` is also read by `{}` (node {}): Pd's `tabsend~` writes the tick's 64 points in one call, so a \
+                 reader other than `tabreceive~` sees all of them from the tick's first sample, which a per-sample body \
+                 cannot show (only `tabreceive~`, which copies the table at its own place in the DSP order, is lowered \
+                 over a table `tabsend~` writes)",
+                name, class, n
+            ),
+        ));
+    }
+    let (data, writer) = table_of_skip(patch, src, &name, &[], Some(src.index))?;
+    if writer.is_some() {
+        return Err(refuse(
+            src,
+            &format!("table `{}` is written by a `tabwrite~` too", name),
+        ));
+    }
     Ok(Some(data))
+}
+
+/// The first object or message box of `patch` (other than `skip`) that reads or addresses the table `name` and is not a
+/// `tabreceive~` / `tabsend~` / `table`, with its class: any box that names it, a table reader that names no table (a `set`
+/// may point it at this one), or a message box that holds its name. [`writer_of`] finds the writers.
+fn non_receive_reader(patch: &Patch, name: &str, skip: usize) -> Option<(usize, String)> {
+    const READERS: &[&str] = &[
+        "tabread~",
+        "tabread4~",
+        "tabosc4~",
+        "tabplay~",
+        "tabread",
+        "tabread4",
+    ];
+    for n in &patch.nodes {
+        if n.index == skip {
+            continue;
+        }
+        match n.kind {
+            NodeKind::Object => {
+                if matches!(n.name.as_str(), "tabreceive~" | "tabsend~" | "table") {
+                    continue;
+                }
+                let names_it = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
+                let unnamed = READERS.contains(&n.name.as_str())
+                    && !n.args.iter().any(|a| matches!(a, Arg::Sym(_)));
+                if names_it || unnamed {
+                    return Some((n.index, n.name.clone()));
+                }
+            }
+            NodeKind::Placeholder if n.name == "msg" => {
+                if n.body
+                    .iter()
+                    .any(|t| t.trim_end_matches(['\\', ',', ';']) == name)
+                {
+                    return Some((n.index, "a message box".to_string()));
+                }
+            }
+            NodeKind::Placeholder => {}
+        }
+    }
+    None
+}
+
+/// Pd's `tabsend_perform` store of one input sample: 0 for a value `PD_BIGORSMALL` flags (very large or very small in
+/// magnitude, or not finite), the value otherwise.
+pub(in crate::lower) fn tabsend_flush<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    v: FloatValue<'ctx>,
+    tag: &str,
+) -> FloatValue<'ctx> {
+    let big = crate::lower::eval::pd_cfilt_bigorsmall(builder, i32t, v, tag);
+    builder
+        .build_select(big, v.get_type().const_zero(), v, &format!("{}_fl", tag))
+        .unwrap()
+        .into_float_value()
+}
+
+/// A pd-mode `tabreceive~` over a table a `tabsend~` writes, at the tick position `tick` (an f32 holding 0..63,
+/// [`TABRECV_TICK_KEY`]): `v` is the point the sender stored for that position (the sender's flushed input of this
+/// sample, or the one it stored a tick ago), and zero from the table's `min(points, 64)` on, where Pd's
+/// `tabreceive_perform` writes zeros.
+pub(in crate::lower) fn tabrecv_fed<'ctx>(
+    builder: &Builder<'ctx>,
+    t: &TabSig,
+    tick: FloatValue<'ctx>,
+    v: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    use inkwell::IntPredicate as I;
+    let lim = t.data.len().min(64) as u64;
+    if lim >= 64 {
+        return v;
+    }
+    let i32t = builder.get_insert_block().unwrap().get_context().i32_type();
+    let idx = builder
+        .build_float_to_signed_int(tick, i32t, "trf_idx")
+        .unwrap();
+    let inside = builder
+        .build_int_compare(I::SLT, idx, i32t.const_int(lim, false), "trf_in")
+        .unwrap();
+    builder
+        .build_select(inside, v, v.get_type().const_zero(), "trf_out")
+        .unwrap()
+        .into_float_value()
 }
 
 /// A pd-mode `tabreceive~`'s output at the tick position `tick` (an f32 holding 0..63, [`TABRECV_TICK_KEY`]): Pd's
@@ -3957,3 +4283,7 @@ mod arrsizesig_tests;
 #[cfg(test)]
 #[path = "tabreceive_cycle239_tests.rs"]
 mod tabreceive_cycle239_tests;
+
+#[cfg(test)]
+#[path = "tabsend_cycle240_tests.rs"]
+mod tabsend_cycle240_tests;

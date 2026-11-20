@@ -52,6 +52,9 @@ pub(super) struct SampleGraph<'a> {
     /// A pd-mode patch with a `tabreceive~`: each sample seeds the memo with its index in Pd's tick
     /// (`eval::tabsig::TABRECV_TICK_KEY`), the tick cell of `dl.blk_tick`.
     pub(super) tabrecv: bool,
+    /// Each `tabreceive~` that runs before the `tabsend~` writing its table: `(the memo key its point is seeded under,
+    /// the sender's ring in `blk_bufs`)`. The sample start loads `ring[tick]` into the memo, as for a previous-block `r~`.
+    pub(super) tab_rings: &'a [(usize, usize)],
 }
 
 /// B111 step 1 (K7): the block loop's length, Pd's tick (fixed; no build setting yet).
@@ -869,6 +872,10 @@ pub(super) fn emit_block_loop<'ctx>(
             if block {
                 cache.insert(key, get(slot));
             }
+        }
+        // A `tabreceive~` that runs before its table's `tabsend~` copies the point the sender stored a tick ago.
+        for (key, slot) in g.tab_rings {
+            cache.insert(*key, get(*slot));
         }
     }
     // Delay lines (cycle 32): hvcc's per-sample order (DelayPlan): readers that

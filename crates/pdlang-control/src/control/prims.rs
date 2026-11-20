@@ -2215,7 +2215,8 @@ pub(crate) const PD_RESIZE_SIG_CLASSES: &[(&str, &str)] = &[
     ),
     (
         "tabsend~",
-        "(`tabsend~` is not lowered in libpd / pdlang mode)",
+        "(a `tabsend~` over a table resized at run time is not built: it writes the table's first `min(length, 64)` \
+         points each tick, and the length changes)",
     ),
 ];
 
@@ -2441,6 +2442,9 @@ mod sigset_cycle169_tests;
 #[cfg(test)]
 #[path = "tabreceive_tests.rs"]
 mod tabreceive_tests;
+#[cfg(test)]
+#[path = "tabsend_tests.rs"]
+mod tabsend_tests;
 #[cfg(test)]
 #[path = "tabset_cycle167_tests.rs"]
 mod tabset_cycle167_tests;

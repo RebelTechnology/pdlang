@@ -2259,3 +2259,188 @@ mod tabreceive_cycle239 {
         );
     }
 }
+
+/// `tabsend~` over a table only `tabreceive~` reads (pd modes) in a patch the control layer lowers: a run-time queue
+/// drives the sender's input sample by sample, in both DSP orders; a message into it is refused by name, hvcc mode keeps
+/// its refusal (the codegen-only tests are in `crates/pdlang-codegen/src/lower/eval/tabsend_cycle240_tests.rs`).
+mod tabsend_cycle240 {
+    use crate::control::*;
+    use crate::pdparse::CompatMode;
+    use crate::pdparse::Patch;
+
+    const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+    const POINTS: usize = 40;
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let text = format!("#N canvas 0 0 400 300 10;\n{}", body);
+        let mut p = crate::pdtree::parse_patch_file("t.pd", &text).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    /// The table `tt` of 40 points 0.25, 0.5, ... as a graph sub-patch.
+    fn table() -> String {
+        let v: Vec<String> = (1..=POINTS)
+            .map(|i| format!("{}", i as f32 * 0.25))
+            .collect();
+        format!(
+            "#N canvas 0 0 1 1 (subpatch) 0;\n#X array tt {POINTS} float 0;\n#A 0 {};\n#X restore 0 0 graph;\n",
+            v.join(" ")
+        )
+    }
+
+    /// A counter a `metro` drives (loadbang, metro 1.37, `f`, `+ 1`) into a `sig~` into `tabsend~ tt`, and `tabreceive~
+    /// tt` into `dac~`; the table last. The receiver is created first (the sender runs first) or last (the receiver
+    /// runs first). Returns the text and the `sig~`'s node.
+    fn counter_pair(sender_first: bool) -> (String, usize) {
+        let chain =
+            "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1.37;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+                     #X obj 0 0 sig~;\n#X obj 0 0 tabsend~ tt;\n";
+        let rx = "#X obj 0 0 tabreceive~ tt;\n";
+        let (nodes, edges, sig) = if sender_first {
+            // 0 tabreceive~, 1 loadbang, 2 metro, 3 f, 4 + 1, 5 sig~, 6 tabsend~, 7 dac~
+            (
+                format!("{rx}{chain}"),
+                "#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 1;\n\
+                 #X connect 3 0 5 0;\n#X connect 5 0 6 0;\n#X connect 0 0 7 0;\n",
+                5,
+            )
+        } else {
+            // 0 loadbang, 1 metro, 2 f, 3 + 1, 4 sig~, 5 tabsend~, 6 tabreceive~, 7 dac~
+            (
+                format!("{chain}{rx}"),
+                "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+                 #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n",
+                4,
+            )
+        };
+        (format!("{nodes}#X obj 0 0 dac~;\n{}{edges}", table()), sig)
+    }
+
+    fn queue(p: &Patch) -> QueuePlan {
+        ControlPlan::build(&desugar_gui(p))
+            .expect("lowers")
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan")
+    }
+
+    /// dac~ channel 0 of the JIT'd ctx module of `p` over `n` samples at 48 kHz (host blocks of 64).
+    fn jit(p: &Patch, n: usize) -> Vec<f32> {
+        use inkwell::context::Context;
+        use inkwell::targets::{InitializationConfig, Target};
+        use inkwell::OptimizationLevel;
+        Target::initialize_native(&InitializationConfig::default()).expect("native target");
+        let ctx = Context::create();
+        let m =
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", p, None).expect("lowers");
+        m.verify().expect("verifies");
+        let ee = m
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("jit");
+        type SizeFn = unsafe extern "C" fn() -> i32;
+        type InitFn = unsafe extern "C" fn(*mut u8, f64);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+        let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let sz = unsafe { size.call() } as usize;
+        let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
+        let cp = ctxbuf.as_mut_ptr() as *mut u8;
+        let mut out = vec![0f32; 2 * 64];
+        let mut l = Vec::with_capacity(n);
+        unsafe { init.call(cp, 48000.0) };
+        while l.len() < n {
+            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            l.extend_from_slice(&out[..64]);
+        }
+        l.truncate(n);
+        l
+    }
+
+    /// A `tabsend~` and a `tabreceive~` beside a run-time queue lower in both pd modes and both DSP orders: the output at
+    /// sample `j` of a tick is the `sig~` value the queue's reference machine computes for this sample (sender first) or
+    /// for the same place of the previous tick (the table's own point on the first tick), every bit.
+    #[test]
+    fn a_pair_beside_run_time_control_lowers_in_both_pd_modes_and_orders() {
+        for m in PD_MODES {
+            for sender_first in [true, false] {
+                let (text, sig) = counter_pair(sender_first);
+                let p = pt(&text, m);
+                let q = queue(&p);
+                let c = q
+                    .sig_cells
+                    .iter()
+                    .find(|(n, _)| *n == sig)
+                    .map(|(_, c)| *c)
+                    .expect("a queue-driven sig~");
+                let x = q.run_cell(48000.0, 512, c).0;
+                let want: Vec<f32> = (0..512)
+                    .map(|j| {
+                        let t = j % 64;
+                        if t >= POINTS {
+                            0.0
+                        } else if sender_first {
+                            x[j]
+                        } else if j < 64 {
+                            (t + 1) as f32 * 0.25
+                        } else {
+                            x[j - 64]
+                        }
+                    })
+                    .collect();
+                let got = jit(&p, 512);
+                assert!(x.iter().any(|g| *g != 0.0), "{:?}: the input moves", m);
+                assert_eq!(
+                    got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "{:?} sender_first {}",
+                    m,
+                    sender_first
+                );
+            }
+        }
+    }
+
+    /// A message into `tabsend~` (a `set` re-targets it, a float is its scalar input) is refused by the control layer,
+    /// naming it.
+    #[test]
+    fn a_message_into_it_is_refused_by_name() {
+        for body in [
+            "#X msg 0 0 set tt;\n",
+            "#X msg 0 0 3;\n",
+            "#X msg 0 0 bang;\n",
+        ] {
+            let text = format!(
+                "#X obj 0 0 osc~;\n#X obj 0 0 tabsend~ tt;\n{body}{}#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n",
+                table()
+            );
+            for m in PD_MODES {
+                let e = ControlPlan::build(&desugar_gui(&pt(&text, m))).expect_err("refused");
+                assert!(
+                    e.contains("`tabsend~` (node 1) inlet 0")
+                        && e.contains("a message into `tabsend~` is not lowered"),
+                    "{:?} {}: {}",
+                    m,
+                    body,
+                    e
+                );
+            }
+        }
+    }
+
+    /// hvcc mode rejects the class as it did: the control layer passes it on and the class check refuses it.
+    #[test]
+    fn hvcc_mode_keeps_its_refusal_through_the_whole_lowering() {
+        let (text, _) = counter_pair(true);
+        let p = pt(&text, CompatMode::Hvcc);
+        let ctx = inkwell::context::Context::create();
+        let e = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None)
+            .expect_err("refused");
+        assert!(
+            e.contains("`tabreceive~`") || e.contains("`tabsend~`"),
+            "{}",
+            e
+        );
+    }
+}

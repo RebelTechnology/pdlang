@@ -1,6 +1,7 @@
 //! Per-patch lowering plans: binop right operands, inlet order, send / receive and FMA plans.
 
 use super::pdparse;
+use super::signal::TabFeed;
 use super::{
     adc_channels, sendrecv_class, sendrecv_ns, ControlPlan, DelayPlan, GateSpec, Patch, Signal,
 };
@@ -106,6 +107,13 @@ pub(super) struct SendRecvPlan {
     /// node whose input is stored into the ring at the end of every sample (read 64 samples later). Empty in hvcc
     /// mode and for every patch without a previous-block read, so no other IR changes.
     pub(super) blocks: std::cell::RefCell<Vec<usize>>,
+    /// libpd / pdlang mode: each `tabreceive~` that runs before the `tabsend~` writing its table, `(receiver node,
+    /// sender node)`, in resolution order. The sender's input is interned in `blocks` (its ring is read one tick
+    /// later: the sample start seeds the receiver's memo key, `eval::tabsig::tabrecv_ring_key`).
+    pub(super) tab_rings: std::cell::RefCell<Vec<(usize, usize)>>,
+    /// The points each interned `tabsend~` ring holds at load, `(sender node, the table's points)`: the ring is seeded
+    /// with the first `min(points, 64)` of them, so a receiver that runs before the first write sees Pd's table.
+    pub(super) tab_seeds: std::cell::RefCell<Vec<(usize, std::rc::Rc<[f32]>)>>,
     /// hvcc's effective per-inlet signal-connection order (cycle 25, R18): the
     /// order `cascade_expansion` folds a fan-in in. Built with the plan because
     /// hvcc's `remap_send_receive` is one of the steps that permutes it.
@@ -818,6 +826,9 @@ impl FmaPlan {
             ),
             Signal::TabRead(ni, t, x, o) => Signal::TabRead(ni, t, bx(x)?, o.map(bx).transpose()?),
             Signal::TabOsc(ni, s, t, f) => Signal::TabOsc(ni, s, t, bx(f)?),
+            Signal::TabRecv(ni, t, TabFeed::Direct(s)) => {
+                Signal::TabRecv(ni, t, TabFeed::Direct(bx(s)?))
+            }
             Signal::Gate(key, g) => {
                 let g = *g;
                 Signal::Gate(

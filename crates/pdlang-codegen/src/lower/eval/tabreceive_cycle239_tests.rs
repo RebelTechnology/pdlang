@@ -257,15 +257,7 @@ fn each_unlowered_shape_is_refused_naming_tabreceive() {
             ),
             "table `tt` is written at run time: `tabwrite~` writes it",
         ),
-        (
-            "a tabsend~ writes it",
-            shape(
-                "tt",
-                &format!("#X obj 0 0 tabsend~ tt;\n{sig}"),
-                "#X connect 3 0 2 0;\n",
-            ),
-            "`tabsend~` writes it",
-        ),
+        // (A `tabsend~` is lowered over the table: tabsend_cycle240_tests.rs holds its shapes, the second writer's.)
         (
             "a soundfiler may load it",
             shape("tt", "#X obj 0 0 soundfiler;\n", ""),

@@ -837,7 +837,13 @@ impl ControlPlan {
             && n.kind == NodeKind::Object
             && matches!(
                 n.name.as_str(),
-                "tabread~" | "tabread4~" | "tabwrite~" | "tabosc4~" | "tabplay~" | "tabreceive~"
+                "tabread~"
+                    | "tabread4~"
+                    | "tabwrite~"
+                    | "tabosc4~"
+                    | "tabplay~"
+                    | "tabreceive~"
+                    | "tabsend~"
             )
         {
             return Ok(());
@@ -1111,6 +1117,11 @@ impl ControlPlan {
             return Err(format!(
                 "control: message edge from `{}` (node {}) into `tabreceive~` (node {}) inlet {}: {}",
                 s.name, s.index, d.index, e.dst_inlet, PD_TABRECV_MSG_REFUSAL
+            ));
+        } else if d.name == "tabsend~" && patch.compat.follows_pd() {
+            return Err(format!(
+                "control: message edge from `{}` (node {}) into `tabsend~` (node {}) inlet {}: {}",
+                s.name, s.index, d.index, e.dst_inlet, PD_TABSEND_MSG_REFUSAL
             ));
         } else if is_signal_obj(d) && d.name != "line~" && d.name != "phasor~" {
             // Cycle 222 (w1-hilbert, DEL7 / B13): hvcc mode drops a symbol-only message into a constant-argument
@@ -2214,6 +2225,13 @@ fn msg_sends_tempo(n: &Node) -> bool {
 pub(crate) const PD_TABRECV_MSG_REFUSAL: &str =
     "a message into `tabreceive~` is not lowered: its only method is `set`, which re-targets it at run time (a float, \
      bang or list into it is a Pd error)";
+
+/// Why a message into a libpd / pdlang-mode `tabsend~` is not lowered: its only method is `set`, which renames the
+/// table it writes at run time, and a float into its main signal inlet is the scalar it writes when no signal is
+/// connected (neither is built).
+pub(crate) const PD_TABSEND_MSG_REFUSAL: &str =
+    "a message into `tabsend~` is not lowered: a `set` re-targets it at run time, and a float into its signal inlet \
+     is the scalar it writes when no signal is connected";
 
 /// Cycle 147 (w2-tabwrite): why a pd-mode `tabwrite~` patch's message into a signal object is not lowered (the queue
 /// path it takes lowers the run-time queue's signal targets and `tabwrite~` commands only).

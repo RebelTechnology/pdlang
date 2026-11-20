@@ -7,13 +7,13 @@ use super::{
     freq_to_inc_pd_osc, freq_to_inc_pd_osc1, hv_dac_order, hv_noise_init_state, hv_snap_order,
     osc_signal_driven, pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir, pd_hip_coef,
     pd_hip_normal, pd_lop_coef, pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact, pd_osc_word,
-    pd_size_ir, q_lop_driven, qwc, resolve_edge, resolve_signal, unary_f32, zero_inlet_key,
-    AddressSpace, BinRight, Builder, Context, ControlPlan, CtlOp, CtlRt, DelayPlan, DelayRt,
-    FilterInstance, FilterKind, FloatValue, FmaPlan, FunctionValue, IntPredicate, IntValue,
-    Linkage, Module, OscInstance, Patch, PhasorMode, PointerValue, QueueRt, SendRecvPlan, Signal,
-    StateAbi, StateAlloc, TabW, CTX_SLOT_BYTES, DEFAULT_MAX_SR, DELAY_MAX_CAP, HV_LOP_TWO_PI,
-    PD_CFILT_WORDS, PD_FILT_WORDS, PD_NOISE_MD, PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI,
-    PD_VCF_WORDS,
+    pd_size_ir, q_lop_driven, qwc, resolve_edge, resolve_signal, resolve_tabsend_input, unary_f32,
+    zero_inlet_key, AddressSpace, BinRight, Builder, Context, ControlPlan, CtlOp, CtlRt, DelayPlan,
+    DelayRt, FilterInstance, FilterKind, FloatValue, FmaPlan, FunctionValue, IntPredicate,
+    IntValue, Linkage, Module, OscInstance, Patch, PhasorMode, PointerValue, QueueRt, SendRecvPlan,
+    Signal, StateAbi, StateAlloc, TabW, CTX_SLOT_BYTES, DEFAULT_MAX_SR, DELAY_MAX_CAP,
+    HV_LOP_TWO_PI, PD_CFILT_WORDS, PD_FILT_WORDS, PD_NOISE_MD, PD_OSC1_MD, PD_OSC_WORDS,
+    PD_VCF_TWOPI, PD_VCF_WORDS,
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, SampleGraph, TabSig};
@@ -387,6 +387,7 @@ fn build_graph_module_inner<'ctx>(
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let mut noises_order: Vec<usize> = Vec::new();
     let srp = bgm_plans(patch, abi)?;
+    bgm_tabsends(patch, &srp)?;
     let has_print = bgm_plan_prints(&srp.ctl);
     let (sig_l, sig_r) = bgm_roots(
         patch,
@@ -478,7 +479,7 @@ fn build_graph_module_inner<'ctx>(
     let oscs = bgm_osc_slots(ir, patch, &srp, &oscs_order, steps);
     let lops = bgm_filters(ir, patch, &srp, &lops_order, &sigs.tab_ws);
     let (noises, var_ptrs) = bgm_state_slots(ir, pd_noise, &noise_inits, &sigs.var_sends)?;
-    let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv);
+    let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
     bgm_ctl_tables(ir, patch, &srp)?;
@@ -565,6 +566,11 @@ struct BgmSigs {
     /// A libpd / pdlang-mode patch with a `tabreceive~`: the sample's index in Pd's tick is kept ([`bgm_blk_rings`]) and
     /// seeded into the memo each sample.
     tabrecv: bool,
+    /// Each `tabreceive~` that runs before the `tabsend~` writing its table: `(the memo key its point is seeded under,
+    /// the sender's ring in blk_sends)`.
+    tab_rings: Vec<(usize, usize)>,
+    /// Each such ring's load-time contents: `(its ring in blk_sends, the table's first 64 points, zero-padded)`.
+    tab_seeds: Vec<(usize, Vec<f32>)>,
 }
 
 /// Cycle 162: the used delay tables, their writers' inputs and capacities, the used readers ([`bgm_delay_lines`]).
@@ -658,6 +664,29 @@ fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
 }
 
 /// Phase 2: the tabosc4~ pre-queue refusals, the control plan (its warnings on stderr) and the signal s~ / r~ plan.
+/// Phase 1b: in libpd / pdlang mode every `tabsend~` is checked (eval/tabsig.rs `pd_tabsend`: its table, its readers, its
+/// connections), whether or not a `tabreceive~` reaches it, so each refused shape is named wherever it sits. hvcc mode has
+/// no `tabsend~`: the class check refuses it.
+fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
+    if !patch.compat.follows_pd() {
+        return Ok(());
+    }
+    let mtabs: &[(String, u32, u32)] = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.mtabs.as_slice())
+        .unwrap_or(&[]);
+    for n in patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabsend~")
+    {
+        tabsig::pd_tabsend(patch, n, mtabs)?;
+    }
+    Ok(())
+}
+
 fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
     // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
@@ -921,15 +950,27 @@ fn bgm_feedback_close(
         // Cycle 125 (pd modes): each block ring's writer input (resolving one may intern more rings or vars).
         while fb.blk_inputs.len() < srp.blocks.borrow().len() {
             let s = srp.blocks.borrow()[fb.blk_inputs.len()];
-            fb.blk_inputs.push(resolve_signal(
-                patch,
-                s,
-                0,
-                &mut oscs_order,
-                &mut lops_order,
-                &mut noises_order,
-                &srp,
-            )?);
+            // A `tabsend~`'s ring (a `tabreceive~` that runs before it reads it): its input, or the zero scalar.
+            let input = match patch.node(s).filter(|n| n.name == "tabsend~") {
+                Some(n) => resolve_tabsend_input(
+                    patch,
+                    n,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?,
+                None => resolve_signal(
+                    patch,
+                    s,
+                    0,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?,
+            };
+            fb.blk_inputs.push(input);
         }
         loop {
             for ri in dp.used.borrow().iter() {
@@ -1651,6 +1692,27 @@ fn bgm_fma(
             }
         })
         .collect::<Result<Vec<u32>, String>>()?;
+    // The `tabsend~` rings (interned in `blk_sends` while the receivers resolved): where each receiver's point is seeded
+    // from and what each ring holds at load.
+    let ring_of = |sender: usize| blk_sends.iter().position(|x| *x == sender);
+    let tab_rings: Vec<(usize, usize)> = srp
+        .tab_rings
+        .borrow()
+        .iter()
+        .filter_map(|(r, s)| ring_of(*s).map(|slot| (tabsig::tabrecv_ring_key(*r), slot)))
+        .collect();
+    let tab_seeds: Vec<(usize, Vec<f32>)> = srp
+        .tab_seeds
+        .borrow()
+        .iter()
+        .filter_map(|(s, pts)| {
+            ring_of(*s).map(|slot| {
+                let mut v: Vec<f32> = pts.iter().copied().take(64).collect();
+                v.resize(64, 0.0);
+                (slot, v)
+            })
+        })
+        .collect();
     Ok((
         BgmSigs {
             var_sends,
@@ -1674,6 +1736,8 @@ fn bgm_fma(
                     .nodes
                     .iter()
                     .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabreceive~"),
+            tab_rings,
+            tab_seeds,
         },
         BgmDel {
             del_tables,
@@ -3092,7 +3156,12 @@ fn bgm_state_slots<'ctx>(
 
 /// Phase 14: the delay runtime and, in the pd modes, one zeroed 64-word ring per previous-block writer.
 #[allow(clippy::needless_borrow)]
-fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize], tabrecv: bool) -> DelayRt<'ctx> {
+fn bgm_blk_rings<'ctx>(
+    ir: BgmIr<'_, 'ctx>,
+    blk_sends: &[usize],
+    tabrecv: bool,
+    seeds: &[(usize, Vec<f32>)],
+) -> DelayRt<'ctx> {
     let BgmIr {
         ctx,
         module,
@@ -3123,7 +3192,8 @@ fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize], tabrecv: bool) 
     // Cycle 125 (w1-pdsendrecv, pd modes): one zeroed 64-word ring per previous-block writer (as a delay buffer: an
     // internal global in the render ABI, a ctx slot in the ctx ABI) and their shared tick. None without one.
     // A patch with a `tabreceive~` keeps the tick too (the sample's index in Pd's 64-sample tick, which a host
-    // message that splits a tick does not move), and then holds no ring.
+    // message that splits a tick does not move); it holds a ring only for a `tabsend~` some `tabreceive~` runs before,
+    // seeded with its table's first points (`seeds`).
     if !blk_sends.is_empty() || tabrecv {
         for i in 0..blk_sends.len() {
             let buf = match st.ctxp {
@@ -3145,6 +3215,27 @@ fn bgm_blk_rings<'ctx>(ir: BgmIr<'_, 'ctx>, blk_sends: &[usize], tabrecv: bool) 
                     i32t.const_int(64 * CTX_SLOT_BYTES, false),
                 )
                 .unwrap();
+            // A `tabsend~`'s ring holds the table's first points until the sender's first store: a `tabreceive~` that
+            // runs before it reads them (Pd's table as loaded).
+            if let Some((_, pts)) = seeds.iter().find(|(s, _)| *s == i) {
+                let vals: Vec<_> = pts.iter().map(|v| f32t.const_float(*v as f64)).collect();
+                let arr = f32t.const_array(&vals);
+                let g =
+                    module.add_global(arr.get_type(), None, &format!("pdlang_tabsend{}_seed", i));
+                g.set_linkage(Linkage::Internal);
+                g.set_constant(true);
+                g.set_initializer(&arr);
+                g.set_alignment(4);
+                builder
+                    .build_memcpy(
+                        buf,
+                        4,
+                        g.as_pointer_value(),
+                        4,
+                        i32t.const_int(64 * CTX_SLOT_BYTES, false),
+                    )
+                    .unwrap();
+            }
             del_rt.blk_bufs.push(buf);
         }
         let tick = st.alloc(&builder, i32t.into(), "srblk_tick");
@@ -3709,6 +3800,8 @@ fn bgm_finish<'ctx>(
         tab_ws,
         tab_ps,
         tabrecv,
+        tab_rings,
+        tab_seeds: _,
     } = sigs;
 
     let (out, bs, nblk) = match render_params {
@@ -3747,6 +3840,7 @@ fn bgm_finish<'ctx>(
                     tab_ws: &tab_ws,
                     tab_ps: &tab_ps,
                     tabrecv,
+                    tab_rings: &tab_rings,
                 },
             );
             if let Some(h) = hv_bang_hash(srp) {
@@ -3827,6 +3921,7 @@ fn bgm_finish<'ctx>(
             tab_ws: &tab_ws,
             tab_ps: &tab_ps,
             tabrecv,
+            tab_rings: &tab_rings,
         },
         out,
         block_base,

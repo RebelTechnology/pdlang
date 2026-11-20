@@ -1,6 +1,7 @@
 //! `eval_node`: one node's per-sample lowering to IR.
 
 use super::sigexpr;
+use super::signal::TabFeed;
 use super::{
     bp_coef_key, build_fp_binop_intrinsic, cfilt_out1_key, cos_expansion_input, fabs_f32,
     floor_f32, libm_call_f32, log2_f32, lop_coef_key, osc_sample, pd_acoustic_f32, pd_bq_coef_key,
@@ -1029,13 +1030,31 @@ pub(super) fn eval_node<'ctx>(
             };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
-        Signal::TabRecv(_, t) => {
-            // Pd's tabreceive~ over a read-only table (eval/tabsig.rs `tabrecv_sample`): the sample's index in the
-            // tick, seeded into the memo at the sample's start by the per-sample body (abi.rs).
+        Signal::TabRecv(ni, t, feed) => {
+            // Pd's tabreceive~ (eval/tabsig.rs `tabrecv_sample`): the sample's index in the tick, seeded into the memo
+            // at the sample's start by the per-sample body (abi.rs).
             let tick = *cache
                 .get(&tabsig::TABRECV_TICK_KEY)
                 .expect("a patch with a tabreceive~ seeds the tick index");
-            tabsig::tabrecv_sample(module, builder, t, tick)
+            match feed {
+                TabFeed::Table => tabsig::tabrecv_sample(module, builder, t, tick),
+                // A `tabsend~` that runs first has stored this sample's input by the time the receiver copies it.
+                TabFeed::Direct(input) => {
+                    let v = eval_node(
+                        input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
+                    );
+                    let v = tabsig::tabsend_flush(builder, i32t, v, &format!("tsd{}", ni));
+                    tabsig::tabrecv_fed(builder, t, tick, v)
+                }
+                // A `tabsend~` that runs after it: the point stored a tick ago, seeded at the sample's start.
+                TabFeed::Ring => {
+                    let v = *cache.get(&tabsig::tabrecv_ring_key(*ni)).expect(
+                        "a tabreceive~ over a ring has its point seeded at the sample start",
+                    );
+                    tabsig::tabrecv_fed(builder, t, tick, v)
+                }
+            }
         }
         Signal::Gate(_, g) => {
             // Cycle 155 (w1-switch, D5): Pd's `block_prolog` skips a switched-off canvas (d_ugen.c:306-307) and its
