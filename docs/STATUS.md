@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 239
+Last updated: cycle 240
 
 ## Legend
 
@@ -77,7 +77,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` | table write (message-driven, one writer per table) | subset | inf | inf |
 | `tabosc4~` | wavetable oscillator (hvcc: linear over n - 2 segments; Pd: a table of 2^k + 3 points) | subset | inf | inf |
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
-| `tabreceive~` | table copy (a read-only table's first 64 points each tick) | subset | pd only | pd only |
+| `tabreceive~` | table copy (a read-only table's first 64 points each tick, or one `tabsend~` writes) | subset | pd only | pd only |
+| `tabsend~` | table write (the first 64 samples each tick, over a table only `tabreceive~` reads) | subset | pd only | pd only |
 | `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
 | `fexpr~` | signal expression with history | subset | pd only | pd only |
@@ -334,7 +335,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` right (done) outlet in libpd / pdlang mode: a bang at the next tick start after a play ends, none after `stop` | PASS |
 | `tabplay~` in libpd / pdlang mode: `set`, a signal in, writer first, a sub-patch, many names, an outlet past the right one | refused |
 | `tabreceive~` as Pd's d_array.c over a read-only table: the first min(points, 64) each tick, zeros after, no argument zeros, split ticks | PASS |
-| `tabreceive~` in libpd / pdlang mode: a written or resized table, two names, no such table, a message into it, a sub-patch, `block~` | refused |
+| `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a sub-patch, `block~` | refused |
+| `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
+| `tabsend~` in libpd / pdlang mode: two names, no such table, a second writer, a reader but `tabreceive~`, a message into it, a sub-patch, `block~` | refused |
 | pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
@@ -355,7 +358,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A constant `set` into a control `tabread` `tabread4` `tabwrite` (libpd / pdlang): a current-table cell, each float dispatched | PASS |
 | A constant `symbol` into an `array` box's name inlet (libpd / pdlang): a current-table cell, each message into inlet 0 dispatched | PASS |
 | An `array` re-target in libpd / pdlang mode: from a non-message box, a non-`symbol`, no table, a resized table, a `-s` struct box | refused |
-| A table written at run time in libpd / pdlang mode: `tabreceive~` over it, a relayed `set`, a signal object over a resized one, a signal sub-patch | refused |
+| A run-time-written table (libpd / pdlang): `tabreceive~` / `tabsend~` over it, a relayed `set`, a signal object over a resize, a signal sub-patch | refused |
 | A run-time symbol (libpd / pdlang): an id into a static table, held by `symbol`, compared by `sel`, printed, through `t b` `t f` `spigot` `s` | PASS |
 | A run-time symbol (libpd / pdlang) through `t s` `t a`, `pack s`, a `$1` message box, `route` (also a run-time selector) | PASS |
 | `$1` of a constant `symbol x`, `route` on a symbol message, a one-argument `sel`'s right inlet (libpd / pdlang), as Pd's | PASS |

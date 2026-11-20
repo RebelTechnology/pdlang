@@ -92,9 +92,9 @@ in ELSE's abstractions:
 Items 4 and 5 (and a connected `symbolatom`) need symbol values made at run time; their census, design and build
 steps are `docs/DESIGN-symbols.md`.
 
-Then `clone` (18), `tabsend~` / `tabreceive~` (18: `tabreceive~` is done over a read-only table, and most of the 18
-boxes pair it with a `tabsend~` that writes the table, which waits for `tabsend~`), `rfft~` / `rifft~` (13), `vline~`,
-`bang~`, `bag`.
+Then `clone` (18), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
+reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays
+refused), `rfft~` / `rifft~` (13), `vline~`, `bang~`, `bag`.
 
 Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
 (an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):
