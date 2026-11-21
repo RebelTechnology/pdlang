@@ -39,7 +39,9 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
             QStmt::Sched { delay, .. } if *delay == x => n += 1,
             QStmt::If(_, a, b) => n += sched_count(a, x).max(sched_count(b, x)),
             // What an external's outlets reach runs inside the call, once per outlet at most.
-            QStmt::ExtCall { arms, .. } => n += arms.iter().map(|a| sched_count(&a.body, x)).sum::<u32>(),
+            QStmt::ExtCall { arms, .. } => {
+                n += arms.iter().map(|a| sched_count(&a.body, x)).sum::<u32>()
+            }
             _ => {}
         }
     }

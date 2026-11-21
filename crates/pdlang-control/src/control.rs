@@ -233,8 +233,8 @@ pub use queue::{
     THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
 };
 pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
-pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 pub use queue::{ExtHost, QExt, QExtArm};
+pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 mod queue_libs;
 use queue_libs::*;
 mod qsim;

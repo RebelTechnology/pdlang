@@ -23,7 +23,9 @@
 //!   posts `no method for ...`, which pdlang does not.
 
 use super::ext::{ext_class, ExtClass, Let};
-use super::{cerr, Arg, Node, NodeKind, QAtom, QExtArm, QSim, QStmt, PD_LOWERED_CONTROL_EXTERNALS, QV};
+use super::{
+    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QSim, QStmt, PD_LOWERED_CONTROL_EXTERNALS, QV,
+};
 use std::cell::RefCell;
 
 #[cfg(test)]
@@ -38,13 +40,16 @@ pub(crate) const PD_EXT_MSG_REFUSAL: &str = "a message into a C external other t
 pub(crate) const PD_EXT_REENTER_REFUSAL: &str = "a message reaching a C external again from its own outlet (a feedback \
      path through the external; Pd recurses until its stack limit) is not lowered in libpd / pdlang mode";
 /// An inlet the queue does not drive.
-pub(crate) const PD_EXT_INLET_REFUSAL: &str = "a message into an inlet other than the first of a C external is not \
+pub(crate) const PD_EXT_INLET_REFUSAL: &str =
+    "a message into an inlet other than the first of a C external is not \
      lowered in libpd / pdlang mode";
 /// An outlet whose message shape the queue does not build.
-pub(crate) const PD_EXT_OUTLET_REFUSAL: &str = "a connection from an outlet of a C external that does not send a float \
+pub(crate) const PD_EXT_OUTLET_REFUSAL: &str =
+    "a connection from an outlet of a C external that does not send a float \
      is not lowered in libpd / pdlang mode";
 /// A creation argument the shim cannot take as a float.
-pub(crate) const PD_EXT_ARGS_REFUSAL: &str = "a C external with a symbol creation argument is not lowered in libpd / \
+pub(crate) const PD_EXT_ARGS_REFUSAL: &str =
+    "a C external with a symbol creation argument is not lowered in libpd / \
      pdlang mode";
 
 thread_local! {
@@ -65,9 +70,10 @@ pub(super) fn ext_plan(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     }
     let mut v = Vec::new();
     for n in p.nodes.iter().filter(|n| is_pd_ext_box(n)) {
-        let cls = ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
+        let cls =
+            ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
-        cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
+        let heap_ctor = cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
         let mut creation = Vec::new();
         for a in &n.args {
             match a {
@@ -82,6 +88,7 @@ pub(super) fn ext_plan(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
             creation,
             in_lets: ExtClass::let_kinds(&cls.inlets),
             out_lets: ExtClass::let_kinds(&cls.outlets),
+            heap: heap_ctor.saturating_add(cls.heap_msg),
         });
     }
     Ok(v)
@@ -193,7 +200,8 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let cls = ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
+        let cls =
+            ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
         cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
         if n.args.iter().any(|a| matches!(a, Arg::Sym(_))) {
@@ -232,7 +240,13 @@ impl<'a> QSim<'a> {
             // A loop header outside the arm cannot be jumped to from the external's callback: the arm starts with no
             // active key, so a recursion through the external unrolls into the size refusal instead.
             let active = std::mem::take(&mut self.active);
-            let r = self.emit(node, outlet, &[QAtom::F(QV::L(param))], &mut body, depth + 1);
+            let r = self.emit(
+                node,
+                outlet,
+                &[QAtom::F(QV::L(param))],
+                &mut body,
+                depth + 1,
+            );
             self.active = active;
             BUSY.with(|b| b.borrow_mut().pop());
             r?;

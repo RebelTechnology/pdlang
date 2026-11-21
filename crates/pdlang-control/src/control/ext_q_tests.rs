@@ -79,8 +79,14 @@ fn a_scripted_external_answers_a_list_and_its_outlet_runs_the_downstream() {
         let p = pt(&chain("1 0 0"), mode);
         let q = queue(&p).expect("lowers");
         assert_eq!(q.exts.len(), 1);
-        assert_eq!((q.exts[0].class.as_str(), q.exts[0].setup.as_str()), ("choice", "choice_setup"));
-        let mut h = Script { calls: Vec::new(), answer: echo };
+        assert_eq!(
+            (q.exts[0].class.as_str(), q.exts[0].setup.as_str()),
+            ("choice", "choice_setup")
+        );
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: echo,
+        };
         let out = run(&q, &mut h, 64);
         // the list method (slot 3) with the three floats; the scripted answer 33 reaches the print
         assert_eq!(h.calls, vec![(0, 3, vec![1.0, 0.0, 0.0])], "{:?}", mode);
@@ -114,7 +120,10 @@ fn the_default_rules_pick_the_method() {
 #[test]
 fn a_method_message_reaches_the_table_entry() {
     let q = queue(&pt(&chain("add 1 2 3"), CompatMode::Pdlang)).expect("lowers");
-    let mut h = Script { calls: Vec::new(), answer: |_, _| Vec::new() };
+    let mut h = Script {
+        calls: Vec::new(),
+        answer: |_, _| Vec::new(),
+    };
     let out = run(&q, &mut h, 64);
     assert_eq!(h.calls, vec![(0, 5, vec![1.0, 2.0, 3.0])]);
     assert!(out.is_empty(), "no message out of the outlet, so no print");
@@ -125,12 +134,16 @@ fn a_method_message_reaches_the_table_entry() {
 #[test]
 fn a_delay_after_the_external_is_bounded_and_runs() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1 0 0;\n#X obj 0 0 choice;\n#X obj 0 0 delay 5;\n\
+        let body =
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1 0 0;\n#X obj 0 0 choice;\n#X obj 0 0 delay 5;\n\
                     #X obj 0 0 print late;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                     #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
         let q = queue(&pt(body, mode)).expect("lowers");
         assert_eq!(q.delays.len(), 1);
-        assert!(q.delays[0].bound >= 1, "the delay's pending bound sees the arm's Sched");
+        assert!(
+            q.delays[0].bound >= 1,
+            "the delay's pending bound sees the arm's Sched"
+        );
         assert!(
             q.targets[0]
                 .body
@@ -138,7 +151,10 @@ fn a_delay_after_the_external_is_bounded_and_runs() {
                 .any(|s| matches!(s, QStmt::ExtCall { arms, .. } if !arms.is_empty())),
             "the flat body of the loadbang target holds the call with its arm"
         );
-        let mut h = Script { calls: Vec::new(), answer: |_, _| vec![(0, vec![7.0])] };
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: |_, _| vec![(0, vec![7.0])],
+        };
         // 5 ms is 240 samples at 48 kHz: the delay's bang is delivered at a tick start after it
         let out = run(&q, &mut h, 512);
         assert_eq!(out.len(), 1, "{:?}: {:?}", mode, out);
@@ -158,7 +174,10 @@ fn two_connections_run_in_connection_order_depth_first() {
             c0, c1
         );
         let q = queue(&pt(&body, CompatMode::Pdlang)).expect("lowers");
-        let mut h = Script { calls: Vec::new(), answer: |_, _| vec![(0, vec![1.0]), (0, vec![2.0])] };
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: |_, _| vec![(0, vec![1.0]), (0, vec![2.0])],
+        };
         let out = run(&q, &mut h, 64);
         // two sends out of the outlet: each runs both prints before the next send
         assert_eq!(
@@ -187,7 +206,12 @@ fn a_feedback_path_into_the_same_instance_is_refused_by_name() {
 fn a_symbol_or_an_unknown_selector_is_refused_naming_the_class() {
     for msg in ["symbol hello", "frob 1"] {
         let e = refusal(&pt(&chain(msg), CompatMode::Libpd));
-        assert!(e.contains("`choice`") && e.contains(PD_EXT_MSG_REFUSAL), "{}: {}", msg, e);
+        assert!(
+            e.contains("`choice`") && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}: {}",
+            msg,
+            e
+        );
     }
 }
 

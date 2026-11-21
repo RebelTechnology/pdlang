@@ -393,6 +393,18 @@ pub(in crate::lower) fn emit_ctl_init<'ctx>(
     builder
         .build_call(start, &[sr.into()], "ext.start")
         .unwrap();
+    // the heap the descriptors allow the instances, so a message that would grow one past its cap is dropped
+    let set_heap = host_fn(module, "pdlang_ext_set_heap", || {
+        voidt.fn_type(&[i32t.into()], false)
+    });
+    let heap = q.exts.iter().fold(0u32, |n, e| n.saturating_add(e.heap));
+    builder
+        .build_call(
+            set_heap,
+            &[i32t.const_int(heap as u64, false).into()],
+            "ext.heap",
+        )
+        .unwrap();
     let setup = host_fn(module, "pdlang_ext_setup", || {
         i32t.fn_type(&[ptr.into()], false)
     });
@@ -1043,6 +1055,45 @@ mod tests {
         let e = module_text(bang, CompatMode::Pdlang).expect_err("refused");
         assert!(
             e.contains("into `maximum~` (node 2) inlet 1") && e.contains("a bang"),
+            "{}",
+            e
+        );
+    }
+
+    const CHOICE: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+
+    /// A control external: the init is the shim's `start`, `set_heap`, `setup` and `new` in that order; each call site is
+    /// one `pdlang_ext_call_f` with its own outlet hook and the module's post hook; a patch with no external has none of
+    /// it, and hvcc mode refuses the class.
+    #[test]
+    fn a_control_external_is_called_through_the_shim_and_a_patch_without_one_is_unchanged() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(CHOICE, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            let at = |s: &str| {
+                init.find(s)
+                    .unwrap_or_else(|| panic!("`{}` not in pdlang_init_blocks", s))
+            };
+            assert!(at("@pdlang_ext_start(") < at("@pdlang_ext_set_heap("));
+            assert!(at("@pdlang_ext_set_heap(") < at("@pdlang_ext_setup("));
+            assert!(at("@pdlang_ext_setup(") < at("@pdlang_ext_new_floats("));
+            assert!(init.contains("i32 16400)"), "heap_ctor 16 + heap_msg 16384");
+            assert_eq!(ir.matches("call i32 @pdlang_ext_call_f(").count(), 1);
+            assert!(ir.contains("define internal void @pdlang_q_xo0("));
+            assert!(ir.contains("define internal void @pdlang_q_xpost("));
+        }
+        let plain = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X obj 0 30 print out;\n#X connect 0 0 1 0;\n";
+        let ir = module_text(plain, CompatMode::Pdlang).expect("lowers");
+        assert!(!ir.contains("pdlang_ext_") && !ir.contains("pdlang_q_x"));
+        assert!(module_text(CHOICE, CompatMode::Hvcc).is_err());
+    }
+
+    #[test]
+    fn a_signal_and_a_control_external_in_one_patch_are_refused_by_name() {
+        let both = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 phasor~ 100;\n#X obj 0 120 lrshift~ 3;\n#X obj 0 150 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let e = module_text(both, CompatMode::Pdlang).expect_err("refused");
+        assert!(
+            e.contains("`lrshift~`") && e.contains("both a signal external and a control external"),
             "{}",
             e
         );

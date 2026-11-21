@@ -61,7 +61,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     ) -> FunctionValue<'ctx> {
         let voidt = self.module.get_context().void_type();
         let mut k = 0;
-        while self.module.get_function(&format!("{}{}", prefix, k)).is_some() {
+        while self
+            .module
+            .get_function(&format!("{}{}", prefix, k))
+            .is_some()
+        {
             k += 1;
         }
         self.module.add_function(

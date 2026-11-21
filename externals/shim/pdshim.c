@@ -224,9 +224,41 @@ static void heap_free(void *p, size_t n)
 void *getbytes(size_t n) { return heap_alloc(n, 0); }
 void *getzbytes(size_t n) { return heap_alloc(n, 0); }
 void freebytes(void *p, size_t n) { heap_free(p, n); }
+/* Grow the block `p` of `oldn` bytes to `newn` in place when the free chunk right after it is big enough (the new bytes are
+ * zero, as every allocation is). A class that adds one element at a time (choice's templates) then holds as many as the
+ * heap does, not the half that holding the old block and the new one together would leave. */
+static int heap_try_grow(void *p, size_t oldn, size_t newn)
+{
+    unsigned off, ou, nu, prev = 0, cur, need, rest, nxt, repl;
+    struct chunk *c;
+    if (!p || oldn < 1 || newn <= oldn) return 0;
+    off = (unsigned)(((unsigned char *)p - S.heap) / UNIT);
+    ou = (unsigned)((oldn + UNIT - 1) / UNIT);
+    nu = (unsigned)((newn + UNIT - 1) / UNIT);
+    if (nu == ou) return 1;
+    for (cur = S.free_head; cur && cur - 1 < off + ou; prev = cur, cur = chunk_at(cur - 1)->next)
+        ;
+    if (!cur || cur - 1 != off + ou) return 0;
+    c = chunk_at(cur - 1);
+    need = nu - ou;
+    if (c->units < need) return 0;
+    rest = c->units - need; nxt = c->next;
+    if (rest) {
+        chunk_at(off + nu)->units = rest; chunk_at(off + nu)->next = nxt;
+        repl = off + nu + 1;
+    } else repl = nxt;
+    if (prev) chunk_at(prev - 1)->next = repl; else S.free_head = repl;
+    memset(S.heap + (size_t)(off + ou) * UNIT, 0, (size_t)need * UNIT);
+    S.heap_used += (size_t)need * UNIT;
+    if (S.heap_used > S.heap_peak_used) S.heap_peak_used = S.heap_used;
+    if ((size_t)(off + nu) * UNIT > S.heap_hi) S.heap_hi = (size_t)(off + nu) * UNIT;
+    return 1;
+}
 void *resizebytes(void *x, size_t oldn, size_t newn)
 {
-    void *y = heap_alloc(newn, 0);
+    void *y;
+    if (heap_try_grow(x, oldn, newn)) return x;
+    y = heap_alloc(newn, 0);
     if (x) { memcpy(y, x, oldn < newn ? oldn : newn); heap_free(x, oldn); }
     return y;
 }
@@ -797,6 +829,9 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
 /* the start of a patch's externals: a fresh shim at the ctx's sample rate, 64-sample blocks, the whole heap. A
  * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
+/* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
+ * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. */
+void pdlang_ext_set_heap(unsigned bytes) { heap_reset((size_t)bytes); }
 int pdlang_ext_failed(void) { return S.failed; }
 int pdlang_ext_inert(int inst) { return inst < 0 || inst >= S.ninst || !S.insts[inst].live || S.insts[inst].inert; }
 

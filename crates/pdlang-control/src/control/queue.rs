@@ -310,6 +310,9 @@ pub struct QExt {
     /// The let kinds the descriptor declares (`ExtClass::let_kinds`), which the constructor's lets must equal.
     pub in_lets: String,
     pub out_lets: String,
+    /// The bytes of the shim's heap this instance may hold: the descriptor's `heap_ctor` for its creation arguments plus
+    /// its `heap_msg` cap. A message that needs more is dropped with one post (docs/DESIGN-compat.md `ext-heap-cap`).
+    pub heap: u32,
 }
 
 /// What runs a C external for the reference machine: no C, so a unit test scripts the external's answers.
@@ -1875,7 +1878,10 @@ impl<'a> QMachine<'a> {
                     arms,
                 } => {
                     let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
-                    let host = self.ext.take().expect("an ExtHost for a plan with externals");
+                    let host = self
+                        .ext
+                        .take()
+                        .expect("an ExtHost for a plan with externals");
                     let sent = host.call(*inst, *method, &a);
                     self.ext = Some(host);
                     for (outlet, fl) in sent {
