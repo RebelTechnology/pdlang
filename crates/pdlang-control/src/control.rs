@@ -131,6 +131,7 @@ pub(in crate::control) use sim::{
     list_fed_inlets, print_only_nodes, Sim, CTL_STACK_BYTES, MAX_DEPTH,
 };
 mod classes;
+mod ext;
 pub use classes::check_lowered_classes;
 pub use classes::B50_NOT_LOWERED;
 pub(crate) use classes::{check_hvcc_rejects, check_lowered_classes_opts};
@@ -143,6 +144,7 @@ pub(crate) use classes::{
     hvcc_class_source, HVCC_CLASSES_LIBS, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,
     SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,
 };
+pub use ext::ext_class_names;
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
 pub(crate) use plan::random_step;

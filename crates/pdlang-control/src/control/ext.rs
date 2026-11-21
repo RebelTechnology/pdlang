@@ -1,0 +1,468 @@
+//! The class table of the C externals pdlang knows (docs/DESIGN-externals.md sections 1.4 and 2.3): the committed
+//! descriptors `externals/descriptors/<class>.desc`, embedded, parsed and validated once, and what the compiler asks of
+//! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments and
+//! the check of the creation arguments against the types `class_new` listed.
+//!
+//! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
+//! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
+//! key, a malformed value, a `pd` line other than the shim this compiler was written against, an external that
+//! allocates in its `perform` routine, and a variadic let shape (the table form is a later stage).
+//!
+//! The classes are consulted in `libpd` / `pdlang` mode only; `hvcc` mode never sees them.
+
+use crate::pdparse::Arg;
+use std::sync::OnceLock;
+
+#[cfg(test)]
+#[path = "ext_tests.rs"]
+mod ext_tests;
+
+/// The committed descriptors, in class-name order.
+const DESCRIPTORS: [&str; 5] = [
+    include_str!("../../../../externals/descriptors/avg~.desc"),
+    include_str!("../../../../externals/descriptors/bob~.desc"),
+    include_str!("../../../../externals/descriptors/choice.desc"),
+    include_str!("../../../../externals/descriptors/lrshift~.desc"),
+    include_str!("../../../../externals/descriptors/peakamp~.desc"),
+];
+
+/// The keys of a descriptor, in the order the writer emits them.
+const KEYS: [&str; 15] = [
+    "class",
+    "setup",
+    "library",
+    "pd",
+    "creation",
+    "inlets",
+    "outlets",
+    "methods",
+    "size",
+    "heap_ctor",
+    "heap_msg",
+    "clocks",
+    "alloc_in_perform",
+    "emits_from_perform",
+    "variadic",
+];
+
+/// The only `pd` line the shim accepts: the Pd release and commit the shim's `m_pd.h` is, and the shim ABI version.
+const PD_LINE: &str = "0.56-5 f009fd8d shim 1";
+
+/// An argument type `class_new` was given for the constructor (`src/m_class.c`, `pd_typedmess`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CreationType {
+    /// `A_FLOAT`: a float, required.
+    Float,
+    /// `A_DEFFLOAT`: a float, 0 when absent.
+    DefFloat,
+    /// `A_SYMBOL`: a symbol, required.
+    Symbol,
+    /// `A_DEFSYM`: a symbol, the empty symbol when absent.
+    DefSym,
+}
+
+impl CreationType {
+    fn parse(tok: &str) -> Option<CreationType> {
+        match tok {
+            "A_FLOAT" => Some(CreationType::Float),
+            "A_DEFFLOAT" => Some(CreationType::DefFloat),
+            "A_SYMBOL" => Some(CreationType::Symbol),
+            "A_DEFSYM" => Some(CreationType::DefSym),
+            _ => None,
+        }
+    }
+
+    /// The `class_new` spelling.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            CreationType::Float => "A_FLOAT",
+            CreationType::DefFloat => "A_DEFFLOAT",
+            CreationType::Symbol => "A_SYMBOL",
+            CreationType::DefSym => "A_DEFSYM",
+        }
+    }
+
+    fn is_float(self) -> bool {
+        matches!(self, CreationType::Float | CreationType::DefFloat)
+    }
+
+    fn is_required(self) -> bool {
+        matches!(self, CreationType::Float | CreationType::Symbol)
+    }
+}
+
+/// One inlet or outlet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Let {
+    /// `s`: a signal let.
+    Signal,
+    /// A control let. An inlet token `c` is `Control(None)` (the class's own methods answer) and `c:<selector>` is
+    /// `Control(Some(selector))` (the let forwards that message: `peakamp~`'s `ft1`); an outlet token is always
+    /// `c:<type>` (`c:float`), the type symbol the constructor gave `outlet_new`.
+    Control(Option<String>),
+}
+
+/// The heap a class allocates in its constructor and `dsp` method, as a function of the creation arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SizeRule {
+    /// `const N`.
+    Const(i64),
+    /// `arg<i> * c` and `arg<i> * c + d`: creation argument `i` times `mul`, plus `add`.
+    Affine { arg: usize, mul: i64, add: i64 },
+}
+
+/// The largest heap a rule may give: the shim counts bytes in a 32-bit word.
+const MAX_HEAP: f64 = u32::MAX as f64;
+
+impl SizeRule {
+    fn parse(v: &str) -> Result<SizeRule, String> {
+        let t: Vec<&str> = v.split_whitespace().collect();
+        let int = |s: &str| {
+            s.parse::<i64>()
+                .map_err(|_| format!("`{}` is not an integer", s))
+        };
+        match t.as_slice() {
+            ["const", n] => Ok(SizeRule::Const(int(n)?)),
+            [a, "*", c] | [a, "*", c, "+", _] if a.starts_with("arg") => {
+                let arg = a[3..]
+                    .parse::<usize>()
+                    .map_err(|_| format!("`{}` is not an argument reference `arg<i>`", a))?;
+                let add = if t.len() == 5 { int(t[4])? } else { 0 };
+                Ok(SizeRule::Affine {
+                    arg,
+                    mul: int(c)?,
+                    add,
+                })
+            }
+            _ => Err(format!(
+                "`{}` is not a size rule (`const N`, `arg<i> * c` or `arg<i> * c + d`)",
+                v
+            )),
+        }
+    }
+
+    /// The size in bytes for these creation atoms. An affine rule needs its argument: it is refused when it is
+    /// missing, a symbol, negative, or when the result is negative or does not fit 32 bits.
+    pub(crate) fn eval(&self, args: &[Arg]) -> Result<u32, String> {
+        let v = match *self {
+            SizeRule::Const(n) => n as f64,
+            SizeRule::Affine { arg, mul, add } => {
+                let a = match args.get(arg) {
+                    None => return Err(format!("creation argument {} is missing", arg)),
+                    Some(Arg::Sym(s)) => {
+                        return Err(format!(
+                            "creation argument {} (`{}`) is a symbol, not a number",
+                            arg, s
+                        ))
+                    }
+                    Some(Arg::Num(n)) => *n,
+                };
+                if !a.is_finite() {
+                    return Err(format!("creation argument {} ({}) is not finite", arg, a));
+                }
+                if a < 0.0 {
+                    return Err(format!("creation argument {} ({}) is negative", arg, a));
+                }
+                a.floor() * mul as f64 + add as f64
+            }
+        };
+        if !(0.0..=MAX_HEAP).contains(&v) {
+            return Err(format!("the size {} is outside 0..={}", v, u32::MAX));
+        }
+        Ok(v as u32)
+    }
+}
+
+/// One validated descriptor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExtClass {
+    /// The class name as a patch writes it.
+    pub(crate) name: String,
+    /// The C symbol of the class's setup function.
+    pub(crate) setup: String,
+    /// Where the vendored source comes from (the descriptor's `library` value, verbatim).
+    pub(crate) library: String,
+    /// The constructor's argument types, in order.
+    pub(crate) creation: Vec<CreationType>,
+    pub(crate) inlets: Vec<Let>,
+    pub(crate) outlets: Vec<Let>,
+    /// The selectors of the class's methods (`dsp` and the other `A_CANT` ones included).
+    pub(crate) methods: Vec<String>,
+    /// `class_new`'s `size` argument, the bytes of the object struct.
+    pub(crate) size: u32,
+    /// The heap of the constructor and `dsp`.
+    pub(crate) heap_ctor: SizeRule,
+    /// The audited cap of what a message allocates.
+    pub(crate) heap_msg: u32,
+    /// The `clock_new` calls the constructor makes.
+    pub(crate) clocks: u32,
+    /// Whether `perform` sends a message out of an outlet.
+    pub(crate) emits_from_perform: bool,
+}
+
+impl ExtClass {
+    /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms.
+    pub(crate) fn heap_ctor_bytes(&self, args: &[Arg]) -> Result<u32, String> {
+        self.heap_ctor.eval(args).map_err(|e| {
+            format!(
+                "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
+                self.name,
+                self.call(args),
+                e
+            )
+        })
+    }
+
+    /// Check the creation atoms the way Pd's `pd_typedmess` marshals them for the object maker
+    /// (`src/m_class.c` at f009fd8d): each argument must be of the type `class_new` listed, a required one must be
+    /// present, and a float given where a symbol is wanted fails unless it is 0 (an unfilled `$` argument). A box that
+    /// fails posts `bad arguments for message '<class>' to object 'objectmaker'` and is not created. Arguments past
+    /// the last type are never looked at, so they are accepted: the result is how many Pd ignores.
+    pub(crate) fn check_creation(&self, args: &[Arg]) -> Result<usize, String> {
+        let bad = |why: String| {
+            Err(format!(
+                "bad arguments for object `{}`: {}; the creation types are ({})",
+                self.call(args),
+                why,
+                self.types_text()
+            ))
+        };
+        for (i, t) in self.creation.iter().enumerate() {
+            match args.get(i) {
+                None if t.is_required() => {
+                    return bad(format!(
+                        "argument {} is missing, {} is required",
+                        i,
+                        t.name()
+                    ))
+                }
+                None => {}
+                Some(Arg::Num(_)) if t.is_float() => {}
+                Some(Arg::Num(n)) if *n == 0.0 => {}
+                Some(Arg::Num(n)) => {
+                    return bad(format!(
+                        "argument {} (`{}`) is a float, {} takes a symbol",
+                        i,
+                        n,
+                        t.name()
+                    ))
+                }
+                Some(Arg::Sym(_)) if !t.is_float() => {}
+                Some(Arg::Sym(s)) => {
+                    return bad(format!(
+                        "argument {} (`{}`) is a symbol, {} takes a float",
+                        i,
+                        s,
+                        t.name()
+                    ))
+                }
+            }
+        }
+        Ok(args.len().saturating_sub(self.creation.len()))
+    }
+
+    /// `peakamp~ 10`: the box as a patch writes it, for a message.
+    fn call(&self, args: &[Arg]) -> String {
+        let mut s = self.name.clone();
+        for a in args {
+            s.push(' ');
+            match a {
+                Arg::Num(n) => s.push_str(&n.to_string()),
+                Arg::Sym(t) => s.push_str(t),
+            }
+        }
+        s
+    }
+
+    fn types_text(&self) -> String {
+        if self.creation.is_empty() {
+            "none".to_string()
+        } else {
+            self.creation
+                .iter()
+                .map(|t| t.name())
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    }
+}
+
+/// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
+pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
+    let mut vals: Vec<(&str, &str)> = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (k, v) = match line.split_once(char::is_whitespace) {
+            Some((k, v)) => (k, v.trim()),
+            None => (line.trim(), ""),
+        };
+        vals.push((k, v));
+    }
+    let who = vals
+        .iter()
+        .find(|(k, _)| *k == "class")
+        .map(|(_, v)| *v)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("(unnamed)")
+        .to_string();
+    let refuse = |key: &str, why: &str| format!("descriptor of `{}`: key `{}`: {}", who, key, why);
+    for (i, (k, _)) in vals.iter().enumerate() {
+        if !KEYS.contains(k) {
+            return Err(refuse(k, "unknown key"));
+        }
+        if vals[..i].iter().any(|(p, _)| p == k) {
+            return Err(refuse(k, "repeated"));
+        }
+    }
+    let get = |key: &str| -> Result<&str, String> {
+        match vals.iter().find(|(k, _)| *k == key) {
+            Some((_, v)) if !v.is_empty() => Ok(*v),
+            Some(_) => Err(refuse(key, "has no value")),
+            None => Err(refuse(key, "missing")),
+        }
+    };
+    let uint = |key: &str| -> Result<u32, String> {
+        let v = get(key)?;
+        v.parse::<u32>()
+            .map_err(|_| refuse(key, &format!("`{}` is not a non-negative integer", v)))
+    };
+    let yes_no = |key: &str| -> Result<bool, String> {
+        match get(key)? {
+            "yes" => Ok(true),
+            "no" => Ok(false),
+            v => Err(refuse(key, &format!("`{}` is neither `yes` nor `no`", v))),
+        }
+    };
+    let words =
+        |key: &str| -> Result<Vec<&str>, String> { Ok(get(key)?.split_whitespace().collect()) };
+
+    let name = get("class")?;
+    let setup = get("setup")?;
+    if setup.split_whitespace().count() != 1 {
+        return Err(refuse("setup", "is not one C symbol"));
+    }
+    let library = get("library")?;
+    let pd = words("pd")?.join(" ");
+    if pd != PD_LINE {
+        return Err(refuse(
+            "pd",
+            &format!(
+                "`{}` is not `{}`: the shim in this compiler is another one",
+                pd, PD_LINE
+            ),
+        ));
+    }
+    let creation = match words("creation")?.as_slice() {
+        ["(none)"] => Vec::new(),
+        toks => toks
+            .iter()
+            .map(|t| {
+                CreationType::parse(t).ok_or_else(|| {
+                    refuse(
+                        "creation",
+                        &format!("`{}` is not A_FLOAT, A_DEFFLOAT, A_SYMBOL or A_DEFSYM", t),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    let lets = |key: &str, outlet: bool| -> Result<Vec<Let>, String> {
+        words(key)?
+            .iter()
+            .map(|t| match (*t, t.split_once(':')) {
+                ("s", _) => Ok(Let::Signal),
+                ("c", _) if !outlet => Ok(Let::Control(None)),
+                (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
+                    Ok(Let::Control(Some(sel.to_string())))
+                }
+                _ => Err(refuse(
+                    key,
+                    &format!(
+                        "malformed let `{}` (expected `s`, {})",
+                        t,
+                        if outlet {
+                            "or `c:<type>`"
+                        } else {
+                            "`c` or `c:<selector>`"
+                        }
+                    ),
+                )),
+            })
+            .collect()
+    };
+    let inlets = lets("inlets", false)?;
+    let outlets = lets("outlets", true)?;
+    let methods = match words("methods")?.as_slice() {
+        ["(none)"] => Vec::new(),
+        toks => toks
+            .iter()
+            .map(|t| {
+                let sel = t.split('(').next().unwrap_or("");
+                let tail = &t[sel.len()..];
+                if sel.is_empty()
+                    || !(tail.is_empty() || (tail.starts_with('(') && tail.ends_with(')')))
+                {
+                    Err(refuse("methods", &format!("malformed method `{}`", t)))
+                } else {
+                    Ok(sel.to_string())
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    let size = uint("size")?;
+    if size == 0 {
+        return Err(refuse("size", "is 0"));
+    }
+    let heap_ctor = SizeRule::parse(get("heap_ctor")?).map_err(|e| refuse("heap_ctor", &e))?;
+    if yes_no("alloc_in_perform")? {
+        return Err(refuse(
+            "alloc_in_perform",
+            "`yes`: an external that allocates in `perform` is not supported",
+        ));
+    }
+    let variadic = get("variadic")?;
+    if variadic != "none" {
+        return Err(refuse(
+            "variadic",
+            &format!("`{}`: only `none` is supported", variadic),
+        ));
+    }
+    Ok(ExtClass {
+        name: name.to_string(),
+        setup: setup.to_string(),
+        library: library.to_string(),
+        creation,
+        inlets,
+        outlets,
+        methods,
+        size,
+        heap_ctor,
+        heap_msg: uint("heap_msg")?,
+        clocks: uint("clocks")?,
+        emits_from_perform: yes_no("emits_from_perform")?,
+    })
+}
+
+/// The table, parsed once. A committed descriptor that does not validate is a defect of the tree, which the unit tests
+/// of this module catch.
+fn table() -> &'static [ExtClass] {
+    static TABLE: OnceLock<Vec<ExtClass>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        DESCRIPTORS
+            .iter()
+            .map(|t| parse_descriptor(t).unwrap_or_else(|e| panic!("externals/descriptors: {}", e)))
+            .collect()
+    })
+}
+
+/// The descriptor of the external class `name`, if pdlang knows one.
+pub(crate) fn ext_class(name: &str) -> Option<&'static ExtClass> {
+    table().iter().find(|c| c.name == name)
+}
+
+/// The names of the external classes, in table order.
+pub fn ext_class_names() -> Vec<&'static str> {
+    table().iter().map(|c| c.name.as_str()).collect()
+}
