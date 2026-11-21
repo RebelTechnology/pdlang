@@ -2080,8 +2080,35 @@ EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probe
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
 
+# externals_pd_setups: the PDLANG_EXT_SETUPS value for the probes of $EXTERNALS_PD_PROBES: one `<setup>=<source.c>` item
+# for each class a probe creates whose descriptor (externals/descriptors/<class>.desc) names a cyclone library, the
+# `setup` line giving the symbol and the file of the `library` line the vendored source externals/src/cyclone/<file>.c.
+# Those are the classes the image's libpd lacks; a class libpd defines (lrshift~, bob~) has a pd-extra library and is
+# left out, since linking its C again would define its setup twice. Other keys of the descriptor are not read.
+externals_pd_setups () {
+  local d cls desc setup file out=""
+  for d in $EXTERNALS_PD_PROBES; do
+    for cls in $(find "$d" -name '*.pd' -exec grep -hoE '^#X obj [0-9]+ [0-9]+ [^ ;]+' {} + | awk '{print $5}' | sort -u); do
+      desc="$ROOT/externals/descriptors/$cls.desc"
+      [ -f "$desc" ] || continue
+      awk '$1 == "library" { exit ($2 == "cyclone" ? 0 : 1) }' "$desc" || continue
+      setup=$(awk '$1 == "setup" { print $2; exit }' "$desc")
+      file=$(awk '$1 == "library" { n = split($4, p, "/"); print p[n]; exit }' "$desc")
+      [ -n "$setup" ] && [ -n "$file" ] || fail "externals-pd: $desc has no setup or library line"
+      [ -f "$ROOT/externals/src/cyclone/$file" ] || fail "externals-pd: externals/src/cyclone/$file (of $cls) not found"
+      case " $out " in *" $setup=externals/src/cyclone/$file "*) ;; *) out="$out $setup=externals/src/cyclone/$file" ;; esac
+    done
+  done
+  echo "${out# }"
+}
+
 externals_pd_run () {  # $1 = pdlang binary
-  pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
+  # a value the caller exported replaces the computed one (a self-test of the check that needs another set)
+  # (set for this leg's call only, so a later leg of `full` does not link these classes into its driver)
+  local setups="${PDLANG_EXT_SETUPS:-}"
+  [ -n "$setups" ] || setups=$(externals_pd_setups)
+  say "externals-pd: PDLANG_EXT_SETUPS=${setups:-(none)}"
+  PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
 }
 
 externals_pd () {
