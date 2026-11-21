@@ -197,14 +197,14 @@ fn other_refusals_keep_their_text() {
     // known source of the delread~ model now, so an unlowered class stands in)
     let p = tree(
         &pd(
-            &["bob~", "delwrite~ a 20", "sig~ 1", "vd~ a", "dac~"],
+            &["loop~", "delwrite~ a 20", "sig~ 1", "vd~ a", "dac~"],
             &[(0, 0, 1, 0), (2, 0, 3, 0), (3, 0, 4, 0)],
         ),
         CompatMode::Libpd,
     );
     let e = order(&p, "vd~").expect_err("refused");
     assert!(
-        e.contains("the connection from bob~ (node 0) into node 1 is not modelled (B105 step 4, cycle 105)"),
+        e.contains("the connection from loop~ (node 0) into node 1 is not modelled (B105 step 4, cycle 105)"),
         "{}",
         e
     );

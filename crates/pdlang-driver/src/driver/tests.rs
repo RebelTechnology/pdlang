@@ -657,8 +657,8 @@ fn every_unknown_class_is_reported_and_known_ones_are_not() {
 #[test]
 fn a_known_class_that_is_not_lowered_says_unsupported() {
     let d = Dir::new("unsupported");
-    // `bob~` is a class pdlang knows and does not lower, in every mode.
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 bob~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    // `loop~` is a class pdlang knows and does not lower, in every mode.
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 loop~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("c03_expr.pd", src);
     let pd = "c03_expr.pd";
     let (rc, out, err) = drive_in(&d, &[pd, "-o", "x.o"]);
@@ -668,7 +668,7 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
     assert_eq!(
         lines[0],
         format!(
-            "{}:3:14: error: unsupported object class 'bob~': pdlang does not lower it yet",
+            "{}:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet",
             pd
         )
     );
@@ -685,30 +685,52 @@ fn a_known_class_that_is_not_lowered_says_unsupported() {
     assert_eq!(d.files(), vec!["c03_expr.pd"]);
 }
 
-/// `lrshift~` is a C external the pd modes lower as a signal unit (`lower/unit/ext.rs`); hvcc mode has no external
-/// classes and keeps the refusal text it always had.
+/// `lrshift~` and `bob~` are C externals the pd modes lower as signal units (`lower/unit/ext.rs`); hvcc mode has no
+/// external classes and keeps the refusal text it always had.
 #[test]
-fn lrshift_is_lowered_in_the_pd_modes_and_refused_in_hvcc_mode_as_before() {
-    let d = Dir::new("lrshift_unsupported");
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 lrshift~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
-    d.write("l.pd", src);
-    for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-        let mut args = vec!["l.pd", "-o", "x.o"];
-        if let Some(m) = mode {
-            args.push(m);
+fn the_lowered_externals_compile_in_the_pd_modes_and_are_refused_in_hvcc_mode_as_before() {
+    for class in ["lrshift~", "bob~"] {
+        let d = Dir::new("ext_unsupported");
+        let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", class);
+        d.write("l.pd", &src);
+        for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+            let mut args = vec!["l.pd", "-o", "x.o"];
+            if let Some(m) = mode {
+                args.push(m);
+            }
+            let (rc, _, err) = drive_in(&d, &args);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", class, mode);
         }
-        let (rc, _, err) = drive_in(&d, &args);
-        assert_eq!((rc, err.as_str()), (0, ""), "mode {:?}", mode);
+        let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+        assert_eq!(rc, 1);
+        assert!(out.is_empty());
+        assert_eq!(
+            err.lines().next().unwrap(),
+            format!(
+                "l.pd:3:14: error: unsupported object class '{}': pdlang does not lower it yet",
+                class
+            )
+        );
+        assert!(err.contains("object 1 at canvas position (30, 70)"));
+        assert!(!d.files().contains(&"y.o".to_string()));
     }
-    let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+}
+
+/// A message into an inlet of a lowered external that is not a float is a method call, refused naming the class and
+/// pointing at the message box's connection.
+#[test]
+fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
+    let d = Dir::new("ext_method");
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 noise~;\n#X msg 30 50 saturation 3;\n#X obj 30 70 bob~;\n#X obj 30 110 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    d.write("m.pd", src);
+    let (rc, out, err) = drive_in(&d, &["m.pd", "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
-    assert_eq!(
-        err.lines().next().unwrap(),
-        "l.pd:3:14: error: unsupported object class 'lrshift~': pdlang does not lower it yet"
-    );
-    assert!(err.contains("object 1 at canvas position (30, 70)"));
-    assert!(!d.files().contains(&"y.o".to_string()));
+    // the driver wraps a long message onto a note line
+    assert!(err.contains("into `bob~` (node 2) inlet 0"), "{}", err);
+    assert!(err.contains("methods of C externals are not"), "{}", err);
+    assert!(err.contains("lowered yet"), "{}", err);
+    assert!(!d.files().contains(&"x.o".to_string()));
 }
 
 /// Cycle 137 (w2-sigexpr): `expr~` in hvcc mode. Cycle 141 (w1-pdsigexpr, D4 step 4b): the default (pdlang) mode and
