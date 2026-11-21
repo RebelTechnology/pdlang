@@ -96,7 +96,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (the `PD_LOWERED_EXTERNALS` classes through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
-| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
+| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -248,7 +248,14 @@ In order, each leg failing the tier:
   a NaN; `dbtoa~` of a `phasor~` over -60..60 dB and of a `[sig~]` constant, since the class takes no float in its inlet;
   `delta~` of a `phasor~`, `noise~` and an `osc~`; `phasewrap~` over +-7 with and without a creation argument and over
   +-1e6; `trunc~` of an `osc~` with and without an argument; the three in series, `trunc~` after `lrshift~ 5`, a host
-  message and a `[pd sub]` sub-patch). The pdlang side's C of a class `libpd.a` also
+  message and a `[pd sub]` sub-patch); `p256` is the cyclone classes `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
+  `Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~` (47 rows: a creation argument is the first scalar of a signal
+  inlet, so each class has its argument alone with the other inlets unconnected, no argument, a signal into the other
+  inlets, a float from a `[loadbang]` message box into an inlet after an argument and the same from a host message
+  mid-run, `noise~` sources, a divisor or modulus of 0, `Pow~` with a negative base, `downsamp~ 0` and `1000`, `degrade~`
+  with 1 and 32 bits and a rate past 1, `Clip~` with reversed bounds, two classes in series, a unit after `lrshift~ 5`, a
+  host message driving the source and a `[pd sub]` sub-patch; no row sends a float into a main inlet, where a class with no
+  float method posts Pd's `no method for 'float'`, a difference in `docs/DESIGN-compat.md`). The pdlang side's C of a class `libpd.a` also
   defines is built with the flags `libpd.a` was built with (`-O3 -ffast-math`): `bob~` is a double-precision solver, and
   an IEEE build of the same source differs from the fast-math one in the last bits, 160 to 186 dB on most rows and 11.8 dB
   with the cutoff at 100000 (a step past the stability of its Runge-Kutta). The C of a class `libpd.a` lacks is built with
@@ -260,8 +267,12 @@ In order, each leg failing the tier:
   deviation row in `docs/DESIGN-compat.md`. `harness/plibpd.py` links the pdlang side with `externals/shim/pdshim.c` and the
   C of each `<class>_setup` the object imports. `lrshift~`, `bob~` and `choice` exist in the image's libpd; the five `p254`
   classes do not (`nm -g --defined-only /opt/libpd/lib/libpd.a` defines only `bob_tilde_setup` and `lrshift_tilde_setup` of
-  the seven). The environment variable `PDLANG_EXT_SETUPS` (`<setup>=<source.c>` items, a relative source relative to the
-  repo root) links a class libpd lacks into `pd_io_driver` and calls its setup after `libpd_init()`; the leg sets it itself
+  the seven, and none of the ten `p256` classes' setups). The environment variable `PDLANG_EXT_SETUPS` (`<setup>=<source.c>`
+  items, a relative source relative to the repo root) links a class libpd lacks into `pd_io_driver` and calls its setup after
+  `libpd_init()`, with the driver's console hook dropping what those calls post (cyclone's setup-time deprecation errors: `Clip~`
+  and `Pow~` post two each, `maximum~` and `minimum~` one, 6 lines; pdlang runs no setup, and a post made by object creation,
+  a method or the DSP is kept); `PDLANG_KEEP_SETUP_POSTS=1` in the driver's environment keeps them, to see what the window
+  drops (every row's trace then differs by those lines). The leg sets it itself
   (`externals_pd_setups` in `ci/run.sh`): for each class a probe creates whose descriptor names a cyclone library, the
   descriptor's `setup` symbol and `externals/src/cyclone/<file>` of its `library` line. A value the caller exported
   replaces the computed one, e.g. `ci/container.sh run env PDLANG_EXT_SETUPS=avg_tilde_setup=externals/src/cyclone/avg.c ...`. `EXTERNALS_PD_BASELINES`
