@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 253
+Last updated: cycle 254
 
 ## Legend
 
@@ -276,6 +276,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread~` `tabread4~` in hvcc mode over a table something writes, a message into a reader, an `@hv_table` | refused |
 | `tabwrite~` as libs/pd's graph: switchcase, a stoppable head, the `__delay` stop in hvcc's float ms, readers either side | PASS |
 | `tabwrite~` in hvcc mode: `set`, two writers, a sub-patch, readers on both sides, a control `tabread`, an `@hv_table` | refused |
+| A control `tabwrite` / `tabread` of a table declared in another canvas (sub-patch, abstraction, top) in hvcc mode: one table by name, as hvcc | PASS |
 | `tabosc4~` as libs/pd's graph: hvcc's phasor (message, signal or receive), phase × (n − 2), floor, linear and fused | PASS |
 | `tabosc4~` in hvcc mode: `set`, a control-written table, fewer than 2 points, a signal phase, a signal beside a message | refused |
 
@@ -321,6 +322,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The ten third-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (21 rows; not libpd) | inf dB |
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
+| `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`externals-pd`) | PASS |
 | `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
 | `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
 | `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
