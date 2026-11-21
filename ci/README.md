@@ -96,7 +96,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (the `PD_LOWERED_EXTERNALS` classes through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
-| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`), `zerox~` (`p258`), `choice` (`p259`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
+| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`), `zerox~` (`p258`), `choice` (`p259`), `avg~` (`p260`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -269,7 +269,14 @@ In order, each leg failing the tier:
   0.25: three `add`s (one short list) then lists, no template, `clear`, `print` (its posts are lines in the trace, line-exact),
   `choice 1` and the same list repeated, two boxes, a bang and floats, a `[metro]` counter through `[pack]` and through a
   message box, the outlet into two `[print]`s in both orders and with a `[del]` chain between them in both orders, and host
-  floats into the inlet; the heap cap has no row, libpd has none: `harness/testdata/externals-pd/heapcap`). The pdlang side's C of a class `libpd.a` also
+  floats into the inlet; the heap cap has no row, libpd has none: `harness/testdata/externals-pd/heapcap`); `p260` is the
+  cyclone class `avg~` (16 rows, a unit with no signal outlet and the target of a `bang`: the mean of `|x|` over the blocks
+  since the last bang goes out of its float outlet into a `[print]` and a `[sig~]` on `dac~`'s right, beside the dry source.
+  A `[loadbang]` -> `[del]` bang after some ticks on an `osc~` and a `phasor~`, a `[metro]` counter, a bang on a fresh
+  instance and two bangs in one tick, a sawtooth that changes sign, a source stopped by a message, two boxes, the outlet
+  into two `[print]`s in both orders and through `[t b]` -> `[del]` chains in both orders, beside `lrshift~`, beside
+  `choice` and `lrshift~` in one patch, a host float turned into a bang by `[t b]`, and no signal into the inlet; no row
+  sends a float into the signal inlet). The pdlang side's C of a class `libpd.a` also
   defines is built with the flags `libpd.a` was built with (`-O3 -ffast-math`): `bob~` is a double-precision solver, and
   an IEEE build of the same source differs from the fast-math one in the last bits, 160 to 186 dB on most rows and 11.8 dB
   with the cutoff at 100000 (a step past the stability of its Runge-Kutta). The C of a class `libpd.a` lacks is built with

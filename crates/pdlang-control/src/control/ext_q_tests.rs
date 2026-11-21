@@ -2,7 +2,7 @@
 //! depth first, the refusals, run on the reference machine with a scripted external (no C). The renders against libpd
 //! running the real `choice` are the `p259` rows of the `externals-pd` leg.
 use super::super::*;
-use super::{resolve_ext_msg, PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL};
+use super::{is_pd_ext_target, resolve_ext_msg, PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL};
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -224,4 +224,76 @@ fn hvcc_mode_keeps_refusing_the_class() {
     let e = check_lowered_classes(&p).expect_err("an unknown class in hvcc mode");
     assert!(e.contains("choice"), "{}", e);
     let _ = index_of(&p, "choice");
+}
+
+/// `[osc~] -> [avg~]` and `[loadbang] -> [avg~] -> [print avg]`: the box is a unit (its signal inlet) and the target of
+/// a `bang`, one instance. The scripted external answers the bang with its outlet's value.
+#[test]
+fn avg_answers_a_bang_with_the_scripted_outlet_value() {
+    let body =
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print avg;\n\
+                #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(body, mode)).expect("lowers");
+        assert_eq!(q.exts.len(), 1);
+        assert_eq!(
+            (q.exts[0].class.as_str(), q.exts[0].in_lets.as_str()),
+            ("avg~", "s")
+        );
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: |_, _| vec![(0, vec![0.25])],
+        };
+        let out = run(&q, &mut h, 64);
+        // the bang method (slot 0), no arguments, instance 0; its float reaches the print
+        assert_eq!(h.calls, vec![(0, 0, Vec::new())], "{:?}", mode);
+        assert_eq!(out, vec!["@0 avg: 0.25".to_string()], "{:?}", mode);
+    }
+}
+
+/// One numbering of the external boxes of both kinds, in node order: the `ExtCall` of `choice` and of `avg~` carry the
+/// box's position among `choice`, `lrshift~` (a unit only) and `avg~`.
+#[test]
+fn one_numbering_covers_the_control_the_signal_and_the_mixed_boxes() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1 0 0;\n#X obj 0 0 choice;\n#X obj 0 0 phasor~ 100;\n\
+                #X obj 0 0 lrshift~ 3;\n#X obj 0 0 avg~;\n#X obj 0 0 print n;\n#X obj 0 0 print m;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 6 0;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 5 0;\n#X connect 0 0 5 0;\n#X connect 5 0 7 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(body, mode)).expect("lowers");
+        let classes: Vec<&str> = q.exts.iter().map(|e| e.class.as_str()).collect();
+        assert_eq!(classes, vec!["choice", "lrshift~", "avg~"], "{:?}", mode);
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: |method, _| vec![(0, vec![method as f32])],
+        };
+        let out = run(&q, &mut h, 64);
+        // choice is instance 0 (its list method), avg~ instance 2 (its bang); lrshift~ (instance 1) is never called
+        assert_eq!(
+            h.calls,
+            vec![(0, 3, vec![1.0, 0.0, 0.0]), (2, 0, Vec::new())],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            out,
+            vec!["@0 n: 3".to_string(), "@0 m: 0".to_string()],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// A bang into `avg~` with no `[print]` after it, and `avg~` with nothing calling it: a unit alone needs no queue.
+#[test]
+fn avg_with_no_message_into_it_needs_no_run_time_queue() {
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X connect 0 0 1 0;\n";
+    let p = pt(body, CompatMode::Pdlang);
+    assert!(
+        !p.nodes.iter().any(|n| is_pd_ext_target(&p, n)),
+        "no message edge reaches the box"
+    );
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X obj 0 0 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
+    let p = pt(body, CompatMode::Pdlang);
+    assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
 }

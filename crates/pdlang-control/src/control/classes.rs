@@ -336,10 +336,11 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 ];
 
 /// The C externals libpd / pdlang mode lower as signal units run by the shim (`lower/unit/ext.rs` builds them; each has a
-/// descriptor, [`super::ext_class`]). Every one has only signal inlets and outlets, no clock and no emission from
-/// `perform`; hvcc mode has no externals and refuses them. A class whose constructor gives a signal inlet a scalar
-/// from a creation argument (`maximum~ 5`) records it in its descriptor's `inlet_scalars`, which the lowering reads.
-pub const PD_LOWERED_EXTERNALS: [&str; 18] = [
+/// descriptor, [`super::ext_class`]). Every one has signal inlets, no clock and no emission from `perform`; all but the
+/// classes of [`PD_LOWERED_MIXED_EXTERNALS`] have only signal lets. hvcc mode has no externals and refuses them. A class
+/// whose constructor gives a signal inlet a scalar from a creation argument (`maximum~ 5`) records it in its
+/// descriptor's `inlet_scalars`, which the lowering reads.
+pub const PD_LOWERED_EXTERNALS: [&str; 19] = [
     "lrshift~",
     "bob~",
     "atodb~",
@@ -358,12 +359,23 @@ pub const PD_LOWERED_EXTERNALS: [&str; 18] = [
     "thresh~",
     "degrade~",
     "zerox~",
+    "avg~",
 ];
 
 /// The C externals libpd / pdlang mode lower on the run-time control queue: only control lets, so no unit. A message into
 /// one is a [`super::QStmt::ExtCall`] and what it sends out of an outlet runs at once (`control/ext_q.rs`); the
 /// constructor and the setup run at init (`lower/unit/ext.rs`). hvcc mode has no externals and refuses them.
 pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 1] = ["choice"];
+
+/// The C externals that are both: a unit through the signal seam ([`PD_LOWERED_EXTERNALS`] holds them too: a signal
+/// inlet, run each tick by the shim) and a target of [`super::QStmt::ExtCall`] (a method called with a message, outlets
+/// that are messages). `avg~`'s signal inlet is read by no tree and it has no signal outlet, so its unit is a sink.
+pub const PD_LOWERED_MIXED_EXTERNALS: [&str; 1] = ["avg~"];
+
+/// Is `class` a C external the lowering builds, a unit or a control class or both: one that has an instance in the shim?
+pub fn is_lowered_external(class: &str) -> bool {
+    PD_LOWERED_EXTERNALS.contains(&class) || PD_LOWERED_CONTROL_EXTERNALS.contains(&class)
+}
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
@@ -950,8 +962,8 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
                         c, B50_NOT_LOWERED
                     )
-                } else if patch.compat.follows_pd() && matches!(c, "avg~" | "peakamp~") {
-                    // The two described cyclone classes with control outlets, which nothing lowers yet.
+                } else if patch.compat.follows_pd() && c == "peakamp~" {
+                    // The described cyclone class that needs a clock, which nothing lowers yet.
                     ext_not_lowered(c, &n.args)
                 } else {
                     match hvcc_class_source(c) {

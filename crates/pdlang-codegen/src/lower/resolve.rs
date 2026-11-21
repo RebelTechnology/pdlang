@@ -114,6 +114,20 @@ fn resolve_fanin(
                 .unwrap_or(true)
         });
     }
+    // A mixed C external (`avg~`) also takes messages into its signal inlet, the calls of its methods (the run-time
+    // queue's `ExtCall`): only its signal connections are the input.
+    if patch.compat.follows_pd()
+        && patch.node(dst_node).is_some_and(|n| {
+            n.kind == pdparse::NodeKind::Object
+                && pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str())
+        })
+    {
+        order.retain(|&i| {
+            patch
+                .node(patch.edges[i].src_node)
+                .is_none_or(pdparse::sig_src_node)
+        });
+    }
     // Cycle 169 (w1-sigset): a pd-mode `tabread~` / `tabread4~` re-targeted by a constant `set` (a message box wired to
     // its inlet 0, `pd_sigset_box`; the run-time queue's) takes only its signal connections as the index.
     if patch.compat.follows_pd()
@@ -922,6 +936,13 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
             })
             .unwrap_or(false)
     };
+    // A mixed C external (`avg~`) has a control outlet too: its float is a message the queue delivers to the var.
+    let mixed_ext_src = |i: usize| {
+        patch.compat.follows_pd()
+            && patch.node(i).is_some_and(|n| {
+                pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str())
+            })
+    };
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
             && (!msg_driven
@@ -929,7 +950,8 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
                     .node(e.src_node)
                     .map(|n| n.name.ends_with('~'))
                     .unwrap_or(false)
-                    && !q_snap_src(e.src_node)))
+                    && !q_snap_src(e.src_node)
+                    && !mixed_ext_src(e.src_node)))
     }) {
         return Err(format!(
             "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \

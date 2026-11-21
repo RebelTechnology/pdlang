@@ -611,7 +611,8 @@ class in `pdlang_block_info`):
 
 A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`: Pd's `lrshift~` and
 `bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
-`Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~` and `zerox~`, whose two signal outlets are the unit's two outputs;
+`Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, whose two signal outlets are the unit's two outputs, and
+`avg~`, which has no signal outlet: a sink unit, see below;
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
@@ -622,22 +623,32 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
 | Import | Called | With |
 |---|---|---|
 | `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh shim, 64-sample blocks, the whole heap |
+| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice`) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
 | `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
-| `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per box in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first); a class whose lets differ is inert (outputs stay zero) |
-| `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per instance | the instance's signal vectors (inputs first, then outputs) in the ctx |
-| `pdlang_ext_perform(int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number, 0 for the first box created |
+| `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first); a class whose lets differ is inert (outputs stay zero) |
+| `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
+| `pdlang_ext_perform(int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
 
 - **The names are the shim's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*` or an external's setup
   symbol (two modules with different prefixes in one program share one shim).
 - **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes and 32 instances at once
-  (`MAX_CLASSES`, `MAX_INST` in `pdshim.c`; a patch with one box of every lowered class uses 18 of each), 231,984 bytes
+  (`MAX_CLASSES`, `MAX_INST` in `pdshim.c`; a patch with one box of every lowered unit class uses 19 of each), 231,984 bytes
   in all. Moving the state into the ctx is a later step.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
   own order is unmeasured (DESIGN-externals.md U10); none of the lowered classes depends on it.
-- **An external is instantiated when its output is read.** A box whose outlet nothing reads is not created (its `perform`
-  would have no effect these classes could show); a class with an effect of its own is a later step (`avg~`'s sink unit).
+- **One numbering of all external boxes.** The instance number of a box is its position among every external box of the
+  patch in node order, the same in `pdlang_ext_new_floats` (creation order), `pdlang_ext_dsp`, `pdlang_ext_perform` and the
+  `inst` of `pdlang_ext_call_f`. A unit box whose outlets nothing reads is created but has no `dsp` call and no
+  `perform` (its `perform` would have no effect these classes could show); a unit with no signal outlet is a sink and
+  always has both (next item).
+- **A sink unit (`avg~`, a signal inlet and no signal outlet) is called every tick.** No tree reads it, so the resolver
+  adds it to the units itself: it has its `unit<K>_in0` vector (the zero vector when nothing is connected), no output
+  vector, and one `pdlang_ext_perform` call per tick in the segment of its level, in Pd's DSP order among the other
+  units of that segment where the order is modelled. The patch is cut like any patch with a unit, even when the sink is
+  its only unit. Its message side (`avg~`'s `bang`) is a control call of the same instance, `pdlang_ext_call_f` as for
+  `choice`; the ctx gains no cell for it (the sums live in the external's own struct in the shim heap).
 - **A float into an inlet is that inlet's constant signal; any other message is refused.** Pd's `inlet_float` on a
   signal inlet (`src/m_obj.c` at f009fd8d, lines 126-131) sets the scalar the inlet reads when nothing is connected, for
   the main inlet (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)` alike. The lowering gives such
@@ -659,8 +670,8 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
   signal vector and no queue cell: its template vector is in the shim's static heap, so the ctx layout and `pdlang_ctx_size`
   are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
   `pdlang_ext_set_heap(bytes)`, `pdlang_ext_setup(<class>_setup)` once per class, `pdlang_ext_new_floats(...)` per box in box
-  order, which is the instance number a call names); a patch that also holds a signal external is refused by name until the
-  two numberings are joined. `bytes` is the sum over the boxes of the descriptor's `heap_ctor` for the creation arguments
+  order, which is the instance number a call names; a patch that also holds a unit external numbers all the boxes together
+  and the units' `dsp` calls follow the creations). `bytes` is the sum over the boxes of the descriptor's `heap_ctor` for the creation arguments
   and `heap_msg` (`choice`: 16 + 16384): a message that needs more is dropped with one post (`docs/DESIGN-compat.md`
   `ext-heap-cap`). Each message into the box is one `pdlang_ext_call_f(frame, outf, post, inst, method, argc, floats)` from
   the dispatch: `frame` is a three-word record on the stack (`base`, the host's `pctx`, the dispatch's `ts`) that the two

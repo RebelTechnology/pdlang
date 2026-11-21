@@ -2,7 +2,8 @@
 //!
 //! A **unit** is a node whose body is a function over 64-sample vectors (`fft~`, `ifft~`, `rfft~` and `rifft~`,
 //! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`; a C external such as
-//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`). Its inputs are whole
+//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`; one with no signal
+//! outlet, `avg~`, is a sink no tree reaches, which the resolver adds to the units itself). Its inputs are whole
 //! tick vectors, so a tick that holds a unit runs as segments: segment 0 is
 //! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
 //! segment holds every sink (`dac~`, `s~` / `throw~` rings, delay writers). Each segment is one [`emit_block_loop`]
@@ -157,7 +158,8 @@ pub(in crate::lower) struct UnitInst {
     pub(in crate::lower) in_base: usize,
     pub(in crate::lower) out_base: usize,
     /// The shim's instance number of a C external's unit (`unit/ext.rs`), `None` for an emitted body: the instances are
-    /// numbered by the node index of their box, the order `pdlang_init` creates them in.
+    /// numbered by the position of their box among all the patch's external boxes in node order, the order
+    /// `pdlang_init` creates them in and the number a queue `ExtCall` of the same box carries.
     pub(in crate::lower) ext_inst: Option<usize>,
 }
 
@@ -305,14 +307,23 @@ pub(in crate::lower) fn build_plan(
         n_in += class.n_in;
         n_out += class.n_out;
     }
-    let mut ext_nodes: Vec<usize> = units
+    // A C external's instance is its box's position among every external box of the patch, units and control classes
+    // alike (the control crate's `ext_boxes`, the numbering of `ExtCall` and of the init sequence).
+    if units
         .iter()
-        .filter(|u| matches!(u.class.body, UnitBody::External))
-        .map(|u| u.node)
-        .collect();
-    ext_nodes.sort_unstable();
-    for u in units.iter_mut() {
-        u.ext_inst = ext_nodes.iter().position(|n| *n == u.node);
+        .any(|u| matches!(u.class.body, UnitBody::External))
+    {
+        let boxes = pdlang_control::control::ext_boxes(patch)?;
+        for u in units.iter_mut() {
+            if matches!(u.class.body, UnitBody::External) {
+                u.ext_inst = Some(
+                    boxes
+                        .iter()
+                        .position(|b| b.node == u.node)
+                        .ok_or_else(|| format!("node {} is not an external box", u.node))?,
+                );
+            }
+        }
     }
     let index_of: HashMap<usize, usize> = nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
     // The level of a unit is one more than the deepest unit its inputs read.
@@ -381,6 +392,21 @@ pub(in crate::lower) fn build_plan(
     }
     for (i, u) in units.iter().enumerate() {
         w.segs[u.level].calls.push(i);
+    }
+    // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
+    // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
+    // stays the resolver's, which keeps every patch without an external as it was.)
+    if let Some(order) = super::delay::pd_dsp_order(patch) {
+        let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        for seg in w.segs.iter_mut() {
+            let has_ext = seg
+                .calls
+                .iter()
+                .any(|c| matches!(units[*c].class.body, UnitBody::External));
+            if has_ext && seg.calls.iter().all(|c| pos.contains_key(&units[*c].node)) {
+                seg.calls.sort_by_key(|c| pos[&units[*c].node]);
+            }
+        }
     }
     let n_taps = w.taps.len();
     Ok(UnitPlan {
