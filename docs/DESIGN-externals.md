@@ -171,27 +171,34 @@ descriptors are committed (`externals/descriptors/<class>.desc`, text).
 The descriptor is
 
 ```
-class        avg~
-setup        avg_tilde_setup
-library      cyclone 9bc7fd1  cyclone_objects/binaries/audio/avg.c  sha256 <hex>  licence BSD-3
-pd           0.56-5 f009fd8d  shim 1
-creation     (none)                       # argument types as class_new lists them: A_DEFFLOAT ...
-inlets       s                            # one letter per let: s signal, c control; `main` is inlet 0
-outlets      c:float                      # kind[:shapes emitted, comma separated]
-methods      bang  signal  dsp(!)         # the table as registered; ! = A_CANT
-size         64                           # class_new's size argument
-heap_ctor    80                           # a size rule (const / argN*c+d / table), probed at the manifest's vectors
-heap_msg     0                            # the audited message-time cap
-clocks       0
-alloc_in_perform  no
+class              avg~
+setup              avg_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/avg.c  sha256 <hex>  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           (none)                  # argument types as class_new lists them: A_DEFFLOAT ...
+inlets             s                       # one token per let, inlet 0 first: s signal, c control; c:<selector> names
+                                           #   the message the let forwards (peakamp~: `s c:ft1`)
+outlets            c:float                 # s signal, c:<type symbol> control (`c:float`; `c:anything` for outlet_new(o, 0))
+methods            bang signal dsp(!)      # the fixed slots set, then the table as registered; ! = A_CANT, (none) if empty
+size               64                      # class_new's size argument
+heap_ctor          const 0                 # a size rule (const N / argI * c [+ d]) over the heap peak of constructor + dsp
+heap_msg           0                       # the audited message-time cap (choice: 16384)
+clocks             0
+alloc_in_perform   no
 emits_from_perform no
-variadic     none                         # or: outlets = arg0 + 1 ; or: table (args cover the committed patches)
+variadic           none                    # or: outlets = arg0 + 1 ; or: table [args] in <lets> out <lets> ; ...
 ```
 
+One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
+`library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the
+generator describes from a user's file (`--class --setup --src`) reads `library byo <file> sha256 <hex> licence unknown`.
+
 **Variadic externals** (the let shape depends on creation arguments): the manifest lists the argument vectors to probe, the
-generator records the shape at each and fits one of three forms (`const`, `arg<i> + c` / `arg<i> * c`, `count(args) + c`); if no
-form fits at every probe, the descriptor holds the measured **table** and pdlang refuses a patch whose creation arguments are
-not a table row ("creation arguments (N) are not covered by the descriptor of `<class>`"). None of the five is variadic;
+generator records the shape at each and fits, per let direction whose count varies, one of `arg<i> + c` or `count(args) + c`
+(`variadic outlets = arg0 + 1`; items are joined by ` ; `); if no form fits at every probe, the descriptor holds the
+measured **table**, one `[args] in <inlet tokens> out <outlet tokens>` row per probed vector, and pdlang refuses a patch
+whose creation arguments are not a table row ("creation arguments (N) are not covered by the descriptor of `<class>`").
+The `inlets` / `outlets` lines hold the shape at the first vector. None of the five is variadic;
 cyclone's variadic classes (`pak`, `unpack`-like, `funnel`) are the first users, in DE9.
 
 **Cross-check and refusal on mismatch** (proposal section 4, item 5), at four places: (a) the generator's libpd comparison
@@ -544,6 +551,17 @@ generator emits the five descriptors and `ext_descgen.py --check` finds them equ
 setups); (3) a host test runs `avg~` (tick, `bang`), `peakamp~` (clock), `choice` (`add`, list, a full heap -> dropped, one post), `bob~`
 and `lrshift~` (perform vs the same C compiled by `cc` directly) through the shim; (4) a tampered descriptor and a variadic probe
 (a synthetic class) are refused; (5) `gate worker`. Parallel-safe with BT3 (no shared file) and with DE2.
+
+*Built (cycle 247).* `externals/shim/pdshim.c` is 990 lines (881 of code); the five classes call no `m_pd.h` name the table of
+1.3 does not list. Host entry points (`pdlang_ext_*`): `reset`, `hooks` (print and outlet callbacks), `setup`, `find_class`,
+`new` (with the compiled-against let kinds; a difference leaves the instance inert), `dsp`, `perform`, `method_index`, `call`,
+`send` (a message to an inlet), `set_time` / `clock_pending` / `clock_fire` / `run_clocks`, `failed`, `inert`, and under
+`-DPDSHIM_DESCRIBE` `describe`. Differences from the sketch above: the refusal of a class is read from `nm -u` of its object
+(a symbol neither the shim nor the allowed libc / libm defines: `malloc` links natively, so a link error cannot name it); the
+heap holds only what the external allocates (the object struct and the let records are fixed pools), so `heap_ctor` of the five is
+`const 0` (`choice`: `const 16`, `getbytes(0)` is one 16-byte unit); a refused allocation leaves the call by `longjmp`, so wasm32
+needs `-mllvm -wasm-enable-sjlj -mexception-handling` and an engine with exception handling (the shim then also references
+`__wasm_setjmp`, `__wasm_longjmp`, `__c_longjmp`): to settle in DE8.
 
 **DE2 (~80): front end and descriptor table.** `control/ext.rs` (new: parse, validate, size rules), the class names into the
 known-class path (`pdtree.rs:1266` `user_classes`, `is_known_class`), let shapes from descriptors, `Request` field and its
