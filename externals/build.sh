@@ -1,0 +1,126 @@
+#!/bin/sh
+# Build the C externals a patch with externals links: one static library per target.
+#
+#   sh externals/build.sh native|wasm32|arm <outdir>
+#   sh externals/build.sh classes
+#
+# Writes <outdir>/libpdlang_ext.a (the shim, externals/shim/pdshim.c, and the C of every class the lowering builds:
+# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in crates/pdlang-control/src/control/classes.rs), the
+# objects in <outdir>/obj/ and the per-class result in <outdir>/classes.txt (`ok <class>` or `fail <class>: <first
+# error>`). A class that does not compile for the target is left out of the library; the exit status is 0 when the shim
+# and every class built, 1 otherwise. `classes` prints the class names and exits.
+#
+# Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
+# imports `pdlang_ext_*` from the shim and each class's `<class>_setup` from the library.
+#
+# Environment:
+#   CC           the native C compiler (native; default cc)
+#   AR           the native archiver (native; default ar)
+#   WASI_SDK     the wasi-sdk directory (wasm32; default /opt/wasi-sdk)
+#   ARM_GNU_BIN  the directory of arm-none-eabi-gcc (arm; default: on PATH)
+#
+# The flags are the harness's (harness/plibpd.py `EXT_LINKED_FLAGS`): -O2, IEEE arithmetic, for every class.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+
+# class:source (relative to externals/src), in the order of classes.rs
+CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c atodb~:cyclone/atodb.c dbtoa~:cyclone/dbtoa.c delta~:cyclone/delta.c
+phasewrap~:cyclone/phasewrap.c trunc~:cyclone/trunc.c maximum~:cyclone/maximum.c minimum~:cyclone/minimum.c
+rdiv~:cyclone/rdiv.c rminus~:cyclone/rminus.c modulo~:cyclone/modulo.c Pow~:cyclone/pow.c downsamp~:cyclone/downsamp.c
+Clip~:cyclone/clip.c thresh~:cyclone/thresh.c degrade~:cyclone/degrade.c zerox~:cyclone/zerox.c avg~:cyclone/avg.c
+peakamp~:cyclone/peakamp.c choice:pd/choice.c"
+
+target=${1:-}
+if [ "$target" = classes ]; then
+  for e in $CLASSES; do echo "${e%%:*}"; done
+  exit 0
+fi
+out=${2:-}
+case "$target" in
+native | wasm32 | arm) ;;
+*)
+  echo "usage: sh build.sh native|wasm32|arm <outdir> | sh build.sh classes" >&2
+  exit 2
+  ;;
+esac
+if [ -z "$out" ]; then
+  echo "usage: sh build.sh native|wasm32|arm <outdir>" >&2
+  exit 2
+fi
+
+case "$target" in
+native)
+  cc=${CC:-cc}
+  ar=${AR:-ar}
+  ccflags=""
+  ;;
+wasm32)
+  wasi_sdk=${WASI_SDK:-/opt/wasi-sdk}
+  cc="$wasi_sdk/bin/clang"
+  ar="$wasi_sdk/bin/llvm-ar"
+  # setjmp / longjmp: the shim leaves a call whose allocation was refused by a longjmp (pdshim.c `alloc_fail`).
+  ccflags="--target=wasm32-wasip1 --sysroot=$wasi_sdk/share/wasi-sysroot -mllvm -wasm-enable-sjlj -mexception-handling -mllvm -wasm-use-legacy-eh=false"
+  ;;
+arm)
+  gnu=${ARM_GNU_BIN:+$ARM_GNU_BIN/}
+  cc="${gnu}arm-none-eabi-gcc"
+  ar="${gnu}arm-none-eabi-ar"
+  ccflags="-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16"
+  ;;
+esac
+
+mkdir -p "$out/obj"
+: >"$out/classes.txt"
+rm -f "$out/libpdlang_ext.a"
+inc="-I $here/include -I $here/src/cyclone/shared"
+# cyclone's shared.h names the byte order of a double's two words only for Linux, the BSDs and Windows; wasm32-wasi
+# and the bare-metal Cortex-M4 are little-endian (the high word is word 1).
+case "$target" in
+native) ;;
+*) inc="$inc -DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0" ;;
+esac
+failed=0
+objs=""
+
+# compile <source> <object> <extra flags>: 0 when the object was written; the first error line is left in $err
+compile() {
+  # shellcheck disable=SC2086
+  if "$cc" $ccflags -O2 $3 -c "$1" -o "$2" 2>"$2.err"; then
+    rm -f "$2.err"
+    return 0
+  fi
+  err=$(grep -m1 'error' "$2.err" || head -n 1 "$2.err")
+  return 1
+}
+
+if compile "$here/shim/pdshim.c" "$out/obj/pdshim.o" "-std=c99 $inc"; then
+  objs="$out/obj/pdshim.o"
+  echo "ok shim" >>"$out/classes.txt"
+else
+  echo "fail shim: $err" >>"$out/classes.txt"
+  failed=1
+fi
+
+n=0
+built=0
+for e in $CLASSES; do
+  class=${e%%:*}
+  src=$here/src/${e#*:}
+  o="$out/obj/$(basename "${e#*:}" .c).o"
+  n=$((n + 1))
+  # -w: the vendored sources are not ours to warn about
+  if compile "$src" "$o" "-w $inc"; then
+    objs="$objs $o"
+    built=$((built + 1))
+    echo "ok $class" >>"$out/classes.txt"
+  else
+    echo "fail $class: $err" >>"$out/classes.txt"
+    failed=1
+  fi
+done
+
+# shellcheck disable=SC2086
+"$ar" rcs "$out/libpdlang_ext.a" $objs
+echo "externals/build.sh $target: $built of $n classes built into $out/libpdlang_ext.a (per-class result: $out/classes.txt)"
+exit $failed

@@ -8,10 +8,16 @@
 //! documented for C), never a silent omission. The one family outside the table is
 //! `-fmath=host`'s maths imports (`pdlang_expf`, ...), declared with their libm prototypes
 //! (`pdlang_codegen::compile::hostmath::host_prototype`).
+//!
+//! The other family is a patch's C externals: the module imports the shim's `pdlang_ext_*` entry
+//! points and each class's `<class>_setup`, which the library `externals/build.sh` builds defines
+//! (`EXT_IMPORTS`). The header names the classes, their setup symbols and that library in a
+//! comment block and declares the imports; a patch without externals gets none of it.
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValueEnum, InstructionOpcode};
 use pdlang_codegen::compile::hostmath;
+use pdlang_control::control::ext_class_names;
 
 /// Which side defines a symbol.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,6 +154,63 @@ const TABLE: &[Entry] = &[
     ),
 ];
 
+/// The shim entry points a module with C externals imports (docs/STATE-ABI.md "C externals as
+/// units"): (symbol, C declaration, comment). The names are never prefixed by `--symbol-prefix`:
+/// two modules in one program share one shim. A call hook is declared with the signature the
+/// shim defines (`externals/shim/pdshim.c`), without Pd's headers.
+const EXT_IMPORTS: &[(&str, &str, &str)] = &[
+    (
+        "pdlang_ext_start",
+        "void pdlang_ext_start(double sr);",
+        "Resets the shim for a ctx at sample rate sr (called first by pdlang_init).",
+    ),
+    (
+        "pdlang_ext_set_heap",
+        "void pdlang_ext_set_heap(unsigned bytes);",
+        "Limits the shim heap to the bytes the patch's control externals need.",
+    ),
+    (
+        "pdlang_ext_setup",
+        "int pdlang_ext_setup(void (*setup)(void));",
+        "Runs one class's setup function (its <class>_setup symbol).",
+    ),
+    (
+        "pdlang_ext_new_floats",
+        "int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
+        "Creates one external box (an instance number) from its float creation arguments.",
+    ),
+    (
+        "pdlang_ext_dsp",
+        "int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);",
+        "Hands an instance its signal vectors in the ctx (inputs first, then outputs).",
+    ),
+    (
+        "pdlang_ext_perform",
+        "void pdlang_ext_perform(int inst);",
+        "Runs an instance's perform routine for one 64-sample tick.",
+    ),
+    (
+        "pdlang_ext_call_f",
+        "int pdlang_ext_call_f(void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv);",
+        "Calls a method of an instance with a message of floats; outf and post are the module's hooks.",
+    ),
+    (
+        "pdlang_ext_set_systime",
+        "void pdlang_ext_set_systime(double units);",
+        "Sets the logical time (Pd time units) a clock_delay of the next call reads.",
+    ),
+    (
+        "pdlang_ext_clock_take",
+        "double pdlang_ext_clock_take(int inst, int n);",
+        "Returns what an instance did to its clock n: -1 untouched, -2 unset, else the delay in Pd time units.",
+    ),
+    (
+        "pdlang_ext_clock_fire_f",
+        "int pdlang_ext_clock_fire_f(void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int n);",
+        "Runs the callback of an instance's clock n; outf and post are the module's hooks.",
+    ),
+];
+
 /// The size in bytes of each block, in `pdlang_block_info` order (block 0 first), read from the
 /// constants the module's own `pdlang_block_info` stores: the function is a switch on the index
 /// whose case blocks (named `b`, `b1`, ... in index order) each store the six struct fields in
@@ -281,6 +344,50 @@ fn prefixed_decl(decl: &str, base: &str, prefix: &str) -> String {
     decl.replacen(base, &format!("{}{}", prefix, base), 1)
 }
 
+/// The `externals/build.sh` target of an object compiled for `triple`.
+fn ext_build_target(triple: &str) -> &'static str {
+    match triple.split('-').next().unwrap_or("") {
+        "wasm32" => "wasm32",
+        "thumbv7em" => "arm",
+        _ => "native",
+    }
+}
+
+/// The header's block for a patch with C externals: a comment naming each class (from the setup
+/// symbols the module imports), its setup symbol and the library to link, then the declarations
+/// of what the library defines: the shim's entry points and the setup functions.
+fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -> String {
+    let class_of = |setup: &str| {
+        ext_class_names()
+            .into_iter()
+            .find(|c| pdlang_control::control::ext_class(c).is_some_and(|d| d.setup == setup))
+    };
+    let mut h = String::from("/* C externals. The patch uses these classes:\n");
+    for s in setups {
+        h.push_str(&format!(
+            " *   {}  (setup symbol {})\n",
+            class_of(s).unwrap_or("(a class without a descriptor)"),
+            s
+        ));
+    }
+    h.push_str(&format!(
+        " * The object defines neither the shim's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the shim and the C of every class pdlang lowers (docs/USER-GUIDE.md, \"C externals\").\n * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n",
+        ext_build_target(triple)
+    ));
+    h.push_str("/* libpdlang_ext.a defines these: the object calls them. */\n\n");
+    for e in imports {
+        h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));
+    }
+    if !setups.is_empty() {
+        h.push_str("/* The setup functions of the classes above (libpdlang_ext.a). */\n\n");
+        for s in setups {
+            h.push_str(&format!("void {}(void);\n", s));
+        }
+        h.push('\n');
+    }
+    h
+}
+
 /// The header for `module`, compiled from the patch `patch_name` for the target triple `triple`
 /// (the driver writes the header before any output stamps the module with its triple). `prefix`
 /// is `--symbol-prefix`: the entry points the object DEFINES are `{prefix}pdlang_*` in the module
@@ -297,6 +404,8 @@ pub(crate) fn generate(
     let mut exports: Vec<&Entry> = Vec::new();
     let mut imports: Vec<&Entry> = Vec::new();
     let mut maths: Vec<(String, String)> = Vec::new();
+    let mut ext_imports: Vec<&(&str, &str, &str)> = Vec::new();
+    let mut ext_setups: Vec<String> = Vec::new();
     for f in module.get_functions() {
         let full = f.get_name().to_string_lossy().to_string();
         // A defined entry point is `{prefix}pdlang_*`; strip the prefix to match the table (which
@@ -305,6 +414,12 @@ pub(crate) fn generate(
             Some(rest) if !prefix.is_empty() && f.count_basic_blocks() > 0 => rest.to_string(),
             _ => full.clone(),
         };
+        // A class's setup function, which the module takes the address of and the externals
+        // library defines (only a module that imports `pdlang_ext_setup` has such a symbol).
+        if name.ends_with("_setup") && !name.starts_with("pdlang_") && f.count_basic_blocks() == 0 {
+            ext_setups.push(name);
+            continue;
+        }
         if !name.starts_with("pdlang_") || name == "pdlang_render" {
             continue;
         }
@@ -312,6 +427,12 @@ pub(crate) fn generate(
         let local = matches!(f.get_linkage(), Linkage::Internal | Linkage::Private);
         if local {
             continue;
+        }
+        if !defined {
+            if let Some(e) = EXT_IMPORTS.iter().find(|e| e.0 == name) {
+                ext_imports.push(e);
+                continue;
+            }
         }
         // `-fmath=host`'s maths imports (`pdlang_expf`, ...): their prototypes are libm's. They are
         // never prefixed, so match on the full name.
@@ -348,6 +469,9 @@ pub(crate) fn generate(
     exports.sort_by_key(order);
     imports.sort_by_key(order);
     maths.sort();
+    ext_imports.sort_by_key(|e| EXT_IMPORTS.iter().position(|t| t.0 == e.0));
+    ext_setups.sort();
+    ext_setups.dedup();
 
     let g = guard(stem);
     let mut h = String::new();
@@ -395,6 +519,9 @@ pub(crate) fn generate(
         for e in &imports {
             h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
         }
+    }
+    if !ext_imports.is_empty() {
+        h.push_str(&ext_block(&ext_setups, &ext_imports, triple));
     }
     if !maths.is_empty() {
         h.push_str(
