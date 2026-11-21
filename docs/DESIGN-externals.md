@@ -187,9 +187,23 @@ clocks             0
 alloc_in_perform   no
 emits_from_perform no
 variadic           none                    # or: outlets = arg0 + 1 ; or: table [args] in <lets> out <lets> ; ...
+inlet_scalars      1=arg0:0                # optional, last: the value a signal inlet starts at (below); absent when none gets one
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
+
+**`inlet_scalars`** (the one optional key). A constructor can give a signal inlet its first scalar value with `pd_float((t_pd *)x->x_inlet, f)`
+(`maximum~ 5` compares with 5 until a signal or a float arrives: Pd reads an unconnected signal inlet as the constant signal of
+its scalar, `obj_findsignalscalar`, `src/m_obj.c` at f009fd8d lines 126-131 and 929-946). The shim keeps the last float a signal
+inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver only; at run time
+nothing reads it), and the generator derives the line by running the constructor with no arguments, with two argument vectors
+that differ at every position, with each prefix of the first, and with one argument held at values below 1. An entry is
+`<inlet>=arg<i>:<default>`: the inlet's scalar is creation argument `i` (the default is its value when the argument is absent: 0 for
+`maximum~`, but 1 and 24 for `degrade~`'s ratio and bit depth); `:min<m>` after it is a lower bound the constructor applies
+(`downsamp~` keeps its factor at 1 or more); `<inlet>=const:<value>` is a value the arguments do not change. A value the runs do not
+explain (the argument times two, a clamp from above) refuses the class, so a recorded line is a measured one. `control/ext.rs`
+validates it: the inlet must be a signal inlet of the class and listed once, the argument must be a float the creation types list (any
+position for an `A_GIMME` constructor), the numbers finite.
 `library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the
 generator describes from a user's file (`--class --setup --src`) reads `library byo <file> sha256 <hex> licence unknown`.
 
@@ -400,7 +414,11 @@ follows the measurement (the five DEL8a classes show no difference: their `dsp` 
 vector filled from the field `CLASS_MAINSIGNALIN` names; the existing machinery that makes a float into a unit's inlet a constant
 signal (`docs/DESIGN-block-unit.md` 4) does that, and the shim also stores a control float into that field as
 `pd_floatforsignal` does (`src/m_class.c:819-826`). *Unknown:* whether an external reads that field itself in `perform`; the
-five do not; checked per class by the generator's audio probe.
+five do not; checked per class by the generator's audio probe. The scalar of an `inlet_new` signal inlet is not in that field: a
+constructor that gives it one (`pd_float` on the inlet it made) has it recorded in the descriptor's `inlet_scalars` (1.4), and the
+lowering, not the shim, makes it the inlet's constant signal: an inlet nothing reaches whose scalar is not 0 gets a `sig~` of it, and
+the message-driven `sig~` of a float message into the inlet starts at it (`lower/unit/ext.rs` `ext_unit_inlets`), so a signal or a
+float that arrives replaces it as in Pd. The module keeps the rule that nothing calls the shim for control values at run time.
 
 ### 2.5 The signal seam
 

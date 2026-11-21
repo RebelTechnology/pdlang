@@ -610,7 +610,8 @@ class in `pdlang_block_info`):
 ### C externals as units (libpd / pdlang mode; docs/DESIGN-externals.md sections 2.4, 2.5)
 
 A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`: Pd's `lrshift~` and
-`bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~` and `trunc~`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
+`bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
+`Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
@@ -642,12 +643,18 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
   refused, naming the class (`... into `bob~` (node N) inlet I: the message `saturation 3` is not a float, so it is a
   method call of the C external, and methods of C externals are not lowered yet`). A float into an inlet that also has
   a signal connection keeps the control check's refusal.
+- **A creation argument that is an inlet's scalar is that inlet's constant signal.** A constructor that gives a signal
+  inlet its first value (`maximum~ 5`: `pd_float` on the inlet it made) has it in the descriptor's `inlet_scalars` line
+  (docs/DESIGN-externals.md 1.4). The shim drops that float at run time, so the lowering makes it: an inlet nothing
+  reaches whose scalar is not 0 is fed a constant `sig~` of it (a creation argument, or the class's default: `degrade~`'s
+  ratio is 1 and its bit depth 24 with none), and the `sig~` a float message drives starts at it instead of 0. A signal
+  connected to the inlet replaces the scalar, as in Pd. The module gains no import.
 - **Creation arguments:** a class whose constructor lists `A_GIMME` (`phasewrap~`) takes any atoms unchecked, and a class
   with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
 - **Not Pd's built-in classes:** a lowered cyclone class is looked up by the loader like any non-vanilla name, so a
   `<class>.pd` abstraction on `-I` is inlined in its place (a vanilla class such as `lrshift~` is never inlined). hvcc mode
-  refuses the five cyclone classes as unknown ones.
+  refuses the cyclone classes as unknown ones.
 
 ## Why it is bit-identical to `pdlang_render`
 
