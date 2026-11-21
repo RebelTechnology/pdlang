@@ -698,6 +698,24 @@ resolution: the five are not Pd's own classes, so a `<class>.pd` on `-I` is inli
 for every non-vanilla name; a vanilla class such as `lrshift~` is never inlined). Not built: a unit inside a `[pd sub]` is
 checked only for its calls (unit test), since `ext_signal_check.py`'s probe parser compares top-level boxes only.
 
+*Built (cycle 252).* A creation argument a class gives a signal inlet as its scalar is recorded and lowered (DE10b), and ten more
+cyclone classes lower in libpd and pdlang mode (17 in all): `maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~
+degrade~`. Mechanism: the shim keeps the float a signal inlet receives (`inlet_recv`, `pdshim.c`) and its description prints it;
+`ext_descgen.py` derives the descriptor's optional `inlet_scalars` line from the constructor's own runs (1.4: `1=arg0:0` for
+`maximum~`, `1=arg0:1 2=arg1:24` for `degrade~`, whose defaults are not 0, `1=arg0:1:min1` for `downsamp~`, whose constructor keeps
+the factor at 1 or more); `control/ext.rs` validates it (an inlet past the lets, a control inlet, an argument past the creation
+types or not a float, a repeated inlet, a malformed or non-finite number: one unit test each); `ext_unit_inlets`
+(`lower/unit/ext.rs`) gives an inlet nothing reaches a constant `sig~` of its scalar when that is not 0, and starts the `sig~` a
+float message drives at it, so a signal or a float that arrives replaces it (2.4). The module calls the shim for nothing new. The
+host driver (`ext_descgen_driver.c`) starts an unconnected signal inlet at the scalar the shim kept, so the shim-hosted reference of
+`extsig` is given the same argument. Evidence is the shim-hosted C (`extsig`, rows `p255_*`: 21 rows per mode, each inf dB: the
+argument alone, none, a signal into the second inlet over the argument, a float message over it, two classes in series, a
+class's own clamp or default, an unconnected main inlet), not libpd: the `externals-pd` rows against libpd running the real cyclone
+C are the next task. A symbol creation argument is still refused (`Clip~ 1 foo`); `degrade~`'s and `Clip~`'s `A_GIMME` takes
+any float atoms and drops none. The shim holds 16 classes (`MAX_CLASSES`): `ext_signal_check.py` builds one host driver per class
+for that reason, and a patch that uses more than 16 distinct external classes is refused by the shim at run time
+(`pdlang: class table full`), which no probe reaches.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
