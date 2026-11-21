@@ -118,7 +118,7 @@
 #                     # make (cyclone's deprecation errors of Clip~, Pow~, maximum~, minimum~), so the trace compared is
 #                     # the patch's own
 #   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
-#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 21 lowered classes). Each patch of
+#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 29 lowered classes). Each patch of
 #                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered
 #                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `avg~`
 #                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
@@ -2186,7 +2186,7 @@ externals_pd () {
 
 # extlib: GATED, a leg of `full` after externals-pd. The library a user links with a patch that has C externals
 # (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every class of
-# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (21; the list `build.sh classes` prints is checked against
+# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (29; the list `build.sh classes` prints is checked against
 # crates/pdlang-control/src/control/classes.rs). Every patch of $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `avg~` and
 # `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`,
 # linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
@@ -2237,7 +2237,7 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
     sh "$ROOT/externals/build.sh" "$t" "$w/lib/$t" > "$w/build_$t.log" 2>&1 \
       || { cat "$w/build_$t.log"; grep '^fail' "$w/lib/$t/classes.txt"; fail "extlib: externals/build.sh $t left a class out"; }
     n=$(grep -c '^ok ' "$w/lib/$t/classes.txt")
-    [ "$n" = 22 ] || fail "extlib: externals/build.sh $t built $n of 22 (the shim and 21 classes)"
+    [ "$n" = 30 ] || fail "extlib: externals/build.sh $t built $n of 30 (the shim and 29 classes)"
     tail -n 1 "$w/build_$t.log"
   done
 
