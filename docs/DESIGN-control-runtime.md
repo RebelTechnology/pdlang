@@ -3668,7 +3668,8 @@ cells libpd / pdlang mode use, `QStmt::StoreAt` / `QE::CellAt`; no new variant).
 for `HV_N_SIMD` 1, the build pdlang models), stores inlet 0's float at that index, and takes `set` of its own table as
 a no-op; `QSim::send_hv_tabread` reads the cells when `mtab_init` holds the table (the index has already been clamped
 by tabread.pd's `max 0` / `min`). Refused by name (`HV_TABWRITE_Q_REFUSAL`, `HV_TABWRITE_SET_REFUSAL`): an undeclared,
-empty, `@hv_table`, unresolved-`$`-named table, a table written or read from another canvas than its declaration, a patch that also has `tabwrite~`, a `set` of another table. libpd /
+empty, `@hv_table`, unresolved-`$`-named table, a patch that also has `tabwrite~`, a `set` of another table (a table
+written or read from another canvas than its declaration was refused until section 82). libpd /
 pdlang mode IR is unchanged; the release irdiff over the default rows differs only on rows whose plan holds a control
 `tabwrite` in hvcc mode. Unit tests: `control/hvtabq_tests.rs`.
 
@@ -3679,15 +3680,16 @@ libs/pd/poly.pd keeps its voice state in `table $0-pitches $1` and writes and re
 then one number per instance in parse order) and `\$1` from the instance's arguments, so by the time
 `bq_hv_mtab_init` runs the table has a plain name (`1003-t`) and its boxes sit in the instance's own flattened canvas
 (`node.index / SUB_BASE`, `pdparse`). The queue path of section 74 is therefore unchanged: the predicate is that the
-`table` object, each `tabwrite` and each `tabread` of the name share one canvas, and each canvas-and-name pair owns its
-cells (`QSim::mtab`, one range per name), so two instances of one abstraction get two independent tables, as hvcc's
-`$0` does. A name keeps its refusal when the declaration and a writer or reader are in different canvases (the top
-patch's `table tq` written by an abstraction), when a `$` is still in the name, and for the shapes of section 74.
-An `#X array` table has no canvas in `ArrayDecl`, so it counts as the top patch's. Probes and the refused shape:
-`harness/testdata/hvtabqabs-cycle230/`. Unit tests: `control/hvtabq_tests.rs`. `poly` itself keeps `POLY_HV_REFUSAL`
-until its body is spliced.
+`table` object, each `tabwrite` and each `tabread` of the name share one canvas (lifted in section 82), and each name
+owns its cells (`QSim::mtab`, one range per name), so two instances of one abstraction get two independent tables, as
+hvcc's `$0` does. A name keeps its refusal when a `$` is still in the name and for the shapes of section 74. Probes:
+`harness/testdata/hvtabqabs-cycle230/`. Unit tests: `control/hvtabq_tests.rs`.
 
 ## 76. poly.pd re-measured: the two shapes left (D7, B131 poly shapes C and D)
+
+(Section 82 supersedes this one: shape C needed no canvas ancestry and is lowered, and shape D does not reproduce once
+it is: the `@hv __if` refusal below was listed only after `queue-diag --all` had removed the twelve refused `tabwrite`
+boxes. What follows is the measurement as made.)
 
 With shape A (the `pd count` counting loop, `QStmt::Loop` / `Recur`) and shape B (same-canvas `$0-` control
 `tabwrite` / `tabread`, `bq_hv_mtab_init`) landed, poly.pd was re-spliced whole into test-poly.pd as a user
@@ -3972,5 +3974,41 @@ kept), the first match removed and a miss, duplicates removed and counted one by
 two bags in a chain, a fraction / negative velocity, `-0` equal to 0, and one element through a fan-out before the
 next. The vanilla census row `bag` lowers in libpd and pdlang mode (in-scope lowered 221 of 241), refused in hvcc mode
 with the text it had.
+
+## 82. A control `tabwrite` / `tabread` of a table in another canvas, hvcc mode (D7, B131 poly shape C)
+
+Section 76 read poly.pd's twelve `tabwrite` refusals as needing parent / child canvas ancestry on the control path. It
+did not: the same-canvas test of `bq_hv_mtab_init` (the declaration, every `tabwrite` and every `tabread` of a name in
+one `node.index / SUB_BASE`) was a safety predicate, and nothing in the cells depends on it. The loader resolves `\$0`
+per abstraction instance (a sub-patch keeps its parent's) and `\$1` from the instance's arguments, so by the time the
+queue is built a table has one plain name; the table's cells (`QSim::mtab`, one range per name), `queue_tabwrite`,
+`queue_tabread` and `table_resolves` already key everything by that name.
+
+**What hvcc does.** Five shapes were run in hvcc's native build (`HV_SIMD_NONE`) and in the emcc build on a host-fed
+event list (`harness/testdata/hvtabqabs-cycle230/probes/hq230g_*`, README there); the two builds print the same trace
+on every one, and each trace reads as one table by name: (a) `table tq 4` in the top patch with `tabwrite tq` and
+`tabread tq` in a `pd sub`; (b) `table $0-t $1` in an abstraction's top canvas with the accesses in its `pd sub`;
+(c) poly's nesting, `pd on` writing and `pd off` reading and writing back; (d) the top patch's `tq` written by an
+abstraction `p230abs_wr tq`; (e) `tq` written in the top patch and read in a `pd sub`; plus two instances of (b), each
+with its own table. No shape disagrees or errors in hvcc.
+
+**The predicate now.** `bq_hv_mtab_init` refuses a control `tabwrite` for the causes of section 74 (no table name or
+more than one, undeclared, `@hv_table`, no points, a `$` left in the name, a patch with `tabwrite~`) and the `set` of
+another table; the canvas of the box no longer matters. A name declared twice is refused earlier, by `table_defs` ("a
+second table of the same name", hvcc's own `hv2ir` verdict), which is what keeps a plain `table t` inside an abstraction
+used twice refused. An `#X array` table needs no canvas either. `HV_TABWRITE_Q_REFUSAL`'s text no longer asks for one
+canvas. The cells and the expansion are unchanged.
+
+**poly.pd.** With the predicate lifted, `queue-diag --all -fcompat=hvcc` of poly.pd spliced into test-poly.pd as the
+user abstraction `polyx` lists nothing (`queue: OK`, 4892 flat statements, 573 shared, 20 procs; also with `polyx 64
+1`). On the base the same command lists the twelve `tabwrite` refusals and then shape D's `@hv __if` "dispatch program
+too large" on the `spigot` (node 8388663); that last refusal is listed only after `--all` removed the twelve refused
+`tabwrite` boxes, and it does not reproduce once they lower, so shape D is not a limit of the queue as it stands.
+The spliced abstraction also prints hvcc's trace on test-poly.pd (11 lines): pdlang native and wasm vs hvcc native and
+emcc, line for line (`param_vectors --traces`, the loop repo's evidence of this change). `poly` itself stays refused
+(`POLY_HV_REFUSAL` says what is built and that only this one patch was measured; census 204 of 206 unchanged): the box
+is admitted when rows of its own (allocation with and without stealing, `stop`, `clear`) are gated against hvcc.
+Unit tests: `control/hvtabq_tests.rs` (one per shape (a)-(e), two instances across a sub-patch, a table declared twice),
+`control/poly_tests.rs`.
 
 

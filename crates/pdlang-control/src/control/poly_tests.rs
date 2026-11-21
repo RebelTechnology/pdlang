@@ -1,7 +1,7 @@
 //! Unit tests of hvcc mode's `poly` refusal ([`super::check_hv_poly`], [`super::POLY_HV_REFUSAL`]): a `poly` box is
-//! refused naming the two inner shapes of hvcc's libs/pd/poly.pd the run-time queue does not yet lower (the
-//! cross-canvas voice tables and the voice-scan spigot loop; its counting loop and same-canvas voice tables are
-//! built), before any path names a symptom of the box; libpd and pdlang mode keep their own refusal.
+//! refused with the reason the box is not admitted (the queue lowers the body of hvcc's libs/pd/poly.pd, but only
+//! one patch of it was measured against hvcc), before any path names a symptom of the box; libpd and pdlang mode
+//! keep their own refusal.
 use super::*;
 use crate::control::ControlPlan;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -20,7 +20,7 @@ fn patch(text: &str, mode: CompatMode) -> Patch {
 }
 
 #[test]
-fn hvcc_mode_names_polys_inner_shapes() {
+fn hvcc_mode_refuses_poly_with_its_reason() {
     let Err(e) = ControlPlan::build(&patch(POLY, CompatMode::Hvcc)) else {
         panic!("hvcc mode built a plan for `poly`");
     };
@@ -28,18 +28,19 @@ fn hvcc_mode_names_polys_inner_shapes() {
     assert!(e.ends_with(POLY_HV_REFUSAL), "{}", e);
     for part in [
         "libs/pd/poly.pd",
-        // Shape D left: the voice scan's synchronous spigot loop.
-        "synchronous message loop",
-        "spigot",
-        // Shape C left: the cross-canvas voice tables.
+        // What the queue lowers of the body.
+        "counting loop",
         "`table $0-pitches`, `$0-used`, `$0-ids`",
         "control `tabwrite` / `tabread`",
-        "share one canvas",
-        // What is already built (so the text does not re-claim them as blocking).
-        "counting loop",
-        "same-canvas voice tables",
+        // Why the box stays refused.
+        "only that one patch was measured",
+        "not gated against hvcc yet",
     ] {
         assert!(POLY_HV_REFUSAL.contains(part), "{}", part);
+    }
+    // No shape of the body is named as unlowered any more.
+    for gone in ["share one canvas", "synchronous message loop", "spigot"] {
+        assert!(!POLY_HV_REFUSAL.contains(gone), "{}", gone);
     }
     // The old symptoms are no longer the diagnostic.
     assert!(!e.contains("is not a supported control"), "{}", e);
