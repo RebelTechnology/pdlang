@@ -797,9 +797,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             }
             continue;
         }
-        // And `bang~` (libs/pd/bang~.pd: `[loadbang]` and `[r __hv_bang~]` into its outlet), which the queue expands
-        // the same way and bangs once per process() call (plan.rs `hv_bang_entry`); the pd modes keep it refused.
-        if n.kind == NodeKind::Object && n.name == "bang~" && !patch.compat.follows_pd() {
+        // And `bang~`. hvcc mode: libs/pd/bang~.pd (`[loadbang]` and `[r __hv_bang~]` into its outlet), which the
+        // queue expands the same way and bangs once per process() call (plan.rs `hv_bang_entry`). libpd / pdlang
+        // mode: Pd's own per-tick clock kernel on the run-time queue (`QueuePlan::bangs`), which refuses each shape
+        // it does not build by name (build_queue.rs `bq_bang_cells`).
+        if n.kind == NodeKind::Object && n.name == "bang~" {
             continue;
         }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on

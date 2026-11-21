@@ -1319,6 +1319,13 @@ fn bgm_pd_sigctl_order(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
         .unwrap_or_default();
+    // A `bang~` too: it reads no signal, but its clock is queued at the tick's last sample in the same order.
+    let bgn: Vec<usize> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.bangs.iter().map(|t| t.node).collect())
+        .unwrap_or_default();
     let mut v: Vec<(SigCtl, usize)> = envn
         .iter()
         .enumerate()
@@ -1334,9 +1341,10 @@ fn bgm_pd_sigctl_order(
                 .enumerate()
                 .map(|(k, n)| (SigCtl::TabDone(k), *n)),
         )
+        .chain(bgn.iter().enumerate().map(|(k, n)| (SigCtl::Bang(k), *n)))
         .collect();
     if !v.is_empty() {
-        let ord = if tpdn.is_empty() {
+        let ord = if tpdn.is_empty() && bgn.is_empty() {
             super::delay::pd_dsp_order(patch)
         } else {
             super::delay::pd_dsp_order_tab(patch)
@@ -1354,6 +1362,15 @@ fn bgm_pd_sigctl_order(
                         tpdn[0],
                         v.len()
                     ));
+            }
+            None if !bgn.is_empty() && v.len() > 1 => {
+                return Err(format!(
+                    "bang~ (node {}): under -fcompat=libpd or pdlang its clock is ordered by Pd's DSP sort order \
+                     among the patch's {} signal -> control clocks (env~ / threshold~ / tabplay~ / bang~), which \
+                     pdlang does not model for this patch",
+                    bgn[0],
+                    v.len()
+                ));
             }
             None => {}
         }
@@ -3847,6 +3864,15 @@ fn bgm_units<'ctx>(
         || some(&sigs.sig_qthr)
     {
         unsupported.push("a signal -> control object");
+    }
+    // A `bang~` clock is queued at the tick's last sample, which a cut tick has in its last segment only.
+    if srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .is_some_and(|q| !q.bangs.is_empty())
+    {
+        unsupported.push("`bang~`");
     }
     if srp.num_inputs > 0 {
         unsupported.push("`adc~`");

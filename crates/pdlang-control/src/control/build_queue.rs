@@ -688,7 +688,22 @@ fn bq_prechecks(patch: &Patch) -> Result<(), String> {
 
 /// Phase 2: the queue expansion (libs/pd spliced in) and its edge index.
 fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
-    let (mut p, mut meta, mut origin) = expand_queue(patch)?;
+    // libpd / pdlang mode: a `bang~` is Pd's own clock kernel ([`q_bang_node`]), not hvcc's libs/pd/bang~.pd, which
+    // the expansion would splice in (a loadbang and a receive of `__hv_bang~`). The box is held out of the expansion
+    // under a name no library has and takes its own back.
+    let held;
+    let src = if patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
+        held = bq_hold_bang(patch, "bang~", BANG_HELD);
+        &held
+    } else {
+        patch
+    };
+    let (mut p, mut meta, mut origin) = expand_queue(src)?;
+    if src.nodes.iter().any(|n| n.name == BANG_HELD) {
+        for n in p.nodes.iter_mut().filter(|n| n.name == BANG_HELD) {
+            n.name = "bang~".to_string();
+        }
+    }
     // Cycle 165 (w1-hvtabwrite): an hvcc-mode tabwrite~'s loadbangs and `__delay` (none in any earlier plan).
     bq_hv_tabw_nodes(&mut p, &mut meta, &mut origin);
     let pos: HashMap<usize, usize> = p
@@ -710,6 +725,18 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
         pos,
         out,
     })
+}
+
+/// The class name a pd-mode `bang~` has while the queue expansion runs.
+const BANG_HELD: &str = "@pd bang~";
+
+/// `patch` with every box named `from` renamed to `to`.
+fn bq_hold_bang(patch: &Patch, from: &str, to: &str) -> Patch {
+    let mut p = patch.clone();
+    for n in p.nodes.iter_mut().filter(|n| n.name == from) {
+        n.name = to.to_string();
+    }
+    p
 }
 
 /// Phase 3: the sends (in-patch, MIDI output, extern parameters), each bus's receivers in delivery order, and every
@@ -1292,6 +1319,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         thr_cell: HashMap::new(),
         thr_plan: Vec::new(),
         tabpd_plan: Vec::new(),
+        bangs_plan: Vec::new(),
         lop_cell: HashMap::new(),
         phase_cell: HashMap::new(),
         vcf_cell: HashMap::new(),
@@ -1359,6 +1387,7 @@ fn bq_pass<'q>(
     let snaps = bq_snap_targets(&mut sim, &snap_nodes)?;
     bq_thr_targets(&mut sim, &thr_nodes)?;
     bq_tabpd_targets(&mut sim, &tabpd_nodes)?;
+    bq_bang_targets(&mut sim)?;
     bq_delay_bodies(&mut sim)?;
     // Cycle 210 (w1-tabset-narrow): the narrowed candidate list of every `set`-re-targeted signal table object, the
     // single source of truth codegen's `alts` read ([`QueuePlan::tabsel_names`]). Computed after the targets so the id
@@ -1858,7 +1887,53 @@ fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), 
     Ok(())
 }
 
-/// Targets 6: the body of every delay target the earlier targets reached (`sim.todo`, newest first).
+/// Targets 6: one target per connected libpd / pdlang-mode `bang~` (its clock's `bang_tilde_tick`, `sim.bangs_plan`).
+fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
+    let p = sim.p;
+    // `bang_tilde_tick` (d_misc.c:109-112) is `outlet_bang(x_obj.ob_outlet)`: a bang out of outlet 0. The class has
+    // no inlet that takes a message (its one inlet is the signal inlet), so a connection into it is refused.
+    let mut bangs: Vec<crate::control::QBang> = Vec::new();
+    for node in p.nodes.iter().filter(|n| q_bang_node(p, n)) {
+        if p.edges.iter().any(|e| e.dst_node == node.index) {
+            return Err(cerr(node, BANG_TILDE_INLET_REFUSAL));
+        }
+        if !p.edges.iter().any(|e| e.src_node == node.index) {
+            continue;
+        }
+        if sim.targets.len() >= MAX_QUEUE_TARGETS {
+            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        }
+        sim.nloc = 0;
+        let mut body = Vec::new();
+        sim.emit(node.index, 0, &[QAtom::Bang], &mut body, 0)?;
+        let t = sim.targets.len() as u32;
+        sim.targets.push(QTarget {
+            shape: vec![QShape::B],
+            npay: 0,
+            nlocals: sim.nloc,
+            body,
+            ..QTarget::default()
+        });
+        bangs.push(crate::control::QBang {
+            node: node.index,
+            target: t,
+        });
+    }
+    sim.bangs_plan = bangs;
+    Ok(())
+}
+
+/// libpd / pdlang mode: a `bang~` box (hvcc mode expands it to its abstraction before the queue sees it).
+pub(crate) fn q_bang_node(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "bang~"
+}
+
+/// The refusal of a connection into a pd-mode `bang~`.
+pub(crate) const BANG_TILDE_INLET_REFUSAL: &str =
+    "a connection into `bang~`'s inlet is not supported \
+     (its only inlet is a signal inlet that nothing in the patch can usefully feed)";
+
+/// Targets 7: the body of every delay target the earlier targets reached (`sim.todo`, newest first).
 fn bq_delay_bodies(sim: &mut QSim) -> Result<(), String> {
     let p = sim.p;
     while let Some(t) = sim.todo.pop() {
@@ -2285,7 +2360,8 @@ fn bq_plan(
         + envs.len() as u32
         + snaps.len() as u32
         + sim.thr_plan.len() as u32
-        + sim.tabpd_plan.len() as u32;
+        + sim.tabpd_plan.len() as u32
+        + sim.bangs_plan.len() as u32;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
@@ -2355,6 +2431,7 @@ fn bq_plan(
         tabo_cells,
         tabsel_names,
         tabp_dones: sim.tabpd_plan,
+        bangs: sim.bangs_plan,
         tables: sim.tables,
         mtabs,
         procs,

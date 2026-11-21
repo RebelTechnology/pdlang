@@ -665,10 +665,11 @@ fn pd_order_src(s: &str, tab: bool) -> bool {
 }
 
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` class `s` is a control outlet (a message, no DSP connection):
-/// every outlet of `snapshot~` / `threshold~` / `env~`, and `tabplay~`'s right (done) outlet (Pd's
-/// `outlet_new(&s_bang)`).
+/// every outlet of `snapshot~` / `threshold~` / `env~` / `bang~`, and `tabplay~`'s right (done) outlet (Pd's
+/// `outlet_new(&s_bang)`). A `bang~` has no signal outlet: it is a source of the sort at its own place, as Pd's
+/// `CLASS_MAINSIGNALIN` object with no signal connection is.
 fn ctl_outlet(s: &str, o: usize) -> bool {
-    matches!(s, "snapshot~" | "threshold~" | "env~") || (s == "tabplay~" && o == 1)
+    matches!(s, "snapshot~" | "threshold~" | "env~" | "bang~") || (s == "tabplay~" && o == 1)
 }
 
 /// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the

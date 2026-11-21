@@ -537,6 +537,8 @@ pub(super) struct QueueRt<'ctx> {
     /// Cycle 150 (w1-tabplaydone): per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
     /// (node, its `pdlang_qtpdone<k>` kernel).
     pub(super) tabpd_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    /// Per pd-mode queue-lowered `bang~` (`QueuePlan::bangs` order): (node, its `pdlang_qbang<k>` kernel).
+    pub(super) bang_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Cycle 106 (pd mode): [`QLayout::pd`], the first pd word; `None` in hvcc mode.
     pub(super) pd: Option<usize>,
     /// Cycle 123: [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
@@ -1006,7 +1008,14 @@ pub(super) fn build_queue_init<'ctx>(
     if !q.pd {
         build_hv_list_fns(module, builder, &lay);
     } else {
-        build_pd_list_fns(module, builder, &lay, true);
+        let host_tgs: Vec<u32> = q
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.host.is_some())
+            .map(|(k, _)| k as u32)
+            .collect();
+        build_pd_list_fns(module, builder, &lay, true, &host_tgs);
     }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
     let send = if q.host_nodes > 0 {
@@ -1037,6 +1046,14 @@ pub(super) fn build_queue_init<'ctx>(
             (
                 q.tabp_dones[k].node,
                 build_pd_tabpdone_kernel(module, builder, q, &lay, k),
+            )
+        })
+        .collect();
+    let bang_fns: Vec<(usize, FunctionValue<'ctx>)> = (0..q.bangs.len())
+        .map(|k| {
+            (
+                q.bangs[k].node,
+                build_pd_bang_kernel(module, builder, q, &lay, k),
             )
         })
         .collect();
@@ -1098,6 +1115,7 @@ pub(super) fn build_queue_init<'ctx>(
         snap_fns,
         thr_fns,
         tabpd_fns,
+        bang_fns,
         pd: q.pd.then_some(lay.pd),
         sc: lay.sc,
     }
@@ -1304,6 +1322,7 @@ fn build_pd_list_fns<'ctx>(
     builder: &Builder<'ctx>,
     lay: &QLayout,
     hint: bool,
+    host_tgs: &[u32],
 ) {
     let llctx = module.get_context();
     let noinline = || {
@@ -1341,103 +1360,132 @@ fn build_pd_list_fns<'ctx>(
             .into_int_value();
         qw(b, base, idx, "lnkp")
     };
-    // --- pdlang_q_ins
-    let f = module.add_function(
-        "pdlang_q_ins",
-        i32t.fn_type(&[ptrt.into(), tty.into()], false),
-        Some(Linkage::Internal),
-    );
-    f.add_attribute(inkwell::attributes::AttributeLoc::Function, noinline());
-    let base = f.get_nth_param(0).unwrap().into_pointer_value();
-    let s = f.get_nth_param(1).unwrap();
-    let entry = llctx.append_basic_block(f, "entry");
-    let bwalk = llctx.append_basic_block(f, "walk");
-    let bcheck = llctx.append_basic_block(f, "check");
-    let bstep = llctx.append_basic_block(f, "step");
-    let blink = llctx.append_basic_block(f, "link");
-    builder.position_at_end(entry);
-    let frp = qwc(builder, base, lay.fr, "frp");
-    let k = builder.build_load(i32t, frp, "k").unwrap().into_int_value();
-    let nxk = word(builder, base, lay.sq, k, "nxk");
-    let fnext = builder.build_load(i32t, nxk, "fnext").unwrap();
-    builder.build_store(frp, fnext).unwrap();
-    qt_store(builder, qnode_s(builder, base, lay, k, "sk"), s);
-    let head = builder
-        .build_load(i32t, qwc(builder, base, QW_HEAD, "headp"), "head")
-        .unwrap()
-        .into_int_value();
-    let (prev0, cur0) = if hint {
-        let hv = builder
-            .build_load(i32t, qwc(builder, base, lay.hint, "hintp"), "hint")
+    // --- pdlang_q_ins, and pdlang_q_ins_host: the same walk, except that a new node goes before the pending nodes of
+    // equal time that no host message queued. Pd runs a host message at once, at the time `A` of the last tick end,
+    // so it runs before every clock the tick's signal side set at `A` (and before one due at `A`); a message's
+    // own later effects queue behind them. Earlier host messages of the same gap keep their order.
+    for (name, host) in [("pdlang_q_ins", false), ("pdlang_q_ins_host", true)] {
+        // A patch with no host message has no host variant: its IR is unchanged.
+        if host && host_tgs.is_empty() {
+            continue;
+        }
+        let f = module.add_function(
+            name,
+            i32t.fn_type(&[ptrt.into(), tty.into()], false),
+            Some(Linkage::Internal),
+        );
+        f.add_attribute(inkwell::attributes::AttributeLoc::Function, noinline());
+        let base = f.get_nth_param(0).unwrap().into_pointer_value();
+        let s = f.get_nth_param(1).unwrap();
+        let entry = llctx.append_basic_block(f, "entry");
+        let bwalk = llctx.append_basic_block(f, "walk");
+        let bcheck = llctx.append_basic_block(f, "check");
+        let bstep = llctx.append_basic_block(f, "step");
+        let blink = llctx.append_basic_block(f, "link");
+        builder.position_at_end(entry);
+        let frp = qwc(builder, base, lay.fr, "frp");
+        let k = builder.build_load(i32t, frp, "k").unwrap().into_int_value();
+        let nxk = word(builder, base, lay.sq, k, "nxk");
+        let fnext = builder.build_load(i32t, nxk, "fnext").unwrap();
+        builder.build_store(frp, fnext).unwrap();
+        qt_store(builder, qnode_s(builder, base, lay, k, "sk"), s);
+        let head = builder
+            .build_load(i32t, qwc(builder, base, QW_HEAD, "headp"), "head")
             .unwrap()
             .into_int_value();
-        let has = builder
-            .build_int_compare(IntPredicate::SGE, hv, zero, "has")
+        // The host variant never starts at the hint: the hint node may be a clock of the same time.
+        let (prev0, cur0) = if hint && !host {
+            let hv = builder
+                .build_load(i32t, qwc(builder, base, lay.hint, "hintp"), "hint")
+                .unwrap()
+                .into_int_value();
+            let has = builder
+                .build_int_compare(IntPredicate::SGE, hv, zero, "has")
+                .unwrap();
+            let hs = builder
+                .build_select(has, hv, zero, "hs")
+                .unwrap()
+                .into_int_value();
+            let sh = qt_load(builder, qnode_s(builder, base, lay, hs, "shp"), lay, "sh");
+            let le = qt_cmp(builder, false, sh, s, "hle");
+            let ok = builder.build_and(has, le, "hok").unwrap();
+            let nh = builder
+                .build_load(i32t, word(builder, base, lay.sq, hs, "nxh"), "nh")
+                .unwrap()
+                .into_int_value();
+            (
+                builder
+                    .build_select(ok, hv, m1, "prev0")
+                    .unwrap()
+                    .into_int_value(),
+                builder
+                    .build_select(ok, nh, head, "cur0")
+                    .unwrap()
+                    .into_int_value(),
+            )
+        } else {
+            (m1, head)
+        };
+        builder.build_unconditional_branch(bwalk).unwrap();
+        builder.position_at_end(bwalk);
+        let prev = builder.build_phi(i32t, "prev").unwrap();
+        let cur = builder.build_phi(i32t, "cur").unwrap();
+        let prevv = prev.as_basic_value().into_int_value();
+        let curv = cur.as_basic_value().into_int_value();
+        let end = builder
+            .build_int_compare(IntPredicate::SLT, curv, zero, "end")
             .unwrap();
-        let hs = builder
-            .build_select(has, hv, zero, "hs")
-            .unwrap()
-            .into_int_value();
-        let sh = qt_load(builder, qnode_s(builder, base, lay, hs, "shp"), lay, "sh");
-        let le = qt_cmp(builder, false, sh, s, "hle");
-        let ok = builder.build_and(has, le, "hok").unwrap();
-        let nh = builder
-            .build_load(i32t, word(builder, base, lay.sq, hs, "nxh"), "nh")
-            .unwrap()
-            .into_int_value();
-        (
-            builder
-                .build_select(ok, hv, m1, "prev0")
-                .unwrap()
-                .into_int_value(),
-            builder
-                .build_select(ok, nh, head, "cur0")
-                .unwrap()
-                .into_int_value(),
-        )
-    } else {
-        (m1, head)
-    };
-    builder.build_unconditional_branch(bwalk).unwrap();
-    builder.position_at_end(bwalk);
-    let prev = builder.build_phi(i32t, "prev").unwrap();
-    let cur = builder.build_phi(i32t, "cur").unwrap();
-    let prevv = prev.as_basic_value().into_int_value();
-    let curv = cur.as_basic_value().into_int_value();
-    let end = builder
-        .build_int_compare(IntPredicate::SLT, curv, zero, "end")
-        .unwrap();
-    builder
-        .build_conditional_branch(end, blink, bcheck)
-        .unwrap();
-    builder.position_at_end(bcheck);
-    let sc = qt_load(builder, qnode_s(builder, base, lay, curv, "scp"), lay, "sc");
-    let le = qt_cmp(builder, false, sc, s, "le");
-    builder.build_conditional_branch(le, bstep, blink).unwrap();
-    builder.position_at_end(bstep);
-    let nc = builder
-        .build_load(i32t, word(builder, base, lay.sq, curv, "nxc"), "nc")
-        .unwrap()
-        .into_int_value();
-    builder.build_unconditional_branch(bwalk).unwrap();
-    prev.add_incoming(&[(&prev0, entry), (&curv, bstep)]);
-    cur.add_incoming(&[(&cur0, entry), (&nc, bstep)]);
-    builder.position_at_end(blink);
-    builder.build_store(nxk, curv).unwrap();
-    builder
-        .build_store(link_ptr(builder, base, prevv), k)
-        .unwrap();
-    let minp = qwc(builder, base, lay.pd + QP_MIN, "pminp");
-    let m = qt_load(builder, minp, lay, "pmin");
-    let lt = qt_cmp(builder, true, s, m, "lt.min");
-    let nm = builder.build_select(lt, s, m, "nmin").unwrap();
-    qt_store(builder, minp, nm);
-    if hint {
         builder
-            .build_store(qwc(builder, base, lay.hint, "hintp2"), k)
+            .build_conditional_branch(end, blink, bcheck)
             .unwrap();
+        builder.position_at_end(bcheck);
+        let sc = qt_load(builder, qnode_s(builder, base, lay, curv, "scp"), lay, "sc");
+        let le = qt_cmp(builder, false, sc, s, "le");
+        let le = if host {
+            // `sc <= s` holds; step past the node when it is earlier, or of equal time and a host message's.
+            let lt = qt_cmp(builder, true, sc, s, "lt");
+            let tgc = builder
+                .build_load(i32t, word(builder, base, lay.tg, curv, "tgcp"), "tgc")
+                .unwrap()
+                .into_int_value();
+            let mut is_host = llctx.bool_type().const_zero();
+            for &h in host_tgs {
+                let eq = builder
+                    .build_int_compare(IntPredicate::EQ, tgc, i32t.const_int(h as u64, false), "hq")
+                    .unwrap();
+                is_host = builder.build_or(is_host, eq, "hor").unwrap();
+            }
+            let tie_host = builder.build_and(le, is_host, "tieh").unwrap();
+            builder.build_or(lt, tie_host, "hle").unwrap()
+        } else {
+            le
+        };
+        builder.build_conditional_branch(le, bstep, blink).unwrap();
+        builder.position_at_end(bstep);
+        let nc = builder
+            .build_load(i32t, word(builder, base, lay.sq, curv, "nxc"), "nc")
+            .unwrap()
+            .into_int_value();
+        builder.build_unconditional_branch(bwalk).unwrap();
+        prev.add_incoming(&[(&prev0, entry), (&curv, bstep)]);
+        cur.add_incoming(&[(&cur0, entry), (&nc, bstep)]);
+        builder.position_at_end(blink);
+        builder.build_store(nxk, curv).unwrap();
+        builder
+            .build_store(link_ptr(builder, base, prevv), k)
+            .unwrap();
+        let minp = qwc(builder, base, lay.pd + QP_MIN, "pminp");
+        let m = qt_load(builder, minp, lay, "pmin");
+        let lt = qt_cmp(builder, true, s, m, "lt.min");
+        let nm = builder.build_select(lt, s, m, "nmin").unwrap();
+        qt_store(builder, minp, nm);
+        if hint {
+            builder
+                .build_store(qwc(builder, base, lay.hint, "hintp2"), k)
+                .unwrap();
+        }
+        builder.build_return(Some(&k)).unwrap();
     }
-    builder.build_return(Some(&k)).unwrap();
     // --- pdlang_q_unlink
     let f = module.add_function(
         "pdlang_q_unlink",
@@ -1522,6 +1570,25 @@ pub(super) fn pd_q_ins<'ctx>(
     s: BasicValueEnum<'ctx>,
 ) -> IntValue<'ctx> {
     let f = module.get_function("pdlang_q_ins").expect("pdlang_q_ins");
+    b.build_call(f, &[base.into(), s.into()], "qk")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .unwrap()
+        .into_int_value()
+}
+
+/// `pdlang_q_ins_host(base, s)` (see [`build_pd_list_fns`]): [`pd_q_ins`] for a host message, which goes before the
+/// pending nodes of its own time that no host message queued.
+pub(super) fn pd_q_ins_host<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    s: BasicValueEnum<'ctx>,
+) -> IntValue<'ctx> {
+    let f = module
+        .get_function("pdlang_q_ins_host")
+        .expect("pdlang_q_ins_host");
     b.build_call(f, &[base.into(), s.into()], "qk")
         .unwrap()
         .try_as_basic_value()
@@ -2533,6 +2600,54 @@ fn build_pd_tabpdone_kernel<'ctx>(
     f
 }
 
+/// `pdlang_qbang<k>(base, x, ts)` for a pd-mode `bang~`, called once per sample (`ts` = the sample + 1; `x` is
+/// unused, the signature is the other clock kernels'). Pd's `bang_tilde_perform` (d_misc.c:97-102) is
+/// `clock_delay(x_clock, 0)` in every `dsp_tick`, so at the tick's last sample the clock is queued at Pd's time `A`
+/// and `bang_tilde_tick`'s bang leaves the outlet at the next tick start, in the per-sample call order among the
+/// tick's other clocks (Pd's DSP order). There is no state: the condition of the `tabplay~` done clock is always true.
+fn build_pd_bang_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let t = &q.bangs[k];
+    let f = module.add_function(
+        &format!("pdlang_qbang{}", k),
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), f32t.into(), i32t.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let ts = f.get_nth_param(2).unwrap().into_int_value();
+    let entry = llctx.append_basic_block(f, "entry");
+    let go = llctx.append_basic_block(f, "go");
+    let done = llctx.append_basic_block(f, "done");
+    builder.position_at_end(entry);
+    let sm1 = builder
+        .build_int_sub(ts, i32t.const_int(1, false), "bng.sm1")
+        .unwrap();
+    let lo6 = builder
+        .build_and(sm1, i32t.const_int(63, false), "bng.lo6")
+        .unwrap();
+    let is_last = builder
+        .build_int_compare(IntPredicate::EQ, lo6, i32t.const_int(63, false), "bng.last")
+        .unwrap();
+    builder.build_conditional_branch(is_last, go, done).unwrap();
+    builder.position_at_end(go);
+    pd_queue_now(module, builder, f, base, lay, t.target, &[]);
+    builder.build_unconditional_branch(done).unwrap();
+    builder.position_at_end(done);
+    builder.build_return(None).unwrap();
+    f
+}
+
 /// Cycle 67 (w1-fm3, Rule C): `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE (quotes fm3-cycle67 [S2]): if
 /// the snapshot~'s armed cell is set, clear it and queue ONE float `x` (this sample's input) for its target at `ts`
 /// (= this sample + 1) with the next insertion number (equal-ts FIFO, [M1]) -- the same queue insertion as the env~
@@ -2990,7 +3105,7 @@ fn build_queue_send<'ctx>(
         );
         let u = qt_units(module, builder, m, c, "hu");
         let s = qt_add(builder, a, u.into(), "hps");
-        pd_q_ins(module, builder, base, s)
+        pd_q_ins_host(module, builder, base, s)
     } else if q.pd {
         let a = q_pd_now(builder, base, lay).into_float_value();
         let d = builder
@@ -3001,7 +3116,7 @@ fn build_queue_send<'ctx>(
             )
             .unwrap();
         let s = builder.build_float_add(a, d, "hps").unwrap();
-        pd_q_ins(module, builder, base, s.into())
+        pd_q_ins_host(module, builder, base, s.into())
     } else {
         hv_q_ins(module, builder, base, ts)
     };
