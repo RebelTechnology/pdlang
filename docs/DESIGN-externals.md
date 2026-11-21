@@ -747,11 +747,12 @@ zero vector when nothing is connected) and calls it once per tick; a segment tha
 sink builds the cut tick; `osc~ -> avg~` with no `dac~` is refused as any patch with no `dac~` and no print is
 (`avg~ -> [print]` builds). (3) **A box that is a unit and a call target.** `avg~` joins `PD_LOWERED_EXTERNALS` (19) and
 `PD_LOWERED_MIXED_EXTERNALS`; `ext_q.rs` `is_pd_ext_box` is true for it, the queue is built only when a message edge reaches it
-(`is_pd_ext_target`), and `ext_unit_inlets` leaves a provable bang (a `loadbang`, `metro`, `del`, `t b`, a `bang` message
-box) as an edge into the box and turns every other control edge into the inlet's constant signal as for any unit. The
-resolver drops the call edges from the signal inlet's fan-in, and `pd_ctl_outlet` / `ctl_outlet` / the `sig~` source check
-know the outlet is a message. A message that is no provable bang from a source of unknown type (`[r x]`) is turned into the
-constant signal too, so a bang from there reaches the `sig~`, not `avg~`: not built. (4) **Order in a tick.** Pd runs the
+(`is_pd_ext_target`), and `ext_unit_inlets` leaves a bang (a `loadbang`, `metro`, `del`, `t b`, a `bang` message box) and a
+message of a type the build cannot know (`[r x]`) as an edge into the box, a call of its method (a float that arrives
+there at run time is dropped, as Pd drops it, minus the post), and turns a provable float (a number in a message box, a
+number box) into the inlet's constant signal as for any unit; another provable message (a symbol) is refused naming the
+class. The resolver drops the call edges from the signal inlet's fan-in, and `pd_ctl_outlet` / `ctl_outlet` / the `sig~`
+source check know the outlet is a message. (4) **Order in a tick.** Pd runs the
 clocks and messages due in a tick before its DSP, so a bang answers with the blocks before it; the queue's tick-start run
 before the unit call gives the same trace (`p260a` .. `p260p`, the bang 15 ticks in, in the same tick as another, on a fresh
 instance and with the blocks since the last bang). (5) **A float into the signal inlet** is the unit rule (a constant
