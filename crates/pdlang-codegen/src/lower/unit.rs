@@ -1,7 +1,9 @@
 //! The block-unit seam (docs/DESIGN-block-unit.md section 2): the cut of the fused per-sample loop at a block unit.
 //!
 //! A **unit** is a node whose body is a function over 64-sample vectors (`fft~`, `ifft~`, `rfft~` and `rifft~`,
-//! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
+//! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`; a C external such as
+//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`). Its inputs are whole
+//! tick vectors, so a tick that holds a unit runs as segments: segment 0 is
 //! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
 //! segment holds every sink (`dac~`, `s~` / `throw~` rings, delay writers). Each segment is one [`emit_block_loop`]
 //! call over the tick's 64 samples.

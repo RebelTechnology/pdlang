@@ -145,10 +145,12 @@ pub(in crate::lower) fn emit_init<'ctx>(
         for a in &node.args {
             match a {
                 Arg::Num(v) => floats.push(*v),
-                Arg::Sym(s) => return Err(format!(
+                Arg::Sym(s) => {
+                    return Err(format!(
                     "`{}` (node {}): the symbol argument `{}` is not lowered for a C external yet",
                     cls.name, u.node, s
-                )),
+                ))
+                }
             }
         }
         let str_ptr = |text: &str, what: &str| {
@@ -255,6 +257,80 @@ mod tests {
         let hv = patch(CompatMode::Hvcc);
         assert!(super::super::unit_class(&hv, "lrshift~").is_none());
         assert!(super::super::unit_class(&hv, "fft~").is_some());
+    }
+
+    const CHAIN: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 lrshift~ 16;\n#X obj 0 60 lrshift~ -5;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+
+    fn module_text(src: &str, mode: CompatMode) -> Result<String, String> {
+        let ctx = Context::create();
+        let mut p = pdparse::parse_patch(src).expect("parses");
+        p.compat = mode;
+        crate::lower::build_ctx_module_from_graph_opts(
+            &ctx,
+            "t",
+            &p,
+            None,
+            crate::lower::DEFAULT_MAX_SR,
+        )
+        .map(|m| m.print_to_string().to_string())
+    }
+
+    /// The text of the function `name` in a printed module.
+    fn function<'a>(ir: &'a str, name: &str) -> &'a str {
+        let at = ir
+            .find(&format!("define void @{}(", name))
+            .unwrap_or_else(|| panic!("no {} in the module", name));
+        let rest = &ir[at..];
+        &rest[..rest.find("\n}\n").expect("function end")]
+    }
+
+    #[test]
+    fn init_makes_the_instances_in_order_and_process_performs_each_once() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(CHAIN, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            let at = |s: &str| {
+                init.find(s)
+                    .unwrap_or_else(|| panic!("`{}` not in pdlang_init_blocks", s))
+            };
+            // reset, one setup (both boxes are one class), both instances created, then both `dsp`
+            assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
+            assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
+            let new0 = at("@pdlang_ext_new_floats(");
+            assert!(at("@pdlang_ext_start(") < at("@pdlang_ext_setup("));
+            assert!(at("@pdlang_ext_setup(") < new0);
+            assert!(init.rfind("@pdlang_ext_new_floats(").unwrap() < at("@pdlang_ext_dsp("));
+            assert!(init.contains("%ext0.vecs") && init.contains("%ext1.vecs"));
+            let process = function(&ir, "pdlang_process");
+            let performs: Vec<&str> = process
+                .lines()
+                .filter(|l| l.contains("@pdlang_ext_perform("))
+                .collect();
+            assert_eq!(performs.len(), 2, "{:?}", performs);
+            assert!(performs[0].contains("i32 0") && performs[1].contains("i32 1"));
+        }
+    }
+
+    #[test]
+    fn a_patch_without_an_external_names_no_shim_entry() {
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            assert!(!module_text(src, mode)
+                .expect("lowers")
+                .contains("pdlang_ext_"));
+        }
+    }
+
+    #[test]
+    fn a_creation_argument_pd_would_not_accept_is_refused() {
+        let src = CHAIN.replace("lrshift~ 16", "lrshift~ foo");
+        let e = module_text(&src, CompatMode::Libpd).expect_err("refused");
+        assert!(
+            e.contains("bad arguments for object `lrshift~ foo`"),
+            "{}",
+            e
+        );
     }
 
     #[test]

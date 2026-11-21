@@ -321,3 +321,21 @@ fn required_and_symbol_creation_types() {
     c.creation = vec![CreationType::DefSym];
     assert_eq!(c.check_creation(&[]), Ok(0));
 }
+
+#[test]
+fn let_kinds_are_the_letters_the_shim_compares_an_instance_against() {
+    let kinds = |n: &str| {
+        let c = ext_class(n).unwrap();
+        (
+            ExtClass::let_kinds(&c.inlets),
+            ExtClass::let_kinds(&c.outlets),
+            ExtClass::signal_lets(&c.inlets),
+            ExtClass::signal_lets(&c.outlets),
+        )
+    };
+    assert_eq!(kinds("lrshift~"), ("s".into(), "s".into(), 1, 1));
+    assert_eq!(kinds("bob~"), ("sss".into(), "s".into(), 3, 1));
+    assert_eq!(kinds("avg~"), ("s".into(), "c".into(), 1, 0));
+    assert_eq!(kinds("peakamp~"), ("sc".into(), "c".into(), 1, 0));
+    assert_eq!(kinds("choice"), ("c".into(), "c".into(), 0, 0));
+}

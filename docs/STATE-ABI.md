@@ -579,8 +579,8 @@ versions: always size from `pdlang_ctx_size()`.
 
 ## Block units: the cut tick (libpd / pdlang mode, ctx ABI; docs/DESIGN-block-unit.md section 2)
 
-A block unit is a node whose body is a function over whole 64-sample vectors (no shipping class is one yet; the tests
-register an identity unit). A patch with a unit runs each Pd tick as segments: the per-sample loop over what the
+A block unit is a node whose body is a function over whole 64-sample vectors (`fft~`, `ifft~`, `rfft~`, `rifft~`,
+`framp~`; the tests register an identity unit; a C external's body is the external's own `perform`, below). A patch with a unit runs each Pd tick as segments: the per-sample loop over what the
 level-0 units read, those units, the next segment, ..., the last segment (every sink: `dac~`, `s~` / `throw~` rings,
 delay writers). Message delivery and the loading of message-written cells happen in the first segment; the sample
 clock (`ctl_now`) and the tick cells (`srblk_tick`, `pdvd_tick`) advance in the last. A patch without a unit has one
@@ -606,6 +606,33 @@ class in `pdlang_block_info`):
   does not schedule it (DSP loop)`, naming a unit when one is among the objects Pd's sort leaves unscheduled. A feedback
   through `delwrite~` / `delread~` or `s~` / `r~` / `throw~` / `catch~` has no signal edge between its halves and is no
   loop.
+
+### C externals as units (libpd / pdlang mode; `lrshift~`; docs/DESIGN-externals.md sections 2.4, 2.5)
+
+A C external the lowering builds (`lrshift~` today, `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
+is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
+vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
+the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
+shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (the build of both is
+`harness/ext_signal_check.py`'s, until `externals/build.sh`):
+
+| Import | Called | With |
+|---|---|---|
+| `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh shim, 64-sample blocks, the whole heap |
+| `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`), also an import |
+| `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per box in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first); a class whose lets differ is inert (outputs stay zero) |
+| `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per instance | the instance's signal vectors (inputs first, then outputs) in the ctx |
+| `pdlang_ext_perform(int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number, 0 for the first box created |
+
+- **The names are the shim's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*` or an external's setup
+  symbol (two modules with different prefixes in one program share one shim).
+- **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
+  addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
+  externals (two patches, or one patch twice) cannot run at once. Moving the state into the ctx is a later step.
+- **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
+  own order is unmeasured (DESIGN-externals.md U10); `lrshift~` does not depend on it.
+- **An external is instantiated when its output is read.** A box whose outlet nothing reads is not created (its `perform`
+  would have no effect `lrshift~` could show); a class with an effect of its own is a later step (`avg~`'s sink unit).
 
 ## Why it is bit-identical to `pdlang_render`
 
