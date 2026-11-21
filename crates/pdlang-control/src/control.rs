@@ -132,12 +132,14 @@ pub(in crate::control) use sim::{
 };
 mod classes;
 mod ext;
+mod ext_q;
 pub use classes::check_lowered_classes;
 pub use classes::B50_NOT_LOWERED;
 pub(crate) use classes::{check_hvcc_rejects, check_lowered_classes_opts};
 pub use classes::{
     check_lowered_classes_env, check_sig_subpatch, is_signal_only_outlet_class, HVCC_REJECTS,
-    PD_LOWERED_EXTERNALS, SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
+    PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_EXTERNALS, SIGSUB_DELAY_CLASSES,
+    SIGSUB_SENDRECV_CLASSES,
 };
 #[cfg(test)]
 pub(crate) use classes::{
@@ -231,6 +233,7 @@ pub use queue::{
     THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
 };
 pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
+pub use queue::{ExtHost, QExt, QExtArm};
 pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 mod queue_libs;
 use queue_libs::*;

@@ -109,7 +109,8 @@
 #   ci/run.sh externals-pd
 #                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows,
 #                     # `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` p254 rows, `maximum~` `minimum~` `rdiv~` `rminus~`
-#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows) in the pd modes vs libpd
+#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows, `choice` p259
+#                     # rows) in the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
 #                     # (the cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
@@ -2107,6 +2108,12 @@ extsig () {
 #         channel, a phasor~ minus 0.5 (below 0 on its first sample, a sign change), a phasor~ that stays positive and a
 #         sig~ 0 (no sign change), after delta~, before trunc~, after lrshift~ 5, a host message driving the source's
 #         frequency and a [pd sub] sub-patch with two outlet~
+#   p259  choice (15 rows; a control-only class the image's libpd carries, so no setup is linked in; each row's wet channel
+#         is osc~ 330 times a sig~ of (the last index + 1.5) * 0.25): three adds (one short list) then lists, no template,
+#         clear, print, choice 1 and the same list repeated, two boxes, a bang and floats, a [metro] counter through
+#         [pack] and a message box, the outlet into two [print]s in both orders and with a [del] chain between them in
+#         both orders, and host floats into the inlet. The heap cap (libpd has none) is not a row:
+#         harness/testdata/externals-pd/heapcap
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"

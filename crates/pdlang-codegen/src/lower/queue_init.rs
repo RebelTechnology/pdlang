@@ -562,6 +562,12 @@ fn queue_ms_consts(q: &pdlang_control::control::QueuePlan) -> Vec<f32> {
                 }
                 // A loop body's `SetMs` constants count too. `Recur` carries no ms.
                 QStmt::Loop { body, .. } => walk(body, out),
+                // What an external's outlets reach runs inside its call.
+                QStmt::ExtCall { arms, .. } => {
+                    for a in arms {
+                        walk(&a.body, out);
+                    }
+                }
                 _ => {}
             }
         }

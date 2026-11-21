@@ -695,6 +695,38 @@ handles it; (2) `choice`: `add`, list, `clear`, `print`, the heap cap row; >= 8 
 and two outlets keeps Pd's depth-first order (a probe with `[print]` in both orders); (4) re-entrancy refused by name; (5) the
 three-mode irdiff of the default rows has 0 differing rows and `fmpd-gate` passes (a queue change).
 
+*Built (cycle 255).* `choice` lowers in libpd and pdlang mode through the control seam (hvcc mode keeps refusing it as an
+unknown class, byte for byte). Differences from the sketch above: (1) `QStmt::ExtCall { inst, method, args, arms }` carries the
+downstream of each connected outlet as `arms` (`QExtArm { outlet, nfloats, param, body }`, the sent float bound to the local
+`param`) instead of pointing at a shared `QProc`: the answer to U2. A walker of a dispatch body sees what the external's
+outlets reach exactly as it sees an `If` arm, so the pending-slot count (`pend_walk_cap`, `sched_count`, the flush check)
+counts a `[delay]` behind `choice`; the first test (`ext_q_tests.rs` `a_delay_after_the_external_is_bounded_and_runs`) has
+the `Sched` only in the arm. The timing rules (Rule I / T / T4, `pipebound`) do not walk arms: `loop_writes_refusal` refuses
+a plan whose arm writes a cell or enqueues when one of them is consulted, as it does for a `Loop`. Each arm is assumed to
+run at most once per call (`choice` sends one float per call); a class that sends more per call needs a count in its
+descriptor. `QueuePlan::exts` holds the boxes in box order (`QExt`: class, setup, constant creation floats, the let kinds and
+the heap bytes `heap_ctor + heap_msg`); `QTarget::ext_clock` is DE7's and is not there. (2) The reference machine takes an
+`ExtHost` (`QueuePlan::run_ext`) that answers a call with the messages the external sends out, so a unit test runs a
+scripted external with no C. (3) Resolution of the method is `ext_q.rs` `resolve_ext_msg`: the shim's method index (0-4 the
+slots, `5 + i` the table), Pd's `pd_defaultbang` / `pd_defaultfloat` / `pd_defaultlist` rules (`choice`: a bang is the empty
+list, a float a one-atom list); a symbol, an unknown selector or a run-time symbol is refused naming the class. A message
+reaching the instance again from its own outlet is refused (`ext-no-reentry`): the arms are generated with the instance
+marked busy. (4) The IR: a call is `pdlang_ext_call_f(frame, outf, post, inst, method, argc, floats)` (the shim names no
+`t_atom` layout in the IR); `outf` and `post` are internal functions (`pdlang_q_xo<n>` per call site, `pdlang_q_xpost` per
+module) that read the frame (`base`, `pctx`, `ts`) and run the arm or hand the line to `pdlang_host_print` as a print
+labelled `pdlang_post` (`ext-post`). `pdlang_init` makes the instances (`unit/ext.rs` `emit_ctl_init`): `pdlang_ext_start`,
+`pdlang_ext_set_heap` (the sum of the instances' `heap_ctor + heap_msg`), `pdlang_ext_setup` per class, `pdlang_ext_new_floats`
+per box; a patch that also holds a signal external is refused by name. A patch with no external emits today's IR. (5) The
+shim gained `pdlang_ext_call_f`, `pdlang_ext_set_heap` and an in-place `resizebytes` (a growth takes the free chunk after the
+block, so `choice`'s 372 templates fit the 16400 bytes it is given; the old copy needed the old block and the new one at
+once, and 126 fitted). Evidence: `p259` holds 15 rows of the leg `externals-pd`, each inf dB vs libpd running the real `choice`
+with a line-exact trace in both pd modes: three `add`s (one short list), lists from `[loadbang]` steps, no template, `clear`,
+`print`, `choice 1` and the same list repeated, two boxes, a bang and floats (the default rules), a `[metro]` counter through
+`[t f f f]` / `[pack]` and through a message box, the outlet into two `[print]`s in both connection orders, the same with a
+`[del 12]` and a `[del 30]` chain between them in both orders (Pd's depth-first order), and host floats into the inlet (they
+arrive at host block starts, tick starts, so both modes agree). The heap cap is a by-hand check, not a leg row
+(`harness/testdata/externals-pd/heapcap`, `docs/DESIGN-compat.md` `ext-heap-cap`).
+
 **DE6 (~110): a mixed external and perform-context emission: `avg~`.** Needs DE5. Owned: `lower/unit/ext.rs`,
 `lower/queue_gen/ext.rs`, `lower/queue_init.rs`, `control/ext_q.rs`, probes, baselines. DoD: (1) `avg~` and a `[metro]` driven
 `bang`, the outlet's downstream in the queue, rows >= 8; (2) `ext-perform-out` (`sched_out`, the node cap and the overflow post)

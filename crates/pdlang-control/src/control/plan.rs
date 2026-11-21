@@ -282,6 +282,13 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
+        // A libpd / pdlang-mode patch with a C external (`choice`) goes to the run-time queue too: a message into it is a
+        // method call of C code run by the shim, and no static schedule holds that (ext_q.rs). A box's creation
+        // arguments are checked first, naming the class.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(super::ext_q::is_pd_ext_box) {
+            super::ext_q::ext_plan(patch)?;
+            return tabw_queue_plan(patch);
+        }
         // And a `samplerate~`: its output is the queue's run-time `(float) sr` (samplerate.rs).
         if patch.compat.follows_pd()
             && patch

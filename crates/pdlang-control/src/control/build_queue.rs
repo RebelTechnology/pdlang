@@ -211,6 +211,26 @@ fn map_stmt(s: &QStmt, f: &dyn Fn(u32) -> QV, def: &dyn Fn(u32) -> u32) -> QStmt
             body: body.iter().map(|x| map_stmt(x, f, def)).collect(),
         },
         QStmt::Recur(vs2) => QStmt::Recur(vs(vs2)),
+        // An outlet arm's float parameter is a definition, like a `Let`'s local.
+        QStmt::ExtCall {
+            inst,
+            method,
+            args,
+            arms,
+        } => QStmt::ExtCall {
+            inst: *inst,
+            method: *method,
+            args: vs(args),
+            arms: arms
+                .iter()
+                .map(|a| super::QExtArm {
+                    outlet: a.outlet,
+                    nfloats: a.nfloats,
+                    param: def(a.param),
+                    body: a.body.iter().map(|x| map_stmt(x, f, def)).collect(),
+                })
+                .collect(),
+        },
     }
 }
 
@@ -221,6 +241,7 @@ pub(super) fn qsize(b: &[QStmt]) -> usize {
             QStmt::If(_, a, c) => 1 + qsize(a) + qsize(c),
             // Cycle 225: a `Loop` = 1 + its body ([`QStmt::Recur`] counts 1).
             QStmt::Loop { body, .. } => 1 + qsize(body),
+            QStmt::ExtCall { arms, .. } => 1 + arms.iter().map(|a| qsize(&a.body)).sum::<usize>(),
             _ => 1,
         })
         .sum()
@@ -236,6 +257,11 @@ fn count_calls(b: &[QStmt], sites: &mut [u32]) {
             }
             // Cycle 225 (w1-poly-loop-plan): a loop body may hold Calls; count them (sound, structural).
             QStmt::Loop { body, .. } => count_calls(body, sites),
+            QStmt::ExtCall { arms, .. } => {
+                for a in arms {
+                    count_calls(&a.body, sites);
+                }
+            }
             _ => {}
         }
     }
@@ -262,6 +288,9 @@ fn body_flat_size(b: &[QStmt], procs: &[QProc], memo: &mut Vec<Option<u64>>) -> 
             // Cycle 225 (w1-poly-loop-plan): a loop counts 1 + its body's flat size: the trip count is a run-time
             // value, so it multiplies no code (the body is emitted once, A2 lowers it as a counted loop in IR).
             QStmt::Loop { body, .. } => 1u64.saturating_add(body_flat_size(body, procs, memo)),
+            QStmt::ExtCall { arms, .. } => arms.iter().fold(1u64, |n, a| {
+                n.saturating_add(body_flat_size(&a.body, procs, memo))
+            }),
             _ => 1,
         };
         n = n.saturating_add(k);
@@ -311,6 +340,27 @@ fn splice(
                 out.push(QStmt::Loop {
                     carried: carried.clone(),
                     body: body2,
+                });
+            }
+            // The Calls in an external's outlet arms are spliced too; the arm's parameter stays the caller's local.
+            QStmt::ExtCall {
+                inst,
+                method,
+                args,
+                arms,
+            } => {
+                let arms2 = arms
+                    .iter()
+                    .map(|a| super::QExtArm {
+                        body: splice(&a.body, procs, keep, fin, next),
+                        ..a.clone()
+                    })
+                    .collect();
+                out.push(QStmt::ExtCall {
+                    inst: *inst,
+                    method: *method,
+                    args: args.clone(),
+                    arms: arms2,
                 });
             }
             s => out.push(s.clone()),
@@ -383,6 +433,38 @@ fn canon_text(b: &[QStmt]) -> String {
                     out.push(QStmt::Loop {
                         carried: carried2,
                         body: body2,
+                    });
+                }
+                // An arm's parameter is a definition, numbered in order like a `Let`'s local.
+                QStmt::ExtCall {
+                    inst,
+                    method,
+                    args,
+                    arms,
+                } => {
+                    let args2 = {
+                        let mr = &*m;
+                        args.iter()
+                            .map(|a| map_qv(a, &|l| QV::L(*mr.get(&l).unwrap_or(&u32::MAX))))
+                            .collect()
+                    };
+                    let mut arms2 = Vec::new();
+                    for a in arms {
+                        let n = m.len() as u32;
+                        m.insert(a.param, n);
+                        let mut b2 = Vec::new();
+                        walk(&a.body, m, &mut b2);
+                        arms2.push(super::QExtArm {
+                            param: n,
+                            body: b2,
+                            ..a.clone()
+                        });
+                    }
+                    out.push(QStmt::ExtCall {
+                        inst: *inst,
+                        method: *method,
+                        args: args2,
+                        arms: arms2,
                     });
                 }
                 s => {
@@ -501,6 +583,11 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
                 }
                 // Cycle 225 (w1-poly-loop-plan): renumber Calls in a loop body too (sound, structural).
                 QStmt::Loop { body, .. } => renum(body, newid),
+                QStmt::ExtCall { arms, .. } => {
+                    for a in arms.iter_mut() {
+                        renum(&mut a.body, newid);
+                    }
+                }
                 _ => {}
             }
         }
@@ -1365,6 +1452,13 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         // loop only for the widened poly counting-loop shape, never for an exactly-unrollable recursion.
         allow_loops: loops_on(),
         active: Vec::new(),
+        ext_inst: p
+            .nodes
+            .iter()
+            .filter(|n| p.compat.follows_pd() && super::ext_q::is_pd_ext_box(n))
+            .enumerate()
+            .map(|(k, n)| (n.index, k as u32))
+            .collect(),
     }
 }
 
@@ -2467,6 +2561,7 @@ fn bq_plan(
         sclock: patch.compat.deviates("sample-clock"),
         pd_osc_lo: pd_osc_lo_mode(patch),
         syms: sim.syms.names().to_vec(),
+        exts: super::ext_q::ext_plan(p)?,
     })
 }
 

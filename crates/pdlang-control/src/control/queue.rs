@@ -274,6 +274,51 @@ pub enum QStmt {
     /// simulator proves that before emitting one ([`QSim::body_tail_recur_ok`]). The walk stops the current body
     /// after it (it never falls out of the loop on a `Recur` path).
     Recur(Vec<QV>),
+    /// Call method `method` of C external instance `inst` ([`QueuePlan::exts`]) with the message's floats `args` (a bang
+    /// has none). The method is resolved at build time with Pd's own default rules (docs/DESIGN-externals.md 1.2): 0..=4
+    /// the class's bang / float / symbol / list / anything slot, `5 + i` the `i`-th entry of its method table. Whatever
+    /// the external sends out of an outlet while it runs is one of `arms`, run at once, depth first, as Pd's `outlet_float`
+    /// does; an outlet with no arm has no downstream. The arms are part of the statement, so every walker of a body
+    /// (the delay and cell analyses, the size count) sees what the external's outlets reach as it sees an `If` arm.
+    ExtCall {
+        inst: u32,
+        method: u32,
+        args: Vec<QV>,
+        arms: Vec<QExtArm>,
+    },
+}
+
+/// One outlet of an [`QStmt::ExtCall`]'s instance: what runs when the external sends `nfloats` floats out of `outlet`.
+/// The floats are bound to the locals `param ..` before `body` runs; `body` reads nothing else of the dispatch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QExtArm {
+    pub outlet: u32,
+    pub nfloats: u32,
+    pub param: u32,
+    pub body: Vec<QStmt>,
+}
+
+/// A C external instance of a plan (libpd / pdlang mode): the box the run-time queue calls methods of, in box order, so
+/// `QStmt::ExtCall::inst` is its index. Empty on every plan without one (unchanged layout and IR).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QExt {
+    pub node: usize,
+    /// The class name as the shim knows it, its `setup` function and its constant creation arguments.
+    pub class: String,
+    pub setup: String,
+    pub creation: Vec<f64>,
+    /// The let kinds the descriptor declares (`ExtClass::let_kinds`), which the constructor's lets must equal.
+    pub in_lets: String,
+    pub out_lets: String,
+    /// The bytes of the shim's heap this instance may hold: the descriptor's `heap_ctor` for its creation arguments plus
+    /// its `heap_msg` cap. A message that needs more is dropped with one post (docs/DESIGN-compat.md `ext-heap-cap`).
+    pub heap: u32,
+}
+
+/// What runs a C external for the reference machine: no C, so a unit test scripts the external's answers.
+pub trait ExtHost {
+    /// Run method `method` of instance `inst` on `args`; the messages it sends out, in order, as (outlet, floats).
+    fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)>;
 }
 
 /// Cycle 74 (w1-fm10, B77 (b)): one shared dispatch body -- the statements of one (node, inlet, message) send, with
@@ -561,6 +606,9 @@ pub struct QueuePlan {
     /// a `u32` offset each), never ctx. Empty on every plan without a run-time symbol and in hvcc mode (unchanged
     /// layout and IR).
     pub syms: Vec<String>,
+    /// The C external boxes the queue calls ([`QStmt::ExtCall`]), in box order. Empty on every plan without one and in
+    /// hvcc mode (unchanged layout and IR).
+    pub exts: Vec<QExt>,
 }
 
 /// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
@@ -887,22 +935,39 @@ impl QueuePlan {
                 QStmt::HostSend { .. } => true,
                 QStmt::If(_, a, c) => any(a) || any(c),
                 QStmt::Loop { body, .. } => any(body),
+                QStmt::ExtCall { arms, .. } => arms.iter().any(|a| any(&a.body)),
                 _ => false,
             })
         }
         self.targets.iter().any(|t| any(&t.body))
     }
 
+    /// Does some dispatch call the host's print hook? An external's `post` goes through it too.
     pub fn has_print(&self) -> bool {
         fn any(b: &[QStmt]) -> bool {
             b.iter().any(|s| match s {
-                QStmt::Print { .. } => true,
+                QStmt::Print { .. } | QStmt::ExtCall { .. } => true,
                 QStmt::If(_, a, c) => any(a) || any(c),
                 QStmt::Loop { body, .. } => any(body),
                 _ => false,
             })
         }
         self.targets.iter().any(|t| any(&t.body))
+    }
+
+    /// [`QueuePlan::run`] with the C externals of [`QueuePlan::exts`] answered by `host`.
+    pub fn run_ext<'a>(
+        &'a self,
+        sr: f64,
+        samples: u64,
+        host: &'a mut dyn ExtHost,
+    ) -> Vec<(u32, String, Vec<TVal>)> {
+        let mut m = QMachine::new(self, sr);
+        m.ext = Some(host);
+        for n in 0..samples {
+            m.before_sample(n as u32);
+        }
+        m.prints
     }
 
     /// Reference execution (mirrors the IR op for op): the print calls a host
@@ -1082,6 +1147,8 @@ pub(super) struct QMachine<'a> {
     /// `Recur` runs, through nested `If` arms) up to the enclosing `Loop`, which rebinds the carried locals and
     /// restarts its body. `None` on every plan without a loop (unchanged behaviour).
     recur: Option<Vec<f32>>,
+    /// What answers a [`QStmt::ExtCall`] (set by [`QueuePlan::run_ext`]; a plan with an external run without one panics).
+    ext: Option<&'a mut dyn ExtHost>,
 }
 
 /// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
@@ -1163,6 +1230,7 @@ impl<'a> QMachine<'a> {
             ptk: sclock_tick(sr, sclock_rule()),
             pfrac: 0,
             recur: None,
+            ext: None,
         };
         if m.sc.is_some() {
             // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample). Cycle 135: Pd's own
@@ -1800,6 +1868,33 @@ impl<'a> QMachine<'a> {
                 QStmt::Recur(vals) => {
                     let v: Vec<f32> = vals.iter().map(|x| Self::val(loc, x)).collect();
                     self.recur = Some(v);
+                }
+                // A C external's method: the host answers with what the external sends out, in order; each message
+                // runs its outlet's arm to completion before the next, as Pd's `outlet_float` does.
+                QStmt::ExtCall {
+                    inst,
+                    method,
+                    args,
+                    arms,
+                } => {
+                    let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
+                    let host = self
+                        .ext
+                        .take()
+                        .expect("an ExtHost for a plan with externals");
+                    let sent = host.call(*inst, *method, &a);
+                    self.ext = Some(host);
+                    for (outlet, fl) in sent {
+                        if let Some(arm) = arms
+                            .iter()
+                            .find(|m| m.outlet == outlet && m.nfloats as usize == fl.len())
+                        {
+                            for (i, v) in fl.iter().enumerate() {
+                                loc[arm.param as usize + i] = *v;
+                            }
+                            self.walk(&arm.body, ts, pay, loc);
+                        }
+                    }
                 }
             }
         }

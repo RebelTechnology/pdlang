@@ -655,6 +655,19 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
 - **Creation arguments:** a class whose constructor lists `A_GIMME` (`phasewrap~`) takes any atoms unchecked, and a class
   with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
+- **Control-only externals (`choice`, `PD_LOWERED_CONTROL_EXTERNALS`) add no ctx state.** The class has no unit, no
+  signal vector and no queue cell: its template vector is in the shim's static heap, so the ctx layout and `pdlang_ctx_size`
+  are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
+  `pdlang_ext_set_heap(bytes)`, `pdlang_ext_setup(<class>_setup)` once per class, `pdlang_ext_new_floats(...)` per box in box
+  order, which is the instance number a call names); a patch that also holds a signal external is refused by name until the
+  two numberings are joined. `bytes` is the sum over the boxes of the descriptor's `heap_ctor` for the creation arguments
+  and `heap_msg` (`choice`: 16 + 16384): a message that needs more is dropped with one post (`docs/DESIGN-compat.md`
+  `ext-heap-cap`). Each message into the box is one `pdlang_ext_call_f(frame, outf, post, inst, method, argc, floats)` from
+  the dispatch: `frame` is a three-word record on the stack (`base`, the host's `pctx`, the dispatch's `ts`) that the two
+  internal hooks read, `outf` runs the downstream of the outlet the external sent a float out of before the method goes on
+  (depth first), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
+  as its one symbol atom. The module imports `pdlang_host_print` for it, so a patch with such a box needs the print hook
+  linked, as for a `[print]`. The shim holds one global state, so the same one-ctx rule applies.
 - **Not Pd's built-in classes:** a lowered cyclone class is looked up by the loader like any non-vanilla name, so a
   `<class>.pd` abstraction on `-I` is inlined in its place (a vanilla class such as `lrshift~` is never inlined). hvcc mode
   refuses the cyclone classes as unknown ones.
