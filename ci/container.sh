@@ -36,7 +36,9 @@
 # SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (passed in when set: the audio list `ci/run.sh sigexpr-pd` /
 # `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
 # in the worktree or $SCRATCH_DIR, the container's read-write mounts),
-# BENCH_WARMUP, BENCH_REPS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
+# BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
+# the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR, TABSIG_HV_ROWS,
+# PDLANG_EXT_SETUPS; passed in when set, any path in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
 # unset when that fails; harness/owl/devtest/build.sh writes it to its manifest),
 # PDLANG_CARGO_JOBS (N in the cargo home's config.toml `[build] jobs = N` written when that
@@ -118,8 +120,21 @@ run () {
               -e "CARGO_HOME=$CARGO_HOME_DIR"
               -e "PDLANG_IMAGE=$IMAGE" -e "PDLANG_HVCC_SRC=$C_HVCC")
   local v
-  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
-           SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO; do
+  # Variables passed in only when set (an unset or empty one is not forwarded). The overrides of a leg's rows,
+  # probes, baselines, bars and extra options are those `ci/run.sh` reads as `${NAME:-default}`. A forwarded path
+  # must lie in the worktree or in $SCRATCH_DIR, the only host mounts that exist in the container: the evidence
+  # dir is not mounted, and a host-only input (PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC,
+  # PDLANG_REFCACHE_DIR) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec,
+  # ctlexpr-pd, sigexpr-pd and fexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
+  for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
+           SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO \
+           TABSIG_PD_PROBES TABWRITE_PD_PROBES TABOSC_PD_PROBES TABPLAY_PD_PROBES TABPLAYDONE_PD_PROBES \
+           TABOSCPHASE_PD_PROBES TABOSCWRITTEN_PD_PROBES TABOSCMARK_PD_PROBES TABSIG_HV_ROWS \
+           VANOBJ_PD_PROBES \
+           BLOCKUNIT_PD_PROBES BLOCKUNIT_PD_BASELINES BLOCKUNIT_PD_BAR \
+           EXTSIG_PROBES EXTSIG_BAR \
+           EXTERNALS_PD_PROBES EXTERNALS_PD_BASELINES EXTERNALS_PD_BAR PDLANG_EXT_SETUPS \
+           EXTLIB_PROBES; do
     [ -n "${!v:-}" ] && envs+=(-e "$v=${!v}")
   done
   # The worktree's commit, read on the host: git inside the container cannot read a linked worktree's
