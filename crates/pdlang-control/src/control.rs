@@ -146,7 +146,7 @@ pub(crate) use classes::{
     hvcc_class_source, HVCC_CLASSES_LIBS, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,
     SIGSUB_MESSAGE_REFUSAL, SIGSUB_ZERO_REFUSAL,
 };
-pub use ext::{ext_class, ext_class_names, ExtClass, Let};
+pub use ext::{ext_class, ext_class_names, ExtClass, Let, MethodSends, SendCount};
 pub use ext_q::ext_boxes;
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;

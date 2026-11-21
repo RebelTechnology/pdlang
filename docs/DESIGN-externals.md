@@ -187,12 +187,13 @@ clocks             0
 alloc_in_perform   no
 emits_from_perform no
 variadic           none                    # or: outlets = arg0 + 1 ; or: table [args] in <lets> out <lets> ; ...
-inlet_scalars      1=arg0:0                # optional, last: the value a signal inlet starts at (below); absent when none gets one
+inlet_scalars      1=arg0:0                # optional: the value a signal inlet starts at (below); absent when none gets one
+sends              bang=0:1,1:1 clear=none # optional, last: the most messages each method sends from each outlet (below); control classes only
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
 
-**`inlet_scalars`** (the one optional key). A constructor can give a signal inlet its first scalar value with `pd_float((t_pd *)x->x_inlet, f)`
+**`inlet_scalars`** (optional). A constructor can give a signal inlet its first scalar value with `pd_float((t_pd *)x->x_inlet, f)`
 (`maximum~ 5` compares with 5 until a signal or a float arrives: Pd reads an unconnected signal inlet as the constant signal of
 its scalar, `obj_findsignalscalar`, `src/m_obj.c` at f009fd8d lines 126-131 and 929-946). The shim keeps the last float a signal
 inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver only; at run time
@@ -204,6 +205,27 @@ that differ at every position, with each prefix of the first, and with one argum
 explain (the argument times two, a clamp from above) refuses the class, so a recorded line is a measured one. `control/ext.rs`
 validates it: the inlet must be a signal inlet of the class and listed once, the argument must be a float the creation types list (any
 position for an `A_GIMME` constructor), the numbers finite.
+
+**`sends`** (optional; written for every class with no signal let and a fixed let shape). The control seam (2.6) runs each of a class's
+arms at most once per call, so a class whose call sends more than one message cannot be lowered until the descriptor says how many.
+The line holds one entry per method, in the order of `methods`: `<selector>=<outlet>:<count>[,<outlet>:<count>...]`, the most messages
+one call of the method sends from each outlet that sends any, or `<selector>=none` for a method that sends nothing (`accum`'s `ft1`);
+a class that sends one message per outlet per call keeps the key too, so that a reader never infers. A count is a positive integer or
+`unbounded` where it depends on the state the object holds (`flush`'s `bang` ends every note held, and a pitch's count is a byte). The
+bound a lowering reads is, for each method, its outlets' counts added (an upper bound for a method that sends from one outlet or the
+other on each call, `split`), the largest over the methods, with no bound where a count is unbounded. The generator measures it: for
+each method, on a fresh instance after a state-building sequence (a value written to every inlet but the first, then a stream of floats
+to the first, and the same with no value written), it sends a bang twice, floats on both sides of any stored value, a list of three
+floats, a longer one and an empty one, and a named method's own arguments (a method an inlet forwards, `c:ft1`, through that inlet),
+and takes the largest number of `emit` lines of each outlet; a count that grows when the state-building sequence runs four times or
+with the length of a list is `unbounded`, and a float to an inlet that is not a method's that sends is refused (the line has no word
+for it). Each count above one is read against the class's own `outlet_*` calls (the tests and the task report cite them), and a
+measured count that disagrees with the source is a finding. `control/ext.rs` validates the line: a selector must be one of `methods`
+and listed once, every method must be listed, an outlet must be a control outlet of the class and listed once for its method, a count
+a positive integer or `unbounded`; `ExtClass::messages_per_call` returns the bound (`None` for unbounded, and for a descriptor without
+the line, which a caller must also refuse). `harness/ext_census.py` derives `docs/EXTERNALS.md`'s "Messages per call" column from the
+same line.
+
 `library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the
 generator describes from a user's file (`--class --setup --src`) reads `library byo <file> sha256 <hex> licence unknown`.
 

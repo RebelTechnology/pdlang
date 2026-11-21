@@ -628,8 +628,9 @@ A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-contr
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
-shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (the build of both is
-`harness/ext_signal_check.py`'s, until `externals/build.sh`):
+shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (a user builds both into
+`libpdlang_ext.a` with `externals/build.sh`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header`
+names the library; the harness builds them itself, `harness/ext_signal_check.py`):
 
 | Import | Called | With |
 |---|---|---|
