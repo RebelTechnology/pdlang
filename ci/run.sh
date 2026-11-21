@@ -104,7 +104,7 @@
 #                     # libpd: every row >= 120 dB with a line-exact trace and not below the dB held in
 #                     # harness/baselines/blockunit-pd-<mode>.txt
 #   ci/run.sh extsig  # GATED, a leg of `full` after blockunit-pd: the C externals lowered as signal units
-#                     # (`lrshift~`) in the pd modes, compiled and linked with the shim and the external's own C,
+#                     # (`lrshift~`, `bob~`) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
 #   ci/run.sh externals-pd
 #                     # GATED, a leg of `full` after extsig: the same externals in the pd modes vs libpd running the
@@ -479,7 +479,7 @@ full () {
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
   vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
-  extsig_run "$BIN"  # signal externals (lrshift~) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
+  extsig_run "$BIN"  # signal externals (lrshift~, bob~) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
   externals_pd_run "$BIN"  # the same externals vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
   midivec_run "$BIN"
   paramvec_run "$BIN"
@@ -2018,7 +2018,7 @@ blockunit_pd () {
   say "blockunit-pd tier: PASS"
 }
 
-# extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (`lrshift~`:
+# extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (`lrshift~`, `bob~`:
 # lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
 # (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~; at least 8), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the

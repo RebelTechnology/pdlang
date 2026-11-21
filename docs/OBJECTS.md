@@ -59,7 +59,7 @@ Audio-rate objects (names ending in `~`). Names in one row are variants of one o
 | `fft~` `ifft~` | complex transform over the tick | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
 | `rfft~` `rifft~` | real transform over the tick, half spectrum | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
 | `framp~` | frequency and amplitude of each spectrum bin | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
-| `lrshift~` | shift the tick by N samples, a C external run by the shim | `subset` | native: checked through the audio it drives; wasm: not supported |
+| `lrshift~` | shift the tick by N samples, a C external run by the shim | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet) (native and wasm) |
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the shim | `subset` | native: checked through the audio it drives; wasm: not supported |
 | `clip~` | clamp | `subset` | identical to hvcc, sample for sample (native and wasm) |
 | `wrap~` | fractional part | `subset` | identical to hvcc, sample for sample (native and wasm) |

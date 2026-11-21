@@ -45,7 +45,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fft~` `ifft~` | complex transform over the tick | subset | pd only | pd only |
 | `rfft~` `rifft~` | real transform over the tick, half spectrum | subset | pd only | pd only |
 | `framp~` | frequency and amplitude of each spectrum bin | subset | pd only | pd only |
-| `lrshift~` | shift the tick by N samples, a C external run by the shim | subset | via audio | — |
+| `lrshift~` | shift the tick by N samples, a C external run by the shim | subset | pd only | pd only |
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the shim | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
@@ -298,6 +298,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bob~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | A float on an inlet of `lrshift~` `bob~` is a constant signal; any other message into one (a method call) is refused | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
+| `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
