@@ -2701,6 +2701,78 @@ fn build_snap_kernel<'ctx>(
     let ts = f.get_nth_param(2).unwrap().into_int_value();
     let entry = llctx.append_basic_block(f, "entry");
     builder.position_at_end(entry);
+    if q.pd && s.vsnap {
+        use pdlang_control::control::{VSNAP_HELD, VSNAP_N, VSNAP_XT};
+        // Pd's `vsnapshot_tilde_perform` (`d_ctl.c:535-546`) copies the tick's block to `x_vec` and stamps `x_time` with
+        // the tick end (`pd_systime` during `dsp_tick`: the queue's `A`, which the tick's start already advanced). A
+        // bang (qsim.rs `pd_vsnap_msg`) reads the published block, so the stage takes this sample at its place in the
+        // tick and the last sample of the tick publishes it. `ts` is this sample + 1.
+        let bpub = llctx.append_basic_block(f, "publish");
+        let bret = llctx.append_basic_block(f, "ret");
+        let i = builder
+            .build_and(
+                builder
+                    .build_int_sub(ts, i32t.const_int(1, false), "vs.t1")
+                    .unwrap(),
+                i32t.const_int((VSNAP_N - 1) as u64, false),
+                "vs.i",
+            )
+            .unwrap();
+        let w = builder
+            .build_int_add(
+                i,
+                i32t.const_int(lay.cw(s.cell as usize) as u64, false),
+                "vs.w",
+            )
+            .unwrap();
+        builder
+            .build_store(qw(builder, base, w, "vs.sp"), x)
+            .unwrap();
+        let low = builder
+            .build_and(ts, i32t.const_int((VSNAP_N - 1) as u64, false), "vs.low")
+            .unwrap();
+        let last = builder
+            .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "vs.last")
+            .unwrap();
+        builder.build_conditional_branch(last, bpub, bret).unwrap();
+        builder.position_at_end(bpub);
+        let i64t = llctx.i64_type();
+        builder
+            .build_memcpy(
+                qwc(
+                    builder,
+                    base,
+                    lay.cw((s.cell + VSNAP_HELD) as usize),
+                    "vs.hp",
+                ),
+                4,
+                qwc(builder, base, lay.cw(s.cell as usize), "vs.stp"),
+                4,
+                i64t.const_int(4 * VSNAP_N as u64, false),
+            )
+            .map_err(|e| format!("vsnapshot~ publish: {}", e))
+            .unwrap();
+        for k in 0..2 {
+            let a = builder
+                .build_load(i32t, qwc(builder, base, lay.pd + QP_A + k, "vs.ap"), "vs.a")
+                .unwrap();
+            builder
+                .build_store(
+                    qwc(
+                        builder,
+                        base,
+                        lay.cw((s.cell + VSNAP_XT) as usize) + k,
+                        "vs.xp",
+                    ),
+                    a,
+                )
+                .unwrap();
+        }
+        builder.build_unconditional_branch(bret).unwrap();
+        builder.position_at_end(bret);
+        builder.build_return(None).unwrap();
+        return f;
+    }
     if q.pd {
         // Cycle 113 (w2-snapshot, D2): Pd's `snapshot_tilde_perform` (`d_ctl.c:454-463`, `:476` `s_vec + n - 1`)
         // stores the LAST sample of every 64-sample tick into the value cell; a bang outputs the cell at once

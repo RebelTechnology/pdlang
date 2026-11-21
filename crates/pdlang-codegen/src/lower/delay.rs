@@ -665,12 +665,14 @@ fn pd_order_src(patch: &Patch, s: &str, tab: bool) -> bool {
 }
 
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` class `s` is a control outlet (a message, no DSP connection):
-/// every outlet of `snapshot~` / `threshold~` / `env~` / `bang~`, and `tabplay~`'s right (done) outlet (Pd's
-/// `outlet_new(&s_bang)`). A `bang~` has no signal outlet: it is a source of the sort at its own place, as Pd's
+/// every outlet of `snapshot~` / `vsnapshot~` / `threshold~` / `env~` / `bang~`, and `tabplay~`'s right (done) outlet
+/// (Pd's `outlet_new(&s_bang)`). A `bang~` has no signal outlet: it is a source of the sort at its own place, as Pd's
 /// `CLASS_MAINSIGNALIN` object with no signal connection is.
 fn ctl_outlet(s: &str, o: usize) -> bool {
-    matches!(s, "snapshot~" | "threshold~" | "env~" | "bang~")
-        || (s == "tabplay~" && o == 1)
+    matches!(
+        s,
+        "snapshot~" | "vsnapshot~" | "threshold~" | "env~" | "bang~"
+    ) || (s == "tabplay~" && o == 1)
         || pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&s)
 }
 

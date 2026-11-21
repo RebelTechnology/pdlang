@@ -961,6 +961,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .unwrap();
                             b.build_float_trunc(q, f32t, "ptm.v").unwrap()
                         }
+                        QE::PdVSnap(c) => self.pd_vsnap(*c),
                         QE::PdRand(c) => {
                             let p = qwc(b, self.base, self.lay.cw(*c as usize), "prnd.p");
                             let pf = qwc(b, self.base, self.lay.cw(*c as usize) + 1, "prnd.pf");
@@ -3036,6 +3037,120 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         b.build_select(inr, v, i32t.const_int(0x8000_0000, false), "cvtv")
             .unwrap()
             .into_int_value()
+    }
+
+    /// A [`pdlang_control::control::QE::PdVSnap`] (`vsnapshot_tilde_bang`, `d_ctl.c:563-577`): the held block's sample at
+    /// `idx`, `(int)(clock_gettimesince(x_time) * x_sampspermsec)` clamped to 0..63, as
+    /// [`pdlang_control::control::pd_vsnap_index`]: `(cur - x_time) / 14112.0 * (double)(sr / 1000.0f)`, the divide and
+    /// the product in double, `fptosi.sat` (NaN -> 0). With the sample clock (pdlang mode) `idx` is
+    /// [`pdlang_control::control::pd_vsnap_index_sc`]: `(cur - x_time + (us >> 7)) / us` in i64, a negative sum 0.
+    fn pd_vsnap(&self, c: u32) -> FloatValue<'ctx> {
+        use pdlang_control::control::{VSNAP_HELD, VSNAP_N, VSNAP_XT};
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let i64t = llctx.i64_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        let top = (VSNAP_N - 1) as u64;
+        let idx = if self.lay.sc.is_some() {
+            let cur = qt_load(
+                b,
+                qwc(b, self.base, self.lay.pd + QP_CUR, "vs.curp"),
+                &self.lay,
+                "vs.cur",
+            )
+            .into_int_value();
+            let xt = qt_load(
+                b,
+                qwc(b, self.base, self.lay.cw((c + VSNAP_XT) as usize), "vs.xtp"),
+                &self.lay,
+                "vs.xt",
+            )
+            .into_int_value();
+            let d = b.build_int_sub(cur, xt, "vs.d").unwrap();
+            let us = qt_us(b, self.base, &self.lay);
+            let eps = b
+                .build_right_shift(us, i64t.const_int(7, false), false, "vs.eps")
+                .unwrap();
+            let t = b.build_int_add(d, eps, "vs.t").unwrap();
+            let neg = b
+                .build_int_compare(IntPredicate::SLT, t, i64t.const_zero(), "vs.neg")
+                .unwrap();
+            let t = b
+                .build_select(neg, i64t.const_zero(), t, "vs.t0")
+                .unwrap()
+                .into_int_value();
+            let q = b.build_int_unsigned_div(t, us, "vs.q").unwrap();
+            let big = b
+                .build_int_compare(IntPredicate::UGT, q, i64t.const_int(top, false), "vs.big")
+                .unwrap();
+            let q = b
+                .build_select(big, i64t.const_int(top, false), q, "vs.qc")
+                .unwrap()
+                .into_int_value();
+            b.build_int_truncate(q, i32t, "vs.i").unwrap()
+        } else {
+            let cur = load_f64(
+                b,
+                qwc(b, self.base, self.lay.pd + QP_CUR, "vs.curp"),
+                "vs.cur",
+            );
+            let xt = load_f64(
+                b,
+                qwc(b, self.base, self.lay.cw((c + VSNAP_XT) as usize), "vs.xtp"),
+                "vs.xt",
+            );
+            let d = b.build_float_sub(cur, xt, "vs.d").unwrap();
+            let ms = b
+                .build_float_div(
+                    d,
+                    f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS),
+                    "vs.ms",
+                )
+                .unwrap();
+            let srf = b
+                .build_load(f32t, qwc(b, self.base, self.lay.sr, "vs.srp"), "vs.sr")
+                .unwrap()
+                .into_float_value();
+            let spm = b
+                .build_float_div(srf, f32t.const_float(1000.0), "vs.spm")
+                .unwrap();
+            let spm = b.build_float_ext(spm, f64t, "vs.spmd").unwrap();
+            let v = b.build_float_mul(ms, spm, "vs.v").unwrap();
+            let nm = "llvm.fptosi.sat.i32.f64";
+            let fun = self.module.get_function(nm).unwrap_or_else(|| {
+                self.module
+                    .add_function(nm, i32t.fn_type(&[f64t.into()], false), None)
+            });
+            let i = b
+                .build_call(fun, &[v.into()], "vs.fi")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .expect("int")
+                .into_int_value();
+            let lo = b
+                .build_int_compare(IntPredicate::SLT, i, i32t.const_zero(), "vs.lo")
+                .unwrap();
+            let i = b
+                .build_select(lo, i32t.const_zero(), i, "vs.i0")
+                .unwrap()
+                .into_int_value();
+            let hi = b
+                .build_int_compare(IntPredicate::SGT, i, i32t.const_int(top, false), "vs.hi")
+                .unwrap();
+            b.build_select(hi, i32t.const_int(top, false), i, "vs.i63")
+                .unwrap()
+                .into_int_value()
+        };
+        let held = self.lay.cw((c + VSNAP_HELD) as usize);
+        let w = b
+            .build_int_add(idx, i32t.const_int(held as u64, false), "vs.w")
+            .unwrap();
+        b.build_load(f32t, qw(b, self.base, w, "vs.p"), "vs.val")
+            .unwrap()
+            .into_float_value()
     }
 
     /// Cycle 60 (B69): `llvm.fptosi.sat.i32.f32` (defined for every f32: NaN -> 0, out of range saturates).

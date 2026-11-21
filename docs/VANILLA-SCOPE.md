@@ -99,7 +99,10 @@ steps are `docs/DESIGN-symbols.md`.
 Then `clone` (18), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
 reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays
 refused), `vline~`. (`bang~` is lowered in libpd / pdlang mode as Pd's per-tick clock on the run-time queue; beside
-a block unit, in a `block~` / `switch~` canvas or beside a `; pd dsp` message it is refused by name.)
+a block unit, in a `block~` / `switch~` canvas or beside a `; pd dsp` message it is refused by name. `vsnapshot~` is
+lowered in libpd / pdlang mode on the run-time queue too: the block each tick publishes, a bang reading it at the
+message's own offset in its tick; it is refused by the same four shapes, in hvcc mode, and for a message that is
+not a bang or a float.)
 
 `bag` is lowered in libpd / pdlang mode on the run-time queue (its list in queue cells, at most 32 elements where Pd's is
 unbounded: docs/DESIGN-compat.md; a creation flag other than `-u`, a symbol or a selector into its velocity inlet, and a

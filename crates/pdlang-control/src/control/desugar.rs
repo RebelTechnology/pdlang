@@ -524,6 +524,13 @@ fn pd_filter_scalar(n: &Node, k: usize) -> Option<f64> {
     }
 }
 
+/// A `~` object whose outlets carry messages, not a signal: `snapshot~` / `threshold~` / `env~`, and in libpd / pdlang
+/// mode `vsnapshot~` (hvcc mode lowers none).
+pub(super) fn ctl_outlet_class(patch: &Patch, n: &Node) -> bool {
+    matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+        || (patch.compat.follows_pd() && n.name == "vsnapshot~")
+}
+
 /// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode only): a control message into an inlet of `rpole~` `rzero~`
 /// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets that inlet's Pd scalar, which the filter reads while the
 /// inlet has no signal connection (probes 35ea9b65:harness/evidence/pdfiltcoef-cycle134). So:
@@ -539,9 +546,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<String>) {
     let ctl_src = |i: usize| {
         patch
             .node(i)
-            .map(|n| {
-                !is_signal_obj(n) || matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|n| !is_signal_obj(n) || ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
     // (filter node, inlet, the sig~'s initial value) and the dropped control edges' filter nodes.
@@ -648,9 +653,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
     let ctl_src = |i: usize| {
         patch
             .node(i)
-            .map(|n| {
-                !is_signal_obj(n) || matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|n| !is_signal_obj(n) || ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
     let into_plain = |e: &Edge| {
@@ -772,7 +775,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             .node(e.src_node)
             .map(|n| {
                 is_signal_obj(n)
-                    && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
+                    && !ctl_outlet_class(patch, n)
                     && !(patch.compat.follows_pd() && super::pd_ctl_outlet(n, e.src_outlet))
             })
             .unwrap_or(false)
@@ -908,9 +911,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     let sig_src = |i: usize| {
         patch
             .node(i)
-            .map(|n| {
-                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|n| is_signal_obj(n) && !ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
     // (binop node, inlet, the var's init value, clear the binop's arg)
@@ -1058,9 +1059,7 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
     let sig_src = |i: usize| {
         patch
             .node(i)
-            .map(|n| {
-                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|n| is_signal_obj(n) && !ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
     let mut todo: Vec<(usize, f64, f64)> = Vec::new();
@@ -1157,9 +1156,7 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
     let sig_src = |i: usize| {
         patch
             .node(i)
-            .map(|n| {
-                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|n| is_signal_obj(n) && !ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
     let todo: Vec<usize> = patch
