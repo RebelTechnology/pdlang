@@ -235,6 +235,7 @@ quick () {
   python3 "$HARNESS/test_bench_pd.py" || fail "harness/test_bench_pd.py failed"  # bench_pd.py's pure helpers
   say "harness self-test (harness/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs, cycle 106)"
   python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
+  python3 "$HARNESS/test_ext_descgen.py" || fail "harness/test_ext_descgen.py failed"
   say "harness self-test (harness/test_pdref_baseline.py: the D1 regression comparator; ci/logsum.py --self-test, cycle 111)"
   python3 "$HARNESS/test_pdref_baseline.py" || fail "harness/test_pdref_baseline.py failed"
   say "harness self-test (harness/test_plibpd.py: the driven OWL library leg's row verdicts + comparator, cycle 122)"
