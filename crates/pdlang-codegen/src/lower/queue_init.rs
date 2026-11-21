@@ -1009,7 +1009,9 @@ pub(super) fn build_queue_init<'ctx>(
         build_hv_list_fns(module, builder, &lay);
     } else {
         // The targets a signal-side clock queues at the tick end (`pd_queue_now`): a host message goes before them.
-        let clock_tgs: Vec<u32> = if q.host_nodes > 0 {
+        // Only a patch with a `bang~` has the rule (its clock is due at every tick end, so a host message at a tick
+        // start always meets it); the other clocks keep their insertion order.
+        let clock_tgs: Vec<u32> = if q.host_nodes > 0 && !q.bangs.is_empty() {
             q.envs
                 .iter()
                 .map(|e| e.target)
@@ -1371,7 +1373,7 @@ fn build_pd_list_fns<'ctx>(
     // effects queue behind them. Everything else of equal time stays in order: an earlier host message of the same
     // gap, the load's init node.
     for (name, host) in [("pdlang_q_ins", false), ("pdlang_q_ins_host", true)] {
-        // A patch with no host message or no such clock has no host variant: its IR is unchanged.
+        // A patch with no host message, no `bang~` or no such clock has no host variant: its IR is unchanged.
         if host && clock_tgs.is_empty() {
             continue;
         }
