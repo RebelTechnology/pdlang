@@ -1,0 +1,15 @@
+class              linedrive
+setup              linedrive_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/linedrive.c  sha256 9cda0805ca6cf77a8e5bd6aba6f1d2869c2a6c48fca2940cd267cff43426a1ee  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT
+inlets             c c:float
+outlets            c:list
+methods            float
+size               120
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
