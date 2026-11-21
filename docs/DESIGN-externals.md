@@ -238,7 +238,8 @@ admitted set serves all three. The libm the external links (`log`, `sqrt`, `cos`
 
 ### 1.6 The oracle: libpd with the real external, and the leg
 
-**Decision.** The leg is **`externals-pd`**, a sibling of `blockunit-pd` (`ci/run.sh:1875-1890`, `blockunit_pd_run`), running
+**Decision.** The leg is **`externals-pd`**, a sibling of `blockunit-pd` (both are `pd_leg_run` in `ci/run.sh` with their own
+probe dirs and held lists; `pd_leg_check` is the one checker), running
 `harness/plibpd.py` over a probe directory in `-fcompat=libpd` and `-fcompat=pdlang`. Bar: every row **>= 90 dB** vs libpd
 (DEL8a's acceptance), not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held means inf), audible,
 with the print trace line-exact except Pd's console posts, which the by-value compare drops as for every object
@@ -248,16 +249,24 @@ refusal and has no row.
 How libpd gets the real external: three of the five (`lrshift~`, `bob~`, `choice`) are **already in the image's libpd**
 (`libpd_init` runs their `*_setup`), so their oracle needs nothing. For a cyclone class (`avg~`, `peakamp~`, and every DEL8b
 class) the harness's libpd host is built with the class's C compiled against the image's `m_pd.h` and its `*_setup` called after
-`libpd_init`: `harness/pd_io_driver.c:144` gets an `#ifdef PDLANG_EXT_SETUPS` hook and `harness/plibpd.py:285-300`
-(`build_driver`) adds the `-D` and the sources (`externals/src/...`, vendored so they are inside the container's mounts). The
+`libpd_init`: `harness/pd_io_driver.c` has an `#ifdef PDLANG_EXT_SETUPS` hook (a list `X(setup_a) X(setup_b)`, declared and
+called right after `libpd_init()`) and `harness/plibpd.py` `build_driver` builds it from the environment variable of the
+same name, whitespace-separated `<setup>=<source.c>` items (a relative source is relative to the repository root, e.g.
+`avg_tilde_setup=externals/src/cyclone/avg.c`; vendored so the sources are inside the container's mounts), compiling each
+C against libpd's headers and linking it in; with the variable unset the driver is built as it always was. Measured on
+`avg~`: the driver so built creates `[avg~]` with no "couldn't create" post and a bang to it prints the average. Pass the
+variable into a container run with `ci/container.sh run env PDLANG_EXT_SETUPS=... <command>`. The pdlang side of a row is
+linked by `plibpd.py` `ext_link_objects` with `externals/shim/pdshim.c` and the C of each `<class>_setup` the compiled
+object imports (a patch with no `pdlang_ext_*` import links as before). The
 prototype did the same on `harness/forms/pd_classes.c` (`proto/oracle_lets.sh`): `avg~`, `peakamp~` created by libpd with the
 cyclone objects linked, the lets read through `obj_issignalinlet`, identical to the shim's (4.1).
 
 The expected margin: the external's C is the same in both sides; pdlang's build compiles it without fast-math (C4), libpd's copy
 of the extras is compiled `-ffast-math`. `proto/bob_ser.sh` compiles `bob~`'s C both ways and runs it through the shim over 25 600
 samples of sine plus noise: **inf dB** (bit-equal, host gcc 7, x86_64). So the bar is expected to hold with room for the
-`-ffast-math` classes; it is not measured against the image's `libpd.a` build of `bob~`, nor for `choice`'s `log` / `sqrt` (unknown,
-measured in DE4).
+`-ffast-math` classes. Measured against the image's `libpd.a` build of `lrshift~` (12 rows, shifts 0, 1, 16, 63, 64, 100, -5,
+-64, no argument, a chain of two, a host message and a sub-patch, over `phasor~`, `osc~` and `noise~`): **inf dB** with the
+print trace line-exact in both pd modes. Not measured against the image's `bob~`, nor for `choice`'s `log` / `sqrt`.
 
 **A `clock_delay`-based external is judged like any other: by its outputs in logical time.** Pd's clocks run on the logical
 clock, not the wall clock (`src/m_sched.c:147-160`; `sched_tick` runs every clock with `settime < next_sys_time` before the DSP
