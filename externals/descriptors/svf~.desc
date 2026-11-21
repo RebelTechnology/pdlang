@@ -1,0 +1,16 @@
+class              svf~
+setup              svf_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/svf.c  sha256 89165b02df4b8aac2169a5d844122f1854d2df25b460f52a731bebcdeb51146c  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             s s s
+outlets            s s s s
+methods            signal dsp(!) clear() hz() Hz() linear() radians()
+size               88
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0 2=arg1:0.00999999978

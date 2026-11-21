@@ -1,0 +1,16 @@
+class              phaseshift~
+setup              phaseshift_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/phaseshift.c  sha256 e2754342346a7a5fdaf7c0e1a329429d682c8812e1466e407c3e74ebdd59c4c5  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT A_DEFFLOAT
+inlets             s s s
+outlets            s
+methods            dsp(!) signal clear()
+size               96
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0 2=arg1:0

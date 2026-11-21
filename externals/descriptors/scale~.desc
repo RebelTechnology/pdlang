@@ -1,0 +1,16 @@
+class              scale~
+setup              scale_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/scale.c  sha256 0aaa7a774f8f1fba8d0c6a7cae57deae584a8724625c9b47d4b595cf62f0c9bd  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             s s s s s s
+outlets            s
+methods            signal dsp(!) classic(F)
+size               96
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0 2=arg1:127 3=arg2:0 4=arg3:1 5=arg4:1

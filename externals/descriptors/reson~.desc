@@ -1,0 +1,16 @@
+class              reson~
+setup              reson_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/reson.c  sha256 e5f72db8c0ddcd6874a1811134b96434c2bb944072e43592e20f8fa9b67bebdd  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT
+inlets             s s s s
+outlets            s
+methods            signal dsp(!) clear()
+size               96
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0:min0 2=arg1:0:min0 3=arg2:0.00999999978:min0.00999999978

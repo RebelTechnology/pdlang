@@ -1,0 +1,16 @@
+class              deltaclip~
+setup              deltaclip_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/deltaclip.c  sha256 966759e7eb12ab5ec56d3bec3d3bd26140b00dff06ba0228cee726a9223f9584  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             s s s
+outlets            s
+methods            signal dsp(!) reset()
+size               72
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0 2=arg1:0
