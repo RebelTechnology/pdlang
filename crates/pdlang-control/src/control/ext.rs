@@ -19,26 +19,34 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 21] = [
+const DESCRIPTORS: [&str; 29] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/atodb~.desc"),
     include_str!("../../../../externals/descriptors/avg~.desc"),
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
+    include_str!("../../../../externals/descriptors/cross~.desc"),
     include_str!("../../../../externals/descriptors/dbtoa~.desc"),
     include_str!("../../../../externals/descriptors/degrade~.desc"),
+    include_str!("../../../../externals/descriptors/deltaclip~.desc"),
     include_str!("../../../../externals/descriptors/delta~.desc"),
     include_str!("../../../../externals/descriptors/downsamp~.desc"),
+    include_str!("../../../../externals/descriptors/lores~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
     include_str!("../../../../externals/descriptors/maximum~.desc"),
     include_str!("../../../../externals/descriptors/minimum~.desc"),
     include_str!("../../../../externals/descriptors/modulo~.desc"),
+    include_str!("../../../../externals/descriptors/onepole~.desc"),
     include_str!("../../../../externals/descriptors/peakamp~.desc"),
+    include_str!("../../../../externals/descriptors/phaseshift~.desc"),
     include_str!("../../../../externals/descriptors/phasewrap~.desc"),
     include_str!("../../../../externals/descriptors/rdiv~.desc"),
+    include_str!("../../../../externals/descriptors/reson~.desc"),
     include_str!("../../../../externals/descriptors/rminus~.desc"),
+    include_str!("../../../../externals/descriptors/round~.desc"),
     include_str!("../../../../externals/descriptors/thresh~.desc"),
+    include_str!("../../../../externals/descriptors/triangle~.desc"),
     include_str!("../../../../externals/descriptors/trunc~.desc"),
     include_str!("../../../../externals/descriptors/zerox~.desc"),
 ];
