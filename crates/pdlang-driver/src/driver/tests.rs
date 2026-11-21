@@ -831,6 +831,13 @@ fn zerox_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
         assert!(err.contains("note: object 1 at canvas position (30, 70)"));
         assert!(!err.contains("does not lower"), "{}", err);
         assert!(!d.files().contains(&"y.o".to_string()));
+        if text == "zerox~" {
+            // the full text, as the base build printed it
+            assert_eq!(
+                err,
+                "l.pd:3:14: error: unknown object class 'zerox~'\n#X obj 30 70 zerox~;\n             ^\nl.pd:3:14: note: did you mean 'czero~'?\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
+            );
+        }
     }
 }
 
