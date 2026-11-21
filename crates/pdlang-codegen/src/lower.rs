@@ -76,6 +76,7 @@ use queue_init::*;
 mod queue_gen;
 use queue_gen::*;
 // Cycle 155 (w1-switch, D5): `switch~` without reblocking in libpd / pdlang mode.
+mod fmt_g;
 mod switch;
 mod unit;
 
