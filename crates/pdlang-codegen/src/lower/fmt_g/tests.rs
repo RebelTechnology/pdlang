@@ -427,18 +427,24 @@ fn fmt_g4_ir_is_integer_only_and_objects_are_freestanding() {
                 &objdump,
                 &["-d", "--no-show-raw-insn", obj.to_str().unwrap()],
             );
-            let insns = dis
-                .lines()
-                .filter(|l| {
-                    l.split_once(':').is_some_and(|(a, b)| {
-                        let a = a.trim();
-                        !a.is_empty()
-                            && a.chars().all(|c| c.is_ascii_hexdigit())
-                            && !b.trim().is_empty()
-                    })
-                })
-                .count();
-            println!("fmt_g4 thumbv7em: {insns} instructions in the object");
+            // Instructions per function (the lines `<addr>: <insn>` between the `<name>:` labels).
+            let mut per_fn: Vec<(String, usize)> = Vec::new();
+            for l in dis.lines() {
+                if let Some(name) = l.trim_end().strip_suffix(">:") {
+                    per_fn.push((name.rsplit('<').next().unwrap().to_string(), 0));
+                } else if l.split_once(':').is_some_and(|(a, b)| {
+                    let a = a.trim();
+                    !a.is_empty()
+                        && a.chars().all(|c| c.is_ascii_hexdigit())
+                        && !b.trim().is_empty()
+                }) {
+                    per_fn.last_mut().expect("a label first").1 += 1;
+                }
+            }
+            let insns: usize = per_fn.iter().map(|f| f.1).sum();
+            println!(
+                "fmt_g4 thumbv7em: {insns} instructions in the object, per function: {per_fn:?}"
+            );
         }
     }
     std::fs::remove_dir_all(&dir).ok();
