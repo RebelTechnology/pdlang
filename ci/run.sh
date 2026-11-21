@@ -109,7 +109,7 @@
 #   ci/run.sh externals-pd
 #                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows,
 #                     # `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` p254 rows, `maximum~` `minimum~` `rdiv~` `rminus~`
-#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows) in the pd modes vs libpd
+#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows) in the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
 #                     # (the cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
@@ -2068,7 +2068,7 @@ extsig () {
 # audible with a line-exact print trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least
 # $EXTERNALS_PD_BAR (90) and not below the dB harness/baselines/externals-pd-<mode>.txt holds for it (`inf` held means
 # inf). The expected result is inf: the compiled unit calls the external's own C. lrshift~, bob~ and choice are Pd's own
-# and exist in the image's libpd; a class it lacks (the cyclone ones, p254 and p256 below) is linked into the
+# and exist in the image's libpd; a class it lacks (the cyclone ones, p254, p256 and p258 below) is linked into the
 # oracle driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`), which the leg sets
 # itself from the descriptors (`externals_pd_setups`; a value the caller exported replaces it). That C is built with
 # the same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so a NaN
@@ -2101,6 +2101,12 @@ extsig () {
 #         sources, a divisor / modulus of 0, Pow~ with a negative base (0 for a fractional exponent), downsamp~ 0 and
 #         1000, degrade~ with 1 and 32 bits and a rate past 1, Clip~ with its bounds reversed, two classes in series, a
 #         unit after lrshift~ 5, a host message driving the source's frequency and a unit inside a [pd sub] sub-patch
+#   p258  zerox~ (21 rows; one signal inlet, two signal outlets: outlet 0 the number of sign changes in the block, on
+#         every sample of it, outlet 1 the creation argument's volume, 1 when absent or 0, on each sign change): an osc~
+#         and a noise~ with no argument, 0.5, -2 and 0 on outlet 1 alone, outlet 0 alone, both outlets with no dry
+#         channel, a phasor~ minus 0.5 (below 0 on its first sample, a sign change), a phasor~ that stays positive and a
+#         sig~ 0 (no sign change), after delta~, before trunc~, after lrshift~ 5, a host message driving the source's
+#         frequency and a [pd sub] sub-patch with two outlet~
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
