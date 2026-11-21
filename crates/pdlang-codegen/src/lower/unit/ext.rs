@@ -22,6 +22,9 @@
 //! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
 //! zero). The shim keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
 //! `pdlang_init`, and it keeps one global state: a process holds one ctx with externals.
+//!
+//! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float is the inlet's constant
+//! signal, anything else would be a method call of the C class and is refused.
 
 use super::UnitPlan;
 use crate::lower::{entry_alloca, Builder, Context, DelayRt, Module, Patch};
@@ -29,11 +32,12 @@ use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
 use pdlang_control::control::{ext_class, ExtClass};
-use pdlang_front::pdparse::Arg;
+use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
 /// The externals the lowering builds a unit for: every one has all signal lets (the unit's inlets and outlets are the
-/// signal inlets and outlets in order) and no clock, message method or outlet emission from `perform`.
-const LOWERED: [&str; 1] = ["lrshift~"];
+/// signal inlets and outlets in order) and no clock or outlet emission from `perform`. The control layer's class check
+/// reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]).
+const LOWERED: [&str; 2] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -42,6 +46,125 @@ pub(in crate::lower) fn lowered_class(patch: &Patch, name: &str) -> Option<&'sta
         return None;
     }
     ext_class(name)
+}
+
+/// What a message from `src` (its outlet `outlet`) provably is when it is not a float, for the refusal text; `None`
+/// when it is a float or when the source can send one (a receive, a `f`, a number box: the run-time queue drives the
+/// inlet's constant from whatever floats arrive, as for the other units).
+fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
+    if src.kind == NodeKind::Placeholder && src.name == "msg" {
+        let single = src.body.len() == 1 && !src.body[0].contains([',', ';']);
+        let float = single
+            && (src.body[0].parse::<f64>().is_ok()
+                || src.body[0].starts_with('$')
+                || src.body[0].starts_with("\\$"));
+        return (!float).then(|| format!("the message `{}`", src.body.join(" ")));
+    }
+    if src.kind != NodeKind::Object {
+        return None;
+    }
+    match src.name.as_str() {
+        "loadbang" | "bng" | "metro" | "del" | "delay" | "bang~" => Some("a bang".to_string()),
+        "t" | "trigger" => match src.args.get(outlet) {
+            Some(Arg::Sym(s)) => match s.as_str() {
+                "b" | "bang" => Some("a bang".to_string()),
+                "s" | "symbol" => Some("a symbol".to_string()),
+                "l" | "list" => Some("a list".to_string()),
+                "p" | "pointer" => Some("a pointer".to_string()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// libpd / pdlang mode: the control edges into the signal inlets of a lowered external. Pd's rule (`inlet_float` and
+/// `obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 126-131 and 929-946): a float into a signal inlet sets that
+/// inlet's scalar, the constant signal it reads when no signal is connected. That holds for the main inlet
+/// (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)`, so a float into any inlet is the same
+/// message-driven `sig~` the FFT units get (`control::insert_binop_vars`). Any other message is a method call of the
+/// C external (`bob~`'s `saturation`, `clear`), which needs the control seam: it is refused here, naming the class.
+/// A float into an inlet that also has a signal connection is left as it is for the control check's own refusal.
+/// hvcc mode, and a patch with no such box, are returned unchanged.
+pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
+    if !patch.compat.follows_pd() {
+        return Ok(patch.clone());
+    }
+    let mut todo: Vec<(usize, usize)> = Vec::new();
+    for n in &patch.nodes {
+        let lowered = n.kind == NodeKind::Object && lowered_class(patch, &n.name).is_some();
+        let Some(cls) = lowered.then(|| ext_class(&n.name)).flatten() else {
+            continue;
+        };
+        for inlet in 0..ExtClass::signal_lets(&cls.inlets) {
+            let into: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .collect();
+            let mut control = 0;
+            for e in &into {
+                let Some(src) = patch.node(e.src_node) else {
+                    continue;
+                };
+                if sig_src_node(src) {
+                    continue;
+                }
+                control += 1;
+                if let Some(what) = non_float_message(src, e.src_outlet) {
+                    return Err(format!(
+                        "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: {} is not a float, \
+                         so it is a method call of the C external, and methods of C externals are not lowered yet",
+                        src.name, src.index, n.name, n.index, inlet, what
+                    ));
+                }
+            }
+            if control > 0 && control == into.len() {
+                todo.push((n.index, inlet));
+            }
+        }
+    }
+    if todo.is_empty() {
+        return Ok(patch.clone());
+    }
+    let mut p = patch.clone();
+    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (next, (unit, inlet)) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        // the var -> inlet connection first, then every re-pointed message connection, in the inlet's order
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == unit && e.dst_inlet == inlet)
+            .cloned()
+            .collect();
+        p.edges
+            .retain(|e| !(e.dst_node == unit && e.dst_inlet == inlet));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: unit,
+            dst_inlet: inlet,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                dst_node: next,
+                dst_inlet: 0,
+                ..e
+            });
+        }
+        if let Some(m) = patch.nesting.get(&unit).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    Ok(p)
 }
 
 /// The shim's host entry `name`, declared on first use.
@@ -251,11 +374,14 @@ mod tests {
             let c = super::super::unit_class(&p, "lrshift~").expect("a unit");
             assert_eq!((c.n_in, c.n_out), (1, 1));
             assert!(matches!(c.body, UnitBody::External));
-            assert!(super::super::unit_class(&p, "bob~").is_none());
+            let b = super::super::unit_class(&p, "bob~").expect("a unit");
+            assert_eq!((b.n_in, b.n_out), (3, 1));
+            assert!(matches!(b.body, UnitBody::External));
             assert!(super::super::unit_class(&p, "avg~").is_none());
         }
         let hv = patch(CompatMode::Hvcc);
         assert!(super::super::unit_class(&hv, "lrshift~").is_none());
+        assert!(super::super::unit_class(&hv, "bob~").is_none());
         assert!(super::super::unit_class(&hv, "fft~").is_some());
     }
 
@@ -347,5 +473,112 @@ mod tests {
             );
             assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
         }
+    }
+
+    /// Noise on bob~'s inlet 0, a float message into each of inlets 1 and 2, an extra creation argument Pd drops.
+    const BOB: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n#X msg 0 20 0.25;\n#X msg 0 40 0.5;\n#X obj 0 60 bob~ 1;\n#X obj 0 90 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 2;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
+
+    #[test]
+    fn a_bob_unit_is_one_instance_with_three_input_vectors_and_one_output() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(BOB, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
+            assert!(init.contains("@bob_tilde_setup"), "{}", init);
+            // the four signal vectors of the dsp call: three inputs, then the output
+            assert!(
+                init.contains("[4 x ptr]") && init.contains("i32 4"),
+                "{}",
+                init
+            );
+            let performs = function(&ir, "pdlang_process")
+                .lines()
+                .filter(|l| l.contains("@pdlang_ext_perform("))
+                .count();
+            assert_eq!(performs, 1);
+        }
+    }
+
+    #[test]
+    fn a_float_into_an_inlet_of_a_lowered_external_is_a_constant_signal() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let mut p = pdparse::parse_patch(BOB).expect("parses");
+            p.compat = mode;
+            let q = ext_unit_inlets(&p).expect("accepted");
+            let vars: Vec<&Node> = q.nodes.iter().filter(|n| n.name == "sig~").collect();
+            assert_eq!(vars.len(), 2);
+            for (var, (msg, inlet)) in vars.iter().zip([(1, 1), (2, 2)]) {
+                let into = |dst: usize, i: usize| {
+                    q.edges
+                        .iter()
+                        .filter(|e| e.dst_node == dst && e.dst_inlet == i)
+                        .map(|e| e.src_node)
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(into(3, inlet), vec![var.index]);
+                assert_eq!(into(var.index, 0), vec![msg]);
+            }
+            // the signal into inlet 0 stays as it is
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (0, 3, 0)));
+        }
+        let mut hv = pdparse::parse_patch(BOB).expect("parses");
+        hv.compat = CompatMode::Hvcc;
+        assert_eq!(ext_unit_inlets(&hv).expect("unchanged").nodes.len(), 5);
+    }
+
+    #[test]
+    fn a_method_message_into_a_lowered_external_is_refused_naming_the_class() {
+        let cases = [
+            (
+                "bob~",
+                "#X msg 0 20 saturation 3;",
+                "the message `saturation 3`",
+            ),
+            ("bob~", "#X msg 0 20 1 2;", "the message `1 2`"),
+            ("bob~", "#X msg 0 20 bang;", "the message `bang`"),
+            ("lrshift~ 1", "#X msg 0 20 clear;", "the message `clear`"),
+        ];
+        for (class, msg, what) in cases {
+            let src = format!(
+                "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                msg, class
+            );
+            let name = class.split(' ').next().unwrap();
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let e = module_text(&src, mode).expect_err("refused");
+                assert!(
+                    e.contains(&format!("into `{}` (node 2) inlet 0", name))
+                        && e.contains(what)
+                        && e.contains("methods of C externals are not lowered yet"),
+                    "{}",
+                    e
+                );
+            }
+        }
+        // a bang from a source object, and a symbol from a trigger, into the right inlet
+        for (src_obj, why) in [("loadbang", "a bang"), ("t b s", "a symbol")] {
+            let src = format!(
+                "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n#X obj 0 20 {};\n#X obj 0 60 bob~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 {} 2 1;\n#X connect 2 0 3 0;\n",
+                src_obj,
+                if why == "a bang" { 0 } else { 1 }
+            );
+            let e = module_text(&src, CompatMode::Pdlang).expect_err("refused");
+            assert!(
+                e.contains("into `bob~` (node 2) inlet 1") && e.contains(why),
+                "{}",
+                e
+            );
+        }
+    }
+
+    #[test]
+    fn a_float_that_meets_a_signal_keeps_the_control_checks_refusal() {
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n#X msg 0 20 0.5;\n#X obj 0 60 bob~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        let e = module_text(src, CompatMode::Pdlang).expect_err("refused");
+        assert!(e.contains("into the signal-only object `bob~`"), "{}", e);
     }
 }

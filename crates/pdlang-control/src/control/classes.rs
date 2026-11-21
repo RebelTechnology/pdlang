@@ -339,6 +339,11 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "send~",
 ];
 
+/// The C externals libpd / pdlang mode lower as signal units run by the shim (`lower/unit/ext.rs` builds them; each has a
+/// descriptor, [`super::ext_class`]). Every one has only signal inlets and outlets, no clock and no emission from
+/// `perform`; hvcc mode has no externals and refuses them.
+pub const PD_LOWERED_EXTERNALS: [&str; 2] = ["lrshift~", "bob~"];
+
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
 pub fn is_signal_only_outlet_class(c: &str) -> bool {
@@ -768,12 +773,12 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         // mode keeps the class refused. Likewise the signal `slop~` (lower's `FilterKind::PdSlop`; its `set` message is
         // refused by lower's front end). And the FFT family `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~`, block
         // units (lower/unit.rs); hvcc has no FFT class, so hvcc mode keeps them refused. And the C externals the
-        // lowering builds as units (lower/unit/ext.rs `LOWERED`), which hvcc mode refuses too.
+        // lowering builds as units ([`PD_LOWERED_EXTERNALS`]), which hvcc mode refuses too.
         if n.kind == NodeKind::Object
-            && matches!(
+            && (matches!(
                 n.name.as_str(),
-                "log~" | "slop~" | "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~" | "lrshift~"
-            )
+                "log~" | "slop~" | "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~"
+            ) || PD_LOWERED_EXTERNALS.contains(&n.name.as_str()))
             && patch.compat.follows_pd()
         {
             continue;

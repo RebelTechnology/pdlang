@@ -607,9 +607,9 @@ class in `pdlang_block_info`):
   through `delwrite~` / `delread~` or `s~` / `r~` / `throw~` / `catch~` has no signal edge between its halves and is no
   loop.
 
-### C externals as units (libpd / pdlang mode; `lrshift~`; docs/DESIGN-externals.md sections 2.4, 2.5)
+### C externals as units (libpd / pdlang mode; `lrshift~`, `bob~`; docs/DESIGN-externals.md sections 2.4, 2.5)
 
-A C external the lowering builds (`lrshift~` today, `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
+A C external the lowering builds (`lrshift~` and `bob~` today, `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
@@ -619,7 +619,7 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
 | Import | Called | With |
 |---|---|---|
 | `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh shim, 64-sample blocks, the whole heap |
-| `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`), also an import |
+| `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`), also an import |
 | `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per box in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first); a class whose lets differ is inert (outputs stay zero) |
 | `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per instance | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number, 0 for the first box created |
@@ -630,9 +630,17 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
   externals (two patches, or one patch twice) cannot run at once. Moving the state into the ctx is a later step.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
-  own order is unmeasured (DESIGN-externals.md U10); `lrshift~` does not depend on it.
+  own order is unmeasured (DESIGN-externals.md U10); neither `lrshift~` nor `bob~` depends on it.
 - **An external is instantiated when its output is read.** A box whose outlet nothing reads is not created (its `perform`
-  would have no effect `lrshift~` could show); a class with an effect of its own is a later step (`avg~`'s sink unit).
+  would have no effect these classes could show); a class with an effect of its own is a later step (`avg~`'s sink unit).
+- **A float into an inlet is that inlet's constant signal; any other message is refused.** Pd's `inlet_float` on a
+  signal inlet (`src/m_obj.c` at f009fd8d, lines 126-131) sets the scalar the inlet reads when nothing is connected, for
+  the main inlet (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)` alike. The lowering gives such
+  an inlet the message-driven `sig~` the FFT units get, so `bob~`'s three inlets take floats. A symbol, a list, a bang
+  or a method message (`saturation 3`) is a method call of the C class, which needs the control seam: the patch is
+  refused, naming the class (`... into `bob~` (node N) inlet I: the message `saturation 3` is not a float, so it is a
+  method call of the C external, and methods of C externals are not lowered yet`). A float into an inlet that also has
+  a signal connection keeps the control check's refusal.
 
 ## Why it is bit-identical to `pdlang_render`
 

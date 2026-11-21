@@ -42,21 +42,21 @@ None of these is lowered today, and every one is refused in every mode (since cy
 `text` and `array` stay in scope: their in-memory forms are patch state; only their
 file messages (`read` / `write`) are refused.
 
-## Deferred (10 rows)
+## Deferred (9 rows)
 
 | Category | Why | Rows |
 |---|---|---|
-| `extra/` externals | bundled with Pd, not core: supported after the in-scope core rows | `bob~` `bonk~` `choice` `fiddle~` `fiddle` `loop~` `pd~` `pique` `sigmund~` `stdout` |
+| `extra/` externals | bundled with Pd, not core: supported after the in-scope core rows | `bonk~` `choice` `fiddle~` `fiddle` `loop~` `pd~` `pique` `sigmund~` `stdout` |
 
 None of these is lowered today; each is refused with a diagnostic in every mode until it is built, and then moves
-into scope ("built stays in"). `lrshift~` was the first to move: libpd and pdlang mode lower it as a signal unit that
-runs the external's own C through the shim (`docs/DESIGN-externals.md`), hvcc mode refuses it.
+into scope ("built stays in"). `lrshift~` and `bob~` have moved: libpd and pdlang mode lower each as a signal unit
+that runs the external's own C through the shim (`docs/DESIGN-externals.md`), hvcc mode refuses it.
 
-## In scope (242 rows)
+## In scope (243 rows)
 
 Every other row: 190 objects, their 25 aliases (two of them, `array d` and `text d`, are subcommand forms) and 27
 other subcommand rows (`list`, `array` and `text` forms). How many of them each mode lowers today is the `vanilla-inv`
-leg's line `vanilla-inv in-scope <mode>: rows 242, lowered N, not lowered M` (below). On project master 8f9b2175
+leg's line `vanilla-inv in-scope <mode>: rows 243, lowered N, not lowered M` (below). On project master 8f9b2175
 (cycle 152), libpd and pdlang mode lowered 174 of the 241 in scope then; the 67 they did not lower then:
 
 - GUI aliases pdlang did not know by that name: `page` `my_canvas` `my_numbox` `rdb` `radiobut` `radiobutton` `hdl`
@@ -118,16 +118,16 @@ These are scope work too: an in-scope object counts as done only where the patch
 
 ## How the scope is checked
 
-The `vanilla-inv` gate measures every tsv row; its in-scope count is the 242 rows above (the excluded and deferred
+The `vanilla-inv` gate measures every tsv row; its in-scope count is the 243 rows above (the excluded and deferred
 lists are on this page and must stay in step with the tsv). D5's acceptance check (GOALS) counts in-scope rows only.
 
 `harness/forms/vanilla.py --check` (the `vanilla-inv` leg of `full`) reads the excluded and deferred sets from this
 page: every backticked name in the Rows column of the "Excluded" and "Deferred" tables above. It prints, per mode,
-`vanilla-inv in-scope <mode>: rows 242, lowered N, not lowered M` (lowered = the box probe or the args probe of the
+`vanilla-inv in-scope <mode>: rows 243, lowered N, not lowered M` (lowered = the box probe or the args probe of the
 tsv says `lowered`), the not-lowered in-scope names, `vanilla-inv excluded <mode>: rows 65, ...` with the excluded
-rows' results, and `vanilla-inv deferred <mode>: rows 10, lowered N`. It fails (a
+rows' results, and `vanilla-inv deferred <mode>: rows 9, lowered N`. It fails (a
 `vanilla-inv DIFF scope:` line) when an excluded or deferred name is not a created tsv row or is listed twice, when the
-counts in this page's "Excluded (65 rows)", "Deferred (10 rows)" and "In scope (242 rows)" headings differ from the
+counts in this page's "Excluded (65 rows)", "Deferred (9 rows)" and "In scope (243 rows)" headings differ from the
 computed ones, when an excluded or deferred row is lowered in any mode (the "built stays in" rule), or when one is
 `unknown` (pdlang's `unknown object class` error) rather than `refused` in any mode, box or args probe (cycle 156:
 every name vanilla Pd creates is a known class, so an excluded or deferred row is refused with a diagnostic).
