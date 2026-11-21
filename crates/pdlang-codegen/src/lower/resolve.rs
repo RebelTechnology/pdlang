@@ -936,6 +936,13 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
             })
             .unwrap_or(false)
     };
+    // A mixed C external (`avg~`) has a control outlet too: its float is a message the queue delivers to the var.
+    let mixed_ext_src = |i: usize| {
+        patch.compat.follows_pd()
+            && patch.node(i).is_some_and(|n| {
+                pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str())
+            })
+    };
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
             && (!msg_driven
@@ -943,7 +950,8 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
                     .node(e.src_node)
                     .map(|n| n.name.ends_with('~'))
                     .unwrap_or(false)
-                    && !q_snap_src(e.src_node)))
+                    && !q_snap_src(e.src_node)
+                    && !mixed_ext_src(e.src_node)))
     }) {
         return Err(format!(
             "sig~ (node {}) inlet {} is connected (from node {}); sig~ has only a \
