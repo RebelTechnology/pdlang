@@ -26,7 +26,7 @@ Admitted means the class can be described and linked, not that its output has be
 
 | Outcome | Classes | Symbols that cause it |
 |---|---|---|
-| **admitted** | **124** (in 109 source files) | the shim set |
+| **admitted** | **122** (in 109 source files) | the shim set |
 | refused: gui | 22 | `sys_vgui`, `sys_gui`, `gfxstub_*`, `glist_*`, `class_setwidget`, `sys_hostfontsize` |
 | refused: patch topology | 12 | `linetraverser_*`, `obj_nexttraverseoutlet`, `obj_findsignalscalar`, `canvas_setcurrent` |
 | refused: named state | 9 | `pd_bind`, `pd_unbind`, `pd_findbyclass`, `garray_*`, `pd_pushsym` |
@@ -34,14 +34,16 @@ Admitted means the class can be described and linked, not that its output has be
 | refused: text / binbuf | 2 | `binbuf_*`, `atom_string` |
 | refused: stdio / os | 7 | `stderr`, `fprintf`, `time`, `rand`, `sys_getrealtime` |
 | refused: heap | 7 | `malloc`, `calloc`, `realloc`, `free` |
-| not mapped to a file | 7 | `!-`, `!-~`, `!/`, `!/~`, `%~`, `+=~`, `cyclone` (aliases made in `cyclone_lib.c`, the library class) |
+| not mapped to a file | 9 | `!-`, `!-~`, `!/`, `!/~`, `%~`, `+=~`, `_phasewrap1~`, `_phasewrap2~`, `cyclone` (aliases made in `cyclone_lib.c`, the library class, and two creators that only a comment names) |
 
-124 + 22 + 12 + 9 + 11 + 2 + 7 + 7 + 7 = 201 classes; 194 are mapped to a source file. Admitted by kind: control 75, mixed 33, signal 16.
+122 + 22 + 12 + 9 + 11 + 2 + 7 + 7 + 9 = 201 classes; 192 are mapped to a source file. Admitted by kind: control 75, mixed 33, signal 14.
 Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), signal (`dsp_add` only).
 
 ## Described classes
 
-The first tier is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`): 14 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Nothing lowers a described class yet.
+Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Nothing lowers a described class yet.
+
+### Tier 1
 
 | Described class | Source file | Vendored as |
 |---|---|---|
@@ -57,13 +59,58 @@ The first tier is the admitted classes whose Pd API calls are all among the 25 n
 | `trunc~` | `audio/trunc.c` | `externals/src/cyclone/trunc.c` |
 | `zerox~` | `audio/zerox.c` | `externals/src/cyclone/zerox.c` |
 
-First-tier classes with no descriptor:
+Tier-1 classes with no descriptor:
 
 | Class | Source file | Reason |
 |---|---|---|
-| `_phasewrap1~` | `audio/phasewrap.c` | the source comments out the creator that would register it (`class_addcreator` in `phasewrap.c`): no real libpd holds the class, so there is nothing to describe; the table lists it because the census reads the class name in that comment |
-| `_phasewrap2~` | `audio/phasewrap.c` | as `_phasewrap1~` |
-| `spike~` | `audio/spike.c` | it creates a clock (`clock_new`, `clock_delay`, `clock_free`), and a clock is outside the first tier |
+| `spike~` | `audio/spike.c` | it creates a clock (`clock_new`, `clock_delay`, `clock_free`), and a clock is outside tier 1 |
+
+### Second batch
+
+The admitted classes outside tier 1 that read a signal inlet (the audio source files), taken in this order: group (a), every let a signal, no clock, no allocation, no message but `dsp`; then group (b), a signal inlet with float / list control inlets or messages and no clock; smallest source first. 4 are described; the others are listed below with their reason.
+
+| Described class | Source file | Inlets | Outlets | Size rule | Group | Vendored as |
+|---|---|---|---|---|---|---|
+| `mstosamps~` | `audio/mstosamps.c` | `s` | `s c:float` | size 64, heap_ctor const 0 | (b) | `externals/src/cyclone/mstosamps.c` |
+| `sampstoms~` | `audio/sampstoms.c` | `s` | `s c:float` | size 64, heap_ctor const 0 | (b) | `externals/src/cyclone/sampstoms.c` |
+| `change~` | `audio/change.c` | `s` | `s` | size 64, heap_ctor const 0 | (b) | `externals/src/cyclone/change.c` |
+| `count~` | `audio/count.c` | `s c:ft1` | `s` | size 80, heap_ctor const 0 | (b) | `externals/src/cyclone/count.c` |
+
+Considered and left out:
+
+| Class | Source file | Reason |
+|---|---|---|
+| `Clip~` | `audio/clip.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `Line~` | `audio/line.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
+| `Pow~` | `audio/pow.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `Snapshot~` | `audio/snapshot.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
+| `bitshift~` | `audio/bitshift.c` | its shared `magicbit.h` includes Pd's internal `m_imp.h`, which the shim's headers do not hold, so it does not compile against them |
+| `cross~` | `audio/cross.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class; it also calls `sincos`, which the generator's list of allowed libm functions does not hold |
+| `curve~` | `audio/curve.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
+| `degrade~` | `audio/degrade.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `deltaclip~` | `audio/deltaclip.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `downsamp~` | `audio/downsamp.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `edge~` | `audio/edge.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
+| `frameaccum~` | `audio/frameaccum.c` | it links the shared `grow.c`, which allocates (`getbytes` / `resizebytes`) in the constructor and in `dsp` when the block size exceeds 512, so the heap a descriptor records depends on the block size (the generator probes one) |
+| `framedelta~` | `audio/framedelta.c` | it links the shared `grow.c`, which allocates (`getbytes` / `resizebytes`) in the constructor and in `dsp` when the block size exceeds 512, so the heap a descriptor records depends on the block size (the generator probes one) |
+| `lores~` | `audio/lores.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `maximum~` | `audio/maximum.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `minimum~` | `audio/minimum.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `modulo~` | `audio/modulo.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `onepole~` | `audio/onepole.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `overdrive~` | `audio/overdrive.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `phaseshift~` | `audio/phaseshift.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class; it also calls `fmax`, which the generator's list of allowed libm functions does not hold |
+| `pong~` | `audio/pong.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `rdiv~` | `audio/rdiv.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `reson~` | `audio/reson.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `rminus~` | `audio/rminus.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `round~` | `audio/round.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `scale~` | `audio/scale.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `svf~` | `audio/svf.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `thresh~` | `audio/thresh.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `train~` | `audio/train.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class; it also creates a clock (`clock_new`) |
+| `trapezoid~` | `audio/trapezoid.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
+| `triangle~` | `audio/triangle.c` | its constructor calls `pd_float` on an inlet it made with `inlet_new` (the signal-or-float inlet idiom); the shim's `pd_float` reads that inlet as an object and crashes, so the generator cannot create the class |
 
 ## Admitted classes by kind
 
@@ -185,12 +232,10 @@ First-tier classes with no descriptor:
 | `trapezoid~` | `audio/trapezoid.c` |
 | `triangle~` | `audio/triangle.c` |
 
-### signal (16)
+### signal (14)
 
 | Class | Source file |
 |---|---|
-| `_phasewrap1~` | `audio/phasewrap.c` |
-| `_phasewrap2~` | `audio/phasewrap.c` |
 | `atodb~` | `audio/atodb.c` |
 | `bitshift~` | `audio/bitshift.c` |
 | `change~` | `audio/change.c` |
@@ -315,7 +360,7 @@ Each refused class has the diagnostic shown (`diagnostic()` in `harness/ext_cens
 | `sustain` | `free` | cyclone `sustain`: not admitted (heap: `free`); see docs/EXTERNALS.md |
 | `teeth~` | `free` | cyclone `teeth~`: not admitted (heap: `free`); see docs/EXTERNALS.md |
 
-### not mapped to a file (7)
+### not mapped to a file (9)
 
 | Class | Diagnostic |
 |---|---|
@@ -325,6 +370,8 @@ Each refused class has the diagnostic shown (`diagnostic()` in `harness/ext_cens
 | `!/~` | cyclone `!/~`: not admitted (no source file defines it); see docs/EXTERNALS.md |
 | `%~` | cyclone `%~`: not admitted (no source file defines it); see docs/EXTERNALS.md |
 | `+=~` | cyclone `+=~`: not admitted (no source file defines it); see docs/EXTERNALS.md |
+| `_phasewrap1~` | cyclone `_phasewrap1~`: not admitted (no source file defines it); see docs/EXTERNALS.md |
+| `_phasewrap2~` | cyclone `_phasewrap2~`: not admitted (no source file defines it); see docs/EXTERNALS.md |
 | `cyclone` | cyclone `cyclone`: not admitted (no source file defines it); see docs/EXTERNALS.md |
 
 ## Regenerating

@@ -18,4 +18,8 @@ externals/src/cyclone/slide.c | cyclone_objects/binaries/audio/slide.c | 9bc7fd1
 externals/src/cyclone/trunc.c | cyclone_objects/binaries/audio/trunc.c | 9bc7fd1 | 526646842e1e728349eb004555ccb81ee5f0201c9249642dc1ccf2575d7c0614 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
 externals/src/cyclone/zerox.c | cyclone_objects/binaries/audio/zerox.c | 9bc7fd1 | 720986c96b1cb9b4c2367cc98563728dac0284924369dea7d984f6c742d7a04b | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
 externals/src/cyclone/shared/common/shared.h | shared/common/shared.h | 9bc7fd1 | 20fe1548101e1c2143ca4205f7bc9a5282955e0594975a7798cdd738df48be52 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/src/cyclone/change.c | cyclone_objects/binaries/audio/change.c | 9bc7fd1 | 663ec1894009f0104e4701f01b4c27e3dcd27d1121347bb9c71a415f899e9701 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/src/cyclone/count.c | cyclone_objects/binaries/audio/count.c | 9bc7fd1 | 76948ab18920d832867bfd3e40322d67127b9c0a418e11483a95133f9a1d7343 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/src/cyclone/mstosamps.c | cyclone_objects/binaries/audio/mstosamps.c | 9bc7fd1 | 37505095a10294eb404ce9e7a29dc26202466207760e31fa5b7d737eea3256ad | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/src/cyclone/sampstoms.c | cyclone_objects/binaries/audio/sampstoms.c | 9bc7fd1 | decbc7dcff65faf088aa1e1341a4a62ff74478497024fe6771664302f2df3135 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
 externals/licenses/CYCLONE-LICENSE.txt | LICENSE.txt | 9bc7fd1 | a70285b30aae28f2f949942773768c14a7bf180fa679ff76c66343091bac88c1 | Standard Improved BSD
