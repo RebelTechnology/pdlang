@@ -109,7 +109,8 @@
 #   ci/run.sh externals-pd
 #                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows,
 #                     # `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` p254 rows, `maximum~` `minimum~` `rdiv~` `rminus~`
-#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows, `choice` p259
+#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows, `onepole~`
+#                     # `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` p263 rows, `choice` p259
 #                     # rows, `avg~` p260 rows, `peakamp~` p261 rows) in the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
@@ -2037,7 +2038,7 @@ blockunit_pd () {
 
 # extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (the classes of
 # `PD_LOWERED_EXTERNALS`, crates/pdlang-control/src/control/classes.rs; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
-# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with every lowered class; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
+# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with 18 of the lowered classes, `p262_*.pd` for onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, cross~ at each outlet, two in series, two refused methods) and one patch with every lowered class, `choice` included (linked, no signal reference); at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the
 # input pdlang itself renders for the probe with the external replaced by `*~ 1`. Every row must be audible and at least
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
@@ -2137,6 +2138,15 @@ extsig () {
 #         boxes and from the host, a bang between two clock outputs, a source stopped by a message, two boxes, the outlet
 #         into two [print]s in both orders and through [t b] -> [del] chains in both orders, beside avg~ and choice, and a
 #         host bang and a host ft1 at a tick start where the clock is due (the host message runs first)
+#   p263  onepole~ / lores~ / reson~ / phaseshift~ / deltaclip~ / round~ / cross~ / triangle~ (54 rows; every inlet after
+#         the main one is a signal inlet whose scalar a creation argument sets): the arguments alone with the other inlets
+#         unconnected, no argument, a signal into the other inlets over the argument (a swept cutoff, frequency, bound,
+#         step or peak), a float from a [loadbang] message box and a float from a host message mid-run (onepole~'s cutoff
+#         over 0, a negative value, 20 and 100000), noise~, osc~ and phasor~ sources, a source that stops (a line~ gate
+#         ramping to 0, so the unit's state carries over the ticks that follow), cross~ at its low outlet, its high outlet
+#         and both, two or three classes in series, a unit after lrshift~ 5, a host message driving the source's
+#         frequency and a unit inside a [pd sub] sub-patch. A class whose defaults are 0 (reson~'s gain, deltaclip~'s
+#         bounds) has a silent wet channel with no argument: the dry one is audible
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
