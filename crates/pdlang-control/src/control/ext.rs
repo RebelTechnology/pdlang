@@ -1,8 +1,8 @@
 //! The class table of the C externals pdlang knows (docs/DESIGN-externals.md sections 1.4 and 2.3): the committed
 //! descriptors `externals/descriptors/<class>.desc`, embedded, parsed and validated once, and what the compiler asks of
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
-//! scalar each signal inlet starts with (`inlet_scalars`) and the check of the creation arguments against the types
-//! `class_new` listed.
+//! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`) and
+//! the check of the creation arguments against the types `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
 //! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
@@ -43,9 +43,10 @@ const DESCRIPTORS: [&str; 21] = [
     include_str!("../../../../externals/descriptors/zerox~.desc"),
 ];
 
-/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars` is the one optional key: the writer
-/// emits it only for a class whose constructor gave a signal inlet a value.
-const KEYS: [&str; 16] = [
+/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars` and `sends` are the optional keys: the
+/// writer emits `inlet_scalars` only for a class whose constructor gave a signal inlet a value, and `sends` (the most
+/// messages each method sends from each outlet) only for a class with no signal let.
+const KEYS: [&str; 17] = [
     "class",
     "setup",
     "library",
@@ -62,6 +63,7 @@ const KEYS: [&str; 16] = [
     "emits_from_perform",
     "variadic",
     "inlet_scalars",
+    "sends",
 ];
 
 /// The only `pd` line the shim accepts: the Pd release and commit the shim's `m_pd.h` is, and the shim ABI version.
@@ -211,6 +213,41 @@ pub struct InletScalar {
     pub min: Option<f64>,
 }
 
+/// How many messages one call of a method sends from one outlet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendCount {
+    /// At most this many (at least 1).
+    Bounded(u32),
+    /// A number that depends on the state the object holds (`flush`'s `bang` ends every note held).
+    Unbounded,
+}
+
+/// The messages one call of a method sends, from the outlets that send any: the descriptor's `sends` entry
+/// `<selector>=<outlet>:<count>[,...]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodSends {
+    /// The selector, as in `methods`.
+    pub selector: String,
+    /// The outlets the method sends from, ascending, each with the most messages one call sends from it. Empty for a
+    /// method that sends nothing (`<selector>=none`).
+    pub outlets: Vec<(usize, SendCount)>,
+}
+
+impl MethodSends {
+    /// The most messages one call of the method sends in all: the outlets' counts added (an upper bound, for a method
+    /// that sends from one outlet or another on each call); `None` when an outlet's count is unbounded.
+    pub fn total(&self) -> Option<u32> {
+        let mut sum = 0u32;
+        for (_, c) in &self.outlets {
+            match c {
+                SendCount::Bounded(n) => sum = sum.saturating_add(*n),
+                SendCount::Unbounded => return None,
+            }
+        }
+        Some(sum)
+    }
+}
+
 /// One validated descriptor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtClass {
@@ -238,9 +275,23 @@ pub struct ExtClass {
     pub emits_from_perform: bool,
     /// The signal inlets the constructor gave a scalar, by inlet; empty when it gives none.
     pub inlet_scalars: Vec<InletScalar>,
+    /// What each method sends (the `sends` line, one entry per method in the order of `methods`); `None` when the
+    /// descriptor has no such line (the writer emits it for control classes).
+    pub sends: Option<Vec<MethodSends>>,
 }
 
 impl ExtClass {
+    /// The most messages one call of any method sends, the bound a lowering of a control class reads: for each method
+    /// the counts of its outlets added, the largest of those. `None` when a count is unbounded, and also when the
+    /// descriptor has no `sends` line: a caller that reads `None` must refuse the class either way.
+    pub fn messages_per_call(&self) -> Option<u32> {
+        let mut most = 0u32;
+        for m in self.sends.as_ref()? {
+            most = most.max(m.total()?);
+        }
+        Some(most)
+    }
+
     /// The scalar signal inlet `inlet` holds for these creation atoms, or `None` when the constructor gives that inlet
     /// none (it reads 0). A symbol where the record wants a number gives the default: the box is refused elsewhere.
     pub fn inlet_scalar(&self, inlet: usize, args: &[Arg]) -> Option<f64> {
@@ -448,6 +499,93 @@ fn parse_inlet_scalars(
     Ok(out)
 }
 
+/// Parse the `sends` value: one entry per method, `<selector>=<outlet>:<count>[,<outlet>:<count>...]` (`<count>` a positive
+/// integer or `unbounded`) or `<selector>=none`; `(none)` for a class with no methods. Each selector must be one of
+/// `methods`, listed once, and every method must be listed, so that a reader never has to infer what a method sends; each
+/// outlet must be a control outlet of the class, listed once for its method. The result is in the order of `methods`.
+fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<MethodSends>, String> {
+    let mut out: Vec<MethodSends> = Vec::new();
+    if v != "(none)" {
+        for entry in v.split_whitespace() {
+            let malformed = || {
+                format!(
+                    "malformed entry `{}` (expected `<selector>=<outlet>:<count>[,<outlet>:<count>...]` or `<selector>=none`)",
+                    entry
+                )
+            };
+            let (selector, rest) = entry.split_once('=').ok_or_else(malformed)?;
+            if selector.is_empty() {
+                return Err(malformed());
+            }
+            if !methods.iter().any(|m| m == selector) {
+                return Err(format!(
+                    "`{}`: `{}` is not one of the methods of the class",
+                    entry, selector
+                ));
+            }
+            if out.iter().any(|m| m.selector == selector) {
+                return Err(format!("method `{}` is listed twice", selector));
+            }
+            let mut sent: Vec<(usize, SendCount)> = Vec::new();
+            if rest != "none" {
+                for part in rest.split(',') {
+                    let (outlet, count) = part.split_once(':').ok_or_else(malformed)?;
+                    let outlet = outlet.parse::<usize>().map_err(|_| malformed())?;
+                    let count = match count {
+                        "unbounded" => SendCount::Unbounded,
+                        n => match n.parse::<u32>().map_err(|_| malformed())? {
+                            0 => {
+                                return Err(format!(
+                                    "`{}`: the count of outlet {} is 0 (a method that sends nothing from an outlet has no entry for it)",
+                                    entry, outlet
+                                ))
+                            }
+                            n => SendCount::Bounded(n),
+                        },
+                    };
+                    match outlets.get(outlet) {
+                        None => {
+                            return Err(format!(
+                                "`{}`: outlet {} is past the {} outlets of the class",
+                                entry,
+                                outlet,
+                                outlets.len()
+                            ))
+                        }
+                        Some(Let::Signal) => {
+                            return Err(format!(
+                                "`{}`: outlet {} is a signal outlet",
+                                entry, outlet
+                            ))
+                        }
+                        Some(Let::Control(_)) => {}
+                    }
+                    if sent.iter().any(|(o, _)| *o == outlet) {
+                        return Err(format!(
+                            "`{}`: outlet {} is listed twice for `{}`",
+                            entry, outlet, selector
+                        ));
+                    }
+                    sent.push((outlet, count));
+                }
+                sent.sort_by_key(|(o, _)| *o);
+            }
+            out.push(MethodSends {
+                selector: selector.to_string(),
+                outlets: sent,
+            });
+        }
+    }
+    let mut ordered = Vec::with_capacity(methods.len());
+    for m in methods {
+        match out.iter().position(|e| e.selector == *m) {
+            Some(i) => ordered.push(out.swap_remove(i)),
+            None => return Err(format!("method `{}` has no entry", m)),
+        }
+    }
+    Ok(ordered)
+}
+
 /// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
 pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     let mut vals: Vec<(&str, &str)> = Vec::new();
@@ -605,6 +743,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     } else {
         Vec::new()
     };
+    let sends = if vals.iter().any(|(k, _)| *k == "sends") {
+        Some(parse_sends(get("sends")?, &methods, &outlets).map_err(|e| refuse("sends", &e))?)
+    } else {
+        None
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -619,6 +762,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         clocks: uint("clocks")?,
         emits_from_perform: yes_no("emits_from_perform")?,
         inlet_scalars,
+        sends,
     })
 }
 

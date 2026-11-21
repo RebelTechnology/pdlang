@@ -13,3 +13,4 @@ clocks             0
 alloc_in_perform   no
 emits_from_perform no
 variadic           none
+sends              bang=0:unbounded float=0:1 clear=none
