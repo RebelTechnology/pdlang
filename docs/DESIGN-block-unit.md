@@ -681,8 +681,25 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   no label-less row and no `%.4g` with two spaces. A line-exact trace needs `print~`'s nine lines. The smallest ABI is one new
   host-defined import, **`pdlang_host_print_block(ctx, label, ts, const float *v, int32_t n)`**, declared on first use like
   `pdlang_host_print` (a patch without `print~` gains no import and no host breaks) and never prefixed (STATE-ABI hooks rule); the
-  host formats the nine lines, with the reference formatter in the harness shim and `examples/`. A text-formatting kernel inside
-  the module (`%.4g` in IR, no libc on Cortex-M) is not recommended. Alternative: refuse `print~` by design.
+  host formats the nine lines, with the reference formatter in the harness shim and `examples/`. Alternative: refuse `print~`
+  by design.
+  - **In-module formatter, measured.** The compiler emits no text formatter today: the control `print` path
+    (`print_call_args`) hands the host atoms and the host formats them (`%g`, above), so a `%.4g` kernel in IR is new code.
+    `lower/fmt_g.rs` builds it (`fmt_g4_fn`, no caller yet): an internal `i32 (ptr dst, float v)` that writes glibc's
+    `snprintf("%.4g", (double)v)` text, no NUL, at most 10 bytes. Exact integer arithmetic only (a 160-bit big number in five
+    32-bit limbs, 14 shift-subtract steps, round half to even on the exact binary value), no `double`, no libc / libm, no
+    division wider than 32 bits, no allocation; its one constant is the 56-byte table of `5^0 .. 5^13`. Measured (cycle 259):
+    all 2^32 bit patterns (NaNs included) equal glibc's text byte for byte, 0 mismatches in 434.6 s on 4 threads
+    (`cargo test -p pdlang-codegen --release fmt_g4_exhaustive -- --ignored`). The -O2 function holds no `double`, calls
+    only integer intrinsics that lower inline (`llvm.abs.i32`, `llvm.fshl.i32`, `llvm.umin.i32`, `llvm.usub.with.overflow.i32`),
+    and its thumbv7em (cortex-m4), wasm32 and x86-64 objects have no undefined function symbol (`llvm-nm -u`; wasm32 lists the
+    linker's own `__stack_pointer` global, the limb arrays live on the shadow stack). Size as an -O2 object: thumbv7em `.text`
+    2228 B (776 instructions, helpers inlined) + `.rodata` 56 B; wasm32 `CODE` 2765 B + `DATA` 62 B; x86-64 `.text` 3805 B +
+    `.rodata` 264 B. Native speed: 272.5 ns per call over 10^7 random patterns (glibc's `snprintf`: 163.0 ns on the same
+    patterns). The instruction count of the longest thumbv7em path is not measured (the image has no Arm emulator). Verdict:
+    about 2.3 KB of flash on Cortex-M4 is acceptable for a debug-print object that exists only in a patch that uses `print~`
+    (a patch's `.text` is 28-60 KB in the FascinationMachine rows of `OWL-PROFILING.md`), and the module needs no host
+    formatting hook, only a string hook (`pdlang_host_print_str`); the Planner decides E1's fallback from these numbers.
 - **Files.** As `vsnapshot~` for the control side (`QSnap`-like `QPrint { node, count_cell, stage }`, `qsim.rs` handler
   `pd_print_msg`, the class tables), `queue_init.rs` (kernel, import declaration beside `print_call_args`, `rt.rs:1514`),
   `docs/STATE-ABI.md`, `crates/pdlang-driver/src/driver/header.rs` (the hook list of `-emit-header`), `harness/pdlang_param_shim.c`
