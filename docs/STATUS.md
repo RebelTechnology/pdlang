@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 247
+Last updated: cycle 249
 
 ## Legend
 
@@ -45,6 +45,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fft~` `ifft~` | complex transform over the tick | subset | pd only | pd only |
 | `rfft~` `rifft~` | real transform over the tick, half spectrum | subset | pd only | pd only |
 | `framp~` | frequency and amplitude of each spectrum bin | subset | pd only | pd only |
+| `lrshift~` | shift the tick by N samples, a C external run by the shim | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -292,6 +293,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fft~` `ifft~` as Pd's: unnormalised radix-2 over the 64-point tick, binary64 in libpd mode, binary32 in pdlang mode (`fft-float`) | PASS |
 | `rfft~` `rifft~` as Pd's: the packed half spectrum (zeros above bin 32), `rifft~` unnormalised, binary64 in libpd mode, binary32 in pdlang mode | PASS |
 | `framp~` as Pd's: bins 1-30 by the neighbour formula, `pow > 1e-19`, zeros elsewhere, binary32 and a square root in every mode | PASS |
+| `lrshift~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |

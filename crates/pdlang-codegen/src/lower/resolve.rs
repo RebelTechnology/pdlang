@@ -162,7 +162,7 @@ fn fold_fanin(
         // Pd's signal inlet with no connection reads zeros: a block unit's unconnected inlet is the constant 0.
         let is_unit = patch
             .node(dst_node)
-            .is_some_and(|n| super::unit::unit_class(&n.name).is_some());
+            .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
         if is_unit && patch.compat.follows_pd() {
             return Ok(Signal::Sig(dst_node, 0.0));
         }
@@ -518,8 +518,8 @@ pub(super) fn resolve_edge(
         // libpd / pdlang mode: a block unit's output port (`lower/unit.rs`); the unit's own inputs are resolved after
         // the output trees (`bgm_feedback_close`). hvcc mode has no unit class (`fft~` and `ifft~` fall to the
         // refusal below).
-        name if patch.compat.follows_pd() && super::unit::unit_class(name).is_some() => {
-            let n_out = super::unit::unit_class(name).map_or(0, |c| c.n_out);
+        name if patch.compat.follows_pd() && super::unit::unit_class(patch, name).is_some() => {
+            let n_out = super::unit::unit_class(patch, name).map_or(0, |c| c.n_out);
             if edge.src_outlet >= n_out {
                 return Err(format!(
                     "`{}` (node {}) has {} outlet(s) but node {} reads outlet {}",

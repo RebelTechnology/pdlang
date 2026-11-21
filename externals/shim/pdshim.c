@@ -734,6 +734,19 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     }
     return id;
 }
+/* pdlang_ext_new with float creation arguments, so a caller names no t_atom layout. At most 64 are passed on. */
+int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets)
+{
+    t_atom a[64];
+    int i;
+    if (n < 0) n = 0;
+    if (n > 64) n = 64;
+    for (i = 0; i < n; i++) SETFLOAT(&a[i], (t_float)args[i]);
+    return pdlang_ext_new(cls, n, a, in_lets, out_lets);
+}
+/* the start of a patch's externals: a fresh shim at the ctx's sample rate, 64-sample blocks, the whole heap. A
+ * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
+void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
 int pdlang_ext_failed(void) { return S.failed; }
 int pdlang_ext_inert(int inst) { return inst < 0 || inst >= S.ninst || !S.insts[inst].live || S.insts[inst].inert; }
 

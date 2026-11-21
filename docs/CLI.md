@@ -130,7 +130,7 @@ Positioned (`file:line:col`) today:
 * an object class that is neither in hvcc's surface nor in vanilla Pd: `unknown object class 'X'`, checked before lowering, with a
   "did you mean" note for a near miss;
 * a signal outlet connected to an inlet that takes messages only;
-* a class that is known but that pdlang does not lower yet (for example `lrshift~`): `unsupported object class 'lrshift~': pdlang does not
+* a class that is known but that pdlang does not lower yet (for example `bob~`): `unsupported object class 'bob~': pdlang does not
   lower it yet`;
 * a bad connection and a bad argument of a box of the top-level canvas, where the message names the box unambiguously.
 

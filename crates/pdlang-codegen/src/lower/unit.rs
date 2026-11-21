@@ -1,7 +1,9 @@
 //! The block-unit seam (docs/DESIGN-block-unit.md section 2): the cut of the fused per-sample loop at a block unit.
 //!
 //! A **unit** is a node whose body is a function over 64-sample vectors (`fft~`, `ifft~`, `rfft~` and `rifft~`,
-//! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`). Its inputs are whole tick vectors, so a tick that holds a unit runs as segments: segment 0 is
+//! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`; a C external such as
+//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`). Its inputs are whole
+//! tick vectors, so a tick that holds a unit runs as segments: segment 0 is
 //! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
 //! segment holds every sink (`dac~`, `s~` / `throw~` rings, delay writers). Each segment is one [`emit_block_loop`]
 //! call over the tick's 64 samples.
@@ -19,6 +21,7 @@
 //!
 //! A patch without a unit has the single segment [`SegRole::Only`], which `emit_block_loop` lowers as it always did.
 
+pub(in crate::lower) mod ext;
 mod fft;
 mod framp;
 
@@ -60,50 +63,47 @@ pub(in crate::lower) struct UnitCall<'a, 'ctx> {
 /// A unit body: emits the block-rate function of the tick's input vectors into its output vectors.
 type UnitBodyFn = for<'a, 'ctx> fn(&UnitCall<'a, 'ctx>);
 
+/// What runs a unit each tick: IR the compiler emits, or the `perform` routine of a C external through the shim.
+#[derive(Clone, Copy)]
+pub(in crate::lower) enum UnitBody {
+    /// A body emitted into the tick function ([`UnitBodyFn`]).
+    Emitted(UnitBodyFn),
+    /// A C external (`unit/ext.rs`): one `pdlang_ext_perform(instance)` call.
+    External,
+}
+
 /// What a unit class is: its signal inlets and outlets and its body.
 #[derive(Clone, Copy)]
 pub(in crate::lower) struct UnitClass {
     pub(in crate::lower) n_in: usize,
     pub(in crate::lower) n_out: usize,
-    pub(in crate::lower) body: UnitBodyFn,
+    pub(in crate::lower) body: UnitBody,
 }
 
-/// The unit class `name` names, if any: the FFT family (`fft~` / `ifft~` / `framp~`: two signal inlets, two outlets;
-/// `rfft~`: one inlet, two outlets; `rifft~`: two inlets, one outlet), and in the tests the identity unit.
-pub(in crate::lower) fn unit_class(name: &str) -> Option<UnitClass> {
+/// The unit class `name` names in `patch`, if any: the FFT family (`fft~` / `ifft~` / `framp~`: two signal inlets,
+/// two outlets; `rfft~`: one inlet, two outlets; `rifft~`: two inlets, one outlet), in the tests the identity unit,
+/// and, when the patch's mode follows Pd, the C externals the lowering builds ([`ext::lowered_class`]).
+pub(in crate::lower) fn unit_class(patch: &Patch, name: &str) -> Option<UnitClass> {
+    let emitted = |n_in, n_out, body| {
+        Some(UnitClass {
+            n_in,
+            n_out,
+            body: UnitBody::Emitted(body),
+        })
+    };
     match name {
-        "fft~" => Some(UnitClass {
-            n_in: 2,
-            n_out: 2,
-            body: fft::fft_body,
-        }),
-        "ifft~" => Some(UnitClass {
-            n_in: 2,
-            n_out: 2,
-            body: fft::ifft_body,
-        }),
-        "rfft~" => Some(UnitClass {
-            n_in: 1,
-            n_out: 2,
-            body: fft::rfft_body,
-        }),
-        "rifft~" => Some(UnitClass {
-            n_in: 2,
-            n_out: 1,
-            body: fft::rifft_body,
-        }),
-        "framp~" => Some(UnitClass {
-            n_in: 2,
-            n_out: 2,
-            body: framp::framp_body,
-        }),
+        "fft~" => emitted(2, 2, fft::fft_body),
+        "ifft~" => emitted(2, 2, fft::ifft_body),
+        "rfft~" => emitted(1, 2, fft::rfft_body),
+        "rifft~" => emitted(2, 1, fft::rifft_body),
+        "framp~" => emitted(2, 2, framp::framp_body),
         #[cfg(test)]
-        COPY_UNIT => Some(UnitClass {
-            n_in: 1,
-            n_out: 1,
-            body: copy_body,
+        COPY_UNIT => emitted(1, 1, copy_body),
+        _ => ext::lowered_class(patch, name).map(|c| UnitClass {
+            n_in: pdlang_control::control::ExtClass::signal_lets(&c.inlets),
+            n_out: pdlang_control::control::ExtClass::signal_lets(&c.outlets),
+            body: UnitBody::External,
         }),
-        _ => None,
     }
 }
 
@@ -156,6 +156,9 @@ pub(in crate::lower) struct UnitInst {
     /// The first `unit<K>_in<E>` / `unit<K>_out<P>` buffer of this unit in [`DelayRt::unit_in`] / `unit_out`.
     pub(in crate::lower) in_base: usize,
     pub(in crate::lower) out_base: usize,
+    /// The shim's instance number of a C external's unit (`unit/ext.rs`), `None` for an emitted body: the instances are
+    /// numbered by the node index of their box, the order `pdlang_init` creates them in.
+    pub(in crate::lower) ext_inst: Option<usize>,
 }
 
 /// What one segment's loop does beyond the roots every segment shares.
@@ -288,7 +291,7 @@ pub(in crate::lower) fn build_plan(
     let (mut n_in, mut n_out) = (0, 0);
     for &node in nodes {
         let name = patch.node(node).map(|n| n.name.as_str()).unwrap_or("");
-        let class = unit_class(name)
+        let class = unit_class(patch, name)
             .ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
         units.push(UnitInst {
             node,
@@ -297,9 +300,19 @@ pub(in crate::lower) fn build_plan(
             float,
             in_base: n_in,
             out_base: n_out,
+            ext_inst: None,
         });
         n_in += class.n_in;
         n_out += class.n_out;
+    }
+    let mut ext_nodes: Vec<usize> = units
+        .iter()
+        .filter(|u| matches!(u.class.body, UnitBody::External))
+        .map(|u| u.node)
+        .collect();
+    ext_nodes.sort_unstable();
+    for u in units.iter_mut() {
+        u.ext_inst = ext_nodes.iter().position(|n| *n == u.node);
     }
     let index_of: HashMap<usize, usize> = nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
     // The level of a unit is one more than the deepest unit its inputs read.
@@ -520,14 +533,18 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             let inst = &plan.units[u];
             let ins = &env.dl.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
             let outs = &env.dl.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
-            (inst.class.body)(&UnitCall {
-                ctx,
-                module: env.module,
-                builder,
-                float: inst.float,
-                ins,
-                outs,
-            });
+            match (inst.class.body, inst.ext_inst) {
+                (UnitBody::Emitted(body), _) => body(&UnitCall {
+                    ctx,
+                    module: env.module,
+                    builder,
+                    float: inst.float,
+                    ins,
+                    outs,
+                }),
+                (UnitBody::External, Some(k)) => ext::emit_perform(ctx, env.module, builder, k),
+                (UnitBody::External, None) => unreachable!("an external unit has an instance"),
+            }
         }
     }
     let t_next = builder
