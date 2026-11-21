@@ -37,7 +37,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// The externals the lowering builds a unit for: every one has all signal lets (the unit's inlets and outlets are the
 /// signal inlets and outlets in order) and no clock or outlet emission from `perform`. The control layer's class check
 /// reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]).
-const LOWERED: [&str; 7] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 17] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -86,12 +86,17 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
 /// message-driven `sig~` the FFT units get (`control::insert_binop_vars`). Any other message is a method call of the
 /// C external (`bob~`'s `saturation`, `clear`), which needs the control seam: it is refused here, naming the class.
 /// A float into an inlet that also has a signal connection is left as it is for the control check's own refusal.
+///
+/// The scalar a constructor gave an inlet (the descriptor's `inlet_scalars`: `maximum~ 5` compares with 5) is what Pd's
+/// inlet reads until a signal or a float arrives, and the shim drops it at run time. So an inlet nothing reaches, whose
+/// scalar is not 0, gets a constant `sig~` of it, and the `sig~` a float message drives starts at it instead of 0; an
+/// inlet with a signal connection ignores the scalar, as Pd does.
 /// hvcc mode, and a patch with no such box, are returned unchanged.
 pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
     if !patch.compat.follows_pd() {
         return Ok(patch.clone());
     }
-    let mut todo: Vec<(usize, usize)> = Vec::new();
+    let mut todo: Vec<(usize, usize, f64)> = Vec::new();
     for n in &patch.nodes {
         let lowered = n.kind == NodeKind::Object && lowered_class(patch, &n.name).is_some();
         let Some(cls) = lowered.then(|| ext_class(&n.name)).flatten() else {
@@ -120,8 +125,11 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                     ));
                 }
             }
-            if control > 0 && control == into.len() {
-                todo.push((n.index, inlet));
+            // the scalar the constructor gave the inlet: what the message-driven `sig~` starts at, or the constant
+            // signal of an inlet nothing reaches
+            let scalar = cls.inlet_scalar(inlet, &n.args).unwrap_or(0.0);
+            if (control > 0 && control == into.len()) || (into.is_empty() && scalar != 0.0) {
+                todo.push((n.index, inlet, scalar));
             }
         }
     }
@@ -130,12 +138,12 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
     }
     let mut p = patch.clone();
     let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (next, (unit, inlet)) in (first..).zip(todo) {
+    for (next, (unit, inlet, scalar)) in (first..).zip(todo) {
         p.nodes.push(Node {
             index: next,
             kind: NodeKind::Object,
             name: "sig~".to_string(),
-            args: vec![Arg::Num(0.0)],
+            args: vec![Arg::Num(scalar)],
             body: Vec::new(),
         });
         // the var -> inlet connection first, then every re-pointed message connection, in the inlet's order
@@ -730,5 +738,152 @@ mod tests {
                 module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
             }
         }
+    }
+
+    /// The classes whose constructor gives a signal inlet a scalar from a creation argument: the class, its setup
+    /// symbol and its number of signal inlets.
+    const SCALAR_CLASSES: [(&str, &str, usize); 10] = [
+        ("maximum~", "maximum_tilde_setup", 2),
+        ("minimum~", "minimum_tilde_setup", 2),
+        ("rdiv~", "rdiv_tilde_setup", 2),
+        ("rminus~", "rminus_tilde_setup", 2),
+        ("modulo~", "modulo_tilde_setup", 2),
+        ("Pow~", "Pow_tilde_setup", 2),
+        ("downsamp~", "downsamp_tilde_setup", 2),
+        ("Clip~", "Clip_tilde_setup", 3),
+        ("thresh~", "thresh_tilde_setup", 3),
+        ("degrade~", "degrade_tilde_setup", 3),
+    ];
+
+    /// A signal-inlet class box, parsed in `mode`.
+    fn parsed(src: &str, mode: CompatMode) -> Patch {
+        let mut p = pdparse::parse_patch(src).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    /// The `sig~` boxes of `q` and, for each, the unit inlet it feeds (the unit is node 1 of `one_box`).
+    fn consts_into(q: &Patch, unit: usize) -> Vec<(usize, f64)> {
+        let mut out = Vec::new();
+        for n in q.nodes.iter().filter(|n| n.name == "sig~") {
+            for e in q
+                .edges
+                .iter()
+                .filter(|e| e.src_node == n.index && e.dst_node == unit)
+            {
+                let Some(Arg::Num(v)) = n.args.first() else {
+                    panic!("sig~ without a number");
+                };
+                out.push((e.dst_inlet, *v));
+            }
+        }
+        out.sort_by_key(|(i, _)| *i);
+        out
+    }
+
+    #[test]
+    fn each_scalar_class_is_a_unit_with_its_inlets_and_none_in_hvcc_mode() {
+        for (class, setup, n_in) in SCALAR_CLASSES {
+            let src = one_box(&format!("{} 2", class));
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let c = super::super::unit_class(&parsed(&src, mode), class).expect("a unit");
+                assert_eq!((c.n_in, c.n_out), (n_in, 1), "{}", class);
+                assert!(matches!(c.body, UnitBody::External), "{}", class);
+                let ir = module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
+                let init = function(&ir, "pdlang_init_blocks");
+                assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1, "{}", class);
+                assert!(init.contains(&format!("@{}", setup)), "{}: {}", class, init);
+            }
+            let hv = parsed(&src, CompatMode::Hvcc);
+            assert!(super::super::unit_class(&hv, class).is_none(), "{}", class);
+            assert!(module_text(&src, CompatMode::Hvcc).is_err(), "{}", class);
+        }
+    }
+
+    #[test]
+    fn a_creation_argument_is_the_constant_signal_of_an_unconnected_inlet() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            // `maximum~ 5`: the second inlet reads 5, as Pd's unconnected signal inlet reads its scalar
+            let q = ext_unit_inlets(&parsed(&one_box("maximum~ 5"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 5.0)]);
+            // no argument is 0, the inlet's own zero signal: nothing is added
+            let q = ext_unit_inlets(&parsed(&one_box("maximum~"), mode)).expect("accepted");
+            assert!(consts_into(&q, 1).is_empty() && q.nodes.len() == 3);
+            let q = ext_unit_inlets(&parsed(&one_box("maximum~ 0"), mode)).expect("accepted");
+            assert!(consts_into(&q, 1).is_empty());
+            // an argument the class takes only once: the rest are dropped
+            let q = ext_unit_inlets(&parsed(&one_box("rdiv~ 2 7"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 2.0)]);
+            // each inlet takes its own argument; an absent one is the class's default
+            let q = ext_unit_inlets(&parsed(&one_box("Clip~ -1 1"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, -1.0), (2, 1.0)]);
+            let q = ext_unit_inlets(&parsed(&one_box("Clip~ -1"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, -1.0)]);
+            let q = ext_unit_inlets(&parsed(&one_box("degrade~"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 1.0), (2, 24.0)]);
+            let q = ext_unit_inlets(&parsed(&one_box("degrade~ 0.5"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 0.5), (2, 24.0)]);
+            // the constructor's own clamp is kept: `downsamp~` never holds a factor below 1
+            let q = ext_unit_inlets(&parsed(&one_box("downsamp~ 0.25"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 1.0)]);
+            let q = ext_unit_inlets(&parsed(&one_box("downsamp~ 4"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 4.0)]);
+        }
+        let hv = parsed(&one_box("maximum~ 5"), CompatMode::Hvcc);
+        assert_eq!(ext_unit_inlets(&hv).expect("unchanged").nodes.len(), 3);
+    }
+
+    #[test]
+    fn a_connection_overrides_the_creation_argument() {
+        // a signal into the inlet: the scalar is ignored, nothing is added
+        let signal = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 phasor~ 3;\n#X obj 0 60 maximum~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        // a float message into the inlet: the message-driven `sig~` starts at the argument
+        let float = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 0.5;\n#X obj 0 60 maximum~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let q = ext_unit_inlets(&parsed(signal, mode)).expect("accepted");
+            assert!(q.nodes.iter().all(|n| n.name != "sig~"));
+            module_text(signal, mode).expect("lowers");
+            let q = ext_unit_inlets(&parsed(float, mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 2), vec![(1, 5.0)]);
+            let var = q.nodes.iter().find(|n| n.name == "sig~").unwrap();
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (1, var.index, 0)));
+            module_text(float, mode).expect("lowers");
+        }
+    }
+
+    #[test]
+    fn a_creation_argument_into_the_same_class_twice_and_in_a_sub_patch_is_lowered() {
+        let chain = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 maximum~ 0.5;\n#X obj 0 60 minimum~ 0.75;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        let sub = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 sub 0;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 maximum~ 0.5;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X restore 0 30 pd sub;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(chain, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(init.matches("@pdlang_ext_setup(").count(), 2);
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
+            let ir = module_text(sub, mode).expect("lowers");
+            assert!(function(&ir, "pdlang_init_blocks").contains("@maximum_tilde_setup"));
+        }
+    }
+
+    #[test]
+    fn a_symbol_argument_and_a_method_message_into_a_scalar_class_stay_refused() {
+        let e = module_text(&one_box("maximum~ foo"), CompatMode::Pdlang).expect_err("refused");
+        assert!(e.contains("bad arguments for object `maximum~ foo`"), "{}", e);
+        let e = module_text(&one_box("Clip~ 1 foo"), CompatMode::Pdlang).expect_err("refused");
+        assert!(
+            e.contains("`Clip~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
+            "{}",
+            e
+        );
+        let bang = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 loadbang;\n#X obj 0 60 maximum~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+        let e = module_text(bang, CompatMode::Pdlang).expect_err("refused");
+        assert!(
+            e.contains("into `maximum~` (node 2) inlet 1") && e.contains("a bang"),
+            "{}",
+            e
+        );
     }
 }

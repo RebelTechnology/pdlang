@@ -1,7 +1,8 @@
 //! The class table of the C externals pdlang knows (docs/DESIGN-externals.md sections 1.4 and 2.3): the committed
 //! descriptors `externals/descriptors/<class>.desc`, embedded, parsed and validated once, and what the compiler asks of
-//! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments and
-//! the check of the creation arguments against the types `class_new` listed.
+//! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
+//! scalar each signal inlet starts with (`inlet_scalars`) and the check of the creation arguments against the types
+//! `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
 //! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
@@ -18,21 +19,32 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 10] = [
+const DESCRIPTORS: [&str; 20] = [
+    include_str!("../../../../externals/descriptors/Clip~.desc"),
+    include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/atodb~.desc"),
     include_str!("../../../../externals/descriptors/avg~.desc"),
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
     include_str!("../../../../externals/descriptors/dbtoa~.desc"),
+    include_str!("../../../../externals/descriptors/degrade~.desc"),
     include_str!("../../../../externals/descriptors/delta~.desc"),
+    include_str!("../../../../externals/descriptors/downsamp~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
+    include_str!("../../../../externals/descriptors/maximum~.desc"),
+    include_str!("../../../../externals/descriptors/minimum~.desc"),
+    include_str!("../../../../externals/descriptors/modulo~.desc"),
     include_str!("../../../../externals/descriptors/peakamp~.desc"),
     include_str!("../../../../externals/descriptors/phasewrap~.desc"),
+    include_str!("../../../../externals/descriptors/rdiv~.desc"),
+    include_str!("../../../../externals/descriptors/rminus~.desc"),
+    include_str!("../../../../externals/descriptors/thresh~.desc"),
     include_str!("../../../../externals/descriptors/trunc~.desc"),
 ];
 
-/// The keys of a descriptor, in the order the writer emits them.
-const KEYS: [&str; 15] = [
+/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars` is the one optional key: the writer
+/// emits it only for a class whose constructor gave a signal inlet a value.
+const KEYS: [&str; 16] = [
     "class",
     "setup",
     "library",
@@ -48,6 +60,7 @@ const KEYS: [&str; 15] = [
     "alloc_in_perform",
     "emits_from_perform",
     "variadic",
+    "inlet_scalars",
 ];
 
 /// The only `pd` line the shim accepts: the Pd release and commit the shim's `m_pd.h` is, and the shim ABI version.
@@ -182,8 +195,23 @@ impl SizeRule {
     }
 }
 
+/// The scalar a signal inlet holds before anything reaches it: what the constructor gave it with `pd_float` on the inlet
+/// it made (`maximum~ 5` compares with 5 until a signal or a float arrives). Pd reads an unconnected signal inlet as the
+/// constant signal of its scalar (`obj_findsignalscalar`, `src/m_obj.c`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct InletScalar {
+    /// The inlet, counted from the main inlet as 0.
+    pub inlet: usize,
+    /// The creation argument the value is; `None` when the constructor gives the same value whatever the arguments.
+    pub arg: Option<usize>,
+    /// The value when the argument is absent (the constant, for `arg: None`).
+    pub default: f64,
+    /// A lower bound the constructor raises a smaller argument to (`downsamp~` keeps its factor at 1 or more).
+    pub min: Option<f64>,
+}
+
 /// One validated descriptor.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExtClass {
     /// The class name as a patch writes it.
     pub name: String,
@@ -207,9 +235,24 @@ pub struct ExtClass {
     pub clocks: u32,
     /// Whether `perform` sends a message out of an outlet.
     pub emits_from_perform: bool,
+    /// The signal inlets the constructor gave a scalar, by inlet; empty when it gives none.
+    pub inlet_scalars: Vec<InletScalar>,
 }
 
 impl ExtClass {
+    /// The scalar signal inlet `inlet` holds for these creation atoms, or `None` when the constructor gives that inlet
+    /// none (it reads 0). A symbol where the record wants a number gives the default: the box is refused elsewhere.
+    pub fn inlet_scalar(&self, inlet: usize, args: &[Arg]) -> Option<f64> {
+        let s = self.inlet_scalars.iter().find(|s| s.inlet == inlet)?;
+        Some(match s.arg.and_then(|j| args.get(j)) {
+            Some(Arg::Num(v)) => match s.min {
+                Some(m) if *v < m => m,
+                _ => *v,
+            },
+            _ => s.default,
+        })
+    }
+
     /// The let kinds the shim's `pdlang_ext_new` compares an instance against: one letter per let, `s` a signal
     /// let and `c` a control let, the main inlet first.
     pub fn let_kinds(lets: &[Let]) -> String {
@@ -312,6 +355,93 @@ impl ExtClass {
                 .join(" ")
         }
     }
+}
+
+/// Parse the `inlet_scalars` value: entries `<inlet>=arg<i>:<default>`, `<inlet>=arg<i>:<default>:min<m>` and
+/// `<inlet>=const:<value>`. Each inlet must be a signal inlet of the class, listed once, and an argument must be a float
+/// the constructor's types list (any position for an `A_GIMME` constructor).
+fn parse_inlet_scalars(
+    v: &str,
+    inlets: &[Let],
+    creation: &[CreationType],
+) -> Result<Vec<InletScalar>, String> {
+    let mut out: Vec<InletScalar> = Vec::new();
+    for entry in v.split_whitespace() {
+        let malformed = || {
+            format!(
+                "malformed entry `{}` (expected `<inlet>=arg<i>:<default>[:min<m>]` or `<inlet>=const:<value>`)",
+                entry
+            )
+        };
+        let number = |s: &str| {
+            s.parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("`{}` in `{}` is not a finite number", s, entry))
+        };
+        let (inlet, rest) = entry.split_once('=').ok_or_else(malformed)?;
+        let inlet = inlet.parse::<usize>().map_err(|_| malformed())?;
+        let parts: Vec<&str> = rest.split(':').collect();
+        let (arg, default, min) = match parts.as_slice() {
+            ["const", value] => (None, number(value)?, None),
+            [a, default] | [a, default, _] if a.starts_with("arg") => {
+                let arg = a[3..].parse::<usize>().map_err(|_| malformed())?;
+                let min = match parts.get(2) {
+                    None => None,
+                    Some(m) => Some(number(m.strip_prefix("min").ok_or_else(malformed)?)?),
+                };
+                (Some(arg), number(default)?, min)
+            }
+            _ => return Err(malformed()),
+        };
+        match inlets.get(inlet) {
+            None => {
+                return Err(format!(
+                    "`{}`: inlet {} is past the {} inlets of the class",
+                    entry,
+                    inlet,
+                    inlets.len()
+                ))
+            }
+            Some(Let::Control(_)) => {
+                return Err(format!("`{}`: inlet {} is not a signal inlet", entry, inlet))
+            }
+            Some(Let::Signal) => {}
+        }
+        if out.iter().any(|s| s.inlet == inlet) {
+            return Err(format!("inlet {} is listed twice", inlet));
+        }
+        if let Some(j) = arg {
+            if creation != [CreationType::Gimme] {
+                match creation.get(j) {
+                    None => {
+                        return Err(format!(
+                            "`{}`: argument {} is past the creation types ({} listed)",
+                            entry,
+                            j,
+                            creation.len()
+                        ))
+                    }
+                    Some(t) if !t.is_float() => {
+                        return Err(format!(
+                            "`{}`: argument {} is {}, not a float",
+                            entry,
+                            j,
+                            t.name()
+                        ))
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+        out.push(InletScalar {
+            inlet,
+            arg,
+            default,
+            min,
+        });
+    }
+    Ok(out)
 }
 
 /// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
@@ -465,6 +595,12 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
             &format!("`{}`: only `none` is supported", variadic),
         ));
     }
+    let inlet_scalars = if vals.iter().any(|(k, _)| *k == "inlet_scalars") {
+        parse_inlet_scalars(get("inlet_scalars")?, &inlets, &creation)
+            .map_err(|e| refuse("inlet_scalars", &e))?
+    } else {
+        Vec::new()
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -478,6 +614,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         heap_msg: uint("heap_msg")?,
         clocks: uint("clocks")?,
         emits_from_perform: yes_no("emits_from_perform")?,
+        inlet_scalars,
     })
 }
 

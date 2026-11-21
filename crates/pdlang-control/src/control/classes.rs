@@ -341,8 +341,9 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 
 /// The C externals libpd / pdlang mode lower as signal units run by the shim (`lower/unit/ext.rs` builds them; each has a
 /// descriptor, [`super::ext_class`]). Every one has only signal inlets and outlets, no clock and no emission from
-/// `perform`; hvcc mode has no externals and refuses them.
-pub const PD_LOWERED_EXTERNALS: [&str; 7] = [
+/// `perform`; hvcc mode has no externals and refuses them. A class whose constructor gives a signal inlet a scalar
+/// from a creation argument (`maximum~ 5`) records it in its descriptor's `inlet_scalars`, which the lowering reads.
+pub const PD_LOWERED_EXTERNALS: [&str; 17] = [
     "lrshift~",
     "bob~",
     "atodb~",
@@ -350,6 +351,16 @@ pub const PD_LOWERED_EXTERNALS: [&str; 7] = [
     "delta~",
     "phasewrap~",
     "trunc~",
+    "maximum~",
+    "minimum~",
+    "rdiv~",
+    "rminus~",
+    "modulo~",
+    "Pow~",
+    "downsamp~",
+    "Clip~",
+    "thresh~",
+    "degrade~",
 ];
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
