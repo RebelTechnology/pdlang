@@ -13,7 +13,7 @@ use super::{
     q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
     q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
     random_seed_map, recv_bound, refused_reason, runtime_named_sender, snapshot_signal_order,
-    split_sent_host, table_defs, table_ref, table_resolves, timing_bound, timing_bound_count,
+    split_sent_host, table_defs, table_resolves, timing_bound, timing_bound_count,
     timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
     uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
     Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
@@ -2513,9 +2513,9 @@ pub(super) fn queue_tabwrite(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
 
 /// The diagnostic prefix of every hvcc-mode control `tabwrite` the run-time queue refuses.
 pub(crate) const HV_TABWRITE_Q_REFUSAL: &str = "pdlang lowers a control `tabwrite` in hvcc mode on the run-time queue only for a \
-     table declared (`table NAME N`, N >= 1, no `@hv_table`) in the same canvas as every `tabwrite` and `tabread` of it \
-     (the top patch, or one sub-patch or abstraction instance, whose `$0-` names are per instance), written by a float \
-     into its inlet 0 and indexed by a float into its inlet 1";
+     table declared once (`table NAME N`, N >= 1, no `@hv_table`; its `tabwrite` and `tabread` boxes may sit in any \
+     canvas: the top patch, a sub-patch or an abstraction instance, whose `$0-` names are per instance), written by a \
+     float into its inlet 0 and indexed by a float into its inlet 1";
 
 /// hvcc mode: the tables control `tabwrite` boxes write at run time, with their load-time contents (hvcc's
 /// `table` / `#X array` data, [`table_defs`]). They live in queue cells ([`QSim::mtab`]) like the libpd / pdlang
@@ -2554,37 +2554,11 @@ pub(super) fn bq_hv_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>
         if name.contains('$') {
             return refuse("the table name holds a `$` the load did not resolve");
         }
-        // The table, its writers and its readers must share one canvas: the top patch, or one sub-patch or
-        // abstraction instance (whose `$0-` names the loader resolved per instance). A `table` object gives
-        // the declaration's canvas; an `#X array` record does not, so it counts as the top patch's.
-        let decl_canvas = patch
-            .nodes
-            .iter()
-            .find(|m| {
-                m.kind == NodeKind::Object
-                    && m.name == "table"
-                    && matches!(m.args.first(), Some(Arg::Sym(s)) if *s == name)
-            })
-            .map_or(0, |m| m.index / crate::pdparse::SUB_BASE);
-        let same_canvas = |m: &Node| m.index / crate::pdparse::SUB_BASE == decl_canvas;
-        if !same_canvas(n) {
-            return refuse(&format!(
-                "the `tabwrite` and the declaration of `{}` sit in different canvases (sub-patches or abstraction \
-                 instances)",
-                name
-            ));
-        }
-        if let Some(r) = patch.nodes.iter().find(|m| {
-            m.kind == NodeKind::Object
-                && m.name == "tabread"
-                && table_ref(m).as_deref() == Some(name.as_str())
-                && !same_canvas(m)
-        }) {
-            return refuse(&format!(
-                "a `tabread` of `{}` (node {}) sits in another canvas than the table's declaration and its writer",
-                name, r.index
-            ));
-        }
+        // The canvas of the declaration, of the writers and of the readers does not matter: the loader has
+        // resolved every `$0` per abstraction instance (a sub-patch keeps its parent's), so the resolved NAME
+        // is the one key the table, its accessors and the queue's cells (`QSim::mtab`) share, as in hvcc, where
+        // a table is one public name whichever canvas holds the box. `table_defs` has already refused a second
+        // declaration of the name.
         if patch
             .nodes
             .iter()
