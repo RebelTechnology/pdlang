@@ -1899,7 +1899,11 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
         let mut body = Vec::new();
         // A `vsnapshot~` queues nothing (its bang outputs at once, `pd_vsnap_msg`), so its target is never run and
         // holds no body: a body would be a source of messages for the pending-message bounds.
-        if !p.node(node).is_some_and(|n| q_vsnap_class(p, n)) {
+        if let Some(n) = p.node(node).filter(|n| q_vsnap_class(p, n)) {
+            if p.nodes.iter().any(pd_dsp_sender) {
+                return Err(cerr(n, VSNAP_DSP_REFUSAL));
+            }
+        } else {
             let l = sim.nloc;
             sim.nloc += 1;
             body.push(QStmt::Let(l, QE::Pay(0)));
@@ -2056,6 +2060,11 @@ fn pd_dsp_sender(n: &Node) -> bool {
 /// The refusal of a pd-mode `bang~` in a patch that sends to `pd`.
 pub(crate) const BANG_TILDE_DSP_REFUSAL: &str = "`bang~` in a patch with a message to Pd's `pd` receiver (`; pd dsp 0` \
      stops the clock `bang~` sets every tick, `; pd dsp 1` starts it again) is not supported: pdlang handles no `dsp` message";
+
+/// The refusal of a pd-mode `vsnapshot~` in a patch that sends to `pd`.
+pub(crate) const VSNAP_DSP_REFUSAL: &str = "`vsnapshot~` in a patch with a message to Pd's `pd` receiver (`; pd dsp 0` \
+     stops the block `vsnapshot~` copies every tick, and a bang then reads the last block that ran) is not supported: \
+     pdlang handles no `dsp` message";
 
 /// The refusal of a connection into a pd-mode `bang~`.
 pub(crate) const BANG_TILDE_INLET_REFUSAL: &str =

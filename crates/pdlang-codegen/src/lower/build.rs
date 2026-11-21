@@ -347,6 +347,10 @@ mod hvbang_tests;
 #[path = "build/bangtilde_tests.rs"]
 mod bangtilde_tests;
 
+#[cfg(test)]
+#[path = "build/vsnaptilde_tests.rs"]
+mod vsnaptilde_tests;
+
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
 /// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
@@ -3878,10 +3882,22 @@ fn bgm_units<'ctx>(
         unsupported.push("table writers or `tabreceive~`");
     }
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
+    // (a `vsnapshot~` is named below, not as a generic signal -> control object)
+    let vsnaps: Vec<bool> = srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .map(|q| q.snaps.iter().map(|s| s.vsnap).collect())
+        .unwrap_or_default();
+    let qsnap_plain = sigs
+        .sig_qsnap
+        .iter()
+        .enumerate()
+        .any(|(k, s)| s.is_some() && !vsnaps.get(k).copied().unwrap_or(false));
     if some(&sigs.sig_snap)
         || sigs.sig_thr.is_some()
         || some(&sigs.sig_env)
-        || some(&sigs.sig_qsnap)
+        || qsnap_plain
         || some(&sigs.sig_qthr)
     {
         unsupported.push("a signal -> control object");

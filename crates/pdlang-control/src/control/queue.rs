@@ -1103,6 +1103,35 @@ impl QueuePlan {
         m.prints
     }
 
+    /// [`QueuePlan::run_vsnap`] driven by a host event list ([`QueuePlan::run_host`]).
+    pub fn run_vsnap_host(
+        &self,
+        sr: f64,
+        events: &[HostEvent],
+        sig: &dyn Fn(u64) -> f32,
+    ) -> Vec<(u32, String, Vec<TVal>)> {
+        assert!(self.pd, "vsnapshot~ is a pd-mode object");
+        let mut m = QMachine::new(self, sr);
+        let mut now: u32 = 0;
+        for e in events {
+            match e {
+                Ok((h, ms, f)) => {
+                    m.host_send(now, *h, *ms, f);
+                }
+                Err(n) => {
+                    for _ in 0..*n {
+                        m.before_sample(now);
+                        for s in self.snaps.iter().filter(|s| s.vsnap) {
+                            m.vsnap_sample(s.cell as usize, sig(now as u64), now);
+                        }
+                        now += 1;
+                    }
+                }
+            }
+        }
+        m.prints
+    }
+
     /// Cycle 74 (w1-fm10): [`QueuePlan::run`] on the FLAT bodies (the cross-check of the shared form).
     #[cfg(test)]
     pub(crate) fn run_flat(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
