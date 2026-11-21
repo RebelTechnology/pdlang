@@ -95,8 +95,8 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
-| `extsig` | The signal-external leg (`lrshift~`, `bob~` through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
-| `externals-pd` | The same externals vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~5 s warm (debug build) |
+| `extsig` | The signal-external leg (the `PD_LOWERED_EXTERNALS` classes through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
+| `externals-pd` | `lrshift~` (`p251`) and `bob~` (`p252`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -228,8 +228,8 @@ In order, each leg failing the tier:
   reported as `improved`; raise the list by hand, never to hide a fall. `BLOCKUNIT_PD_BASELINES`
   replaces the lists' directory, for testing the check (pass it inside the container:
   `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).
-- **extsig**: the C externals the lowering builds as signal units (`lrshift~`, `crates/pdlang-codegen/src/lower/unit/ext.rs`)
-  on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~` and the `p250_*.pd` files
+- **extsig**: the C externals the lowering builds as signal units (the classes of `PD_LOWERED_EXTERNALS`,
+  `crates/pdlang-control/src/control/classes.rs`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~` and the `p250_*.pd` files
   for `bob~`, at least 8 per class), in libpd and pdlang mode.
   `harness/ext_signal_check.py` compiles each probe, links the object with `harness/pdlang_param_shim.c`,
   `externals/shim/pdshim.c` and the external's own C, and compares its render with the shim-hosted run of the same C
@@ -240,7 +240,13 @@ In order, each leg failing the tier:
 - **externals-pd**: the same C externals as `extsig` against libpd running the real external, in libpd and pdlang mode, on
   `harness/testdata/externals-pd/probes` (`EXTERNALS_PD_PROBES`; one folder per row, `<row>/<row>.pd` and an optional
   `<row>.events.txt`; `gen_probes.py` beside it writes them), at least 8 rows per prefix: `p251` is `lrshift~` (shifts 0,
-  1, 16, 63, 64, 100, -5, -64, no argument, a chain of two, a host message and a `[pd sub]` sub-patch). The same checker as
+  1, 16, 63, 64, 100, -5, -64, no argument, a chain of two, a host message and a `[pd sub]` sub-patch); `p252` is `bob~`
+  (13 rows: cutoff / resonance floats from `[loadbang]`, a resonance of 3.9, cutoff 0 and 100000 at resonance 0, a swept
+  cutoff and a swept resonance, two in series, after `lrshift~ 5`, no inlet connected, signals into all three inlets, a
+  host message, a `[pd sub]` sub-patch and an extra creation argument). The pdlang side's C of a class `libpd.a` also
+  defines is built with the flags `libpd.a` was built with (`-O3 -ffast-math`): `bob~` is a double-precision solver, and
+  an IEEE build of the same source differs from the fast-math one in the last bits, 160 to 186 dB on most rows and 11.8 dB
+  with the cutoff at 100000 (a step past the stability of its Runge-Kutta). The same checker as
   `blockunit-pd` (`pd_leg_check` in `ci/run.sh`): every row audible, line-exact in its print trace, at least 90 dB vs libpd
   (`EXTERNALS_PD_BAR`) and not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held: inf).
   The expected result is inf, since the compiled unit calls the external's own C; a row below inf dB is a defect or a
