@@ -19,7 +19,11 @@
 #   WASI_SDK     the wasi-sdk directory (wasm32; default /opt/wasi-sdk)
 #   ARM_GNU_BIN  the directory of arm-none-eabi-gcc (arm; default: on PATH)
 #
-# The flags are the harness's (harness/plibpd.py `EXT_LINKED_FLAGS`): -O2, IEEE arithmetic, for every class.
+# The flags are the harness's (harness/plibpd.py `EXT_LINKED_FLAGS`): -O2, IEEE arithmetic, for every class, plus
+# -ffunction-sections -fdata-sections so that a link with -Wl,--gc-sections drops the shim functions and classes
+# a patch does not use. Every class is built this way, so `bob~` here is not libpd's `-O3 -ffast-math` build of it:
+# the harness measures the two at 160-186 dB SNR of each other (a filter near instability amplifies the last bits of
+# its double-precision arithmetic).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -86,7 +90,7 @@ objs=""
 # compile <source> <object> <extra flags>: 0 when the object was written; the first error line is left in $err
 compile() {
   # shellcheck disable=SC2086
-  if "$cc" $ccflags -O2 $3 -c "$1" -o "$2" 2>"$2.err"; then
+  if "$cc" $ccflags -O2 -ffunction-sections -fdata-sections $3 -c "$1" -o "$2" 2>"$2.err"; then
     rm -f "$2.err"
     return 0
   fi

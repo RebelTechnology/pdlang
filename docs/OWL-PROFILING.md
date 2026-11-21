@@ -588,3 +588,84 @@ committed default, not against the flat-flag column.
 This run is Genius/OWL3 and supersedes nothing in sections 2-8 (OWL2); it is the first ctx-blocks and first
 `-fmath=host` device data. A per-object cycle breakdown (DWT counter, section 7) and a soft-double re-measure under
 the flag (section 9.4) are the natural follow-ups when the operator next has the pedal.
+
+## 11. A patch with C externals on the OWL toolchain (static, linked, not run)
+
+What an `avg~` patch costs in image size when it links the library of `externals/build.sh arm`
+(`docs/DESIGN-externals.md` 1.5, `docs/USER-GUIDE.md` "C externals"), and which software-double and libm calls the
+library's members make on a Cortex-M4F. A link and a count of symbols, no cycle count: the pedal measures what the
+calls cost (D16, the operator).
+
+**Method.** Debug `pdlang`, the CI image's `arm-none-eabi-gcc` 15.2.1 (the OWL toolchain), nothing run.
+
+1. The library: `ci/container.sh run sh externals/build.sh arm <out>/lib` (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard
+   -mfpu=fpv4-sp-d16 -O2 -ffunction-sections -fdata-sections`). 21 of 21 classes and the shim build.
+2. The patch, `harness/testdata/extlib-cycle258/pextlib_a_avg_phasor.pd` (`phasor~ 220` into `avg~` and `dac~`; a
+   `metro 25` banging `avg~`; its average through `sig~` into the right channel), with the device flags:
+   `pdlang -c -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single p.pd -o p.o`. The device flag
+   line's `-ffast-math` is left out: hvcc mode, the only mode it acts in, refuses every external, and pdlang mode ignores
+   it with a warning.
+3. The link, with and without `-Wl,--gc-sections`: `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard
+   -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -o x.elf harness/pdlang_ctx_shim.c p.o <out>/lib/libpdlang_ext.a -lm`. The host
+   is the project's test host (`harness/pdlang_ctx_shim.c`, which uses stdio: newlib's `vfprintf` and `strtod` are in every
+   figure), so the **differences** are the figures to read. The baseline is the same graph with a message box `[1(` where
+   `avg~` is and no library.
+4. `arm-none-eabi-size`; `arm-none-eabi-nm -u` of each member of the library for the soft-double helpers (`__aeabi_d*`,
+   `__aeabi_f2d`, `__aeabi_i2d`, `__aeabi_l2d`, ...) and libm names; `arm-none-eabi-nm -S` and `arm-none-eabi-objdump -d` of
+   the linked ELF for the helpers it holds and the functions that call one.
+
+**Image size** (bytes):
+
+| Link | `.text` | `.data` | `.bss` |
+|---|---|---|---|
+| `avg~` patch, library, no gc | 88,404 | 2,372 | 176,616 |
+| `avg~` patch, library, `--gc-sections` | 74,388 | 2,332 | 176,084 |
+| `peakamp~` patch (a class with a clock), `--gc-sections` | 76,944 | 2,332 | 176,084 |
+| baseline `[1(`, no library, no gc | 68,700 | 2,228 | 1,296 |
+| baseline, `--gc-sections` | 59,836 | 2,188 | 828 |
+
+With `--gc-sections` the `avg~` patch adds 14,552 bytes of `.text`, 144 of `.data` and 175,256 of `.bss` to the baseline;
+the `peakamp~` patch adds 2,556 more `.text`. The `.text` is the shim (`pdshim.o` is 14,270 bytes of `.text` before gc),
+`avg.o` (348) and, in the archive members the link map lists beyond the baseline's, newlib's `vsnprintf`, `setjmp`,
+`memclr` and `memset` and libgcc's ARM unwinder (`unwind-arm`, `libunwind`, `pr-support`). The `.bss` is the shim's one
+global state (`S`, 175,248 bytes on this 32-bit target; `docs/STATE-ABI.md` gives 231,984 for a 64-bit host): its fixed heap
+(`PDSHIM_HEAP_BYTES`, 64 KiB), object pool (`PDSHIM_OBJ_BYTES`, 16 KiB) and class, instance and clock tables. They are
+compile-time macros of `externals/shim/pdshim.c` that `build.sh` does not set; whether 175 KB of `.bss` fits the OWL's RAM
+region for a patch is not measured.
+
+**Undefined soft-double and libm symbols of the library's members** (`nm -u` of the objects `build.sh arm` writes; a class
+not listed has none):
+
+| Member | Soft-double helpers | libm |
+|---|---|---|
+| `pdshim.o` | `d2f dadd ddiv dmul dsub dcmpge dcmpgt dcmple dcmplt` | none |
+| `bob~.o` | `d2f dadd ddiv dmul dsub f2d i2d dcmpgt dcmple dcmplt` | none |
+| `phasewrap.o` | `d2f dadd dmul dsub f2d i2d` | none |
+| `degrade.o` | `d2f dadd dmul f2d` | `fmod`, `pow` |
+| `downsamp.o` | `d2f dadd f2d` | `fmod` |
+| `choice.o` | `d2f ddiv f2d` | `log`, `sqrt` |
+| `atodb.o` | `d2f dmul f2d` | `log10` |
+| `peakamp.o` | `d2f dmul f2d` | none |
+| `dbtoa.o`, `Pow~` (`pow.o`) | `d2f f2d` | `pow` |
+| `modulo.o` | `d2f f2d` | `fmod` |
+| `trunc.o` | `d2f f2d` | `trunc` |
+| `avg.o`, `lrshift~.o`, `clip.o`, `delta.o`, `maximum.o`, `minimum.o`, `rdiv.o`, `rminus.o`, `thresh.o`, `zerox.o` | none | none |
+
+The libm names come from newlib's libm (`-lm`), not from `-fmath=host`: eight of the 21 classes need it (`atodb~`,
+`dbtoa~`, `Pow~`, `degrade~`, `downsamp~`, `modulo~`, `trunc~`, `choice`), which is a flash question for a patch that uses
+one; an `avg~` or `lrshift~` patch links none of it.
+
+**What the `avg~` link pulls in.** With `--gc-sections` the library's functions that call a soft-double helper in the
+`avg~` image are `pdlang_ext_start` and `pdlang_ext_new_floats`: one `__aeabi_d2f` each (the sample rate and the creation
+arguments arrive as `double`), run once at init. The `avg~` link adds no helper symbol to the baseline's, whose own object
+(`-fprecision=single` keeps the double time of the queue, section 9.3) and the host's `vfprintf` already hold every helper
+symbol the `avg~` image has (27, counting the `__muldf3` / `__aeabi_dmul` aliases).
+The patch with `peakamp~`, the only lowered class with a clock, also reaches `clock_delay`, `pdlang_ext_clock_fire`,
+`pdlang_ext_clock_take` and `peakamp_dsp` / `peakamp_new`, and the object's own `pdlang_process` and `pdlang_q_p0` call
+helpers for the `double` time the clock entries take (`pdlang_ext_set_systime`, `pdlang_ext_clock_take`): per tick, once per
+`perform` of a clock class. Whether an integer pair would pay is answered in `docs/DESIGN-externals.md` 2.9.
+
+**Not measured.** Cycles of any of it (the pedal; the per-tick `clock_take` double in particular); a real OWL host
+(OwlProgram's wrapper has no stdio and its own `pdlang_host_print`, so every figure above includes the test host's
+`vfprintf` family); the OwlProgram link of a patch with externals (the project links with `arm-none-eabi-gcc` and
+`--specs=nosys.specs`, not with OwlProgram's makefile); the RAM region the 175 KB `.bss` lands in.
