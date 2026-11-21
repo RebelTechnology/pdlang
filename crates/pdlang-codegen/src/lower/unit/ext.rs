@@ -698,6 +698,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cyclone_unit_inside_a_sub_patch_is_built_with_the_same_calls() {
+        let src = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 sub 0;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 delta~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X restore 0 30 pd sub;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(src, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
+            assert!(init.contains("@delta_tilde_setup"), "{}", init);
+            assert_eq!(
+                function(&ir, "pdlang_process")
+                    .matches("@pdlang_ext_perform(")
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
     fn a_float_into_a_cyclone_class_is_its_constant_signal() {
         for class in ["delta~", "phasewrap~"] {
             let src = format!(
