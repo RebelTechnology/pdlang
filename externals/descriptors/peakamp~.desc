@@ -1,0 +1,15 @@
+class              peakamp~
+setup              peakamp_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/peakamp.c  sha256 69297736c625fa6804d011341de1198982f05057989ce0796e5c63b5598f96b8  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT
+inlets             s c:ft1
+outlets            c:float
+methods            bang signal dsp(!) ft1(f)
+size               88
+heap_ctor          const 0
+heap_msg           0
+clocks             1
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
