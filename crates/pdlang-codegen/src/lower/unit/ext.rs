@@ -22,6 +22,9 @@
 //! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
 //! zero). The shim keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
 //! `pdlang_init`, and it keeps one global state: a process holds one ctx with externals.
+//!
+//! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float is the inlet's constant
+//! signal, anything else would be a method call of the C class and is refused.
 
 use super::UnitPlan;
 use crate::lower::{entry_alloca, Builder, Context, DelayRt, Module, Patch};
@@ -484,7 +487,11 @@ mod tests {
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
             assert!(init.contains("@bob_tilde_setup"), "{}", init);
             // the four signal vectors of the dsp call: three inputs, then the output
-            assert!(init.contains("[4 x ptr]") && init.contains("i32 4"), "{}", init);
+            assert!(
+                init.contains("[4 x ptr]") && init.contains("i32 4"),
+                "{}",
+                init
+            );
             let performs = function(&ir, "pdlang_process")
                 .lines()
                 .filter(|l| l.contains("@pdlang_ext_perform("))
@@ -526,7 +533,11 @@ mod tests {
     #[test]
     fn a_method_message_into_a_lowered_external_is_refused_naming_the_class() {
         let cases = [
-            ("bob~", "#X msg 0 20 saturation 3;", "the message `saturation 3`"),
+            (
+                "bob~",
+                "#X msg 0 20 saturation 3;",
+                "the message `saturation 3`",
+            ),
             ("bob~", "#X msg 0 20 1 2;", "the message `1 2`"),
             ("bob~", "#X msg 0 20 bang;", "the message `bang`"),
             ("lrshift~ 1", "#X msg 0 20 clear;", "the message `clear`"),
@@ -556,7 +567,11 @@ mod tests {
                 if why == "a bang" { 0 } else { 1 }
             );
             let e = module_text(&src, CompatMode::Pdlang).expect_err("refused");
-            assert!(e.contains("into `bob~` (node 2) inlet 1") && e.contains(why), "{}", e);
+            assert!(
+                e.contains("into `bob~` (node 2) inlet 1") && e.contains(why),
+                "{}",
+                e
+            );
         }
     }
 
