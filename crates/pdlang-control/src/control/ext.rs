@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 20] = [
+const DESCRIPTORS: [&str; 21] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/atodb~.desc"),
@@ -40,6 +40,7 @@ const DESCRIPTORS: [&str; 20] = [
     include_str!("../../../../externals/descriptors/rminus~.desc"),
     include_str!("../../../../externals/descriptors/thresh~.desc"),
     include_str!("../../../../externals/descriptors/trunc~.desc"),
+    include_str!("../../../../externals/descriptors/zerox~.desc"),
 ];
 
 /// The keys of a descriptor, in the order the writer emits them. `inlet_scalars` is the one optional key: the writer

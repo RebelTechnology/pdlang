@@ -611,7 +611,8 @@ class in `pdlang_block_info`):
 
 A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`: Pd's `lrshift~` and
 `bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
-`Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
+`Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~` and `zerox~`, whose two signal outlets are the unit's two outputs;
+`crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
@@ -630,7 +631,9 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
   symbol (two modules with different prefixes in one program share one shim).
 - **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
-  externals (two patches, or one patch twice) cannot run at once. Moving the state into the ctx is a later step.
+  externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes and 32 instances at once
+  (`MAX_CLASSES`, `MAX_INST` in `pdshim.c`; a patch with one box of every lowered class uses 18 of each), 231,984 bytes
+  in all. Moving the state into the ctx is a later step.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
   own order is unmeasured (DESIGN-externals.md U10); none of the lowered classes depends on it.
 - **An external is instantiated when its output is read.** A box whose outlet nothing reads is not created (its `perform`

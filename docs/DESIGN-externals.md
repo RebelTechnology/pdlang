@@ -53,7 +53,7 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
 - `malloc`, `calloc`, `realloc`, `free` called directly by an external are refused (K8: no internal allocation): 7 of the
   201 cyclone classes (1.8).
 - The class and symbol tables (`class_new`, `class_addmethod`, `gensym`) live in the ctx too, in one `ext_shim` block per ctx
-  (caps: 16 classes, 64 methods per class, 256 symbols; the generator counts the real use and the descriptor lists the
+  (caps: 32 classes, 64 methods per class, 256 symbols; the generator counts the real use and the descriptor lists the
   numbers). `setup` runs once per `pdlang_init`, so a second `pdlang_init` on the same ctx rebuilds them (STATE-ABI: init
   "also RESETS all state", `docs/STATE-ABI.md:66`).
 
@@ -724,9 +724,19 @@ host driver (`ext_descgen_driver.c`) starts an unconnected signal inlet at the s
 argument alone, none, a signal into the second inlet over the argument, a float message over it, two classes in series, a
 class's own clamp or default, an unconnected main inlet), not libpd: the `externals-pd` rows against libpd running the real cyclone
 C are the next task. A symbol creation argument is still refused (`Clip~ 1 foo`); `degrade~`'s and `Clip~`'s `A_GIMME` takes
-any float atoms and drops none. The shim holds 16 classes (`MAX_CLASSES`): `ext_signal_check.py` builds one host driver per class
-for that reason, and a patch that uses more than 16 distinct external classes is refused by the shim at run time
-(`pdlang: class table full`), which no probe reaches.
+any float atoms and drops none.
+
+*Built (cycle 253).* `zerox~` lowers in libpd and pdlang mode (18 classes in all), the first class with two signal outlets: the
+unit's outputs are the descriptor's signal outlets in order, so the seam needed nothing new (`n_in`, `n_out` = 1, 2; hvcc mode keeps
+refusing it as an unknown class with the text it printed before). The `set` method is a message, so it is refused naming the class
+as for the other classes with methods. The shim's class and instance tables each hold 32 (`MAX_CLASSES`, `MAX_INST`; were 16): a
+patch with one box of every lowered class creates 18 of each, and the 16-slot table refused the 17th class with `pdlang: class table
+full`. `sizeof(struct shim)` is 231,984 bytes (was 165,552). Evidence is the shim-hosted C (`extsig`, rows `p257_*`: both outlets of
+`zerox~` with no argument, `0.5`, `-2` and `0` (the class's default volume) on `osc~` and `noise~`, a source that starts negative,
+stays positive or is held at 0, `zerox~` after `delta~` and before `trunc~`, and one row with a box of every lowered class summed
+into one wet inlet), not libpd: the `externals-pd` rows for the cyclone classes against libpd are a later task. `ext_signal_check.py`
+taps the outlet a connection names and adds several connections into the wet inlet in Pd's DSP-sort order (a left fold; another
+order differs by a few ulp), keeping one host driver per class.
 
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and

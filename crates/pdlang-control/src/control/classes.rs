@@ -343,7 +343,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 /// descriptor, [`super::ext_class`]). Every one has only signal inlets and outlets, no clock and no emission from
 /// `perform`; hvcc mode has no externals and refuses them. A class whose constructor gives a signal inlet a scalar
 /// from a creation argument (`maximum~ 5`) records it in its descriptor's `inlet_scalars`, which the lowering reads.
-pub const PD_LOWERED_EXTERNALS: [&str; 17] = [
+pub const PD_LOWERED_EXTERNALS: [&str; 18] = [
     "lrshift~",
     "bob~",
     "atodb~",
@@ -361,6 +361,7 @@ pub const PD_LOWERED_EXTERNALS: [&str; 17] = [
     "Clip~",
     "thresh~",
     "degrade~",
+    "zerox~",
 ];
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class

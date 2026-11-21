@@ -47,7 +47,7 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_twenty_committed_descriptors_parse() {
+fn the_twenty_one_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
@@ -70,10 +70,11 @@ fn the_twenty_committed_descriptors_parse() {
             "rdiv~",
             "rminus~",
             "thresh~",
-            "trunc~"
+            "trunc~",
+            "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 20);
+    assert_eq!(DESCRIPTORS.len(), 21);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -125,6 +126,23 @@ fn a_gimme_constructor_takes_any_atoms_and_none_are_dropped() {
         "descriptor of `phasewrap~`: key `creation`: A_GIMME takes the whole argument list, so no other type may be \
          listed with it"
     );
+}
+
+#[test]
+fn zerox_has_one_signal_inlet_two_signal_outlets_and_an_optional_volume() {
+    let s = Let::Signal;
+    assert_eq!(shape("zerox~"), (vec![s.clone()], vec![s.clone(), s]));
+    let c = ext_class("zerox~").unwrap();
+    assert_eq!(c.setup, "zerox_tilde_setup");
+    assert_eq!(c.creation, vec![CreationType::DefFloat]);
+    assert_eq!(c.methods, vec!["signal", "dsp", "set"]);
+    assert_eq!((c.clocks, c.emits_from_perform), (0, false));
+    assert_eq!(c.heap_ctor, SizeRule::Const(0));
+    // the volume is a field, not an inlet's scalar
+    assert!(c.inlet_scalars.is_empty());
+    assert_eq!(c.check_creation(&[]), Ok(0));
+    assert_eq!(c.check_creation(&[num(0.5)]), Ok(0));
+    assert_eq!(c.check_creation(&[num(0.5), num(2.0)]), Ok(1));
 }
 
 #[test]

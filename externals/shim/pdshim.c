@@ -27,11 +27,14 @@
 #ifndef PDSHIM_OBJ_BYTES
 #define PDSHIM_OBJ_BYTES (1 << 14)
 #endif
-#define MAX_CLASSES 16
+/* One patch holds every class pdlang lowers at once (PD_LOWERED_EXTERNALS, 18 today, one instance each at least) and
+ * the classes a user's descriptors add: 32 of each leaves room for them. The whole state is `struct shim` below, one
+ * global: a class slot is sizeof(t_class) and an instance slot sizeof(inst_t), so these two sizes set how big it is. */
+#define MAX_CLASSES 32
 #define MAX_METHODS 64
 #define MAX_SYMS 256
 #define SYM_CHARS 4096
-#define MAX_INST 16
+#define MAX_INST 32
 #define MAX_LETS 64
 #define MAX_SIG 16
 #define MAX_CLOCKS 16
