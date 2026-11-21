@@ -14,7 +14,7 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs ctlvec-pdlang, cyclone, ctlexpr, sigexpr, ctlexpr-pd, sigexpr-pd,
-#                     # fexpr-pd, tabsig-pd, tabsig-hv, vanobj-pd, blockunit-pd, extsig, midivec, paramvec, fm-gate,
+#                     # fexpr-pd, tabsig-pd, tabsig-hv, vanobj-pd, blockunit-pd, extsig, externals-pd, midivec, paramvec, fm-gate,
 #                     # plib-gate, forms-gate, vanilla-inv and hvcc-scope, in that order
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cargo build, then sweep.py on harness/corpus-errors.txt: every row is
@@ -106,6 +106,10 @@
 #   ci/run.sh extsig  # GATED, a leg of `full` after blockunit-pd: the C externals lowered as signal units
 #                     # (`lrshift~`) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
+#   ci/run.sh externals-pd
+#                     # GATED, a leg of `full` after extsig: the same externals in the pd modes vs libpd running the
+#                     # real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not below the
+#                     # dB held in harness/baselines/externals-pd-<mode>.txt
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -476,6 +480,7 @@ full () {
   vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   extsig_run "$BIN"  # signal externals (lrshift~) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
+  externals_pd_run "$BIN"  # the same externals vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -483,7 +488,7 @@ full () {
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
   hvcc_scope_run "$BIN"  # mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; lrshift~ probes (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; lrshift~ probes (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; lrshift~ probes (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -1916,15 +1921,16 @@ BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
 
-# blockunit_pd_check MODE PLIBPD-LOG ROWS-FILE HELD-LIST BAR: each row of ROWS-FILE (named by its .pd's folder) against
+# pd_leg_check LEG MODE PLIBPD-LOG ROWS-FILE HELD-LIST BAR: each row of ROWS-FILE (named by its .pd's folder) against
 # plibpd's line of it (`<row> <dB|inf> audible <n>/<n> same ...`) and HELD-LIST (`<row> <dB|inf>`, `#` comments). A
 # row fails when it is missing, unlisted, not audible, has no line-exact trace, is below BAR dB, or is below its held dB
-# (held `inf`: not inf); a row above its held dB is reported as improved. Prints the counts; exit 1 on a failure.
-blockunit_pd_check () {
+# (held `inf`: not inf); a row above its held dB is reported as improved. Prints the counts, each line led by the leg's
+# name LEG (blockunit-pd, externals-pd); exit 1 on a failure.
+pd_leg_check () {
   local r
-  : > "$2.names"
-  while read -r r; do basename "$(dirname "$r")" >> "$2.names"; done < "$3"
-  awk -v mode="$1" -v list="$4" -v names="$2.names" -v bar="$5" '
+  : > "$3.names"
+  while read -r r; do basename "$(dirname "$r")" >> "$3.names"; done < "$4"
+  awk -v leg="$1" -v mode="$2" -v list="$5" -v names="$3.names" -v bar="$6" '
     BEGIN {
       while ((getline l < list) > 0) { sub(/#.*/, "", l); if (split(l, f, " ") >= 2) held[f[1]] = f[2] }
       while ((getline l < names) > 0) { order[++m] = l; want[l] = 1 }
@@ -1934,41 +1940,43 @@ blockunit_pd_check () {
       bad = 0; ninf = 0; nhold = 0
       for (i = 1; i <= m; i++) {
         r = order[i]
-        if (!(r in seen)) { print "blockunit-pd (" mode "): MISSING " r; bad++; continue }
-        if (!(r in held)) { print "blockunit-pd (" mode "): UNLISTED " r " " db[r]; bad++; continue }
+        if (!(r in seen)) { print leg " (" mode "): MISSING " r; bad++; continue }
+        if (!(r in held)) { print leg " (" mode "): UNLISTED " r " " db[r]; bad++; continue }
         c = db[r]; h = held[r]
         if (st[r] != "audible" || (c != "inf" && c !~ /^[0-9][0-9.]*$/)) {
-          print "blockunit-pd (" mode "): NOT AUDIBLE OR IN ERROR " r " (" c " " st[r] ")"; bad++; continue
+          print leg " (" mode "): NOT AUDIBLE OR IN ERROR " r " (" c " " st[r] ")"; bad++; continue
         }
         split(tr[r], t, "/")
         if (t[1] == "" || t[1] != t[2] || sm[r] != "same") {
-          print "blockunit-pd (" mode "): TRACE not line-exact " r " (" tr[r] " " sm[r] ")"; bad++
+          print leg " (" mode "): TRACE not line-exact " r " (" tr[r] " " sm[r] ")"; bad++
         }
         if (c != "inf" && c + 0 < bar + 0) {
-          print "blockunit-pd (" mode "): BELOW " bar " dB " r ": " c; bad++; continue
+          print leg " (" mode "): BELOW " bar " dB " r ": " c; bad++; continue
         }
         if (c == "inf") ninf++
-        if (h == "inf" && c != "inf") { print "blockunit-pd (" mode "): FELL " r ": held inf, now " c; bad++ }
-        else if (h != "inf" && c != "inf" && c + 0 < h + 0) { print "blockunit-pd (" mode "): FELL " r ": held " h ", now " c; bad++ }
-        else if (h != "inf" && (c == "inf" || c + 0 > h + 0)) print "blockunit-pd (" mode "): improved " r ": held " h ", now " c
+        if (h == "inf" && c != "inf") { print leg " (" mode "): FELL " r ": held inf, now " c; bad++ }
+        else if (h != "inf" && c != "inf" && c + 0 < h + 0) { print leg " (" mode "): FELL " r ": held " h ", now " c; bad++ }
+        else if (h != "inf" && (c == "inf" || c + 0 > h + 0)) print leg " (" mode "): improved " r ": held " h ", now " c
         if (h == c) nhold++
       }
-      print "blockunit-pd (" mode "): rows at inf dB: " ninf " of " m "; at exactly the held dB: " nhold " of " m
+      print leg " (" mode "): rows at inf dB: " ninf " of " m "; at exactly the held dB: " nhold " of " m
       exit (bad > 0)
-    }' "$2"
+    }' "$3"
 }
 
-blockunit_pd_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc mode w rows d f r n p pn prefixes
+# pd_leg_run LEG PROBES BASELINES BAR BIN: the rows of every folder of PROBES (a space-separated list of dirs) through
+# harness/plibpd.py in libpd and pdlang mode, each judged by pd_leg_check against BASELINES/LEG-<mode>.txt and BAR.
+pd_leg_run () {
+  local leg="$1" probes="$2" baselines="$3" bar="$4" bin="$5" t0 rc mode w rows d f r n p pn prefixes
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
-    w="$SCRATCH_DIR/pdlang_blockunit_pd/$mode"
+    w="$SCRATCH_DIR/pdlang_${leg//-/_}/$mode"
     mkdir -p "$w"
     rows="$w/rows.txt"
     : > "$rows"
     n=0
-    for d in $BLOCKUNIT_PD_PROBES; do
+    for d in $probes; do
       for f in "$d"/*/; do
         r=$(basename "$f")
         [ -f "$f$r.pd" ] && { echo "$f$r.pd" >> "$rows"; n=$((n + 1)); }
@@ -1976,22 +1984,26 @@ blockunit_pd_run () {  # $1 = pdlang binary
     done
     prefixes=$(sed 's|.*/||; s|^\(p[0-9]*\).*|\1|' "$rows" | sort -u | tr '\n' ' ')
     prefixes=${prefixes% }
-    [ -n "$prefixes" ] || fail "blockunit-pd: no probe in $BLOCKUNIT_PD_PROBES"
+    [ -n "$prefixes" ] || fail "$leg: no probe in $probes"
     for p in $prefixes; do
       pn=$(grep -c "/$p[^/]*\.pd\$" "$rows")
-      [ "$pn" -ge 8 ] || fail "blockunit-pd: $pn $p probes in $BLOCKUNIT_PD_PROBES, want at least 8"
+      [ "$pn" -ge 8 ] || fail "$leg: $pn $p probes in $probes, want at least 8"
     done
-    say "blockunit-pd ($mode): harness/plibpd.py ($n ${prefixes// / / } probes, each >= $BLOCKUNIT_PD_BAR dB vs libpd with a line-exact trace)"
+    say "$leg ($mode): harness/plibpd.py ($n ${prefixes// / / } probes, each >= $bar dB vs libpd with a line-exact trace)"
     python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
       > "$w/plibpd.log" 2>&1
     rc=$?
     grep -E "^(${prefixes// /|})|^plibpd \(" "$w/plibpd.log"
-    [ $rc -eq 0 ] || fail "blockunit-pd ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
-    blockunit_pd_check "$mode" "$w/plibpd.log" "$rows" "$BLOCKUNIT_PD_BASELINES/blockunit-pd-$mode.txt" "$BLOCKUNIT_PD_BAR" \
-      || fail "blockunit-pd ($mode): a row is below $BLOCKUNIT_PD_BAR dB, below the dB $BLOCKUNIT_PD_BASELINES/blockunit-pd-$mode.txt holds, without a line-exact trace, or unlisted ($w/plibpd.log)"
+    [ $rc -eq 0 ] || fail "$leg ($mode): plibpd.py failed (rc=$rc, $w/plibpd.log)"
+    pd_leg_check "$leg" "$mode" "$w/plibpd.log" "$rows" "$baselines/$leg-$mode.txt" "$bar" \
+      || fail "$leg ($mode): a row is below $bar dB, below the dB $baselines/$leg-$mode.txt holds, without a line-exact trace, or unlisted ($w/plibpd.log)"
   done
-  echo "blockunit-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "blockunit-pd: PASS (every probe audible, >= $BLOCKUNIT_PD_BAR dB vs libpd, not below its held dB and line-exact in its print trace in libpd and pdlang mode, at least 8 per prefix; the prefixes counted, from the probe files: $prefixes)"
+  echo "$leg wall time: $(( $(date +%s) - t0 )) s"
+  echo "$leg: PASS (every probe audible, >= $bar dB vs libpd, not below its held dB and line-exact in its print trace in libpd and pdlang mode, at least 8 per prefix; the prefixes counted, from the probe files: $prefixes)"
+}
+
+blockunit_pd_run () {  # $1 = pdlang binary
+  pd_leg_run blockunit-pd "$BLOCKUNIT_PD_PROBES" "$BLOCKUNIT_PD_BASELINES" "$BLOCKUNIT_PD_BAR" "$1"
 }
 
 blockunit_pd () {
@@ -2008,7 +2020,7 @@ blockunit_pd () {
 
 # extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (`lrshift~`:
 # lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
-# (`p249_*.pd`, at least 8), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
+# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~; at least 8), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the
 # input pdlang itself renders for the probe with the external replaced by `*~ 1`. Every row must be audible and at least
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
@@ -2041,6 +2053,40 @@ extsig () {
   cd "$ROOT" || fail "no repo root"
   extsig_run "$BIN"
   say "extsig tier: PASS"
+}
+
+# externals-pd: GATED, a leg of `full` after extsig. The C externals the lowering builds as signal units, in libpd and
+# pdlang mode, vs libpd RUNNING THE REAL EXTERNAL: extsig's reference is the same C under the shim, so a wrong shim or a
+# wrong descriptor passes it; this leg's reference is Pd itself. Every probe of $EXTERNALS_PD_PROBES (one folder per row,
+# its main file <row>/<row>.pd, a host event list beside it as <row>.events.txt) goes through harness/plibpd.py and must be
+# audible with a line-exact print trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least
+# $EXTERNALS_PD_BAR (90) and not below the dB harness/baselines/externals-pd-<mode>.txt holds for it (`inf` held means
+# inf). The expected result is inf: the compiled unit calls the external's own C. The classes must exist in the image's
+# libpd (lrshift~, bob~ and choice are Pd's own; a class it lacks is linked into the driver through the environment
+# variable PDLANG_EXT_SETUPS, harness/plibpd.py `build_driver`). EXTERNALS_PD_PROBES (a space-separated list of dirs)
+# and EXTERNALS_PD_BASELINES (the directory of the lists) replace the defaults, for testing the check. hvcc mode keeps
+# its refusal and has no row here. The prefix:
+#   p251  lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
+#         of two, a host message ([r fq]) driving the source's frequency and the unit inside a [pd sub] sub-patch; the
+#         sources are phasor~, osc~ and noise~, the source on the dac~'s left inlet and the unit's output on the right
+EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
+EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
+EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
+
+externals_pd_run () {  # $1 = pdlang binary
+  pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
+}
+
+externals_pd () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  externals_pd_run "$BIN"
+  say "externals-pd tier: PASS"
 }
 
 # paramvec: host parameters, GATED, a leg of `full` (after midivec). harness/param_vectors.py:
@@ -2532,8 +2578,9 @@ case "${1:-}" in
   vanobj-pd) shift; vanobj_pd "$@" ;;
   blockunit-pd) shift; blockunit_pd "$@" ;;
   extsig) shift; extsig "$@" ;;
+  externals-pd) shift; externals_pd "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|blockunit-pd|extsig|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|blockunit-pd|extsig|externals-pd|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
