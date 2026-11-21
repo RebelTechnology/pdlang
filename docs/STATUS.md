@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 246
+Last updated: cycle 247
 
 ## Legend
 
@@ -292,6 +292,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fft~` `ifft~` as Pd's: unnormalised radix-2 over the 64-point tick, binary64 in libpd mode, binary32 in pdlang mode (`fft-float`) | PASS |
 | `rfft~` `rifft~` as Pd's: the packed half spectrum (zeros above bin 32), `rifft~` unnormalised, binary64 in libpd mode, binary32 in pdlang mode | PASS |
 | `framp~` as Pd's: bins 1-30 by the neighbour formula, `pow > 1e-19`, zeros elsewhere, binary32 and a square root in every mode | PASS |
+| `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
+| `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
 | A float on a signal inlet of `fft~` `ifft~` `rfft~` `rifft~` `framp~` is a constant signal (libpd / pdlang) | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
