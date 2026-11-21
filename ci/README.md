@@ -95,6 +95,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
+| `extsig` | The signal-external leg (`lrshift~` through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -146,7 +147,7 @@ In order, each leg failing the tier:
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd`,
-    `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `midivec`, `paramvec`, `fm-gate`,
+    `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
@@ -226,6 +227,14 @@ In order, each leg failing the tier:
   reported as `improved`; raise the list by hand, never to hide a fall. `BLOCKUNIT_PD_BASELINES`
   replaces the lists' directory, for testing the check (pass it inside the container:
   `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).
+- **extsig**: the C externals the lowering builds as signal units (`lrshift~`, `crates/pdlang-codegen/src/lower/unit/ext.rs`)
+  on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files, at least 8), in libpd and pdlang mode.
+  `harness/ext_signal_check.py` compiles each probe, links the object with `harness/pdlang_param_shim.c`,
+  `externals/shim/pdshim.c` and the external's own C, and compares its render with the shim-hosted run of the same C
+  (`harness/ext_descgen_driver.c`) on the input pdlang renders for the probe with the external replaced by `*~ 1`. Every row
+  audible and at least 120 dB (`EXTSIG_BAR`); every row is expected at inf. The reference is the shim-hosted C, not
+  libpd (`lrshift~` with a shift of 64 or more in magnitude is silent by its own definition: such a row is audible
+  through its dry channel). It needs no baseline file: a row below inf dB is a defect.
 - **vanilla-inv**: `harness/forms/vanilla.py --check` creates every box of
   `harness/forms/vanilla-0.56-5.tsv` in libpd and compiles a probe of it with pdlang in hvcc, libpd and
   pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when
