@@ -360,6 +360,11 @@ pub const PD_LOWERED_EXTERNALS: [&str; 18] = [
     "zerox~",
 ];
 
+/// The C externals libpd / pdlang mode lower on the run-time control queue: only control lets, so no unit. A message into
+/// one is a [`super::QStmt::ExtCall`] and what it sends out of an outlet runs at once (`control/ext_q.rs`); the
+/// constructor and the setup run at init (`lower/unit/ext.rs`). hvcc mode has no externals and refuses them.
+pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 1] = ["choice"];
+
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
 pub fn is_signal_only_outlet_class(c: &str) -> bool {
@@ -799,6 +804,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
+        // libpd / pdlang mode lower the control externals ([`PD_LOWERED_CONTROL_EXTERNALS`]) on the run-time queue
+        // (ext_q.rs refuses each shape it does not build by name); hvcc mode refuses them.
+        if super::ext_q::is_pd_ext_box(n) && patch.compat.follows_pd() {
+            continue;
+        }
         // libpd / pdlang mode lower the vanilla `vu` meter on the run-time queue (vu.rs); hvcc has no `vu`, so hvcc mode
         // keeps the class refused.
         if super::vu::is_pd_vu_box(n) && patch.compat.follows_pd() {
@@ -941,8 +951,7 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         c, B50_NOT_LOWERED
                     )
                 } else if patch.compat.follows_pd() && matches!(c, "avg~" | "peakamp~") {
-                    // The two described cyclone classes with control outlets, which no unit lowers: `choice`, the
-                    // other described class that is not lowered, keeps the text below.
+                    // The two described cyclone classes with control outlets, which nothing lowers yet.
                     ext_not_lowered(c, &n.args)
                 } else {
                     match hvcc_class_source(c) {

@@ -38,6 +38,8 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
         match s {
             QStmt::Sched { delay, .. } if *delay == x => n += 1,
             QStmt::If(_, a, b) => n += sched_count(a, x).max(sched_count(b, x)),
+            // What an external's outlets reach runs inside the call, once per outlet at most.
+            QStmt::ExtCall { arms, .. } => n += arms.iter().map(|a| sched_count(&a.body, x)).sum::<u32>(),
             _ => {}
         }
     }
@@ -62,6 +64,18 @@ pub(super) fn any_loop_body(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> boo
     body.iter().any(|s| match s {
         QStmt::Loop { body: b, .. } => f(b) || any_loop_body(b, f),
         QStmt::If(_, a, b) => any_loop_body(a, f) || any_loop_body(b, f),
+        QStmt::ExtCall { arms, .. } => arms.iter().any(|a| any_loop_body(&a.body, f)),
+        _ => false,
+    })
+}
+
+/// Does some arm of an [`QStmt::ExtCall`] in `body` (through `If` arms, loops and nested arms) have a body for which `f`
+/// holds?
+pub(super) fn any_ext_arm(body: &[QStmt], f: &dyn Fn(&[QStmt]) -> bool) -> bool {
+    body.iter().any(|s| match s {
+        QStmt::ExtCall { arms, .. } => arms.iter().any(|a| f(&a.body) || any_ext_arm(&a.body, f)),
+        QStmt::Loop { body: b, .. } => any_ext_arm(b, f),
+        QStmt::If(_, a, b) => any_ext_arm(a, f) || any_ext_arm(b, f),
         _ => false,
     })
 }
@@ -71,6 +85,7 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
     body.iter().any(|s| match s {
         QStmt::If(_, a, b) => loop_body_queues(a) || loop_body_queues(b),
         QStmt::Loop { body, .. } => loop_body_queues(body),
+        QStmt::ExtCall { .. } => true,
         QStmt::Let(..)
         | QStmt::Store(..)
         | QStmt::StoreAt { .. }
@@ -102,10 +117,24 @@ fn loop_body_queues(body: &[QStmt]) -> bool {
 /// its own, it schedules nothing by [`bounds_loop_refusal`]), so it is accepted. The same holds for Rule I's
 /// interval facts read by the pd-mode `makefilename` domains (`analysis` names the reader).
 pub(super) fn loop_writes_refusal(targets: &[QTarget], analysis: &str) -> Option<String> {
-    targets
+    if targets
         .iter()
         .any(|t| any_loop_body(&t.body, &loop_body_writes))
-        .then(|| super::sim::loop_analysis_refusal(analysis))
+    {
+        return Some(super::sim::loop_analysis_refusal(analysis));
+    }
+    // The same rule for what a C external's outlets reach (an [`QStmt::ExtCall`] arm): the facts read a body's stores
+    // and schedules, and the timing rules do not walk the arms, so an arm that writes a cell or enqueues is refused.
+    targets
+        .iter()
+        .any(|t| any_ext_arm(&t.body, &loop_body_writes))
+        .then(|| {
+            format!(
+                "control: a C external's outlet that reaches a statement writing a state cell or enqueuing a message \
+                 is not read by the {} (the arms of the external's call are not walked)",
+                analysis
+            )
+        })
 }
 
 /// The timing rules' name in [`loop_writes_refusal`].
@@ -129,6 +158,11 @@ pub(super) fn walk_stmts<'a>(body: &'a [QStmt], top: bool, out: &mut Vec<(&'a QS
         if let QStmt::If(_, a, b) = s {
             walk_stmts(a, false, out);
             walk_stmts(b, false, out);
+        }
+        if let QStmt::ExtCall { arms, .. } = s {
+            for a in arms {
+                walk_stmts(&a.body, false, out);
+            }
         }
     }
 }
@@ -334,6 +368,7 @@ pub(super) fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize)
                     .any(|t| touches_delay(p, &t.body, d, depth + 1))
         }
         QStmt::If(_, a, b) => touches_delay(p, a, d, depth) || touches_delay(p, b, d, depth),
+        QStmt::ExtCall { arms, .. } => arms.iter().any(|a| touches_delay(p, &a.body, d, depth)),
         _ => false,
     })
 }
@@ -369,6 +404,11 @@ pub(super) fn body_lets(body: &[QStmt], m: &mut HashMap<u32, QE>) {
             QStmt::If(_, a, b) => {
                 body_lets(a, m);
                 body_lets(b, m);
+            }
+            QStmt::ExtCall { arms, .. } => {
+                for a in arms {
+                    body_lets(&a.body, m);
+                }
             }
             _ => {}
         }
@@ -433,6 +473,11 @@ pub(super) fn non_store_cells(body: &[QStmt], out: &mut HashSet<u32>) {
             QStmt::If(_, a, b) => {
                 non_store_cells(a, out);
                 non_store_cells(b, out);
+            }
+            QStmt::ExtCall { arms, .. } => {
+                for a in arms {
+                    non_store_cells(&a.body, out);
+                }
             }
             _ => {}
         }

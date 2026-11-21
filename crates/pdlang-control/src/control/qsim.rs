@@ -209,6 +209,9 @@ pub(super) struct QSim<'a> {
     /// re-entry emits a [`QStmt::Recur`] ([`QSim::send_loop`], which also widens a recursion whose count was folded
     /// to constants); otherwise the recursion keeps refusing with [`QUEUE_SIZE_REFUSAL`].
     pub(super) active: Vec<ActiveKey>,
+    /// Each C external box ([`super::ext_q::is_pd_ext_box`], libpd / pdlang mode) -> its instance number in
+    /// [`super::QueuePlan::exts`] (box order).
+    pub(super) ext_inst: HashMap<usize, u32>,
 }
 
 /// `atom_string` of a symbol atom (src/m_atom.c:83-109): a backslash before each `;`, `,`, `\`, space and a `$`
@@ -1263,6 +1266,10 @@ impl<'a> QSim<'a> {
         // libpd / pdlang mode's `vu` (g_vumeter.c; vu.rs).
         if self.p.compat.follows_pd() && super::vu::is_pd_vu_box(n) {
             return self.pd_vu_q(node, n, inlet, msg, out, depth);
+        }
+        // A C external (ext_q.rs): the method call and the outlets' downstream.
+        if self.p.compat.follows_pd() && super::ext_q::is_pd_ext_box(n) {
+            return self.pd_ext_q(node, n, inlet, msg, out, depth);
         }
         if self.p.compat.follows_pd() && super::bag::is_pd_bag_box(n) {
             return self.pd_bag_q(node, n, inlet, msg, out, depth);
@@ -3404,6 +3411,16 @@ pub(super) fn pend_walk_cap(
                 pend_walk_cap(p, b, &mut sb, hi, depth, cap)?;
                 for i in 0..st.len() {
                     st[i] = sa[i].max(sb[i]);
+                }
+            }
+            // Each outlet arm of an external's call runs at most once: a branch that may or may not happen.
+            QStmt::ExtCall { arms, .. } => {
+                for a in arms {
+                    let mut sa = st.clone();
+                    pend_walk_cap(p, &a.body, &mut sa, hi, depth, cap)?;
+                    for i in 0..st.len() {
+                        st[i] = st[i].max(sa[i]);
+                    }
                 }
             }
             _ => {}
