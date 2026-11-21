@@ -252,8 +252,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    index past it or negative reads the end or the start. A `set` of the writer's own table is a no-op (`hq229j`).
    Still refused, each by name under `HV_TABWRITE_Q_REFUSAL` (`bq_hv_mtab_init`; unit tests in
    `control/hvtabq_tests.rs`): a `tabwrite` of a table the patch does not declare, of a zero-length table, of an
-   `@hv_table`, with no or several arguments, a `$` the load left unresolved in the name, in a canvas other than the
-   table's declaration (or with a `tabread` of it in another canvas), and in a patch that also has a `tabwrite~`; a
+   `@hv_table`, with no or several arguments, a `$` the load left unresolved in the name, a table declared twice
+   (`table_defs`), and in a patch that also has a `tabwrite~`; a
    `set` naming another table
    (`HV_TABWRITE_SET_REFUSAL`; a statically proven write past the end after a `set` keeps its static refusal,
    `r50_04`, `r50_09`). A signal reader (`tabread~` and kin) of a written table keeps its own refusal.
@@ -262,12 +262,9 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    (five lowered probes `hq230a`-`e`, gated through `paramvec-rows.txt`, line-exact vs hvcc native and emcc; one refused
    probe `hq230f`). The loader resolves `table \$0-t \$1` of each abstraction instance to its own name (`$0` of the
    instance, from 1001) and the parser flattens the instance into its own canvas (node index / `SUB_BASE`), so the
-   rule is one predicate: the `table` object, every `tabwrite` and every `tabread` of the name sit in one canvas
-   (`bq_hv_mtab_init`). Lowered: that shape in an abstraction instance or a plain sub-patch (`hq230a`-`d`); two instances
-   of one abstraction own two tables with two names and two cell ranges (`hq230e`). Refused by name: a table declared
-   in one canvas and written (or read) in another, e.g. the top patch's `table tq` written by an abstraction
-   (`hq230f`; the refusal text names the two canvases); an `#X array` table counts as the top patch's. `poly` itself
-   keeps `POLY_HV_REFUSAL` (its body is spliced in the next step).
+   rule was one predicate: the `table` object, every `tabwrite` and every `tabread` of the name sit in one canvas
+   (`bq_hv_mtab_init`; lifted by shape C below). Lowered: that shape in an abstraction instance or a plain sub-patch
+   (`hq230a`-`d`); two instances of one abstraction own two tables with two names and two cell ranges (`hq230e`).
    Shape measure (cycle 231, w1-poly-splice): with shapes A (the counting loop) and B1/B2 (same-canvas `$0-` tables)
    landed, poly.pd was re-spliced whole into test-poly.pd as a user abstraction and its queue refusals re-listed
    (`pdlang dev queue-diag --all -fcompat=hvcc`; the loop repo's `evidence/cycle231-worker1-czc7ufhb/qd-hvcc.log`,
@@ -298,6 +295,21 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    `hvcc-scope.tsv` census row and `test_poly`'s absence from `ctlvec-pdlang` are unchanged. `poly`'s row and refusal
    move only once BOTH shape C (cross-canvas voice tables) and shape D (the voice-scan spigot loop) are lowered, then
    poly.pd's body is spliced and test_poly joins `ctlvec-pdlang` (B131).
+   Shape C is done (the measure above is superseded; `docs/DESIGN-control-runtime.md` section 82): the canvas test
+   in `bq_hv_mtab_init` was a safety predicate, not a need of the cells. hvcc takes a table as one public name whichever
+   canvas holds the `table`, `tabwrite` and `tabread` boxes (hvcc native and emcc print the same trace on all five
+   shapes, `harness/testdata/hvtabqabs-cycle230/probes/hq230g_*`: a top table with its accesses in a `pd sub`; the
+   `$0-` table of an abstraction with its accesses in a `pd sub`; two sub-patches, one writing and one reading and
+   writing; the top table written by an abstraction; the top table written at the top and read in a `pd sub`), and the
+   loader has already resolved `$0` per abstraction instance, so the resolved name keys the cells. The rule now: the
+   name resolves to one declared table (a second declaration is refused by `table_defs`), accesses from any canvas.
+   Shape D did not reproduce: on the base, `queue-diag --all` of the spliced poly.pd lists the twelve `tabwrite`
+   refusals and then the `spigot`'s `@hv __if` "too large" refusal (listed only after `--all` removed the twelve
+   boxes); on the branch it lists none (`queue: OK`, 4892 flat statements, far below `MAX_QUEUE_STMTS`; also for
+   `polyx 64 1`), and the spliced abstraction prints hvcc's trace on test-poly.pd line for line (`param_vectors`: pdlang
+   native and wasm vs hvcc native and emcc). `poly` itself stays refused, with `POLY_HV_REFUSAL` saying so (census
+   204 of 206 unchanged): the box is admitted once its own rows (voice allocation with and without stealing, `stop`,
+   `clear`, `poly N 0`) are gated against hvcc.
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done
