@@ -187,9 +187,23 @@ clocks             0
 alloc_in_perform   no
 emits_from_perform no
 variadic           none                    # or: outlets = arg0 + 1 ; or: table [args] in <lets> out <lets> ; ...
+inlet_scalars      1=arg0:0                # optional, last: the value a signal inlet starts at (below); absent when none gets one
 ```
 
 One `key value` pair per line, the key padded to 19 columns; the file has no comments (the `#` text above is this document's).
+
+**`inlet_scalars`** (the one optional key). A constructor can give a signal inlet its first scalar value with `pd_float((t_pd *)x->x_inlet, f)`
+(`maximum~ 5` compares with 5 until a signal or a float arrives: Pd reads an unconnected signal inlet as the constant signal of
+its scalar, `obj_findsignalscalar`, `src/m_obj.c` at f009fd8d lines 126-131 and 929-946). The shim keeps the last float a signal
+inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver only; at run time
+nothing reads it), and the generator derives the line by running the constructor with no arguments, with two argument vectors
+that differ at every position, with each prefix of the first, and with one argument held at values below 1. An entry is
+`<inlet>=arg<i>:<default>`: the inlet's scalar is creation argument `i` (the default is its value when the argument is absent: 0 for
+`maximum~`, but 1 and 24 for `degrade~`'s ratio and bit depth); `:min<m>` after it is a lower bound the constructor applies
+(`downsamp~` keeps its factor at 1 or more); `<inlet>=const:<value>` is a value the arguments do not change. A value the runs do not
+explain (the argument times two, a clamp from above) refuses the class, so a recorded line is a measured one. `control/ext.rs`
+validates it: the inlet must be a signal inlet of the class and listed once, the argument must be a float the creation types list (any
+position for an `A_GIMME` constructor), the numbers finite.
 `library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the
 generator describes from a user's file (`--class --setup --src`) reads `library byo <file> sha256 <hex> licence unknown`.
 
@@ -400,7 +414,11 @@ follows the measurement (the five DEL8a classes show no difference: their `dsp` 
 vector filled from the field `CLASS_MAINSIGNALIN` names; the existing machinery that makes a float into a unit's inlet a constant
 signal (`docs/DESIGN-block-unit.md` 4) does that, and the shim also stores a control float into that field as
 `pd_floatforsignal` does (`src/m_class.c:819-826`). *Unknown:* whether an external reads that field itself in `perform`; the
-five do not; checked per class by the generator's audio probe.
+five do not; checked per class by the generator's audio probe. The scalar of an `inlet_new` signal inlet is not in that field: a
+constructor that gives it one (`pd_float` on the inlet it made) has it recorded in the descriptor's `inlet_scalars` (1.4), and the
+lowering, not the shim, makes it the inlet's constant signal: an inlet nothing reaches whose scalar is not 0 gets a `sig~` of it, and
+the message-driven `sig~` of a float message into the inlet starts at it (`lower/unit/ext.rs` `ext_unit_inlets`), so a signal or a
+float that arrives replaces it as in Pd. The module keeps the rule that nothing calls the shim for control values at run time.
 
 ### 2.5 The signal seam
 
@@ -679,6 +697,24 @@ against libpd running the real cyclone C are the next task. A non-float message 
 resolution: the five are not Pd's own classes, so a `<class>.pd` on `-I` is inlined in place of the C class (the loader's order
 for every non-vanilla name; a vanilla class such as `lrshift~` is never inlined). Not built: a unit inside a `[pd sub]` is
 checked only for its calls (unit test), since `ext_signal_check.py`'s probe parser compares top-level boxes only.
+
+*Built (cycle 252).* A creation argument a class gives a signal inlet as its scalar is recorded and lowered (DE10b), and ten more
+cyclone classes lower in libpd and pdlang mode (17 in all): `maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~
+degrade~`. Mechanism: the shim keeps the float a signal inlet receives (`inlet_recv`, `pdshim.c`) and its description prints it;
+`ext_descgen.py` derives the descriptor's optional `inlet_scalars` line from the constructor's own runs (1.4: `1=arg0:0` for
+`maximum~`, `1=arg0:1 2=arg1:24` for `degrade~`, whose defaults are not 0, `1=arg0:1:min1` for `downsamp~`, whose constructor keeps
+the factor at 1 or more); `control/ext.rs` validates it (an inlet past the lets, a control inlet, an argument past the creation
+types or not a float, a repeated inlet, a malformed or non-finite number: one unit test each); `ext_unit_inlets`
+(`lower/unit/ext.rs`) gives an inlet nothing reaches a constant `sig~` of its scalar when that is not 0, and starts the `sig~` a
+float message drives at it, so a signal or a float that arrives replaces it (2.4). The module calls the shim for nothing new. The
+host driver (`ext_descgen_driver.c`) starts an unconnected signal inlet at the scalar the shim kept, so the shim-hosted reference of
+`extsig` is given the same argument. Evidence is the shim-hosted C (`extsig`, rows `p255_*`: 21 rows per mode, each inf dB: the
+argument alone, none, a signal into the second inlet over the argument, a float message over it, two classes in series, a
+class's own clamp or default, an unconnected main inlet), not libpd: the `externals-pd` rows against libpd running the real cyclone
+C are the next task. A symbol creation argument is still refused (`Clip~ 1 foo`); `degrade~`'s and `Clip~`'s `A_GIMME` takes
+any float atoms and drops none. The shim holds 16 classes (`MAX_CLASSES`): `ext_signal_check.py` builds one host driver per class
+for that reason, and a patch that uses more than 16 distinct external classes is refused by the shim at run time
+(`pdlang: class table full`), which no probe reaches.
 
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and

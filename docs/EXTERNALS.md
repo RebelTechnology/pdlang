@@ -41,7 +41,7 @@ Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), sign
 
 ## Described classes
 
-Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~` and `trunc~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
+Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
 
 ### Tier 1
 
@@ -78,20 +78,20 @@ The admitted classes outside tier 1 that read a signal inlet (the audio source f
 
 ### Third batch
 
-The same order over the admitted audio classes the second batch left out, up to ten: 10 are described, all group (a). Each builds a second signal-or-float inlet with `inlet_new` and calls `pd_float` on it for the inlet's first scalar value (`[maximum~ 5]` compares with 5): the "`pd_float` on its inlet" column says so, computed from the vendored source (`inlet_pd_float`). The descriptor does not record that value; a lowering of these classes needs it recorded, which is a change to the descriptor format and to what validates it.
+The same order over the admitted audio classes the second batch left out, up to ten: 10 are described, all group (a). Each builds a second signal-or-float inlet with `inlet_new` and calls `pd_float` on it for the inlet's first scalar value (`[maximum~ 5]` compares with 5): the "`pd_float` on its inlet" column says so, computed from the vendored source (`inlet_pd_float`). The descriptor records that value in its `inlet_scalars` line, which `harness/ext_descgen.py` derives by running the constructor under the shim with different creation arguments: `<inlet>=arg<i>:<default>` is the inlet whose scalar is creation argument `i` (`default` when it is absent), `:min<m>` a lower bound the constructor applies. The column "`inlet_scalars`" shows it; the compiler reads it to give an unconnected inlet that constant signal (docs/DESIGN-externals.md section 2.5). Of the third batch, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~` lower in libpd and pdlang mode.
 
-| Described class | Source file | Inlets | Outlets | Size rule | Group | `pd_float` on its inlet | Vendored as |
-|---|---|---|---|---|---|---|---|
-| `rdiv~` | `audio/rdiv.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/rdiv.c` |
-| `maximum~` | `audio/maximum.c` | `s s` | `s` | size 80, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/maximum.c` |
-| `minimum~` | `audio/minimum.c` | `s s` | `s` | size 80, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/minimum.c` |
-| `Pow~` | `audio/pow.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/pow.c` |
-| `downsamp~` | `audio/downsamp.c` | `s s` | `s` | size 64, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/downsamp.c` |
-| `rminus~` | `audio/rminus.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/rminus.c` |
-| `modulo~` | `audio/modulo.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/modulo.c` |
-| `degrade~` | `audio/degrade.c` | `s s s` | `s` | size 88, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/degrade.c` |
-| `thresh~` | `audio/thresh.c` | `s s s` | `s` | size 72, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/thresh.c` |
-| `Clip~` | `audio/clip.c` | `s s s` | `s` | size 64, heap_ctor const 0 | (a) | yes | `externals/src/cyclone/clip.c` |
+| Described class | Source file | Inlets | Outlets | Size rule | Group | `pd_float` on its inlet | `inlet_scalars` | Vendored as |
+|---|---|---|---|---|---|---|---|---|
+| `rdiv~` | `audio/rdiv.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `1=arg0:0` | `externals/src/cyclone/rdiv.c` |
+| `maximum~` | `audio/maximum.c` | `s s` | `s` | size 80, heap_ctor const 0 | (a) | yes | `1=arg0:0` | `externals/src/cyclone/maximum.c` |
+| `minimum~` | `audio/minimum.c` | `s s` | `s` | size 80, heap_ctor const 0 | (a) | yes | `1=arg0:0` | `externals/src/cyclone/minimum.c` |
+| `Pow~` | `audio/pow.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `1=arg0:0` | `externals/src/cyclone/pow.c` |
+| `downsamp~` | `audio/downsamp.c` | `s s` | `s` | size 64, heap_ctor const 0 | (a) | yes | `1=arg0:1:min1` | `externals/src/cyclone/downsamp.c` |
+| `rminus~` | `audio/rminus.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `1=arg0:0` | `externals/src/cyclone/rminus.c` |
+| `modulo~` | `audio/modulo.c` | `s s` | `s` | size 56, heap_ctor const 0 | (a) | yes | `1=arg0:0` | `externals/src/cyclone/modulo.c` |
+| `degrade~` | `audio/degrade.c` | `s s s` | `s` | size 88, heap_ctor const 0 | (a) | yes | `1=arg0:1 2=arg1:24` | `externals/src/cyclone/degrade.c` |
+| `thresh~` | `audio/thresh.c` | `s s s` | `s` | size 72, heap_ctor const 0 | (a) | yes | `1=arg0:0 2=arg1:0` | `externals/src/cyclone/thresh.c` |
+| `Clip~` | `audio/clip.c` | `s s s` | `s` | size 64, heap_ctor const 0 | (a) | yes | `1=arg0:0 2=arg1:0` | `externals/src/cyclone/clip.c` |
 
 Of the described classes of tier 1 and the second batch, none call `pd_float` on an inlet.
 

@@ -47,23 +47,33 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_ten_committed_descriptors_parse() {
+fn the_twenty_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
+            "Clip~",
+            "Pow~",
             "atodb~",
             "avg~",
             "bob~",
             "choice",
             "dbtoa~",
+            "degrade~",
             "delta~",
+            "downsamp~",
             "lrshift~",
+            "maximum~",
+            "minimum~",
+            "modulo~",
             "peakamp~",
             "phasewrap~",
+            "rdiv~",
+            "rminus~",
+            "thresh~",
             "trunc~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 10);
+    assert_eq!(DESCRIPTORS.len(), 20);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -398,4 +408,158 @@ fn let_kinds_are_the_letters_the_shim_compares_an_instance_against() {
     for n in ["atodb~", "dbtoa~", "delta~", "phasewrap~", "trunc~"] {
         assert_eq!(kinds(n), ("s".into(), "s".into(), 1, 1), "{}", n);
     }
+}
+
+fn scalar(inlet: usize, arg: Option<usize>, default: f64, min: Option<f64>) -> InletScalar {
+    InletScalar {
+        inlet,
+        arg,
+        default,
+        min,
+    }
+}
+
+/// `maximum~`'s descriptor with its `inlet_scalars` line replaced.
+fn max_with(line: &str) -> Result<ExtClass, String> {
+    parse_descriptor(&with_line(text_of("maximum~"), "inlet_scalars", line))
+}
+
+#[test]
+fn the_committed_inlet_scalars_are_what_the_constructors_give() {
+    let of = |n: &str| ext_class(n).unwrap().inlet_scalars.clone();
+    for n in [
+        "maximum~", "minimum~", "rdiv~", "rminus~", "modulo~", "Pow~",
+    ] {
+        assert_eq!(of(n), vec![scalar(1, Some(0), 0.0, None)], "{}", n);
+    }
+    assert_eq!(of("downsamp~"), vec![scalar(1, Some(0), 1.0, Some(1.0))]);
+    for n in ["Clip~", "thresh~"] {
+        assert_eq!(
+            of(n),
+            vec![scalar(1, Some(0), 0.0, None), scalar(2, Some(1), 0.0, None)],
+            "{}",
+            n
+        );
+    }
+    // the sample-rate ratio and the bit depth default to 1 and 24, not 0
+    assert_eq!(
+        of("degrade~"),
+        vec![
+            scalar(1, Some(0), 1.0, None),
+            scalar(2, Some(1), 24.0, None)
+        ]
+    );
+    // a class whose constructor gives no inlet a value has none
+    for n in ["atodb~", "bob~", "lrshift~", "phasewrap~", "avg~"] {
+        assert!(of(n).is_empty(), "{}", n);
+    }
+}
+
+#[test]
+fn an_inlet_scalar_is_the_creation_argument_or_its_default() {
+    let at = |n: &str, inlet: usize, args: &[Arg]| ext_class(n).unwrap().inlet_scalar(inlet, args);
+    assert_eq!(at("maximum~", 1, &[]), Some(0.0));
+    assert_eq!(at("maximum~", 1, &[num(5.0)]), Some(5.0));
+    assert_eq!(at("maximum~", 1, &[num(-2.5), num(9.0)]), Some(-2.5));
+    // the main inlet has no record, and neither has a class that records none
+    assert_eq!(at("maximum~", 0, &[num(5.0)]), None);
+    assert_eq!(at("atodb~", 0, &[num(5.0)]), None);
+    // a symbol is refused elsewhere; the record answers with the default
+    assert_eq!(at("maximum~", 1, &[sym("x")]), Some(0.0));
+    // `downsamp~` keeps its factor at 1 or more
+    assert_eq!(at("downsamp~", 1, &[]), Some(1.0));
+    assert_eq!(at("downsamp~", 1, &[num(0.5)]), Some(1.0));
+    assert_eq!(at("downsamp~", 1, &[num(4.0)]), Some(4.0));
+    // each inlet takes its own argument; an absent one is its own default
+    assert_eq!(at("degrade~", 1, &[]), Some(1.0));
+    assert_eq!(at("degrade~", 2, &[]), Some(24.0));
+    assert_eq!(at("degrade~", 1, &[num(0.5)]), Some(0.5));
+    assert_eq!(at("degrade~", 2, &[num(0.5)]), Some(24.0));
+    assert_eq!(at("degrade~", 2, &[num(0.5), num(8.0)]), Some(8.0));
+    assert_eq!(at("Clip~", 1, &[num(-1.0), num(1.0)]), Some(-1.0));
+    assert_eq!(at("Clip~", 2, &[num(-1.0), num(1.0)]), Some(1.0));
+    assert_eq!(at("Clip~", 2, &[num(-1.0)]), Some(0.0));
+}
+
+#[test]
+fn a_constant_inlet_scalar_and_the_absent_line_parse() {
+    assert!(max_with("").unwrap().inlet_scalars.is_empty());
+    let c = max_with("inlet_scalars      1=const:0.5").unwrap();
+    assert_eq!(c.inlet_scalars, vec![scalar(1, None, 0.5, None)]);
+    assert_eq!(c.inlet_scalar(1, &[num(9.0)]), Some(0.5));
+    // an `A_GIMME` constructor takes an argument at any position
+    let g = parse_descriptor(&with_line(
+        text_of("Clip~"),
+        "inlet_scalars",
+        "inlet_scalars      1=arg5:2",
+    ))
+    .unwrap();
+    assert_eq!(g.inlet_scalars, vec![scalar(1, Some(5), 2.0, None)]);
+}
+
+#[test]
+fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
+    let err = |line: &str| max_with(&format!("inlet_scalars      {}", line)).unwrap_err();
+    // an inlet past the lets, and an inlet that is not a signal inlet
+    assert_eq!(
+        err("2=arg0:0"),
+        "descriptor of `maximum~`: key `inlet_scalars`: `2=arg0:0`: inlet 2 is past the 2 inlets of the class"
+    );
+    assert_eq!(
+        parse_descriptor(&format!(
+            "{}inlet_scalars      1=arg0:0\n",
+            text_of("peakamp~")
+        ))
+        .unwrap_err(),
+        "descriptor of `peakamp~`: key `inlet_scalars`: `1=arg0:0`: inlet 1 is not a signal inlet"
+    );
+    // an argument past the creation types, and one that is not a float
+    assert_eq!(
+        err("1=arg1:0"),
+        "descriptor of `maximum~`: key `inlet_scalars`: `1=arg1:0`: argument 1 is past the creation types (1 listed)"
+    );
+    let sym_creation = with_line(
+        text_of("maximum~"),
+        "creation",
+        "creation           A_DEFSYM",
+    );
+    assert_eq!(
+        parse_descriptor(&sym_creation).unwrap_err(),
+        "descriptor of `maximum~`: key `inlet_scalars`: `1=arg0:0`: argument 0 is A_DEFSYM, not a float"
+    );
+    // a class with no creation type has no argument to bind
+    let none = with_line(text_of("maximum~"), "creation", "creation           (none)");
+    assert!(parse_descriptor(&none)
+        .unwrap_err()
+        .contains("`1=arg0:0`: argument 0 is past the creation types (0 listed)"));
+    // malformed entries and numbers, a repeated inlet
+    for bad in [
+        "1",
+        "x=arg0:0",
+        "1=arg0",
+        "1=argx:0",
+        "1=arg0:0:max3",
+        "1=cst:0",
+        "1=const:0:min1",
+    ] {
+        assert!(
+            err(bad).contains(&format!("malformed entry `{}`", bad)),
+            "{}: {}",
+            bad,
+            err(bad)
+        );
+    }
+    assert_eq!(
+        err("1=arg0:nan"),
+        "descriptor of `maximum~`: key `inlet_scalars`: `nan` in `1=arg0:nan` is not a finite number"
+    );
+    assert!(err("1=arg0:0:minx").contains("`x` in `1=arg0:0:minx` is not a finite number"));
+    assert_eq!(
+        err("1=arg0:0 1=const:2"),
+        "descriptor of `maximum~`: key `inlet_scalars`: inlet 1 is listed twice"
+    );
+    assert_eq!(
+        err(""),
+        "descriptor of `maximum~`: key `inlet_scalars`: has no value"
+    );
 }

@@ -65,7 +65,8 @@ struct _class {
     int nmeth;
 };
 enum { S_BANG, S_FLOAT, S_SYMBOL, S_LIST, S_ANY };
-struct _inlet { struct _inlet *next; t_object *owner; t_pd *dest; t_symbol *from, *to; t_float *fp; t_symbol **sp; };
+/* `scalar` is the last float a signal inlet received (`has_scalar`): the constant signal Pd reads at an unconnected signal inlet */
+struct _inlet { struct _inlet *next; t_object *owner; t_pd *dest; t_symbol *from, *to; t_float *fp; t_symbol **sp; t_float scalar; int has_scalar; };
 struct _outlet { struct _outlet *next; t_object *owner; t_symbol *sym; int inst, index; };
 struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used; };
 
@@ -451,7 +452,10 @@ static void call_any(t_pd *x, t_symbol *s, int argc, t_atom *argv)
 static void typed(t_pd *x, t_symbol *s, int argc, t_atom *argv);
 static void inlet_recv(t_inlet *i, t_symbol *s, int argc, t_atom *argv)
 {
-    if (i->from == &s_signal) return;                         /* a control message at a signal inlet: dropped here */
+    if (i->from == &s_signal) {                               /* a signal inlet: a float is its scalar (src/m_obj.c, inlet_float) */
+        if (s == &s_float && argc == 1 && argv->a_type == A_FLOAT) { i->scalar = argv->a_w.w_float; i->has_scalar = 1; }
+        return;                                               /* any other control message: dropped here */
+    }
     if (i->fp && s == &s_float && argc == 1 && argv->a_type == A_FLOAT) { *i->fp = argv->a_w.w_float; return; }
     if (i->sp && s == &s_symbol && argc == 1 && argv->a_type == A_SYMBOL) { *i->sp = argv->a_w.w_symbol; return; }
     if (i->to && (s == i->from || (i->from == &s_list && s == &s_float))) typed(i->dest, i->to, s == &s_bang ? 0 : argc, argv);
@@ -1008,6 +1012,9 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
         if (p->sym == &s_signal) at = put(buf, n, at, " s");
         else at = put(buf, n, at, " c:%s", p->sym ? p->sym->s_name : "anything");
     }
+    /* the scalar each signal inlet holds after the constructor: `inlet_scalar <inlet> <value>`, inlets counted as in `inlets` */
+    for (k = c->firstin ? 1 : 0, i = o->ob_inlet; i; i = i->next, k++)
+        if (i->from == &s_signal && i->has_scalar) at = put(buf, n, at, "\ninlet_scalar %d %.9g", k, (double)i->scalar);
     at = put(buf, n, at, "\nmethods");
     for (k = 0; k < 5; k++)
         if (c->slot[k] && c->slot[k] != (t_method)floatforsignal_marker) at = put(buf, n, at, " %s", slots[k]);
