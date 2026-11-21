@@ -20,15 +20,15 @@ use super::{
     pipe_arg_ms, plain_host_recvs_all, print_label, print_only_nodes, q_bang_node, q_biquad_target,
     q_bp_target, q_hv_tabw_target, q_line_target, q_lop_target, q_osc_phase_target,
     q_phasor_target, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target, q_tabsel_target,
-    q_tabw_target, q_vcf_target, queue_plan_with_signal_cells, random_seed_map, raw_reaches_signal,
-    reaches_signal, recv_bound, recv_label, refused_reason_m, snapshot_signal_order, split_msg,
-    static_ls_artifact, symhash_rewrite, table_defs, thr_args, timed_eligible, timed_ms_ok,
-    trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of, uses_control_tables, Arg,
-    ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind,
-    Patch, PdTicks, PhasorMode, SigCtl, Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES,
-    GUI_GEN_TAG, HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL,
-    LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, MAX_DEPTH, MAX_DISPATCHES,
-    MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
+    q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells, random_seed_map,
+    raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
+    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs, thr_args,
+    timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of,
+    uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet, HostLess,
+    InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl, Sim, TState, TableDef,
+    ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG, HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS,
+    HV_CAST_B, HV_TABREAD_REFUSAL, LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, MAX_DEPTH,
+    MAX_DISPATCHES, MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
     PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, QUEUE_REFUSES_IT, SEQ_REFUSAL,
     SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL,
@@ -305,6 +305,11 @@ impl ControlPlan {
         }
         // And a `bang~`: its per-tick clock is a queue kernel (`QueuePlan::bangs`), and no other route builds it.
         if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
+            return tabw_queue_plan(patch);
+        }
+        // And a `vsnapshot~`: its block, its publish time and its bang are queue cells and a queue entry, and the static
+        // schedule has none of them (the timed path lowers `snapshot~` only).
+        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_vsnap_class(patch, n)) {
             return tabw_queue_plan(patch);
         }
         // So does a libpd / pdlang-mode patch with a `makefilename`, even one fed only by constant loadbang messages:
@@ -2361,7 +2366,12 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         }
     }
     // A patch with a `bang~` also admits `env~` (a clock of the same kind, ordered with it): the queue builds both.
-    if patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
+    // A `vsnapshot~` queues nothing, so its order against an `env~` is not a question: it admits `env~` too.
+    if patch
+        .nodes
+        .iter()
+        .any(|n| q_bang_node(patch, n) || q_vsnap_class(patch, n))
+    {
         check_lowered_classes_env(patch, true, true)?;
     } else {
         check_lowered_classes_opts(patch, true)?;

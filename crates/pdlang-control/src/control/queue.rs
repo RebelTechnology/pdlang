@@ -68,6 +68,11 @@ pub enum QE {
     /// `(float)((cur - start) / 14112)`, `cur` the dispatched node's Pd time and `start` the f64 held in cells `c`,
     /// `c + 1` (low, high word of its bits; [`QStmt::PdTimerSet`]).
     PdTimer(u32),
+    /// A pd-mode `vsnapshot~`'s bang (`vsnapshot_tilde_bang`, `d_ctl.c:563-577`): the cells from `c` are the
+    /// [`QSnap`]'s block ([`VSNAP_HELD`], [`VSNAP_XT`]); the value is `held[idx]` with `idx = (int)(clock_gettimesince(
+    /// x_time) * x_sampspermsec)` clamped to the block ([`pd_vsnap_index`], [`pd_vsnap_index_sc`]), `x_time` the f64
+    /// (or, with the sample clock, i64) in the two cells at [`VSNAP_XT`] and `cur` the dispatched node's Pd time. Pure.
+    PdVSnap(u32),
     /// Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s value at the dispatched node's Pd time `cur` (cells from
     /// `c`, [`super::PL_TARGET`] ..): `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`
     /// ([`super::pd_line_value`]; `line_tick`, `line_float`).
@@ -418,6 +423,36 @@ pub struct QSnap {
     pub node: usize,
     pub cell: u32,
     pub target: u32,
+    /// A pd-mode `vsnapshot~` (not a `snapshot~`): `cell` is the first of its [`VSNAP_CELLS`] cells (the stage the
+    /// kernel writes, the block it publishes, the publish's Pd time), not one value cell.
+    pub vsnap: bool,
+}
+
+/// A `vsnapshot~`'s cells from [`QSnap::cell`]: `VSNAP_N` words of stage, written one sample per call by
+/// `pdlang_qsnap<k>`; the same `VSNAP_N` words of held block, the stage copied at the tick's last sample (Pd's
+/// `x_vec`, which a bang reads while the next tick's stage is still being written); and the tick end `A` of that copy
+/// (Pd's `x_time`), two words, f64 bits (libpd mode) or the i64 clock count (pdlang mode's sample clock).
+pub const VSNAP_N: u32 = 64;
+pub const VSNAP_HELD: u32 = VSNAP_N;
+pub const VSNAP_XT: u32 = 2 * VSNAP_N;
+pub const VSNAP_CELLS: u32 = 2 * VSNAP_N + 2;
+
+/// Pd's `vsnapshot_tilde_bang` index (`d_ctl.c:571`) for `elapsed` clock units since `x_time`: `(int)(clock_gettimesince
+/// (x_time) * x_sampspermsec)` (`m_sched.c:156-159`: `(pd_systime - x_time) / TIMEUNITPERMSEC`, a binary32 `sr / 1000`
+/// as `x_sampspermsec`, `d_ctl.c:559`) clamped to `0 .. VSNAP_N - 1` (a negative index to 0).
+pub fn pd_vsnap_index(elapsed: f64, sr: f64) -> usize {
+    let sps = (sr as f32 / 1000.0f32) as f64;
+    let i = (elapsed / super::PD_UNITS_PER_MS * sps) as i32;
+    i.clamp(0, VSNAP_N as i32 - 1) as usize
+}
+
+/// [`pd_vsnap_index`] with pdlang mode's sample clock: the index is the sample of the message's own time inside the
+/// tick, `(elapsed + eps) / us` ([`sclock_sample`], rule P's slack), so a host message delivered at its own sample
+/// (K4) reads the previous tick's block at that offset whatever the tick end's rounding.
+pub fn pd_vsnap_index_sc(elapsed: i64, us: i64) -> usize {
+    (elapsed + sclock_print_eps(us))
+        .div_euclid(us)
+        .clamp(0, VSNAP_N as i64 - 1) as usize
 }
 
 /// Cycle 115 (w1-envthr, D2): one queue-lowered `threshold~` (libpd / pdlang mode only), Pd 0.56-5's
@@ -1048,6 +1083,26 @@ impl QueuePlan {
         m.prints
     }
 
+    /// [`QueuePlan::run`] with the signal side of each pd-mode `vsnapshot~` ([`QSnap::vsnap`]): after sample `n`'s
+    /// deliveries every one of them takes `sig(n)` as its input sample, as the IR's `pdlang_qsnap<k>` call does. The
+    /// prints the dispatches made.
+    pub fn run_vsnap(
+        &self,
+        sr: f64,
+        samples: u64,
+        sig: &dyn Fn(u64) -> f32,
+    ) -> Vec<(u32, String, Vec<TVal>)> {
+        assert!(self.pd, "vsnapshot~ is a pd-mode object");
+        let mut m = QMachine::new(self, sr);
+        for n in 0..samples {
+            m.before_sample(n as u32);
+            for s in self.snaps.iter().filter(|s| s.vsnap) {
+                m.vsnap_sample(s.cell as usize, sig(n), n as u32);
+            }
+        }
+        m.prints
+    }
+
     /// Cycle 74 (w1-fm10): [`QueuePlan::run`] on the FLAT bodies (the cross-check of the shared form).
     #[cfg(test)]
     pub(crate) fn run_flat(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
@@ -1335,6 +1390,25 @@ impl<'a> QMachine<'a> {
             f32::from_bits(l.retarget as u32),
         ];
         self.cells[c..c + w.len()].copy_from_slice(&w);
+    }
+
+    /// The signal side of a `vsnapshot~` whose cells start at `c` for sample `now` (`pdlang_qsnap<k>`, queue_init.rs
+    /// `build_snap_kernel`): the input sample goes to the stage, and at the tick's last sample the stage is published:
+    /// copied to the held block, with the tick end `A` (`pa`, which `before_sample_pd` advanced at the tick start, Pd's
+    /// `pd_systime` during `dsp_tick`) as `x_time`.
+    fn vsnap_sample(&mut self, c: usize, x: f32, now: u32) {
+        let i = (now & (VSNAP_N - 1)) as usize;
+        self.cells[c + i] = x;
+        if i as u32 == VSNAP_N - 1 {
+            for j in 0..VSNAP_N as usize {
+                self.cells[c + VSNAP_HELD as usize + j] = self.cells[c + j];
+            }
+            let w = match self.sc {
+                Some(_) => self.pa as i64 as u64,
+                None => self.pa.to_bits(),
+            };
+            self.pl_set_word(c + VSNAP_XT as usize, w);
+        }
     }
 
     fn before_sample(&mut self, now: u32) {
@@ -1698,6 +1772,15 @@ impl<'a> QMachine<'a> {
                                     f64::from_bits(lo | (hi << 32)),
                                 ),
                             }
+                        }
+                        QE::PdVSnap(c) => {
+                            let c = *c as usize;
+                            let xt = self.pl_word(c + VSNAP_XT as usize);
+                            let i = match self.sc {
+                                Some(_) => pd_vsnap_index_sc(self.pcur as i64 - xt as i64, self.us),
+                                None => pd_vsnap_index(self.pcur - f64::from_bits(xt), self.sr),
+                            };
+                            self.cells[c + VSNAP_HELD as usize + i]
                         }
                     };
                     loc[*i as usize] = v;

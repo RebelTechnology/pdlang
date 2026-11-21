@@ -3895,6 +3895,16 @@ fn bgm_units<'ctx>(
     {
         unsupported.push("`bang~`");
     }
+    // A `vsnapshot~` kernel writes one sample per call and publishes at the tick's last sample, which a cut tick has in
+    // its last segment only.
+    if srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .is_some_and(|q| q.snaps.iter().any(|s| s.vsnap))
+    {
+        unsupported.push("`vsnapshot~`");
+    }
     if srp.num_inputs > 0 {
         unsupported.push("`adc~`");
     }

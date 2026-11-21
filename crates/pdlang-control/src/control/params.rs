@@ -761,9 +761,7 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
     }
     let is_sig = |i: usize| {
         p.node(i)
-            .map(|x| {
-                is_signal_obj(x) && !matches!(x.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|x| is_signal_obj(x) && !super::desugar::ctl_outlet_class(p, x))
             .unwrap_or(false)
     };
     let ins: Vec<&Edge> = p
@@ -778,9 +776,7 @@ pub(super) fn binop_inlet_is_mixed(p: &Patch, n: &Node, inlet: usize) -> bool {
 pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
     let is_sig = |i: usize| {
         p.node(i)
-            .map(|n| {
-                is_signal_obj(n) && !matches!(n.name.as_str(), "snapshot~" | "threshold~" | "env~")
-            })
+            .map(|n| is_signal_obj(n) && !super::desugar::ctl_outlet_class(p, n))
             .unwrap_or(false)
     };
     p.nodes.iter().find(|n| {
@@ -1087,7 +1083,7 @@ pub(super) fn param_coupling_ok_c62(patch: &Patch) -> bool {
 /// edge into inlet 0 (its one `inlet~ -~>`), at least one from a SIGNAL object and at least one from a control
 /// object (the message that arms it).
 pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
-    if n.kind != NodeKind::Object || n.name != "snapshot~" {
+    if n.kind != NodeKind::Object || !(n.name == "snapshot~" || q_vsnap_class(p, n)) {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
@@ -1095,6 +1091,11 @@ pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
     ins.iter().all(|e| e.dst_inlet == 0)
         && ins.iter().any(|e| is_sig(e))
         && ins.iter().any(|e| !is_sig(e))
+}
+
+/// A libpd / pdlang-mode `vsnapshot~` box (hvcc rejects the class, so hvcc mode never lowers one).
+pub(crate) fn q_vsnap_class(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "vsnapshot~"
 }
 
 /// Cycle 67 (w1-fm3): the HOST-PARAMETER path's coupling check: [`param_coupling_ok`] plus a [`q_snap_node`]

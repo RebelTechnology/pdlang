@@ -11,13 +11,13 @@ use super::{
     pd_array_count_dyn, pd_array_onset_dyn, pd_array_specs, pd_bind_serial, pd_biquad_list,
     pd_mtab_init, pd_sigset_box, pd_tab_set_names_rt, pend_walk_cap, plain_host_recvs_all,
     q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
-    q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, qbus_name,
-    random_seed_map, recv_bound, refused_reason, runtime_named_sender, snapshot_signal_order,
-    split_sent_host, table_defs, table_resolves, timing_bound, timing_bound_count,
-    timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay, unop_of,
-    uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam, InitRx,
-    Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim,
-    QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
+    q_osc_phase_target, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class,
+    qbus_name, random_seed_map, recv_bound, refused_reason, runtime_named_sender,
+    snapshot_signal_order, split_sent_host, table_defs, table_resolves, timing_bound,
+    timing_bound_count, timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay,
+    unop_of, uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam,
+    InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape,
+    QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_NODES,
     HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
     MIDI_IN_RECEIVERS, PD_DELAY_SLOTS_MAX, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, PEND_WALK_CAP_PD,
     QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
@@ -92,6 +92,7 @@ fn map_qe(e: &QE, f: &dyn Fn(u32) -> QV) -> QE {
         QE::PdRand(c) => QE::PdRand(*c),
         QE::TabRead(t, a) => QE::TabRead(*t, map_qv(a, f)),
         QE::PdTimer(c) => QE::PdTimer(*c),
+        QE::PdVSnap(c) => QE::PdVSnap(*c),
         QE::PdLineVal(c) => QE::PdLineVal(*c),
         QE::PdLineDone(c) => QE::PdLineDone(*c),
         QE::PdLineGo(c) => QE::PdLineGo(*c),
@@ -1717,16 +1718,25 @@ fn bq_probe_cells<'q>(
     // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
     // [S2]), appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
     let snap_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_snap_node(p, n)).collect();
-    if !snap_nodes.is_empty()
-        && p.nodes
+    // (A `vsnapshot~` queues nothing, so no order against an `env~` is in question.)
+    if let Some(n) = snap_nodes.iter().find(|n| n.name == "snapshot~") {
+        if p.nodes
             .iter()
             .any(|n| n.kind == NodeKind::Object && n.name == "env~")
-    {
-        return Err(cerr(snap_nodes[0], QUEUE_SNAP_ENV_REFUSAL));
+        {
+            return Err(cerr(n, QUEUE_SNAP_ENV_REFUSAL));
+        }
     }
     for n in &snap_nodes {
         let c = sim.cells.len() as u32;
-        sim.cells.push(0.0);
+        if q_vsnap_class(p, n) {
+            // The stage, the held block and the publish time start at zero: a bang before the first publish reads 0
+            // (Pd's `x_gotone` is 0 until a tick has run).
+            sim.cells
+                .extend(std::iter::repeat(0.0).take(crate::control::VSNAP_CELLS as usize));
+        } else {
+            sim.cells.push(0.0);
+        }
         sim.snap_cell.insert(n.index, c);
     }
     // Cycle 115 (w1-envthr, D2): each pd-mode threshold~'s eight cells (threshold_tilde_new, d_ctl.c:759-775:
@@ -1887,10 +1897,14 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
         }
         sim.nloc = 0;
         let mut body = Vec::new();
-        let l = sim.nloc;
-        sim.nloc += 1;
-        body.push(QStmt::Let(l, QE::Pay(0)));
-        sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+        // A `vsnapshot~` queues nothing (its bang outputs at once, `pd_vsnap_msg`), so its target is never run and
+        // holds no body: a body would be a source of messages for the pending-message bounds.
+        if !p.node(node).is_some_and(|n| q_vsnap_class(p, n)) {
+            let l = sim.nloc;
+            sim.nloc += 1;
+            body.push(QStmt::Let(l, QE::Pay(0)));
+            sim.emit(node, 0, &[QAtom::F(QV::L(l))], &mut body, 0)?;
+        }
         let t = sim.targets.len() as u32;
         sim.targets.push(QTarget {
             shape: vec![QShape::F],
@@ -1904,6 +1918,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
             node,
             cell,
             target: t,
+            vsnap: p.node(node).is_some_and(|n| q_vsnap_class(p, n)),
         });
     }
     Ok(snaps)
@@ -2231,7 +2246,15 @@ fn bq_ext_cells(
         span(&mut ext, *c, PD_LINE_CELLS);
     }
     for s in snaps {
-        span(&mut ext, s.cell, 1);
+        span(
+            &mut ext,
+            s.cell,
+            if s.vsnap {
+                crate::control::VSNAP_CELLS
+            } else {
+                1
+            },
+        );
     }
     ext
 }
@@ -2800,11 +2823,12 @@ pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
 
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` object `s` that carries messages in libpd / pdlang mode although
 /// the class has a signal outlet: `tabplay~`'s right (done) outlet, and the only outlet of the mixed C external `avg~`
-/// (a `~` object whose outlet is a float message). (Every outlet of `snapshot~` / `env~` / `threshold~` is a control
-/// outlet: [`tabw_ctl_src`].)
+/// (a `~` object whose outlet is a float message), and `vsnapshot~`'s outlet (a float message; hvcc mode lowers no
+/// `vsnapshot~`). (Every outlet of `snapshot~` / `env~` / `threshold~` is a control outlet: [`tabw_ctl_src`].)
 pub(crate) fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
     s.kind == NodeKind::Object
         && ((s.name == "tabplay~" && o == 1)
+            || s.name == "vsnapshot~"
             || super::PD_LOWERED_MIXED_EXTERNALS.contains(&s.name.as_str()))
 }
 

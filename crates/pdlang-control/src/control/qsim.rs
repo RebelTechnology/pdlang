@@ -360,6 +360,10 @@ pub(crate) const HV_TABWRITE_SET_REFUSAL: &str = "a `set` naming another table i
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
 
+/// The refusal of a message into a pd-mode `vsnapshot~` other than `bang`, a float and a list of floats.
+pub(crate) const VSNAP_MSG_REFUSAL: &str = "`vsnapshot~` takes `bang` (and a float, the signal inlet's scalar) only: \
+     a symbol or any other message has no method (Pd reports an error), which pdlang does not model";
+
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): is every [`QStmt::Recur`] in `body` in TAIL position --
 /// the last thing that runs on its path up to the loop header? A `Recur` jumps to the loop header, so a statement
 /// that would run after it (later in a sequence, or in the sequence that encloses an `If` whose arm recurs) makes
@@ -716,6 +720,33 @@ impl<'a> QSim<'a> {
                 self.push(out, QStmt::Store(c, v))
             }
             _ => Ok(()),
+        }
+    }
+
+    /// A message into a queue-lowered `vsnapshot~` (cells from `c`, [`super::queue::QSnap`]) under -fcompat=libpd /
+    /// pdlang. Pd 0.56-5 (`d_ctl.c:563-577`, `:586-593`): `bang` outputs the held block's sample at the message's own
+    /// time ([`QE::PdVSnap`]) at once; a float (or a list of floats) is the main signal inlet's scalar (no output), and
+    /// no other message has a method (Pd posts an error), which is refused by name.
+    fn pd_vsnap_msg(
+        &mut self,
+        node: usize,
+        c: u32,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        match msg {
+            [] | [QAtom::Bang] => {
+                let v = self.let_(out, QE::PdVSnap(c))?;
+                self.emit(node, 0, &[QAtom::F(v)], out, depth)
+            }
+            // A float, or a list of floats (a host message of 2 to 4 floats): `pd_defaultlist` hands the first atom to
+            // the float method, the main signal inlet's scalar, and no other inlet takes the rest.
+            [QAtom::F(_), ..] => Ok(()),
+            _ => Err(match self.p.node(node) {
+                Some(n) => cerr(n, VSNAP_MSG_REFUSAL),
+                None => format!("control: {}", VSNAP_MSG_REFUSAL),
+            }),
         }
     }
 
@@ -2613,6 +2644,9 @@ impl<'a> QSim<'a> {
         // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {
             if self.p.compat.follows_pd() {
+                if n.name == "vsnapshot~" {
+                    return self.pd_vsnap_msg(node, c, msg, out, depth);
+                }
                 return self.pd_snap_msg(node, c, msg, out, depth);
             }
             return self.push(out, QStmt::Store(c, QV::K(1.0)));
