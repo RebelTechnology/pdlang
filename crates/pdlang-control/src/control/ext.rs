@@ -50,7 +50,7 @@ const PD_LINE: &str = "0.56-5 f009fd8d shim 1";
 
 /// An argument type `class_new` was given for the constructor (`src/m_class.c`, `pd_typedmess`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CreationType {
+pub enum CreationType {
     /// `A_FLOAT`: a float, required.
     Float,
     /// `A_DEFFLOAT`: a float, 0 when absent.
@@ -73,7 +73,7 @@ impl CreationType {
     }
 
     /// The `class_new` spelling.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             CreationType::Float => "A_FLOAT",
             CreationType::DefFloat => "A_DEFFLOAT",
@@ -93,7 +93,7 @@ impl CreationType {
 
 /// One inlet or outlet.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Let {
+pub enum Let {
     /// `s`: a signal let.
     Signal,
     /// A control let. An inlet token `c` is `Control(None)` (the class's own methods answer) and `c:<selector>` is
@@ -104,7 +104,7 @@ pub(crate) enum Let {
 
 /// The heap a class allocates in its constructor and `dsp` method, as a function of the creation arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SizeRule {
+pub enum SizeRule {
     /// `const N`.
     Const(i64),
     /// `arg<i> * c` and `arg<i> * c + d`: creation argument `i` times `mul`, plus `add`.
@@ -143,7 +143,7 @@ impl SizeRule {
 
     /// The size in bytes for these creation atoms. An affine rule needs its argument: it is refused when it is
     /// missing, a symbol, negative, or when the result is negative or does not fit 32 bits.
-    pub(crate) fn eval(&self, args: &[Arg]) -> Result<u32, String> {
+    pub fn eval(&self, args: &[Arg]) -> Result<u32, String> {
         let v = match *self {
             SizeRule::Const(n) => n as f64,
             SizeRule::Affine { arg, mul, add } => {
@@ -175,34 +175,47 @@ impl SizeRule {
 
 /// One validated descriptor.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ExtClass {
+pub struct ExtClass {
     /// The class name as a patch writes it.
-    pub(crate) name: String,
+    pub name: String,
     /// The C symbol of the class's setup function.
-    pub(crate) setup: String,
+    pub setup: String,
     /// Where the vendored source comes from (the descriptor's `library` value, verbatim).
-    pub(crate) library: String,
+    pub library: String,
     /// The constructor's argument types, in order.
-    pub(crate) creation: Vec<CreationType>,
-    pub(crate) inlets: Vec<Let>,
-    pub(crate) outlets: Vec<Let>,
+    pub creation: Vec<CreationType>,
+    pub inlets: Vec<Let>,
+    pub outlets: Vec<Let>,
     /// The selectors of the class's methods (`dsp` and the other `A_CANT` ones included).
-    pub(crate) methods: Vec<String>,
+    pub methods: Vec<String>,
     /// `class_new`'s `size` argument, the bytes of the object struct.
-    pub(crate) size: u32,
+    pub size: u32,
     /// The heap of the constructor and `dsp`.
-    pub(crate) heap_ctor: SizeRule,
+    pub heap_ctor: SizeRule,
     /// The audited cap of what a message allocates.
-    pub(crate) heap_msg: u32,
+    pub heap_msg: u32,
     /// The `clock_new` calls the constructor makes.
-    pub(crate) clocks: u32,
+    pub clocks: u32,
     /// Whether `perform` sends a message out of an outlet.
-    pub(crate) emits_from_perform: bool,
+    pub emits_from_perform: bool,
 }
 
 impl ExtClass {
+    /// The let kinds the shim's `pdlang_ext_new` compares an instance against: one letter per let, `s` a signal
+    /// let and `c` a control let, the main inlet first.
+    pub fn let_kinds(lets: &[Let]) -> String {
+        lets.iter()
+            .map(|l| if *l == Let::Signal { 's' } else { 'c' })
+            .collect()
+    }
+
+    /// How many of `lets` are signal lets.
+    pub fn signal_lets(lets: &[Let]) -> usize {
+        lets.iter().filter(|l| **l == Let::Signal).count()
+    }
+
     /// The heap, in bytes, the constructor and `dsp` allocate for these creation atoms.
-    pub(crate) fn heap_ctor_bytes(&self, args: &[Arg]) -> Result<u32, String> {
+    pub fn heap_ctor_bytes(&self, args: &[Arg]) -> Result<u32, String> {
         self.heap_ctor.eval(args).map_err(|e| {
             format!(
                 "`{}`: the heap rule `heap_ctor` cannot be evaluated for `{}`: {}",
@@ -218,7 +231,7 @@ impl ExtClass {
     /// present, and a float given where a symbol is wanted fails unless it is 0 (an unfilled `$` argument). A box that
     /// fails posts `bad arguments for message '<class>' to object 'objectmaker'` and is not created. Arguments past
     /// the last type are never looked at, so they are accepted: the result is how many Pd ignores.
-    pub(crate) fn check_creation(&self, args: &[Arg]) -> Result<usize, String> {
+    pub fn check_creation(&self, args: &[Arg]) -> Result<usize, String> {
         let bad = |why: String| {
             Err(format!(
                 "bad arguments for object `{}`: {}; the creation types are ({})",
@@ -458,7 +471,7 @@ fn table() -> &'static [ExtClass] {
 }
 
 /// The descriptor of the external class `name`, if pdlang knows one.
-pub(crate) fn ext_class(name: &str) -> Option<&'static ExtClass> {
+pub fn ext_class(name: &str) -> Option<&'static ExtClass> {
     table().iter().find(|c| c.name == name)
 }
 

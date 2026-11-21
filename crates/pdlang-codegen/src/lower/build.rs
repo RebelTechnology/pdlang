@@ -1001,7 +1001,7 @@ fn bgm_feedback_close(
             let u = srp.units.borrow()[fb.unit_inputs.len()];
             let n_in = patch
                 .node(u)
-                .and_then(|n| super::unit::unit_class(&n.name))
+                .and_then(|n| super::unit::unit_class(patch, &n.name))
                 .map_or(0, |c| c.n_in);
             let mut ins = Vec::new();
             for e in 0..n_in {
@@ -3903,6 +3903,7 @@ fn bgm_units<'ctx>(
         &unsupported,
     )?;
     super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
+    super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.sr, patch, &plan, del_rt)?;
     sigs.unit = Some(plan);
     Ok(())
 }

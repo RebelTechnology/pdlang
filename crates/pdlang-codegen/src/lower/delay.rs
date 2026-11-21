@@ -380,7 +380,7 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         };
         // Cycle 123 (w3-adcorder, R1): `adc~` is a DSP object with no signal inlet (d_dac.c `adc_new`), so it
         // is a source of its canvas's sort in creation order like any `~` object; every outlet is a signal.
-        if !let_src && s != "adc~" && !pd_order_src(s, true) {
+        if !let_src && s != "adc~" && !pd_order_src(patch, s, true) {
             return Err(format!(
                 "{} (node {}): under -fcompat=libpd or pdlang its minimum delay follows Pd's DSP sort order; the \
                  connection from {} (node {}) into node {} is not modelled (B105 step 4, cycle 105)",
@@ -638,7 +638,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
     let pick = left
         .iter()
         .copied()
-        .find(|o| super::unit::unit_class(name_of(*o)).is_some())
+        .find(|o| super::unit::unit_class(patch, name_of(*o)).is_some())
         .or_else(|| left.iter().copied().find(|o| on_loop(*o)))
         .unwrap_or(left[0]);
     Err(format!(
@@ -653,10 +653,10 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
 /// `tabread~` / `tabread4~` (one signal outlet each). Every other caller keeps its order (no other row moves).
 /// Cycle 148 (w1-tabosc): and `tabosc4~` (one signal outlet). Cycle 149 (w1-tabplay): and `tabplay~` (its signal
 /// outlet; a connected right outlet is refused before any order is asked for). And `tabreceive~` (one signal outlet).
-fn pd_order_src(s: &str, tab: bool) -> bool {
+fn pd_order_src(patch: &Patch, s: &str, tab: bool) -> bool {
     pdlang_control::control::is_signal_only_outlet_class(s)
         || matches!(s, "log~" | "slop~")
-        || super::unit::unit_class(s).is_some()
+        || super::unit::unit_class(patch, s).is_some()
         || (tab
             && matches!(
                 s,
@@ -713,7 +713,7 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         if !s.ends_with('~') || ctl_outlet(s, e.src_outlet) {
             continue;
         }
-        if !pd_order_src(s, tab) || !is_dsp(e.dst_node) {
+        if !pd_order_src(patch, s, tab) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
@@ -806,7 +806,7 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         if !let_src && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
             continue;
         }
-        if (!let_src && !pd_order_src(s, tab)) || !is_dsp(e.dst_node) {
+        if (!let_src && !pd_order_src(patch, s, tab)) || !is_dsp(e.dst_node) {
             return None;
         }
         if name_of(e.dst_node) == "delread~" {
