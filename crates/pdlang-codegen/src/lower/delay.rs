@@ -669,7 +669,9 @@ fn pd_order_src(patch: &Patch, s: &str, tab: bool) -> bool {
 /// `outlet_new(&s_bang)`). A `bang~` has no signal outlet: it is a source of the sort at its own place, as Pd's
 /// `CLASS_MAINSIGNALIN` object with no signal connection is.
 fn ctl_outlet(s: &str, o: usize) -> bool {
-    matches!(s, "snapshot~" | "threshold~" | "env~" | "bang~") || (s == "tabplay~" && o == 1)
+    matches!(s, "snapshot~" | "threshold~" | "env~" | "bang~")
+        || (s == "tabplay~" && o == 1)
+        || pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&s)
 }
 
 /// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the

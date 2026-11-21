@@ -138,9 +138,10 @@ pub use classes::B50_NOT_LOWERED;
 pub(crate) use classes::{check_hvcc_rejects, check_lowered_classes_opts};
 pub use classes::{
     check_lowered_classes_env, check_sig_subpatch, is_signal_only_outlet_class, HVCC_REJECTS,
-    PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_EXTERNALS, SIGSUB_DELAY_CLASSES,
-    SIGSUB_SENDRECV_CLASSES,
+    is_lowered_external, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_EXTERNALS,
+    PD_LOWERED_MIXED_EXTERNALS, SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
 };
+pub use ext_q::ext_boxes;
 #[cfg(test)]
 pub(crate) use classes::{
     hvcc_class_source, HVCC_CLASSES_LIBS, SIGSUB_EMPTY_OUTLET_REFUSAL, SIGSUB_INNER_INLET_REFUSAL,

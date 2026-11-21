@@ -499,14 +499,10 @@ fn build_graph_module_inner<'ctx>(
     let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
-    super::unit::ext::emit_ctl_init(
-        ir.ctx,
-        ir.module,
-        ir.builder,
-        ir.sr,
-        patch,
-        srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
-    )?;
+    // A patch with units made its externals with them; one with only control classes makes them here.
+    if sigs.unit.is_none() {
+        super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.sr, patch, None)?;
+    }
     let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
     bgm_ctl_tables(ir, patch, &srp)?;
     bgm_finish(
@@ -970,6 +966,16 @@ fn bgm_feedback_close(
     // sample's value, pre-seeded at the sample start), and a var's input can reach more delay reads; the two loops
     // therefore repeat until neither grows (a patch with no `s~` / `r~` or no delay line runs each loop once, as before).
     loop {
+        // A unit with no signal outlet (`avg~`, a C external) is read by no tree, so no walk reaches it: it is a sink,
+        // instantiated and run each tick whether or not anything reads it, as Pd's DSP chain runs it.
+        for n in &patch.nodes {
+            let sink = n.kind == pdparse::NodeKind::Object
+                && patch.compat.follows_pd()
+                && super::unit::unit_class(patch, &n.name).is_some_and(|c| c.n_out == 0);
+            if sink && !srp.units.borrow().contains(&n.index) {
+                srp.units.borrow_mut().push(n.index);
+            }
+        }
         while fb.var_inputs.len() < srp.vars.borrow().len() {
             let s = srp.vars.borrow()[fb.var_inputs.len()];
             fb.var_inputs.push(resolve_signal(
@@ -3914,7 +3920,14 @@ fn bgm_units<'ctx>(
         &unsupported,
     )?;
     super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
-    super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.sr, patch, &plan, del_rt)?;
+    super::unit::ext::emit_init(
+        ir.ctx,
+        ir.module,
+        ir.builder,
+        ir.sr,
+        patch,
+        Some((&plan, del_rt)),
+    )?;
     sigs.unit = Some(plan);
     Ok(())
 }

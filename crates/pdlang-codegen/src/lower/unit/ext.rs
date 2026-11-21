@@ -8,17 +8,21 @@
 //! `pdshim.c` and the external's C. The `pdlang_ext_*` names belong to the shim, so `--symbol-prefix` does not touch
 //! them.
 //!
-//! `pdlang_init` makes the instances, in the order of their boxes' node indices (the shim numbers them as they are
-//! created, and [`UnitInst::ext_inst`](super::UnitInst) is that number):
+//! `pdlang_init` makes the instances of every external box of the patch, units and control classes alike, in the order
+//! of their boxes' node indices (the shim numbers them as they are created: that number is
+//! [`UnitInst::ext_inst`](super::UnitInst) and the `inst` of a queue `ExtCall`):
 //!
 //! ```text
 //! pdlang_ext_start(sr)                       a fresh shim at the ctx's sample rate, 64-sample blocks
+//! pdlang_ext_set_heap(bytes)                 only a patch with a control class: the sum of the instances' heaps
 //! pdlang_ext_setup(<class>_setup)            once per class, in the order the instances first use them
 //! pdlang_ext_new_floats(class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
-//! pdlang_ext_dsp(inst, vecs, nvecs)          per instance: its signal vectors (inputs first, then outputs)
+//! pdlang_ext_dsp(inst, vecs, nvecs)          per unit: its signal vectors (inputs first, then outputs)
 //! ```
 //!
-//! and `pdlang_process` calls `pdlang_ext_perform(inst)` once per tick where an emitted body would run. The let kinds
+//! and `pdlang_process` calls `pdlang_ext_perform(inst)` once per tick where an emitted body would run. A unit with no
+//! signal outlet (`avg~`) is a sink: no tree reads it, so `bgm_feedback_close` (`lower/build.rs`) adds it to the units
+//! itself and it runs once per tick in Pd's DSP order whether or not anything reads it. The let kinds
 //! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
 //! zero). The shim keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
 //! `pdlang_init`, and it keeps one global state: a process holds one ctx with externals.
@@ -31,13 +35,17 @@ use crate::lower::{entry_alloca, Builder, Context, DelayRt, Module, Patch};
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
-use pdlang_control::control::{ext_class, ExtClass};
+use pdlang_control::control::{
+    ext_boxes, ext_class, ExtClass, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
+};
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
-/// The externals the lowering builds a unit for: every one has all signal lets (the unit's inlets and outlets are the
-/// signal inlets and outlets in order) and no clock or outlet emission from `perform`. The control layer's class check
-/// reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]).
-const LOWERED: [&str; 18] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+/// The externals the lowering builds a unit for: the unit's inlets and outlets are the descriptor's signal inlets and
+/// outlets in order, and there is no clock or outlet emission from `perform`. All have only signal lets but those of
+/// [`PD_LOWERED_MIXED_EXTERNALS`] (`avg~`: a control outlet the run-time queue's `ExtCall` drives). The control layer's
+/// class check reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]) but for
+/// the `bang` of a mixed class.
+const LOWERED: [&str; 19] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -79,6 +87,23 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
     }
 }
 
+/// Is `e` a call of a mixed class's method: a message that is provably a bang into inlet 0 of an `avg~`? It stays an edge
+/// into the box, which the run-time queue turns into the class's `bang` ([`pdlang_control::control::QStmt::ExtCall`]); no
+/// constant signal comes of it.
+fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
+    let Some(dst) = patch.node(e.dst_node) else {
+        return false;
+    };
+    if e.dst_inlet != 0 || !PD_LOWERED_MIXED_EXTERNALS.contains(&dst.name.as_str()) {
+        return false;
+    }
+    patch.node(e.src_node).is_some_and(|s| {
+        !sig_src_node(s)
+            && (non_float_message(s, e.src_outlet).as_deref() == Some("a bang")
+                || (s.kind == NodeKind::Placeholder && s.name == "msg" && s.body == ["bang"]))
+    })
+}
+
 /// libpd / pdlang mode: the control edges into the signal inlets of a lowered external. Pd's rule (`inlet_float` and
 /// `obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 126-131 and 929-946): a float into a signal inlet sets that
 /// inlet's scalar, the constant signal it reads when no signal is connected. That holds for the main inlet
@@ -106,7 +131,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
             let into: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet)
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet && !is_call_edge(patch, e))
                 .collect();
             let mut control = 0;
             for e in &into {
@@ -147,14 +172,15 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
             body: Vec::new(),
         });
         // the var -> inlet connection first, then every re-pointed message connection, in the inlet's order
-        let moved: Vec<Edge> = p
+        let moved: Vec<Edge> = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == unit && e.dst_inlet == inlet)
+            .filter(|e| e.dst_node == unit && e.dst_inlet == inlet && !is_call_edge(patch, e))
             .cloned()
             .collect();
-        p.edges
-            .retain(|e| !(e.dst_node == unit && e.dst_inlet == inlet));
+        p.edges.retain(|e| {
+            !(e.dst_node == unit && e.dst_inlet == inlet) || is_call_edge(patch, e)
+        });
         p.edges.push(Edge {
             src_node: next,
             src_outlet: 0,
@@ -206,26 +232,23 @@ pub(in crate::lower) fn emit_perform<'ctx>(
         .unwrap();
 }
 
-/// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position after the unit buffers are
-/// allocated. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats, is refused.
+/// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
+/// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
+/// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats, is
+/// refused. The instance number of a box is its index in the list `ext_boxes` gives (the control crate's), which is the
+/// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`.
 pub(in crate::lower) fn emit_init<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     sr: FloatValue<'ctx>,
     patch: &Patch,
-    plan: &UnitPlan,
-    dl: &DelayRt<'ctx>,
+    units: Option<(&UnitPlan, &DelayRt<'ctx>)>,
 ) -> Result<(), String> {
-    let mut exts: Vec<(usize, &super::UnitInst)> = plan
-        .units
-        .iter()
-        .filter_map(|u| u.ext_inst.map(|k| (k, u)))
-        .collect();
-    if exts.is_empty() {
+    let boxes = ext_boxes(patch)?;
+    if boxes.is_empty() {
         return Ok(());
     }
-    exts.sort_by_key(|(k, _)| *k);
     let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
     let ptr = ctx.ptr_type(AddressSpace::default());
     let host = |name: &str, ty: inkwell::types::FunctionType<'ctx>| host_fn(module, name, || ty);
@@ -234,182 +257,25 @@ pub(in crate::lower) fn emit_init<'ctx>(
     builder
         .build_call(start, &[sr.into()], "ext.start")
         .unwrap();
-
-    let setup = host("pdlang_ext_setup", i32t.fn_type(&[ptr.into()], false));
-    let mut done: Vec<&str> = Vec::new();
-    let mut classes: Vec<(&'static ExtClass, &pdlang_front::pdparse::Node)> = Vec::new();
-    for (_, u) in &exts {
-        let node = patch
-            .node(u.node)
-            .ok_or_else(|| format!("node {} is not a box", u.node))?;
-        let cls = lowered_class(patch, &node.name)
-            .ok_or_else(|| format!("{} (node {}) is not a lowered external", node.name, u.node))?;
-        classes.push((cls, node));
-        if !done.contains(&cls.name.as_str()) {
-            done.push(cls.name.as_str());
-            let f = host_fn(module, &cls.setup, || voidt.fn_type(&[], false));
-            builder
-                .build_call(
-                    setup,
-                    &[f.as_global_value().as_pointer_value().into()],
-                    "ext.setup",
-                )
-                .unwrap();
-        }
-    }
-
-    let new_floats = host(
-        "pdlang_ext_new_floats",
-        i32t.fn_type(
-            &[ptr.into(), i32t.into(), ptr.into(), ptr.into(), ptr.into()],
-            false,
-        ),
-    );
-    let dsp = host(
-        "pdlang_ext_dsp",
-        i32t.fn_type(&[i32t.into(), ptr.into(), i32t.into()], false),
-    );
-    for ((k, u), (cls, node)) in exts.iter().zip(&classes) {
-        cls.check_creation(&node.args)?;
-        cls.heap_ctor_bytes(&node.args)?;
-        let mut floats: Vec<f64> = Vec::new();
-        for a in &node.args {
-            match a {
-                Arg::Num(v) => floats.push(*v),
-                Arg::Sym(s) => {
-                    return Err(format!(
-                    "`{}` (node {}): the symbol argument `{}` is not lowered for a C external yet",
-                    cls.name, u.node, s
-                ))
-                }
-            }
-        }
-        let str_ptr = |text: &str, what: &str| {
-            builder
-                .build_global_string_ptr(text, &format!("ext{}.{}", k, what))
-                .unwrap()
-                .as_pointer_value()
-        };
-        let args_ptr = if floats.is_empty() {
-            ptr.const_null()
-        } else {
-            let arr = entry_alloca(
-                builder,
-                f64t.array_type(floats.len() as u32),
-                &format!("ext{}.args", k),
-            );
-            for (i, v) in floats.iter().enumerate() {
-                let slot = unsafe {
-                    builder.build_in_bounds_gep(
-                        f64t,
-                        arr,
-                        &[i32t.const_int(i as u64, false)],
-                        "ext.arg",
-                    )
-                }
-                .unwrap();
-                builder.build_store(slot, f64t.const_float(*v)).unwrap();
-            }
-            arr
-        };
-        let call_args: [BasicMetadataValueEnum<'ctx>; 5] = [
-            str_ptr(&cls.name, "class").into(),
-            i32t.const_int(floats.len() as u64, false).into(),
-            args_ptr.into(),
-            str_ptr(&ExtClass::let_kinds(&cls.inlets), "in").into(),
-            str_ptr(&ExtClass::let_kinds(&cls.outlets), "out").into(),
-        ];
-        builder
-            .build_call(new_floats, &call_args, "ext.new")
-            .unwrap();
-    }
-    for (k, u) in &exts {
-        let n_vecs = u.class.n_in + u.class.n_out;
-        let vecs = entry_alloca(
-            builder,
-            ptr.array_type(n_vecs as u32),
-            &format!("ext{}.vecs", k),
-        );
-        let bufs = dl.unit_in[u.in_base..u.in_base + u.class.n_in]
-            .iter()
-            .chain(&dl.unit_out[u.out_base..u.out_base + u.class.n_out]);
-        for (i, b) in bufs.enumerate() {
-            let slot = unsafe {
-                builder.build_in_bounds_gep(
-                    ptr,
-                    vecs,
-                    &[i32t.const_int(i as u64, false)],
-                    "ext.vec",
-                )
-            }
-            .unwrap();
-            builder.build_store(slot, *b).unwrap();
-        }
+    // A patch whose externals allocate when a message arrives (a control class) gets the heap the descriptors allow its
+    // instances, so a message that would grow one past its cap is dropped; a patch of signal units keeps the default.
+    if boxes
+        .iter()
+        .any(|e| PD_LOWERED_CONTROL_EXTERNALS.contains(&e.class.as_str()))
+    {
+        let set_heap = host("pdlang_ext_set_heap", voidt.fn_type(&[i32t.into()], false));
+        let heap = boxes.iter().fold(0u32, |n, e| n.saturating_add(e.heap));
         builder
             .build_call(
-                dsp,
-                &[
-                    i32t.const_int(*k as u64, false).into(),
-                    vecs.into(),
-                    i32t.const_int(n_vecs as u64, false).into(),
-                ],
-                "ext.dsp",
+                set_heap,
+                &[i32t.const_int(heap as u64, false).into()],
+                "ext.heap",
             )
             .unwrap();
     }
-    Ok(())
-}
-
-/// `pdlang_init`'s sequence for the control externals the run-time queue calls ([`QueuePlan::exts`]), the signal ones'
-/// without the signal vectors: a fresh shim, the class's `setup` once, one `pdlang_ext_new_floats` per box in box
-/// order, so the shim's instance numbers are the plan's `QStmt::ExtCall::inst`. A patch that also holds a signal
-/// external (whose unit init numbers its own instances first) is refused by name.
-pub(in crate::lower) fn emit_ctl_init<'ctx>(
-    ctx: &'ctx Context,
-    module: &Module<'ctx>,
-    builder: &Builder<'ctx>,
-    sr: FloatValue<'ctx>,
-    patch: &Patch,
-    queue: Option<&pdlang_control::control::QueuePlan>,
-) -> Result<(), String> {
-    let Some(q) = queue.filter(|q| !q.exts.is_empty()) else {
-        return Ok(());
-    };
-    if let Some(n) = patch
-        .nodes
-        .iter()
-        .find(|n| n.kind == NodeKind::Object && lowered_class(patch, &n.name).is_some())
-    {
-        return Err(format!(
-            "control: `{}` (node {}): a patch with both a signal external and a control external is not lowered yet",
-            n.name, n.index
-        ));
-    }
-    let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
-    let ptr = ctx.ptr_type(AddressSpace::default());
-    let start = host_fn(module, "pdlang_ext_start", || {
-        voidt.fn_type(&[f64t.into()], false)
-    });
-    builder
-        .build_call(start, &[sr.into()], "ext.start")
-        .unwrap();
-    // the heap the descriptors allow the instances, so a message that would grow one past its cap is dropped
-    let set_heap = host_fn(module, "pdlang_ext_set_heap", || {
-        voidt.fn_type(&[i32t.into()], false)
-    });
-    let heap = q.exts.iter().fold(0u32, |n, e| n.saturating_add(e.heap));
-    builder
-        .build_call(
-            set_heap,
-            &[i32t.const_int(heap as u64, false).into()],
-            "ext.heap",
-        )
-        .unwrap();
-    let setup = host_fn(module, "pdlang_ext_setup", || {
-        i32t.fn_type(&[ptr.into()], false)
-    });
+    let setup = host("pdlang_ext_setup", i32t.fn_type(&[ptr.into()], false));
     let mut done: Vec<&str> = Vec::new();
-    for e in &q.exts {
+    for e in &boxes {
         if !done.contains(&e.class.as_str()) {
             done.push(e.class.as_str());
             let f = host_fn(module, &e.setup, || voidt.fn_type(&[], false));
@@ -422,13 +288,14 @@ pub(in crate::lower) fn emit_ctl_init<'ctx>(
                 .unwrap();
         }
     }
-    let new_floats = host_fn(module, "pdlang_ext_new_floats", || {
+    let new_floats = host(
+        "pdlang_ext_new_floats",
         i32t.fn_type(
             &[ptr.into(), i32t.into(), ptr.into(), ptr.into(), ptr.into()],
             false,
-        )
-    });
-    for (k, e) in q.exts.iter().enumerate() {
+        ),
+    );
+    for (k, e) in boxes.iter().enumerate() {
         let str_ptr = |text: &str, what: &str| {
             builder
                 .build_global_string_ptr(text, &format!("ext{}.{}", k, what))
@@ -468,6 +335,53 @@ pub(in crate::lower) fn emit_ctl_init<'ctx>(
             .build_call(new_floats, &call_args, "ext.new")
             .unwrap();
     }
+    let Some((plan, dl)) = units else {
+        return Ok(());
+    };
+    let mut exts: Vec<(usize, &super::UnitInst)> = plan
+        .units
+        .iter()
+        .filter_map(|u| u.ext_inst.map(|k| (k, u)))
+        .collect();
+    exts.sort_by_key(|(k, _)| *k);
+    let dsp = host(
+        "pdlang_ext_dsp",
+        i32t.fn_type(&[i32t.into(), ptr.into(), i32t.into()], false),
+    );
+    for (k, u) in &exts {
+        let n_vecs = u.class.n_in + u.class.n_out;
+        let vecs = entry_alloca(
+            builder,
+            ptr.array_type(n_vecs as u32),
+            &format!("ext{}.vecs", k),
+        );
+        let bufs = dl.unit_in[u.in_base..u.in_base + u.class.n_in]
+            .iter()
+            .chain(&dl.unit_out[u.out_base..u.out_base + u.class.n_out]);
+        for (i, b) in bufs.enumerate() {
+            let slot = unsafe {
+                builder.build_in_bounds_gep(
+                    ptr,
+                    vecs,
+                    &[i32t.const_int(i as u64, false)],
+                    "ext.vec",
+                )
+            }
+            .unwrap();
+            builder.build_store(slot, *b).unwrap();
+        }
+        builder
+            .build_call(
+                dsp,
+                &[
+                    i32t.const_int(*k as u64, false).into(),
+                    vecs.into(),
+                    i32t.const_int(n_vecs as u64, false).into(),
+                ],
+                "ext.dsp",
+            )
+            .unwrap();
+    }
     Ok(())
 }
 
@@ -496,7 +410,11 @@ mod tests {
             let b = super::super::unit_class(&p, "bob~").expect("a unit");
             assert_eq!((b.n_in, b.n_out), (3, 1));
             assert!(matches!(b.body, UnitBody::External));
-            assert!(super::super::unit_class(&p, "avg~").is_none());
+            // `avg~` is a unit with no signal outlet; `peakamp~` (a clock) is still no unit
+            let a = super::super::unit_class(&p, "avg~").expect("a unit");
+            assert_eq!((a.n_in, a.n_out), (1, 0));
+            assert!(matches!(a.body, UnitBody::External));
+            assert!(super::super::unit_class(&p, "peakamp~").is_none());
         }
         let hv = patch(CompatMode::Hvcc);
         assert!(super::super::unit_class(&hv, "lrshift~").is_none());
@@ -579,17 +497,24 @@ mod tests {
     }
 
     #[test]
-    fn every_lowered_external_has_only_signal_lets_and_no_run_time_machinery() {
+    fn every_lowered_external_has_only_signal_lets_but_a_mixed_one_and_no_run_time_machinery() {
+        assert_eq!(LOWERED.len(), 19);
         for name in LOWERED {
             let c = ext_class(name).expect("has a descriptor");
             assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
             assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
-            assert_eq!(
-                ExtClass::signal_lets(&c.outlets),
-                c.outlets.len(),
-                "{}",
-                name
-            );
+            if PD_LOWERED_MIXED_EXTERNALS.contains(&name) {
+                // `avg~`: a signal inlet, one control outlet, the `bang` method
+                assert_eq!(ExtClass::signal_lets(&c.outlets), 0, "{}", name);
+                assert!(c.methods.iter().any(|m| m == "bang"), "{}", name);
+            } else {
+                assert_eq!(
+                    ExtClass::signal_lets(&c.outlets),
+                    c.outlets.len(),
+                    "{}",
+                    name
+                );
+            }
             assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
         }
     }
@@ -1088,14 +1013,123 @@ mod tests {
         assert!(module_text(CHOICE, CompatMode::Hvcc).is_err());
     }
 
+    /// `choice` (a control class), `lrshift~` (a unit) and `avg~` (both) in one patch: one numbering in node order, so
+    /// `choice` is instance 0, `lrshift~` 1 and `avg~` 2 in the init sequence, in the unit calls and in the `ExtCall`s.
+    const MIXED: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 phasor~ 100;\n#X obj 0 120 lrshift~ 3;\n#X obj 0 150 avg~;\n#X obj 0 180 dac~;\n#X obj 0 210 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 7 0;\n#X connect 3 0 4 0;\n#X connect 4 0 6 0;\n#X connect 4 0 5 0;\n#X connect 0 0 5 0;\n#X connect 5 0 7 0;\n";
+
     #[test]
-    fn a_signal_and_a_control_external_in_one_patch_are_refused_by_name() {
-        let both = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 phasor~ 100;\n#X obj 0 120 lrshift~ 3;\n#X obj 0 150 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
-        let e = module_text(both, CompatMode::Pdlang).expect_err("refused");
-        assert!(
-            e.contains("`lrshift~`") && e.contains("both a signal external and a control external"),
-            "{}",
-            e
-        );
+    fn a_signal_a_control_and_a_mixed_external_share_one_numbering() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(MIXED, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            // one start, the heap of the control class, one setup per class, three instances, two `dsp` (the units)
+            assert_eq!(init.matches("@pdlang_ext_start(").count(), 1);
+            assert_eq!(init.matches("@pdlang_ext_set_heap(").count(), 1);
+            assert_eq!(init.matches("@pdlang_ext_setup(").count(), 3);
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 3);
+            assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
+            for (k, class) in ["choice", "lrshift~", "avg~"].iter().enumerate() {
+                assert!(
+                    ir.contains(&format!("@ext{}.class = private unnamed_addr constant [{} x i8] c\"{}\\00\"", k, class.len() + 1, class)),
+                    "box {} is {}",
+                    k,
+                    class
+                );
+            }
+            // the units: lrshift~ (1) then avg~ (2, it reads lrshift~'s output)
+            let process = function(&ir, "pdlang_process");
+            let performs: Vec<&str> = process
+                .lines()
+                .filter(|l| l.contains("@pdlang_ext_perform("))
+                .collect();
+            assert_eq!(performs.len(), 2, "{:?}", performs);
+            assert!(performs[0].contains("i32 1") && performs[1].contains("i32 2"));
+            // the calls: choice's list (instance 0, method 3, three floats) and avg~'s bang (instance 2, method 0)
+            let calls: Vec<&str> = ir
+                .lines()
+                .filter(|l| l.contains("call i32 @pdlang_ext_call_f("))
+                .collect();
+            assert_eq!(calls.len(), 2, "{:?}", calls);
+            assert!(
+                calls.iter().any(|l| l.contains("i32 0, i32 3, i32 3,")),
+                "{:?}",
+                calls
+            );
+            assert!(
+                calls.iter().any(|l| l.contains("i32 2, i32 0, i32 0,")),
+                "{:?}",
+                calls
+            );
+        }
+    }
+
+    /// A unit with no signal outlet is instantiated and run once per tick whether or not anything reads it, in Pd's DSP
+    /// order: `avg~` before `lrshift~` or after it, by which `phasor~` connection was made first.
+    #[test]
+    fn a_sink_unit_is_called_once_per_tick_in_the_dsp_order() {
+        let src = |avg_first: bool| {
+            let (a, b) = if avg_first { (1, 2) } else { (2, 1) };
+            format!("#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 avg~;\n#X obj 0 60 lrshift~ 3;\n#X obj 0 90 dac~;\n#X connect 0 0 {} 0;\n#X connect 0 0 {} 0;\n#X connect 2 0 3 0;\n#X connect 0 0 3 1;\n", a, b)
+        };
+        let mut seen: Vec<Vec<usize>> = Vec::new();
+        for avg_first in [true, false] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let text = src(avg_first);
+                let mut p = pdparse::parse_patch(&text).expect("parses");
+                p.compat = mode;
+                // the chain order Pd's sort gives the two boxes (avg~ is node 1, lrshift~ node 2; instances 0 and 1)
+                let order = crate::lower::delay::pd_dsp_order(&p).expect("modelled");
+                let want: Vec<usize> = order
+                    .iter()
+                    .filter(|n| **n == 1 || **n == 2)
+                    .map(|n| *n - 1)
+                    .collect();
+                assert_eq!(want.len(), 2, "{:?}", order);
+                let ir = module_text(&text, mode).expect("lowers");
+                let process = function(&ir, "pdlang_process");
+                let got: Vec<usize> = process
+                    .lines()
+                    .filter(|l| l.contains("@pdlang_ext_perform("))
+                    .map(|l| {
+                        if l.contains("i32 0") {
+                            0
+                        } else {
+                            1
+                        }
+                    })
+                    .collect();
+                assert_eq!(got, want, "avg~ first: {}, {:?}", avg_first, mode);
+                seen.push(got);
+            }
+        }
+        assert_ne!(seen[0], seen[2], "the two connection orders differ in Pd's chain");
+    }
+
+    /// A patch whose only unit is a sink still builds the cut tick; with nothing wired to its outlet there is no
+    /// output of the unit and no crash, and an input nothing reaches is zero.
+    #[test]
+    fn a_sink_unit_alone_builds_the_cut_tick() {
+        let one = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 2 0;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for text in [one, none] {
+                let ir = module_text(text, mode).expect("lowers");
+                let process = function(&ir, "pdlang_process");
+                assert_eq!(process.matches("@pdlang_ext_perform(").count(), 1);
+                let init = function(&ir, "pdlang_init_blocks");
+                assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn avg_is_refused_in_hvcc_mode_and_peakamp_stays_refused_by_name() {
+        let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        assert!(module_text(hv, CompatMode::Hvcc).is_err());
+        let peak = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let e = module_text(peak, mode).expect_err("refused");
+            assert!(e.contains("peakamp~") && e.contains("does not lower externals yet"), "{}", e);
+        }
     }
 }

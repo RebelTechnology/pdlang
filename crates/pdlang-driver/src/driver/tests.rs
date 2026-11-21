@@ -1747,10 +1747,7 @@ fn ext_patch(obj: &str) -> String {
 #[test]
 fn an_external_class_passes_the_class_check_in_the_pd_modes_and_stops_at_the_lowering() {
     let d = Dir::new("ext_pd");
-    for (obj, class, setup) in [
-        ("avg~", "avg~", "avg_tilde_setup"),
-        ("peakamp~ 10", "peakamp~", "peakamp_tilde_setup"),
-    ] {
+    for (obj, class, setup) in [("peakamp~ 10", "peakamp~", "peakamp_tilde_setup")] {
         let pd = d.write("p.pd", &ext_patch(obj));
         for mode in ["libpd", "pdlang"] {
             let (rc, out, err) = drive(&[
@@ -1772,6 +1769,19 @@ fn an_external_class_passes_the_class_check_in_the_pd_modes_and_stops_at_the_low
             );
             assert!(err.contains(&want), "{} {}: {}", mode, obj, err);
         }
+    }
+}
+
+/// `avg~`, lowered in the pd modes (a unit with no signal outlet whose `bang` the queue calls), compiles; `peakamp~`
+/// (a clock) is the class that still stops at the lowering.
+#[test]
+fn avg_compiles_in_the_pd_modes() {
+    let d = Dir::new("ext_avg");
+    let pd = d.write("p.pd", &ext_patch("avg~"));
+    for mode in ["libpd", "pdlang"] {
+        let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(out.is_empty(), "{}", out);
     }
 }
 

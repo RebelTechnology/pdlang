@@ -24,7 +24,8 @@
 
 use super::ext::{ext_class, ExtClass, Let};
 use super::{
-    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QSim, QStmt, PD_LOWERED_CONTROL_EXTERNALS, QV,
+    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QSim, QStmt, PD_LOWERED_CONTROL_EXTERNALS,
+    PD_LOWERED_MIXED_EXTERNALS, QV,
 };
 use std::cell::RefCell;
 
@@ -57,19 +58,62 @@ thread_local! {
     static BUSY: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Is `n` a box of a C external the queue calls?
+/// Is `n` a box of a C external the queue can call: a control class ([`PD_LOWERED_CONTROL_EXTERNALS`]) or a mixed one
+/// ([`PD_LOWERED_MIXED_EXTERNALS`], a unit too)?
 pub(crate) fn is_pd_ext_box(n: &Node) -> bool {
-    n.kind == NodeKind::Object && PD_LOWERED_CONTROL_EXTERNALS.contains(&n.name.as_str())
+    n.kind == NodeKind::Object
+        && (PD_LOWERED_CONTROL_EXTERNALS.contains(&n.name.as_str())
+            || PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str()))
 }
 
-/// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode). A box whose creation arguments
-/// Pd would not accept, or that the shim cannot take as floats, is refused here, reached or not.
-pub(super) fn ext_plan(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
+/// Is `n` a box the queue must exist for in `p`: a control class, or a mixed one a message edge reaches (a source that is
+/// no signal object, which `avg~`'s `bang` comes from)? A mixed box nothing calls is a unit alone.
+pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
+    is_pd_ext_box(n)
+        && (PD_LOWERED_CONTROL_EXTERNALS.contains(&n.name.as_str())
+            || p.edges.iter().any(|e| {
+                e.dst_node == n.index
+                    && p.node(e.src_node)
+                        .is_some_and(|s| !crate::pdparse::sig_src_node(s))
+            }))
+}
+
+/// Each C external box of `p` -> its instance number: its position in [`ext_boxes`] (none in hvcc mode).
+pub(super) fn ext_numbers(p: &super::Patch) -> std::collections::HashMap<usize, u32> {
+    if !p.compat.follows_pd() {
+        return std::collections::HashMap::new();
+    }
+    let mut boxes: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| is_pd_lowered_box(n))
+        .map(|n| n.index)
+        .collect();
+    boxes.sort_unstable();
+    boxes
+        .into_iter()
+        .enumerate()
+        .map(|(k, n)| (n, k as u32))
+        .collect()
+}
+
+/// Is `n` a box of a C external with an instance in the shim: a unit, a control class or both?
+fn is_pd_lowered_box(n: &Node) -> bool {
+    n.kind == NodeKind::Object && super::is_lowered_external(&n.name)
+}
+
+/// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
+/// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
+/// and in the init sequence. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats,
+/// is refused here, reached or not.
+pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     if !p.compat.follows_pd() {
         return Ok(Vec::new());
     }
     let mut v = Vec::new();
-    for n in p.nodes.iter().filter(|n| is_pd_ext_box(n)) {
+    let mut boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_pd_lowered_box(n)).collect();
+    boxes.sort_by_key(|n| n.index);
+    for n in boxes {
         let cls =
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
@@ -78,7 +122,16 @@ pub(super) fn ext_plan(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
         for a in &n.args {
             match a {
                 Arg::Num(x) => creation.push(*x),
-                Arg::Sym(_) => return Err(cerr(n, PD_EXT_ARGS_REFUSAL)),
+                Arg::Sym(_) if is_pd_ext_box(n) => return Err(cerr(n, PD_EXT_ARGS_REFUSAL)),
+                Arg::Sym(s) => {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "the symbol argument `{}` is not lowered for a C external yet",
+                            s
+                        ),
+                    ))
+                }
             }
         }
         v.push(super::QExt {
@@ -210,7 +263,11 @@ impl<'a> QSim<'a> {
         if inlet >= cls.inlets.len() {
             return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
         }
-        if inlet != 0 || cls.inlets[inlet] != Let::Control(None) {
+        // A mixed class's methods hang on its main signal inlet (`avg~`: `bang` into the signal inlet); a float there is
+        // the unit's constant signal, which the lowering routes around the box, so only the messages the class has a
+        // method for reach it.
+        let mixed = PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str());
+        if inlet != 0 || !(cls.inlets[inlet] == Let::Control(None) || (mixed && cls.inlets[0] == Let::Signal)) {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {

@@ -1452,13 +1452,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         // loop only for the widened poly counting-loop shape, never for an exactly-unrollable recursion.
         allow_loops: loops_on(),
         active: Vec::new(),
-        ext_inst: p
-            .nodes
-            .iter()
-            .filter(|n| p.compat.follows_pd() && super::ext_q::is_pd_ext_box(n))
-            .enumerate()
-            .map(|(k, n)| (n.index, k as u32))
-            .collect(),
+        ext_inst: super::ext_q::ext_numbers(p),
     }
 }
 
@@ -2561,7 +2555,7 @@ fn bq_plan(
         sclock: patch.compat.deviates("sample-clock"),
         pd_osc_lo: pd_osc_lo_mode(patch),
         syms: sim.syms.names().to_vec(),
-        exts: super::ext_q::ext_plan(p)?,
+        exts: super::ext_q::ext_boxes(p)?,
     })
 }
 
@@ -2801,10 +2795,12 @@ pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
 }
 
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` object `s` that carries messages in libpd / pdlang mode although
-/// the class has a signal outlet: `tabplay~`'s right (done) outlet. (Every outlet of `snapshot~` / `env~` /
-/// `threshold~` is a control outlet: [`tabw_ctl_src`].)
+/// the class has a signal outlet: `tabplay~`'s right (done) outlet, and the only outlet of the mixed C external `avg~`
+/// (a `~` object whose outlet is a float message). (Every outlet of `snapshot~` / `env~` / `threshold~` is a control
+/// outlet: [`tabw_ctl_src`].)
 pub(crate) fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
-    s.kind == NodeKind::Object && s.name == "tabplay~" && o == 1
+    s.kind == NodeKind::Object
+        && ((s.name == "tabplay~" && o == 1) || super::PD_LOWERED_MIXED_EXTERNALS.contains(&s.name.as_str()))
 }
 
 /// Cycle 150 (w1-tabplaydone): a libpd / pdlang-mode `tabplay~` that the queue drives ([`q_tabplay_target`]) and whose
