@@ -1961,7 +1961,7 @@ pd_leg_check () {
       }
       print leg " (" mode "): rows at inf dB: " ninf " of " m "; at exactly the held dB: " nhold " of " m
       exit (bad > 0)
-    }' "$2"
+    }' "$3"
 }
 
 # pd_leg_run LEG PROBES BASELINES BAR BIN: the rows of every folder of PROBES (a space-separated list of dirs) through
