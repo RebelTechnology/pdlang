@@ -659,6 +659,19 @@ a `phasor~` over -60..60 dB and of a `sig~` constant (the class has no float met
 `phasewrap~` over +-7 with and without an argument and over +-1e6; `trunc~` with and without an argument; the three in series,
 `trunc~` after `lrshift~ 5`, a host message and a `[pd sub]`. Each is inf dB with a line-exact trace in libpd and pdlang mode.
 
+*Built (cycle 253).* Leg `externals-pd` holds 47 rows of prefix `p256` for the ten third-batch cyclone classes `maximum~`, `minimum~`,
+`rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~` (88 rows in all), judged against libpd running the
+real cyclone C in both pd modes: every row inf dB with a line-exact trace. None of the ten is defined by the image's libpd (`nm`), so
+the leg links their C into the oracle driver through `PDLANG_EXT_SETUPS` as for the first batch. The setups of `Clip~`, `Pow~`,
+`maximum~` and `minimum~` post six deprecation errors; `harness/pd_io_driver.c` drops the console posts made while the
+`PDLANG_EXT_SETUPS` calls run (a class's setup is not a patch's behaviour and pdlang runs none), and posts made later, by object
+creation, a method or the DSP, stay in the trace (with the window off, `PDLANG_KEEP_SETUP_POSTS=1`, 28 rows of the leg fail by those
+lines). The rows cover each class's creation argument alone, no argument, a signal over it, a `[loadbang]` float and a mid-run host
+float into an inlet, `noise~` sources, a divisor / modulus of 0, `Pow~` with a negative base, `downsamp~ 0` and 1000, `degrade~` at 1
+and 32 bits, `Clip~` with reversed bounds, a chain, a unit after `lrshift~ 5`, a host message and a `[pd sub]`. A float message into
+the MAIN inlet of a class without `CLASS_MAINSIGNALIN` (the five first-batch classes and eight of the ten) is a constant input in
+pdlang, while Pd posts `no method for 'float'` and drops it, so the wet channel differs: `docs/DESIGN-compat.md` `float-main-inlet`.
+
 **DE5 (~150): the control seam and `choice`.** Needs DE3 (the block layout) and DE4 (the leg). Pd rule: `src/m_class.c:298-390`
 (default methods), `src/m_obj.c:601-610` (`outlet_float` depth first). Owned: `control/queue.rs`, `qsim.rs`, `build_queue.rs`,
 `bounds.rs`, `range.rs`, `t4.rs`, `text.rs`, `control/ext_q.rs` (new), `control.rs`, `lower/queue_gen.rs`, `lower/queue_init.rs`,
