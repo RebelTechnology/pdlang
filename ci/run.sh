@@ -2026,7 +2026,7 @@ blockunit_pd () {
 
 # extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (the classes of
 # `PD_LOWERED_EXTERNALS`, crates/pdlang-control/src/control/classes.rs; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
-# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
+# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with every lowered class; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the
 # input pdlang itself renders for the probe with the external replaced by `*~ 1`. Every row must be audible and at least
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
