@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 258
+Last updated: cycle 259
 
 ## Legend
 
@@ -65,6 +65,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `zerox~` | zero-crossing count and marker (two signal outlets, creation volume), a cyclone C external run by the shim | subset | via audio | — |
 | `avg~` | mean of the input's absolute value since the last `bang`, a float out, a cyclone C external run by the shim | subset | pd only | pd only |
 | `peakamp~` | peak of the input's absolute value, a float out on a clock or a `bang`, a cyclone C external run by the shim | subset | pd only | pd only |
+| `onepole~` | one-pole low-pass, cutoff in Hz (argument or signal), a cyclone C external run by the shim | subset | via audio | — |
+| `lores~` | resonant low-pass, cutoff signal and resonance, a cyclone C external run by the shim | subset | via audio | — |
+| `reson~` | resonant band-pass, gain, centre frequency and Q, a cyclone C external run by the shim | subset | via audio | — |
+| `phaseshift~` | allpass phase shifter at a frequency and Q, a cyclone C external run by the shim | subset | via audio | — |
+| `deltaclip~` | limits the change from the previous sample between two bounds, a cyclone C external run by the shim | subset | via audio | — |
+| `round~` | rounds to the nearest multiple of its argument, a cyclone C external run by the shim | subset | via audio | — |
+| `cross~` | two-way crossover, low and high outlets at a cutoff, a cyclone C external run by the shim | subset | via audio | — |
+| `triangle~` | triangle wave from a 0 to 1 phase ramp, the peak position a scalar, a cyclone C external run by the shim | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -321,11 +329,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` `zerox~` in hvcc mode (an unknown class there) | refused |
 | `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
 | `peakamp~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
+| `onepole~` `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` in hvcc mode (an unknown class there) | refused |
 | A float on a second or third signal inlet of a lowered C external (`bob~` `maximum~` ...) is a constant signal; any other message is refused | PASS |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the shim-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence is the C, not libpd) | inf dB |
 | The ten third-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (21 rows; not libpd) | inf dB |
+| The eight fourth-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (41 rows; not libpd) | inf dB |
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`externals-pd`) | PASS |
@@ -352,6 +362,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `Clip~` as cyclone's own C: 7 rows inf dB vs libpd running the real C, reversed bounds, signals, host floats, both pd modes (`externals-pd`) | PASS |
 | `thresh~` as cyclone's own C: 5 rows inf dB vs libpd running the real C, hysteresis, noise, a host source, both pd modes (`externals-pd`) | PASS |
 | `degrade~` as cyclone's own C: 9 rows inf dB vs libpd running the real C, 1 and 32 bits, a rate past 1, signals, both pd modes (`externals-pd`) | PASS |
+| The eight fourth-batch cyclone classes as cyclone's own C: 54 rows inf dB vs libpd running the real C, traces line-exact, both pd modes | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`vanobj-pd`) | PASS |
