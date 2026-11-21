@@ -29,6 +29,9 @@ pub(super) fn pd_maxlog_f32() -> f32 {
     }
 }
 
+/// A C external's method call (`QStmt::ExtCall`) and the outlet and post hooks it hands the shim.
+mod ext;
+
 /// `-fprecision=single`'s control and expr sites: values, IR shape, `-fmath=host` imports, the default build unchanged.
 #[cfg(test)]
 #[path = "queue_gen/precision_tests.rs"]
@@ -2151,6 +2154,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         loc.insert(*c, v);
                     }
                 }
+                QStmt::ExtCall {
+                    inst,
+                    method,
+                    args,
+                    arms,
+                } => self.ext_call(*inst, *method, args, arms, loc),
                 QStmt::Recur(vals) => {
                     let (bh, slots) = self
                         .loops

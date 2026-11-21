@@ -499,6 +499,14 @@ fn build_graph_module_inner<'ctx>(
     let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
     bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
+    super::unit::ext::emit_ctl_init(
+        ir.ctx,
+        ir.module,
+        ir.builder,
+        ir.sr,
+        patch,
+        srp.ctl.as_ref().and_then(|c| c.queue.as_ref()),
+    )?;
     let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
     bgm_ctl_tables(ir, patch, &srp)?;
     bgm_finish(

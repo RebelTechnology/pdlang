@@ -360,6 +360,105 @@ pub(in crate::lower) fn emit_init<'ctx>(
     Ok(())
 }
 
+/// `pdlang_init`'s sequence for the control externals the run-time queue calls ([`QueuePlan::exts`]), the signal ones'
+/// without the signal vectors: a fresh shim, the class's `setup` once, one `pdlang_ext_new_floats` per box in box
+/// order, so the shim's instance numbers are the plan's `QStmt::ExtCall::inst`. A patch that also holds a signal
+/// external (whose unit init numbers its own instances first) is refused by name.
+pub(in crate::lower) fn emit_ctl_init<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    patch: &Patch,
+    queue: Option<&pdlang_control::control::QueuePlan>,
+) -> Result<(), String> {
+    let Some(q) = queue.filter(|q| !q.exts.is_empty()) else {
+        return Ok(());
+    };
+    if let Some(n) = patch
+        .nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Object && lowered_class(patch, &n.name).is_some())
+    {
+        return Err(format!(
+            "control: `{}` (node {}): a patch with both a signal external and a control external is not lowered yet",
+            n.name, n.index
+        ));
+    }
+    let (i32t, f64t, voidt) = (ctx.i32_type(), ctx.f64_type(), ctx.void_type());
+    let ptr = ctx.ptr_type(AddressSpace::default());
+    let start = host_fn(module, "pdlang_ext_start", || {
+        voidt.fn_type(&[f64t.into()], false)
+    });
+    builder
+        .build_call(start, &[sr.into()], "ext.start")
+        .unwrap();
+    let setup = host_fn(module, "pdlang_ext_setup", || {
+        i32t.fn_type(&[ptr.into()], false)
+    });
+    let mut done: Vec<&str> = Vec::new();
+    for e in &q.exts {
+        if !done.contains(&e.class.as_str()) {
+            done.push(e.class.as_str());
+            let f = host_fn(module, &e.setup, || voidt.fn_type(&[], false));
+            builder
+                .build_call(
+                    setup,
+                    &[f.as_global_value().as_pointer_value().into()],
+                    "ext.setup",
+                )
+                .unwrap();
+        }
+    }
+    let new_floats = host_fn(module, "pdlang_ext_new_floats", || {
+        i32t.fn_type(
+            &[ptr.into(), i32t.into(), ptr.into(), ptr.into(), ptr.into()],
+            false,
+        )
+    });
+    for (k, e) in q.exts.iter().enumerate() {
+        let str_ptr = |text: &str, what: &str| {
+            builder
+                .build_global_string_ptr(text, &format!("ext{}.{}", k, what))
+                .unwrap()
+                .as_pointer_value()
+        };
+        let args_ptr = if e.creation.is_empty() {
+            ptr.const_null()
+        } else {
+            let arr = entry_alloca(
+                builder,
+                f64t.array_type(e.creation.len() as u32),
+                &format!("ext{}.args", k),
+            );
+            for (i, v) in e.creation.iter().enumerate() {
+                let slot = unsafe {
+                    builder.build_in_bounds_gep(
+                        f64t,
+                        arr,
+                        &[i32t.const_int(i as u64, false)],
+                        "ext.arg",
+                    )
+                }
+                .unwrap();
+                builder.build_store(slot, f64t.const_float(*v)).unwrap();
+            }
+            arr
+        };
+        let call_args: [BasicMetadataValueEnum<'ctx>; 5] = [
+            str_ptr(&e.class, "class").into(),
+            i32t.const_int(e.creation.len() as u64, false).into(),
+            args_ptr.into(),
+            str_ptr(&e.in_lets, "in").into(),
+            str_ptr(&e.out_lets, "out").into(),
+        ];
+        builder
+            .build_call(new_floats, &call_args, "ext.new")
+            .unwrap();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::UnitBody;

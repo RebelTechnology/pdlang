@@ -46,6 +46,8 @@ enum { M_SETUP, M_INIT, M_METHOD, M_PERFORM };
 
 typedef void (*pdlang_ext_print_fn)(void *ud, int level, const char *line);
 typedef void (*pdlang_ext_out_fn)(void *ud, int inst, int outlet, int mode, t_symbol *sel, int argc, t_atom *argv);
+/* the outlet hook of pdlang_ext_call_f: a message of floats only, so the caller names no t_atom layout */
+typedef void (*pdlang_ext_outf_fn)(void *ud, int inst, int outlet, int mode, int argc, const float *argv);
 
 /* ---- Pd's builtin symbols (gensym returns these for their names) -------------------------------------------- */
 t_symbol s_pointer = {"pointer", 0, 0}, s_float = {"float", 0, 0}, s_symbol = {"symbol", 0, 0}, s_bang = {"bang", 0, 0},
@@ -76,7 +78,7 @@ struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used; 
 typedef struct {
     t_class *cls; t_pd *obj; int live, inert, posted_full, nsigin, nsigout, nsig, chain_n;
     t_sample *const *vecs; t_signal sig[MAX_SIG]; t_int chain[CHAIN_WORDS];
-    int n_alloc_perform, n_emit_perform, n_clocks;
+    int n_alloc_perform, n_emit_perform, n_clocks, posted_shape;
     const char *refusal;
 } inst_t;
 
@@ -85,6 +87,8 @@ struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
 static struct shim {
     t_float sr; int blk;
     pdlang_ext_print_fn print; pdlang_ext_out_fn out; void *ud;
+    /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's) */
+    pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
     double systime;
     /* heap: first-fit free list kept inside the free chunks; offsets are in 16-byte units */
     size_t heap_limit, heap_used, heap_hi, heap_peak_used;
@@ -108,6 +112,7 @@ static void vsay(int level, const char *fmt, va_list ap)
     char buf[NPRINT];
     vsnprintf(buf, sizeof buf, fmt, ap);
     if (S.print) S.print(S.ud, level, buf);
+    else if (S.cprint) S.cprint(S.callud, level, buf);
 }
 static void say(int level, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
 
@@ -405,6 +410,20 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
     in = &S.insts[o->inst];
     if (in->inert) return;
     if (S.frame && S.frame->mode == M_PERFORM) in->n_emit_perform++;
+    if (S.cout) {
+        /* the running pdlang_ext_call_f takes floats only: any other atom is a shape the descriptor does not declare */
+        float f[64];
+        int i;
+        for (i = 0; i < argc && i < 64; i++) {
+            if (argv[i].a_type != A_FLOAT) {
+                if (!in->posted_shape) { in->posted_shape = 1; say(1, "pdlang: %s outlet %d emitted a message of an undeclared shape, dropped", in->cls->name->s_name, o->index); }
+                return;
+            }
+            f[i] = argv[i].a_w.w_float;
+        }
+        S.cout(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, argc < 64 ? argc : 64, f);
+        return;
+    }
     if (S.out) S.out(S.ud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel, argc, argv);
 }
 void outlet_bang(t_outlet *o) { emit(o, &s_bang, 0, 0); }
@@ -887,6 +906,25 @@ int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
     if (pdlang_ext_inert(inst) || method < 0 || method >= 5 + S.insts[inst].cls->nmeth) return 0;
     k.a = inst; k.b = method; k.argc = argc; k.argv = argv; k.result = 0;
     return run_frame(M_METHOD, inst, do_call, &k) && k.result;
+}
+
+/* pdlang_ext_call with float arguments, and the hooks of this one call: `outf` gets each message the method sends out of an
+ * outlet (floats only; another shape is dropped with one post), `pr` each post. Both get `ud`. A call inside a hook (the
+ * downstream reaching another instance) runs with its own hooks and the caller's are back when it returns. */
+int pdlang_ext_call_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc, const float *argv)
+{
+    t_atom a[64];
+    int i, r;
+    pdlang_ext_outf_fn oo = S.cout;
+    pdlang_ext_print_fn op = S.cprint;
+    void *oud = S.callud;
+    if (argc < 0) argc = 0;
+    if (argc > 64) argc = 64;
+    for (i = 0; i < argc; i++) SETFLOAT(&a[i], (t_float)argv[i]);
+    S.cout = outf; S.cprint = pr; S.callud = ud;
+    r = pdlang_ext_call(inst, method, argc, a);
+    S.cout = oo; S.cprint = op; S.callud = oud;
+    return r;
 }
 
 static void do_send(void *p)
