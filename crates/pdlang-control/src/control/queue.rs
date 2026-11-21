@@ -362,6 +362,17 @@ pub struct QTabDone {
     pub target: u32,
 }
 
+/// A queue-lowered `bang~` (libpd / pdlang mode). Pd's `bang_tilde_perform` (d_misc.c) is only
+/// `clock_delay(x_clock, 0)` and the clock's `bang_tilde_tick` bangs the outlet, so the bang runs at the next tick
+/// start, before that tick's samples. There is no state cell: the signal side queues `target` at every tick's last
+/// sample (lower/queue_init.rs `build_pd_bang_kernel`), in Pd's DSP order among the tick's other clocks; `target`:
+/// the bang out of outlet 0.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QBang {
+    pub node: usize,
+    pub target: u32,
+}
+
 /// Cycle 115: the `threshold~` cells, offsets from [`QThr::cell`]: `x_state` (0 / 1), `x_hithresh`, `x_lothresh`,
 /// `x_hideadtime`, `x_lodeadtime`, `x_deadwait` (ms), and whether this tick still looks for a crossing.
 pub const THR_STATE: u32 = 0;
@@ -506,6 +517,10 @@ pub struct QueuePlan {
     /// connected, in node order: each one's fired cell and the target its clock runs (`tabplay_tilde_tick`: a bang out
     /// of outlet 1). Empty on every earlier plan and in hvcc mode.
     pub tabp_dones: Vec<QTabDone>,
+    /// libpd / pdlang mode: the queue-lowered `bang~`s, in node order: each one's target (a bang out of outlet 0),
+    /// queued at every tick's last sample. Empty on every earlier plan and in hvcc mode (its `bang~` is the
+    /// expanded abstraction, `QueuePlan::hv_bang`).
+    pub bangs: Vec<QBang>,
     /// Cycle 73 (w1-fm9, B-OP5 step 9): the control tables a run-time `__tabread` reads, as their exact binary32
     /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
     /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the

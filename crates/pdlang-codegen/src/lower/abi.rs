@@ -96,12 +96,13 @@ const PD_BLOCK: u64 = 64;
 
 /// Cycle 150 (w1-tabplaydone): one pd-mode signal -> control clock kernel in the per-sample order
 /// ([`SampleGraph::pd_sigctl_order`]): an `env~` (index into `QueuePlan::envs`), a `threshold~` (into `thrs`) or a
-/// done-connected `tabplay~` (into `tabp_dones`).
+/// done-connected `tabplay~` (into `tabp_dones`) or a `bang~` (into `bangs`, which reads no signal).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum SigCtl {
     Env(usize),
     Thr(usize),
     TabDone(usize),
+    Bang(usize),
 }
 
 /// B111 (K7): which block loop `emit_block_loop` builds, by the patch's mode ([`CtlRt::mode`], cycle 141).
@@ -1488,7 +1489,11 @@ pub(super) fn emit_block_loop<'ctx>(
     // at Pd's time A (it runs at the next tick start), so the calls' order is the clocks' order, as in Pd.
     if let (Some(cl), Some(now)) = (ctl, now_cur) {
         if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_some()) {
-            if !q.thr_fns.is_empty() || !q.env_fns.is_empty() || !q.tabpd_fns.is_empty() {
+            if !q.thr_fns.is_empty()
+                || !q.env_fns.is_empty()
+                || !q.tabpd_fns.is_empty()
+                || !q.bang_fns.is_empty()
+            {
                 let ts = builder
                     .build_int_add(now, i32t.const_int(1, false), "qsc.ts")
                     .unwrap();
@@ -1526,6 +1531,9 @@ pub(super) fn emit_block_loop<'ctx>(
                             );
                             (q.tabpd_fns[k].1, x)
                         }
+                        // A `bang~` reads no signal: its kernel ignores `x` and queues the clock at the tick's last
+                        // sample.
+                        SigCtl::Bang(k) => (q.bang_fns[k].1, f32t.const_float(0.0)),
                     };
                     builder
                         .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
@@ -2409,6 +2417,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),
             tabpd_fns: q.tabpd_fns.clone(),
+            bang_fns: q.bang_fns.clone(),
             pd: q.pd,
             sc: q.sc,
         }),

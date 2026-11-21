@@ -17,10 +17,10 @@ use super::{
     observable_values, order_init, param_coupling_failures, param_coupling_ok_c62,
     param_coupling_ok_c67, param_signal_refusal_with, parse_msg_body_opts, parse_msg_tokens,
     pd_array_shape_refusal, pd_ctl_edge, pd_ctl_outlet, pd_tgl_nonzero, pd_value_shape_refusal,
-    pipe_arg_ms, plain_host_recvs_all, print_label, print_only_nodes, q_biquad_target, q_bp_target,
-    q_hv_tabw_target, q_line_target, q_lop_target, q_osc_phase_target, q_phasor_target,
-    q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target, q_tabsel_target, q_tabw_target,
-    q_vcf_target, queue_plan_with_signal_cells, random_seed_map, raw_reaches_signal,
+    pipe_arg_ms, plain_host_recvs_all, print_label, print_only_nodes, q_bang_node, q_biquad_target,
+    q_bp_target, q_hv_tabw_target, q_line_target, q_lop_target, q_osc_phase_target,
+    q_phasor_target, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target, q_tabsel_target,
+    q_tabw_target, q_vcf_target, queue_plan_with_signal_cells, random_seed_map, raw_reaches_signal,
     reaches_signal, recv_bound, recv_label, refused_reason_m, snapshot_signal_order, split_msg,
     static_ls_artifact, symhash_rewrite, table_defs, thr_args, timed_eligible, timed_ms_ok,
     trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of, uses_control_tables, Arg,
@@ -289,6 +289,10 @@ impl ControlPlan {
                 .iter()
                 .any(super::samplerate::is_pd_samplerate_box)
         {
+            return tabw_queue_plan(patch);
+        }
+        // And a `bang~`: its per-tick clock is a queue kernel (`QueuePlan::bangs`), and no other route builds it.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
             return tabw_queue_plan(patch);
         }
         // So does a libpd / pdlang-mode patch with a `makefilename`, even one fed only by constant loadbang messages:
@@ -2342,7 +2346,12 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
             ));
         }
     }
-    check_lowered_classes_opts(patch, true)?;
+    // A patch with a `bang~` also admits `env~` (a clock of the same kind, ordered with it): the queue builds both.
+    if patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
+        check_lowered_classes_env(patch, true, true)?;
+    } else {
+        check_lowered_classes_opts(patch, true)?;
+    }
     build_queue(patch).map(|q| Some(queue_plan_with_signal_cells(patch, q)))
 }
 

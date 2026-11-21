@@ -229,7 +229,7 @@ pub use queue::{
     THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
 };
 pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
-pub use queue::{QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
+pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 mod queue_libs;
 use queue_libs::*;
 mod qsim;
@@ -273,8 +273,8 @@ pub use build_queue::{
     PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL,
 };
 pub(crate) use build_queue::{
-    pd_ctl_outlet, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SIZE,
-    PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
+    pd_ctl_outlet, q_bang_node, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS,
+    HV_TABW_SIZE, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
 };
 pub(in crate::control) use build_queue::{qsize, queue_tabread, queue_tabwrite};
 mod hvinit;

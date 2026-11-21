@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 165 | 152 | 0 | 0 |
 | fed inlets | pdlang | 165 | 152 | 0 | 0 |
 | args | hvcc | 170 | 147 | 0 | 0 |
-| args | libpd | 216 | 101 | 0 | 0 |
-| args | pdlang | 216 | 101 | 0 | 0 |
+| args | libpd | 217 | 100 | 0 | 0 |
+| args | pdlang | 217 | 100 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 95 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 94 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -486,7 +486,7 @@ Class gaps (libpd mode lowers neither probe): 95 of 317 created rows.
 | `abs~` |  | signal | s | s | yes | 10 | no | lowered | lowered | lowered | `abs~` | lowered | lowered | lowered | no |
 | `clip~` |  | signal | scc | s | yes | 10 | no | lowered | lowered | lowered | `clip~ -1 1` | lowered | lowered | lowered | no |
 | `print~` |  | signal | s | - | no |  |  | refused | refused | refused | `print~ p145p` | refused | refused | refused | yes |
-| `bang~` |  | signal | c | c | yes | 16 | no | lowered | refused | refused | `bang~` | lowered | refused | refused | yes |
+| `bang~` |  | signal | c | c | yes | 16 | no | lowered | refused | refused | `bang~` | lowered | lowered | lowered | no |
 | `snake_in~` |  | signal | ss | s | no |  |  | refused | refused | refused | `snake_in~` | refused | refused | refused | yes |
 | `snake_out~` |  | signal | s | ss | no |  |  | refused | refused | refused | `snake_out~` | refused | refused | refused | yes |
 | `snake~` |  | signal | ss | s | no |  |  | refused | refused | refused | `snake~` | refused | refused | refused | yes |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (95): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `vline~`, `vsnapshot~`, `print~`, `bang~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
+Class gaps (94): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `vline~`, `vsnapshot~`, `print~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `bob~`, `bonk~`, `choice`, `fiddle~`, `fiddle`, `loop~`, `lrshift~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -676,7 +676,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `catch~`: catch~ (object 4) has no name: an unnamed signal send/receive is not supported
 - `throw~`: throw~ (object 4) has no name: an unnamed signal send/receive is not supported
 - `print~`: `print~` (object 4): class `print~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `bang~`: `bang~` (object 4): class `bang~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/bang~.pd), pdlang does
+- `bang~`: `bang~` (object 4): a message into this signal object (a `set` or a float into a signal table reader, say) is not lowered in a patch the run-time queue lowers in libpd /
 - `snake_in~`: unsupported object class 'snake_in~': pdlang does not lower it yet
 - `snake_out~`: unsupported object class 'snake_out~': pdlang does not lower it yet
 - `snake~`: unsupported object class 'snake~': pdlang does not lower it yet
@@ -797,7 +797,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `vline~` (`vline~`): refused: `vline~` (object 4): value computation is not modelled by the static loadbang schedule
 - `vsnapshot~` (`vsnapshot~`): refused: signal edge from `vsnapshot~` (node 4) into the control object `print` (node 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `print~` (`print~ p145p`): refused: `print~` (object 4): class `print~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `bang~` (`bang~`): refused: `bang~` (object 4): control that reads a signal is outside the static loadbang schedule
 - `snake_in~` (`snake_in~`): refused: unsupported object class 'snake_in~': pdlang does not lower it yet
 - `snake_out~` (`snake_out~`): refused: unsupported object class 'snake_out~': pdlang does not lower it yet
 - `snake~` (`snake~`): refused: unsupported object class 'snake~': pdlang does not lower it yet
