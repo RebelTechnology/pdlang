@@ -43,7 +43,7 @@ Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), sign
 
 Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, `avg~` and `peakamp~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
 
-53 classes are described: 3 from Pd's `extra` library (`bob~`, `choice` and `lrshift~`) and 50 from cyclone (11 in tier 1, 4 in the second batch, 10 in the third, 13 in the fourth and 12 in the fifth). By `batch_group`, computed from each descriptor (group (a): every let a signal and no message but `dsp`; group (b): a signal inlet with control inlets, control outlets or messages; group (c): no signal let, a control class): group (a) 15, group (b) 25, group (c) 13.
+65 classes are described: 3 from Pd's `extra` library (`bob~`, `choice` and `lrshift~`) and 62 from cyclone (11 in tier 1, 4 in the second batch, 10 in the third, 13 in the fourth, 12 in the fifth and 12 in the sixth). By `batch_group`, computed from each descriptor (group (a): every let a signal and no message but `dsp`; group (b): a signal inlet with control inlets, control outlets or messages; group (c): no signal let, a control class): group (a) 15, group (b) 25, group (c) 25.
 
 ### Tier 1
 
@@ -143,10 +143,39 @@ Control classes considered for the fifth batch and left out:
 | `tanh` | `control/tanh.c` | its source includes `else_alloca.h`, a header of the `else` library's `shared/` directory that is not vendored, so it does not compile against the vendored headers; its list method also builds the output list in stack memory (`ALLOCA`) and its outlet has no type (`outlet_new(..., 0)`) |
 | `togedge` | `control/togedge.c` | it sends `bang` from both outlets, and the control seam calls only classes that send floats or lists |
 | `atodb` | `control/atodb.c` | its constructor allocates (`getbytes`) and its list method reallocates (`t_resizebytes`) the output list for each longer input, so the heap it needs depends on the messages; its outlet has no type and sends floats and lists |
-| `linedrive` | `control/linedrive.c` | not taken: the batch is capped at twelve and its source is larger than the twelve's; it sends a two-float list (`outlet_list`) from its float method |
-| `maximum` | `control/maximum.c` | not taken: the batch is capped at twelve and its source is larger than the twelve's; it has two float outlets and a `list` method |
-| `minimum` | `control/minimum.c` | not taken: the batch is capped at twelve and its source is larger than the twelve's; it has two float outlets and a `list` method |
 | `histo` | `control/histo.c` | its constructor allocates the count array (`getbytes`, `heap_ctor` 512 for the default size, dependent on the creation argument) and it builds a `ft1` inlet with `inlet_new` |
+
+### Sixth batch
+
+The next admitted control classes (group (c)): 12 are described, the three the fifth batch's size cap left (`linedrive`, `maximum`, `minimum`) and then the admitted control classes, the smallest source (in lines) first; the batch stops at `midiflush`, the twelfth, so the sources larger than `midiflush.c` were not read. Each has no clock, no allocation, no symbol or `anything` method and a constant-size constructor, and sends floats (`linedrive` a list) from outlets of the `float` (`list`) type. They take `bang` and `float`, apart from `linedrive` and `split` (`float` only) and `maximum` and `minimum` (also `list`). `accum`, `peak` and `trough` also take the message of an inlet made with `inlet_new` (`ft1`; `accum` also `ft2` and `set`), which the descriptor lists as a method taking a float and as the inlet's selector, as for `peakamp~`; `flush` and `midiflush` also take `clear`. Their sources are vendored under `externals/src/cyclone/control/`. The "Messages per call" column is the most messages one call sends: the number of outlets, or, where one outlet sends several (`xbendout`, `xbendout2` and `xnoteout` send a status byte and two data bytes; `flush` and `midiflush` flush every note held on a `bang`) the source's count, in `MESSAGES_PER_CALL` of `harness/ext_census.py`; the seam's arms run at most once per call, so a row above 1 is described but says so, and the descriptor holds no count. The creation floats are `linedrive`'s maximum input, maximum output, curve and delay time, the initial test value of the right inlet of `maximum` and `minimum`, `split`'s two bounds (its right inlets), the MIDI channel of `xbendout`, `xbendout2` and `xnoteout`, the start value of `accum`, and the initial value `peak` and `trough` compare with (the first atom of their `A_GIMME` list); `flush` and `midiflush` take none. Every output but `flush`'s and `midiflush`'s thus depends on a creation argument. None of the sixth batch is lowered yet.
+
+| Described class | Source file | Inlets | Outlets | Methods | Creation | Size rule | Group | Messages per call | Vendored as |
+|---|---|---|---|---|---|---|---|---|---|
+| `linedrive` | `control/linedrive.c` | `c c:float` | `c:list` | `float` | `A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT` | size 120, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/linedrive.c` |
+| `maximum` | `control/maximum.c` | `c c:float` | `c:float c:float` | `bang float list` | `A_DEFFLOAT` | size 80, heap_ctor const 0 | (c) | up to 2 (one per outlet) | `externals/src/cyclone/control/maximum.c` |
+| `minimum` | `control/minimum.c` | `c c:float` | `c:float c:float` | `bang float list` | `A_DEFFLOAT` | size 80, heap_ctor const 0 | (c) | up to 2 (one per outlet) | `externals/src/cyclone/control/minimum.c` |
+| `split` | `control/split.c` | `c c:float c:float` | `c:float c:float` | `float` | `A_DEFFLOAT A_DEFFLOAT` | size 64, heap_ctor const 0 | (c) | up to 2 (one per outlet) | `externals/src/cyclone/control/split.c` |
+| `xbendout` | `control/xbendout.c` | `c c:float` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | up to 3 (three from its one outlet) | `externals/src/cyclone/control/xbendout.c` |
+| `xbendout2` | `control/xbendout2.c` | `c c:float c:float` | `c:float` | `bang float` | `A_DEFFLOAT` | size 64, heap_ctor const 0 | (c) | up to 3 (three from its one outlet) | `externals/src/cyclone/control/xbendout2.c` |
+| `xnoteout` | `control/xnoteout.c` | `c c:float c:float c:float` | `c:float` | `bang float` | `A_DEFFLOAT` | size 64, heap_ctor const 0 | (c) | up to 3 (three from its one outlet) | `externals/src/cyclone/control/xnoteout.c` |
+| `peak` | `control/peak.c` | `c c:ft1` | `c:float c:float c:float` | `bang float ft1(f)` | `A_GIMME` | size 72, heap_ctor const 0 | (c) | up to 3 (one per outlet) | `externals/src/cyclone/control/peak.c` |
+| `trough` | `control/trough.c` | `c c:ft1` | `c:float c:float c:float` | `bang float ft1(f)` | `A_GIMME` | size 72, heap_ctor const 0 | (c) | up to 3 (one per outlet) | `externals/src/cyclone/control/trough.c` |
+| `accum` | `control/accum.c` | `c c:ft1 c:ft2` | `c:float` | `bang float ft1(f) ft2(f) set(f)` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/accum.c` |
+| `flush` | `control/flush.c` | `c c:float` | `c:float c:float` | `bang float clear()` | `(none)` | size 192, heap_ctor const 0 | (c) | unbounded: a `bang` sends two per note held (each pitch's count is a byte) | `externals/src/cyclone/control/flush.c` |
+| `midiflush` | `control/midiflush.c` | `c` | `c:float` | `bang float clear()` | `(none)` | size 2104, heap_ctor const 0 | (c) | unbounded: a `bang` sends three per note held (each channel and pitch's count is a byte) | `externals/src/cyclone/control/midiflush.c` |
+
+Control classes considered for the sixth batch and left out:
+
+| Class | Source file | Reason |
+|---|---|---|
+| `next` | `control/next.c` | it has an `anything` method, reads the logical time (`clock_getlogicaltime`) and sends `bang` from both outlets |
+| `bangbang` | `control/bangbang.c` | it has an `anything` method, its outlets send `bang`, and its constructor allocates (`getbytes`) the outlet array for more than two outlets, a number the creation float gives |
+| `offer` | `control/offer.c` | it stores its values in the shared `hammertree` (`control/tree.h`, not vendored), which allocates a node (`getbytes`) for each value stored, so the heap it needs depends on the messages |
+| `dbtoa` | `control/dbtoa.c` | its constructor allocates (`getbytes`) and its list method reallocates (`t_resizebytes`) the output list for each longer input, so the heap it needs depends on the messages; its outlet has no type and sends floats and lists |
+| `xbendin` | `control/xbendin.c` | the generator describes it, but its number of outlets depends on the creation float (`variadic table`: two outlets for 0, one otherwise), a let shape `control/ext.rs` refuses until the table form exists |
+| `anal` | `control/anal.c` | its constructor allocates the transition table (`getbytes`, the square of the creation float, so `heap_ctor` depends on the creation argument) and its outlet sends a three-float list |
+| `xbendin2` | `control/xbendin2.c` | its number of outlets depends on the creation float (three outlets for 0, two otherwise), a `variadic table` that `control/ext.rs` refuses until the table form exists |
+| `xnotein` | `control/xnotein.c` | the generator describes it, but its number of outlets depends on the creation float (`variadic table`: four outlets for 0, three otherwise), a let shape `control/ext.rs` refuses until the table form exists |
 
 Considered and left out of the second to fourth batches:
 

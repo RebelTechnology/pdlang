@@ -1,0 +1,15 @@
+class              trough
+setup              trough_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/trough.c  sha256 8b597d5e58c16657d1d98da5cea35fe5db7b1bd83dc7282c3a7c7f8831b0dcdd  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             c c:ft1
+outlets            c:float c:float c:float
+methods            bang float ft1(f)
+size               72
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
