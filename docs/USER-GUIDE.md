@@ -269,8 +269,8 @@ identical to it, byte for byte, on native and on wasm32.
 
 ## C externals
 
-A patch may use the 21 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
-`zerox~`, `Pow~` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
+A patch may use the 29 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
+`zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`, `triangle~` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
 `crates/pdlang-control/src/control/classes.rs`) in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc`
 refuses them as unknown classes. The object does not contain the external's C:
 it imports the small runtime that hosts the classes (`externals/shim/pdshim.c`, entry points `pdlang_ext_*`) and each class's

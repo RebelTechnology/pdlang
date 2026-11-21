@@ -622,8 +622,9 @@ class in `pdlang_block_info`):
 
 A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`: Pd's `lrshift~` and
 `bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
-`Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, whose two signal outlets are the unit's two outputs, and
-`avg~`, which has no signal outlet: a sink unit, see below;
+`Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, whose two signal outlets are the unit's two outputs, `avg~`
+and `peakamp~`, which have no signal outlet: sink units, see below, and the audio classes `onepole~`, `lores~`, `reson~`,
+`phaseshift~`, `deltaclip~`, `round~`, `cross~` (two signal outlets, like `zerox~`) and `triangle~`;
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at

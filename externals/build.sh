@@ -33,7 +33,9 @@ CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c atodb~:cyclone/atodb.c dbtoa~:cyc
 phasewrap~:cyclone/phasewrap.c trunc~:cyclone/trunc.c maximum~:cyclone/maximum.c minimum~:cyclone/minimum.c
 rdiv~:cyclone/rdiv.c rminus~:cyclone/rminus.c modulo~:cyclone/modulo.c Pow~:cyclone/pow.c downsamp~:cyclone/downsamp.c
 Clip~:cyclone/clip.c thresh~:cyclone/thresh.c degrade~:cyclone/degrade.c zerox~:cyclone/zerox.c avg~:cyclone/avg.c
-peakamp~:cyclone/peakamp.c choice:pd/choice.c"
+peakamp~:cyclone/peakamp.c onepole~:cyclone/onepole.c lores~:cyclone/lores.c reson~:cyclone/reson.c
+phaseshift~:cyclone/phaseshift.c deltaclip~:cyclone/deltaclip.c round~:cyclone/round.c cross~:cyclone/cross.c
+triangle~:cyclone/triangle.c choice:pd/choice.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then

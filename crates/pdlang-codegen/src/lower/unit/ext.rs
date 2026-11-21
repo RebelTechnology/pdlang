@@ -49,7 +49,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// [`PD_LOWERED_MIXED_EXTERNALS`] (`avg~`: a control outlet the run-time queue's `ExtCall` drives). The control layer's
 /// class check reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]) but for
 /// the `bang` of a mixed class.
-const LOWERED: [&str; 20] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 28] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn every_lowered_external_has_only_signal_lets_but_a_mixed_one_and_no_run_time_machinery() {
-        assert_eq!(LOWERED.len(), 20);
+        assert_eq!(LOWERED.len(), 28);
         for name in LOWERED {
             let c = ext_class(name).expect("has a descriptor");
             assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
@@ -772,6 +772,122 @@ mod tests {
                 "{}",
                 e
             );
+        }
+    }
+
+    /// The audio batch of cyclone classes with signal lets only and creation arguments that seed an inlet: the class,
+    /// its setup symbol, its signal inlets and outlets, and a box of arguments the class takes.
+    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 8] = [
+        ("onepole~", "onepole_tilde_setup", 2, 1, "100"),
+        ("lores~", "lores_tilde_setup", 3, 1, "100 0.5"),
+        ("reson~", "reson_tilde_setup", 4, 1, "1 100 0.5"),
+        ("phaseshift~", "phaseshift_tilde_setup", 3, 1, "100 0.5"),
+        ("deltaclip~", "deltaclip_tilde_setup", 3, 1, "-1 1"),
+        ("round~", "round_tilde_setup", 2, 1, "0.5"),
+        ("cross~", "cross_tilde_setup", 2, 2, "100"),
+        ("triangle~", "triangle_tilde_setup", 2, 1, "0.25"),
+    ];
+
+    #[test]
+    fn each_audio_batch_class_is_a_unit_of_its_shape_in_the_pd_modes_and_none_in_hvcc_mode() {
+        for (class, setup, n_in, n_out, args) in AUDIO_BATCH {
+            for box_text in [class.to_string(), format!("{} {}", class, args)] {
+                let src = one_box(&box_text);
+                for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                    let c = super::super::unit_class(&parsed(&src, mode), class).expect("a unit");
+                    assert_eq!((c.n_in, c.n_out), (n_in, n_out), "{}", box_text);
+                    assert!(matches!(c.body, UnitBody::External), "{}", box_text);
+                    let ir =
+                        module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", box_text, e));
+                    let init = function(&ir, "pdlang_init_blocks");
+                    assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
+                    assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
+                    assert!(init.contains(&format!("@{}", setup)), "{}", init);
+                    assert_eq!(
+                        function(&ir, "pdlang_process")
+                            .matches("@pdlang_ext_perform(")
+                            .count(),
+                        1,
+                        "{}",
+                        box_text
+                    );
+                }
+                let hv = parsed(&src, CompatMode::Hvcc);
+                assert!(super::super::unit_class(&hv, class).is_none(), "{}", class);
+                assert!(module_text(&src, CompatMode::Hvcc).is_err(), "{}", box_text);
+            }
+        }
+    }
+
+    #[test]
+    fn an_audio_batch_creation_argument_is_the_constant_signal_of_its_inlet() {
+        let near = |got: Vec<(usize, f64)>, want: Vec<(usize, f64)>| {
+            assert_eq!(got.len(), want.len(), "{:?} vs {:?}", got, want);
+            for (g, w) in got.iter().zip(&want) {
+                assert!(
+                    g.0 == w.0 && (g.1 - w.1).abs() < 1e-6,
+                    "{:?} vs {:?}",
+                    got,
+                    want
+                );
+            }
+        };
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let consts = |b: &str| {
+                let q = ext_unit_inlets(&parsed(&one_box(b), mode)).expect("accepted");
+                consts_into(&q, 1)
+            };
+            // the arguments land in the inlets after the main one, in order
+            near(consts("onepole~ 100"), vec![(1, 100.0)]);
+            near(consts("lores~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
+            near(
+                consts("reson~ 2 100 0.5"),
+                vec![(1, 2.0), (2, 100.0), (3, 0.5)],
+            );
+            near(consts("phaseshift~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
+            near(consts("deltaclip~ -1 1"), vec![(1, -1.0), (2, 1.0)]);
+            near(consts("round~ 0.5"), vec![(1, 0.5)]);
+            near(consts("cross~ 100"), vec![(1, 100.0)]);
+            near(consts("triangle~ 0.25"), vec![(1, 0.25)]);
+            // the classes' own defaults: a coefficient of 1, a minimum Q of 0.01, a peak at the middle; a 0 is nothing added
+            near(consts("onepole~"), vec![(1, 1.0)]);
+            near(consts("reson~"), vec![(3, 0.01)]);
+            near(consts("triangle~"), vec![(1, 0.5)]);
+            near(consts("lores~"), vec![]);
+            near(consts("round~"), vec![]);
+            // the constructor's own lower bounds are kept: no negative gain or frequency, and a Q of at least 0.01
+            near(consts("reson~ -1 -2 -3"), vec![(3, 0.01)]);
+        }
+    }
+
+    #[test]
+    fn a_method_message_into_an_audio_batch_class_is_refused_naming_the_class() {
+        for (class, msg) in [
+            ("onepole~", "clear"),
+            ("onepole~", "hz"),
+            ("lores~", "clear"),
+            ("reson~", "clear"),
+            ("phaseshift~", "clear"),
+            ("deltaclip~", "reset"),
+            ("round~", "nearest 1"),
+            ("cross~", "clear"),
+            ("triangle~", "lo 0.5"),
+        ] {
+            let src = format!(
+                "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
+                msg, class
+            );
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let e = module_text(&src, mode).expect_err("refused");
+                assert!(
+                    e.contains(&format!("into `{}` (node 2) inlet 0", class))
+                        && e.contains(&format!("the message `{}`", msg))
+                        && e.contains("methods of C externals are not lowered yet"),
+                    "{}: {}",
+                    class,
+                    e
+                );
+            }
         }
     }
 

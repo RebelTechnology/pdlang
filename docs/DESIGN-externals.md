@@ -932,6 +932,29 @@ into one wet inlet), not libpd: the `externals-pd` rows for the cyclone classes 
 taps the outlet a connection names and adds several connections into the wet inlet in Pd's DSP-sort order (a left fold; another
 order differs by a few ulp), keeping one host driver per class.
 
+*Built (cycle 259).* Eight cyclone audio classes lower through the signal seam in libpd and pdlang mode, 28 in `PD_LOWERED_EXTERNALS`
+and 29 C externals with `choice`: `onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~` (every let a signal, one
+signal outlet but `cross~`'s two, no clock, no allocation; each creation argument is the scalar of the inlet after the main one, the
+mechanism of the cycle 252 note, so `reson~`'s Q keeps its constructor's floor of 0.01 and its gain and frequency of 0). Nothing in the
+seam changed: the descriptors were embedded (`control/ext.rs`, 29 in all), the names added to `PD_LOWERED_EXTERNALS` and
+`externals/build.sh`'s `CLASSES`, and the pins moved (`ext_tests.rs`, `lower/unit/ext.rs`, `driver/tests.rs`, `ci/run.sh` `extlib`'s
+count of 30 objects). hvcc mode keeps refusing each as an unknown class with the text it printed before. A method of the classes
+(`clear`, `hz`, `Hz`, `linear`, `radians`, `reset`, `nearest`, `lo`, `hi`) is a message, so it is refused naming the class; `round~`'s
+`@nearest` and `onepole~`'s unit symbol are symbol creation arguments, refused as before. Of the eight only `triangle~` calls
+`CLASS_MAINSIGNALIN` (`triangle.c` line 162); the other seven declare the main signal inlet with `class_addmethod(c, nullfn,
+gensym("signal"), 0)` and are in `docs/DESIGN-compat.md` `float-main-inlet`'s class list (no row sends a float into their main
+inlet). The shim's tables of 32 classes and instances hold the 29 of a patch with every class. `onepole_new` leaves its local `sym`
+unset when it gets fewer than two creation arguments (`onepole.c`, the vendored source as upstream has it) and then compares it with
+the unit symbols: the rows with none or one argument run in libpd's oracle, the shim-hosted C and the compiled unit alike at inf dB,
+so the build's own choice of that read is the same on every side measured, but the C does not define it. Evidence: `extsig` rows
+`p262_*` (41: 39 inf dB, and two refused method messages; at least 3 rows per class; one patch holds all 29 classes, `choice` linked
+without a signal reference) against the shim-hosted C, and `externals-pd` rows `p263*` (54, at least 4 per class: the arguments, none, a
+signal or a float into the other inlets, a host float mid-run, a source that stops so the filters' state carries over ticks, `cross~`
+at each outlet, series, after `lrshift~ 5`, a host frequency, a `[pd sub]`) vs libpd running the real C, every row audible, inf dB in
+both modes with a line-exact trace. `reson~`, `deltaclip~` and `cross~` with no argument have a silent wet channel (their defaults are
+0): the dry channel keeps those rows audible. `ext_signal_check.py` links a control-only class a probe holds and requires one probe
+that holds every lowered class. All 29 classes build for native, wasm32 and thumbv7em.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
