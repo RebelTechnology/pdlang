@@ -424,6 +424,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
 mod tests {
     use super::super::UnitBody;
     use super::*;
+    use pdlang_control::control::Let;
     use pdlang_front::pdparse::{self, CompatMode};
 
     fn patch(mode: CompatMode) -> Patch {
@@ -445,11 +446,15 @@ mod tests {
             let b = super::super::unit_class(&p, "bob~").expect("a unit");
             assert_eq!((b.n_in, b.n_out), (3, 1));
             assert!(matches!(b.body, UnitBody::External));
-            // `avg~` is a unit with no signal outlet; `peakamp~` (a clock) is still no unit
+            // `avg~` and `peakamp~` (a clock) are units with no signal outlet
             let a = super::super::unit_class(&p, "avg~").expect("a unit");
             assert_eq!((a.n_in, a.n_out), (1, 0));
             assert!(matches!(a.body, UnitBody::External));
-            assert!(super::super::unit_class(&p, "peakamp~").is_none());
+            let k = super::super::unit_class(&p, "peakamp~").expect("a unit");
+            assert_eq!((k.n_in, k.n_out), (1, 0));
+            assert!(matches!(k.body, UnitBody::External));
+            // a described class that is not embedded is an unknown class, not a unit
+            assert!(super::super::unit_class(&p, "click~").is_none());
         }
         let hv = patch(CompatMode::Hvcc);
         assert!(super::super::unit_class(&hv, "lrshift~").is_none());
@@ -533,24 +538,29 @@ mod tests {
 
     #[test]
     fn every_lowered_external_has_only_signal_lets_but_a_mixed_one_and_no_run_time_machinery() {
-        assert_eq!(LOWERED.len(), 19);
+        assert_eq!(LOWERED.len(), 20);
         for name in LOWERED {
             let c = ext_class(name).expect("has a descriptor");
             assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
-            assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
             if PD_LOWERED_MIXED_EXTERNALS.contains(&name) {
-                // `avg~`: a signal inlet, one control outlet, the `bang` method
+                // `avg~`: a signal inlet, one control outlet, the `bang` method; `peakamp~` also forwards a float to
+                // `ft1` from a second inlet and has one clock
+                assert_eq!(c.inlets[0], Let::Signal, "{}", name);
                 assert_eq!(ExtClass::signal_lets(&c.outlets), 0, "{}", name);
                 assert!(c.methods.iter().any(|m| m == "bang"), "{}", name);
+                assert_eq!(c.clocks, u32::from(name == "peakamp~"), "{}", name);
             } else {
+                assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
                 assert_eq!(
                     ExtClass::signal_lets(&c.outlets),
                     c.outlets.len(),
                     "{}",
                     name
                 );
+                assert_eq!(c.clocks, 0, "{}", name);
             }
-            assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
+            // nothing sends a message out of `perform`: the clock's callback does (method context)
+            assert!(!c.emits_from_perform, "{}", name);
         }
     }
 
@@ -1189,17 +1199,49 @@ mod tests {
     }
 
     #[test]
-    fn avg_is_refused_in_hvcc_mode_and_peakamp_stays_refused_by_name() {
+    fn avg_and_peakamp_are_refused_in_hvcc_mode() {
         let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
         assert!(module_text(hv, CompatMode::Hvcc).is_err());
-        let peak = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        assert!(module_text(hv, CompatMode::Hvcc).is_err());
+    }
+
+    const PEAK: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+
+    /// A clock the external sets from `perform` is read after the unit's call (`pdlang_ext_clock_take`), at the tick end
+    /// `A` in the shim's time, and queued; the queue's firing of it calls `pdlang_ext_clock_fire_f`. A patch with no
+    /// external clock calls none of them.
+    #[test]
+    fn the_clock_path_reads_the_shim_after_perform_and_fires_it_from_the_queue() {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let e = module_text(peak, mode).expect_err("refused");
-            assert!(
-                e.contains("peakamp~") && e.contains("does not lower externals yet"),
-                "{}",
-                e
+            let ir = module_text(PEAK, mode).expect("lowers");
+            let process = function(&ir, "pdlang_process");
+            let at = |s: &str| {
+                process
+                    .find(s)
+                    .unwrap_or_else(|| panic!("no {} in process", s))
+            };
+            let (set, perform, take) = (
+                at("@pdlang_ext_set_systime("),
+                at("@pdlang_ext_perform("),
+                at("@pdlang_ext_clock_take("),
             );
+            assert!(set < perform && perform < take, "{:?}", mode);
+            assert_eq!(process.matches("@pdlang_ext_perform(").count(), 1);
+            assert!(process.contains("@pdlang_q_unlink("), "{:?}", mode);
+            assert!(ir.contains("@pdlang_ext_clock_fire_f("), "{:?}", mode);
+            // the firing's target also sets the shim's time first, from the dispatched node's own time
+            assert!(
+                ir.matches("@pdlang_ext_set_systime(").count() >= 2,
+                "{:?}",
+                mode
+            );
+        }
+        // `avg~` has no clock: none of it is emitted
+        let avg = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 print a;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        let ir = module_text(avg, CompatMode::Libpd).expect("lowers");
+        for s in ["clock_take", "clock_fire_f", "set_systime"] {
+            assert!(!ir.contains(s), "{}", s);
         }
     }
 }

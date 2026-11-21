@@ -1744,44 +1744,39 @@ fn ext_patch(obj: &str) -> String {
     )
 }
 
+/// Every class with an embedded descriptor lowers, so a described class that is not embedded (`click~`: its descriptor
+/// file is not in the compiler's table) is an unknown class like any other, in every mode.
 #[test]
-fn an_external_class_passes_the_class_check_in_the_pd_modes_and_stops_at_the_lowering() {
+fn a_described_class_that_is_not_embedded_is_an_unknown_class() {
     let d = Dir::new("ext_pd");
-    for (obj, class, setup) in [("peakamp~ 10", "peakamp~", "peakamp_tilde_setup")] {
-        let pd = d.write("p.pd", &ext_patch(obj));
-        for mode in ["libpd", "pdlang"] {
-            let (rc, out, err) = drive(&[
-                &format!("-fcompat={}", mode),
-                "-fdiagnostics-format=json",
-                &pd,
-                "-o",
-                &d.p("x.o"),
-            ]);
-            assert_eq!(rc, 1, "{} {}", mode, obj);
-            assert!(out.is_empty());
-            assert!(!err.contains("unknown object class"), "{}", err);
-            assert!(err.contains("\"code\":\"lowering\""), "{}", err);
-            let want = format!(
-                "class `{c}` is the C external described by externals/descriptors/{c}.desc (setup `{s}`); pdlang does \
-                 not lower externals yet",
-                c = class,
-                s = setup
-            );
-            assert!(err.contains(&want), "{} {}: {}", mode, obj, err);
-        }
+    let pd = d.write("p.pd", &ext_patch("click~"));
+    for mode in ["libpd", "pdlang", "hvcc"] {
+        let (rc, out, err) = drive(&[
+            &format!("-fcompat={}", mode),
+            "-fdiagnostics-format=json",
+            &pd,
+            "-o",
+            &d.p("x.o"),
+        ]);
+        assert_eq!(rc, 1, "{}", mode);
+        assert!(out.is_empty());
+        assert!(err.contains("unknown object class 'click~'"), "{}", err);
+        assert!(!err.contains("externals"), "{}", err);
     }
 }
 
-/// `avg~`, lowered in the pd modes (a unit with no signal outlet whose `bang` the queue calls), compiles; `peakamp~`
-/// (a clock) is the class that still stops at the lowering.
+/// `avg~` (a unit with no signal outlet whose `bang` the queue calls) and `peakamp~` (the same, with a clock the queue
+/// runs) compile in the pd modes.
 #[test]
-fn avg_compiles_in_the_pd_modes() {
+fn avg_and_peakamp_compile_in_the_pd_modes() {
     let d = Dir::new("ext_avg");
-    let pd = d.write("p.pd", &ext_patch("avg~"));
-    for mode in ["libpd", "pdlang"] {
-        let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-        assert_eq!(rc, 0, "{}: {}", mode, err);
-        assert!(out.is_empty(), "{}", out);
+    for obj in ["avg~", "peakamp~ 10", "peakamp~", "peakamp~ 1 2"] {
+        let pd = d.write("p.pd", &ext_patch(obj));
+        for mode in ["libpd", "pdlang"] {
+            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+            assert!(out.is_empty(), "{}", out);
+        }
     }
 }
 
@@ -1805,21 +1800,7 @@ fn an_external_with_a_creation_argument_pd_refuses_names_the_arguments() {
         "{}",
         err
     );
-    // Arguments past the last type are dropped by Pd: the box is created and the lowering refuses the class.
-    let pd = d.write("p2.pd", &ext_patch("peakamp~ 1 2"));
-    let (rc, _, err) = drive(&[
-        "-fcompat=libpd",
-        "-fdiagnostics-format=json",
-        &pd,
-        "-o",
-        &d.p("x.o"),
-    ]);
-    assert_eq!(rc, 1);
-    assert!(
-        err.contains("pdlang does not lower externals yet"),
-        "{}",
-        err
-    );
+    // Arguments past the last type are dropped by Pd: the box is created (`avg_and_peakamp_compile_in_the_pd_modes`).
 }
 
 #[test]
