@@ -43,6 +43,8 @@ Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), sign
 
 Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~` and `zerox~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
 
+41 classes are described: 3 from Pd's `extra` library (`bob~`, `choice` and `lrshift~`) and 38 from cyclone (11 in tier 1, 4 in the second batch, 10 in the third and 13 in the fourth). By `batch_group`, computed from each descriptor (group (a): every let a signal and no message but `dsp`; group (b): a signal inlet with control inlets, control outlets or messages): group (a) 15, group (b) 26.
+
 ### Tier 1
 
 | Described class | Source file | Vendored as |
@@ -95,31 +97,38 @@ The same order over the admitted audio classes the second batch left out, up to 
 
 Of the described classes of tier 1 and the second batch, none call `pd_float` on an inlet.
 
-Considered and left out of the second and third batches:
+### Fourth batch
+
+The remaining admitted audio classes with no clock and no allocation: 13 are described, all group (b), taken smallest source first. Each has a message of its own beside its signal inlets (`clear`, `range`, `classic`, `lo`, `hi`, the unit messages of `onepole~` and `svf~`, `float` on `overdrive~`) and builds its extra signal-or-float inlets with `inlet_new` and `pd_float` like the third batch's; the columns are the third batch's. `inlet_scalars` records the constructor's values only: a message that calls `pd_float` on an inlet later (`overdrive~`'s `float`, `pong~`'s `range`) changes that inlet's scalar at run time, which the descriptor does not describe. None of the fourth batch is lowered yet.
+
+| Described class | Source file | Inlets | Outlets | Size rule | Group | `pd_float` on its inlet | `inlet_scalars` | Vendored as |
+|---|---|---|---|---|---|---|---|---|
+| `overdrive~` | `audio/overdrive.c` | `s s` | `s` | size 64, heap_ctor const 0 | (b) | yes | `1=arg0:0` | `externals/src/cyclone/overdrive.c` |
+| `phaseshift~` | `audio/phaseshift.c` | `s s s` | `s` | size 96, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:0` | `externals/src/cyclone/phaseshift.c` |
+| `deltaclip~` | `audio/deltaclip.c` | `s s s` | `s` | size 72, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:0` | `externals/src/cyclone/deltaclip.c` |
+| `lores~` | `audio/lores.c` | `s s s` | `s` | size 80, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:0` | `externals/src/cyclone/lores.c` |
+| `reson~` | `audio/reson.c` | `s s s s` | `s` | size 96, heap_ctor const 0 | (b) | yes | `1=arg0:0:min0 2=arg1:0:min0 3=arg2:0.00999999978:min0.00999999978` | `externals/src/cyclone/reson.c` |
+| `round~` | `audio/round.c` | `s s` | `s` | size 56, heap_ctor const 0 | (b) | yes | `1=arg0:0` | `externals/src/cyclone/round.c` |
+| `onepole~` | `audio/onepole.c` | `s s` | `s` | size 72, heap_ctor const 0 | (b) | yes | `1=arg0:1` | `externals/src/cyclone/onepole.c` |
+| `triangle~` | `audio/triangle.c` | `s s` | `s` | size 80, heap_ctor const 0 | (b) | yes | `1=arg0:0.5` | `externals/src/cyclone/triangle.c` |
+| `cross~` | `audio/cross.c` | `s s` | `s s` | size 144, heap_ctor const 0 | (b) | yes | `1=arg0:0` | `externals/src/cyclone/cross.c` |
+| `trapezoid~` | `audio/trapezoid.c` | `s s s` | `s` | size 88, heap_ctor const 0 | (b) | yes | `1=arg0:0.100000001 2=arg1:0.899999976` | `externals/src/cyclone/trapezoid.c` |
+| `scale~` | `audio/scale.c` | `s s s s s s` | `s` | size 96, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:127 3=arg2:0 4=arg3:1 5=arg4:1` | `externals/src/cyclone/scale.c` |
+| `svf~` | `audio/svf.c` | `s s s` | `s s s s` | size 88, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:0.00999999978` | `externals/src/cyclone/svf.c` |
+| `pong~` | `audio/pong.c` | `s s s` | `s` | size 96, heap_ctor const 0 | (b) | yes | `1=arg1:0 2=arg2:1` | `externals/src/cyclone/pong.c` |
+
+Considered and left out of the second to fourth batches:
 
 | Class | Source file | Reason |
 |---|---|---|
 | `Line~` | `audio/line.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
 | `Snapshot~` | `audio/snapshot.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
 | `bitshift~` | `audio/bitshift.c` | its shared `magicbit.h` includes Pd's internal `m_imp.h`, which the shim's headers do not hold, so it does not compile against them |
-| `cross~` | `audio/cross.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
 | `curve~` | `audio/curve.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
-| `deltaclip~` | `audio/deltaclip.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
 | `edge~` | `audio/edge.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
 | `frameaccum~` | `audio/frameaccum.c` | it links the shared `grow.c`, which allocates (`getbytes` / `resizebytes`) in the constructor and in `dsp` when the block size exceeds 512, so the heap a descriptor records depends on the block size (the generator probes one) |
 | `framedelta~` | `audio/framedelta.c` | it links the shared `grow.c`, which allocates (`getbytes` / `resizebytes`) in the constructor and in `dsp` when the block size exceeds 512, so the heap a descriptor records depends on the block size (the generator probes one) |
-| `lores~` | `audio/lores.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `onepole~` | `audio/onepole.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `overdrive~` | `audio/overdrive.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `phaseshift~` | `audio/phaseshift.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `pong~` | `audio/pong.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `reson~` | `audio/reson.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `round~` | `audio/round.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `scale~` | `audio/scale.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `svf~` | `audio/svf.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
 | `train~` | `audio/train.c` | it creates a clock (`clock_new`), and a clock is outside the signal seam |
-| `trapezoid~` | `audio/trapezoid.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
-| `triangle~` | `audio/triangle.c` | it is a group (b) class and the third batch's ten places went to the group (a) classes first; the generator describes it, so a later batch can take it |
 
 ## Admitted classes by kind
 

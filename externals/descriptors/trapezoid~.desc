@@ -1,0 +1,16 @@
+class              trapezoid~
+setup              trapezoid_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/trapezoid.c  sha256 a6bf82624b92fe227ec18ce041c033583d5c89107dc0a3768b40225a0ec241b2  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             s s s
+outlets            s
+methods            dsp(!) lo(F) hi(F)
+size               88
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0.100000001 2=arg1:0.899999976
