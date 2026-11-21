@@ -1732,8 +1732,10 @@ fn bq_probe_cells<'q>(
         if q_vsnap_class(p, n) {
             // The stage, the held block and the publish time start at zero: a bang before the first publish reads 0
             // (Pd's `x_gotone` is 0 until a tick has run).
-            sim.cells
-                .extend(std::iter::repeat(0.0).take(crate::control::VSNAP_CELLS as usize));
+            sim.cells.extend(std::iter::repeat_n(
+                0.0,
+                crate::control::VSNAP_CELLS as usize,
+            ));
         } else {
             sim.cells.push(0.0);
         }
