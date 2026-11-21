@@ -107,10 +107,12 @@
 #                     # (the classes of `PD_LOWERED_EXTERNALS`) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
 #   ci/run.sh externals-pd
-#                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows)
-#                     # in the pd modes vs libpd running the
+#                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows,
+#                     # `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` p254 rows) in the pd modes vs libpd running the
 #                     # real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not below the
-#                     # dB held in harness/baselines/externals-pd-<mode>.txt
+#                     # dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks (the
+#                     # cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
+#                     # classes' descriptors (externals_pd_setups)
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -481,7 +483,7 @@ full () {
   vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   extsig_run "$BIN"  # signal externals (the PD_LOWERED_EXTERNALS classes) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
-  externals_pd_run "$BIN"  # lrshift~ and bob~ vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
+  externals_pd_run "$BIN"  # lrshift~, bob~, atodb~, dbtoa~, delta~, phasewrap~ and trunc~ vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -489,7 +491,7 @@ full () {
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
   hvcc_scope_run "$BIN"  # mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; lrshift~ and bob~ probes (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; lrshift~, bob~, atodb~, dbtoa~, delta~, phasewrap~ and trunc~ probes (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -2062,9 +2064,12 @@ extsig () {
 # its main file <row>/<row>.pd, a host event list beside it as <row>.events.txt) goes through harness/plibpd.py and must be
 # audible with a line-exact print trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least
 # $EXTERNALS_PD_BAR (90) and not below the dB harness/baselines/externals-pd-<mode>.txt holds for it (`inf` held means
-# inf). The expected result is inf: the compiled unit calls the external's own C. The classes must exist in the image's
-# libpd (lrshift~, bob~ and choice are Pd's own; a class it lacks is linked into the driver through the environment
-# variable PDLANG_EXT_SETUPS, harness/plibpd.py `build_driver`). EXTERNALS_PD_PROBES (a space-separated list of dirs)
+# inf). The expected result is inf: the compiled unit calls the external's own C. lrshift~, bob~ and choice are Pd's own
+# and exist in the image's libpd; a class it lacks (atodb~ dbtoa~ delta~ phasewrap~ trunc~: cyclone's) is linked into the
+# oracle driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`), which the leg sets
+# itself from the descriptors (`externals_pd_setups`; a value the caller exported replaces it). That C is built with
+# the same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so a NaN
+# stays a NaN). EXTERNALS_PD_PROBES (a space-separated list of dirs)
 # and EXTERNALS_PD_BASELINES (the directory of the lists) replace the defaults, for testing the check. hvcc mode keeps
 # its refusal and has no row here. The prefix:
 #   p251  lrshift~: shifts 0, 1, 16, 63 (the largest in a block), 64 and 100 (past it), -5 and -64, no argument, a chain
@@ -2076,12 +2081,45 @@ extsig () {
 #         source, the unit inside a [pd sub] sub-patch and an extra creation argument (dropped as Pd does). The class's C
 #         is built with the flags libpd.a was built with (-O3 -ffast-math, harness/plibpd.py `ext_link_objects`): bob~
 #         is a double-precision solver whose last bits differ between a fast-math and an IEEE build
+#   p254  atodb~ / dbtoa~ / delta~ / phasewrap~ / trunc~ (16 rows): atodb~ of a positive phasor~ and of an osc~ (its
+#         negative half is a NaN, matched against any NaN), dbtoa~ of a phasor~ over -60..60 dB and of a [sig~] constant,
+#         delta~ of a phasor~ (the wrap), noise~ and an osc~ (the sample carried across a block boundary), phasewrap~
+#         over +-7 with and without a creation argument and over +-1e6, trunc~ of an osc~ of +-5 with and without the
+#         argument 3 (dropped as Pd does), trunc~ -> delta~ -> phasewrap~ in series, trunc~ after lrshift~ 5, a host
+#         message ([r fq]) driving delta~'s source and phasewrap~ inside a [pd sub] sub-patch
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
 
+# externals_pd_setups: the PDLANG_EXT_SETUPS value for the probes of $EXTERNALS_PD_PROBES: one `<setup>=<source.c>` item
+# for each class a probe creates whose descriptor (externals/descriptors/<class>.desc) names a cyclone library, the
+# `setup` line giving the symbol and the file of the `library` line the vendored source externals/src/cyclone/<file>.c.
+# Those are the classes the image's libpd lacks; a class libpd defines (lrshift~, bob~) has a pd-extra library and is
+# left out, since linking its C again would define its setup twice. Other keys of the descriptor are not read.
+externals_pd_setups () {
+  local d cls desc setup file out=""
+  for d in $EXTERNALS_PD_PROBES; do
+    for cls in $(find "$d" -name '*.pd' -exec grep -hoE '^#X obj [0-9]+ [0-9]+ [^ ;]+' {} + | awk '{print $5}' | sort -u); do
+      desc="$ROOT/externals/descriptors/$cls.desc"
+      [ -f "$desc" ] || continue
+      awk '$1 == "library" { exit ($2 == "cyclone" ? 0 : 1) }' "$desc" || continue
+      setup=$(awk '$1 == "setup" { print $2; exit }' "$desc")
+      file=$(awk '$1 == "library" { n = split($4, p, "/"); print p[n]; exit }' "$desc")
+      [ -n "$setup" ] && [ -n "$file" ] || fail "externals-pd: $desc has no setup or library line"
+      [ -f "$ROOT/externals/src/cyclone/$file" ] || fail "externals-pd: externals/src/cyclone/$file (of $cls) not found"
+      case " $out " in *" $setup=externals/src/cyclone/$file "*) ;; *) out="$out $setup=externals/src/cyclone/$file" ;; esac
+    done
+  done
+  echo "${out# }"
+}
+
 externals_pd_run () {  # $1 = pdlang binary
-  pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
+  # a value the caller exported replaces the computed one (a self-test of the check that needs another set)
+  # (set for this leg's call only, so a later leg of `full` does not link these classes into its driver)
+  local setups="${PDLANG_EXT_SETUPS:-}"
+  [ -n "$setups" ] || setups=$(externals_pd_setups)
+  say "externals-pd: PDLANG_EXT_SETUPS=${setups:-(none)}"
+  PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
 }
 
 externals_pd () {
