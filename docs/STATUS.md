@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 254
+Last updated: cycle 255
 
 ## Legend
 
@@ -128,6 +128,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `symbol` | symbol storage | subset | trace | trace |
 | `value`/`v` | shared named float | subset | pd only | pd only |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
+| `choice` | best of the stored templates for a list, Pd's extra C run by the shim as methods on the queue | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -323,6 +324,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`externals-pd`) | PASS |
+| `choice` as Pd's own C on the queue: 15 rows inf dB vs libpd, add / list / clear / print / `choice 1`, outlet order, `[delay]`, both pd modes | PASS |
+| `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
+| A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
+| `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
 | `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
 | `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
@@ -447,7 +452,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 86 of 87 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 119 of 122 listed |
+| Control objects whose Parser cell is not `none` | 120 of 123 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
