@@ -647,6 +647,18 @@ for a class whose `<class>_setup` libpd.a defines): an IEEE build of the same so
 double-precision solver (160-186 dB on most rows, 11.8 dB at cutoff 100000). `bob~`'s methods (`saturation`, `oversample`,
 `clear`, `print`, `error`) wait for DE5.
 
+*Built (cycle 252).* Leg `externals-pd` holds 16 rows of prefix `p254` for the five cyclone classes `atodb~`, `dbtoa~`, `delta~`,
+`phasewrap~`, `trunc~`, judged against libpd running the real cyclone C (41 rows in all). The image's libpd does not define them
+(`nm` finds only `bob~` and `lrshift~`), so the leg links their C into the oracle driver through `PDLANG_EXT_SETUPS`, which
+`ci/run.sh externals_pd_setups` computes from each class's descriptor (`setup` symbol, vendored file of the `library` line). The C
+is built with the same flags on both sides (IEEE `-O2`, `EXT_LINKED_FLAGS` in `harness/plibpd.py`): a fast-math build folds
+`atodb~`'s NaN into the -999 floor, and the rows with negative samples (24054 NaN samples in `p254b`) must show the NaN. A class
+libpd.a defines keeps libpd.a's own flags on the pdlang side. Rows: `atodb~` of a positive `phasor~` and of an `osc~`; `dbtoa~` of
+a `phasor~` over -60..60 dB and of a `sig~` constant (the class has no float method in Pd: a float into its inlet is Pd's error
+`no method for 'float'`, which pdlang does not post); `delta~` of a `phasor~`, `noise~` and an `osc~` across block edges;
+`phasewrap~` over +-7 with and without an argument and over +-1e6; `trunc~` with and without an argument; the three in series,
+`trunc~` after `lrshift~ 5`, a host message and a `[pd sub]`. Each is inf dB with a line-exact trace in libpd and pdlang mode.
+
 **DE5 (~150): the control seam and `choice`.** Needs DE3 (the block layout) and DE4 (the leg). Pd rule: `src/m_class.c:298-390`
 (default methods), `src/m_obj.c:601-610` (`outlet_float` depth first). Owned: `control/queue.rs`, `qsim.rs`, `build_queue.rs`,
 `bounds.rs`, `range.rs`, `t4.rs`, `text.rs`, `control/ext_q.rs` (new), `control.rs`, `lower/queue_gen.rs`, `lower/queue_init.rs`,

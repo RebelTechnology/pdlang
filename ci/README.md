@@ -230,7 +230,7 @@ In order, each leg failing the tier:
   `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).
 - **extsig**: the C externals the lowering builds as signal units (the classes of `PD_LOWERED_EXTERNALS`,
   `crates/pdlang-control/src/control/classes.rs`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~`, the `p250_*.pd` files
-  for `bob~` and the `p253_*.pd` files for `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~`, at least 8 per prefix), in libpd and pdlang mode.
+  for `bob~`, the `p253_*.pd` files for `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` and the `p255_*.pd` files for `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` (creation arguments that are an inlet's scalar), at least 8 per prefix), in libpd and pdlang mode.
   `harness/ext_signal_check.py` compiles each probe, links the object with `harness/pdlang_param_shim.c`,
   `externals/shim/pdshim.c` and the external's own C, and compares its render with the shim-hosted run of the same C
   (`harness/ext_descgen_driver.c`) on the input pdlang renders for the probe with the external replaced by `*~ 1`. Every row

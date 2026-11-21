@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 251
+Last updated: cycle 252
 
 ## Legend
 
@@ -52,6 +52,16 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `delta~` | difference from the previous sample, kept across ticks, a cyclone C external run by the shim | subset | via audio | — |
 | `phasewrap~` | phase wrapped into the range -pi to pi, a cyclone C external run by the shim | subset | via audio | — |
 | `trunc~` | fraction dropped towards zero, a cyclone C external run by the shim | subset | via audio | — |
+| `maximum~` | the larger of the input and the second inlet's scalar (creation argument), a cyclone C external run by the shim | subset | via audio | — |
+| `minimum~` | the smaller of the input and the second inlet's scalar (creation argument), a cyclone C external run by the shim | subset | via audio | — |
+| `rdiv~` | the second inlet's scalar (creation argument) divided by the input, 0 for 0, a cyclone C external run by the shim | subset | via audio | — |
+| `rminus~` | the second inlet's scalar (creation argument) minus the input, a cyclone C external run by the shim | subset | via audio | — |
+| `modulo~` | the input modulo the second inlet's scalar (creation argument), 0 for 0, a cyclone C external run by the shim | subset | via audio | — |
+| `Pow~` | the second inlet's scalar (creation argument) to the power of the input, a cyclone C external run by the shim | subset | via audio | — |
+| `downsamp~` | sample and hold every N samples, N the creation argument (at least 1), a cyclone C external run by the shim | subset | via audio | — |
+| `Clip~` | the input limited to a low and a high bound (creation arguments), a cyclone C external run by the shim | subset | via audio | — |
+| `thresh~` | Schmitt trigger with low and high thresholds (creation arguments), a cyclone C external run by the shim | subset | via audio | — |
+| `degrade~` | sample-rate and bit-depth reduction (creation arguments, defaults 1 and 24), a cyclone C external run by the shim | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -302,11 +312,19 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lrshift~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `bob~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
-| A float on an inlet of a lowered C external (`lrshift~` `bob~` `delta~` ...) is a constant signal; any other message into one is refused | PASS |
+| `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` in hvcc mode (an unknown class there) | refused |
+| A float on a second or third signal inlet of a lowered C external (`bob~` `maximum~` ...) is a constant signal; any other message is refused | PASS |
+| A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the shim-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence is the C, not libpd) | inf dB |
+| The ten third-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (21 rows; not libpd) | inf dB |
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
+| `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
+| `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
+| `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
+| `phasewrap~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, +-7 and +-1e6, both pd modes (`externals-pd`) | PASS |
+| `trunc~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, with and without an argument, both pd modes (`externals-pd`) | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
