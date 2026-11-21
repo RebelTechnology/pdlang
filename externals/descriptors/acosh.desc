@@ -1,0 +1,15 @@
+class              acosh
+setup              acosh_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/acosh.c  sha256 2f0ddf26a755c78eddfc2f6fda72604e931ee536710bf4a25dfb573fd250852f  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT
+inlets             c
+outlets            c:float
+methods            bang float
+size               56
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

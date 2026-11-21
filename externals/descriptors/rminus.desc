@@ -1,0 +1,15 @@
+class              rminus
+setup              rminus_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/rminus.c  sha256 67b3f5a94ce512e2d5314e197b82766c5b67d96b2150f4f19d759e83e8fcc6db  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT
+inlets             c c:float
+outlets            c:float
+methods            bang float
+size               56
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

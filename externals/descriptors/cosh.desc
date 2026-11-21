@@ -1,0 +1,15 @@
+class              cosh
+setup              cosh_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/cosh.c  sha256 cb3462273ec2399827d936017a4a9abfc70c8448b0ed1adbdb58a4fbc809248d  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_DEFFLOAT
+inlets             c
+outlets            c:float
+methods            bang float
+size               56
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
