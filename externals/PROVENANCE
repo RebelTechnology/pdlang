@@ -1,0 +1,11 @@
+# One line per vendored file: path in this tree | upstream path | upstream commit | sha256 | licence. Every file is a verbatim copy.
+# Pd 0.56-5 is pure-data at f009fd8d7b537e209e09898d487fdf1bf547da2b (harness/pd_src.sh); cyclone is pd-cyclone at 9bc7fd16bc3a6f3d31b48c2664e6bbbdfc76a186.
+externals/include/m_pd.h | src/m_pd.h | f009fd8d | 9c44369dcee604c929757d34765053fd8742a54815dade596c0485d0ea2685f3 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
+externals/src/pd/lrshift~.c | extra/lrshift~/lrshift~.c | f009fd8d | 4e654d5537cb3bb94079d73b9119930baec42e55425fa795a9f4d4e00a3c2cb0 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
+externals/src/pd/bob~.c | extra/bob~/bob~.c | f009fd8d | c613a6feb27c2961e34a5dfa03ab726eb9295c45c30f0564f933ad43a7ee1c98 | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
+externals/src/pd/choice.c | extra/choice/choice.c | f009fd8d | dac0da0f3c48ade4a4113efe1298120b2011674b4d2cbca225ae19f96b1b87cf | Miller Puckette's permission notice (in the file)
+externals/licenses/PD-LICENSE.txt | LICENSE.txt | f009fd8d | a552fb28d0392201422eea6811ef8a744da754adfa732da1779167ce01b19489 | Standard Improved BSD
+externals/src/cyclone/avg.c | cyclone_objects/binaries/audio/avg.c | 9bc7fd1 | a5417066f8a762083f0f6082c5535c423573db2667d4e839f178ac413af2d625 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/src/cyclone/peakamp.c | cyclone_objects/binaries/audio/peakamp.c | 9bc7fd1 | 69297736c625fa6804d011341de1198982f05057989ce0796e5c63b5598f96b8 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/src/cyclone/shared/common/api.h | shared/common/api.h | 9bc7fd1 | f5ff7e759455eb46e10d950dd11ffcd334325ab428350a11b08d247ffef15dd3 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)
+externals/licenses/CYCLONE-LICENSE.txt | LICENSE.txt | 9bc7fd1 | a70285b30aae28f2f949942773768c14a7bf180fa679ff76c66343091bac88c1 | Standard Improved BSD
