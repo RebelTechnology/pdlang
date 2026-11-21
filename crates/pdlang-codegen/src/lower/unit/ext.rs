@@ -37,7 +37,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// The externals the lowering builds a unit for: every one has all signal lets (the unit's inlets and outlets are the
 /// signal inlets and outlets in order) and no clock or outlet emission from `perform`. The control layer's class check
 /// reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]).
-const LOWERED: [&str; 17] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 18] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -640,6 +640,57 @@ mod tests {
             hv.compat = CompatMode::Hvcc;
             assert!(super::super::unit_class(&hv, class).is_none(), "{}", class);
             assert!(module_text(&src, CompatMode::Hvcc).is_err(), "{}", class);
+        }
+    }
+
+    /// `phasor~ 100` into `zerox~ <args>`, whose two signal outlets feed the two `dac~` inlets.
+    fn zerox_patch(args: &str) -> String {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 zerox~ {};\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n",
+            args
+        )
+    }
+
+    #[test]
+    fn zerox_is_a_unit_with_two_signal_outlets_in_the_pd_modes_and_none_in_hvcc_mode() {
+        for args in ["", "0.5", "-2", "0", "0.5 7"] {
+            let src = zerox_patch(args);
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let c = super::super::unit_class(&parsed(&src, mode), "zerox~").expect("a unit");
+                assert_eq!((c.n_in, c.n_out), (1, 2), "zerox~ {}", args);
+                assert!(matches!(c.body, UnitBody::External));
+                let ir =
+                    module_text(&src, mode).unwrap_or_else(|e| panic!("zerox~ {}: {}", args, e));
+                let init = function(&ir, "pdlang_init_blocks");
+                assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
+                assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
+                assert!(init.contains("@zerox_tilde_setup"), "{}", init);
+                assert_eq!(
+                    function(&ir, "pdlang_process")
+                        .matches("@pdlang_ext_perform(")
+                        .count(),
+                    1
+                );
+            }
+            let hv = parsed(&src, CompatMode::Hvcc);
+            assert!(super::super::unit_class(&hv, "zerox~").is_none());
+            assert!(module_text(&src, CompatMode::Hvcc).is_err());
+        }
+    }
+
+    #[test]
+    fn a_message_into_zerox_is_refused_naming_the_class() {
+        // `set` is a method of the C class (a message), which the seam does not call
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 set 2;\n#X obj 0 60 zerox~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let e = module_text(src, mode).expect_err("refused");
+            assert!(
+                e.contains("into `zerox~` (node 2) inlet 0")
+                    && e.contains("the message `set 2`")
+                    && e.contains("methods of C externals are not lowered yet"),
+                "{}",
+                e
+            );
         }
     }
 

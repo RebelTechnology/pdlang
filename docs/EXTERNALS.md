@@ -41,7 +41,7 @@ Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), sign
 
 ## Described classes
 
-Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
+Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~` and `zerox~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
 
 ### Tier 1
 
