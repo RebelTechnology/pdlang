@@ -666,6 +666,22 @@ pub(crate) fn hvcc_class_source(class: &str) -> Option<String> {
     None
 }
 
+/// The refusal of a box of a C external class (libpd / pdlang mode) that has a descriptor and that nothing lowers
+/// yet: the creation arguments Pd would not accept first, else the class and its descriptor.
+fn ext_not_lowered(class: &str, args: &[Arg]) -> String {
+    let Some(ext) = super::ext::ext_class(class) else {
+        return format!("class `{}` {}", class, B50_NOT_LOWERED);
+    };
+    match ext.check_creation(args).and_then(|_| ext.heap_ctor_bytes(args)) {
+        Err(e) => e,
+        Ok(_) => format!(
+            "class `{}` is the C external described by externals/descriptors/{}.desc (setup `{}`); pdlang does not \
+             lower externals yet",
+            class, ext.name, ext.setup
+        ),
+    }
+}
+
 /// cyclone's `bitsafe~` in either spelling (`libs/cyclone/bitsafe~.pd`), which hvcc mode lowers as its body's
 /// `__bitsafe~f` op (`lower/resolve.rs` `cyclone_un`).
 pub(crate) fn is_hv_bitsafe_class(class: &str) -> bool {
@@ -902,6 +918,9 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
                         c, B50_NOT_LOWERED
                     )
+                } else if patch.compat.follows_pd() && matches!(c, "avg~" | "peakamp~") {
+                    // The two descriptor classes that are not vanilla Pd's: the other three keep the text below.
+                    ext_not_lowered(c, &n.args)
                 } else {
                     match hvcc_class_source(c) {
                         Some(src) => format!(

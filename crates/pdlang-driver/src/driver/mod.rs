@@ -363,10 +363,14 @@ fn box_at(ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> Stri
     )
 }
 
-/// Unknown-class diagnostics for the root file.
-fn class_diagnostics(file: &str, tree: &PdFile, user: &[String]) -> Vec<Diagnostic> {
+/// Unknown-class diagnostics for the root file. `ext` are the classes of the external descriptors, which the
+/// caller passes only in a mode that follows vanilla Pd: they are known there (the lowering refuses what it does
+/// not build yet) and unknown in hvcc mode. They are not passed to the front end's `user_classes`, which would
+/// also switch off its signal-into-control check for them.
+fn class_diagnostics(file: &str, tree: &PdFile, user: &[String], ext: &[&str]) -> Vec<Diagnostic> {
     pdtree::unknown_classes(tree, user)
         .into_iter()
+        .filter(|u| !ext.contains(&u.class.as_str()))
         .map(|u| {
             let mut d = Diagnostic::error(
                 file,
@@ -483,7 +487,12 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             let _ = writeln!(err, "{}", w);
         }
         let user = user_classes(info);
-        let mut refused = class_diagnostics(&o.input, &tree, &user);
+        let ext = if o.compat.follows_pd() {
+            pdlang_control::control::ext_class_names()
+        } else {
+            Vec::new()
+        };
+        let mut refused = class_diagnostics(&o.input, &tree, &user, &ext);
         refused.extend(signal_diagnostics(&o.input, &tree, &user));
         if refused.is_empty() {
             Ok(())

@@ -573,6 +573,26 @@ text unchanged for every other refusal; (2) let counts and kinds of the five com
 evaluator and its refusals have unit tests; (4) no `lower` / `inkwell` use in the control crate (`check_layers.py`); (5) `gate worker`.
 Parallel-safe with DE1.
 
+*Built (cycle 248).* `control/ext.rs` embeds the five committed descriptors (`include_str!`), parses and validates them once, and
+offers `ext_class(name)` and `ext_class_names()`. A refusal names the class and the key: a missing, repeated or unknown key, a
+malformed let / method / size-rule / creation token, a `pd` line other than `0.56-5 f009fd8d shim 1`, `alloc_in_perform yes`,
+`variadic` other than `none`. A class holds its setup symbol, creation types, lets (`Let::Signal`, `Let::Control(selector or
+type)`), method names, object size, `heap_ctor` rule, `heap_msg`, clocks and `emits_from_perform`; `SizeRule::eval` refuses a
+missing, symbol, negative or non-finite argument and a size outside `0..=u32::MAX`; `ExtClass::check_creation` is Pd's
+`pd_typedmess` marshalling (`src/m_class.c` at f009fd8d). Differences from the sketch above: (1) no `Request` field and no change
+to `compile.rs` or `lib.rs`: the table is static, so the driver asks `ext_class_names()` directly (a flag for user-supplied
+descriptors is a later task); (2) the names do not join `user_classes`: that list also feeds `signal_into_control`, which skips
+the built-ins a user class shadows, so the driver instead drops the descriptor classes from `class_diagnostics` when the mode
+follows Pd, leaving `unknown_classes` and `signal_into_control` untouched and `pdtree.rs` unchanged; (3) in the lowering
+(`classes.rs`) only `avg~` and `peakamp~`, the two descriptor classes vanilla Pd does not have, get the new refusal (`class
+`avg~` is the C external described by externals/descriptors/avg~.desc (setup ...); pdlang does not lower externals yet`, or the
+creation check's text first); `bob~`, `choice` and `lrshift~` were known classes and keep theirs; (4) **too many creation
+arguments are not refused**: `pd_typedmess` loops over the types only and never compares `argc` afterwards, so `[peakamp~ 1 2]` is
+created and the `2` dropped (the shim marshals the same way); `check_creation` returns the number of dropped atoms. Only a
+float given for a symbol type (other than the unfilled-`$` 0), a symbol for a float type, or a missing `A_FLOAT` / `A_SYMBOL`
+argument makes Pd post `bad arguments for message '<class>' to object 'objectmaker'` and not create the box. `choice` with no
+argument is accepted (`A_DEFFLOAT` is 0). Nothing is lowered and no IR changes.
+
 **DE3 (~150): the signal seam: `UnitBody::External`, init, `dsp`, `perform`.** Needs **BT3 landed** (it edits `unit_class`'s
 arms, `delay.rs`, `resolve.rs`) and DE1, DE2. Pd rule: `src/d_ugen.c` `dsp_add`, `ugen_done_graph` order (as `delay.rs` already
 models), `src/m_class.c:819-841`. Owned: `lower/unit.rs`, `lower/unit/ext.rs` (new), `lower/build.rs`, `lower/delay.rs`,

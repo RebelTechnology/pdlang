@@ -1562,3 +1562,99 @@ fn fprecision_single_is_hvcc_modes_ir_and_moves_the_pd_modes_mtof() {
         ]
     );
 }
+
+/// `osc~ 440` into `<obj>` into a `print`, with a `dac~` on the oscillator: the box is the only refusal.
+fn ext_patch(obj: &str) -> String {
+    format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 print;\n#X obj 30 150 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n",
+        obj
+    )
+}
+
+#[test]
+fn an_external_class_passes_the_class_check_in_the_pd_modes_and_stops_at_the_lowering() {
+    let d = Dir::new("ext_pd");
+    for (obj, class, setup) in [
+        ("avg~", "avg~", "avg_tilde_setup"),
+        ("peakamp~ 10", "peakamp~", "peakamp_tilde_setup"),
+    ] {
+        let pd = d.write("p.pd", &ext_patch(obj));
+        for mode in ["libpd", "pdlang"] {
+            let (rc, out, err) = drive(&[
+                &format!("-fcompat={}", mode),
+                "-fdiagnostics-format=json",
+                &pd,
+                "-o",
+                &d.p("x.o"),
+            ]);
+            assert_eq!(rc, 1, "{} {}", mode, obj);
+            assert!(out.is_empty());
+            assert!(!err.contains("unknown object class"), "{}", err);
+            assert!(err.contains("\"code\":\"lowering\""), "{}", err);
+            let want = format!(
+                "class `{c}` is the C external described by externals/descriptors/{c}.desc (setup `{s}`); pdlang does \
+                 not lower externals yet",
+                c = class,
+                s = setup
+            );
+            assert!(err.contains(&want), "{} {}: {}", mode, obj, err);
+        }
+    }
+}
+
+#[test]
+fn an_external_with_a_creation_argument_pd_refuses_names_the_arguments() {
+    let d = Dir::new("ext_args");
+    let pd = d.write("p.pd", &ext_patch("peakamp~ foo"));
+    let (rc, _, err) = drive(&[
+        "-fcompat=libpd",
+        "-fdiagnostics-format=json",
+        &pd,
+        "-o",
+        &d.p("x.o"),
+    ]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains(
+            "bad arguments for object `peakamp~ foo`: argument 0 (`foo`) is a symbol, A_DEFFLOAT takes a float; the \
+             creation types are (A_DEFFLOAT)"
+        ),
+        "{}",
+        err
+    );
+    // Arguments past the last type are dropped by Pd: the box is created and the lowering refuses the class.
+    let pd = d.write("p2.pd", &ext_patch("peakamp~ 1 2"));
+    let (rc, _, err) = drive(&[
+        "-fcompat=libpd",
+        "-fdiagnostics-format=json",
+        &pd,
+        "-o",
+        &d.p("x.o"),
+    ]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("pdlang does not lower externals yet"),
+        "{}",
+        err
+    );
+}
+
+#[test]
+fn an_external_class_is_still_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_hvcc");
+    for (obj, class) in [("avg~", "avg~"), ("peakamp~ 10", "peakamp~")] {
+        let pd = d.write("p.pd", &ext_patch(obj));
+        let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 1);
+        assert!(out.is_empty());
+        assert!(
+            err.contains(&format!(
+                "p.pd:3:14: error: unknown object class '{}'",
+                class
+            )),
+            "{}",
+            err
+        );
+        assert!(!err.contains("externals"), "{}", err);
+    }
+}
