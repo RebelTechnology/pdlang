@@ -189,15 +189,14 @@ fn refused_shapes_name_their_cause() {
     }
 }
 
-/// A writer inside a sub-patch of a table the top patch declares is refused by name: the declaration and the writer
-/// sit in two canvases.
+/// A writer inside a sub-patch of a table the top patch declares is lowered: the name is the table's one key whichever
+/// canvas holds the box.
 #[test]
-fn writer_in_a_sub_patch_is_refused() {
+fn writer_in_a_sub_patch_is_lowered() {
     let b = "#X obj 0 0 table tq 4;\n#N canvas 0 22 450 278 sub 0;\n#X obj 0 0 tabwrite tq;\n\
              #X restore 0 0 pd sub;\n";
-    let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
-    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
-    assert!(e.contains("different canvases"), "{}", e);
+    let m = bq_hv_mtab_init(&pp(b)).expect("lowered");
+    assert_eq!(m.get("tq").map(|v| v.len()), Some(4));
 }
 
 /// A sub-patch holding the table, its writer and its reader is one canvas: lowered.
@@ -209,14 +208,25 @@ fn table_and_writer_in_one_sub_patch_are_lowered() {
     assert_eq!(m.get("tq").map(|v| v.len()), Some(4));
 }
 
-/// A `tabread` of the table in another canvas than the table and its writer is refused by name.
+/// A `tabread` of the table in another canvas than the table and its writer is lowered.
 #[test]
-fn reader_in_another_canvas_is_refused() {
+fn reader_in_another_canvas_is_lowered() {
     let b = "#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite tq;\n#N canvas 0 22 450 278 sub 0;\n\
              #X obj 0 0 tabread tq;\n#X restore 0 0 pd sub;\n";
+    let m = bq_hv_mtab_init(&pp(b)).expect("lowered");
+    assert_eq!(m.get("tq").map(|v| v.len()), Some(4));
+}
+
+/// A table declared twice (here one `table tq` in each of two sub-patches, as a plain-named `table` inside an
+/// abstraction used twice would be) has no one name to key its cells by: refused by name, from `table_defs`.
+#[test]
+fn table_declared_twice_is_refused() {
+    let b = "#N canvas 0 22 450 278 s1 0;\n#X obj 0 0 table tq 4;\n#X obj 0 0 tabwrite tq;\n\
+             #X restore 0 0 pd s1;\n#N canvas 0 22 450 278 s2 0;\n#X obj 0 0 table tq 4;\n\
+             #X restore 0 0 pd s2;\n";
     let e = bq_hv_mtab_init(&pp(b)).expect_err("refused");
-    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
-    assert!(e.contains("`tabread` of `tq`"), "{}", e);
+    assert!(e.contains("a second table of the same name"), "{}", e);
+    assert!(e.contains("`tq`"), "{}", e);
 }
 
 /// A name still holding a `$` after the load (a patch parsed without the abstraction loader) is refused.
@@ -309,10 +319,120 @@ fn two_abstraction_instances_keep_independent_cells() {
     assert_eq!(prints(&q, &ev), vec![5.0, 7.0, 11.0, 7.0]);
 }
 
-/// The table is declared in the top patch and written by an abstraction: refused by name (two canvases).
+/// The table is declared in the top patch and written by an abstraction (`tabwrite $1` with the argument `tq`): lowered.
 #[test]
-fn table_split_from_its_abstraction_writer_is_refused() {
-    let e = build_queue(&load_probe("hq230f_split_refused.pd")).expect_err("refused");
-    assert!(e.contains(HV_TABWRITE_Q_REFUSAL), "{}", e);
-    assert!(e.contains("different canvases"), "{}", e);
+fn table_split_from_its_abstraction_writer_is_lowered() {
+    let q = build_queue(&load_probe("hq230f_split_refused.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    assert_eq!(q.mtabs[0].0, "tq");
+}
+
+/// The host events of the hq230g_a / b / d / e rows (write at an index, read it back, overwrite, a second index):
+/// the golden of each, in `prints` order, is `SHAPE_READS`.
+fn shape_events() -> Vec<HostEvent> {
+    vec![
+        send("rd", 3.0),
+        send("wi", 3.0),
+        send("wv", 42.0),
+        send("rd", 3.0),
+        send("rd", 1.0),
+        send("wv", 7.0),
+        send("wi", 1.0),
+        send("wv", -9.0),
+        send("rd", 3.0),
+        send("rd", 1.0),
+        send("rd", 0.0),
+        Err(8),
+    ]
+}
+
+const SHAPE_READS: [f32; 6] = [0.0, 42.0, 0.0, 7.0, -9.0, 0.0];
+
+/// Shape (a): the top patch declares `table tq 4`, a `pd sub` holds the `tabwrite` and the `tabread`.
+#[test]
+fn shape_a_top_table_sub_patch_accesses() {
+    let q = build_queue(&load_probe("hq230g_a_top_table_sub_access.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    assert_eq!(q.mtabs[0].0, "tq");
+    assert_eq!(prints(&q, &shape_events()), SHAPE_READS);
+}
+
+/// Shape (b): `table $0-t $1` in an abstraction's top canvas, the accesses in its `pd sub` (poly.pd's shape).
+#[test]
+fn shape_b_abstraction_table_sub_patch_accesses() {
+    let q = build_queue(&load_probe("hq230g_b_abs_table_sub_access.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    let (name, _, len) = q.mtabs[0].clone();
+    assert!(!name.contains('$') && name.ends_with("-t"), "{}", name);
+    assert_eq!(len, 4);
+    assert_eq!(prints(&q, &shape_events()), SHAPE_READS);
+}
+
+/// Shape (c): poly.pd's nesting: `pd on` writes the table, `pd off` reads it and writes the value + 100 back.
+#[test]
+fn shape_c_two_sub_patches_one_writes_one_reads_and_writes() {
+    let q = build_queue(&load_probe("hq230g_c_two_subs.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    let ev = vec![
+        send("rd", 2.0),
+        send("wi", 2.0),
+        send("wv", 5.0),
+        send("rd", 2.0),
+        send("rd", 2.0),
+        send("rd", 1.0),
+        send("wi", 1.0),
+        send("wv", -20.0),
+        send("rd", 1.0),
+        send("rd", 1.0),
+        send("rd", 3.0),
+        send("rd", 3.0),
+        Err(8),
+    ];
+    assert_eq!(
+        prints(&q, &ev),
+        vec![0.0, 5.0, 105.0, 0.0, -20.0, 80.0, 0.0, 100.0]
+    );
+}
+
+/// Shape (d): the top patch declares `tq` and reads it, an abstraction writes it (`tabwrite $1`, argument `tq`).
+#[test]
+fn shape_d_top_table_abstraction_writer() {
+    let q = build_queue(&load_probe("hq230g_d_abs_writer.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    assert_eq!(q.mtabs[0].0, "tq");
+    assert_eq!(prints(&q, &shape_events()), SHAPE_READS);
+}
+
+/// Shape (e): the top patch declares `tq` and writes it, a `pd sub` reads it.
+#[test]
+fn shape_e_top_writer_sub_patch_reader() {
+    let q = build_queue(&load_probe("hq230g_e_top_write_sub_read.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 1);
+    assert_eq!(prints(&q, &shape_events()), SHAPE_READS);
+}
+
+/// Two instances of an abstraction whose `$0-` table is written and read in its `pd sub` keep independent cells.
+#[test]
+fn two_instances_with_sub_patch_accesses_keep_independent_cells() {
+    let q = build_queue(&load_probe("hq230g_f_two_instances_sub.pd")).expect("lowered");
+    assert_eq!(q.mtabs.len(), 2);
+    let (a, abase, alen) = q.mtabs[0].clone();
+    let (b, bbase, blen) = q.mtabs[1].clone();
+    assert_ne!(a, b);
+    assert!(
+        abase + alen <= bbase || bbase + blen <= abase,
+        "ranges overlap"
+    );
+    let ev = vec![
+        send("wi", 2.0),
+        send("wa", 5.0),
+        send("wb", 7.0),
+        send("rd", 2.0),
+        send("rd", 0.0),
+        send("wa", 11.0),
+        send("rd", 2.0),
+        Err(8),
+    ];
+    // RA, RB per read
+    assert_eq!(prints(&q, &ev), vec![5.0, 7.0, 0.0, 0.0, 11.0, 7.0]);
 }
