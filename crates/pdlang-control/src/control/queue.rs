@@ -315,10 +315,46 @@ pub struct QExt {
     pub heap: u32,
 }
 
+/// [`QStmt::ExtCall::method`] from this value on is not a method: the clock `method - EXT_CLOCK_METHOD` of the instance
+/// fires (the external's clock callback runs, and what it sends out of an outlet runs the statement's arms).
+pub const EXT_CLOCK_METHOD: u32 = 1 << 31;
+
+/// One clock a C external creates (`clock_new`) in a plan: the queue holds at most one pending node for it, which runs
+/// `target`'s [`QStmt::ExtCall`] of the clock at the clock's Pd time. Empty on every plan whose externals have no clock.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QExtClock {
+    /// The instance ([`QueuePlan::exts`] index) and the clock's number among that instance's clocks, in creation order.
+    pub inst: u32,
+    pub clock: u32,
+    /// The state cell holding the pending node's index plus one (0 = the clock is not set): the queue's own record,
+    /// which setting the clock again reads to take the pending node off the list first.
+    pub cell: u32,
+    /// The target whose body fires the clock.
+    pub target: u32,
+}
+
+/// What an external did to one of its clocks during a call or a `perform`: `clock_delay` / `clock_set` (the clock fires
+/// `ms` Pd milliseconds after the call's time, replacing a pending node) or `clock_unset`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum QClockOp {
+    Delay { clock: u32, ms: f64 },
+    Unset { clock: u32 },
+}
+
 /// What runs a C external for the reference machine: no C, so a unit test scripts the external's answers.
 pub trait ExtHost {
-    /// Run method `method` of instance `inst` on `args`; the messages it sends out, in order, as (outlet, floats).
+    /// Run method `method` of instance `inst` on `args`; the messages it sends out, in order, as (outlet, floats). A
+    /// `method` from [`EXT_CLOCK_METHOD`] on fires a clock of the instance.
     fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)>;
+
+    /// One tick of the instance's unit (its `perform`), called by [`QueuePlan::run_ext_ticks`] after the tick start's
+    /// deliveries.
+    fn perform(&mut self, _inst: u32) {}
+
+    /// The clock calls the instance made since the last time this was asked, in order: after a `call` or a `perform`.
+    fn clock_ops(&mut self, _inst: u32) -> Vec<QClockOp> {
+        Vec::new()
+    }
 }
 
 /// Cycle 74 (w1-fm10, B77 (b)): one shared dispatch body -- the statements of one (node, inlet, message) send, with
@@ -609,6 +645,10 @@ pub struct QueuePlan {
     /// The C external boxes the queue calls ([`QStmt::ExtCall`]), in box order. Empty on every plan without one and in
     /// hvcc mode (unchanged layout and IR).
     pub exts: Vec<QExt>,
+    /// The clocks of [`QueuePlan::exts`], in instance then creation order. Each takes two queue nodes in
+    /// [`QueuePlan::capacity`]: its one pending node, and the node of its own firing while the callback sets it again.
+    /// Empty on every plan whose externals have no clock (unchanged layout and IR).
+    pub ext_clocks: Vec<QExtClock>,
 }
 
 /// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
@@ -970,6 +1010,32 @@ impl QueuePlan {
         m.prints
     }
 
+    /// [`QueuePlan::run_ext`] over `ticks` ticks of a patch whose units include the C externals `units`: each tick is
+    /// the tick start's deliveries (the queue runs before the tick's DSP, `sched_tick`), then the unit call of each of
+    /// `units` in order (`host.perform`), whose clock calls take effect at the tick end `A`, so a clock a `perform`
+    /// sets with delay 0 fires at the next tick start. A pd-mode plan only.
+    pub fn run_ext_ticks<'a>(
+        &'a self,
+        sr: f64,
+        ticks: u64,
+        units: &[u32],
+        host: &'a mut dyn ExtHost,
+    ) -> Vec<(u32, String, Vec<TVal>)> {
+        assert!(self.pd, "run_ext_ticks runs a pd-mode plan");
+        let mut m = QMachine::new(self, sr);
+        m.ext = Some(host);
+        for t in 0..ticks {
+            for i in 0..64 {
+                m.before_sample((t * 64 + i) as u32);
+            }
+            for u in units {
+                m.ext.as_mut().expect("the host").perform(*u);
+                m.ext_clock_ops(*u, m.pa);
+            }
+        }
+        m.prints
+    }
+
     /// Reference execution (mirrors the IR op for op): the print calls a host
     /// would receive when processing `samples` samples at `sr`.
     pub fn run(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
@@ -1149,6 +1215,8 @@ pub(super) struct QMachine<'a> {
     recur: Option<Vec<f32>>,
     /// What answers a [`QStmt::ExtCall`] (set by [`QueuePlan::run_ext`]; a plan with an external run without one panics).
     ext: Option<&'a mut dyn ExtHost>,
+    /// Per [`QueuePlan::ext_clocks`] entry the queue node holding the clock's pending firing.
+    xnode: Vec<Option<usize>>,
 }
 
 /// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
@@ -1231,6 +1299,7 @@ impl<'a> QMachine<'a> {
             pfrac: 0,
             recur: None,
             ext: None,
+            xnode: vec![None; p.ext_clocks.len()],
         };
         if m.sc.is_some() {
             // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample). Cycle 135: Pd's own
@@ -1461,6 +1530,56 @@ impl<'a> QMachine<'a> {
         }
         self.hcnt += 1;
         1
+    }
+
+    /// What instance `inst` did to its clocks since the host was last asked, applied at Pd time `base` (the dispatched
+    /// node's time in a method, the tick end `A` in `perform`): a set clock takes its pending node off the list first
+    /// (Pd's `clock_set` unsets), then queues a node `ms` later; an unset one only takes it off.
+    fn ext_clock_ops(&mut self, inst: u32, base: f64) {
+        let Some(host) = self.ext.take() else {
+            return;
+        };
+        let ops = host.clock_ops(inst);
+        self.ext = Some(host);
+        for op in ops {
+            let (clock, ms) = match op {
+                QClockOp::Delay { clock, ms } => (clock, Some(ms)),
+                QClockOp::Unset { clock } => (clock, None),
+            };
+            let Some(i) = self
+                .p
+                .ext_clocks
+                .iter()
+                .position(|k| k.inst == inst && k.clock == clock)
+            else {
+                continue;
+            };
+            if let Some(k) = self.xnode[i].take() {
+                self.tgt[k] = -1;
+            }
+            let Some(ms) = ms else { continue };
+            let k = self
+                .tgt
+                .iter()
+                .position(|x| *x < 0)
+                .expect("a free node (two per external clock are reserved)");
+            let ms = pd_ms(ms as f32);
+            let s = match self.sc {
+                Some(c) => base + sclock_units(ms, c) as f64,
+                None => super::pd_time(base, ms),
+            };
+            self.ps[k] = s;
+            if s < self.pmin {
+                self.pmin = s;
+            }
+            self.ts[k] = 0;
+            self.sq[k] = self.seq;
+            self.seq = self.seq.wrapping_add(1);
+            self.tgt[k] = self.p.ext_clocks[i].target as i32;
+            self.xnode[i] = Some(k);
+            let used = self.tgt.iter().filter(|x| **x >= 0).count() as u32;
+            self.max_used = self.max_used.max(used);
+        }
     }
 
     fn exec(&mut self, t: usize, ts: u32, pay: &[f32]) {
@@ -1878,12 +1997,26 @@ impl<'a> QMachine<'a> {
                     arms,
                 } => {
                     let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
+                    if *method >= EXT_CLOCK_METHOD {
+                        // the clock's node is running: it is no longer pending (Pd's `clock_unset` before the callback)
+                        let c = *method - EXT_CLOCK_METHOD;
+                        if let Some(i) = self
+                            .p
+                            .ext_clocks
+                            .iter()
+                            .position(|k| k.inst == *inst && k.clock == c)
+                        {
+                            self.xnode[i] = None;
+                        }
+                    }
                     let host = self
                         .ext
                         .take()
                         .expect("an ExtHost for a plan with externals");
                     let sent = host.call(*inst, *method, &a);
                     self.ext = Some(host);
+                    // what the call did to the instance's clocks, at the dispatched node's time
+                    self.ext_clock_ops(*inst, self.pcur);
                     for (outlet, fl) in sent {
                         if let Some(arm) = arms
                             .iter()

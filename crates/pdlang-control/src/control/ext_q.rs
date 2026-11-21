@@ -24,8 +24,9 @@
 
 use super::ext::{ext_class, ExtClass, Let};
 use super::{
-    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QSim, QStmt, PD_LOWERED_CONTROL_EXTERNALS,
-    PD_LOWERED_MIXED_EXTERNALS, QV,
+    cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
+    MAX_QUEUE_TARGETS, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
+    QUEUE_SIZE_REFUSAL, QV,
 };
 use std::cell::RefCell;
 
@@ -66,8 +67,10 @@ pub(crate) fn is_pd_ext_box(n: &Node) -> bool {
             || PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str()))
 }
 
-/// Is `n` a box the queue must exist for in `p`: a control class, or a mixed one a message edge reaches (a source that is
-/// no signal object, which `avg~`'s `bang` comes from)? A mixed box nothing calls is a unit alone.
+/// Is `n` a box the queue must exist for in `p`: a control class, a mixed one a message edge reaches (a source that is
+/// no signal object, which `avg~`'s `bang` comes from), or a mixed one with a clock whose outlet is connected (the
+/// clock's firing is a queue node and what it sends out runs the downstream)? A mixed box nothing calls and nothing
+/// listens to is a unit alone.
 pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
     is_pd_ext_box(n)
         && (PD_LOWERED_CONTROL_EXTERNALS.contains(&n.name.as_str())
@@ -75,7 +78,29 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
                 e.dst_node == n.index
                     && p.node(e.src_node)
                         .is_some_and(|s| !crate::pdparse::sig_src_node(s))
-            }))
+            })
+            || (ext_class(&n.name).is_some_and(|c| c.clocks > 0)
+                && p.edges.iter().any(|e| e.src_node == n.index)))
+}
+
+/// Does a message into inlet `inlet` of the C external box `n` reach a method the queue calls: the main inlet, or an
+/// inlet that forwards a selector (`peakamp~`'s `ft1`)?
+pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
+    is_pd_ext_box(n)
+        && (inlet == 0
+            || ext_class(&n.name)
+                .is_some_and(|c| matches!(c.inlets.get(inlet), Some(Let::Control(Some(_))))))
+}
+
+/// The float a message into a forwarding inlet carries: `inlet_float` forwards a float, and `inlet_list` a list whose
+/// first atom is the float (`src/m_obj.c:117-190`); a bang, a symbol or anything longer is `inlet_wrong`, an error Pd
+/// posts and the queue refuses.
+fn forwarded_float(msg: &[QAtom]) -> Option<QV> {
+    match msg {
+        [QAtom::F(x)] => Some(x.clone()),
+        [QAtom::Sym(s), QAtom::F(x)] if s == "float" || s == "list" => Some(x.clone()),
+        _ => None,
+    }
 }
 
 /// Each C external box of `p` -> its instance number: its position in [`ext_boxes`] (none in hvcc mode).
@@ -267,15 +292,31 @@ impl<'a> QSim<'a> {
         // the unit's constant signal, which the lowering routes around the box, so only the messages the class has a
         // method for reach it.
         let mixed = PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str());
-        if inlet != 0
-            || !(cls.inlets[inlet] == Let::Control(None) || (mixed && cls.inlets[0] == Let::Signal))
+        // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
+        let forward = match cls.inlets.get(inlet) {
+            Some(Let::Control(Some(sel))) if inlet > 0 => Some(sel.as_str()),
+            _ => None,
+        };
+        if forward.is_none()
+            && (inlet != 0
+                || !(cls.inlets[inlet] == Let::Control(None)
+                    || (mixed && cls.inlets[0] == Let::Signal)))
         {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
         }
-        let (method, args) = match resolve_ext_msg(cls, msg).map_err(|why| cerr(n, why))? {
+        let resolved = match forward {
+            Some(sel) => {
+                let x = forwarded_float(msg).ok_or_else(|| cerr(n, PD_EXT_MSG_REFUSAL))?;
+                let m = method_index(cls, sel)
+                    .ok_or_else(|| cerr(n, "a forwarding inlet whose method the class lacks"))?;
+                Some((m, vec![x]))
+            }
+            None => resolve_ext_msg(cls, msg).map_err(|why| cerr(n, why))?,
+        };
+        let (method, args) = match resolved {
             Some(m) => m,
             None => return Ok(()),
         };
@@ -283,6 +324,27 @@ impl<'a> QSim<'a> {
             .ext_inst
             .get(&node)
             .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
+        let arms = self.ext_arms(node, n, cls, depth)?;
+        self.push(
+            out,
+            QStmt::ExtCall {
+                inst,
+                method,
+                args,
+                arms,
+            },
+        )
+    }
+
+    /// The arms of a call of the external box `node`: the downstream of each connected outlet, with the sent float bound
+    /// to the arm's local.
+    fn ext_arms(
+        &mut self,
+        node: usize,
+        n: &Node,
+        cls: &ExtClass,
+        depth: usize,
+    ) -> Result<Vec<QExtArm>, String> {
         let mut arms = Vec::new();
         for (outlet, kind) in cls.outlets.iter().enumerate() {
             let wired = self.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
@@ -316,14 +378,64 @@ impl<'a> QSim<'a> {
                 body,
             });
         }
-        self.push(
-            out,
-            QStmt::ExtCall {
-                inst,
-                method,
-                args,
-                arms,
-            },
-        )
+        Ok(arms)
+    }
+
+    /// One target per clock of each C external box of the patch ([`QueuePlan::ext_clocks`]): its body is the call
+    /// [`EXT_CLOCK_METHOD`] `+ clock` of the instance, whose arms are what the clock's callback sends out. Each clock
+    /// also gets a state cell for its pending node. A box with no connected outlet still gets its clock (the callback
+    /// runs, nothing is sent). Run once the numbering of the boxes is known.
+    pub(super) fn ext_clock_targets(&mut self) -> Result<(), String> {
+        let p = self.p;
+        let mut clocks = Vec::new();
+        let mut boxes: Vec<&Node> = p
+            .nodes
+            .iter()
+            .filter(|n| is_pd_ext_box(n) && p.compat.follows_pd())
+            .collect();
+        boxes.sort_by_key(|n| n.index);
+        for n in boxes {
+            let cls = ext_class(&n.name)
+                .ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
+            let inst = *self
+                .ext_inst
+                .get(&n.index)
+                .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
+            for clock in 0..cls.clocks {
+                if self.targets.len() >= MAX_QUEUE_TARGETS {
+                    return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+                }
+                self.nloc = 0;
+                let mut body = Vec::new();
+                let arms = self.ext_arms(n.index, n, cls, 0)?;
+                self.push(
+                    &mut body,
+                    QStmt::ExtCall {
+                        inst,
+                        method: EXT_CLOCK_METHOD + clock,
+                        args: Vec::new(),
+                        arms,
+                    },
+                )?;
+                let target = self.targets.len() as u32;
+                self.targets.push(QTarget {
+                    shape: Vec::new(),
+                    npay: 0,
+                    nlocals: self.nloc,
+                    body,
+                    ..QTarget::default()
+                });
+                let cell = self.cells.len() as u32;
+                self.cells.push(0.0);
+                clocks.push(QExtClock {
+                    inst,
+                    clock,
+                    cell,
+                    target,
+                });
+            }
+        }
+        self.ext_clock_plan = clocks;
+        Ok(())
     }
 }

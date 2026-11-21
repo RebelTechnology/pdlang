@@ -297,3 +297,197 @@ fn avg_with_no_message_into_it_needs_no_run_time_queue() {
     let p = pt(body, CompatMode::Pdlang);
     assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
 }
+
+/// A scripted class with one clock: its `perform` of tick `t` issues `perform_ops[t]`, its method call issues
+/// `method_ops`, its clock callback `fire_ops` and sends `fire_out` out of outlet 0. `log` records every entry in order.
+struct ClockScript {
+    log: Vec<String>,
+    tick: usize,
+    perform_ops: Vec<Vec<QClockOp>>,
+    method_ops: Vec<QClockOp>,
+    fire_ops: Vec<QClockOp>,
+    fires: usize,
+    pending: Vec<QClockOp>,
+}
+
+impl ClockScript {
+    fn new(perform_ops: Vec<Vec<QClockOp>>) -> Self {
+        ClockScript {
+            log: Vec::new(),
+            tick: 0,
+            perform_ops,
+            method_ops: Vec::new(),
+            fire_ops: Vec::new(),
+            fires: 0,
+            pending: Vec::new(),
+        }
+    }
+}
+
+impl ExtHost for ClockScript {
+    fn call(&mut self, _inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)> {
+        if method >= EXT_CLOCK_METHOD {
+            self.fires += 1;
+            self.log.push(format!(
+                "fire{} before perform{}",
+                method - EXT_CLOCK_METHOD,
+                self.tick
+            ));
+            self.pending = self.fire_ops.clone();
+            return vec![(0, vec![self.tick as f32])];
+        }
+        self.log.push(format!("method{} {:?}", method, args));
+        self.pending = self.method_ops.clone();
+        Vec::new()
+    }
+
+    fn perform(&mut self, _inst: u32) {
+        self.log.push(format!("perform{}", self.tick));
+        self.pending = self.perform_ops.get(self.tick).cloned().unwrap_or_default();
+        self.tick += 1;
+    }
+
+    fn clock_ops(&mut self, _inst: u32) -> Vec<QClockOp> {
+        std::mem::take(&mut self.pending)
+    }
+}
+
+fn delay(ms: f64) -> QClockOp {
+    QClockOp::Delay { clock: 0, ms }
+}
+
+/// `[osc~] -> [peakamp~ 10] -> [print out]`: the unit's outlet reaches a print, the class has a clock.
+const PEAK: &str = "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+
+/// The clock a `perform` sets with delay 0 fires at the next tick start, before that tick's unit call, and what its
+/// callback sends out of the outlet reaches the downstream at that tick start: the shape of `peakamp~`.
+#[test]
+fn a_clock_set_in_perform_fires_at_the_next_tick_start_before_the_units_call() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(PEAK, mode)).expect("lowers");
+        assert_eq!(
+            q.ext_clocks.len(),
+            1,
+            "{:?}: one node-owning clock per clock_new",
+            mode
+        );
+        assert_eq!((q.ext_clocks[0].inst, q.ext_clocks[0].clock), (0, 0));
+        // the instance's unit call of tick 1 sets the clock; ticks 0, 2, 3 do not
+        let mut h = ClockScript::new(vec![vec![], vec![delay(0.0)]]);
+        let out = q
+            .run_ext_ticks(48000.0, 4, &[0], &mut h)
+            .into_iter()
+            .map(|(t, l, a)| format!("@{} {}: {:?}", t, l, a))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            h.log,
+            vec![
+                "perform0",
+                "perform1",
+                "fire0 before perform2",
+                "perform2",
+                "perform3"
+            ],
+            "{:?}",
+            mode
+        );
+        // tick 1 is samples 64 .. 127: the clock fires at tick 2's start, sample 128, and the callback's float is
+        // the number of unit calls so far
+        assert_eq!(out, vec!["@128 out: [F(2.0)]".to_string()], "{:?}", mode);
+    }
+}
+
+/// Setting a clock again takes its pending node off first (Pd's `clock_set` unsets): one firing, at the last time set.
+/// `clock_unset` takes it off and nothing fires.
+#[test]
+fn a_second_clock_delay_replaces_the_pending_node_and_unset_removes_it() {
+    let q = queue(&pt(PEAK, CompatMode::Libpd)).expect("lowers");
+    // tick 0: delay 0 then delay 10 ms: 10 ms is 480 samples, so the one firing is 480 samples after tick 0's end
+    // (sample 64): sample 544, delivered at the start of tick 9 (sample 576 is the first tick end past it)
+    let mut h = ClockScript::new(vec![vec![delay(0.0), delay(10.0)]]);
+    let out = q.run_ext_ticks(48000.0, 14, &[0], &mut h);
+    assert_eq!(h.fires, 1, "{:?}", h.log);
+    assert_eq!(out.len(), 1);
+    assert_eq!(
+        out[0].0 / 64,
+        8,
+        "fires at the start of the tick whose end passes 544: {:?}",
+        out
+    );
+    // unset after set: nothing fires
+    let mut h = ClockScript::new(vec![vec![delay(0.0), QClockOp::Unset { clock: 0 }]]);
+    let out = q.run_ext_ticks(48000.0, 6, &[0], &mut h);
+    assert_eq!((h.fires, out.len()), (0, 0), "{:?}", h.log);
+    // a clock never set never fires
+    let mut h = ClockScript::new(vec![]);
+    assert!(q.run_ext_ticks(48000.0, 6, &[0], &mut h).is_empty());
+    assert_eq!(h.fires, 0);
+}
+
+/// The queue holds at most one pending node per clock and two nodes are reserved for it: a callback that sets its own
+/// clock again (a periodic clock) never exceeds the plan's capacity.
+#[test]
+fn a_callback_that_sets_its_own_clock_repeats_inside_the_reserved_nodes() {
+    let q = queue(&pt(PEAK, CompatMode::Pdlang)).expect("lowers");
+    let mut h = ClockScript::new(vec![vec![delay(0.0)]]);
+    h.fire_ops = vec![delay(2.0)];
+    // 2 ms is 96 samples: the clock repeats from the first firing on, a bit over one in two ticks
+    let out = q.run_ext_ticks(48000.0, 20, &[0], &mut h);
+    // fires at Pd times 64 + 96 j samples, each delivered at the first tick start after it: j = 0 .. 12 in 20 ticks
+    assert_eq!(h.fires, 13, "{:?}", h.log);
+    assert_eq!(out.len(), h.fires);
+    assert!(q.capacity >= 2, "two nodes per clock reserved");
+}
+
+/// A message method (a float into the forwarding inlet 1) calls `ft1` with the float, and a clock call it makes is
+/// scheduled from the dispatched node's own time.
+#[test]
+fn a_float_into_the_forwarding_inlet_calls_ft1_and_a_method_may_set_the_clock() {
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+                #X obj 0 0 loadbang;\n#X msg 0 0 50;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n";
+    let q = queue(&pt(body, CompatMode::Libpd)).expect("lowers");
+    let mut h = ClockScript::new(vec![]);
+    h.method_ops = vec![delay(3.0)];
+    let out = q.run_ext_ticks(48000.0, 6, &[0], &mut h);
+    // `ft1` is the third entry after the five slots' table (`signal`, `dsp`, `ft1`): method 7; the float is 50
+    assert_eq!(h.log[0], "method7 [50.0]", "{:?}", h.log);
+    // 3 ms is 144 samples after the loadbang node's time 0: the clock's Pd time is sample 144, and it is delivered at
+    // the start of tick 2 (sample 128 is the first tick start whose tick end passes 144); a print reports the Pd time
+    assert_eq!(h.fires, 1, "{:?}", h.log);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].0, 144, "{:?}", out);
+}
+
+/// A bang, a symbol or a list of more than one float into the forwarding inlet is `inlet_wrong` in Pd: refused by name.
+#[test]
+fn only_a_float_goes_into_the_forwarding_inlet() {
+    for msg in ["bang", "symbol x", "1 2"] {
+        let body = format!(
+            "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+             #X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n",
+            msg
+        );
+        let e = refusal(&pt(&body, CompatMode::Libpd));
+        assert!(
+            e.contains("`peakamp~`") && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}: {}",
+            msg,
+            e
+        );
+    }
+}
+
+/// A `peakamp~` whose outlet goes nowhere and that nothing calls is a unit alone: no queue, no clock node.
+#[test]
+fn peakamp_with_nothing_connected_needs_no_run_time_queue() {
+    let p = pt(
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X connect 0 0 1 0;\n",
+        CompatMode::Libpd,
+    );
+    assert!(!p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
+    let p = pt(PEAK, CompatMode::Libpd);
+    assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
+}

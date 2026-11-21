@@ -1407,6 +1407,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         thr_plan: Vec::new(),
         tabpd_plan: Vec::new(),
         bangs_plan: Vec::new(),
+        ext_clock_plan: Vec::new(),
         lop_cell: HashMap::new(),
         phase_cell: HashMap::new(),
         vcf_cell: HashMap::new(),
@@ -1476,6 +1477,7 @@ fn bq_pass<'q>(
     bq_thr_targets(&mut sim, &thr_nodes)?;
     bq_tabpd_targets(&mut sim, &tabpd_nodes)?;
     bq_bang_targets(&mut sim)?;
+    sim.ext_clock_targets()?;
     bq_delay_bodies(&mut sim)?;
     // Cycle 210 (w1-tabset-narrow): the narrowed candidate list of every `set`-re-targeted signal table object, the
     // single source of truth codegen's `alts` read ([`QueuePlan::tabsel_names`]). Computed after the targets so the id
@@ -2473,7 +2475,8 @@ fn bq_plan(
         + snaps.len() as u32
         + sim.thr_plan.len() as u32
         + sim.tabpd_plan.len() as u32
-        + sim.bangs_plan.len() as u32;
+        + sim.bangs_plan.len() as u32
+        + 2 * sim.ext_clock_plan.len() as u32;
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
@@ -2556,6 +2559,7 @@ fn bq_plan(
         pd_osc_lo: pd_osc_lo_mode(patch),
         syms: sim.syms.names().to_vec(),
         exts: super::ext_q::ext_boxes(p)?,
+        ext_clocks: sim.ext_clock_plan,
     })
 }
 

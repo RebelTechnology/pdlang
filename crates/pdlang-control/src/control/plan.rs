@@ -2333,7 +2333,7 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
             || (q_tabosc_target(patch, d) && e.dst_inlet == 1)
             || (q_tabsel_target(patch, d) && e.dst_inlet == 0)
             // a message into a C external's main inlet is a call of its method (ext_q.rs, `avg~`'s `bang`)
-            || (super::ext_q::is_pd_ext_box(d) && e.dst_inlet == 0)
+            || super::ext_q::is_ext_call_inlet(d, e.dst_inlet)
             || q_sig_target(patch, d)
             || q_snap_node(patch, d);
         if !ok {
