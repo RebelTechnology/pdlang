@@ -96,7 +96,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (the `PD_LOWERED_EXTERNALS` classes through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
-| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
+| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`), `zerox~` (`p258`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -230,7 +230,7 @@ In order, each leg failing the tier:
   `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).
 - **extsig**: the C externals the lowering builds as signal units (the classes of `PD_LOWERED_EXTERNALS`,
   `crates/pdlang-control/src/control/classes.rs`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~`, the `p250_*.pd` files
-  for `bob~`, the `p253_*.pd` files for `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` and the `p255_*.pd` files for `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` (creation arguments that are an inlet's scalar), at least 8 per prefix), in libpd and pdlang mode.
+  for `bob~`, the `p253_*.pd` files for `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` and the `p255_*.pd` files for `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` (creation arguments that are an inlet's scalar), the `p257_*.pd` files for `zerox~` (its two signal outlets, each alone and both) and for one patch holding every lowered class, at least 8 per prefix), in libpd and pdlang mode.
   `harness/ext_signal_check.py` compiles each probe, links the object with `harness/pdlang_param_shim.c`,
   `externals/shim/pdshim.c` and the external's own C, and compares its render with the shim-hosted run of the same C
   (`harness/ext_descgen_driver.c`) on the input pdlang renders for the probe with the external replaced by `*~ 1`. Every row
@@ -255,7 +255,15 @@ In order, each leg failing the tier:
   mid-run, `noise~` sources, a divisor or modulus of 0, `Pow~` with a negative base, `downsamp~ 0` and `1000`, `degrade~`
   with 1 and 32 bits and a rate past 1, `Clip~` with reversed bounds, two classes in series, a unit after `lrshift~ 5`, a
   host message driving the source and a `[pd sub]` sub-patch; no row sends a float into a main inlet, where a class with no
-  float method posts Pd's `no method for 'float'`, a difference in `docs/DESIGN-compat.md`). The pdlang side's C of a class `libpd.a` also
+  float method posts Pd's `no method for 'float'`, a difference in `docs/DESIGN-compat.md`); `p258` is the cyclone class
+  `zerox~` (21 rows, one signal inlet and two signal outlets: outlet 0 is the number of sign changes in the block, on every
+  sample of it, and outlet 1 is the creation argument's volume, 1 when it is absent or 0, on the sample of each sign
+  change. An `osc~` and a `noise~` source with no argument, `0.5`, `-2` and `0`, outlet 1 alone on `dac~`'s right with the
+  dry source on its left; outlet 0 alone; both outlets, outlet 0 on the left and outlet 1 on the right with no dry
+  channel; a `phasor~` minus 0.5, whose first sample is below 0 and so a sign change; a `phasor~` that stays positive
+  and a `[sig~ 0]`, which have none; after `delta~`, before `trunc~`, behind `lrshift~ 5`, a host message driving the
+  source's frequency and a `[pd sub]` sub-patch with two `outlet~`; no row sends a float into the inlet, where Pd drops
+  `no method for 'float'` and pdlang takes a constant signal, and none sends `set`, which the lowering refuses). The pdlang side's C of a class `libpd.a` also
   defines is built with the flags `libpd.a` was built with (`-O3 -ffast-math`): `bob~` is a double-precision solver, and
   an IEEE build of the same source differs from the fast-math one in the last bits, 160 to 186 dB on most rows and 11.8 dB
   with the cutoff at 100000 (a step past the stability of its Runge-Kutta). The C of a class `libpd.a` lacks is built with
@@ -267,7 +275,7 @@ In order, each leg failing the tier:
   deviation row in `docs/DESIGN-compat.md`. `harness/plibpd.py` links the pdlang side with `externals/shim/pdshim.c` and the
   C of each `<class>_setup` the object imports. `lrshift~`, `bob~` and `choice` exist in the image's libpd; the five `p254`
   classes do not (`nm -g --defined-only /opt/libpd/lib/libpd.a` defines only `bob_tilde_setup` and `lrshift_tilde_setup` of
-  the seven, and none of the ten `p256` classes' setups). The environment variable `PDLANG_EXT_SETUPS` (`<setup>=<source.c>`
+  the seven, and none of the ten `p256` classes' setups nor `zerox_tilde_setup`). The environment variable `PDLANG_EXT_SETUPS` (`<setup>=<source.c>`
   items, a relative source relative to the repo root) links a class libpd lacks into `pd_io_driver` and calls its setup after
   `libpd_init()`, with the driver's console hook dropping what those calls post (cyclone's setup-time deprecation errors: `Clip~`
   and `Pow~` post two each, `maximum~` and `minimum~` one, 6 lines; pdlang runs no setup, and a post made by object creation,

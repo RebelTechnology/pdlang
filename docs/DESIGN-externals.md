@@ -672,6 +672,20 @@ and 32 bits, `Clip~` with reversed bounds, a chain, a unit after `lrshift~ 5`, a
 the MAIN inlet of a class without `CLASS_MAINSIGNALIN` (the five first-batch classes and eight of the ten) is a constant input in
 pdlang, while Pd posts `no method for 'float'` and drops it, so the wet channel differs: `docs/DESIGN-compat.md` `float-main-inlet`.
 
+*Built (cycle 254).* Leg `externals-pd` holds 21 rows of prefix `p258` for `zerox~`, the class with two signal outlets (109 rows in
+all), judged against libpd running the real cyclone C in both pd modes: every row inf dB with a line-exact trace. The image's libpd
+does not define `zerox_tilde_setup` (`nm`), so the leg links the class's C through `PDLANG_EXT_SETUPS` as for the earlier batches.
+Outlet 0 is the number of sign changes in the block, on every sample of it; outlet 1 is the creation argument's volume (1 when it is
+absent or 0, a negative volume a negative marker) on the sample of each sign change and 0 elsewhere. A sample is negative when it is
+below 0, and the sign before the first sample is "not negative", so a first sample below 0 is a sign change. Each outlet is observed
+alone on `dac~`'s right (the dry source on its left): outlet 1 in 12 rows, outlet 0 in 5; both outlets in two rows with no dry
+channel (outlet 0 left, outlet 1 right: `p258l`, and `p258u` through a `[pd sub]` with two `outlet~`) and in two rows summed on
+the right with a dry source (`p258o`, `p258p`). The rows cover an `osc~` and a `noise~` with no
+argument, 0.5, -2 and 0; a `phasor~` minus 0.5 (a sign change on the first sample); a `phasor~` that stays positive and a `sig~ 0`
+(no sign change, the wet outlets stay 0); `zerox~` after `delta~`, before `trunc~` (the marker -2.6 truncated to -2) and after
+`lrshift~ 5`; a host message driving the source's frequency. No row sends a float into the inlet (`float-main-inlet`) or a `set`
+message (the lowering refuses a message other than a float into a lowered class's inlet).
+
 **DE5 (~150): the control seam and `choice`.** Needs DE3 (the block layout) and DE4 (the leg). Pd rule: `src/m_class.c:298-390`
 (default methods), `src/m_obj.c:601-610` (`outlet_float` depth first). Owned: `control/queue.rs`, `qsim.rs`, `build_queue.rs`,
 `bounds.rs`, `range.rs`, `t4.rs`, `text.rs`, `control/ext_q.rs` (new), `control.rs`, `lower/queue_gen.rs`, `lower/queue_init.rs`,
