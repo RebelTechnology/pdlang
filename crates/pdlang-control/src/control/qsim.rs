@@ -102,6 +102,8 @@ pub(super) struct QSim<'a> {
     pub(super) tabpd_plan: Vec<super::queue::QTabDone>,
     /// The pd-mode `bang~` plan entries built with this sim.
     pub(super) bangs_plan: Vec<super::queue::QBang>,
+    /// The clocks of the C external boxes built with this sim ([`super::QueuePlan::ext_clocks`]).
+    pub(super) ext_clock_plan: Vec<super::queue::QExtClock>,
     /// Cycle 68 (w1-fm4, Rule D): queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
     pub(super) lop_cell: HashMap<usize, u32>,
     /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).

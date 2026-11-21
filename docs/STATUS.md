@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 256
+Last updated: cycle 257
 
 ## Legend
 
@@ -64,6 +64,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `degrade~` | sample-rate and bit-depth reduction (creation arguments, defaults 1 and 24), a cyclone C external run by the shim | subset | via audio | — |
 | `zerox~` | zero-crossing count and marker (two signal outlets, creation volume), a cyclone C external run by the shim | subset | via audio | — |
 | `avg~` | mean of the input's absolute value since the last `bang`, a float out, a cyclone C external run by the shim | subset | pd only | pd only |
+| `peakamp~` | peak of the input's absolute value, a float out on a clock or a `bang`, a cyclone C external run by the shim | subset | pd only | pd only |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -318,6 +319,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
 | `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` `zerox~` in hvcc mode (an unknown class there) | refused |
 | `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
+| `peakamp~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
 | A float on a second or third signal inlet of a lowered C external (`bob~` `maximum~` ...) is a constant signal; any other message is refused | PASS |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
@@ -329,6 +331,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |
 | `choice` as Pd's own C on the queue: 15 rows inf dB vs libpd, add / list / clear / print / `choice 1`, outlet order, `[delay]`, both pd modes | PASS |
 | `lrshift~`, `choice` and `avg~` in one patch: one instance numbering for the unit, the queue call and the init | PASS |
+| `peakamp~` as cyclone's own C, the first clock: 18 rows inf dB vs libpd, waits 0 to 100, `ft1`, host `ft1` / bang at a clock tick, both pd modes | PASS |
+| A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |

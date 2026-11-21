@@ -85,20 +85,33 @@ fn the_twenty_one_committed_descriptors_parse() {
 
 #[test]
 fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_ones_outlet() {
-    assert_eq!(crate::control::PD_LOWERED_EXTERNALS.len(), 19);
+    assert_eq!(crate::control::PD_LOWERED_EXTERNALS.len(), 20);
     for name in crate::control::PD_LOWERED_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
         assert_eq!(c.name, name);
         assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
-        assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
         let mixed = crate::control::PD_LOWERED_MIXED_EXTERNALS.contains(&name);
+        // `peakamp~`'s second inlet forwards a float to its `ft1` method: the other lowered classes' inlets are all signal
+        let control_inlets = if name == "peakamp~" { 1 } else { 0 };
+        assert_eq!(
+            ExtClass::signal_lets(&c.inlets) + control_inlets,
+            c.inlets.len(),
+            "{}",
+            name
+        );
         assert_eq!(
             ExtClass::signal_lets(&c.outlets),
             if mixed { 0 } else { c.outlets.len() },
             "{}",
             name
         );
-        assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
+        // one clock (`peakamp~`'s), set from `perform` and fired by the queue: nothing sends from `perform` itself
+        assert_eq!(
+            (c.clocks, c.emits_from_perform),
+            (u32::from(name == "peakamp~"), false),
+            "{}",
+            name
+        );
         assert_eq!(c.heap_ctor, SizeRule::Const(0), "{}", name);
     }
 }

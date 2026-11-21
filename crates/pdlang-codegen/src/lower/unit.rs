@@ -568,7 +568,14 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                     ins,
                     outs,
                 }),
-                (UnitBody::External, Some(k)) => ext::emit_perform(ctx, env.module, builder, k),
+                (UnitBody::External, Some(k)) => ext::emit_perform(
+                    ctx,
+                    env.module,
+                    builder,
+                    func,
+                    k,
+                    env.ctl.and_then(|c| c.queue.as_ref()),
+                ),
                 (UnitBody::External, None) => unreachable!("an external unit has an instance"),
             }
         }

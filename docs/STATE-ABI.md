@@ -679,6 +679,20 @@ shim code: it imports these symbols, which the host links from `pdshim.c` and th
   (depth first), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
   as its one symbol atom. The module imports `pdlang_host_print` for it, so a patch with such a box needs the print hook
   linked, as for a `[print]`. The shim holds one global state, so the same one-ctx rule applies.
+- **A C external with a clock (`peakamp~`) adds queue state.** Each `clock_new` of an instance (the descriptor's `clocks`,
+  numbered in creation order) is one state cell of the queue (`QueuePlan::ext_clocks`, appended after the cells that exist
+  without it) holding the clock's pending node's index plus one as an f32 (0 = not set), one dispatch target that fires
+  the clock, and two queue nodes in the capacity (the pending one, and the running one while its callback sets the clock
+  again); a patch with no external clock has none of them, and its layout and IR are as before. Three more shim entries
+  carry the clock path, all called only in a patch with such a box: `pdlang_ext_set_systime(double units)` before each
+  `perform` (the tick end `A` in Pd time units) and each call or firing (the dispatched node's time), so `clock_delay` reads
+  Pd's logical time; `pdlang_ext_clock_take(int inst, int n)` after each of them, which returns -1 when the external did not
+  touch clock `n`, -2 when it unset it and else the delay in Pd time units until it fires, and clears that record (the
+  module then takes the pending node off the queue's list and queues a new one at `time + delay`: Pd's `clock_set` unsets
+  first); and `pdlang_ext_clock_fire_f(frame, outf, post, inst, n)`, the firing's own call, which runs the callback with
+  the hooks of `pdlang_ext_call_f`. Every `perform` that sets a clock does it at `A`, so with delay 0 the node runs at the
+  next tick start, before that tick's signal, ordered among the due nodes by time and then insertion; a host message at
+  that tick start runs first (`pdlang_q_ins_host`'s rule, extended to a patch with an external clock).
 - **Not Pd's built-in classes:** a lowered cyclone class is looked up by the loader like any non-vanilla name, so a
   `<class>.pd` abstraction on `-I` is inlined in its place (a vanilla class such as `lrshift~` is never inlined). hvcc mode
   refuses the cyclone classes as unknown ones.

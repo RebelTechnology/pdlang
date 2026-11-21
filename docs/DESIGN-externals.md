@@ -766,6 +766,52 @@ DoD: (1) `clock_delay` from method and perform context, `clock_unset`, one node 
 inlet, `bang`: rows >= 8, trace by value; (3) a clock firing in the same tick as a host message orders as Pd (a probe); (4) irdiff
 0; (5) `gate worker`.
 
+*Built (cycle 257).* `peakamp~` lowers in libpd and pdlang mode, the first external with a clock (hvcc mode keeps refusing it
+as an unknown class, byte for byte); nothing described and embedded is left refused, so the "known, not lowered" branch of the
+class check (`ext_not_lowered`) is gone and a described class whose descriptor is not embedded (`click~`) is an unknown class
+like any other. **The clock path.** A clock is one state cell, one dispatch target and two queue nodes of capacity per
+`clock_new` (`QueuePlan::ext_clocks`, `QExtClock { inst, clock, cell, target }`; the cell holds the pending node's index plus
+one). The target's body is `QStmt::ExtCall` with the method `EXT_CLOCK_METHOD + clock`, whose arms are what the callback sends
+out of an outlet, so every walker of a body (the delay bound, the cell analyses, the size count) sees the downstream as it
+does a method's; the IR runs it as `pdlang_ext_clock_fire_f`. The shim only records what the external did to its clocks;
+**the module reads it**, after every `pdlang_ext_perform` of an instance with clocks (at Pd's tick end `A`, the queue's
+`QP_A`) and after every call or firing of one (at the dispatched node's time `QP_CUR`): `pdlang_ext_clock_take(inst, n)` says
+untouched, unset, or the delay in Pd time units, and `ext_clock_sync` (`lower/queue_gen/ext.rs`) takes the clock's pending
+node off the list (`pdlang_q_unlink`) and queues a new one with `pdlang_q_ins` at `time + delay`: Pd's `clock_set` and
+`clock_unset`, one function for both contexts. The alternative, an entry in the callback table that `perform` calls to insert
+the node itself, would hand the shim the queue's base pointer and layout (which only the module knows) and could not serve
+the method context with the same code; the cost of the chosen one is one `clock_take` call per clock per tick, in a patch with
+a clock only (every other patch emits today's IR). `pdlang_ext_set_systime` gives the shim the same logical time before each
+entry, so `clock_getlogicaltime` and `clock_delay` read Pd's. A clock a `perform` sets with delay 0 is a node at `A`: it runs
+at the next tick start before that tick's signal, ordered by time and then insertion among the other due nodes. Differences
+from the sketch of 2.7: (1) no `emits_from_perform`, `sched_out` or perform-time outlet slot was built: `peakamp~`'s `perform`
+sends nothing, it only sets the clock, and no other embedded descriptor says `emits_from_perform yes`; (2) the method context
+is built, not refused (it is the same `ext_clock_sync` after an `ExtCall`), and tested on the reference machine with a scripted
+class (`QueuePlan::run_ext_ticks`, `ExtHost::{perform, clock_ops}`, `ext_q_tests.rs`: a `perform`-set clock fires at the next
+tick start before the unit's call, a second delay replaces the pending node, `clock_unset` removes it, a callback may set its
+own clock, a method may set a clock from its node's time), but no embedded class sets a clock from a method, so the IR of that
+path has run only as the no-op after `ft1`; (3) the node count is two per clock, not one: the running node stays the head of
+the list while its callback sets the clock again. (4) **A host message at a clock's tick start.** Pd runs it before the
+clock: `pdlang_q_ins_host`'s rule of `bang~` (a host message goes before the equal-time nodes a signal-side clock queued) now
+holds in a patch with an external clock too. `p261p` (a host bang at the tick start where `peakamp~ 1` has its clock due)
+cannot tell the orders apart, both print the peak and then 0; `p261r` (a host `ft1` there: the callback leaves `x_nleft =
+x_nwait - x_precount` from the new wait only if the message ran first) did differ before the extension (`@61.333 pk:
+0.999375` in libpd against `@33.333 pk: 0.995625`) and is line-exact after it. (5) **`ft1`** is the second inlet's forwarded
+float (the descriptor's `c:ft1` inlet, `Let::Control(Some("ft1"))`): a float, or a list taken as its first float as `pd_typedmess` drops the
+rest, calls method `ft1`; a bang into it is dropped (Pd's `inlet_wrong` posts, pdlang does not); a symbol is refused. A
+`peakamp~` is a queue target only when a message edge reaches it or its outlet is connected (the clock's callback has
+somewhere to send), so `osc~ -> peakamp~` alone is a unit with no queue. Evidence: leg `externals-pd`, 18 rows of prefix `p261`
+inf dB vs libpd running the real `peakamp~` with a line-exact trace in both pd modes: a `[metro]` bang on a ramp of `peakamp~
+0`, waits 10, 100, 1 (a clock every tick) and 7.3 (no multiple of a block), a negative source, `ft1` from message boxes and from
+the host, a bang between two clock outputs, a source that stops, two boxes, the outlet into two prints in both orders and
+behind `[del]` chains in both orders, beside `avg~` and `choice`, a host bang and a host `ft1` at a clock's tick start. A
+float into the signal inlet is Pd's `no method for 'float'` (probe: `.10km/evidence/cycle257-worker1-do2isxv9/peakamp-float-probe/`)
+and is in `docs/DESIGN-compat.md` `float-main-inlet`; no row sends one. **What DE8 still needs:** the clock entries take and
+return a `double` (`set_systime`, `clock_take`), which the IR converts from the queue's i64 sample-clock units in pdlang mode:
+a Cortex-M4 has no double hardware, so DE8 may want an integer pair; the perform-context `outlet_*` (`sched_out`) is still
+unbuilt for a class that needs it; the `touched` flag of the shim's clock record is the one change to `pdshim.c`'s state
+(`harness/ext_descgen_driver.c` is unchanged).
+
 **DE8 (~80): wasm32, thumbv7em, the header, the OWL emit-and-link.** Needs DE6 (`avg~` has no clock or libm). Owned:
 `externals/build.sh` (new), `crates/pdlang-driver/src/driver/header.rs`, `examples/host-c/build.sh`, `docs/USER-GUIDE.md`,
 `docs/CLI.md`, `docs/TOOLCHAIN.md`. DoD: (1) `externals/build.sh native|wasm32|arm` builds the library from the vendored sources;

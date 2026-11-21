@@ -339,8 +339,9 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 /// descriptor, [`super::ext_class`]). Every one has signal inlets, no clock and no emission from `perform`; all but the
 /// classes of [`PD_LOWERED_MIXED_EXTERNALS`] have only signal lets. hvcc mode has no externals and refuses them. A class
 /// whose constructor gives a signal inlet a scalar from a creation argument (`maximum~ 5`) records it in its
-/// descriptor's `inlet_scalars`, which the lowering reads.
-pub const PD_LOWERED_EXTERNALS: [&str; 19] = [
+/// descriptor's `inlet_scalars`, which the lowering reads. A class with a clock (`peakamp~`) has its clock run by the
+/// run-time queue ([`super::QExtClock`]).
+pub const PD_LOWERED_EXTERNALS: [&str; 20] = [
     "lrshift~",
     "bob~",
     "atodb~",
@@ -360,6 +361,7 @@ pub const PD_LOWERED_EXTERNALS: [&str; 19] = [
     "degrade~",
     "zerox~",
     "avg~",
+    "peakamp~",
 ];
 
 /// The C externals libpd / pdlang mode lower on the run-time control queue: only control lets, so no unit. A message into
@@ -370,7 +372,7 @@ pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 1] = ["choice"];
 /// The C externals that are both: a unit through the signal seam ([`PD_LOWERED_EXTERNALS`] holds them too: a signal
 /// inlet, run each tick by the shim) and a target of [`super::QStmt::ExtCall`] (a method called with a message, outlets
 /// that are messages). `avg~`'s signal inlet is read by no tree and it has no signal outlet, so its unit is a sink.
-pub const PD_LOWERED_MIXED_EXTERNALS: [&str; 1] = ["avg~"];
+pub const PD_LOWERED_MIXED_EXTERNALS: [&str; 2] = ["avg~", "peakamp~"];
 
 /// Is `class` a C external the lowering builds, a unit or a control class or both: one that has an instance in the shim?
 pub fn is_lowered_external(class: &str) -> bool {
@@ -704,22 +706,6 @@ pub(crate) fn hvcc_class_source(class: &str) -> Option<String> {
     None
 }
 
-/// The refusal of a box of a C external class (libpd / pdlang mode) that has a descriptor and that nothing lowers
-/// yet: the creation arguments Pd would not accept first, else the class and its descriptor.
-fn ext_not_lowered(class: &str, args: &[Arg]) -> String {
-    let Some(ext) = super::ext::ext_class(class) else {
-        return format!("class `{}` {}", class, B50_NOT_LOWERED);
-    };
-    match ext.check_creation(args).and_then(|_| ext.heap_ctor_bytes(args)) {
-        Err(e) => e,
-        Ok(_) => format!(
-            "class `{}` is the C external described by externals/descriptors/{}.desc (setup `{}`); pdlang does not \
-             lower externals yet",
-            class, ext.name, ext.setup
-        ),
-    }
-}
-
 /// cyclone's `bitsafe~` in either spelling (`libs/cyclone/bitsafe~.pd`), which hvcc mode lowers as its body's
 /// `__bitsafe~f` op (`lower/resolve.rs` `cyclone_un`).
 pub(crate) fn is_hv_bitsafe_class(class: &str) -> bool {
@@ -962,9 +948,6 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         "class `{}` {}; a `$` in a class name is resolved by hvcc (not checked here)",
                         c, B50_NOT_LOWERED
                     )
-                } else if patch.compat.follows_pd() && c == "peakamp~" {
-                    // The described cyclone class that needs a clock, which nothing lowers yet.
-                    ext_not_lowered(c, &n.args)
                 } else {
                     match hvcc_class_source(c) {
                         Some(src) => format!(
