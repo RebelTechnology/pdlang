@@ -1364,10 +1364,10 @@ fn samplerate_lowered_in_hvcc_mode() {
 /// the module posts after every process() call (the per-call trace is pinned by the codegen JIT test
 /// `lower/build/hvbang_tests.rs` and the paramvec probes under harness/testdata/bang-cycle220/), and the load bang
 /// fires at the loadbang instant, before a user loadbang (deeper first). A `bang~` beside a `samplerate~` lowers too.
-/// The pd modes keep `bang~` refused with its text; `env~` / `snapshot~` / `threshold~` / `sig2float~` keep their
-/// hvcc-mode refusals where no route takes them, with the same texts.
+/// The pd modes lower it as Pd's per-tick clock instead (a queue kernel, no bang at load); `env~` / `snapshot~` /
+/// `threshold~` / `sig2float~` keep their hvcc-mode refusals where no route takes them, with the same texts.
 #[test]
-fn bang_tilde_lowered_in_hvcc_mode_only() {
+fn bang_tilde_lowered_in_every_mode_its_own_way() {
     assert!(chk(SIG, "#X obj 100 100 bang~;", SIG_CONN).is_ok());
     let bang = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 bang~;\n\
                 #X obj 10 70 print B;\n#X obj 100 10 samplerate~;\n#X obj 100 40 print S;\n\
@@ -1406,13 +1406,31 @@ fn bang_tilde_lowered_in_hvcc_mode_only() {
         got, want,
         "bang~'s own loadbang (deeper first), then the user loadbang into samplerate~"
     );
+    // libpd / pdlang mode lowers it as Pd's own per-tick clock (`QueuePlan::bangs`), not hvcc's abstraction: no
+    // `__hv_bang~` host target, no bang at load, one clock target that bangs the outlet.
+    let pd_bang = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 bang~;\n\
+                   #X obj 10 70 print B;\n#X obj 100 10 print L;\n\
+                   #X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let mut p = parse_patch(bang).expect("parses");
+        let mut p = parse_patch(pd_bang).expect("parses");
         p.compat = mode;
+        let q = ControlPlan::build(&p)
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan");
+        assert_eq!(q.bangs.len(), 1, "{:?}", mode);
+        assert_eq!(q.bangs[0].node, 1, "{:?}", mode);
+        assert!(
+            q.targets.iter().all(|t| t.host != Some(h)),
+            "{:?}: no `__hv_bang~` host target",
+            mode
+        );
+        let got: Vec<String> = q.run(48000.0, 64).into_iter().map(|(_, l, _)| l).collect();
         assert_eq!(
-            ControlPlan::build(&p).unwrap_err(),
-            "control: `bang~` (node 1): control that reads a signal is outside the static loadbang schedule",
-            "{:?}",
+            got,
+            ["L"],
+            "{:?}: only the user loadbang fires at load",
             mode
         );
     }

@@ -1897,6 +1897,9 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
         if p.edges.iter().any(|e| e.dst_node == node.index) {
             return Err(cerr(node, BANG_TILDE_INLET_REFUSAL));
         }
+        if p.nodes.iter().any(pd_dsp_sender) {
+            return Err(cerr(node, BANG_TILDE_DSP_REFUSAL));
+        }
         if !p.edges.iter().any(|e| e.src_node == node.index) {
             continue;
         }
@@ -1927,6 +1930,27 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
 pub(crate) fn q_bang_node(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "bang~"
 }
+
+/// A box that sends to Pd's own receiver `pd` (`; pd dsp 0` in a message box, `[s pd]`), where a `dsp` message turns
+/// the audio computation on and off.
+fn pd_dsp_sender(n: &Node) -> bool {
+    match n.kind {
+        NodeKind::Placeholder => {
+            n.name == "msg"
+                && n.body
+                    .windows(2)
+                    .any(|w| matches!(w[0].as_str(), ";" | "\\;") && w[1] == "pd")
+        }
+        NodeKind::Object => {
+            matches!(n.name.as_str(), "s" | "send")
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "pd")
+        }
+    }
+}
+
+/// The refusal of a pd-mode `bang~` in a patch that sends to `pd`.
+pub(crate) const BANG_TILDE_DSP_REFUSAL: &str = "`bang~` in a patch with a message to Pd's `pd` receiver (`; pd dsp 0` \
+     stops the clock `bang~` sets every tick, `; pd dsp 1` starts it again) is not supported: pdlang handles no `dsp` message";
 
 /// The refusal of a connection into a pd-mode `bang~`.
 pub(crate) const BANG_TILDE_INLET_REFUSAL: &str =

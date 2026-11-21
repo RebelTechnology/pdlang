@@ -340,6 +340,10 @@ mod passes_cycle158_tests;
 #[path = "build/hvbang_tests.rs"]
 mod hvbang_tests;
 
+#[cfg(test)]
+#[path = "build/bangtilde_tests.rs"]
+mod bangtilde_tests;
+
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
 /// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
