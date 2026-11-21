@@ -43,7 +43,7 @@ Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), sign
 
 Tier 1 is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`, which prints it as tier 1): 12 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Of the described classes, `lrshift~`, `bob~`, `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`, `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~` and `zerox~` lower in libpd and pdlang mode as signal units run by the shim (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`); the others are not lowered yet.
 
-41 classes are described: 3 from Pd's `extra` library (`bob~`, `choice` and `lrshift~`) and 38 from cyclone (11 in tier 1, 4 in the second batch, 10 in the third and 13 in the fourth). By `batch_group`, computed from each descriptor (group (a): every let a signal and no message but `dsp`; group (b): a signal inlet with control inlets, control outlets or messages): group (a) 15, group (b) 26.
+53 classes are described: 3 from Pd's `extra` library (`bob~`, `choice` and `lrshift~`) and 50 from cyclone (11 in tier 1, 4 in the second batch, 10 in the third, 13 in the fourth and 12 in the fifth). By `batch_group`, computed from each descriptor (group (a): every let a signal and no message but `dsp`; group (b): a signal inlet with control inlets, control outlets or messages; group (c): no signal let, a control class): group (a) 15, group (b) 25, group (c) 13.
 
 ### Tier 1
 
@@ -116,6 +116,37 @@ The remaining admitted audio classes with no clock and no allocation: 13 are des
 | `scale~` | `audio/scale.c` | `s s s s s s` | `s` | size 96, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:127 3=arg2:0 4=arg3:1 5=arg4:1` | `externals/src/cyclone/scale.c` |
 | `svf~` | `audio/svf.c` | `s s s` | `s s s s` | size 88, heap_ctor const 0 | (b) | yes | `1=arg0:0 2=arg1:0.00999999978` | `externals/src/cyclone/svf.c` |
 | `pong~` | `audio/pong.c` | `s s s` | `s` | size 96, heap_ctor const 0 | (b) | yes | `1=arg1:0 2=arg2:1` | `externals/src/cyclone/pong.c` |
+
+### Fifth batch
+
+The first admitted control classes (kind control: no signal let, group (c)), smallest source first: 12 are described. Each takes `bang` and `float`, has no clock, no allocation and no symbol or `anything` method, and sends floats from `float` outlets, which the control seam already calls (`choice`). Their sources are vendored under `externals/src/cyclone/control/`, apart from the audio classes' because `rdiv.c` and `rminus.c` exist in both of cyclone's `binaries/` directories. The "Messages per call" column is the number of outlets, the most one call sends (the seam's arms run at most once per call, so a class with several outlets is described but its row says so; the descriptor holds no count). `mean` also takes a `list` and the `clear` message. The creation float is the initial value of the right inlet of `rdiv` and `rminus`, and in the inverse trigonometric and hyperbolic classes the argument of their function whose result a `bang` sends before any input; `poltocar`, `cartopol` and `mean` take none. `acosh`'s `bang` applies its function to the value it stored, where the other six send the stored value. None of the fifth batch is lowered yet.
+
+| Described class | Source file | Inlets | Outlets | Methods | Creation | Size rule | Group | Messages per call | Vendored as |
+|---|---|---|---|---|---|---|---|---|---|
+| `atanh` | `control/atanh.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/atanh.c` |
+| `asinh` | `control/asinh.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/asinh.c` |
+| `rminus` | `control/rminus.c` | `c c:float` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/rminus.c` |
+| `acosh` | `control/acosh.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/acosh.c` |
+| `rdiv` | `control/rdiv.c` | `c c:float` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/rdiv.c` |
+| `acos` | `control/acos.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/acos.c` |
+| `asin` | `control/asin.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/asin.c` |
+| `cosh` | `control/cosh.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/cosh.c` |
+| `sinh` | `control/sinh.c` | `c` | `c:float` | `bang float` | `A_DEFFLOAT` | size 56, heap_ctor const 0 | (c) | 1 | `externals/src/cyclone/control/sinh.c` |
+| `poltocar` | `control/poltocar.c` | `c c:float` | `c:float c:float` | `bang float` | `(none)` | size 64, heap_ctor const 0 | (c) | up to 2 (one per outlet) | `externals/src/cyclone/control/poltocar.c` |
+| `cartopol` | `control/cartopol.c` | `c c:float` | `c:float c:float` | `bang float` | `(none)` | size 64, heap_ctor const 0 | (c) | up to 2 (one per outlet) | `externals/src/cyclone/control/cartopol.c` |
+| `mean` | `control/mean.c` | `c` | `c:float c:float` | `bang float list clear()` | `(none)` | size 72, heap_ctor const 0 | (c) | up to 2 (one per outlet) | `externals/src/cyclone/control/mean.c` |
+
+Control classes considered for the fifth batch and left out:
+
+| Class | Source file | Reason |
+|---|---|---|
+| `tanh` | `control/tanh.c` | its source includes `else_alloca.h`, a header of the `else` library's `shared/` directory that is not vendored, so it does not compile against the vendored headers; its list method also builds the output list in stack memory (`ALLOCA`) and its outlet has no type (`outlet_new(..., 0)`) |
+| `togedge` | `control/togedge.c` | it sends `bang` from both outlets, and the control seam calls only classes that send floats or lists |
+| `atodb` | `control/atodb.c` | its constructor allocates (`getbytes`) and its list method reallocates (`t_resizebytes`) the output list for each longer input, so the heap it needs depends on the messages; its outlet has no type and sends floats and lists |
+| `linedrive` | `control/linedrive.c` | not taken: the batch is capped at twelve and its source is larger than the twelve's; it sends a two-float list (`outlet_list`) from its float method |
+| `maximum` | `control/maximum.c` | not taken: the batch is capped at twelve and its source is larger than the twelve's; it has two float outlets and a `list` method |
+| `minimum` | `control/minimum.c` | not taken: the batch is capped at twelve and its source is larger than the twelve's; it has two float outlets and a `list` method |
+| `histo` | `control/histo.c` | its constructor allocates the count array (`getbytes`, `heap_ctor` 512 for the default size, dependent on the creation argument) and it builds a `ft1` inlet with `inlet_new` |
 
 Considered and left out of the second to fourth batches:
 
