@@ -460,10 +460,22 @@ fn a_float_into_the_forwarding_inlet_calls_ft1_and_a_method_may_set_the_clock() 
     assert_eq!(out[0].0, 144, "{:?}", out);
 }
 
-/// A bang, a symbol or a list of more than one float into the forwarding inlet is `inlet_wrong` in Pd: refused by name.
+/// A list into the float-forwarding inlet is re-sent as `ft1 50 7`, which Pd's `pd_typedmess` calls with the first float.
+#[test]
+fn a_list_into_the_forwarding_inlet_calls_ft1_with_its_first_float() {
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+                #X obj 0 0 loadbang;\n#X msg 0 0 50 7;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n";
+    let q = queue(&pt(body, CompatMode::Libpd)).expect("lowers");
+    let mut h = ClockScript::new(vec![]);
+    q.run_ext_ticks(48000.0, 2, &[0], &mut h);
+    assert_eq!(h.log[0], "method7 [50.0]", "{:?}", h.log);
+}
+
+/// A symbol into the forwarding inlet is `inlet_wrong` in Pd: refused by name (a bang, which a host receiver may send, is dropped).
 #[test]
 fn only_a_float_goes_into_the_forwarding_inlet() {
-    for msg in ["bang", "symbol x", "1 2"] {
+    for msg in ["symbol x", "frob 1"] {
         let body = format!(
             "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
              #X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\

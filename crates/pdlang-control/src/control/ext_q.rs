@@ -92,14 +92,20 @@ pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
                 .is_some_and(|c| matches!(c.inlets.get(inlet), Some(Let::Control(Some(_))))))
 }
 
-/// The float a message into a forwarding inlet carries: `inlet_float` forwards a float, and `inlet_list` a list whose
-/// first atom is the float (`src/m_obj.c:117-190`); a bang, a symbol or anything longer is `inlet_wrong`, an error Pd
-/// posts and the queue refuses.
+/// The float a message into a forwarding inlet carries: `inlet_float` forwards a float, and `inlet_list` of a
+/// float-forwarding inlet re-sends the whole list as the inlet's selector (`src/m_obj.c:170-175`), so the method takes
+/// the first float and `pd_typedmess` drops the rest. A bang or a symbol is `inlet_wrong`, an error Pd posts and the
+/// queue refuses.
 fn forwarded_float(msg: &[QAtom]) -> Option<QV> {
+    let floats = |a: &[QAtom]| -> Option<QV> {
+        match a.first() {
+            Some(QAtom::F(x)) if a.iter().all(|y| matches!(y, QAtom::F(_))) => Some(x.clone()),
+            _ => None,
+        }
+    };
     match msg {
-        [QAtom::F(x)] => Some(x.clone()),
-        [QAtom::Sym(s), QAtom::F(x)] if s == "float" || s == "list" => Some(x.clone()),
-        _ => None,
+        [QAtom::Sym(s), rest @ ..] if s == "float" || s == "list" => floats(rest),
+        _ => floats(msg),
     }
 }
 
@@ -308,6 +314,9 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
         }
         let resolved = match forward {
+            // A bang: `inlet_bang` of a float-forwarding inlet is `inlet_wrong` (Pd posts `inlet: expected 'float' but got
+            // 'bang'` and changes nothing; pdlang does not post). A host receiver may send one, so it cannot be refused.
+            Some(_) if matches!(msg, [QAtom::Bang]) => None,
             Some(sel) => {
                 let x = forwarded_float(msg).ok_or_else(|| cerr(n, PD_EXT_MSG_REFUSAL))?;
                 let m = method_index(cls, sel)

@@ -31,12 +31,16 @@
 //! signal, anything else would be a method call of the C class and is refused.
 
 use super::UnitPlan;
-use crate::lower::{entry_alloca, Builder, Context, DelayRt, Module, Patch};
+use crate::lower::{
+    entry_alloca, ext_clock_sync, q_pd_now, set_systime, Builder, Context, DelayRt, Module, Patch,
+    QueueRt,
+};
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
 use pdlang_control::control::{
-    ext_boxes, ext_class, ExtClass, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
+    ext_boxes, ext_class, ExtClass, QExtClock, PD_LOWERED_CONTROL_EXTERNALS,
+    PD_LOWERED_MIXED_EXTERNALS,
 };
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
@@ -45,7 +49,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// [`PD_LOWERED_MIXED_EXTERNALS`] (`avg~`: a control outlet the run-time queue's `ExtCall` drives). The control layer's
 /// class check reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]) but for
 /// the `bang` of a mixed class.
-const LOWERED: [&str; 19] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 20] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -221,17 +225,36 @@ fn host_fn<'ctx>(
         .unwrap_or_else(|| module.add_function(name, make(), Some(Linkage::External)))
 }
 
-/// `pdlang_process`: one `pdlang_ext_perform(inst)`.
+/// `pdlang_process`: one `pdlang_ext_perform(inst)`. An instance with clocks (`q`'s `ext_clocks`) runs in the queue's
+/// logical time: the shim's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of `perform`
+/// lands, and the clocks the call set are queued after it, to fire at the next tick start before that tick's signal
+/// (`queue_gen/ext.rs` `ext_clock_sync`).
 pub(in crate::lower) fn emit_perform<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
     inst: usize,
+    q: Option<&QueueRt<'ctx>>,
 ) {
     let (i32t, voidt) = (ctx.i32_type(), ctx.void_type());
     let f = host_fn(module, "pdlang_ext_perform", || {
         voidt.fn_type(&[i32t.into()], false)
     });
+    let clocks: Vec<&QExtClock> = q
+        .map(|q| {
+            q.ext_clocks
+                .iter()
+                .filter(|c| c.inst as usize == inst)
+                .collect()
+        })
+        .unwrap_or_default();
+    let now = q
+        .filter(|_| !clocks.is_empty())
+        .map(|q| q_pd_now(builder, q.base, &q.lay));
+    if let (Some(q), Some(a)) = (q, now) {
+        set_systime(module, builder, &q.lay, a);
+    }
     builder
         .build_call(
             f,
@@ -239,6 +262,9 @@ pub(in crate::lower) fn emit_perform<'ctx>(
             "ext.perform",
         )
         .unwrap();
+    if let (Some(q), Some(a)) = (q, now) {
+        ext_clock_sync(module, builder, func, q.base, &q.lay, &clocks, a);
+    }
 }
 
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external

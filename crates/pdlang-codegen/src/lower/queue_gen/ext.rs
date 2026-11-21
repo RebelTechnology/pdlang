@@ -7,10 +7,173 @@
 //! dispatch with the sent float bound to the arm's parameter) before the method goes on, depth first as Pd's does. Every
 //! `post` of the method calls `pr`, which hands the line to the host's print hook with the dispatch's print time.
 
-use super::{entry_alloca, print_call_args, AddressSpace, FunctionValue, Linkage, QGen};
-use inkwell::values::{BasicMetadataValueEnum, FloatValue, PointerValue};
-use pdlang_control::control::{QExtArm, QV};
+use super::{
+    entry_alloca, pd_q_ins, print_call_args, qt_add, qt_load, qw, qwc, AddressSpace, Builder,
+    FunctionValue, Linkage, Module, PointerValue, QGen, QLayout, QP_CUR,
+};
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
+use pdlang_control::control::{QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
 use std::collections::HashMap;
+
+/// The shim's logical time, `pdlang_ext_set_systime(double units)`: `time` is a queue Pd time (the dispatched node's
+/// `cur`, or the tick end `A` in `perform`), in the queue's own representation, converted to Pd time units.
+pub(in crate::lower) fn set_systime<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    lay: &QLayout,
+    time: BasicValueEnum<'ctx>,
+) {
+    let llctx = module.get_context();
+    let f64t = llctx.f64_type();
+    let units = match (time, lay.sc) {
+        (BasicValueEnum::IntValue(t), Some(c)) => {
+            let x = b.build_signed_int_to_float(t, f64t, "xt.f").unwrap();
+            b.build_float_mul(
+                x,
+                f64t.const_float(1.0 / (1u64 << c.frac_bits) as f64),
+                "xt.u",
+            )
+            .unwrap()
+        }
+        (t, _) => t.into_float_value(),
+    };
+    let f = module
+        .get_function("pdlang_ext_set_systime")
+        .unwrap_or_else(|| {
+            module.add_function(
+                "pdlang_ext_set_systime",
+                llctx.void_type().fn_type(&[f64t.into()], false),
+                Some(Linkage::External),
+            )
+        });
+    b.build_call(f, &[units.into()], "").unwrap();
+}
+
+/// Apply what instance `inst`'s call (or `perform`) did to its clocks to the queue, at queue Pd time `time`: for each of
+/// the instance's `clocks` the shim says whether the external set it (a delay in Pd time units) or unset it
+/// (`pdlang_ext_clock_take`); a clock touched has its pending node taken off the list (Pd's `clock_set` and
+/// `clock_unset` both unset first), and one that is set again queues a node `delay` later for the clock's target, whose
+/// index plus one is kept in the clock's cell. Builds blocks in `f`, leaving the builder after them.
+pub(in crate::lower) fn ext_clock_sync<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    f: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    clocks: &[&QExtClock],
+    time: BasicValueEnum<'ctx>,
+) {
+    let llctx = module.get_context();
+    let (i32t, f32t, f64t) = (llctx.i32_type(), llctx.f32_type(), llctx.f64_type());
+    let take = module
+        .get_function("pdlang_ext_clock_take")
+        .unwrap_or_else(|| {
+            module.add_function(
+                "pdlang_ext_clock_take",
+                f64t.fn_type(&[i32t.into(), i32t.into()], false),
+                Some(Linkage::External),
+            )
+        });
+    let unlink = module
+        .get_function("pdlang_q_unlink")
+        .expect("pdlang_q_unlink (a pd-mode queue)");
+    for c in clocks {
+        let r = b
+            .build_call(
+                take,
+                &[
+                    i32t.const_int(c.inst as u64, false).into(),
+                    i32t.const_int(c.clock as u64, false).into(),
+                ],
+                "xc.take",
+            )
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("f64")
+            .into_float_value();
+        let touched = b
+            .build_float_compare(
+                inkwell::FloatPredicate::ONE,
+                r,
+                f64t.const_float(-1.0),
+                "xc.touched",
+            )
+            .unwrap();
+        let upd = llctx.append_basic_block(f, "xc.upd");
+        let unl = llctx.append_basic_block(f, "xc.unlink");
+        let off = llctx.append_basic_block(f, "xc.off");
+        let ins = llctx.append_basic_block(f, "xc.ins");
+        let next = llctx.append_basic_block(f, "xc.next");
+        b.build_conditional_branch(touched, upd, next).unwrap();
+        b.position_at_end(upd);
+        let cp = qwc(b, base, lay.cw(c.cell as usize), "xc.cp");
+        let cv = b
+            .build_load(f32t, cp, "xc.cell")
+            .unwrap()
+            .into_float_value();
+        let has = b
+            .build_float_compare(
+                inkwell::FloatPredicate::ONE,
+                cv,
+                f32t.const_float(0.0),
+                "xc.has",
+            )
+            .unwrap();
+        b.build_conditional_branch(has, unl, off).unwrap();
+        b.position_at_end(unl);
+        let k1 = b.build_float_to_unsigned_int(cv, i32t, "xc.k1").unwrap();
+        let k = b
+            .build_int_sub(k1, i32t.const_int(1, false), "xc.k")
+            .unwrap();
+        b.build_call(unlink, &[base.into(), k.into()], "").unwrap();
+        b.build_unconditional_branch(off).unwrap();
+        b.position_at_end(off);
+        b.build_store(cp, f32t.const_float(0.0)).unwrap();
+        let set = b
+            .build_float_compare(
+                inkwell::FloatPredicate::OGE,
+                r,
+                f64t.const_float(0.0),
+                "xc.set",
+            )
+            .unwrap();
+        b.build_conditional_branch(set, ins, next).unwrap();
+        b.position_at_end(ins);
+        let delay: BasicValueEnum<'ctx> = match lay.sc {
+            Some(sc) => {
+                let scaled = b
+                    .build_float_mul(
+                        r,
+                        f64t.const_float((1u64 << sc.frac_bits) as f64),
+                        "xc.units",
+                    )
+                    .unwrap();
+                b.build_float_to_signed_int(scaled, llctx.i64_type(), "xc.d")
+                    .unwrap()
+                    .into()
+            }
+            None => r.into(),
+        };
+        let s = qt_add(b, time, delay, "xc.s");
+        let kv = pd_q_ins(module, b, base, s);
+        let tgi = b
+            .build_int_add(i32t.const_int(lay.tg as u64, false), kv, "xc.tgi")
+            .unwrap();
+        b.build_store(
+            qw(b, base, tgi, "xc.tgp"),
+            i32t.const_int(c.target as u64, false),
+        )
+        .unwrap();
+        let kv1 = b
+            .build_int_add(kv, i32t.const_int(1, false), "xc.kv1")
+            .unwrap();
+        let kf = b.build_unsigned_int_to_float(kv1, f32t, "xc.kf").unwrap();
+        b.build_store(cp, kf).unwrap();
+        b.build_unconditional_branch(next).unwrap();
+        b.position_at_end(next);
+    }
+}
 
 /// The label of the print a post of an external reaches the host's print hook with; its one atom is the line
 /// (docs/DESIGN-compat.md `ext-post`). `harness/plibpd.py` reads the line back by this label.
@@ -243,36 +406,98 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         };
         let out = self.ext_out_fn(arms);
         let post = self.ext_print_fn();
-        let call = self
-            .module
-            .get_function("pdlang_ext_call_f")
-            .unwrap_or_else(|| {
-                self.module.add_function(
-                    "pdlang_ext_call_f",
-                    i32t.fn_type(
-                        &[
-                            ptrt.into(),
-                            ptrt.into(),
-                            ptrt.into(),
-                            i32t.into(),
-                            i32t.into(),
-                            i32t.into(),
-                            ptrt.into(),
-                        ],
-                        false,
-                    ),
-                    Some(Linkage::External),
-                )
-            });
-        let av: [BasicMetadataValueEnum<'ctx>; 7] = [
-            fr.into(),
-            out.as_global_value().as_pointer_value().into(),
-            post.as_global_value().as_pointer_value().into(),
-            i32t.const_int(inst as u64, false).into(),
-            i32t.const_int(method as u64, false).into(),
-            i32t.const_int(args.len() as u64, false).into(),
-            argv.into(),
-        ];
-        b.build_call(call, &av, "x.call").unwrap();
+        // The instance's clocks: the shim reads the dispatched node's Pd time, and what the call does to the clocks is
+        // applied to the queue after it (a clock callback is no longer pending when it runs).
+        let clocks: Vec<&QExtClock> = self
+            .q
+            .ext_clocks
+            .iter()
+            .filter(|c| c.inst == inst)
+            .collect();
+        let cur: Option<BasicValueEnum<'ctx>> = (!clocks.is_empty()).then(|| {
+            qt_load(
+                b,
+                qwc(b, self.base, self.lay.pd + QP_CUR, "xc.curp"),
+                &self.lay,
+                "xc.cur",
+            )
+        });
+        if let Some(t) = cur {
+            set_systime(self.module, b, &self.lay, t);
+            if method >= EXT_CLOCK_METHOD {
+                if let Some(c) = clocks.iter().find(|c| c.clock == method - EXT_CLOCK_METHOD) {
+                    let cp = qwc(b, self.base, self.lay.cw(c.cell as usize), "xc.cp");
+                    b.build_store(cp, f32t.const_float(0.0)).unwrap();
+                }
+            }
+        }
+        let ptr_args = |extra: &[BasicMetadataValueEnum<'ctx>]| {
+            let mut v: Vec<BasicMetadataValueEnum<'ctx>> = vec![
+                fr.into(),
+                out.as_global_value().as_pointer_value().into(),
+                post.as_global_value().as_pointer_value().into(),
+            ];
+            v.extend_from_slice(extra);
+            v
+        };
+        if method >= EXT_CLOCK_METHOD {
+            let call = self
+                .module
+                .get_function("pdlang_ext_clock_fire_f")
+                .unwrap_or_else(|| {
+                    self.module.add_function(
+                        "pdlang_ext_clock_fire_f",
+                        i32t.fn_type(
+                            &[
+                                ptrt.into(),
+                                ptrt.into(),
+                                ptrt.into(),
+                                i32t.into(),
+                                i32t.into(),
+                            ],
+                            false,
+                        ),
+                        Some(Linkage::External),
+                    )
+                });
+            let av = ptr_args(&[
+                i32t.const_int(inst as u64, false).into(),
+                i32t.const_int((method - EXT_CLOCK_METHOD) as u64, false)
+                    .into(),
+            ]);
+            b.build_call(call, &av, "x.fire").unwrap();
+        } else {
+            let call = self
+                .module
+                .get_function("pdlang_ext_call_f")
+                .unwrap_or_else(|| {
+                    self.module.add_function(
+                        "pdlang_ext_call_f",
+                        i32t.fn_type(
+                            &[
+                                ptrt.into(),
+                                ptrt.into(),
+                                ptrt.into(),
+                                i32t.into(),
+                                i32t.into(),
+                                i32t.into(),
+                                ptrt.into(),
+                            ],
+                            false,
+                        ),
+                        Some(Linkage::External),
+                    )
+                });
+            let av = ptr_args(&[
+                i32t.const_int(inst as u64, false).into(),
+                i32t.const_int(method as u64, false).into(),
+                i32t.const_int(args.len() as u64, false).into(),
+                argv.into(),
+            ]);
+            b.build_call(call, &av, "x.call").unwrap();
+        }
+        if let Some(t) = cur {
+            ext_clock_sync(self.module, b, self.f, self.base, &self.lay, &clocks, t);
+        }
     }
 }

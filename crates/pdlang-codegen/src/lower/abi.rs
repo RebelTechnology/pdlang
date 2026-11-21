@@ -2418,6 +2418,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             thr_fns: q.thr_fns.clone(),
             tabpd_fns: q.tabpd_fns.clone(),
             bang_fns: q.bang_fns.clone(),
+            ext_clocks: q.ext_clocks.clone(),
             pd: q.pd,
             sc: q.sc,
         }),

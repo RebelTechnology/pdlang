@@ -73,7 +73,8 @@ enum { S_BANG, S_FLOAT, S_SYMBOL, S_LIST, S_ANY };
 /* `scalar` is the last float a signal inlet received (`has_scalar`): the constant signal Pd reads at an unconnected signal inlet */
 struct _inlet { struct _inlet *next; t_object *owner; t_pd *dest; t_symbol *from, *to; t_float *fp; t_symbol **sp; t_float scalar; int has_scalar; };
 struct _outlet { struct _outlet *next; t_object *owner; t_symbol *sym; int inst, index; };
-struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used; };
+/* `touched`: the external set or unset the clock since the host last read it (pdlang_ext_clock_take) */
+struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used, touched; };
 
 typedef struct {
     t_class *cls; t_pd *obj; int live, inert, posted_full, nsigin, nsigout, nsig, chain_n;
@@ -721,13 +722,13 @@ t_clock *clock_new(void *owner, t_method fn)
     int i = inst_of(owner);
     if (S.nclocks == MAX_CLOCKS) { alloc_fail(sizeof *c, "call abandoned"); return 0; }
     c = &S.clocks[S.nclocks++];
-    c->owner = (t_pd *)owner; c->fn = fn; c->settime = -1; c->unit = TIMEUNITPERMSEC; c->inst = i; c->used = 1;
+    c->owner = (t_pd *)owner; c->fn = fn; c->settime = -1; c->unit = TIMEUNITPERMSEC; c->inst = i; c->used = 1; c->touched = 0;
     if (i >= 0) S.insts[i].n_clocks++;
     return c;
 }
 void clock_free(t_clock *c) { if (c) { c->used = 0; c->settime = -1; } }
-void clock_unset(t_clock *c) { c->settime = -1; }
-void clock_set(t_clock *c, double ticks) { c->settime = ticks < S.systime ? S.systime : ticks; }
+void clock_unset(t_clock *c) { c->settime = -1; c->touched = 1; }
+void clock_set(t_clock *c, double ticks) { c->settime = ticks < S.systime ? S.systime : ticks; c->touched = 1; }
 void clock_delay(t_clock *c, double ms) { clock_set(c, S.systime + c->unit * ms); }
 double clock_getlogicaltime(void) { return S.systime; }
 double clock_getsystime(void) { return S.systime; }
@@ -1001,7 +1002,7 @@ static void do_clock(void *p)
 {
     struct call *k = (struct call *)p;
     t_clock *c = clock_of(k->a, k->b);
-    c->settime = -1;
+    c->settime = -1; c->touched = 0;
     ((void (*)(t_pd *))c->fn)(c->owner);
     k->result = 1;
 }
@@ -1012,6 +1013,43 @@ int pdlang_ext_clock_fire(int inst, int n)
     if (!c || c->settime < 0 || pdlang_ext_inert(inst)) return 0;
     k.a = inst; k.b = n; k.result = 0;
     return run_frame(M_METHOD, inst, do_clock, &k) && k.result;
+}
+
+/* The compiled patch's clock path (docs/DESIGN-externals.md 2.7). The module runs the queue on Pd's logical time and
+ * keeps the clock's pending firing as a queue node; the shim only records what the external did to its clocks. */
+
+/* the logical time clock_delay / clock_set / clock_getlogicaltime read, in Pd time units (the queue's `A` in `perform`, the
+ * dispatched node's time in a method) */
+void pdlang_ext_set_systime(double units) { S.systime = units; }
+
+/* What the external did to clock `n` of the instance since the last take, in Pd time units from the shim's time: -1 nothing,
+ * -2 the clock was unset, else the delay until it fires (0 or more). Reading it clears the record; the clock itself
+ * stays as the external left it (the module owns the firing). */
+double pdlang_ext_clock_take(int inst, int n)
+{
+    t_clock *c = clock_of(inst, n);
+    if (!c || !c->touched) return -1;
+    c->touched = 0;
+    if (c->settime < 0) return -2;
+    return c->settime - S.systime;
+}
+
+/* Fire clock `n` of the instance (its callback, in method context), with the hooks of pdlang_ext_call_f: `outf` gets each
+ * message the callback sends out of an outlet, `pr` each post. The clock counts as fired whether or not it was set in the
+ * shim's own list: the compiled module's queue decided it is due. */
+int pdlang_ext_clock_fire_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
+{
+    int r;
+    t_clock *c = clock_of(inst, n);
+    pdlang_ext_outf_fn oo = S.cout;
+    pdlang_ext_print_fn op = S.cprint;
+    void *oud = S.callud;
+    if (!c || pdlang_ext_inert(inst)) return 0;
+    c->settime = 0; /* due: pdlang_ext_clock_fire runs a set clock only */
+    S.cout = outf; S.cprint = pr; S.callud = ud;
+    r = pdlang_ext_clock_fire(inst, n);
+    S.cout = oo; S.cprint = op; S.callud = oud;
+    return r;
 }
 /* fire every clock due at or before `ms`, earliest first (a clock a callback sets for a due time fires too) */
 int pdlang_ext_run_clocks(double ms)

@@ -539,6 +539,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) tabpd_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Per pd-mode queue-lowered `bang~` (`QueuePlan::bangs` order): (node, its `pdlang_qbang<k>` kernel).
     pub(super) bang_fns: Vec<(usize, FunctionValue<'ctx>)>,
+    /// The clocks of the C external instances (`QueuePlan::ext_clocks`): a unit's `perform` sets them, and the tick loop
+    /// queues their firing after the call (`queue_gen/ext.rs` `ext_clock_sync`).
+    pub(super) ext_clocks: Vec<pdlang_control::control::QExtClock>,
     /// Cycle 106 (pd mode): [`QLayout::pd`], the first pd word; `None` in hvcc mode.
     pub(super) pd: Option<usize>,
     /// Cycle 123: [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
@@ -1016,18 +1019,22 @@ pub(super) fn build_queue_init<'ctx>(
     } else {
         // The targets a signal-side clock queues at the tick end (`pd_queue_now`): a host message goes before them.
         // Only a patch with a `bang~` has the rule (its clock is due at every tick end, so a host message at a tick
-        // start always meets it); the other clocks keep their insertion order.
-        let clock_tgs: Vec<u32> = if q.host_nodes > 0 && !q.bangs.is_empty() {
-            q.envs
-                .iter()
-                .map(|e| e.target)
-                .chain(q.thrs.iter().map(|t| t.target))
-                .chain(q.tabp_dones.iter().map(|t| t.target))
-                .chain(q.bangs.iter().map(|t| t.target))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // start always meets it), or one with a C external's clock (`peakamp~`'s `perform` sets it at the tick end:
+        // a host message at that tick start, a `ft1` or a `bang`, runs before the clock's callback, as in Pd); the
+        // other clocks keep their insertion order.
+        let clock_tgs: Vec<u32> =
+            if q.host_nodes > 0 && (!q.bangs.is_empty() || !q.ext_clocks.is_empty()) {
+                q.envs
+                    .iter()
+                    .map(|e| e.target)
+                    .chain(q.thrs.iter().map(|t| t.target))
+                    .chain(q.tabp_dones.iter().map(|t| t.target))
+                    .chain(q.bangs.iter().map(|t| t.target))
+                    .chain(q.ext_clocks.iter().map(|c| c.target))
+                    .collect()
+            } else {
+                Vec::new()
+            };
         build_pd_list_fns(module, builder, &lay, true, &clock_tgs);
     }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
@@ -1129,6 +1136,7 @@ pub(super) fn build_queue_init<'ctx>(
         thr_fns,
         tabpd_fns,
         bang_fns,
+        ext_clocks: q.ext_clocks.clone(),
         pd: q.pd.then_some(lay.pd),
         sc: lay.sc,
     }
