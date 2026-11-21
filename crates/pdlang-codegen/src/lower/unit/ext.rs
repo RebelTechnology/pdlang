@@ -794,12 +794,11 @@ mod tests {
             for box_text in [class.to_string(), format!("{} {}", class, args)] {
                 let src = one_box(&box_text);
                 for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                    let c =
-                        super::super::unit_class(&parsed(&src, mode), class).expect("a unit");
+                    let c = super::super::unit_class(&parsed(&src, mode), class).expect("a unit");
                     assert_eq!((c.n_in, c.n_out), (n_in, n_out), "{}", box_text);
                     assert!(matches!(c.body, UnitBody::External), "{}", box_text);
-                    let ir = module_text(&src, mode)
-                        .unwrap_or_else(|e| panic!("{}: {}", box_text, e));
+                    let ir =
+                        module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", box_text, e));
                     let init = function(&ir, "pdlang_init_blocks");
                     assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
                     assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
@@ -825,7 +824,12 @@ mod tests {
         let near = |got: Vec<(usize, f64)>, want: Vec<(usize, f64)>| {
             assert_eq!(got.len(), want.len(), "{:?} vs {:?}", got, want);
             for (g, w) in got.iter().zip(&want) {
-                assert!(g.0 == w.0 && (g.1 - w.1).abs() < 1e-6, "{:?} vs {:?}", got, want);
+                assert!(
+                    g.0 == w.0 && (g.1 - w.1).abs() < 1e-6,
+                    "{:?} vs {:?}",
+                    got,
+                    want
+                );
             }
         };
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -836,7 +840,10 @@ mod tests {
             // the arguments land in the inlets after the main one, in order
             near(consts("onepole~ 100"), vec![(1, 100.0)]);
             near(consts("lores~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
-            near(consts("reson~ 2 100 0.5"), vec![(1, 2.0), (2, 100.0), (3, 0.5)]);
+            near(
+                consts("reson~ 2 100 0.5"),
+                vec![(1, 2.0), (2, 100.0), (3, 0.5)],
+            );
             near(consts("phaseshift~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
             near(consts("deltaclip~ -1 1"), vec![(1, -1.0), (2, 1.0)]);
             near(consts("round~ 0.5"), vec![(1, 0.5)]);
