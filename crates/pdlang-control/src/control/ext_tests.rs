@@ -1,4 +1,4 @@
-//! Tests of the external class table: the five committed descriptors, the validator's refusals, the size rules and the
+//! Tests of the external class table: the committed descriptors, the validator's refusals, the size rules and the
 //! creation-argument check.
 
 use super::*;
@@ -47,17 +47,74 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_five_committed_descriptors_parse() {
+fn the_ten_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
-        vec!["avg~", "bob~", "choice", "lrshift~", "peakamp~"]
+        vec![
+            "atodb~",
+            "avg~",
+            "bob~",
+            "choice",
+            "dbtoa~",
+            "delta~",
+            "lrshift~",
+            "peakamp~",
+            "phasewrap~",
+            "trunc~"
+        ]
     );
+    assert_eq!(DESCRIPTORS.len(), 10);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
         assert!(c.size > 0 && !c.setup.is_empty() && !c.library.is_empty());
     }
     assert!(ext_class("osc~").is_none());
+}
+
+#[test]
+fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets() {
+    for name in crate::control::PD_LOWERED_EXTERNALS {
+        let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
+        assert_eq!(c.name, name);
+        assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
+        assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
+        assert_eq!(
+            ExtClass::signal_lets(&c.outlets),
+            c.outlets.len(),
+            "{}",
+            name
+        );
+        assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
+        assert_eq!(c.heap_ctor, SizeRule::Const(0), "{}", name);
+    }
+}
+
+#[test]
+fn a_gimme_constructor_takes_any_atoms_and_none_are_dropped() {
+    let c = ext_class("phasewrap~").unwrap();
+    assert_eq!(c.creation, vec![CreationType::Gimme]);
+    assert_eq!(c.check_creation(&[]), Ok(0));
+    assert_eq!(c.check_creation(&[num(5.0)]), Ok(0));
+    assert_eq!(c.check_creation(&[num(5.0), sym("x"), num(0.0)]), Ok(0));
+    assert_eq!(c.heap_ctor_bytes(&[num(5.0)]), Ok(0));
+    // the classes without creation arguments drop every one
+    assert_eq!(
+        ext_class("trunc~").unwrap().check_creation(&[num(5.0)]),
+        Ok(1)
+    );
+    assert_eq!(
+        ext_class("delta~")
+            .unwrap()
+            .check_creation(&[num(1.0), num(2.0)]),
+        Ok(2)
+    );
+    // A_GIMME stands alone
+    assert_eq!(
+        refused("phasewrap~", "creation", "creation           A_GIMME A_FLOAT"),
+        "descriptor of `phasewrap~`: key `creation`: A_GIMME takes the whole argument list, so no other type may be \
+         listed with it"
+    );
 }
 
 #[test]
@@ -181,8 +238,8 @@ fn the_other_malformed_values_are_refused() {
         "descriptor of `avg~`: key `size`: is 0"
     );
     assert_eq!(
-        refused("avg~", "creation", "creation           A_GIMME"),
-        "descriptor of `avg~`: key `creation`: `A_GIMME` is not A_FLOAT, A_DEFFLOAT, A_SYMBOL or A_DEFSYM"
+        refused("avg~", "creation", "creation           A_POINTER"),
+        "descriptor of `avg~`: key `creation`: `A_POINTER` is not A_FLOAT, A_DEFFLOAT, A_SYMBOL, A_DEFSYM or A_GIMME"
     );
     assert_eq!(
         refused("avg~", "methods", "methods            bang dsp(!"),
@@ -338,4 +395,7 @@ fn let_kinds_are_the_letters_the_shim_compares_an_instance_against() {
     assert_eq!(kinds("avg~"), ("s".into(), "c".into(), 1, 0));
     assert_eq!(kinds("peakamp~"), ("sc".into(), "c".into(), 1, 0));
     assert_eq!(kinds("choice"), ("c".into(), "c".into(), 0, 0));
+    for n in ["atodb~", "dbtoa~", "delta~", "phasewrap~", "trunc~"] {
+        assert_eq!(kinds(n), ("s".into(), "s".into(), 1, 1), "{}", n);
+    }
 }

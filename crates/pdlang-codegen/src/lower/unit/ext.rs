@@ -37,7 +37,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// The externals the lowering builds a unit for: every one has all signal lets (the unit's inlets and outlets are the
 /// signal inlets and outlets in order) and no clock or outlet emission from `perform`. The control layer's class check
 /// reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]).
-const LOWERED: [&str; 2] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 7] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -580,5 +580,138 @@ mod tests {
         let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n#X msg 0 20 0.5;\n#X obj 0 60 bob~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
         let e = module_text(src, CompatMode::Pdlang).expect_err("refused");
         assert!(e.contains("into the signal-only object `bob~`"), "{}", e);
+    }
+
+    /// The cyclone batch: each class with one signal inlet and one signal outlet, its setup symbol.
+    const CYCLONE: [(&str, &str); 5] = [
+        ("atodb~", "atodb_tilde_setup"),
+        ("dbtoa~", "dbtoa_tilde_setup"),
+        ("delta~", "delta_tilde_setup"),
+        ("phasewrap~", "phasewrap_tilde_setup"),
+        ("trunc~", "trunc_tilde_setup"),
+    ];
+
+    /// `phasor~ 100` into `<box>` into both `dac~` inlets.
+    fn one_box(box_text: &str) -> String {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 {};\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+            box_text
+        )
+    }
+
+    #[test]
+    fn each_cyclone_class_is_a_unit_in_the_pd_modes_and_none_in_hvcc_mode() {
+        for (class, setup) in CYCLONE {
+            let src = one_box(class);
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let mut p = pdparse::parse_patch(&src).expect("parses");
+                p.compat = mode;
+                let c = super::super::unit_class(&p, class).expect("a unit");
+                assert_eq!((c.n_in, c.n_out), (1, 1), "{}", class);
+                assert!(matches!(c.body, UnitBody::External), "{}", class);
+                let ir = module_text(&src, mode).expect("lowers");
+                let init = function(&ir, "pdlang_init_blocks");
+                assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1, "{}", class);
+                assert_eq!(
+                    init.matches("@pdlang_ext_new_floats(").count(),
+                    1,
+                    "{}",
+                    class
+                );
+                assert!(init.contains(&format!("@{}", setup)), "{}: {}", class, init);
+                assert_eq!(
+                    function(&ir, "pdlang_process")
+                        .matches("@pdlang_ext_perform(")
+                        .count(),
+                    1,
+                    "{}",
+                    class
+                );
+            }
+            let mut hv = pdparse::parse_patch(&src).expect("parses");
+            hv.compat = CompatMode::Hvcc;
+            assert!(super::super::unit_class(&hv, class).is_none(), "{}", class);
+            assert!(module_text(&src, CompatMode::Hvcc).is_err(), "{}", class);
+        }
+    }
+
+    #[test]
+    fn two_cyclone_classes_in_one_patch_are_two_instances_with_two_setups() {
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 delta~;\n#X obj 0 60 trunc~;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(src, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(init.matches("@pdlang_ext_setup(").count(), 2);
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
+            assert!(init.contains("@delta_tilde_setup") && init.contains("@trunc_tilde_setup"));
+        }
+    }
+
+    #[test]
+    fn a_creation_argument_a_cyclone_class_ignores_is_accepted_and_a_symbol_is_not_lowered() {
+        // `phasewrap~` is A_GIMME and the others take no argument (Pd drops the extra atoms)
+        for box_text in [
+            "phasewrap~ 5",
+            "phasewrap~ 5 6",
+            "trunc~ 1",
+            "delta~ 2 3",
+            "atodb~ 7",
+            "dbtoa~ 8",
+        ] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                module_text(&one_box(box_text), mode)
+                    .unwrap_or_else(|e| panic!("`{}` is refused: {}", box_text, e));
+            }
+        }
+        let e = module_text(&one_box("phasewrap~ foo"), CompatMode::Pdlang).expect_err("refused");
+        assert!(
+            e.contains("`phasewrap~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn a_message_that_is_not_a_float_into_delta_or_phasewrap_is_refused_naming_the_class() {
+        for class in ["delta~", "phasewrap~"] {
+            for (msg, what) in [
+                ("#X msg 0 20 bang;", "the message `bang`"),
+                ("#X msg 0 20 set 1;", "the message `set 1`"),
+                ("#X msg 0 20 1 2;", "the message `1 2`"),
+            ] {
+                let src = format!(
+                    "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                    msg, class
+                );
+                for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                    let e = module_text(&src, mode).expect_err("refused");
+                    assert!(
+                        e.contains(&format!("into `{}` (node 2) inlet 0", class))
+                            && e.contains(what)
+                            && e.contains("methods of C externals are not lowered yet"),
+                        "{}",
+                        e
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_float_into_a_cyclone_class_is_its_constant_signal() {
+        for class in ["delta~", "phasewrap~"] {
+            let src = format!(
+                "#N canvas 0 0 450 300 12;\n#X msg 0 20 0.5;\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+                class
+            );
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let mut p = pdparse::parse_patch(&src).expect("parses");
+                p.compat = mode;
+                let q = ext_unit_inlets(&p).expect("accepted");
+                let vars: Vec<&Node> = q.nodes.iter().filter(|n| n.name == "sig~").collect();
+                assert_eq!(vars.len(), 1, "{}", class);
+                module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
+            }
+        }
     }
 }

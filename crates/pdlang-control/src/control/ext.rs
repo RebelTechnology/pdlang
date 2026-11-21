@@ -18,12 +18,17 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 5] = [
+const DESCRIPTORS: [&str; 10] = [
+    include_str!("../../../../externals/descriptors/atodb~.desc"),
     include_str!("../../../../externals/descriptors/avg~.desc"),
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
+    include_str!("../../../../externals/descriptors/dbtoa~.desc"),
+    include_str!("../../../../externals/descriptors/delta~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
     include_str!("../../../../externals/descriptors/peakamp~.desc"),
+    include_str!("../../../../externals/descriptors/phasewrap~.desc"),
+    include_str!("../../../../externals/descriptors/trunc~.desc"),
 ];
 
 /// The keys of a descriptor, in the order the writer emits them.
@@ -59,6 +64,8 @@ pub enum CreationType {
     Symbol,
     /// `A_DEFSYM`: a symbol, the empty symbol when absent.
     DefSym,
+    /// `A_GIMME`: the whole argument list, any atoms, none required. It is the only type a constructor with it lists.
+    Gimme,
 }
 
 impl CreationType {
@@ -68,6 +75,7 @@ impl CreationType {
             "A_DEFFLOAT" => Some(CreationType::DefFloat),
             "A_SYMBOL" => Some(CreationType::Symbol),
             "A_DEFSYM" => Some(CreationType::DefSym),
+            "A_GIMME" => Some(CreationType::Gimme),
             _ => None,
         }
     }
@@ -79,6 +87,7 @@ impl CreationType {
             CreationType::DefFloat => "A_DEFFLOAT",
             CreationType::Symbol => "A_SYMBOL",
             CreationType::DefSym => "A_DEFSYM",
+            CreationType::Gimme => "A_GIMME",
         }
     }
 
@@ -230,8 +239,13 @@ impl ExtClass {
     /// (`src/m_class.c` at f009fd8d): each argument must be of the type `class_new` listed, a required one must be
     /// present, and a float given where a symbol is wanted fails unless it is 0 (an unfilled `$` argument). A box that
     /// fails posts `bad arguments for message '<class>' to object 'objectmaker'` and is not created. Arguments past
-    /// the last type are never looked at, so they are accepted: the result is how many Pd ignores.
+    /// the last type are never looked at, so they are accepted: the result is how many Pd ignores. An `A_GIMME`
+    /// constructor is handed every atom unchecked (Pd drops none, whatever the constructor does with them), so the
+    /// result is 0.
     pub fn check_creation(&self, args: &[Arg]) -> Result<usize, String> {
+        if self.creation == [CreationType::Gimme] {
+            return Ok(0);
+        }
         let bad = |why: String| {
             Err(format!(
                 "bad arguments for object `{}`: {}; the creation types are ({})",
@@ -375,12 +389,21 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 CreationType::parse(t).ok_or_else(|| {
                     refuse(
                         "creation",
-                        &format!("`{}` is not A_FLOAT, A_DEFFLOAT, A_SYMBOL or A_DEFSYM", t),
+                        &format!(
+                            "`{}` is not A_FLOAT, A_DEFFLOAT, A_SYMBOL, A_DEFSYM or A_GIMME",
+                            t
+                        ),
                     )
                 })
             })
             .collect::<Result<Vec<_>, _>>()?,
     };
+    if creation.len() > 1 && creation.contains(&CreationType::Gimme) {
+        return Err(refuse(
+            "creation",
+            "A_GIMME takes the whole argument list, so no other type may be listed with it",
+        ));
+    }
     let lets = |key: &str, outlet: bool| -> Result<Vec<Let>, String> {
         words(key)?
             .iter()
