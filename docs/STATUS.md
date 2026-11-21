@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 257
+Last updated: cycle 258
 
 ## Legend
 
@@ -89,6 +89,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `adc~` | audio input | full | inf | inf |
 | `inlet~` `outlet~` | sub-patch signal let | subset | inf | inf |
 | `snapshot~` | signal to control | subset | trace | trace |
+| `vsnapshot~` | signal to control, the previous tick's block read at a message's own time | subset | pd only | pd only |
 | `threshold~` | signal to control (Schmitt trigger) | subset | trace | trace |
 | `lessthan~` `greaterthan~` `lessthaneq~` `greaterthaneq~` `equals~` `notequals~` | cyclone comparison | full | inf | inf |
 | `bitand~` `bitor~` `bitxor~` `bitnot~` | cyclone bitwise | full | inf | inf |
@@ -353,6 +354,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `degrade~` as cyclone's own C: 9 rows inf dB vs libpd running the real C, 1 and 32 bits, a rate past 1, signals, both pd modes (`externals-pd`) | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
+| `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`vanobj-pd`) | PASS |
+| `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
 | A float on a signal inlet of `fft~` `ifft~` `rfft~` `rifft~` `framp~` is a constant signal (libpd / pdlang) | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
@@ -457,7 +460,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 | Metric | Count |
 |---|---|
-| Signal objects whose Parser cell is not `none` | 87 of 88 listed |
+| Signal objects whose Parser cell is not `none` | 88 of 89 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
 | Control objects whose Parser cell is not `none` | 120 of 123 listed |

@@ -546,6 +546,17 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   sorted insert a host message uses: it goes before the pending nodes of its own time that a signal-side clock
   (`env~`, `threshold~`, a `tabplay~` done outlet, `bang~`) queued, as Pd runs a host message at once, before the
   clocks the last tick set. A patch without a `bang~` or without a host message is unchanged.
+* **`vsnapshot~` in libpd / pdlang mode (additive).** Each `vsnapshot~` (a `QueuePlan::snaps` entry with `vsnap` set; one
+  signal edge into inlet 0, a bang from a message) adds 130 queue cells (f32 words, 0 at init), appended after every
+  earlier cell (after the `snapshot~` and `threshold~` cells): 64 words of stage, 64 of held block and 2 for the held
+  block's time (`x_time`: the tick end `A`, two words as the f64 bits, or as the i64 clock count in pdlang mode). Each
+  sample its kernel `pdlang_qsnap<k>` (the `snapshot~` call slot) writes the input sample to its place in the stage;
+  at the tick's last sample it copies the stage to the held block and the queue's `A` (which the tick's start has
+  advanced, Pd's `pd_systime` during `dsp_tick`) to the time words. It queues nothing, and no queue node or target is
+  added beyond the one every `snapshot~` entry reserves. A bang loads `held[idx]`, `idx = (int)((cur - x_time) / 14112 *
+  (double)(sr / 1000.0f))` clamped to 0..63 (pdlang mode's sample clock: `(cur - x_time + eps) / us`), `cur` the Pd time
+  of the message, so a bang reads the previous tick's block at its own offset in its tick (`vsnapshot_tilde_bang`); a
+  bang before the first tick reads the zero block. A patch without a `vsnapshot~` is unchanged.
 * **`tabsend~` / `tabreceive~` in libpd / pdlang mode (additive).** A `tabreceive~` keeps the sample's index in Pd's
   64-sample tick in the previous-block rings' tick cell (`srblk_tick`, 4 bytes, the one cell a patch with a
   `tabreceive~` and no ring adds). A `tabsend~` that runs before no `tabreceive~` of its table in Pd's DSP order adds

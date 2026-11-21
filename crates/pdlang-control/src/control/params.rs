@@ -1088,9 +1088,11 @@ pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    // A `vsnapshot~` with no message into it is built too (it copies its block every tick and never outputs): the forms
+    // probe of a `vsnapshot~` has a signal and no message.
     ins.iter().all(|e| e.dst_inlet == 0)
         && ins.iter().any(|e| is_sig(e))
-        && ins.iter().any(|e| !is_sig(e))
+        && (n.name == "vsnapshot~" || ins.iter().any(|e| !is_sig(e)))
 }
 
 /// A libpd / pdlang-mode `vsnapshot~` box (hvcc rejects the class, so hvcc mode never lowers one).

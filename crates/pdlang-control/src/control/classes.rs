@@ -269,11 +269,11 @@ pub(crate) fn check_hv_poly(patch: &Patch) -> Result<(), String> {
 // (from `dac~`) and its control plan reach, so an unconnected box of a class it does
 // not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
 
-/// The refusal of a pd-mode `vsnapshot~` the run-time queue does not lower: it reads the signal of its one inlet and
-/// outputs when a message reaches that same inlet, so it needs a signal edge and a message edge into inlet 0 and
-/// no edge into another inlet.
-pub(crate) const VSNAP_SHAPE_REFUSAL: &str = "`vsnapshot~` is lowered only with both a signal and a message (its `bang`) connected to \
-     its one inlet; one without either computes nothing observable, and an edge into another inlet is not Pd's";
+/// The refusal of a pd-mode `vsnapshot~` the run-time queue does not lower: it reads the signal of its one inlet, so it
+/// needs a signal edge into inlet 0 (without one, a message into it would set the inlet's scalar, the signal it
+/// reads, which is not modelled) and no edge into another inlet.
+pub(crate) const VSNAP_SHAPE_REFUSAL: &str = "`vsnapshot~` is lowered only with a signal connected to its one inlet (with none, \
+     a float or a bang into it reads the inlet's scalar, which pdlang does not model), and no edge into another inlet";
 
 /// The class marker of the B50 diagnostic.
 pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \

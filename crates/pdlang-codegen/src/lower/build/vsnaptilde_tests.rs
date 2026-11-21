@@ -406,20 +406,27 @@ fn a_message_that_is_not_a_bang_or_a_float_is_refused_by_name() {
 }
 
 #[test]
-fn a_vsnapshot_without_a_signal_or_without_a_message_is_refused_by_name() {
+fn a_vsnapshot_without_a_signal_is_refused_by_name_and_one_never_banged_builds() {
     for mode in MODES {
-        // no message into it: nothing ever reads the block
-        let no_msg = format!(
-            "{}#X obj 10 10 phasor~ 1;\n#X obj 10 50 vsnapshot~;\n#X obj 10 90 print V;\n#X connect 0 0 1 0;\n\
-             #X connect 1 0 2 0;\n",
+        // a bang and no signal: the inlet's scalar is the signal, not modelled
+        let no_sig = format!(
+            "{}#X obj 10 10 osc~ 100;\n#X obj 10 50 vsnapshot~;\n#X obj 10 90 print V;\n#X obj 100 10 loadbang;\n\
+             #X obj 10 130 dac~;\n#X connect 3 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 4 0;\n",
             HEAD
         );
-        let e = refusal(&no_msg, mode);
+        let e = refusal(&no_sig, mode);
         assert!(
-            e.contains("`vsnapshot~` is lowered only with both a signal and a message"),
+            e.contains("`vsnapshot~` (node 1): a message into this signal object"),
             "{:?}: {}",
             mode,
             e
         );
+        // a signal and no message: it copies its block and never outputs
+        let no_msg = format!(
+            "{}#X obj 10 10 phasor~ 1;\n#X obj 10 50 vsnapshot~;\n#X obj 10 90 print V;\n#X obj 10 130 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n",
+            HEAD
+        );
+        assert!(builds(&no_msg, mode), "{:?}", mode);
     }
 }
