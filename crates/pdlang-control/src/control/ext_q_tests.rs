@@ -18,10 +18,13 @@ fn queue(p: &Patch) -> Result<QueuePlan, String> {
         .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
 }
 
+/// What an external sends out of its outlets: (outlet, floats), in order.
+type Sent = Vec<(u32, Vec<f32>)>;
+
 /// Records every call and answers with `answer(method, args)`.
 struct Script {
     calls: Vec<(u32, u32, Vec<f32>)>,
-    answer: fn(u32, &[f32]) -> Vec<(u32, Vec<f32>)>,
+    answer: fn(u32, &[f32]) -> Sent,
 }
 
 impl ExtHost for Script {
