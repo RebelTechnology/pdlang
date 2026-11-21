@@ -791,7 +791,12 @@ mod tests {
                 assert!(matches!(c.body, UnitBody::External), "{}", class);
                 let ir = module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
                 let init = function(&ir, "pdlang_init_blocks");
-                assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1, "{}", class);
+                assert_eq!(
+                    init.matches("@pdlang_ext_new_floats(").count(),
+                    1,
+                    "{}",
+                    class
+                );
                 assert!(init.contains(&format!("@{}", setup)), "{}: {}", class, init);
             }
             let hv = parsed(&src, CompatMode::Hvcc);
@@ -871,10 +876,16 @@ mod tests {
     #[test]
     fn a_symbol_argument_and_a_method_message_into_a_scalar_class_stay_refused() {
         let e = module_text(&one_box("maximum~ foo"), CompatMode::Pdlang).expect_err("refused");
-        assert!(e.contains("bad arguments for object `maximum~ foo`"), "{}", e);
+        assert!(
+            e.contains("bad arguments for object `maximum~ foo`"),
+            "{}",
+            e
+        );
         let e = module_text(&one_box("Clip~ 1 foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("`Clip~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
+            e.contains(
+                "`Clip~` (node 1): the symbol argument `foo` is not lowered for a C external yet"
+            ),
             "{}",
             e
         );

@@ -404,7 +404,10 @@ fn parse_inlet_scalars(
                 ))
             }
             Some(Let::Control(_)) => {
-                return Err(format!("`{}`: inlet {} is not a signal inlet", entry, inlet))
+                return Err(format!(
+                    "`{}`: inlet {} is not a signal inlet",
+                    entry, inlet
+                ))
             }
             Some(Let::Signal) => {}
         }

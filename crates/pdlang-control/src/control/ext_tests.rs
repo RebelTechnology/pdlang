@@ -427,7 +427,9 @@ fn max_with(line: &str) -> Result<ExtClass, String> {
 #[test]
 fn the_committed_inlet_scalars_are_what_the_constructors_give() {
     let of = |n: &str| ext_class(n).unwrap().inlet_scalars.clone();
-    for n in ["maximum~", "minimum~", "rdiv~", "rminus~", "modulo~", "Pow~"] {
+    for n in [
+        "maximum~", "minimum~", "rdiv~", "rminus~", "modulo~", "Pow~",
+    ] {
         assert_eq!(of(n), vec![scalar(1, Some(0), 0.0, None)], "{}", n);
     }
     assert_eq!(of("downsamp~"), vec![scalar(1, Some(0), 1.0, Some(1.0))]);
@@ -442,7 +444,10 @@ fn the_committed_inlet_scalars_are_what_the_constructors_give() {
     // the sample-rate ratio and the bit depth default to 1 and 24, not 0
     assert_eq!(
         of("degrade~"),
-        vec![scalar(1, Some(0), 1.0, None), scalar(2, Some(1), 24.0, None)]
+        vec![
+            scalar(1, Some(0), 1.0, None),
+            scalar(2, Some(1), 24.0, None)
+        ]
     );
     // a class whose constructor gives no inlet a value has none
     for n in ["atodb~", "bob~", "lrshift~", "phasewrap~", "avg~"] {
@@ -513,7 +518,11 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
         err("1=arg1:0"),
         "descriptor of `maximum~`: key `inlet_scalars`: `1=arg1:0`: argument 1 is past the creation types (1 listed)"
     );
-    let sym_creation = with_line(text_of("maximum~"), "creation", "creation           A_DEFSYM");
+    let sym_creation = with_line(
+        text_of("maximum~"),
+        "creation",
+        "creation           A_DEFSYM",
+    );
     assert_eq!(
         parse_descriptor(&sym_creation).unwrap_err(),
         "descriptor of `maximum~`: key `inlet_scalars`: `1=arg0:0`: argument 0 is A_DEFSYM, not a float"
@@ -524,7 +533,15 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
         .unwrap_err()
         .contains("`1=arg0:0`: argument 0 is past the creation types (0 listed)"));
     // malformed entries and numbers, a repeated inlet
-    for bad in ["1", "x=arg0:0", "1=arg0", "1=argx:0", "1=arg0:0:max3", "1=cst:0", "1=const:0:min1"] {
+    for bad in [
+        "1",
+        "x=arg0:0",
+        "1=arg0",
+        "1=argx:0",
+        "1=arg0:0:max3",
+        "1=cst:0",
+        "1=const:0:min1",
+    ] {
         assert!(
             err(bad).contains(&format!("malformed entry `{}`", bad)),
             "{}: {}",
