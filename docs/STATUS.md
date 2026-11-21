@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 250
+Last updated: cycle 251
 
 ## Legend
 
@@ -47,6 +47,11 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `framp~` | frequency and amplitude of each spectrum bin | subset | pd only | pd only |
 | `lrshift~` | shift the tick by N samples, a C external run by the shim | subset | pd only | pd only |
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the shim | subset | via audio | — |
+| `atodb~` | amplitude to dB, floored at -999, a cyclone C external run by the shim | subset | via audio | — |
+| `dbtoa~` | dB to amplitude, a cyclone C external run by the shim | subset | via audio | — |
+| `delta~` | difference from the previous sample, kept across ticks, a cyclone C external run by the shim | subset | via audio | — |
+| `phasewrap~` | phase wrapped into the range -pi to pi, a cyclone C external run by the shim | subset | via audio | — |
+| `trunc~` | fraction dropped towards zero, a cyclone C external run by the shim | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -296,8 +301,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `framp~` as Pd's: bins 1-30 by the neighbour formula, `pow > 1e-19`, zeros elsewhere, binary32 and a square root in every mode | PASS |
 | `lrshift~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `bob~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
-| A float on an inlet of `lrshift~` `bob~` is a constant signal; any other message into one (a method call) is refused | PASS |
+| `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
+| A float on an inlet of a lowered C external (`lrshift~` `bob~` `delta~` ...) is a constant signal; any other message into one is refused | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
+| `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the shim-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence is the C, not libpd) | inf dB |
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |

@@ -716,6 +716,43 @@ fn the_lowered_externals_compile_in_the_pd_modes_and_are_refused_in_hvcc_mode_as
     }
 }
 
+/// The five cyclone classes of the signal batch are not Pd's: the pd modes lower each as a signal unit, and hvcc mode
+/// has no such class, so it refuses it as an unknown one (the text it had before the pd modes lowered them).
+#[test]
+fn the_cyclone_signal_batch_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
+    for class in ["atodb~", "dbtoa~", "delta~", "phasewrap~", "trunc~"] {
+        let d = Dir::new("ext_cyclone");
+        let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", class);
+        d.write("l.pd", &src);
+        for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+            let mut args = vec!["l.pd", "-o", "x.o"];
+            if let Some(m) = mode {
+                args.push(m);
+            }
+            let (rc, _, err) = drive_in(&d, &args);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", class, mode);
+        }
+        let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+        assert_eq!(rc, 1, "{}", class);
+        assert!(out.is_empty());
+        assert_eq!(
+            err.lines().next().unwrap(),
+            format!("l.pd:3:14: error: unknown object class '{}'", class)
+        );
+        assert!(err.contains("object 1 at canvas position (30, 70)"));
+        assert!(!err.contains("does not lower"), "{}", err);
+        assert!(!d.files().contains(&"y.o".to_string()));
+    }
+    // the full text, as the base build printed it
+    let d = Dir::new("ext_cyclone_text");
+    d.write("l.pd", "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 trunc~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n");
+    let (_, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+    assert_eq!(
+        err,
+        "l.pd:3:14: error: unknown object class 'trunc~'\n#X obj 30 70 trunc~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
+    );
+}
+
 /// A message into an inlet of a lowered external that is not a float is a method call, refused naming the class and
 /// pointing at the message box's connection.
 #[test]

@@ -342,7 +342,15 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 /// The C externals libpd / pdlang mode lower as signal units run by the shim (`lower/unit/ext.rs` builds them; each has a
 /// descriptor, [`super::ext_class`]). Every one has only signal inlets and outlets, no clock and no emission from
 /// `perform`; hvcc mode has no externals and refuses them.
-pub const PD_LOWERED_EXTERNALS: [&str; 2] = ["lrshift~", "bob~"];
+pub const PD_LOWERED_EXTERNALS: [&str; 7] = [
+    "lrshift~",
+    "bob~",
+    "atodb~",
+    "dbtoa~",
+    "delta~",
+    "phasewrap~",
+    "trunc~",
+];
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
@@ -925,7 +933,8 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         c, B50_NOT_LOWERED
                     )
                 } else if patch.compat.follows_pd() && matches!(c, "avg~" | "peakamp~") {
-                    // The two descriptor classes that are not vanilla Pd's: the other three keep the text below.
+                    // The two described cyclone classes with control outlets, which no unit lowers: `choice`, the
+                    // other described class that is not lowered, keeps the text below.
                     ext_not_lowered(c, &n.args)
                 } else {
                     match hvcc_class_source(c) {

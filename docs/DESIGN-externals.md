@@ -657,6 +657,20 @@ classes get the diagnostic of their category; (4) the licence texts are kept; (5
 probes per prefix, a held dB each, and the diagnostics of the refused neighbours. Not scheduled in detail: the first batch fixes
 the per-class effort.
 
+*Built (cycle 251).* The first cyclone batch lowers through the signal seam in libpd and pdlang mode: `atodb~`, `dbtoa~`,
+`delta~`, `phasewrap~`, `trunc~` (one signal inlet and outlet each, `heap_ctor const 0`, no clock; `delta~` keeps its last sample
+across ticks). Wiring: the five descriptors are embedded in `control/ext.rs` (ten in all) and the classes are in
+`PD_LOWERED_EXTERNALS` (`control/classes.rs`), the one list `lower/unit/ext.rs` and the control layer's class check read;
+nothing else names a class. The descriptor validator accepts `A_GIMME` as a creation type (alone: `phasewrap~`), for which
+`check_creation` accepts every atom and drops none; a class with no creation type drops them all (`trunc~ 3`). hvcc mode keeps
+the five as unknown classes with the text it printed before. Evidence is the shim-hosted C (`extsig`, rows `p253_*`: ramps,
+`osc~`, noise, float constants, the C's clamps, series, two classes in one patch; a negative sample into `atodb~` is a NaN in
+the C and in the unit alike, so the comparison counts a sample that is NaN in both as equal), not libpd: the `externals-pd` rows
+against libpd running the real cyclone C are the next task. A non-float message into an inlet is refused naming the class. Name
+resolution: the five are not Pd's own classes, so a `<class>.pd` on `-I` is inlined in place of the C class (the loader's order
+for every non-vanilla name; a vanilla class such as `lrshift~` is never inlined). Not built: a unit inside a `[pd sub]` is
+checked only for its calls (unit test), since `ext_signal_check.py`'s probe parser compares top-level boxes only.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
