@@ -230,7 +230,8 @@ fn hvcc_mode_keeps_refusing_the_class() {
 /// a `bang`, one instance. The scripted external answers the bang with its outlet's value.
 #[test]
 fn avg_answers_a_bang_with_the_scripted_outlet_value() {
-    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print avg;\n\
+    let body =
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print avg;\n\
                 #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let q = queue(&pt(body, mode)).expect("lowers");

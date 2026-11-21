@@ -267,7 +267,9 @@ impl<'a> QSim<'a> {
         // the unit's constant signal, which the lowering routes around the box, so only the messages the class has a
         // method for reach it.
         let mixed = PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str());
-        if inlet != 0 || !(cls.inlets[inlet] == Let::Control(None) || (mixed && cls.inlets[0] == Let::Signal)) {
+        if inlet != 0
+            || !(cls.inlets[inlet] == Let::Control(None) || (mixed && cls.inlets[0] == Let::Signal))
+        {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {

@@ -2800,7 +2800,8 @@ pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
 /// outlet: [`tabw_ctl_src`].)
 pub(crate) fn pd_ctl_outlet(s: &Node, o: usize) -> bool {
     s.kind == NodeKind::Object
-        && ((s.name == "tabplay~" && o == 1) || super::PD_LOWERED_MIXED_EXTERNALS.contains(&s.name.as_str()))
+        && ((s.name == "tabplay~" && o == 1)
+            || super::PD_LOWERED_MIXED_EXTERNALS.contains(&s.name.as_str()))
 }
 
 /// Cycle 150 (w1-tabplaydone): a libpd / pdlang-mode `tabplay~` that the queue drives ([`q_tabplay_target`]) and whose

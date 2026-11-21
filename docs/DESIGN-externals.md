@@ -732,6 +732,34 @@ arrive at host block starts, tick starts, so both modes agree). The heap cap is 
 `bang`, the outlet's downstream in the queue, rows >= 8; (2) `ext-perform-out` (`sched_out`, the node cap and the overflow post)
 with a synthetic class; (3) the shim's `PERFORM` / `METHOD` frame modes tested; (4) irdiff 0; (5) `gate worker`.
 
+*Built (cycle 256).* `avg~` lowers in libpd and pdlang mode, the first mixed external (a signal inlet no tree reads, a float
+outlet a `bang` fires); hvcc mode keeps refusing it as an unknown class, byte for byte. Only the `bang` method is built:
+`avg~` emits from `bang` alone, so nothing here is `emits_from_perform`, `sched_out` or a clock (all DE7's). Differences from
+the sketch: (1) **One numbering.** The instance number of an external box is its position among every external box of the
+patch in node order (`control::ext_boxes`, the control crate's; `QueuePlan::exts` holds them all, unit-only boxes too, and
+`QStmt::ExtCall::inst`, `UnitInst::ext_inst` and the init sequence read it). `emit_init` (`lower/unit/ext.rs`) is the one init:
+`start`, `set_heap` only when the patch holds a control class, `setup` per class, `new_floats` per box, then `dsp` per unit;
+the refusal of a patch with a signal and a control external is gone. A unit box whose outlets nothing reads is created and
+has no `dsp` or `perform`. (2) **The sink unit.** A unit class with no signal outlet is interned by `bgm_feedback_close`
+(`lower/build.rs`) as a unit whatever reads it, so `build_plan` instantiates it, feeds its inlet in its level's segment (the
+zero vector when nothing is connected) and calls it once per tick; a segment that holds an external is called in
+`delay::pd_dsp_order` (a sink that no tree orders would otherwise follow the resolver's order). A patch whose only unit is the
+sink builds the cut tick; `osc~ -> avg~` with no `dac~` is refused as any patch with no `dac~` and no print is
+(`avg~ -> [print]` builds). (3) **A box that is a unit and a call target.** `avg~` joins `PD_LOWERED_EXTERNALS` (19) and
+`PD_LOWERED_MIXED_EXTERNALS`; `ext_q.rs` `is_pd_ext_box` is true for it, the queue is built only when a message edge reaches it
+(`is_pd_ext_target`), and `ext_unit_inlets` leaves a provable bang (a `loadbang`, `metro`, `del`, `t b`, a `bang` message
+box) as an edge into the box and turns every other control edge into the inlet's constant signal as for any unit. The
+resolver drops the call edges from the signal inlet's fan-in, and `pd_ctl_outlet` / `ctl_outlet` / the `sig~` source check
+know the outlet is a message. A message that is no provable bang from a source of unknown type (`[r x]`) is turned into the
+constant signal too, so a bang from there reaches the `sig~`, not `avg~`: not built. (4) **Order in a tick.** Pd runs the
+clocks and messages due in a tick before its DSP, so a bang answers with the blocks before it; the queue's tick-start run
+before the unit call gives the same trace (`p260a` .. `p260p`, the bang 15 ticks in, in the same tick as another, on a fresh
+instance and with the blocks since the last bang). (5) **A float into the signal inlet** is the unit rule (a constant
+signal); Pd posts `no method for 'float'` and drops it (probe in the evidence of cycle 256: libpd answers 0, pdlang 0.5), so
+`avg~` is in `docs/DESIGN-compat.md` `float-main-inlet`'s class list and no row sends one. What DE7 still needs: `clock_delay`
+and the perform-context `outlet_*` (`peakamp~`), `QTarget::ext_clock`, the `sched_out` entry and its node cap. The sentence of
+`docs/EXTERNALS.md` that names the lowered classes is DE9f's (generated).
+
 **DE7 (~100): clocks: `peakamp~`.** Needs DE6. Pd rule: `src/m_sched.c:71-123`, `:365-388`; precedent `build_pd_tabpdone_kernel`.
 DoD: (1) `clock_delay` from method and perform context, `clock_unset`, one node per clock; (2) `peakamp~ 0`, `10`, `100`, the `ft1`
 inlet, `bang`: rows >= 8, trace by value; (3) a clock firing in the same tick as a host message orders as Pd (a probe); (4) irdiff

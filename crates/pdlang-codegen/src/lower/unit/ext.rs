@@ -87,9 +87,12 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
     }
 }
 
-/// Is `e` a call of a mixed class's method: a message that is provably a bang into inlet 0 of an `avg~`? It stays an edge
-/// into the box, which the run-time queue turns into the class's `bang` ([`pdlang_control::control::QStmt::ExtCall`]); no
-/// constant signal comes of it.
+/// Is `e` a call of a mixed class's method: a message into inlet 0 of an `avg~` that is a bang, or whose type is not known
+/// at build time (a receive, a `sel`, a `t b`)? It stays an edge into the box, which the run-time queue turns into the
+/// class's method call ([`pdlang_control::control::QStmt::ExtCall`]: a bang is `bang`, and a float that arrives is dropped,
+/// as Pd does for a class with no float method); no constant signal comes of it. A message that is provably a float (a
+/// number in a message box, a number box) is the inlet's constant signal as for every unit, and one that provably is
+/// another message is refused by [`ext_unit_inlets`].
 fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     let Some(dst) = patch.node(e.dst_node) else {
         return false;
@@ -98,9 +101,14 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         return false;
     }
     patch.node(e.src_node).is_some_and(|s| {
-        !sig_src_node(s)
-            && (non_float_message(s, e.src_outlet).as_deref() == Some("a bang")
-                || (s.kind == NodeKind::Placeholder && s.name == "msg" && s.body == ["bang"]))
+        if sig_src_node(s) {
+            return false;
+        }
+        let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
+        match non_float_message(s, e.src_outlet) {
+            Some(what) => what == "a bang" || (msg_box && s.body == ["bang"]),
+            None => !(msg_box || (s.kind == NodeKind::Placeholder && s.name == "floatatom")),
+        }
     })
 }
 
@@ -131,7 +139,9 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
             let into: Vec<&Edge> = patch
                 .edges
                 .iter()
-                .filter(|e| e.dst_node == n.index && e.dst_inlet == inlet && !is_call_edge(patch, e))
+                .filter(|e| {
+                    e.dst_node == n.index && e.dst_inlet == inlet && !is_call_edge(patch, e)
+                })
                 .collect();
             let mut control = 0;
             for e in &into {
@@ -178,9 +188,8 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
             .filter(|e| e.dst_node == unit && e.dst_inlet == inlet && !is_call_edge(patch, e))
             .cloned()
             .collect();
-        p.edges.retain(|e| {
-            !(e.dst_node == unit && e.dst_inlet == inlet) || is_call_edge(patch, e)
-        });
+        p.edges
+            .retain(|e| !(e.dst_node == unit && e.dst_inlet == inlet) || is_call_edge(patch, e));
         p.edges.push(Edge {
             src_node: next,
             src_outlet: 0,
@@ -1030,7 +1039,12 @@ mod tests {
             assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
             for (k, class) in ["choice", "lrshift~", "avg~"].iter().enumerate() {
                 assert!(
-                    ir.contains(&format!("@ext{}.class = private unnamed_addr constant [{} x i8] c\"{}\\00\"", k, class.len() + 1, class)),
+                    ir.contains(&format!(
+                        "@ext{}.class = private unnamed_addr constant [{} x i8] c\"{}\\00\"",
+                        k,
+                        class.len() + 1,
+                        class
+                    )),
                     "box {} is {}",
                     k,
                     class
@@ -1090,19 +1104,16 @@ mod tests {
                 let got: Vec<usize> = process
                     .lines()
                     .filter(|l| l.contains("@pdlang_ext_perform("))
-                    .map(|l| {
-                        if l.contains("i32 0") {
-                            0
-                        } else {
-                            1
-                        }
-                    })
+                    .map(|l| if l.contains("i32 0") { 0 } else { 1 })
                     .collect();
                 assert_eq!(got, want, "avg~ first: {}, {:?}", avg_first, mode);
                 seen.push(got);
             }
         }
-        assert_ne!(seen[0], seen[2], "the two connection orders differ in Pd's chain");
+        assert_ne!(
+            seen[0], seen[2],
+            "the two connection orders differ in Pd's chain"
+        );
     }
 
     /// A patch whose only unit is a sink still builds the cut tick; with nothing wired to its outlet there is no
@@ -1122,6 +1133,35 @@ mod tests {
         }
     }
 
+    /// What a message into `avg~`'s inlet becomes: a bang, and a message of a type the build cannot know (a receive), is
+    /// a call of the class's `bang` (one `pdlang_ext_call_f`); a float from a message box is the unit's constant signal
+    /// (a `sig~`, no call); a symbol is refused naming the class.
+    #[test]
+    fn a_message_into_avg_is_a_call_a_constant_signal_or_a_refusal() {
+        let src = |extra_box: &str| {
+            format!("#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X obj 0 90 print;\n{};\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 4 0 1 0;\n", extra_box)
+        };
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for call in ["#X obj 0 120 r bangs", "#X obj 0 120 loadbang"] {
+                let ir = module_text(&src(call), mode).expect("lowers");
+                assert_eq!(
+                    ir.matches("call i32 @pdlang_ext_call_f(").count(),
+                    1,
+                    "{}",
+                    call
+                );
+            }
+            let ir = module_text(&src("#X msg 0 120 0.5"), mode).expect("lowers");
+            assert_eq!(ir.matches("@pdlang_ext_call_f(").count(), 0);
+            let e = module_text(&src("#X msg 0 120 symbol x"), mode).expect_err("refused");
+            assert!(
+                e.contains("into `avg~` (node 1) inlet 0") && e.contains("is not a float"),
+                "{}",
+                e
+            );
+        }
+    }
+
     #[test]
     fn avg_is_refused_in_hvcc_mode_and_peakamp_stays_refused_by_name() {
         let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
@@ -1129,7 +1169,11 @@ mod tests {
         let peak = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let e = module_text(peak, mode).expect_err("refused");
-            assert!(e.contains("peakamp~") && e.contains("does not lower externals yet"), "{}", e);
+            assert!(
+                e.contains("peakamp~") && e.contains("does not lower externals yet"),
+                "{}",
+                e
+            );
         }
     }
 }
