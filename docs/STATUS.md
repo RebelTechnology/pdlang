@@ -306,6 +306,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
 | `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the shim-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence is the C, not libpd) | inf dB |
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
+| `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |

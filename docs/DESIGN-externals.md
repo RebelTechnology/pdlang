@@ -620,6 +620,15 @@ by value, >= 8 rows per prefix; (2) `lrshift~` (shift 0, 1, 16, 63, 64, 100, -5,
 `saturation`, `oversample`, `clear`, `print`, a host message, two in series) rows pass in both pd modes; (3) a tampered-descriptor
 negative row fails; (4) the leg is in `full` after `blockunit-pd`; (5) `gate worker` + `bash ci/gate.sh quick`.
 
+*Built (cycle 251).* Leg `externals-pd` holds 13 `bob~` rows (prefix `p252`) beside the 12 `lrshift~` rows: `noise~` / `phasor~`
+through cutoff and resonance floats (resonance 0, 0.5, 3.9; cutoff 0, 0.3, 100000), a swept cutoff (`phasor~`) and resonance
+(`line~`), two in series, after `lrshift~`, no inlet connected, signals into all three inlets, a host message and a `[pd sub]`
+sub-patch, `bob~ 1`. Each is inf dB vs libpd running the real `bob~` in libpd and pdlang mode with a line-exact trace. The
+class's C on the pdlang side is built with libpd.a's own flags (`-O3 -ffast-math`, `ext_link_objects` in `harness/plibpd.py`,
+for a class whose `<class>_setup` libpd.a defines): an IEEE build of the same source differs in the last bits of its
+double-precision solver (160-186 dB on most rows, 11.8 dB at cutoff 100000). `bob~`'s methods (`saturation`, `oversample`,
+`clear`, `print`, `error`) wait for DE5.
+
 **DE5 (~150): the control seam and `choice`.** Needs DE3 (the block layout) and DE4 (the leg). Pd rule: `src/m_class.c:298-390`
 (default methods), `src/m_obj.c:601-610` (`outlet_float` depth first). Owned: `control/queue.rs`, `qsim.rs`, `build_queue.rs`,
 `bounds.rs`, `range.rs`, `t4.rs`, `text.rs`, `control/ext_q.rs` (new), `control.rs`, `lower/queue_gen.rs`, `lower/queue_init.rs`,
