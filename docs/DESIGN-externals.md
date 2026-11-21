@@ -503,7 +503,45 @@ and `perform` (**perform context**, inside a unit call).
 `externals/` (new directory): `shim/pdshim.c`, `include/m_pd.h` (Pd's, vendored with its licence), `src/<library>/<class>.c`
 (vendored unmodified with licence and a `PROVENANCE` line: upstream path, commit, sha256), `descriptors/<class>.desc`,
 `build.sh`. `pdlang -c -emit-header` lists the setup symbols and the ext ABI version in the header (`driver/header.rs`);
-`examples/host-c/build.sh` and the harness hosts link `externals/lib<target>.a`.
+`examples/host-c/build.sh` is unchanged (`tone.pd` has no external) and the harness builds the classes it links itself
+(`harness/plibpd.py` `ext_link_objects`); a user's build is `externals/build.sh` (2.9).
+
+### 2.9 The built library, the header and what linking costs (measured)
+
+`sh externals/build.sh native|wasm32|arm <outdir>` writes `<outdir>/libpdlang_ext.a`: the shim and one object per class of
+`PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS`, all with the harness's `EXT_LINKED_FLAGS` (`-O2`, IEEE) plus
+`-ffunction-sections -fdata-sections`, and `<outdir>/classes.txt`. **21 of 21 classes build for each of native, wasm32 and
+arm.** One class did not at first: `phasewrap~` on wasm32 and arm, `error: use of undeclared identifier 'SHARED_LOWOFFSET'`
+(cyclone's `shared.h` names the byte order of a `double` only for Linux, the BSDs and Windows); `build.sh` passes
+`-DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0` for those two little-endian targets, with no change to the vendored file. A class
+that fails to compile is named with its first error in `classes.txt` and the script exits 1; `ci/run.sh extlib` fails then.
+
+- **wasm32 flags** (settled; `docs/TOOLCHAIN.md`): `-mllvm -wasm-enable-sjlj -mexception-handling -mllvm -wasm-use-legacy-eh=false`
+  for the library; wasmtime 50 refuses the legacy `try` form clang emits by default. wasi-sdk 34's sysroot carries
+  `libsetjmp.a`, so the shim keeps its `setjmp` / `longjmp` and the host links `-lsetjmp`. The `choice` patch
+  (`pextlib_f_choice_heapfull`) reaches the heap-full exit under wasmtime and posts the same line as natively, so no
+  other exit mechanism was needed.
+- **Renders.** The ctx hosts (`pdlang_ctx_shim.c`, `pdlang_ctx_shim_wasm.c`) are the render hosts of a ctx module: the
+  `pdlang_render` hosts speak the render ABI, which refuses a patch with a block unit (`avg~ ... does not build the render
+  ABI (use the ctx ABI) yet`). Six patches (`avg~` from `phasor~` and `noise~`, `lrshift~` from `phasor~`, `noise~` and
+  `sig~`, `choice`) render **equal bit for bit native vs wasm32** (94 blocks of 512 frames: a ctx with a unit takes
+  multiples of 64, and 480 is not one: it renders silence). Native is built with `-march=x86-64`; the default
+  `-march=native` can use fused multiply-add, which wasm32 does not. Only the `choice` patch links libm (`log`, `sqrt`:
+  glibc natively, wasi-libc on wasm32) and it renders equal too; a class that calls `log`, `pow` or `fmod` in the
+  rendered path would differ by what the two libraries differ by (U6), which is why the patches avoid `osc~`'s cosine table.
+- **The header.** On the base, `-emit-header` refused every object that imports a `pdlang_ext_*` symbol (`the module has the
+  entry point 'pdlang_ext_start' that -emit-header does not know`), so the imports are now declared (`header.rs`
+  `EXT_IMPORTS`, from the signatures of `pdshim.c`), with the comment block that names each class, its setup symbol and
+  the library. A patch without externals gets the header byte for byte as before (a unit test on `examples/host-c/tone.pd`).
+- **Linking for thumbv7em.** An `avg~` patch (`-fmath=host -fprecision=single`) links with `arm-none-eabi-gcc`; sizes and the
+  soft-double and libm calls of each class are in `docs/OWL-PROFILING.md` section 11. `.text` +14,552 bytes over the same
+  graph without the external (`--gc-sections`), `.bss` +175,256 (the shim's state), no soft-double helper the baseline lacks.
+- **Is an integer pair for the clock entries worth a task? Not now.** `pdlang_ext_set_systime` and `pdlang_ext_clock_take` take
+  and return a `double`; in the `peakamp~` image the soft-double calls of the clock path are in `clock_delay`,
+  `pdlang_ext_clock_fire`, `pdlang_ext_clock_take`, `peakamp_dsp` / `peakamp_new` and two functions of the object. The helper
+  *set* the link holds does not change (the object's own double queue time under `-fprecision=single` and any stdio need the
+  same helpers), so an integer pair would save no code size; it would save the calls per tick of a patch that has a clock
+  class, which is a cycle count nobody has (D16). Revisit it when a pedal run of a `peakamp~` patch shows those calls.
 
 ## 3. Deviations and constraints
 
@@ -588,7 +626,7 @@ and `lrshift~` (perform vs the same C compiled by `cc` directly) through the shi
 heap holds only what the external allocates (the object struct and the let records are fixed pools), so `heap_ctor` of the five is
 `const 0` (`choice`: `const 16`, `getbytes(0)` is one 16-byte unit); a refused allocation leaves the call by `longjmp`, so wasm32
 needs `-mllvm -wasm-enable-sjlj -mexception-handling` and an engine with exception handling (the shim then also references
-`__wasm_setjmp`, `__wasm_longjmp`, `__c_longjmp`): to settle in DE8.
+`__wasm_setjmp`, `__wasm_longjmp`, `__c_longjmp`): settled in 2.9 (the new-form flag and `-lsetjmp`).
 
 **DE2 (~80): front end and descriptor table.** `control/ext.rs` (new: parse, validate, size rules), the class names into the
 known-class path (`pdtree.rs:1266` `user_classes`, `is_known_class`), let shapes from descriptors, `Request` field and its

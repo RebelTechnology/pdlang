@@ -12,6 +12,7 @@ Every command in the guide that is marked as checked is run by the project's tes
 * [Install](#install)
 * [Compile a patch](#compile-a-patch)
 * [A host in C](#a-host-in-c)
+* [C externals](#c-externals)
 * [The ABI from the host's side](#the-abi-from-the-hosts-side)
 * [Diagnostics and exit codes](#diagnostics-and-exit-codes)
 * [Which objects work](#which-objects-work)
@@ -265,6 +266,69 @@ built $OUT/arm
 The gate also renders the same patch the way the project's test harness does (`pdlang render-emit-ctx` and a test shim,
 `harness/pdlang_param_shim.c`) with the same parameter values at the same times, and requires the file this program wrote to be
 identical to it, byte for byte, on native and on wasm32.
+
+## C externals
+
+A patch may use the 21 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
+`zerox~`, `Pow~` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
+`crates/pdlang-control/src/control/classes.rs`) in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc`
+refuses them as unknown classes. The object does not contain the external's C:
+it imports the small runtime that hosts the classes (`externals/shim/pdshim.c`, entry points `pdlang_ext_*`) and each class's
+`<class>_setup`, and you link both from one library, built for your target from the vendored sources:
+
+```sh
+sh externals/build.sh native|wasm32|arm <outdir>     # writes <outdir>/libpdlang_ext.a
+pdlang -c -emit-header patch.pd -o patch.o            # the header names the classes, their setup symbols and the library
+```
+
+`build.sh` reads `CC` (native), `WASI_SDK` and `ARM_GNU_BIN` like `examples/host-c/build.sh`, builds the shim and every class
+(`<outdir>/classes.txt` has one line per class; the script exits 1 and names the first error of a class that does not compile
+for the target, and leaves it out), and runs in the build container: `ci/container.sh run sh externals/build.sh native out`.
+The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
+to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports; a patch without externals gets
+the header it always did.
+
+Link the library after the object, with your host as in the previous section. The patch is compiled for the same target:
+
+```sh
+# native: compile for the baseline x86-64 if the render must match wasm32 bit for bit (a CPU with fused multiply-add
+# rounds the patch's own code differently)
+pdlang -c -march=x86-64 patch.pd -o patch.o
+cc -O2 -o host main.c patch.o <outdir>/libpdlang_ext.a -lm
+
+# wasm32: -lsetjmp, because the shim leaves a refused allocation by longjmp; the engine must run the exception-handling
+# proposal (wasmtime 50 does, with no option; the library is built for its new form, docs/TOOLCHAIN.md)
+pdlang -c --target=wasm32 patch.pd -o patch.o
+$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -o host.wasm main.c patch.o \
+    <outdir>/libpdlang_ext.a -lsetjmp
+
+# thumbv7em: the OWL's device flags; the library needs newlib's libm, and -Wl,--gc-sections drops what the patch does not use
+pdlang -c --target=thumbv7em-none-eabihf -fmath=host -fprecision=single patch.pd -o patch.o
+arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -Wl,--gc-sections \
+    -o host.elf main.c patch.o <outdir>/libpdlang_ext.a -lm
+```
+
+`ci/run.sh extlib` builds and runs exactly these (with the project's test host in place of `main.c`) on `avg~`, `lrshift~` and
+`choice` patches (`harness/testdata/extlib-cycle258`): native and wasm32 renders are equal bit for bit, and the thumbv7em
+link is made but not run. Measured sizes and the soft-double calls the library makes on a Cortex-M4 are in
+[OWL-PROFILING.md](OWL-PROFILING.md) section 11.
+
+What a host must know:
+
+- **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
+  addresses of the vectors it was given: two ctxs with externals (two patches, or one patch twice) cannot run at once, and
+  the ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) "C externals as units"). A patch
+  without externals has no such limit.
+- **`pdlang_process` takes whole ticks.** A patch with a signal external is processed in multiples of 64 frames; any other
+  `n` writes nothing (the example host's 64-frame blocks are fine; a host with 480-frame blocks must stage them).
+- **A class that posts reaches the host's print hook.** `choice` posts when its heap is full, and the object then imports
+  `pdlang_host_print`; link a host that defines it.
+- **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
+  against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
+  bit for bit.
+- **Libm is the target's**, not `-fmath=host`'s: an external's `log`, `sqrt`, `pow` or `fmod` come from glibc, wasi-libc or
+  newlib, so a render may differ between targets by what those libraries' results differ by. The patches of the gate avoid
+  such classes and `osc~`'s cosine table.
 
 ## Maths from the host (`-fmath=host`)
 
@@ -526,6 +590,9 @@ from the repository root, with `pdlang` the driver of the commit under test. A `
 no output file, and a `text gate-expect` block must equal the output of the command above it. The `c from=` snippets must be lines
 of `examples/host-c/main.c`. The page [OBJECTS.md](OBJECTS.md) must equal what `python3 harness/gen_objects.py` makes from
 `docs/STATUS.md`.
+
+The commands of [C externals](#c-externals) are not marked `gate`: `ci/run.sh extlib` runs their equivalents (the library
+for the three targets, the native and wasm32 renders, the thumbv7em link).
 
 Not run by the gate, and run once by hand when this guide was written: `ci/container.sh shell`, the `cargo build --release` and
 `pdlang --version` lines of [Install](#install) (the gate builds with `cargo build`, the debug profile), and the `export` and

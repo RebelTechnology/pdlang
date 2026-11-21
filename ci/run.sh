@@ -14,7 +14,7 @@
 #                     # leg (harness/plibpd.py vs harness/baselines/plibpd-<mode>.json) and the
 #                     # FascinationMachine vs libpd leg (harness/fmpd.py vs harness/baselines/fmpd-<mode>.json);
 #                     # then the legs ctlvec-pdlang, cyclone, ctlexpr, sigexpr, ctlexpr-pd, sigexpr-pd,
-#                     # fexpr-pd, tabsig-pd, tabsig-hv, vanobj-pd, blockunit-pd, extsig, externals-pd, midivec, paramvec, fm-gate,
+#                     # fexpr-pd, tabsig-pd, tabsig-hv, vanobj-pd, blockunit-pd, extsig, externals-pd, extlib, midivec, paramvec, fm-gate,
 #                     # plib-gate, forms-gate, vanilla-inv and hvcc-scope, in that order
 #   ci/run.sh sweep-err [sweep.py args]
 #                     # cargo build, then sweep.py on harness/corpus-errors.txt: every row is
@@ -117,6 +117,12 @@
 #                     # classes' descriptors (externals_pd_setups); the driver drops the console posts those setup calls
 #                     # make (cyclone's deprecation errors of Clip~, Pow~, maximum~, minimum~), so the trace compared is
 #                     # the patch's own
+#   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
+#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 21 lowered classes). Each patch of
+#                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered
+#                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `avg~`
+#                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
+#                     # `-emit-header` names the library and compiles as C
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -488,6 +494,7 @@ full () {
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
   extsig_run "$BIN"  # signal externals (the PD_LOWERED_EXTERNALS classes) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
   externals_pd_run "$BIN"  # the classes of the leg's rows (lrshift~, bob~ and the cyclone ones) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
+  extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; avg~ / lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an avg~ patch links for thumbv7em
   midivec_run "$BIN"
   paramvec_run "$BIN"
   fm_gate_run "$BIN"
@@ -495,7 +502,7 @@ full () {
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
   hvcc_scope_run "$BIN"  # mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -2174,6 +2181,120 @@ externals_pd () {
   say "externals-pd tier: PASS"
 }
 
+# extlib: GATED, a leg of `full` after externals-pd. The library a user links with a patch that has C externals
+# (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every class of
+# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (21; the list `build.sh classes` prints is checked against
+# crates/pdlang-control/src/control/classes.rs). Every patch of $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `avg~` and
+# `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`,
+# linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
+# under $WASMTIME (harness/pdlang_ctx_shim_wasm.c, the same geometry): the two renders must be equal bit for bit, both
+# channels audible, and the print lines of the two runs equal (the `choice` patch posts once when its heap is full, so
+# the wasm32 run reaches the shim's longjmp). The native object is built for `-march=x86-64`: a CPU with fused multiply-add
+# would round the patch's own code differently from wasm32. The `avg~` patch is then compiled for thumbv7em with the OWL
+# device flags (`-fmath=host -fprecision=single`) and linked with arm-none-eabi-gcc and the library; it is linked, not run
+# (D16). The header of that patch (`-emit-header`) must name the library and compile as C. Not a vs-libpd leg: the
+# classes' own audio against libpd is externals-pd's.
+EXTLIB_PROBES="${EXTLIB_PROBES:-$HARNESS/testdata/extlib-cycle258}"
+
+# extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3
+extlib_audible () {
+  python3 -I -c '
+import array, sys
+a = array.array("f")
+a.frombytes(open(sys.argv[1], "rb").read())
+bs, nb = 512, 94
+if len(a) != 2 * bs * nb:
+    sys.exit(1)
+left = max(abs(a[b * 2 * bs + i]) for b in range(nb) for i in range(bs))
+right = max(abs(a[b * 2 * bs + bs + i]) for b in range(nb) for i in range(bs))
+sys.exit(0 if left > 1e-3 and right > 1e-3 else 1)
+' "$1"
+}
+
+extlib_run () {  # $1 = pdlang binary
+  local bin="$1" t0 w t n p b seed rc nprobe=0
+  t0=$(date +%s)
+  cd "$ROOT" || fail "no repo root"
+  w="$SCRATCH_DIR/pdlang_extlib"
+  rm -rf "$w"
+  mkdir -p "$w"
+  say "extlib: externals/build.sh builds the shim and every lowered class for native, wasm32 and arm"
+  python3 -I -c '
+import re, sys
+text = open(sys.argv[1]).read()
+q = chr(34)
+names = []
+for arr in ("PD_LOWERED_EXTERNALS", "PD_LOWERED_CONTROL_EXTERNALS"):
+    m = re.search(arr + r": \[&str; \d+\] = \[([^\]]*)\]", text)
+    names += re.findall(q + "([^" + q + "]+)" + q, m.group(1))
+sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
+' "$ROOT/crates/pdlang-control/src/control/classes.rs" "$(sh "$ROOT/externals/build.sh" classes | tr '\n' ' ')" \
+    || fail "extlib: the classes of externals/build.sh are not the lowered classes of classes.rs"
+  for t in native wasm32 arm; do
+    sh "$ROOT/externals/build.sh" "$t" "$w/lib/$t" > "$w/build_$t.log" 2>&1 \
+      || { cat "$w/build_$t.log"; grep '^fail' "$w/lib/$t/classes.txt"; fail "extlib: externals/build.sh $t left a class out"; }
+    n=$(grep -c '^ok ' "$w/lib/$t/classes.txt")
+    [ "$n" = 22 ] || fail "extlib: externals/build.sh $t built $n of 22 (the shim and 21 classes)"
+    tail -n 1 "$w/build_$t.log"
+  done
+
+  say "extlib: each patch of $EXTLIB_PROBES, native vs wasm32 under wasmtime (bit for bit)"
+  for p in "$EXTLIB_PROBES"/*.pd; do
+    b=$(basename "$p" .pd)
+    nprobe=$((nprobe + 1))
+    seed=""
+    grep -q 'noise~' "$p" && seed="--noise-seed=1"
+    # shellcheck disable=SC2086
+    "$bin" -c -fcompat=pdlang -march=x86-64 $seed "$p" -o "$w/$b.n.o" || fail "extlib: $b: native compile failed"
+    gcc -O2 -o "$w/$b.host" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.n.o" "$w/lib/native/libpdlang_ext.a" -lm \
+      || fail "extlib: $b: native link failed"
+    "$w/$b.host" "$w/$b.n.f32" 48000 512 94 > /dev/null 2> "$w/$b.n.err" || fail "extlib: $b: native run failed"
+    # shellcheck disable=SC2086
+    "$bin" -c -fcompat=pdlang $seed --target=wasm32 "$p" -o "$w/$b.w.o" || fail "extlib: $b: wasm32 compile failed"
+    "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 -DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK \
+      -o "$w/$b.wasm" "$HARNESS/pdlang_ctx_shim_wasm.c" "$w/$b.w.o" "$w/lib/wasm32/libpdlang_ext.a" -lsetjmp \
+      || fail "extlib: $b: wasm32 link failed"
+    "$WASMTIME" run "$w/$b.wasm" > "$w/$b.w.f32" 2> "$w/$b.w.err" || fail "extlib: $b: wasm32 run failed (see $w/$b.w.err)"
+    cmp -s "$w/$b.n.f32" "$w/$b.w.f32" || fail "extlib: $b: the native and wasm32 renders differ ($w)"
+    extlib_audible "$w/$b.n.f32" || fail "extlib: $b: a channel of the render is silent"
+    cmp -s "$w/$b.n.err" "$w/$b.w.err" || fail "extlib: $b: the print lines of the native and wasm32 runs differ ($w)"
+    case "$b" in
+      *choice*) grep -q 'label=pdlang_post' "$w/$b.w.err" \
+        || fail "extlib: $b: the wasm32 run never posted (the heap-full path was not reached)" ;;
+    esac
+    echo "extlib: $b: native == wasm32 (bit for bit), audible, $(grep -c 'pdlang_host_print' "$w/$b.w.err") print lines"
+  done
+  [ "$nprobe" -ge 4 ] || fail "extlib: only $nprobe patches in $EXTLIB_PROBES (at least 4)"
+
+  say "extlib: an avg~ patch compiled for thumbv7em (OWL flags) links with the arm library (linked, not run: D16)"
+  p="$EXTLIB_PROBES/pextlib_a_avg_phasor.pd"
+  "$bin" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single "$p" -o "$w/avg_arm.o" \
+    || fail "extlib: the thumbv7em compile of the avg~ patch failed"
+  "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/avg_arm.elf" \
+    "$HARNESS/pdlang_ctx_shim.c" "$w/avg_arm.o" "$w/lib/arm/libpdlang_ext.a" -lm > "$w/avg_arm.link.log" 2>&1 \
+    || { cat "$w/avg_arm.link.log"; fail "extlib: the thumbv7em link failed"; }
+  "$ARM_GNU_BIN/arm-none-eabi-size" "$w/avg_arm.elf"
+  grep -q 'libpdlang_ext.a' "$w/avg_arm.h" && grep -q 'avg_tilde_setup' "$w/avg_arm.h" \
+    || fail "extlib: the header of the thumbv7em object does not name the library and the setup symbol"
+  "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_nat.o" || fail "extlib: the native -emit-header failed"
+  printf '#include "%s"\nint main(void) { return 0; }\n' "$w/avg_nat.h" > "$w/hdr.c"
+  gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the avg~ patch is not C"
+  echo "extlib wall time: $(( $(date +%s) - t0 )) s"
+  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the avg~ patch links for thumbv7em; -emit-header names the externals)"
+}
+
+extlib () {
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  extlib_run "$BIN"
+  say "extlib tier: PASS"
+}
+
 # paramvec: host parameters, GATED, a leg of `full` (after midivec). harness/param_vectors.py:
 # `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through pdlang_send_message and sends
 # through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same host sends
@@ -2664,8 +2785,9 @@ case "${1:-}" in
   blockunit-pd) shift; blockunit_pd "$@" ;;
   extsig) shift; extsig "$@" ;;
   externals-pd) shift; externals_pd "$@" ;;
+  extlib) shift; extlib "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|blockunit-pd|extsig|externals-pd|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|blockunit-pd|extsig|externals-pd|extlib|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac

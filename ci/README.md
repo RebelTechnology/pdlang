@@ -97,6 +97,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
 | `extsig` | The signal-external leg (the `PD_LOWERED_EXTERNALS` classes through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
 | `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`), `zerox~` (`p258`), `choice` (`p259`), `avg~` (`p260`), `peakamp~` (`p261`) vs libpd running the real external, >= 90 dB and the held dB (expected inf). | yes | ~10 s warm (debug build) |
+| `extlib` | The C externals library (`externals/build.sh native\|wasm32\|arm <outdir>`: the shim and the 21 lowered classes): `harness/testdata/extlib-cycle258`'s `avg~` / `lrshift~` / `choice` patches render bit for bit equal natively and on wasm32 under wasmtime, an `avg~` patch links for thumbv7em, its `-emit-header` names the library. | yes | ~1 min warm (debug build) |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -148,7 +149,7 @@ In order, each leg failing the tier:
 9. For each mode of `PDREF_GATE_MODES` (`libpd pdlang`): `pdcheck --compat <mode>`, the pdref gate,
    the plibpd gate and the fmpd gate (see [Compatibility modes](#compatibility-modes)).
 10. `ctlvec-pdlang`, `cyclone`, `ctlexpr`, `sigexpr`, `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd`,
-    `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `midivec`, `paramvec`, `fm-gate`,
+    `tabsig-pd`, `tabsig-hv`, `vanobj-pd`, `blockunit-pd`, `extsig`, `externals-pd`, `extlib`, `midivec`, `paramvec`, `fm-gate`,
     `plib-gate`, `forms-gate`, `vanilla-inv`, `hvcc-scope` (below).
 
 ### Legs vs hvcc
@@ -308,6 +309,18 @@ In order, each leg failing the tier:
   real lists is inf, so a held dB above the measurement needs a finite row: in the scratch copy of a probe put a Pd kernel
   that differs from libpd's in the last bits ahead of the external (`phasor~ 440` -> `*~ 3` -> `exp~` -> `delta~` measures
   130.18 dB in libpd mode) and hold more than that (140); a silent row is a probe whose every signal is multiplied by `*~ 0`.
+- **extlib**: `externals/build.sh` for `native`, `wasm32` and `arm` (the shim and every class of `PD_LOWERED_EXTERNALS` and
+  `PD_LOWERED_CONTROL_EXTERNALS`, checked against `classes.rs`; the build exits 1 and names a class that does not compile for
+  the target). Then each patch of `harness/testdata/extlib-cycle258` (`EXTLIB_PROBES`; at least 4: `avg~` and `lrshift~`
+  driven from `phasor~` / `noise~` / `sig~`, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`, linked
+  with the library and rendered natively (`harness/pdlang_ctx_shim.c`) and on wasm32 under wasmtime
+  (`harness/pdlang_ctx_shim_wasm.c`, built with `-DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK`: a ctx with externals runs blocks of a
+  multiple of 64 frames, which the shim's default 480 is not). The two renders must be equal bit for bit with both channels
+  audible and the same print lines; the `choice` patch must post on wasm32, which proves the shim's `longjmp` exit runs
+  there (`docs/TOOLCHAIN.md`: the wasm32 flags). The native patch is built with `-march=x86-64`, because a fused multiply-add
+  on the host CPU would round the patch's own code differently from wasm32. The `avg~` patch is compiled for thumbv7em with
+  `-fmath=host -fprecision=single` and linked with `arm-none-eabi-gcc` (not run: D16; its sizes are in
+  `docs/OWL-PROFILING.md` section 11), and the header written for it must name `libpdlang_ext.a` and compile as C.
 - **vanilla-inv**: `harness/forms/vanilla.py --check` creates every box of
   `harness/forms/vanilla-0.56-5.tsv` in libpd and compiles a probe of it with pdlang in hvcc, libpd and
   pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when

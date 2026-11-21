@@ -255,6 +255,20 @@ image; the in-container mode does not.
   registers`, `Tag_FP_arch: VFPv4-D16`, `Tag_ABI_HardFP_use: SP only`). Link:
   `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs <shim.c> <obj> -lm`.
   Still NO run path (no `qemu-system-arm`; D16) — the image does not add one.
+- **C externals on wasm32 (`externals/build.sh wasm32`; measured with wasi-sdk 34 and wasmtime 50):**
+  the shim leaves a call whose allocation was refused with `longjmp` (`externals/shim/pdshim.c` `alloc_fail`), which wasm
+  needs exception handling for: with none of the flags below wasi-sdk's `setjmp.h` is an `#error` ("Setjmp/longjmp
+  support requires Exception handling support"). The library is compiled with
+  `--target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -mllvm -wasm-enable-sjlj -mexception-handling -mllvm -wasm-use-legacy-eh=false`.
+  Without the last flag clang emits the legacy `try` form and wasmtime 50 refuses the module
+  (`legacy_exceptions feature required for try instruction`); with it the module runs under `wasmtime run` with no engine
+  option. wasi-sdk 34's sysroot carries the setjmp support (`lib/wasm32-wasip1/libsetjmp.a`), so no source change in the shim
+  was needed; the host's link line adds `-lsetjmp` (without it `__wasm_setjmp` / `__wasm_longjmp` are undefined) and
+  none of the exception flags, which matter only where the C is compiled. A host that compiles its own C with these flags
+  needs the same engine. The classes' source is plain C99; `phasewrap~` needs `-DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0`
+  (cyclone's `shared.h` names the byte order of a `double` for Linux, the BSDs and Windows only), which `build.sh` passes for
+  wasm32 and arm. A ctx with externals runs blocks of a multiple of 64 frames: `harness/pdlang_ctx_shim_wasm.c` is built with
+  `-DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK` for them, as its default 480 is not one.
 
 ---
 

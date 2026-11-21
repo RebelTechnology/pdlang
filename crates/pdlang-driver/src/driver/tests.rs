@@ -1822,3 +1822,126 @@ fn an_external_class_is_still_unknown_in_hvcc_mode() {
         assert!(!err.contains("externals"), "{}", err);
     }
 }
+
+/// The shipped example's header for a target, as `-emit-header` writes it.
+fn tone_header(d: &Dir, target: &str) -> String {
+    let pd = d.write(
+        "tone.pd",
+        include_str!("../../../../examples/host-c/tone.pd"),
+    );
+    let h = d.p(&format!("tone.{}.h", target));
+    let (rc, _, err) = drive(&[
+        "-c",
+        &format!("-emit-header={}", h),
+        &format!("--target={}", target),
+        &pd,
+        "-o",
+        &d.p(&format!("tone.{}.o", target)),
+    ]);
+    assert_eq!(rc, 0, "{}", err);
+    std::fs::read_to_string(h).unwrap()
+}
+
+/// A patch without externals gets the header it got before the externals block existed, byte for byte: the
+/// committed headers are `examples/host-c/tone.pd`'s as the build before the block wrote them.
+#[test]
+fn a_patch_without_externals_gets_the_header_it_always_did() {
+    let d = Dir::new("header_tone");
+    assert_eq!(
+        tone_header(&d, "wasm32"),
+        include_str!("../../../../harness/testdata/extlib-cycle258/tone.wasm32.h")
+    );
+    assert_eq!(
+        tone_header(&d, "thumbv7em-none-eabihf"),
+        include_str!("../../../../harness/testdata/extlib-cycle258/tone.thumbv7em-none-eabihf.h")
+    );
+    for absent in ["C externals", "pdlang_ext_", "libpdlang_ext"] {
+        assert!(!tone_header(&d, "wasm32").contains(absent), "{}", absent);
+    }
+}
+
+/// A patch with externals: the header names each class with its setup symbol and the library, and declares every
+/// `pdlang_ext_*` import the object makes (`-emit-header` used to refuse the object for them).
+#[test]
+fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_imports() {
+    let d = Dir::new("header_ext");
+    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 avg~;\n#X obj 30 110 lrshift~ 2;\n\
+#X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
+#X connect 2 0 3 1;\n#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n";
+    let pd = d.write("p.pd", text);
+    for (target, build) in [
+        ("wasm32", "externals/build.sh wasm32 <outdir>"),
+        ("thumbv7em-none-eabihf", "externals/build.sh arm <outdir>"),
+    ] {
+        let o = d.p(&format!("p.{}.o", target));
+        let (rc, _, err) = drive(&[
+            "-c",
+            "-emit-header",
+            &format!("--target={}", target),
+            &pd,
+            "-o",
+            &o,
+        ]);
+        assert_eq!(rc, 0, "{}", err);
+        let h = std::fs::read_to_string(d.p(&format!("p.{}.h", target))).unwrap();
+        assert!(
+            h.contains("/* C externals. The patch uses these classes:"),
+            "{}",
+            h
+        );
+        assert!(h.contains("avg~  (setup symbol avg_tilde_setup)"), "{}", h);
+        assert!(
+            h.contains("lrshift~  (setup symbol lrshift_tilde_setup)"),
+            "{}",
+            h
+        );
+        assert!(h.contains("libpdlang_ext.a"), "{}", h);
+        assert!(h.contains(build), "{}", h);
+        // The imports of a patch with a unit and a mixed class: the setup of each, `start`, the boxes, the vectors, the
+        // per-tick call and the message call; a patch with no control external has no `set_heap`.
+        for decl in [
+            "void pdlang_ext_start(double sr);",
+            "int pdlang_ext_setup(void (*setup)(void));",
+            "int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
+            "int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);",
+            "void pdlang_ext_perform(int inst);",
+            "int pdlang_ext_call_f(",
+            "void avg_tilde_setup(void);",
+            "void lrshift_tilde_setup(void);",
+        ] {
+            assert!(h.contains(decl), "no `{}`\n{}", decl, h);
+        }
+        assert!(!h.contains("pdlang_ext_set_heap"), "{}", h);
+    }
+}
+
+/// Every `pdlang_ext_*` import of a patch with every lowered class is declared, so `-emit-header` accepts it.
+#[test]
+fn the_header_declares_the_imports_of_every_lowered_external() {
+    let d = Dir::new("header_ext_all");
+    // `choice` adds `set_heap`, `peakamp~` the clock entries.
+    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 peakamp~ 10;\n#X obj 30 110 choice;\n\
+#X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X obj 30 270 print;\n#X connect 0 0 1 0;\n\
+#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n#X connect 5 0 2 0;\n#X connect 2 0 6 0;\n";
+    let pd = d.write("p.pd", text);
+    let (rc, _, err) = drive(&["-c", "-emit-header", &pd, "-o", &d.p("p.o")]);
+    assert_eq!(rc, 0, "{}", err);
+    let h = std::fs::read_to_string(d.p("p.h")).unwrap();
+    for name in [
+        "pdlang_ext_start",
+        "pdlang_ext_set_heap",
+        "pdlang_ext_setup",
+        "pdlang_ext_new_floats",
+        "pdlang_ext_dsp",
+        "pdlang_ext_perform",
+        "pdlang_ext_call_f",
+        "pdlang_ext_set_systime",
+        "pdlang_ext_clock_take",
+        "pdlang_ext_clock_fire_f",
+        "peakamp_tilde_setup",
+        "choice_setup",
+    ] {
+        assert!(h.contains(&format!("{}(", name)), "no `{}`\n{}", name, h);
+    }
+    assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
+}
