@@ -542,9 +542,10 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   (`bang_tilde_tick`), and no cell, no state word and no filter slot: it reads no signal. Each sample its kernel
   `pdlang_qbang<k>` (in Pd's DSP order among the `env~` / `threshold~` / `tabplay~` clocks) queues the target at Pd's
   time `A` when the sample is the tick's last (`bang_tilde_perform`'s `clock_delay(x_clock, 0)`), so the bang leaves at
-  the next tick start, one per tick. A patch with a host message also gets `pdlang_q_ins_host`, the sorted insert a
-  host message uses: it goes before the pending nodes of its own time that no host message queued, as Pd runs it at
-  once, before the clocks the last tick set. A patch without a `bang~` and one without a host message are unchanged.
+  the next tick start, one per tick. A patch with a host message and a signal-side clock (`env~`, `threshold~`, a
+  `tabplay~` done outlet, `bang~`) also gets `pdlang_q_ins_host`, the sorted insert a host message uses: it goes
+  before the pending nodes of its own time that a clock queued, as Pd runs a host message at once, before the clocks
+  the last tick set. A patch without a `bang~` and one without such a pair are unchanged.
 * **`tabsend~` / `tabreceive~` in libpd / pdlang mode (additive).** A `tabreceive~` keeps the sample's index in Pd's
   64-sample tick in the previous-block rings' tick cell (`srblk_tick`, 4 bytes, the one cell a patch with a
   `tabreceive~` and no ring adds). A `tabsend~` that runs before no `tabreceive~` of its table in Pd's DSP order adds

@@ -1008,14 +1008,19 @@ pub(super) fn build_queue_init<'ctx>(
     if !q.pd {
         build_hv_list_fns(module, builder, &lay);
     } else {
-        let host_tgs: Vec<u32> = q
-            .targets
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| t.host.is_some())
-            .map(|(k, _)| k as u32)
-            .collect();
-        build_pd_list_fns(module, builder, &lay, true, &host_tgs);
+        // The targets a signal-side clock queues at the tick end (`pd_queue_now`): a host message goes before them.
+        let clock_tgs: Vec<u32> = if q.host_nodes > 0 {
+            q.envs
+                .iter()
+                .map(|e| e.target)
+                .chain(q.thrs.iter().map(|t| t.target))
+                .chain(q.tabp_dones.iter().map(|t| t.target))
+                .chain(q.bangs.iter().map(|t| t.target))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        build_pd_list_fns(module, builder, &lay, true, &clock_tgs);
     }
     let run = build_queue_fns(module, builder, q, &lay, &msk, pd_cells);
     let send = if q.host_nodes > 0 {
@@ -1322,7 +1327,7 @@ fn build_pd_list_fns<'ctx>(
     builder: &Builder<'ctx>,
     lay: &QLayout,
     hint: bool,
-    host_tgs: &[u32],
+    clock_tgs: &[u32],
 ) {
     let llctx = module.get_context();
     let noinline = || {
@@ -1361,12 +1366,13 @@ fn build_pd_list_fns<'ctx>(
         qw(b, base, idx, "lnkp")
     };
     // --- pdlang_q_ins, and pdlang_q_ins_host: the same walk, except that a new node goes before the pending nodes of
-    // equal time that no host message queued. Pd runs a host message at once, at the time `A` of the last tick end,
-    // so it runs before every clock the tick's signal side set at `A` (and before one due at `A`); a message's
-    // own later effects queue behind them. Earlier host messages of the same gap keep their order.
+    // equal time that a signal-side clock queued (`clock_tgs`). Pd runs a host message at once, at the time `A` of
+    // the last tick end, so it runs before the clocks the tick's signal side set at `A`; a message's own later
+    // effects queue behind them. Everything else of equal time stays in order: an earlier host message of the same
+    // gap, the load's init node.
     for (name, host) in [("pdlang_q_ins", false), ("pdlang_q_ins_host", true)] {
-        // A patch with no host message has no host variant: its IR is unchanged.
-        if host && host_tgs.is_empty() {
+        // A patch with no host message or no such clock has no host variant: its IR is unchanged.
+        if host && clock_tgs.is_empty() {
             continue;
         }
         let f = module.add_function(
@@ -1442,21 +1448,22 @@ fn build_pd_list_fns<'ctx>(
         let sc = qt_load(builder, qnode_s(builder, base, lay, curv, "scp"), lay, "sc");
         let le = qt_cmp(builder, false, sc, s, "le");
         let le = if host {
-            // `sc <= s` holds; step past the node when it is earlier, or of equal time and a host message's.
-            let lt = qt_cmp(builder, true, sc, s, "lt");
+            // `sc <= s` holds; step past the node unless it is of equal time and a signal-side clock's.
             let tgc = builder
                 .build_load(i32t, word(builder, base, lay.tg, curv, "tgcp"), "tgc")
                 .unwrap()
                 .into_int_value();
-            let mut is_host = llctx.bool_type().const_zero();
-            for &h in host_tgs {
+            let mut is_clock = llctx.bool_type().const_zero();
+            for &t in clock_tgs {
                 let eq = builder
-                    .build_int_compare(IntPredicate::EQ, tgc, i32t.const_int(h as u64, false), "hq")
+                    .build_int_compare(IntPredicate::EQ, tgc, i32t.const_int(t as u64, false), "hq")
                     .unwrap();
-                is_host = builder.build_or(is_host, eq, "hor").unwrap();
+                is_clock = builder.build_or(is_clock, eq, "hor").unwrap();
             }
-            let tie_host = builder.build_and(le, is_host, "tieh").unwrap();
-            builder.build_or(lt, tie_host, "hle").unwrap()
+            let lt = qt_cmp(builder, true, sc, s, "lt");
+            let not_clock = builder.build_not(is_clock, "nclk").unwrap();
+            let tie_step = builder.build_and(le, not_clock, "tieh").unwrap();
+            builder.build_or(lt, tie_step, "hle").unwrap()
         } else {
             le
         };
@@ -1579,7 +1586,8 @@ pub(super) fn pd_q_ins<'ctx>(
 }
 
 /// `pdlang_q_ins_host(base, s)` (see [`build_pd_list_fns`]): [`pd_q_ins`] for a host message, which goes before the
-/// pending nodes of its own time that no host message queued.
+/// pending nodes of its own time that a signal-side clock queued. A patch with no such clock has no host variant:
+/// the plain insert is the same.
 pub(super) fn pd_q_ins_host<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
@@ -1588,7 +1596,8 @@ pub(super) fn pd_q_ins_host<'ctx>(
 ) -> IntValue<'ctx> {
     let f = module
         .get_function("pdlang_q_ins_host")
-        .expect("pdlang_q_ins_host");
+        .or_else(|| module.get_function("pdlang_q_ins"))
+        .expect("pdlang_q_ins");
     b.build_call(f, &[base.into(), s.into()], "qk")
         .unwrap()
         .try_as_basic_value()
