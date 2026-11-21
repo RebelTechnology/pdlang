@@ -1,0 +1,15 @@
+class              delta~
+setup              delta_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/delta.c  sha256 68f7ce6467fd53f8b0a371400acdf5b5727fbf681776ea8d9f3112b37af1d457  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           (none)
+inlets             s
+outlets            s
+methods            signal dsp(!)
+size               72
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

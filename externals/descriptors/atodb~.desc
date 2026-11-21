@@ -1,0 +1,15 @@
+class              atodb~
+setup              atodb_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/atodb.c  sha256 e4077c5bbe570123f6e837a5d76cb9160d75e170fbd02c382a91354e14170b07  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           (none)
+inlets             s
+outlets            s
+methods            signal dsp(!)
+size               64
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none

@@ -12,7 +12,7 @@ A later change makes the driver print the diagnostic when a patch names a refuse
 
 - Library: cyclone, `pd-cyclone` at commit `9bc7fd1`; Pd 0.56-5's `m_pd.h` (`sh harness/pd_src.sh` prints its source path).
 - Licence: one for the whole library, `pd-cyclone/LICENSE.txt` (standard improved BSD; each file keeps its copyright notice).
-- This repository vendors no cyclone source: the table holds class names, source paths and symbol names only.
+- This repository vendors the cyclone source of the described classes only (`externals/src/cyclone/`, one line per file in `externals/PROVENANCE`): for every other class the table holds class names, source paths and symbol names only.
 
 ## Selection rule
 
@@ -38,6 +38,32 @@ Admitted means the class can be described and linked, not that its output has be
 
 124 + 22 + 12 + 9 + 11 + 2 + 7 + 7 + 7 = 201 classes; 194 are mapped to a source file. Admitted by kind: control 75, mixed 33, signal 16.
 Kinds: control (no `dsp_add`), mixed (`dsp_add` and a control outlet call), signal (`dsp_add` only).
+
+## Described classes
+
+The first tier is the admitted classes whose Pd API calls are all among the 25 names the first five classes need (`ext_census.py tiers --list`): 14 classes. A class is **described** when `harness/ext_descgen.py` runs its vendored C through the shim and writes `externals/descriptors/<class>.desc`, and its inlet and outlet kinds equal those of the class created in the image's libpd (`ext_descgen.py --check`). Nothing lowers a described class yet.
+
+| Described class | Source file | Vendored as |
+|---|---|---|
+| `atodb~` | `audio/atodb.c` | `externals/src/cyclone/atodb.c` |
+| `avg~` | `audio/avg.c` | `externals/src/cyclone/avg.c` |
+| `click~` | `audio/click.c` | `externals/src/cyclone/click.c` |
+| `dbtoa~` | `audio/dbtoa.c` | `externals/src/cyclone/dbtoa.c` |
+| `delta~` | `audio/delta.c` | `externals/src/cyclone/delta.c` |
+| `peakamp~` | `audio/peakamp.c` | `externals/src/cyclone/peakamp.c` |
+| `phasewrap~` | `audio/phasewrap.c` | `externals/src/cyclone/phasewrap.c` |
+| `rampsmooth~` | `audio/rampsmooth.c` | `externals/src/cyclone/rampsmooth.c` |
+| `slide~` | `audio/slide.c` | `externals/src/cyclone/slide.c` |
+| `trunc~` | `audio/trunc.c` | `externals/src/cyclone/trunc.c` |
+| `zerox~` | `audio/zerox.c` | `externals/src/cyclone/zerox.c` |
+
+First-tier classes with no descriptor:
+
+| Class | Source file | Reason |
+|---|---|---|
+| `_phasewrap1~` | `audio/phasewrap.c` | the source comments out the creator that would register it (`class_addcreator` in `phasewrap.c`): no real libpd holds the class, so there is nothing to describe; the table lists it because the census reads the class name in that comment |
+| `_phasewrap2~` | `audio/phasewrap.c` | as `_phasewrap1~` |
+| `spike~` | `audio/spike.c` | it creates a clock (`clock_new`, `clock_delay`, `clock_free`), and a clock is outside the first tier |
 
 ## Admitted classes by kind
 
@@ -308,7 +334,7 @@ The census needs Pd's source and the cyclone checkout, which the CI image does n
 ```sh
 python3 -I harness/ext_census.py coverage $PD $CYCLONE $OUT
 python3 -I harness/ext_census.py rule harness/testdata/externals-census/library-objects-cyclone.tsv $OUT/cov_files.tsv $CYCLONE --list
-python3 -I harness/ext_census.py tiers harness/testdata/externals-census/library-objects-cyclone.tsv $OUT/cov_files.tsv $CYCLONE
+python3 -I harness/ext_census.py tiers harness/testdata/externals-census/library-objects-cyclone.tsv $OUT/cov_files.tsv $CYCLONE --list
 python3 -I harness/ext_census.py table harness/testdata/externals-census/library-objects-cyclone.tsv $OUT/cov_files.tsv $CYCLONE
 python3 -I harness/ext_census.py result harness/testdata/externals-census/library-objects-cyclone.tsv $OUT/cov_files.tsv $CYCLONE -o $OUT/cyclone-9bc7fd1.tsv
 python3 -I harness/ext_census.py check $PD $CYCLONE      # recompute and diff against the committed table

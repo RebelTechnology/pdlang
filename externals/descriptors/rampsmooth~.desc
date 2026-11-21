@@ -1,0 +1,15 @@
+class              rampsmooth~
+setup              rampsmooth_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/rampsmooth.c  sha256 93579881ac2cabf20fe3c223584f22dfbb12db1db69b5a4d2a91b572ab1da08c  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             s c:rampup c:rampdown
+outlets            s
+methods            signal dsp(!) rampup(f) rampdown(f) ramp(f)
+size               104
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
