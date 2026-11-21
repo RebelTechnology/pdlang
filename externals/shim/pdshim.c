@@ -479,10 +479,34 @@ static void call_list(t_pd *x, t_symbol *s, int argc, t_atom *argv)
         if (argv->a_type == A_FLOAT) call_float(x, argv->a_w.w_float); else call_symbol(x, argv->a_w.w_symbol);
     } else call_any(x, &s_list, argc, argv);
 }
-void pd_bang(t_pd *x) { call_bang(x); }
-void pd_float(t_pd *x, t_float f) { call_float(x, f); }
-void pd_symbol(t_pd *x, t_symbol *s) { call_symbol(x, s); }
-void pd_list(t_pd *x, t_symbol *s, int argc, t_atom *argv) { call_list(x, s, argc, argv); }
+/* A t_inlet is not a t_pd here (no class word), but classes pass the inlet they made with inlet_new to pd_float to give a signal
+ * inlet its scalar value (`pd_float((t_pd *)x->x_inlet, f)`, the idiom of cyclone's maximum~, scale~, ...): such a call is the
+ * inlet receiving the message, as Pd's inlet class does. */
+static t_inlet *as_inlet(t_pd *x)
+{
+    t_inlet *i = (t_inlet *)x;
+    return i >= S.inlets && i < S.inlets + MAX_LETS ? i : 0;
+}
+void pd_bang(t_pd *x) { t_inlet *i = as_inlet(x); if (i) inlet_recv(i, &s_bang, 0, 0); else call_bang(x); }
+void pd_float(t_pd *x, t_float f)
+{
+    t_inlet *i = as_inlet(x);
+    t_atom a;
+    SETFLOAT(&a, f);
+    if (i) inlet_recv(i, &s_float, 1, &a); else call_float(x, f);
+}
+void pd_symbol(t_pd *x, t_symbol *s)
+{
+    t_inlet *i = as_inlet(x);
+    t_atom a;
+    SETSYMBOL(&a, s);
+    if (i) inlet_recv(i, &s_symbol, 1, &a); else call_symbol(x, s);
+}
+void pd_list(t_pd *x, t_symbol *s, int argc, t_atom *argv)
+{
+    t_inlet *i = as_inlet(x);
+    if (i) inlet_recv(i, &s_list, argc, argv); else call_list(x, s, argc, argv);
+}
 
 /* ---- typed-argument marshalling (pd_typedmess, src/m_class.c:1001-1198) ----------------------------------------- */
 typedef struct { t_int i; t_floatarg d; } arg_t;
