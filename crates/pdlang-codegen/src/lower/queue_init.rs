@@ -887,7 +887,22 @@ pub(super) fn build_queue_init<'ctx>(
         };
         st_i(lay.msk + i, v, "q.msk");
     }
+    // A `print~`'s stage and text cells are written before they are read (every sample of a tick fills the stage, the
+    // tick's last sample builds the text), so init leaves them alone: the zeroing would be a `memset` the optimiser
+    // calls out to on thumbv7em.
+    let print_scratch: Vec<std::ops::Range<usize>> = q
+        .snaps
+        .iter()
+        .filter_map(|s| {
+            let label = s.print.as_ref()?;
+            let from = (s.cell + pdlang_control::control::PRINT_STAGE) as usize;
+            Some(from..(s.cell + pdlang_control::control::print_cells(label.len())) as usize)
+        })
+        .collect();
     for (c, v) in q.cells.iter().enumerate() {
+        if print_scratch.iter().any(|r| r.contains(&c)) {
+            continue;
+        }
         // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
         let rand = q.rand_cells.contains(&(c as u32));
         // A moved table's point is stored in its own block.
