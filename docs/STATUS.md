@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 269
+Last updated: cycle 270
 
 ## Legend
 
@@ -190,6 +190,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
+| `poly` | MIDI voice allocator (hvcc mode, from hvcc's libs/pd/poly.pd; refused in libpd / pdlang mode) | subset | trace | trace |
 | `tgl` | toggle | subset | trace | trace |
 | `bng` | bang GUI | subset | trace | trace |
 | `floatatom` | number box | subset | trace | trace |

@@ -740,17 +740,11 @@ long renders p47c x 1000, test-makenote x 100 MATCH hvcc native + emcc.
 
 **Not lowered (and why).** test_select: pdlang already compiles it and equals hvcc native and emcc (natH / wasmE /
 wasmH MATCH), but hvcc itself does not match the golden (hvN=G DIFF at line 8; upstream `@unittest.skip("currently
-does not support right inlet")`), so it can never pass the 7-column rule. test_poly: `libs/pd/poly.pd` needs
-`table` / `tabread` / `tabwrite` (`$0-pitches`, `$0-used`, `$0-ids`), `$0`-named internal buses, and five nested
-non-`@hv_obj` sub-canvases (`pd count` x 4 inside `pd NoteOn` / `NoteOff` / `Stop` / `Clear`), which `lib_template`
-does not expand. In hvcc mode `poly` is refused with its remaining inner shapes named
-(`control::classes::POLY_HV_REFUSAL`). Spliced into test-poly.pd as a user abstraction and re-measured once the
-counting loop (shape A) and the same-canvas `$0-` voice tables (shape B) were lowered (cycle 231, `queue-diag --all`;
-the loop repo's `evidence/cycle231-worker1-czc7ufhb/`), poly.pd's body still refuses for two shapes: the voice tables
-declared in the `poly` top canvas but written and read by control `tabwrite` / `tabread` inside its sub-patches
-(cross-canvas; `bq_hv_mtab_init` lowers only the same-canvas case), and the per-voice scan's `spigot`-gated message
-loop, which exceeds the dispatch cap (`MAX_QUEUE_STMTS`) and is not the counting-loop shape the loop path folds. Both
-are left as design in `docs/HVCC-SCOPE.md` section 5.
+does not support right inlet")`), so it can never pass the 7-column rule. test_poly (lowered, section 82):
+`libs/pd/poly.pd` needs `table` / `tabread` / `tabwrite` (`$0-pitches`, `$0-used`, `$0-ids`), `$0`-named internal
+buses, and five nested non-`@hv_obj` sub-canvases (`pd count` x 4 inside `pd NoteOn` / `NoteOff` / `Stop` / `Clear`),
+which `lib_template` does not expand; the front end inlines the embedded text of that file for a `poly` box instead
+(`pdtree.rs` `EMBEDDED_POLY`), as it inlines a user abstraction, so the queue sees the body.
 
 ## 16. Strictness: no silent drop (B50), a timing bound for metro-fed delays (B48), print labels (B51) (cycle 48)
 
@@ -4005,9 +3999,18 @@ user abstraction `polyx` lists nothing (`queue: OK`, 4892 flat statements, 573 s
 too large" on the `spigot` (node 8388663); that last refusal is listed only after `--all` removed the twelve refused
 `tabwrite` boxes, and it does not reproduce once they lower, so shape D is not a limit of the queue as it stands.
 The spliced abstraction also prints hvcc's trace on test-poly.pd (11 lines): pdlang native and wasm vs hvcc native and
-emcc, line for line (`param_vectors --traces`, the loop repo's evidence of this change). `poly` itself stays refused
-(`POLY_HV_REFUSAL` says what is built and that only this one patch was measured; census 204 of 206 unchanged): the box
-is admitted when rows of its own (allocation with and without stealing, `stop`, `clear`) are gated against hvcc.
+emcc, line for line (`param_vectors --traces`).
+
+**The `poly` box.** hvcc mode builds a `poly` box from hvcc's libs/pd/poly.pd, which the front end embeds verbatim
+(`crates/pdlang-front/src/hvcc_poly.pd`, `pdtree.rs` `Expander::find`): a `poly.pd` in the file's dir or on `-I` is found
+first, as in hvcc, and the pd modes never reach the fallback (`poly` is a vanilla class there, still refused). The
+instance takes `$0` like any abstraction (76 of hvcc's counter, `HVCC_LIB_COST`, the same as when the box was a counted
+library class). hvcc resolves a missing `$N` of the file's top canvas to its `@hv_arg` default (`NumVoices` 1,
+`VoiceStealing` 0: `poly` is a one-voice `poly 1 0` in its top canvas) and a missing `$N` in a sub-patch, which has no
+`@hv_arg`, to `0` (the voice-count `$1` of `NoteOn` / `NoteOff` / `Stop` / `Clear` is 0 for a bare `poly`, so it
+prints nothing); `pdtree.rs` models this for a file whose `@hv_arg` lines are all in the top canvas, optional and of type
+`int` (`hv_arg_defaults`), and refuses any other `@hv_arg` file as before. Gated by test_poly in `ctlvec-pdlang` and the
+rows of `harness/testdata/poly-cycle270/` in `paramvec`, line-exact against hvcc native and emcc.
 Unit tests: `control/hvtabq_tests.rs` (one per shape (a)-(e), two instances across a sub-patch, a table declared twice),
 `control/poly_tests.rs`.
 
