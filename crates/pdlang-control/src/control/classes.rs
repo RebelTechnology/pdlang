@@ -403,7 +403,9 @@ pub const PD_LOWERED_EXTERNALS: [&str; 28] = [
 /// The C externals libpd / pdlang mode lower on the run-time control queue: only control lets, so no unit. A message into
 /// one is a [`super::QStmt::ExtCall`] and what it sends out of an outlet runs at once (`control/ext_q.rs`); the
 /// constructor and the setup run at init (`lower/unit/ext.rs`). hvcc mode has no externals and refuses them.
-pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 1] = ["choice"];
+pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 10] = [
+    "choice", "acos", "asin", "acosh", "asinh", "atanh", "cosh", "sinh", "rdiv", "rminus",
+];
 
 /// The C externals that are both: a unit through the signal seam ([`PD_LOWERED_EXTERNALS`] holds them too: a signal
 /// inlet, run each tick by the shim) and a target of [`super::QStmt::ExtCall`] (a method called with a message, outlets

@@ -19,13 +19,19 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 29] = [
+const DESCRIPTORS: [&str; 38] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
+    include_str!("../../../../externals/descriptors/acos.desc"),
+    include_str!("../../../../externals/descriptors/acosh.desc"),
+    include_str!("../../../../externals/descriptors/asin.desc"),
+    include_str!("../../../../externals/descriptors/asinh.desc"),
+    include_str!("../../../../externals/descriptors/atanh.desc"),
     include_str!("../../../../externals/descriptors/atodb~.desc"),
     include_str!("../../../../externals/descriptors/avg~.desc"),
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
+    include_str!("../../../../externals/descriptors/cosh.desc"),
     include_str!("../../../../externals/descriptors/cross~.desc"),
     include_str!("../../../../externals/descriptors/dbtoa~.desc"),
     include_str!("../../../../externals/descriptors/degrade~.desc"),
@@ -41,10 +47,13 @@ const DESCRIPTORS: [&str; 29] = [
     include_str!("../../../../externals/descriptors/peakamp~.desc"),
     include_str!("../../../../externals/descriptors/phaseshift~.desc"),
     include_str!("../../../../externals/descriptors/phasewrap~.desc"),
+    include_str!("../../../../externals/descriptors/rdiv.desc"),
     include_str!("../../../../externals/descriptors/rdiv~.desc"),
     include_str!("../../../../externals/descriptors/reson~.desc"),
+    include_str!("../../../../externals/descriptors/rminus.desc"),
     include_str!("../../../../externals/descriptors/rminus~.desc"),
     include_str!("../../../../externals/descriptors/round~.desc"),
+    include_str!("../../../../externals/descriptors/sinh.desc"),
     include_str!("../../../../externals/descriptors/thresh~.desc"),
     include_str!("../../../../externals/descriptors/triangle~.desc"),
     include_str!("../../../../externals/descriptors/trunc~.desc"),

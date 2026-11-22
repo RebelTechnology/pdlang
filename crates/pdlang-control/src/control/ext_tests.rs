@@ -47,16 +47,22 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_twenty_nine_committed_descriptors_parse() {
+fn the_thirty_eight_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
             "Clip~",
             "Pow~",
+            "acos",
+            "acosh",
+            "asin",
+            "asinh",
+            "atanh",
             "atodb~",
             "avg~",
             "bob~",
             "choice",
+            "cosh",
             "cross~",
             "dbtoa~",
             "degrade~",
@@ -72,17 +78,20 @@ fn the_twenty_nine_committed_descriptors_parse() {
             "peakamp~",
             "phaseshift~",
             "phasewrap~",
+            "rdiv",
             "rdiv~",
             "reson~",
+            "rminus",
             "rminus~",
             "round~",
+            "sinh",
             "thresh~",
             "triangle~",
             "trunc~",
             "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 29);
+    assert_eq!(DESCRIPTORS.len(), 38);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -121,6 +130,34 @@ fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_
             name
         );
         assert_eq!(c.heap_ctor, SizeRule::Const(0), "{}", name);
+    }
+}
+
+#[test]
+fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_one_float_outlet() {
+    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 10);
+    for name in crate::control::PD_LOWERED_CONTROL_EXTERNALS {
+        let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
+        assert_eq!(c.name, name);
+        assert_eq!(
+            ExtClass::signal_lets(&c.inlets) + ExtClass::signal_lets(&c.outlets),
+            0,
+            "{}",
+            name
+        );
+        assert_eq!(c.outlets, vec![Let::Control(Some("float".to_string()))]);
+        assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
+        assert!(c.sends.is_some(), "{}", name);
+        assert!(!crate::control::PD_LOWERED_EXTERNALS.contains(&name), "{}", name);
+    }
+    // `rdiv` / `rminus` make their right inlet with `floatinlet_new`: the descriptor names the selector `float`, which is
+    // one of the class's own slots and no forwarded method
+    for name in ["rdiv", "rminus"] {
+        let c = ext_class(name).unwrap();
+        assert_eq!(
+            c.inlets,
+            vec![Let::Control(None), Let::Control(Some("float".to_string()))]
+        );
     }
 }
 
