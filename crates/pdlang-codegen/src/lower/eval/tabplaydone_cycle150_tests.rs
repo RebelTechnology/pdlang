@@ -319,7 +319,7 @@ fn delread_order_takes_table_readers() {
     }
 }
 
-/// A connection from an outlet past the right one is refused in both pd modes; hvcc mode keeps its refusal text.
+/// A connection from an outlet past the right one is refused in both pd modes.
 #[test]
 fn tabplay_done_refusals() {
     let text = format!(
@@ -338,21 +338,20 @@ fn tabplay_done_refusals() {
             e
         );
     }
+}
+
+/// hvcc mode lowers a done-connected `tabplay~` as Pd's class does (a vanilla row of `docs/DESIGN-compat.md`): its
+/// done outlet is a control outlet there too.
+#[test]
+fn tabplay_done_is_lowered_in_hvcc_mode() {
     let ctx = Context::create();
-    let e = build_ctx_module_from_graph_seeded(
+    let r = build_ctx_module_from_graph_seeded(
         &ctx,
         "t",
         &pp(&patch(Shape::NoInput, "bang"), pdparse::CompatMode::Hvcc),
         None,
-    )
-    .expect_err("hvcc refuses");
-    // hvcc mode reads the done edge as a signal-to-control dispatch (B97): cycle 233 sharpened the generic
-    // "control that reads a signal" text to a `tabplay~`-specific one naming B97 (control/plan.rs
-    // `HV_TABPLAY_DONE_REFUSAL`); the vanilla inventory's hvcc column is synced to it.
-    assert!(
-        e.contains("signal edge from `tabplay~` (node 1) outlet 1 into the control object `print` (node 3)"),
-        "hvcc: {}",
-        e
     );
-    assert!(e.contains("B97"), "hvcc names B97: {}", e);
+    if let Err(e) = r {
+        panic!("hvcc refused a done-connected tabplay~: {e}");
+    }
 }
