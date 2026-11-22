@@ -475,7 +475,8 @@ file order, then `table` objects in node order); every earlier patch keeps its l
 * **Run time.** Nothing reads or writes these words after `pdlang_init` yet: every `tabread` / `tabwrite` reachable
   from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
   print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`, and
-  `tabosc4~` / `tabplay~` in hvcc mode) is refused. Cycle 164 (w1-hvtabread): an hvcc-mode `tabread~` / `tabread4~`
+  `tabosc4~` in hvcc mode) is refused; hvcc mode's `tabplay~` reads the table as Pd's class does (`hv_table_of`).
+  Cycle 164 (w1-hvtabread): an hvcc-mode `tabread~` / `tabread4~`
   over a table nothing writes reads a private constant copy of hvcc's table (these contents, `table_defs`), not these
   words; one over a table a control `tabwrite` writes is refused. In libpd / pdlang mode a read-only table
   (nothing in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` from a

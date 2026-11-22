@@ -647,11 +647,12 @@ pub struct QueuePlan {
     /// (`tabwrite_tilde_start` / `_stop`, d_array.c) and clears it (lower/eval/tabsig.rs). Empty on every earlier
     /// plan and in hvcc mode.
     pub tabw_cells: Vec<(usize, u32)>,
-    /// Cycle 149 (w1-tabplay, libpd / pdlang mode): the queue-driven `tabplay~`s, as (node, first of its three cells:
+    /// The queue-driven `tabplay~`s (every compat mode: hvcc mode lowers Pd's class), as (node, first of its three cells:
     /// the list's onset and length, then a pending command, 0 none, 1 the list method (`bang` = the empty list, a
     /// float a one-atom list), 2 `stop`), all 0 at init. Each sample, after its due messages and before its signal,
     /// the signal side applies a pending command to the player's phase and limit (`tabplay_tilde_list` / `_stop`,
-    /// d_array.c) and clears it (lower/eval/tabsig.rs `tabplay_apply`). Empty on every earlier plan and in hvcc mode.
+    /// d_array.c) and clears it (lower/eval/tabsig.rs `tabplay_apply`; at a 64-sample tick start only). Empty on every
+    /// earlier plan.
     pub tabp_cells: Vec<(usize, u32)>,
     /// Cycle 151 (w1-taboscphase, libpd / pdlang mode): the queue-driven `tabosc4~`s (a control edge into the phase
     /// inlet), as (node, first of its two cells: the phase a float sets (Pd's t_float) and a pending flag, 0 none, 1
