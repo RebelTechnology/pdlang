@@ -54,7 +54,7 @@ pub(crate) const PD_EXT_INLET_REFUSAL: &str =
 /// The most floats one call of a C external carries: the shim's call buffer holds this many (`pdlang_ext_call_f`), which is
 /// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
 /// externals/shim/pdshim.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
-pub const EXT_CALL_MAX_FLOATS: usize = 256;
+pub(crate) const EXT_CALL_MAX_FLOATS: usize = 256;
 /// A message with more floats than one call carries ([`EXT_CALL_MAX_FLOATS`]).
 pub(crate) const PD_EXT_LIST_REFUSAL: &str =
     "a message of more than 256 floats into a C external (the shim's call \
