@@ -112,7 +112,8 @@ Builds and container runs:
   the base is the commit your task branch was rebased on, `git merge-base HEAD <your task's base branch>`,
   or the parent of your first commit, checked out in a separate worktree):
   `T=$SCRATCH_DIR/base_target` on its own line, then `CARGO_TARGET_DIR=$T ci/container.sh run cargo build --release`
-  from the base worktree.
+  from the base worktree. `ci/container.sh` mounts the worktree of the current directory, not the one the script
+  lives in: run it from inside the worktree you mean to build.
 - A container mounts its worktree and its `SCRATCH_DIR` (plus the read-only hvcc / library checkouts and the reference store):
   every input, json, work and `CARGO_TARGET_DIR` path of a run lies in the first two. A run that reads binaries from several
   builds uses one `SCRATCH_DIR` with a sub-dir per build.
