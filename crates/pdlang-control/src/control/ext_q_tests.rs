@@ -1014,7 +1014,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 51);
+    assert_eq!(all.len(), 55);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")

@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 51] = [
+const DESCRIPTORS: [&str; 55] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/accum.desc"),
@@ -32,6 +32,7 @@ const DESCRIPTORS: [&str; 51] = [
     include_str!("../../../../externals/descriptors/avg~.desc"),
     include_str!("../../../../externals/descriptors/bob~.desc"),
     include_str!("../../../../externals/descriptors/cartopol.desc"),
+    include_str!("../../../../externals/descriptors/change~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
     include_str!("../../../../externals/descriptors/cosh.desc"),
     include_str!("../../../../externals/descriptors/cross~.desc"),
@@ -49,7 +50,9 @@ const DESCRIPTORS: [&str; 51] = [
     include_str!("../../../../externals/descriptors/minimum.desc"),
     include_str!("../../../../externals/descriptors/minimum~.desc"),
     include_str!("../../../../externals/descriptors/modulo~.desc"),
+    include_str!("../../../../externals/descriptors/mstosamps~.desc"),
     include_str!("../../../../externals/descriptors/onepole~.desc"),
+    include_str!("../../../../externals/descriptors/overdrive~.desc"),
     include_str!("../../../../externals/descriptors/peak.desc"),
     include_str!("../../../../externals/descriptors/peakamp~.desc"),
     include_str!("../../../../externals/descriptors/phaseshift~.desc"),
@@ -61,6 +64,7 @@ const DESCRIPTORS: [&str; 51] = [
     include_str!("../../../../externals/descriptors/rminus.desc"),
     include_str!("../../../../externals/descriptors/rminus~.desc"),
     include_str!("../../../../externals/descriptors/round~.desc"),
+    include_str!("../../../../externals/descriptors/sampstoms~.desc"),
     include_str!("../../../../externals/descriptors/scale~.desc"),
     include_str!("../../../../externals/descriptors/sinh.desc"),
     include_str!("../../../../externals/descriptors/split.desc"),

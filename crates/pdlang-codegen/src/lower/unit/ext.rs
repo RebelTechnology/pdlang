@@ -39,7 +39,7 @@ use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
 use pdlang_control::control::{
-    ext_boxes, ext_class, ExtClass, QExtClock, PD_LOWERED_CONTROL_EXTERNALS,
+    ext_boxes, ext_class, ExtClass, Let, QExtClock, PD_LOWERED_CONTROL_EXTERNALS,
     PD_LOWERED_MIXED_EXTERNALS,
 };
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
@@ -49,7 +49,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// [`PD_LOWERED_MIXED_EXTERNALS`] (`avg~`: a control outlet the run-time queue's `ExtCall` drives). The control layer's
 /// class check reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]) but for
 /// the `bang` of a mixed class.
-const LOWERED: [&str; 31] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 35] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -124,6 +124,12 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
 /// C external (`bob~`'s `saturation`, `clear`), which needs the control seam: it is refused here, naming the class.
 /// A float into an inlet that also has a signal connection is left as it is for the control check's own refusal.
 ///
+/// A class whose main inlet has a float method (the descriptor's `methods` holds `float`: `change~`, `overdrive~`,
+/// `mstosamps~`, `sampstoms~`) runs its signal path only. There a float is not the inlet's constant signal but a call of
+/// the method (it sets the comparison value, the drive, or sends out of the converters' control outlet), which is not
+/// lowered yet: any edge into inlet 0 that is not a signal is refused, and so is any edge out of a control outlet of a
+/// unit class, which only a method sends from.
+///
 /// The scalar a constructor gave an inlet (the descriptor's `inlet_scalars`: `maximum~ 5` compares with 5) is what Pd's
 /// inlet reads until a signal or a float arrives, and the shim drops it at run time. So an inlet nothing reaches, whose
 /// scalar is not 0, gets a constant `sig~` of it, and the `sig~` a float message drives starts at it instead of 0; an
@@ -139,6 +145,23 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
         let Some(cls) = lowered.then(|| ext_class(&n.name)).flatten() else {
             continue;
         };
+        // a class whose main inlet has a float method (`change~`, `overdrive~`, `mstosamps~`, `sampstoms~`): the unit
+        // runs its signal path only, and a message into the inlet would call that method, not set a constant signal
+        let float_method = cls.methods.iter().any(|m| m == "float");
+        // a control outlet of a unit class is one only a method sends from (`mstosamps~`'s float method), which no
+        // lowered path calls: an edge out of it would read the unit's signal outlets past its own
+        if !PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str()) {
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.src_node == n.index
+                    && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
+            }) {
+                return Err(format!(
+                    "control: edge from outlet {} of `{}` (node {}) to node {}: that outlet only sends from the float \
+                     method of `{}`, and the float method of a C external is not lowered yet",
+                    e.src_outlet, n.name, n.index, e.dst_node, n.name
+                ));
+            }
+        }
         for inlet in 0..ExtClass::signal_lets(&cls.inlets) {
             let into: Vec<&Edge> = patch
                 .edges
@@ -156,6 +179,14 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                     continue;
                 }
                 control += 1;
+                if float_method && inlet == 0 {
+                    return Err(format!(
+                        "control: message edge from `{}` (node {}) into `{}` (node {}) inlet 0: the main inlet of `{}` \
+                         has a float method, which a message would call, and the float method of a C external is not \
+                         lowered yet (only its signal path is)",
+                        src.name, src.index, n.name, n.index, n.name
+                    ));
+                }
                 if let Some(what) = non_float_message(src, e.src_outlet) {
                     return Err(format!(
                         "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: {} is not a float, \
@@ -424,7 +455,6 @@ pub(in crate::lower) fn emit_init<'ctx>(
 mod tests {
     use super::super::UnitBody;
     use super::*;
-    use pdlang_control::control::Let;
     use pdlang_front::pdparse::{self, CompatMode};
 
     fn patch(mode: CompatMode) -> Patch {
@@ -538,7 +568,7 @@ mod tests {
 
     #[test]
     fn every_lowered_external_has_only_signal_lets_but_a_mixed_one_and_no_run_time_machinery() {
-        assert_eq!(LOWERED.len(), 31);
+        assert_eq!(LOWERED.len(), 35);
         for name in LOWERED {
             let c = ext_class(name).expect("has a descriptor");
             assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
@@ -551,9 +581,20 @@ mod tests {
                 assert_eq!(c.clocks, u32::from(name == "peakamp~"), "{}", name);
             } else {
                 assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
+                // `mstosamps~` and `sampstoms~`: one signal outlet and a control outlet only their float method sends
+                // from, which `ext_unit_inlets` refuses an edge out of
+                let converter = matches!(name, "mstosamps~" | "sampstoms~");
                 assert_eq!(
                     ExtClass::signal_lets(&c.outlets),
-                    c.outlets.len(),
+                    c.outlets.len() - usize::from(converter),
+                    "{}",
+                    name
+                );
+                assert_eq!(
+                    c.outlets
+                        .get(1)
+                        .is_some_and(|o| matches!(o, Let::Control(_))),
+                    converter,
                     "{}",
                     name
                 );
@@ -777,7 +818,7 @@ mod tests {
 
     /// The audio batch of cyclone classes with signal lets only and creation arguments that seed an inlet: the class,
     /// its setup symbol, its signal inlets and outlets, and a box of arguments the class takes.
-    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 11] = [
+    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 15] = [
         ("onepole~", "onepole_tilde_setup", 2, 1, "100"),
         ("lores~", "lores_tilde_setup", 3, 1, "100 0.5"),
         ("reson~", "reson_tilde_setup", 4, 1, "1 100 0.5"),
@@ -789,6 +830,12 @@ mod tests {
         ("svf~", "svf_tilde_setup", 3, 4, "100 0.5"),
         ("scale~", "scale_tilde_setup", 6, 1, "0 127 0 1 2"),
         ("trapezoid~", "trapezoid_tilde_setup", 3, 1, "0.2 0.8"),
+        // the four classes whose main inlet has a float method: their signal path only (`mstosamps~` and `sampstoms~`
+        // have a control outlet besides the one signal outlet); the three that take no argument drop an extra atom
+        ("change~", "change_tilde_setup", 1, 1, "1"),
+        ("overdrive~", "overdrive_tilde_setup", 2, 1, "3"),
+        ("mstosamps~", "mstosamps_tilde_setup", 1, 1, "1"),
+        ("sampstoms~", "sampstoms_tilde_setup", 1, 1, "1"),
     ];
 
     #[test]
@@ -861,6 +908,13 @@ mod tests {
             near(consts("svf~"), vec![(2, 0.01)]);
             near(consts("scale~"), vec![(2, 127.0), (4, 1.0), (5, 1.0)]);
             near(consts("trapezoid~"), vec![(1, 0.1), (2, 0.9)]);
+            // `overdrive~`'s drive is the constructor's float, a 0 is nothing added; the other three have no scalar
+            near(consts("overdrive~ 3"), vec![(1, 3.0)]);
+            near(consts("overdrive~ -0.5"), vec![(1, -0.5)]);
+            near(consts("overdrive~"), vec![]);
+            near(consts("change~"), vec![]);
+            near(consts("mstosamps~"), vec![]);
+            near(consts("sampstoms~"), vec![]);
             // the classes' own defaults: a coefficient of 1, a minimum Q of 0.01, a peak at the middle; a 0 is nothing added
             near(consts("onepole~"), vec![(1, 1.0)]);
             near(consts("reson~"), vec![(3, 0.01)]);
@@ -900,6 +954,120 @@ mod tests {
                     e.contains(&format!("into `{}` (node 2) inlet 0", class))
                         && e.contains(&format!("the message `{}`", msg))
                         && e.contains("methods of C externals are not lowered yet"),
+                    "{}: {}",
+                    class,
+                    e
+                );
+            }
+        }
+    }
+
+    /// The classes with a float method on the main inlet.
+    const FLOAT_METHOD: [&str; 4] = ["change~", "overdrive~", "mstosamps~", "sampstoms~"];
+
+    #[test]
+    fn the_lowered_classes_with_a_float_method_are_exactly_the_four_whose_main_inlet_is_refused_a_message(
+    ) {
+        let found: Vec<&str> = LOWERED
+            .into_iter()
+            .filter(|n| {
+                ext_class(n)
+                    .expect("has a descriptor")
+                    .methods
+                    .iter()
+                    .any(|m| m == "float")
+            })
+            .collect();
+        let mut want = FLOAT_METHOD.to_vec();
+        want.sort_by_key(|n| LOWERED.iter().position(|l| l == n));
+        assert_eq!(found, want);
+    }
+
+    /// Any non-signal edge into inlet 0 of a float-method class is refused naming the class: a float from a message box
+    /// or a receive (which would be a call of the float method, not a constant signal), a bang from a `loadbang` or a
+    /// trigger, a message that is not a float.
+    #[test]
+    fn a_message_into_the_main_inlet_of_a_float_method_class_is_refused_naming_the_class() {
+        let sources = [
+            "#X msg 0 20 0.5",
+            "#X msg 0 20 bang",
+            "#X msg 0 20 clear",
+            "#X obj 0 20 r x",
+            "#X obj 0 20 loadbang",
+            "#X obj 0 20 t b",
+            "#X obj 0 20 t f",
+            "#X floatatom 0 20 5 0 0 0 - - -",
+        ];
+        for class in FLOAT_METHOD {
+            for source in sources {
+                let src = format!(
+                    "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
+                    source, class
+                );
+                for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                    let e = module_text(&src, mode).expect_err("refused");
+                    assert!(
+                        e.contains(&format!("into `{}` (node 2) inlet 0", class))
+                            && e.contains("has a float method")
+                            && e.contains("float method of a C external is not lowered yet"),
+                        "{} from `{}`: {}",
+                        class,
+                        source,
+                        e
+                    );
+                }
+            }
+            // the message alone, nothing else reaching the inlet
+            let alone = format!(
+                "#N canvas 0 0 450 300 12;\n#X msg 0 20 0.5;\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                class
+            );
+            let e = module_text(&alone, CompatMode::Pdlang).expect_err("refused");
+            assert!(
+                e.contains(&format!("into `{}` (node 1) inlet 0", class)),
+                "{}: {}",
+                class,
+                e
+            );
+            // hvcc mode has no externals: its own refusal, not this one
+            let e = module_text(&alone, CompatMode::Hvcc).expect_err("refused");
+            assert!(!e.contains("float method"), "{}", e);
+        }
+    }
+
+    /// A float into `overdrive~`'s second inlet is the constant signal of its drive, as for every lowered class: only the
+    /// main inlet's float is the method.
+    #[test]
+    fn a_float_into_the_drive_inlet_of_overdrive_is_a_constant_signal() {
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 2.5;\n#X obj 0 60 overdrive~ 3;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let q = ext_unit_inlets(&parsed(src, mode)).expect("accepted");
+            let vars: Vec<&Node> = q.nodes.iter().filter(|n| n.name == "sig~").collect();
+            assert_eq!(vars.len(), 1);
+            assert_eq!(vars[0].args, vec![Arg::Num(3.0)]);
+            module_text(src, mode).expect("lowers");
+        }
+    }
+
+    /// The control outlet of `mstosamps~` and `sampstoms~` sends only from their float method: an edge out of it is
+    /// refused naming the class (it would otherwise read a signal outlet that is not the class's), and the signal outlet
+    /// is connected as for any unit.
+    #[test]
+    fn an_edge_out_of_the_control_outlet_of_a_converter_is_refused_naming_the_class() {
+        for class in ["mstosamps~", "sampstoms~"] {
+            let with = |outlet: usize, dst: &str| {
+                format!(
+                    "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 {};\n#X obj 0 60 *~ 0.001;\n#X obj 0 90 dac~;\n#X obj 90 60 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 1 {} 4 0;\n",
+                    class, dst, outlet
+                )
+            };
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                module_text(&with(0, "+~"), mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
+                let e = module_text(&with(1, "print x"), mode).expect_err("refused");
+                assert!(
+                    e.contains(&format!("outlet 1 of `{}` (node 1)", class))
+                        && e.contains(&format!("float method of `{}`", class))
+                        && e.contains("not lowered yet"),
                     "{}: {}",
                     class,
                     e
