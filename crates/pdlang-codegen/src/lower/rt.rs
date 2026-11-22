@@ -1510,6 +1510,21 @@ pub(super) fn emit_rt_ops<'ctx>(
     }
 }
 
+/// The `pdlang_host_print_str(ctx, ts_samples, s)` import (`void (ptr, i32, ptr)`), declared on first use, so a module
+/// without a `print~` has no import. The host defines it, as `pdlang_host_print`; it is never prefixed.
+pub(super) fn print_str_hook<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> {
+    module
+        .get_function("pdlang_host_print_str")
+        .unwrap_or_else(|| {
+            let llctx = module.get_context();
+            let ptrt = llctx.ptr_type(AddressSpace::default());
+            let ty = llctx
+                .void_type()
+                .fn_type(&[ptrt.into(), llctx.i32_type().into(), ptrt.into()], false);
+            module.add_function("pdlang_host_print_str", ty, Some(Linkage::External))
+        })
+}
+
 /// Cycle 39: the `pdlang_atom` constant array + label string of one `print`
 /// call, as private rodata globals, and the `pdlang_host_print` import (declared
 /// on first use, so a module without `print` has no import). The atom layout is

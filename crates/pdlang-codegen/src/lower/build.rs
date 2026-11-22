@@ -351,6 +351,10 @@ mod bangtilde_tests;
 #[path = "build/vsnaptilde_tests.rs"]
 mod vsnaptilde_tests;
 
+#[cfg(test)]
+#[path = "build/printtilde_tests.rs"]
+mod printtilde_tests;
+
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
 /// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
@@ -1289,7 +1293,40 @@ fn bgm_sigctl(
     let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
         hv_snap_order(patch, &qsnap_nodes)?
     } else {
-        (0..qsnap_nodes.len()).collect()
+        let mut ord: Vec<usize> = (0..qsnap_nodes.len()).collect();
+        // Several `print~` post their blocks in Pd's DSP order (the last created first), each in the call slot of one
+        // of them: the slots keep their places and the `print~`s take them in that order.
+        let prints: Vec<usize> = srp
+            .ctl
+            .as_ref()
+            .and_then(|c| c.queue.as_ref())
+            .map(|q| {
+                (0..q.snaps.len())
+                    .filter(|k| q.snaps[*k].print.is_some())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if prints.len() >= 2 {
+            let Some(dsp) = super::delay::pd_dsp_order_tab(patch) else {
+                return Err(format!(
+                    "print~ (node {}): under -fcompat=libpd or pdlang the blocks of {} `print~` are posted in Pd's DSP \
+                     sort order, which pdlang does not model for this patch",
+                    qsnap_nodes[prints[0]],
+                    prints.len()
+                ));
+            };
+            let pos = |k: usize| {
+                dsp.iter()
+                    .position(|n| *n == qsnap_nodes[k])
+                    .unwrap_or(usize::MAX)
+            };
+            let mut sorted = prints.clone();
+            sorted.sort_by_key(|k| pos(*k));
+            for (slot, k) in prints.iter().zip(sorted) {
+                ord[*slot] = k;
+            }
+        }
+        ord
     };
     let mut sig_qsnap: Vec<Option<Signal>> = Vec::new();
     for sn in qsnap_nodes {
@@ -3882,12 +3919,17 @@ fn bgm_units<'ctx>(
         unsupported.push("table writers or `tabreceive~`");
     }
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
-    // (a `vsnapshot~` is named below, not as a generic signal -> control object)
+    // (a `vsnapshot~` and a `print~` are named below, not as a generic signal -> control object)
     let vsnaps: Vec<bool> = srp
         .ctl
         .as_ref()
         .and_then(|c| c.queue.as_ref())
-        .map(|q| q.snaps.iter().map(|s| s.vsnap).collect())
+        .map(|q| {
+            q.snaps
+                .iter()
+                .map(|s| s.vsnap || s.print.is_some())
+                .collect()
+        })
         .unwrap_or_default();
     let qsnap_plain = sigs
         .sig_qsnap
@@ -3920,6 +3962,15 @@ fn bgm_units<'ctx>(
         .is_some_and(|q| q.snaps.iter().any(|s| s.vsnap))
     {
         unsupported.push("`vsnapshot~`");
+    }
+    // A `print~` kernel likewise stages one sample per call and posts at the tick's last sample.
+    if srp
+        .ctl
+        .as_ref()
+        .and_then(|c| c.queue.as_ref())
+        .is_some_and(|q| q.snaps.iter().any(|s| s.print.is_some()))
+    {
+        unsupported.push("`print~`");
     }
     if srp.num_inputs > 0 {
         unsupported.push("`adc~`");

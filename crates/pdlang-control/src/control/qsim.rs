@@ -360,6 +360,11 @@ pub(crate) const HV_TABWRITE_SET_REFUSAL: &str = "a `set` naming another table i
 
 const SYMBOL_HASH_NOTE: &str = "symbol";
 
+/// The refusal of a message into a pd-mode `print~` other than `bang` and floats.
+pub(crate) const PRINT_MSG_REFUSAL: &str =
+    "`print~` takes `bang` and a float (the number of blocks to post) only: a symbol or any \
+     other message has no method (Pd reports an error), which pdlang does not model";
+
 /// The refusal of a message into a pd-mode `vsnapshot~` other than `bang`, a float and a list of floats.
 pub(crate) const VSNAP_MSG_REFUSAL: &str = "`vsnapshot~` takes `bang` (and a float, the signal inlet's scalar) only: \
      a symbol or any other message has no method (Pd reports an error), which pdlang does not model";
@@ -746,6 +751,29 @@ impl<'a> QSim<'a> {
             _ => Err(match self.p.node(node) {
                 Some(n) => cerr(n, VSNAP_MSG_REFUSAL),
                 None => format!("control: {}", VSNAP_MSG_REFUSAL),
+            }),
+        }
+    }
+
+    /// A message into a queue-lowered `print~` (cells from `c`, [`super::queue::QSnap::print`]) under -fcompat=libpd /
+    /// pdlang. Pd 0.56-5 (`d_misc.c:57-66`): `bang` sets `x_count = 1`; a float sets `x_count = f` (an int, after
+    /// `f < 0` is made 0) and does not set the main signal inlet's scalar (it has a float method of its own). Both are
+    /// one store: the cell holds the float and the kernel reads its integer part (a negative, a NaN or a fraction below
+    /// 1 arms nothing). A list of floats (a host message of 2 to 4 floats) is the float method of its first atom, as
+    /// `pd_defaultlist` hands it. Nothing else has a method.
+    fn pd_print_msg(
+        &mut self,
+        node: usize,
+        c: u32,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        match msg {
+            [] | [QAtom::Bang] => self.push(out, QStmt::Store(c, QV::K(1.0))),
+            [QAtom::F(v), ..] => self.push(out, QStmt::Store(c, v.clone())),
+            _ => Err(match self.p.node(node) {
+                Some(n) => cerr(n, PRINT_MSG_REFUSAL),
+                None => format!("control: {}", PRINT_MSG_REFUSAL),
             }),
         }
     }
@@ -2646,6 +2674,9 @@ impl<'a> QSim<'a> {
             if self.p.compat.follows_pd() {
                 if n.name == "vsnapshot~" {
                     return self.pd_vsnap_msg(node, c, msg, out, depth);
+                }
+                if n.name == "print~" {
+                    return self.pd_print_msg(node, c, msg, out);
                 }
                 return self.pd_snap_msg(node, c, msg, out, depth);
             }
