@@ -46,14 +46,15 @@ K = methods hvcc does not skip).
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
 | Message Objects | 108 | 108 | 108 | 0 |
-| Signal Objects | 67 | 67 | 66 | 1 |
+| Signal Objects | 67 | 67 | 67 | 0 |
 | Cyclone | 26 | 26 | 26 | 0 |
 | Other externals | 3 | 2 | 2 | 0 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **205** | **1** |
+| **total** | **214** | **206** | **206** | **0** |
 
-Of the 205 lowered rows, 204 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
-run-time queue route. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
+Of the 206 lowered rows, 205 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
+run-time queue route. `tabplay~` lowers as Pd's class, an hvcc-mode vanilla row (D124, `docs/DESIGN-compat.md`):
+judged against libpd in `tabsig-pd`, not against hvcc. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
 `__tabwrite_stoppable~f` in the signal loop, `lower/eval/tabsig.rs` `hv_tabw_sample`; the two readers read the table it
@@ -80,11 +81,10 @@ none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/a
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (1 row), by cause
+## 3. Where pdlang refuses what hvcc compiles (0 rows)
 
-| cause | rows | pdlang's first error (abridged) | backlog item |
-|---|---|---|---|
-| signal-rate table objects | `tabplay~` | done outlet into a control object: "signal edge from `tabplay~` outlet 1 into the control object `print`: B97, hvcc's done bang, is a signal-to-control dispatch pdlang does not lower in hvcc mode yet ..."; a driving message into its inlet 0: "message edge from `msg` into `tabplay~` inlet 0: pdlang does not lower `tabplay~` in hvcc mode yet (hvcc builds it from libs/pd/tabplay~.pd and `__tabread_stoppable~f`): it needs a run-time-queue signal target ... and the `__tabread_stoppable~f` player ..., which are one design" (see section 5 point 1 for the pieces left) | B88, B97 |
+None: every row hvcc generates C for lowers in hvcc mode. The last one, `tabplay~`, lowers as an hvcc-mode vanilla row
+(D124): Pd's class, judged against libpd, listed with its measured difference from hvcc in `docs/DESIGN-compat.md`.
 
 A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message edge into a signal-only object"
 (B13: a run-time coefficient message changes the filter); the hilbert~ census row no longer hits it because its
@@ -120,29 +120,17 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    second part: one writer per table at the top level, its readers all before it or all after it in hvcc's signal
    order; a `set`, a second writer, a writer in a sub-patch, an `@hv_table` and readers on both sides are refused, each
    with its cause), and `tabosc4~` over the same tables (a `set`, a table a control object writes, a table of fewer
-   than 2 points, a signal into the phase inlet are refused, each with its cause). `tabplay~` is measured and still
-   refused (cycle 232, evidence `cycle232-worker1-4i2ut3a9/MEASURE.md`): no piece is lowerable alone. Cycle 233
-   (evidence `cycle233-worker1-r8z1ul8x/`) sharpened the refusal to a `tabplay~`-specific one naming the pieces left
-   and did not land (a) / (b): keeping them out of an unverifiable half-build is the step-5 exit, since neither is
-   observable (hence SNR-measurable against hvcc) without the other. A driving message into inlet 0 (`bang`, a float
-   onset, `stop`) is refused "pdlang does not lower `tabplay~` in hvcc mode yet (hvcc builds it from
-   libs/pd/tabplay~.pd and `__tabread_stoppable~f`): it needs a run-time-queue signal target ... and the
-   `__tabread_stoppable~f` player ..., which are one design" (`control/plan.rs` `HV_TABPLAY_INLET_REFUSAL`); the done
-   outlet into a control object is refused "B97, hvcc's done bang, is a signal-to-control dispatch ..."
-   (`HV_TABPLAY_DONE_REFUSAL`). What remains is one design: (a) a queue signal target with cells for onset / length /
-   stop / start from libs/pd/tabplay~.pd's control part (`__switchcase set bang stop`, the onset `__var` clamped by
-   `max 0` / `min` (n - 1), the `slice 1 2` length; `__switchcase` and `slice 1 1` already exist in `libs.rs`), (b) a
-   hvcc-mode `__tabread_stoppable~f` player in `eval/tabsig.rs` matched to `HvSignalTabread.c` (head / end / playing,
-   negative-onset wrap, the per-`HV_N_SIMD`-block advance and end-stop), and (c) for the done-bang outlet B97's
-   signal-to-control edge (a dispatch from the signal function with an in-block stamp; only the per-process
-   `__hv_bang~` post exists). A shape with the done outlet unconnected still needs (a) and (b). The front end cannot
-   splice tabplay~.pd to measure the pieces (it refuses `pd @hv_obj` boxes in a user abstraction). The pd modes already lower all five over constant and run-time tables (gated in
-   `tabsig-pd` / `vanobj-pd`); hvcc mode needs hvcc's own semantics (C3: matched against hvcc). B-OP7's `tabwrite~`
+   than 2 points, a signal into the phase inlet are refused, each with its cause). `tabplay~` is done as an
+   hvcc-mode vanilla row (D124): hvcc mode reuses the pd modes' lowering (`q_tabplay_target`, `pd_tabplay`) over hvcc's
+   own table rules, with a message into inlet 0 (`bang`, a float onset, `stop`) on the hvcc run-time queue plan
+   (`hv_tabw_queue_plan`) and its done outlet a control outlet as in Pd; it is judged against libpd in `tabsig-pd`
+   (12 rows, >= 90 dB), and its measured difference from hvcc and the six `p149` / `p150` rows hvcc mode does not pass
+   are listed in `docs/DESIGN-compat.md`. B-OP7's `tabwrite~`
    loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
 2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge, `pd
    @hv_obj`), measured by `plib` / `plib-gate`, not by this census (its probes take no host input).
 3. **Control that reads a signal**: `env~` / `snapshot~` / `threshold~` / `sig2float~` where no route takes them, the
-   general signal -> control edge, and `tabplay~`'s done-bang (B97). `samplerate~` is done: hvcc mode
+   general signal -> control edge. `samplerate~` is done: hvcc mode
    lowers it on the run-time queue from the verbatim libs/pd/samplerate~.pd (`[samplerate(` -> `system`, the run-time
    `(float) sr`; `control/plan.rs` `hv_samplerate_entry`), traces equal to hvcc's on the host-parameter oracle
    (`harness/testdata/srtilde-cycle219/` `psr_print`, `psr_msgs`) and `psr_audio` (into `sig~`) inf dB native and wasm.

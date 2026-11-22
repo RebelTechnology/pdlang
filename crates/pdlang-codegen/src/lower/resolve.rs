@@ -415,9 +415,10 @@ pub(super) fn resolve_edge(
             noises_order,
             srp,
         ),
-        // libpd / pdlang mode only: hvcc mode keeps the walk's unknown-class refusal below.
+        // libpd / pdlang mode only: hvcc mode keeps the walk's unknown-class refusal below. `tabplay~` is Pd's in
+        // hvcc mode too.
         "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
-            if patch.compat.follows_pd() =>
+            if patch.compat.follows_pd() || src.name == "tabplay~" =>
         {
             resolve_table(patch, src, oscs_order, lops_order, noises_order, srp)
         }

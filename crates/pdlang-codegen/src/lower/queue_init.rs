@@ -2633,7 +2633,13 @@ fn build_pd_tabpdone_kernel<'ctx>(
         .unwrap();
     builder.position_at_end(tail_go);
     builder.build_store(cp, f32t.const_float(0.0)).unwrap();
-    pd_queue_now(module, builder, f, base, lay, t.target, &[]);
+    if q.pd {
+        pd_queue_now(module, builder, f, base, lay, t.target, &[]);
+    } else {
+        // hvcc mode's queue is stamped in samples: `ts` is the next tick's first sample, which is where Pd runs the
+        // clock.
+        hv_q_push(module, builder, base, lay, ts, t.target, &[]);
+    }
     builder.build_unconditional_branch(done).unwrap();
     builder.position_at_end(done);
     builder.build_return(None).unwrap();
@@ -3523,19 +3529,35 @@ pub(super) fn emit_queue_delivery<'ctx>(
         .build_load(i32t, qwc(builder, q.base, QW_MIN, "q.minp"), "q.min")
         .unwrap()
         .into_int_value();
+    // A patch with a message-driven `tabplay~` (a vanilla row in hvcc mode): Pd runs every message due inside a
+    // 64-sample tick at that tick's start, before its DSP, so at a tick start the queue delivers up to the tick's last
+    // sample (hvcc's own rule delivers a message at its own sample).
+    let upto = if q.tabp_words.is_empty() {
+        now_v
+    } else {
+        let lo = builder
+            .build_and(now_v, i32t.const_int(63, false), "q.tlo")
+            .unwrap();
+        let at_start = builder
+            .build_int_compare(IntPredicate::EQ, lo, i32t.const_zero(), "q.tstart")
+            .unwrap();
+        let end = builder
+            .build_int_add(now_v, i32t.const_int(63, false), "q.tend")
+            .unwrap();
+        builder
+            .build_select(at_start, end, now_v, "q.upto")
+            .unwrap()
+            .into_int_value()
+    };
     let due = builder
-        .build_int_compare(IntPredicate::ULE, qmin, now_v, "q.due")
+        .build_int_compare(IntPredicate::ULE, qmin, upto, "q.due")
         .unwrap();
     let bgo = ctx.append_basic_block(func, "q.go");
     let bdone = ctx.append_basic_block(func, "q.done");
     builder.build_conditional_branch(due, bgo, bdone).unwrap();
     builder.position_at_end(bgo);
     builder
-        .build_call(
-            q.run,
-            &[q.base.into(), q.print_ctx.into(), now_v.into()],
-            "",
-        )
+        .build_call(q.run, &[q.base.into(), q.print_ctx.into(), upto.into()], "")
         .unwrap();
     builder.build_unconditional_branch(bdone).unwrap();
     builder.position_at_end(bdone);

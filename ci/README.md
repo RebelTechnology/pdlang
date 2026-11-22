@@ -213,7 +213,10 @@ In order, each leg failing the tier:
   its patches only print. Every `fexpr-pd` row must be `inf` dB.
 - **tabsig-pd**: the table signal objects (`tabread~`, `tabread4~`, `tabwrite~`, `tabosc4~`,
   `tabplay~`) on the probe dirs listed in `ci/run.sh`, each with a minimum row count: every row
-  audible and `inf` dB vs libpd; the p150-p153 rows' traces line-exact too.
+  audible and `inf` dB vs libpd; the p150-p153 rows' traces line-exact too. hvcc mode lowers `tabplay~` as Pd's
+  class (a vanilla row of `docs/DESIGN-compat.md`), so the p149 / p150 rows also run in hvcc mode, 12 of the 18
+  (the six in `TABPLAY_HV_SKIP` are left out: none is a `tabplay~` cause): audible and at least 90 dB vs libpd, the
+  five p150 traces line-exact.
 - **vanobj-pd**: vanilla objects (`value`, `switch~`, the `array` subcommands, tables written at run
   time, `set` re-targeting, `bang~`, `vsnapshot~`, and `print~` in the `p260` rows: its nine console lines
   per armed tick, line-exact with libpd's) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8

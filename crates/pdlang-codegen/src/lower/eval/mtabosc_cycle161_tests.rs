@@ -421,16 +421,17 @@ fn each_unbuilt_shape_keeps_its_refusal() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// hvcc mode is unchanged: `tabosc4~` / `tabplay~` over a table a control `tabwrite` writes keep the walk's class
-/// refusal.
+/// hvcc mode: `tabosc4~` over a table a control `tabwrite` writes keeps the walk's class refusal. `tabplay~` is
+/// lowered there as Pd's class (a vanilla row of `docs/DESIGN-compat.md`), so the same patch names the first object of
+/// its writer that hvcc mode does not lower (the `array`), not the player.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     // A float frequency (no idle `r pin`, which hvcc mode refuses first).
     let e = refusal(&osc_patch(true, 19), pdparse::CompatMode::Hvcc);
     assert!(e.contains("`tabosc4~` (node 2)"), "{e}");
     assert!(!e.contains(TABSIG_REFUSAL), "{e}");
-    // hvcc mode names the patch's first static-schedule cause (the metro), as on bd1136a2.
     let e = refusal(&play_patch("bang"), pdparse::CompatMode::Hvcc);
-    assert!(e.contains("`metro` (node 6)"), "{e}");
+    assert!(e.contains("`array` (node 15)"), "{e}");
+    assert!(!e.contains("`tabplay~`"), "{e}");
     assert!(!e.contains(TABSIG_REFUSAL), "{e}");
 }

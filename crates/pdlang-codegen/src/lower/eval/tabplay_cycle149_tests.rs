@@ -351,20 +351,28 @@ fn tabsig_refusal_names_every_reader() {
     assert!(!super::tabsig::TABSIG_REFUSAL.contains("only over a read-only table"));
 }
 
-/// hvcc mode keeps its refusal (the walk's unknown-class error the driver shows as "unsupported object class").
+/// hvcc mode lowers Pd's `tabplay~` (a vanilla row of `docs/DESIGN-compat.md`): one no message drives lowers, and a
+/// signal into its inlet is refused with Pd's reason, as in the pd modes.
 #[test]
-fn tabplay_hvcc_mode_unchanged() {
-    let text = format!(
+fn tabplay_hvcc_mode_follows_pd() {
+    let undriven = format!(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 tabplay~ a;\n#X obj 0 0 dac~;\n{}\
          #X connect 1 0 2 0;\n",
         arr("a")
     );
-    let e = lower_err(&text, pdparse::CompatMode::Hvcc);
-    assert!(e.contains("is driven by `tabplay~`, expected"), "{e}");
+    let e = lower_err(&undriven, pdparse::CompatMode::Hvcc);
+    assert!(e.is_empty(), "{e}");
+    let signal = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 tabplay~ a;\n#X obj 0 0 dac~;\n{}\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        arr("a")
+    );
+    let e = lower_err(&signal, pdparse::CompatMode::Hvcc);
+    assert!(e.contains("has no signal inlet"), "{e}");
 }
 
-/// The queue gives a message-driven tabplay~ three cells (onset, length, command), zero at init, and none to an
-/// hvcc-mode or unconnected one.
+/// The queue gives a message-driven tabplay~ three cells (onset, length, command), zero at init, in every compat
+/// mode, and none to an unconnected one.
 #[test]
 fn tabplay_queue_cells() {
     let text = format!(
@@ -376,9 +384,23 @@ fn tabplay_queue_cells() {
     let q = pdlang_control::control::build_queue(&p).expect("queue");
     assert_eq!(q.tabp_cells.len(), 1);
     assert_eq!(q.tabp_cells[0].0, 1);
+    // hvcc mode lowers Pd's class too: its queue holds the same cells.
     let ph = pp(&text, pdparse::CompatMode::Hvcc);
-    assert!(!pdlang_control::control::q_tabplay_target(
-        &ph,
-        &ph.nodes[1]
-    ));
+    assert!(pdlang_control::control::q_tabplay_target(&ph, &ph.nodes[1]));
+    let q = pdlang_control::control::build_queue(&ph).expect("hvcc queue");
+    assert_eq!(q.tabp_cells.len(), 1);
+    assert_eq!(q.tabp_cells[0].0, 1);
+    // Nothing drives an unconnected one.
+    let un = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabplay~ a;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n",
+        arr("a")
+    );
+    for mode in [
+        pdparse::CompatMode::Libpd,
+        pdparse::CompatMode::Pdlang,
+        pdparse::CompatMode::Hvcc,
+    ] {
+        let p = pp(&un, mode);
+        assert!(!pdlang_control::control::q_tabplay_target(&p, &p.nodes[0]));
+    }
 }

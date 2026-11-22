@@ -821,6 +821,10 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         {
             continue;
         }
+        // hvcc mode lowers `tabplay~` as vanilla Pd's class (a vanilla row of docs/DESIGN-compat.md).
+        if n.kind == NodeKind::Object && n.name == "tabplay~" {
+            continue;
+        }
         // libpd / pdlang mode lower the vanilla signal `log~` (lower's `Signal::LogBin`); hvcc has no `log~`, so hvcc
         // mode keeps the class refused. Likewise the signal `slop~` (lower's `FilterKind::PdSlop`; its `set` message is
         // refused by lower's front end). And the FFT family `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~`, block

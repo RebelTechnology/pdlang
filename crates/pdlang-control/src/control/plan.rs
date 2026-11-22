@@ -22,13 +22,14 @@ use super::{
     q_phasor_target, q_print_class, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target,
     q_tabsel_target, q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells,
     random_seed_map, raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
-    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs, thr_args,
-    timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of,
-    uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet, HostLess,
-    InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl, Sim, TState, TableDef,
-    ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG, HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS,
-    HV_CAST_B, HV_TABREAD_REFUSAL, LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, MAX_DEPTH,
-    MAX_DISPATCHES, MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
+    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs,
+    tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s,
+    trigger_s_to_print, unop_of, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge,
+    HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl,
+    Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG,
+    HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL,
+    LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, MAX_DEPTH, MAX_DISPATCHES,
+    MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
     PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, QUEUE_REFUSES_IT, SEQ_REFUSAL,
     SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL,
@@ -225,7 +226,12 @@ impl ControlPlan {
         // run-time queue on every control route too (hvcc's libs/pd/tabwrite~.pd is control objects, a `__delay` and
         // `__tabwrite_stoppable~f`, all run from hvcc's one message queue): no earlier hvcc-mode plan had one (the
         // class was refused).
-        if !patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_hv_tabw_target(patch, n)) {
+        if !patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| q_hv_tabw_target(patch, n) || q_tabplay_target(patch, n))
+        {
             return hv_tabw_queue_plan(patch);
         }
         // Cycle 154 (w1-value, D5): a libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
@@ -1031,10 +1037,12 @@ impl ControlPlan {
         out: &mut HashMap<(usize, usize), Vec<(usize, usize)>>,
         phasor_mode: &mut HashMap<usize, PhasorMode>,
     ) -> Result<(), String> {
-        // Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~` no message drives (none reaches this static schedule's
-        // patches otherwise: `tabw_queue_plan`) never plays, so its done outlet never sends (Pd: no clock is set
-        // while `npoints <= phase`): its connections are dropped.
-        if patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet) {
+        // A `tabplay~` no message drives (a driven one takes the run-time queue plan, never this static schedule)
+        // never plays, so its done outlet never sends (Pd: no clock is set while `npoints <= phase`): its
+        // connections are dropped, in every compat mode.
+        if (patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet))
+            || tabplay_done_outlet(s, e.src_outlet)
+        {
             return Ok(());
         }
         if !is_signal_obj(s) && e.src_node == e.dst_node && !(s.name == "del" || s.name == "delay")
@@ -1080,16 +1088,6 @@ impl ControlPlan {
                 return Err(cerr(d, SIGCTL_INLET_REFUSAL));
             }
             if !is_signal_obj(d) {
-                // hvcc mode: a `tabplay~`'s done outlet (outlet 1 of the flattened box) into a control object is a
-                // signal-to-control dispatch hvcc fires from the player with an in-block stamp (B97), sharper than the
-                // generic "control that reads a signal" below.
-                if !patch.compat.follows_pd() && s.name == "tabplay~" && e.src_outlet == 1 {
-                    return Err(format!(
-                        "control: signal edge from `{}` (node {}) outlet 1 into the control object `{}` (node {}) \
-                         inlet {}: {}",
-                        s.name, s.index, d.name, d.index, e.dst_inlet, HV_TABPLAY_DONE_REFUSAL
-                    ));
-                }
                 return Err(format!(
                     "control: signal edge from `{}` (node {}) into the control object `{}` \
                      (node {}) inlet {}: control that reads a signal is outside the static \
@@ -1177,15 +1175,6 @@ impl ControlPlan {
             // inlet"); the generic text below ("signal-only object") named the wrong cause.
             if binop_inlet_is_mixed(patch, d, e.dst_inlet) {
                 return Err(binop_mix_refusal(patch, d));
-            }
-            // hvcc mode: a message into `tabplay~`'s inlet 0 (its driving `bang` / onset / `stop`) is the first edge
-            // every useful `tabplay~` has. hvcc lowers it through libs/pd/tabplay~.pd; pdlang does not yet (pieces (a)
-            // and (b), one design). A sharper refusal than the generic "signal-only object" below.
-            if !patch.compat.follows_pd() && d.name == "tabplay~" && e.dst_inlet == 0 {
-                return Err(format!(
-                    "control: message edge from `{}` (node {}) into `{}` (node {}) inlet 0: {}",
-                    s.name, s.index, d.name, d.index, HV_TABPLAY_INLET_REFUSAL
-                ));
             }
             return Err(format!(
                 "control: message edge from `{}` (node {}) into the signal-only object `{}` \
@@ -2390,30 +2379,6 @@ pub(crate) const HV_TABW_COUPLING_REFUSAL: &str =
     "a patch with a message-driven `tabwrite~` is lowered on the run-time queue in hvcc mode, which does not lower \
      this coupling between control and signal";
 
-/// hvcc builds `tabplay~` from libs/pd/tabplay~.pd: a `__switchcase set bang stop` dispatch feeds the onset path
-/// (`slice 1 1` -> `__var` -> `- 1` -> `max 0` -> `min` of the table size minus one) and the `slice 1 2` length into
-/// `__tabread_stoppable~f`, whose signal outlet 0 is the player and outlet 2 the done bang. pdlang lowers none of this
-/// in hvcc mode yet. Two independent pieces are still missing before any `tabplay~` compiles: (a) a run-time-queue
-/// signal target holding its onset / length / stop / start cells, and (b) the `__tabread_stoppable~f` player in
-/// `eval/tabsig.rs` matched to hvcc's static `HvSignalTabread.c`. Neither is observable without the other, so
-/// `tabplay~` stays refused with the message into its inlet 0 (its driving `bang` / onset / `stop`). The pd modes
-/// lower it (`q_tabplay_target`, `pd_tabplay`); hvcc mode needs hvcc's own semantics.
-pub(crate) const HV_TABPLAY_INLET_REFUSAL: &str =
-    "pdlang does not lower `tabplay~` in hvcc mode yet (hvcc builds it from libs/pd/tabplay~.pd and \
-     `__tabread_stoppable~f`): it needs a run-time-queue signal target for its onset / length / stop / start cells \
-     and the `__tabread_stoppable~f` player matched to hvcc's HvSignalTabread.c, which are one design (neither is \
-     observable alone); a message into its inlet 0 is not lowered";
-
-/// The done-bang (outlet 2 of `__tabread_stoppable~f`, outlet 1 of the flattened `tabplay~`) is a signal-to-control
-/// edge hvcc dispatches from the player inside process() with an in-block sample stamp (B97); pdlang has only the
-/// per-process `__hv_bang~` post of `bang~` / `samplerate~`, not a signal-function-triggered dispatch. Even once (a)
-/// and (b) land for the done-unconnected shape, a connected done outlet stays refused until B97. B97 leads the text
-/// so the census row's first line (truncated at `MAX_LINE`) names it.
-pub(crate) const HV_TABPLAY_DONE_REFUSAL: &str =
-    "B97, hvcc's done bang, is a signal-to-control dispatch pdlang does not lower in hvcc mode yet: hvcc fires it \
-     from the `__tabread_stoppable~f` player inside process() with an in-block sample stamp, of which only the \
-     per-process `__hv_bang~` post exists; a connection from `tabplay~`'s done outlet is not lowered";
-
 /// Cycle 165 (w1-hvtabwrite, D7 step 3): the plan of an hvcc-mode patch with a message-driven `tabwrite~`: the run-time
 /// queue (its host parameters checked first), when every control edge into a signal object reaches a `tabwrite~`'s
 /// inlet 0 or one of the queue's hvcc-mode signal targets, and every signal edge into a control object leaves a
@@ -2429,12 +2394,15 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
             continue;
         };
-        let ok = if is_signal_obj(s) == is_signal_obj(d) {
+        // A `tabplay~`'s done outlet carries messages, as Pd's does.
+        let s_sig = is_signal_obj(s) && !tabplay_done_outlet(s, e.src_outlet);
+        let ok = if s_sig == is_signal_obj(d) {
             true
-        } else if is_signal_obj(s) {
+        } else if s_sig {
             q_snap_node(patch, s)
         } else {
             (q_hv_tabw_target(patch, d) && e.dst_inlet == 0)
+                || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
                 || q_sig_target(patch, d)
                 || q_snap_node(patch, d)
                 || q_line_target(patch, d)
