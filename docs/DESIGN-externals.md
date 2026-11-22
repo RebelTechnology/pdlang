@@ -1054,6 +1054,43 @@ boxes of one class. The sinf / cosf / atan2f / hypotf rows are inf: the libpd si
 same flags (`EXT_LINKED_FLAGS`, IEEE `-O2`) and the same libm. `extsig` row `p262_zzz_control_classes` holds the seventeen control
 classes, inf in both modes.
 
+**DE14 (DEL8b, M10): `maximum` and `minimum`, and the length of a call.** The two cyclone control classes that take a `list`
+lower in libpd and pdlang mode (`PD_LOWERED_CONTROL_EXTERNALS` holds nineteen, 47 C externals in all with the 28 units); hvcc mode
+keeps refusing every external. (1) *The length of a call.* `pdlang_ext_call_f` copied the message into a `t_atom a[64]` and
+silently cut `argc` to 64, so a list of 65 or more floats into a class with a `list` method would have run its first 64 and
+differed from libpd with no refusal. Its buffer now holds 256 floats, cyclone's own bound on a list (`PDCYMAXN`, `maximum.c`
+and `minimum.c`): `ext_q.rs` refuses at build time a message that would call a method with more floats
+(`EXT_CALL_MAX_FLOATS`, `PD_EXT_LIST_REFUSAL`, naming the class and 256), and the shim returns 0 and runs nothing for an `argc`
+past `PDLANG_EXT_CALL_MAX` instead of cutting it, which only a hand-written host reaches. The two constants are the same number
+and each comment says so (a unit test reads the C one). The buffer stays on the stack, so a call made inside an outlet hook
+reads its own frame (the buffer is 4 KB of `t_atom` on a 64-bit host and 2 KB on wasm32 and Cortex-M, on the call's stack). The bound is on the floats of the call, not of
+the message: a list of 300 into a class that takes only a float method is a call of one float. No other bound sits between the
+patch file and the call: a message box of 256 floats parses, lowers to a call with 256 arguments (the generated stack array holds
+them) and runs, and a box of 257 is refused with the text above, in both pd modes (`ext_q_tests.rs`, `driver/tests.rs`, and
+the `p267` rows for 64, 65, 128 and 256). A list of more than 256 atoms does nothing in Pd (`maximum_list`, `PDCYMAXN`), which
+is why refusing one is the honest answer: running nothing would be right for these two classes and wrong for another class with
+a `list` method. The outlet hook's `float f[64]` (`pdshim.c` `emit`) is a separate bound: an outlet message of more than 64
+atoms reaches the arm with `argc` 64, which matches no arm; no lowered class sends more than one float per outlet call. (2) *The
+classes.* Each call sends the index out of outlet 1 and then the value out of outlet 0, so the traces read `o1` before `o0`; a
+float is compared with the test value (the right inlet, a `floatinlet_new` one, so a write: DE13), a bang repeats the last pair
+and a `list` sends the largest (smallest) float of up to 256 and its index and makes the second largest (smallest) the test value;
+an empty list is a bang and a list with no float does nothing, which the queue cannot send (a symbol into either class is
+refused by name as before). A float into the main inlet runs the `float` method, never the `list` one, as in Pd, and a list
+of floats into the main inlet needs no `[t f]`: the class has a `list` method, which `resolve_ext_msg` takes before its
+"more than one inlet" refusal. A NaN or an infinity enters no row; control `[max]` and `[min]` of a NaN differs from Pd and
+is a separate finding. (3) *Evidence.* `externals-pd` rows `p267a*` (`maximum`) and `p267b*` (`minimum`), 19 each, 477 rows in
+all, vs libpd running the real C: creation argument none, positive and negative, float streams above, on and below the test
+value, a bang before, in and after a stream, lists of 2, 3 and 8 floats and of one and none with a tie, floats after a list, the
+right inlet written with a float, `float x` and `list x`, lists of 64, 65, 128 and 256 floats with the extreme at the first, a middle
+and the last index, two boxes with different arguments, a host float through `[t f]` and straight from `[r]` into the main inlet
+and into the right inlet, a `[pd sub]`, a `[metro]` counter and one class feeding the other. Every row is audible, inf dB and
+line-exact in both pd modes. `extsig` row `p262_zzz_control_classes` holds the nineteen control classes; the library builds all 47
+for native, wasm32 and thumbv7em. (4) *`linedrive`, which stays out.* Its one outlet is `c:list` and sends a list of two floats
+(`outlet_list(.., 2, x_outvec)`, `linedrive.c`): `ext_arms` refuses a connected outlet that is not `c:float`
+(`PD_EXT_OUTLET_REFUSAL`) and builds each arm with `nfloats: 1` and one local, and the generated hook runs an arm only when its
+outlet and `argc` equal `nfloats`, so an arm for a two-float list needs the descriptor to say how long the list is (the `sends`
+line counts messages, not atoms), `nfloats` and the locals from it, and a downstream `emit` of the whole list.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares

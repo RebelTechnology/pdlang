@@ -28,7 +28,7 @@
 #define PDSHIM_OBJ_BYTES (1 << 14)
 #endif
 /* The tables hold one patch: 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets `inlet_new` and
- * its kin make and the outlets `outlet_new` makes, each counted alone). 45 classes are lowered (PD_LOWERED_EXTERNALS and
+ * its kin make and the outlets `outlet_new` makes, each counted alone). 47 classes are lowered (PD_LOWERED_EXTERNALS and
  * PD_LOWERED_CONTROL_EXTERNALS), so one patch cannot hold all of them; the compiler refuses a patch past a table at build
  * time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs), so the run-time refusals below are for a host that
  * builds its own patch. The whole state is `struct shim` below, one global: a class slot is sizeof(t_class) and an
@@ -960,18 +960,25 @@ int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
     return run_frame(M_METHOD, inst, do_call, &k) && k.result;
 }
 
+/* The most floats one pdlang_ext_call_f carries: its call buffer, on the stack (a call inside an outlet hook nests and reads
+ * its caller's frame), holds this many, cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). A call with
+ * more runs nothing and returns 0: the compiler refuses such a message at build time, so only a hand-written host reaches
+ * it, and a silent truncation would run a different message. Kept equal to `EXT_CALL_MAX_FLOATS` in
+ * crates/pdlang-control/src/control/ext_q.rs (docs/STATE-ABI.md). */
+#define PDLANG_EXT_CALL_MAX 256
+
 /* pdlang_ext_call with float arguments, and the hooks of this one call: `outf` gets each message the method sends out of an
  * outlet (floats only; another shape is dropped with one post), `pr` each post. Both get `ud`. A call inside a hook (the
  * downstream reaching another instance) runs with its own hooks and the caller's are back when it returns. */
 int pdlang_ext_call_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc, const float *argv)
 {
-    t_atom a[64];
+    t_atom a[PDLANG_EXT_CALL_MAX];
     int i, r;
     pdlang_ext_outf_fn oo = S.cout;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
     if (argc < 0) argc = 0;
-    if (argc > 64) argc = 64;
+    if (argc > PDLANG_EXT_CALL_MAX) return 0;
     for (i = 0; i < argc; i++) SETFLOAT(&a[i], (t_float)argv[i]);
     S.cout = outf; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_call(inst, method, argc, a);

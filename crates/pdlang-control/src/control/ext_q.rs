@@ -21,6 +21,8 @@
 //!   `ft1`); a `floatinlet_new` inlet (`rdiv`'s right inlet) takes a float, or a list of one, as a write into the
 //!   object ([`EXT_INLET_METHOD`]: no method runs, nothing is sent) and drops any other message as Pd's `inlet_wrong`
 //!   does; any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
+//! * a call carries at most [`EXT_CALL_MAX_FLOATS`] (256) floats, the shim's call buffer; a longer message is refused
+//!   naming the class ([`PD_EXT_LIST_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
 //!   sends more is not lowered);
 //! * a message with no method for it (a bang into a class with no bang, list or anything method) changes nothing: Pd
@@ -49,6 +51,14 @@ pub(crate) const PD_EXT_REENTER_REFUSAL: &str = "a message reaching a C external
 pub(crate) const PD_EXT_INLET_REFUSAL: &str =
     "a message into an inlet other than the first of a C external is not \
      lowered in libpd / pdlang mode";
+/// The most floats one call of a C external carries: the shim's call buffer holds this many (`pdlang_ext_call_f`), which is
+/// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
+/// externals/shim/pdshim.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
+pub(crate) const EXT_CALL_MAX_FLOATS: usize = 256;
+/// A message with more floats than one call carries ([`EXT_CALL_MAX_FLOATS`]).
+pub(crate) const PD_EXT_LIST_REFUSAL: &str =
+    "a message of more than 256 floats into a C external (the shim's call \
+     buffer holds 256: a call of a longer list cannot run) is not lowered in libpd / pdlang mode";
 /// An outlet whose message shape the queue does not build.
 pub(crate) const PD_EXT_OUTLET_REFUSAL: &str =
     "a connection from an outlet of a C external that does not send a float \
@@ -416,6 +426,9 @@ impl<'a> QSim<'a> {
             Some(m) => m,
             None => return Ok(()),
         };
+        if args.len() > EXT_CALL_MAX_FLOATS {
+            return Err(cerr(n, PD_EXT_LIST_REFUSAL));
+        }
         let inst = *self
             .ext_inst
             .get(&node)

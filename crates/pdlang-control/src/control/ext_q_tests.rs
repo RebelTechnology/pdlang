@@ -3,8 +3,8 @@
 //! running the real `choice` are the `p259` rows of the `externals-pd` leg.
 use super::super::*;
 use super::{
-    ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, PD_EXT_MSG_REFUSAL,
-    PD_EXT_REENTER_REFUSAL,
+    ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, EXT_CALL_MAX_FLOATS,
+    PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 
@@ -573,15 +573,17 @@ fn each_of_the_nine_control_classes_is_refused_by_name_in_hvcc_mode() {
     }
 }
 
-/// The `floatinlet_new` inlets of the control classes, (class box, inlet): the right inlet of `rdiv`, `rminus`, `poltocar`
-/// and `cartopol` and both right inlets of `split`.
-const FLOAT_INLETS: [(&str, usize); 6] = [
+/// The `floatinlet_new` inlets of the control classes, (class box, inlet): the right inlet of `rdiv`, `rminus`, `poltocar`,
+/// `cartopol`, `maximum` and `minimum` and both right inlets of `split`.
+const FLOAT_INLETS: [(&str, usize); 8] = [
     ("rdiv 2", 1),
     ("rminus 2", 1),
     ("poltocar", 1),
     ("cartopol", 1),
     ("split 1 5", 1),
     ("split 1 5", 2),
+    ("maximum 3", 1),
+    ("minimum 3", 1),
 ];
 
 /// The class of a box text.
@@ -647,12 +649,21 @@ fn any_other_message_into_a_floatinlet_inlet_is_dropped_not_refused() {
     }
 }
 
-/// A list of two floats into the MAIN inlet of a class with more than one inlet stays refused by name: Pd's `obj_list`
-/// would write the second float into the next inlet, which a call of the main inlet's method does not.
+/// A list of two floats into the MAIN inlet of a class with more than one inlet and no `list` method stays refused by
+/// name: Pd's `obj_list` would write the second float into the next inlet, which a call of the main inlet's method does
+/// not. (`maximum` and `minimum` have a `list` method, which takes the whole list.)
 #[test]
 fn a_list_of_floats_into_the_main_inlet_of_a_class_with_floatinlets_is_refused_by_name() {
     for (obj, _) in FLOAT_INLETS {
         let class = class_of(obj);
+        if ext_class(class)
+            .unwrap()
+            .methods
+            .iter()
+            .any(|m| m == "list")
+        {
+            continue;
+        }
         let e = refusal(&pt(&chain_of(obj, "0.5 0.25"), CompatMode::Libpd));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
@@ -1003,7 +1014,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 45);
+    assert_eq!(all.len(), 47);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -1128,5 +1139,177 @@ fn each_of_the_three_control_classes_is_refused_by_name_in_hvcc_mode() {
             "{}",
             class
         );
+    }
+}
+
+/// The two classes of the seventh batch: a `list` of up to 256 floats, two outlets (the index, then the value).
+const LISTS: [&str; 2] = ["maximum", "minimum"];
+
+/// The floats of the first [`QStmt::ExtCall`] in the first target's body, as constants.
+fn first_call_args(q: &QueuePlan) -> Vec<f32> {
+    q.targets[0]
+        .body
+        .iter()
+        .find_map(|s| match s {
+            QStmt::ExtCall { args, .. } => Some(
+                args.iter()
+                    .map(|a| match a {
+                        QV::K(x) => *x,
+                        other => panic!("not a constant: {:?}", other),
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .expect("a call")
+}
+
+/// `n` floats `1 2 3 ...` as the text of a message.
+fn floats_text(n: usize) -> String {
+    (1..=n).map(|k| k.to_string()).collect::<Vec<_>>().join(" ")
+}
+
+/// A float into `maximum` / `minimum` is a call of the float method and a bang one of the bang method, each with an arm
+/// for both outlets; a list of floats, one float or none, is one call of the `list` method (slot 3) with every float, and
+/// a `list` message of one float is the list method too (Pd's `float` method of the class is for a float message only).
+#[test]
+fn maximum_and_minimum_lower_a_float_a_bang_and_a_list_to_their_own_methods() {
+    for class in LISTS {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for obj in [
+                class.to_string(),
+                format!("{} 3", class),
+                format!("{} -2", class),
+            ] {
+                for (msg, method, args) in [
+                    ("1.5", 1, vec![1.5]),
+                    ("bang", 0, vec![]),
+                    ("list 4 7 5", 3, vec![4.0, 7.0, 5.0]),
+                    ("4 7 5", 3, vec![4.0, 7.0, 5.0]),
+                    ("list 4", 3, vec![4.0]),
+                    ("list", 3, vec![]),
+                ] {
+                    let q = queue(&pt(&rig_of(&obj, class, msg, 0), mode))
+                        .unwrap_or_else(|e| panic!("`{}` {}: {}", obj, msg, e));
+                    assert_eq!(
+                        ext_calls_of(&q),
+                        vec![(method, vec![0, 1])],
+                        "{} {}",
+                        obj,
+                        msg
+                    );
+                    assert_eq!(first_call_args(&q), args, "{} {}", obj, msg);
+                    assert_eq!(q.exts[0].creation.len(), obj.split(' ').count() - 1);
+                }
+            }
+        }
+    }
+}
+
+/// The shim's call buffer holds 256 floats: a list of 256 into `maximum` or `minimum` is one call with 256 arguments (the
+/// last float stays the last), and 257 is refused at build time naming the class and the cap. The constant is the C one.
+#[test]
+fn a_list_of_256_floats_is_a_call_with_256_args_and_257_is_refused_naming_the_class() {
+    let c = include_str!("../../../../externals/shim/pdshim.c");
+    assert!(
+        c.contains(&format!(
+            "#define PDLANG_EXT_CALL_MAX {}\n",
+            EXT_CALL_MAX_FLOATS
+        )),
+        "the shim's PDLANG_EXT_CALL_MAX is not {}",
+        EXT_CALL_MAX_FLOATS
+    );
+    assert_eq!(EXT_CALL_MAX_FLOATS, 256);
+    assert!(PD_EXT_LIST_REFUSAL.contains(&EXT_CALL_MAX_FLOATS.to_string()));
+    for class in LISTS {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for n in [64, 65, 128, 255, 256] {
+                let q = queue(&pt(&chain_of(class, &floats_text(n)), mode)).expect("lowers");
+                let args = first_call_args(&q);
+                assert_eq!(
+                    (ext_calls_of(&q)[0].0, args.len()),
+                    (3, n),
+                    "{} {}",
+                    class,
+                    n
+                );
+                assert_eq!(args[n - 1], n as f32, "{} {}", class, n);
+            }
+            for n in [257, 300, 1000] {
+                for msg in [floats_text(n), format!("list {}", floats_text(n))] {
+                    let e = refusal(&pt(&chain_of(class, &msg), mode));
+                    assert!(
+                        e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_LIST_REFUSAL),
+                        "{} {}: {}",
+                        class,
+                        n,
+                        e
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The cap is on the floats a call carries, not on the message: a list of 300 floats into a class that takes the first
+/// atom (`acos`, Pd's `obj_list`) is a call of one float, and a method of the table takes the whole list as arguments.
+#[test]
+fn the_cap_counts_the_floats_of_the_call_not_those_of_the_message() {
+    let q = queue(&pt(&chain_of("acos", &floats_text(300)), CompatMode::Libpd)).expect("lowers");
+    assert_eq!(first_call_args(&q), vec![1.0]);
+    assert!(refusal(&pt(
+        &rig_of("mean", "mean", &floats_text(257), 0),
+        CompatMode::Libpd
+    ))
+    .contains(PD_EXT_LIST_REFUSAL));
+}
+
+/// The right inlet of `maximum` / `minimum` is a write of the test value, and the list into the main inlet is run after
+/// it: the calls come in the order they are sent, the write first, whatever the main inlet's list holds.
+#[test]
+fn maximum_and_minimum_take_the_test_value_as_a_write_and_run_outlet_1_before_outlet_0() {
+    for class in LISTS {
+        let body = "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X msg 0 0 list 7 3 9;\n#X obj 0 0 CLASS 1;\n\
+                    #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n\
+                    #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n\
+                    #X connect 3 0 4 0;\n#X connect 3 1 5 0;\n"
+            .replace("CLASS", class);
+        let q = queue(&pt(&body, CompatMode::Pdlang)).expect("lowers");
+        let (calls, out) = calls_and_prints(&q, |m, a| {
+            if m == 3 {
+                vec![(1, vec![a.len() as f32]), (0, vec![a[0]])]
+            } else {
+                Vec::new()
+            }
+        });
+        assert_eq!(
+            calls,
+            vec![
+                (0, EXT_INLET_METHOD + 1, vec![2.0]),
+                (0, 3, vec![7.0, 3.0, 9.0])
+            ],
+            "{}",
+            class
+        );
+        assert_eq!(out, vec!["@0 o1: 3", "@0 o0: 7"], "{}", class);
+    }
+}
+
+/// hvcc mode has no C externals: `maximum` and `minimum` are refused with the class named, a list or a write included.
+#[test]
+fn maximum_and_minimum_are_refused_by_name_in_hvcc_mode() {
+    for class in LISTS {
+        for p in [
+            pt(&chain_of(class, "1.5"), CompatMode::Hvcc),
+            pt(&chain_of(class, "1 2 3"), CompatMode::Hvcc),
+            pt(&rig_of(class, class, "1.5", 1), CompatMode::Hvcc),
+        ] {
+            let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
+            assert!(
+                e.contains(&format!("`{}`", class)) && e.contains("is not lowered by pdlang"),
+                "{}",
+                e
+            );
+        }
     }
 }
