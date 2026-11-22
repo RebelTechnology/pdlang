@@ -888,6 +888,62 @@ fn the_cyclone_audio_batch_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode(
     }
 }
 
+/// `svf~` (three signal inlets, four signal outlets), `scale~` (six inlets) and `trapezoid~` (three inlets): the pd modes
+/// lower each box, with its arguments or with none, every outlet read (`svf~`'s last two through a `+~`), and hvcc mode has no such class, so
+/// it refuses it as an unknown one.
+#[test]
+fn ext_svf_scale_trapezoid_compile_in_the_pd_modes_and_are_unknown_in_hvcc_mode() {
+    for (class, boxes, outlets) in [
+        ("svf~", ["svf~", "svf~ 100 0.5"], 4),
+        ("scale~", ["scale~", "scale~ 0 127 0 1 2"], 1),
+        ("trapezoid~", ["trapezoid~", "trapezoid~ 0.2 0.8"], 1),
+    ] {
+        for text in boxes {
+            let d = Dir::new("ext_svf_scale_trapezoid");
+            let mut src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n", text);
+            // the outlets past the second go through a `+~` into the first `dac~` inlet
+            if outlets > 2 {
+                src.push_str("#X obj 130 90 +~;\n");
+            }
+            src.push_str("#X connect 0 0 1 0;\n");
+            if outlets > 2 {
+                src.push_str("#X connect 3 0 2 0;\n");
+            }
+            for o in 0..outlets {
+                if o < 2 {
+                    src.push_str(&format!("#X connect 1 {} 2 {};\n", o, o));
+                } else {
+                    src.push_str(&format!("#X connect 1 {} 3 {};\n", o, o - 2));
+                }
+            }
+            d.write("l.pd", &src);
+            for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+                let mut args = vec!["l.pd", "-o", "x.o"];
+                if let Some(m) = mode {
+                    args.push(m);
+                }
+                let (rc, _, err) = drive_in(&d, &args);
+                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
+            }
+            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+            assert_eq!(rc, 1, "{}", text);
+            assert!(out.is_empty());
+            // the text the class had before the pd modes lowered it (a spelling suggestion may sit between the lines)
+            assert!(
+                err.starts_with(&format!(
+                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
+                    class, text
+                )),
+                "{}",
+                err
+            );
+            assert!(err.contains("note: object 1 at canvas position (30, 70)"));
+            assert!(!err.contains("does not lower"), "{}", err);
+            assert!(!d.files().contains(&"y.o".to_string()));
+        }
+    }
+}
+
 /// A message into an inlet of a lowered external that is not a float is a method call, refused naming the class and
 /// pointing at the message box's connection.
 #[test]

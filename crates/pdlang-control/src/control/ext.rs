@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 48] = [
+const DESCRIPTORS: [&str; 51] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/accum.desc"),
@@ -61,9 +61,12 @@ const DESCRIPTORS: [&str; 48] = [
     include_str!("../../../../externals/descriptors/rminus.desc"),
     include_str!("../../../../externals/descriptors/rminus~.desc"),
     include_str!("../../../../externals/descriptors/round~.desc"),
+    include_str!("../../../../externals/descriptors/scale~.desc"),
     include_str!("../../../../externals/descriptors/sinh.desc"),
     include_str!("../../../../externals/descriptors/split.desc"),
+    include_str!("../../../../externals/descriptors/svf~.desc"),
     include_str!("../../../../externals/descriptors/thresh~.desc"),
+    include_str!("../../../../externals/descriptors/trapezoid~.desc"),
     include_str!("../../../../externals/descriptors/triangle~.desc"),
     include_str!("../../../../externals/descriptors/trough.desc"),
     include_str!("../../../../externals/descriptors/trunc~.desc"),

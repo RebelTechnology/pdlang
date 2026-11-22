@@ -47,7 +47,7 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_forty_eight_committed_descriptors_parse() {
+fn the_fifty_one_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
@@ -92,16 +92,19 @@ fn the_forty_eight_committed_descriptors_parse() {
             "rminus",
             "rminus~",
             "round~",
+            "scale~",
             "sinh",
             "split",
+            "svf~",
             "thresh~",
+            "trapezoid~",
             "triangle~",
             "trough",
             "trunc~",
             "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 48);
+    assert_eq!(DESCRIPTORS.len(), 51);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -112,7 +115,7 @@ fn the_forty_eight_committed_descriptors_parse() {
 
 #[test]
 fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_ones_outlet() {
-    assert_eq!(crate::control::PD_LOWERED_EXTERNALS.len(), 28);
+    assert_eq!(crate::control::PD_LOWERED_EXTERNALS.len(), 31);
     for name in crate::control::PD_LOWERED_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
         assert_eq!(c.name, name);
