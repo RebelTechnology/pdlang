@@ -74,7 +74,10 @@ cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by
 `MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
 64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
 measurement is a host program that includes `pdshim.c`, runs the `<class>_setup` of all 56 classes in one shim, then creates one
-instance of each and runs its `dsp` method):
+instance of each and runs its `dsp` method). `harness/ext_pool_check.sh` is that measurement as a check: it reads the `-D` values out
+of the `arm` case of `externals/build.sh`, prints each pool's measured use against its value, and exits 1 naming a pool the 56 classes
+outgrow (the object pool, the symbols and their characters, the methods of one class, the signals and the chain words of one instance;
+the heap is an information line, as below), so a class added later cannot silently outgrow a pool. The `extlib` leg runs it:
 
 | Pool (arm sizes) | native, wasm32 | arm | The use it holds |
 |---|---|---|---|
