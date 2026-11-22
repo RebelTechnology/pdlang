@@ -47,7 +47,7 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_forty_seven_committed_descriptors_parse() {
+fn the_forty_eight_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
@@ -71,6 +71,7 @@ fn the_forty_seven_committed_descriptors_parse() {
             "deltaclip~",
             "delta~",
             "downsamp~",
+            "linedrive",
             "lores~",
             "lrshift~",
             "maximum",
@@ -100,7 +101,7 @@ fn the_forty_seven_committed_descriptors_parse() {
             "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 47);
+    assert_eq!(DESCRIPTORS.len(), 48);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -144,7 +145,7 @@ fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_
 
 #[test]
 fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_float_outlets() {
-    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 19);
+    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 20);
     for name in crate::control::PD_LOWERED_CONTROL_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
         assert_eq!(c.name, name);
@@ -154,19 +155,19 @@ fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and
             "{}",
             name
         );
-        // every outlet sends a float; `peak` and `trough` have three, `mean`, `poltocar`, `cartopol`, `split`, `maximum` and
-        // `minimum` two, the others one
+        // every outlet sends a float, except `linedrive`'s one, which sends a list of two; `peak` and `trough` have three,
+        // `mean`, `poltocar`, `cartopol`, `split`, `maximum` and `minimum` two, the others one
         let outlets = match name {
             "peak" | "trough" => 3,
             "mean" | "poltocar" | "cartopol" | "split" | "maximum" | "minimum" => 2,
             _ => 1,
         };
-        assert_eq!(
-            c.outlets,
-            vec![Let::Control(Some("float".to_string())); outlets],
-            "{}",
-            name
-        );
+        let kind = if name == "linedrive" {
+            Let::Control(Some("list2".to_string()))
+        } else {
+            Let::Control(Some("float".to_string()))
+        };
+        assert_eq!(c.outlets, vec![kind; outlets], "{}", name);
         assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
         assert!(c.sends.is_some(), "{}", name);
         assert!(
@@ -338,6 +339,53 @@ fn a_malformed_let_token_is_refused() {
         text_of("peakamp~"),
         "inlets",
         "inlets             s c:ft1 c"
+    ))
+    .is_ok());
+}
+
+#[test]
+fn a_list_outlet_carries_its_length_two_to_sixty_four() {
+    let with_outlet = |tok: &str| {
+        parse_descriptor(&with_line(
+            text_of("linedrive"),
+            "outlets",
+            &format!("outlets            {}", tok),
+        ))
+    };
+    // the committed one: a list of two floats
+    let c = ext_class("linedrive").unwrap();
+    assert_eq!(c.outlets[0].list_len(), Some(2));
+    assert_eq!(Let::Control(Some("float".to_string())).list_len(), None);
+    assert_eq!(Let::Control(None).list_len(), None);
+    assert_eq!(Let::Signal.list_len(), None);
+    // both ends of the range parse
+    assert_eq!(
+        with_outlet("c:list2").unwrap().outlets[0].list_len(),
+        Some(2)
+    );
+    assert_eq!(
+        with_outlet("c:list64").unwrap().outlets[0].list_len(),
+        Some(64)
+    );
+    // a length past the shim's outlet hook buffer (64), a one-atom list, no length, a zero or non-decimal one are refused
+    for bad in [
+        "c:list65", "c:list1", "c:list0", "c:list", "c:list02", "c:list+2", "c:list2x", "c:listx",
+        "c:list-2",
+    ] {
+        assert_eq!(
+            with_outlet(bad).unwrap_err(),
+            format!(
+                "descriptor of `linedrive`: key `outlets`: malformed list outlet `{}` (expected `c:list<N>`, N the atoms of \
+                 every list it sends, 2 to 64)",
+                bad
+            )
+        );
+    }
+    // an inlet token is no outlet type: `c:list` there is a forwarded selector
+    assert!(parse_descriptor(&with_line(
+        text_of("linedrive"),
+        "inlets",
+        "inlets             c c:list"
     ))
     .is_ok());
 }

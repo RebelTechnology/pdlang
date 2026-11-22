@@ -2123,6 +2123,53 @@ fn the_fifth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
     }
 }
 
+const CYCLONE_CONTROL_BATCH_6: [(&str, &[&str]); 1] = [(
+    "linedrive",
+    &["linedrive", "linedrive 10 20", "linedrive 10 20 1.5 5"],
+)];
+
+/// The cyclone control class `linedrive` (its one outlet sends a list of two floats, which the queue lowers as an arm of
+/// two floats; the right inlet is a write into the object): the pd modes lower each box, with its arguments or without,
+/// through the run-time queue.
+#[test]
+fn the_sixth_cyclone_control_batch_compiles_in_the_pd_modes() {
+    let d = Dir::new("ext_control_batch_6");
+    for (_, boxes) in CYCLONE_CONTROL_BATCH_6 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            for mode in ["libpd", "pdlang"] {
+                let (rc, out, err) =
+                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+                assert!(out.is_empty(), "{}", out);
+            }
+        }
+    }
+}
+
+/// hvcc mode has no C externals: `linedrive` is an unknown class there.
+#[test]
+fn the_sixth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_control_batch_6_hvcc");
+    for (class, boxes) in CYCLONE_CONTROL_BATCH_6 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 1, "{}", obj);
+            assert!(out.is_empty());
+            assert!(
+                err.contains(&format!(
+                    "p.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
+                "{}",
+                err
+            );
+            assert!(!err.contains("externals"), "{}", err);
+        }
+    }
+}
+
 /// A list of 256 floats (the shim's call buffer, cyclone's bound) from a message box into `maximum` / `minimum` compiles in
 /// the pd modes; one of 257 is refused at build time naming the class and the cap, and a float into the right inlet of
 /// either compiles (a write into the object). A cyclone control class's list never reaches the shim truncated.

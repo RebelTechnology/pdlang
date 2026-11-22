@@ -2,9 +2,15 @@
 //!
 //! A message into a control inlet of a box of a class in [`PD_LOWERED_CONTROL_EXTERNALS`] is a [`QStmt::ExtCall`]: the
 //! compiled patch calls the class's method through the shim, and what the external sends out of an outlet while it runs
-//! (`outlet_float`) runs the outlet's downstream at once, depth first, as Pd's `outlet_float` does
+//! (`outlet_float`, `outlet_list`) runs the outlet's downstream at once, depth first, as Pd's `outlet_float` does
 //! (`src/m_obj.c:601-610`). The downstream of each connected outlet is generated here as an arm of the statement, so
 //! every analysis of a dispatch body sees it.
+//!
+//! What an outlet sends is read from the descriptor's outlet token: `c:float` is one float, `c:list<N>` (`c:list2` of
+//! `linedrive`) a list of exactly N floats, which the arm binds to N consecutive locals and sends downstream as one list
+//! message. The shim's outlet hook carries the atoms of a message, not its kind, so a one-atom `outlet_list` and an
+//! `outlet_float` look alike, which Pd's `pd_defaultlist` treats alike downstream as well. An outlet of another type
+//! that is connected is refused ([`PD_EXT_OUTLET_REFUSAL`]).
 //!
 //! The method is picked at build time with Pd's own rules for a message the class has no exact method for
 //! (`src/m_class.c:298-415`, `pd_defaultbang` / `pd_defaultfloat` / `pd_defaultlist`): a bang becomes an empty list for
@@ -449,8 +455,8 @@ impl<'a> QSim<'a> {
         )
     }
 
-    /// The arms of a call of the external box `node`: the downstream of each connected outlet, with the sent float bound
-    /// to the arm's local.
+    /// The arms of a call of the external box `node`: the downstream of each connected outlet, with the sent floats bound
+    /// to the arm's consecutive locals (one for a `float` outlet, N for a `list<N>` one) and sent on as one message.
     fn ext_arms(
         &mut self,
         node: usize,
@@ -464,29 +470,31 @@ impl<'a> QSim<'a> {
             if !wired {
                 continue;
             }
-            if *kind != Let::Control(Some("float".to_string())) {
-                return Err(cerr(n, PD_EXT_OUTLET_REFUSAL));
-            }
+            // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 2 to
+            // `LIST_OUTLET_MAX`): the arm binds one local per float and sends them all on as one message.
+            let nfloats = if *kind == Let::Control(Some("float".to_string())) {
+                1
+            } else {
+                kind.list_len()
+                    .ok_or_else(|| cerr(n, PD_EXT_OUTLET_REFUSAL))?
+            };
             let param = self.nloc;
-            self.nloc += 1;
+            self.nloc += nfloats as u32;
+            let msg: Vec<QAtom> = (0..nfloats as u32)
+                .map(|i| QAtom::F(QV::L(param + i)))
+                .collect();
             let mut body = Vec::new();
             BUSY.with(|b| b.borrow_mut().push(node));
             // A loop header outside the arm cannot be jumped to from the external's callback: the arm starts with no
             // active key, so a recursion through the external unrolls into the size refusal instead.
             let active = std::mem::take(&mut self.active);
-            let r = self.emit(
-                node,
-                outlet,
-                &[QAtom::F(QV::L(param))],
-                &mut body,
-                depth + 1,
-            );
+            let r = self.emit(node, outlet, &msg, &mut body, depth + 1);
             self.active = active;
             BUSY.with(|b| b.borrow_mut().pop());
             r?;
             arms.push(QExtArm {
                 outlet: outlet as u32,
-                nfloats: 1,
+                nfloats: nfloats as u32,
                 param,
                 body,
             });

@@ -1014,7 +1014,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 47);
+    assert_eq!(all.len(), 48);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -1311,5 +1311,144 @@ fn maximum_and_minimum_are_refused_by_name_in_hvcc_mode() {
                 e
             );
         }
+    }
+}
+
+/// The arms of the first [`QStmt::ExtCall`] in the first target's body as (outlet, floats, first local).
+fn arms_of_first_call(q: &QueuePlan) -> Vec<(u32, u32, u32)> {
+    q.targets[0]
+        .body
+        .iter()
+        .find_map(|s| match s {
+            QStmt::ExtCall { arms, .. } => Some(
+                arms.iter()
+                    .map(|a| (a.outlet, a.nfloats, a.param))
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .expect("a call")
+}
+
+/// `[loadbang] -> [msg] -> [linedrive 10 20] -> [unpack f f]` with a `[print]` on each outlet of the unpack.
+fn linedrive_unpack(msg: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 linedrive 10 20;\n#X obj 0 0 unpack f f;\n\
+         #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n",
+        msg
+    )
+}
+
+/// The one outlet of `linedrive` is `c:list2`: a connected outlet becomes an arm of two floats bound to two consecutive
+/// locals, and the downstream receives the whole list, as one message to a `[print]` and as two floats out of an
+/// `[unpack f f]` (right to left). An outlet with nothing connected has no arm.
+#[test]
+fn linedrive_list_outlet_is_an_arm_of_two_floats_and_the_downstream_receives_both() {
+    let list_of_two: fn(u32, &[f32]) -> Sent = |_, a| vec![(0, vec![a[0] * 2.0, 9.0])];
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let c = ext_class("linedrive").expect("described");
+        assert_eq!(c.outlets[0].list_len(), Some(2));
+        let q = queue(&pt(&chain_of("linedrive 10 20", "5"), mode)).expect("lowers");
+        assert_eq!(q.exts[0].class, "linedrive");
+        let arms = arms_of_first_call(&q);
+        assert_eq!(arms.len(), 1, "{:?}", mode);
+        assert_eq!((arms[0].0, arms[0].1), (0, 2), "{:?}", mode);
+        // the print receives the list, whole
+        let (calls, out) = calls_and_prints(&q, list_of_two);
+        assert_eq!(calls, vec![(0, 1, vec![5.0])], "{:?}", mode);
+        assert_eq!(out, vec!["@0 out: 10 9"], "{:?}", mode);
+        // the two locals are the two atoms: `unpack` sends the second, then the first
+        let q = queue(&pt(&linedrive_unpack("5"), mode)).expect("lowers");
+        assert_eq!(arms_of_first_call(&q).len(), 1);
+        let (_, out) = calls_and_prints(&q, list_of_two);
+        assert_eq!(out, vec!["@0 o1: 9", "@0 o0: 10"], "{:?}", mode);
+        // the next arm of a patch starts past the two locals: two boxes in a row use four
+        let two = "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 linedrive 10 20;\n#X obj 0 0 linedrive 10 20;\n\
+                   #X obj 0 0 print a;\n#X obj 0 0 print b;\n\
+                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 5 0;\n";
+        let q = queue(&pt(two, mode)).expect("lowers");
+        let (calls, mut out) = calls_and_prints(&q, |_, a| vec![(0, vec![a[0], a[0] + 1.0])]);
+        assert_eq!(calls.len(), 2);
+        out.sort();
+        assert_eq!(out, vec!["@0 a: 5 6", "@0 b: 5 6"], "{:?}", mode);
+    }
+    // nothing connected to the outlet: the call has no arm
+    let p = pt(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 linedrive 10 20;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        CompatMode::Libpd,
+    );
+    let q = queue(&p).expect("lowers");
+    assert_eq!(arms_of_first_call(&q), vec![]);
+}
+
+/// A list of two or more floats into the main inlet of `linedrive` is refused (Pd's `obj_list` would send the rest to the
+/// right inlet, which is not lowered), a list of one float is a call of the float method (slot 1), a `list` message of
+/// one float too, and a float or a bang resolve as for every class with a float method and no list method.
+#[test]
+fn a_list_of_two_floats_into_linedrive_is_refused_and_a_list_of_one_is_a_float_call() {
+    let c = ext_class("linedrive").expect("described");
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
+    assert_eq!(m(&[f(1.0), f(2.0)]), Err(PD_EXT_MSG_REFUSAL));
+    assert_eq!(m(&[s("list"), f(1.0), f(2.0)]), Err(PD_EXT_MSG_REFUSAL));
+    assert_eq!(m(&[s("list"), f(1.0)]), Ok(Some((1, 1))));
+    assert_eq!(m(&[f(1.0)]), Ok(Some((1, 1))));
+    // a bang has no method (Pd posts `no method for 'bang'` and changes nothing; pdlang posts nothing)
+    assert_eq!(m(&[QAtom::Bang]), Ok(None));
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = refusal(&pt(&chain_of("linedrive 10 20", "1 2"), mode));
+        assert!(
+            e.contains("`linedrive`") && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+        let q = queue(&pt(&chain_of("linedrive 10 20", "list 3"), mode)).expect("lowers");
+        let (calls, _) = calls_and_prints(&q, |_, _| Vec::new());
+        assert_eq!(calls, vec![(0, 1, vec![3.0])], "{:?}", mode);
+    }
+}
+
+/// The right inlet of `linedrive` is a `floatinlet_new` one: a float is a write (no method, nothing sent), then the next
+/// float into the main inlet sends the list with the delay written.
+#[test]
+fn a_float_into_the_right_inlet_of_linedrive_is_a_write_and_the_list_carries_it() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X msg 0 0 5;\n#X obj 0 0 linedrive 10 20;\n#X obj 0 0 print out;\n\
+                #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+    let q = queue(&pt(body, CompatMode::Pdlang)).expect("lowers");
+    // a scripted external that keeps the written delay as the real one does
+    let (calls, out) = calls_and_prints(&q, |m, a| {
+        if m == 1 {
+            vec![(0, vec![a[0], 7.0])]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(
+        calls,
+        vec![(0, EXT_INLET_METHOD + 1, vec![7.0]), (0, 1, vec![5.0])]
+    );
+    assert_eq!(out, vec!["@0 out: 5 7"]);
+}
+
+/// hvcc mode has no C externals: `linedrive` is refused with the class named, its right inlet included.
+#[test]
+fn linedrive_is_refused_by_name_in_hvcc_mode() {
+    for p in [
+        pt(&chain_of("linedrive", "1.5"), CompatMode::Hvcc),
+        pt(&chain_of("linedrive 10 20 1.5 5", "1.5"), CompatMode::Hvcc),
+        pt(
+            &rig_of("linedrive", "linedrive", "1.5", 1),
+            CompatMode::Hvcc,
+        ),
+    ] {
+        let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
+        assert!(
+            e.contains("`linedrive`") && e.contains("is not lowered by pdlang"),
+            "{}",
+            e
+        );
     }
 }

@@ -4,7 +4,7 @@ library            cyclone 9bc7fd1  cyclone_objects/binaries/control/linedrive.c
 pd                 0.56-5 f009fd8d  shim 1
 creation           A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT A_DEFFLOAT
 inlets             c c:float
-outlets            c:list
+outlets            c:list2
 methods            float
 size               120
 heap_ctor          const 0
