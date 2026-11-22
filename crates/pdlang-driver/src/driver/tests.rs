@@ -1921,7 +1921,10 @@ fn the_cyclone_control_batch_is_unknown_in_hvcc_mode() {
             assert_eq!(rc, 1, "{}", obj);
             assert!(out.is_empty());
             assert!(
-                err.contains(&format!("p.pd:6:15: error: unknown object class '{}'", class)),
+                err.contains(&format!(
+                    "p.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
                 "{}",
                 err
             );

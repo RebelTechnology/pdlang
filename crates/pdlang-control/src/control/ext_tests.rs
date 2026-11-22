@@ -134,7 +134,8 @@ fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_
 }
 
 #[test]
-fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_one_float_outlet() {
+fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_one_float_outlet()
+{
     assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 10);
     for name in crate::control::PD_LOWERED_CONTROL_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
@@ -148,7 +149,11 @@ fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and
         assert_eq!(c.outlets, vec![Let::Control(Some("float".to_string()))]);
         assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
         assert!(c.sends.is_some(), "{}", name);
-        assert!(!crate::control::PD_LOWERED_EXTERNALS.contains(&name), "{}", name);
+        assert!(
+            !crate::control::PD_LOWERED_EXTERNALS.contains(&name),
+            "{}",
+            name
+        );
     }
     // `rdiv` / `rminus` make their right inlet with `floatinlet_new`: the descriptor names the selector `float`, which is
     // one of the class's own slots and no forwarded method
