@@ -45,14 +45,14 @@ K = methods hvcc does not skip).
 
 | supported.md section | rows | hvcc generates C | hvcc mode lowers (of those) | hvcc mode refuses (of those) |
 |---|---|---|---|---|
-| Message Objects | 108 | 108 | 107 | 1 |
+| Message Objects | 108 | 108 | 108 | 0 |
 | Signal Objects | 67 | 67 | 66 | 1 |
 | Cyclone | 26 | 26 | 26 | 0 |
 | Other externals | 3 | 2 | 2 | 0 |
 | Supported Abstractions | 10 | 3 | 3 | 0 |
-| **total** | **214** | **206** | **204** | **2** |
+| **total** | **214** | **206** | **205** | **1** |
 
-Of the 204 lowered rows, 203 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
+Of the 205 lowered rows, 204 lower plainly (`noise~` and `random` with the default seeds) and `log` only on the
 run-time queue route. Cycle 164 (w1-hvtabread, D7 step 3) lowered `tabread~` and `tabread4~` (hvcc's own libs/pd graphs,
 `lower/resolve.rs` `resolve_hv_tabread`; gated vs hvcc in `tabsig-hv`). Cycle 165 (w1-hvtabwrite, D7 step 3) lowered
 `tabwrite~` (libs/pd/tabwrite~.pd's control part on the run-time queue, `QSim::send_hv_tabw`, and
@@ -80,12 +80,11 @@ none: `FileNotFoundError`) and the seven ELSE abstractions `else/above`, `else/a
 `else/sysrt.in`, `else/sysrt.out`, `else/trig2bang` (neither hvcc nor Pd ships them: hvcc "Don't know how to parse
 object", pdlang `unknown`). They need the user's abstraction or model; pdlang refuses `pdnam~` as an unsupported class.
 
-## 3. Where pdlang refuses what hvcc compiles (2 rows), by cause
+## 3. Where pdlang refuses what hvcc compiles (1 row), by cause
 
 | cause | rows | pdlang's first error (abridged) | backlog item |
 |---|---|---|---|
 | signal-rate table objects | `tabplay~` | done outlet into a control object: "signal edge from `tabplay~` outlet 1 into the control object `print`: B97, hvcc's done bang, is a signal-to-control dispatch pdlang does not lower in hvcc mode yet ..."; a driving message into its inlet 0: "message edge from `msg` into `tabplay~` inlet 0: pdlang does not lower `tabplay~` in hvcc mode yet (hvcc builds it from libs/pd/tabplay~.pd and `__tabread_stoppable~f`): it needs a run-time-queue signal target ... and the `__tabread_stoppable~f` player ..., which are one design" (see section 5 point 1 for the pieces left) | B88, B97 |
-| control classes | `poly` | "hvcc builds `poly` from its libs/pd/poly.pd body; pdlang's run-time control queue now lowers its counting loop and its same-canvas voice tables, but two shapes remain unlowered: the voice tables ... are declared in the `poly` instance's top canvas and written and read ... inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` sub-patches ...; and the per-voice scan fans a `spigot`-gated message loop across the voices into a dispatch program the queue refuses as too large" (measured by splicing poly.pd into test-poly.pd and listing the queue's refusals) | B52, B131; also the unrun test_poly vector |
 
 A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message edge into a signal-only object"
 (B13: a run-time coefficient message changes the filter); the hilbert~ census row no longer hits it because its
@@ -97,7 +96,7 @@ A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message
 
 | tests/*.py | methods | hvcc skips / comments out | D103 oracle-blocked | leg | in `full` | native | wasm |
 |---|---|---|---|---|---|---|---|
-| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row) | ctlvec-pdlang | yes | 105 of 108 (107 run) | 105 of 108 (107 run) |
+| test_control.py | 108 | test_select | test_list_store2 (documented, not run: hvcc's own emcc build prints garbage, hvN = G, hvE != G; `docs/DESIGN-control-runtime.md`; p52e, the same patch with numeric lists, is a row) | ctlvec-pdlang | yes | 106 of 108 (107 run) | 106 of 108 (107 run) |
 | test_control_expr.py | 48 | test_complex_expr2 (commented out) | - | ctlexpr | yes | 47 of 48 (47 run) | 47 of 48 (47 run) |
 | test_midi.py | 14 | test_midiin | test_midiin (`midivec --all`: hvcc's native build prints 0 of the golden's 465 lines) | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
 | test_midi_out.py | 14 | test_midiout (no golden file) | - | midivec | yes | 13 of 14 (13 run) | 13 of 14 (13 run) |
@@ -106,10 +105,10 @@ A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message
 | test_signal_expr.py | 50 | test_var_types, test_complex_expr2 (commented out) | - | sigexpr | yes | 48 of 50 (48 run) | 48 of 50 (48 run) |
 | test_speed.py | 2 | the whole module (`raise unittest.SkipTest()`) | - | bench (bench_pd.py's speed/ rows, a number, not a pass) | no | - | - |
 | test_speed_avx.py | 1 | the whole module | - | bench (the same tests/pd/speed patches) | no | - | - |
-| **total** (without the speed files) | **250** | | | | | **241 of 250 (243 run)** | **241 of 250 (243 run)** |
+| **total** (without the speed files) | **250** | | | | | **242 of 250 (243 run)** | **242 of 250 (243 run)** |
 
-The 2 methods hvcc runs that no gated leg passes: **test_poly** (`poly`, B52 / B131: refused with the inner shapes of
-libs/pd/poly.pd, section 3) and **test_list_store2** (oracle-blocked, above). The `ctlvec` leg (hvcc's side
+The 1 method hvcc runs that no gated leg passes: **test_list_store2** (oracle-blocked, above); **test_poly** (`poly`,
+lowered from hvcc's libs/pd/poly.pd, embedded in the front end) is in `ctlvec-pdlang`. The `ctlvec` leg (hvcc's side
 only, not in `full`) also finds hvcc defects: test_inlet DIFF on HV_SIMD_SSE, test_array_long and test_threshold
 crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIMD_NONE, where all three MATCH.
 
@@ -162,12 +161,18 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    changes the filter at run time, stays refused (B13; `philbert_floatmsg` / `philbert_listmsg`), as does every
    message into another signal-only object; the pd modes keep their `set` / `clear` refusal. Still open: `lop~`'s
    signal right inlet (B70).
-5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` needed four run-time queue
-   shapes in hvcc mode: a synchronous counting loop through a `spigot` (libs/pd/poly.pd's `pd count`, shape A, done)
-   and control `tabwrite` / `tabread` of `$0`-named tables written at run time (shape B, done for the same-canvas
-   case); the cycle-231 re-measure (below) found two more still open — shape C (the voice tables used cross-canvas)
-   and shape D (the voice-scan spigot loop that exceeds the dispatch cap). Only once all four are lowered can poly.pd's
-   body be spliced like the other queue abstractions and test_poly join `ctlvec-pdlang` (B131). The counting loop is measured, not lowered
+5. **The small classes**: `bitsafe~` is done (test_bitsafe is in the `cyclone` leg). `poly` is done in hvcc mode: the
+   front end builds the box from hvcc's libs/pd/poly.pd, embedded verbatim (`crates/pdlang-front/src/hvcc_poly.pd`; a
+   `poly.pd` found in the file's dir or on `-I` wins, as in hvcc), and the run-time queue lowers its body (a synchronous
+   counting loop through a `spigot`, `$0-` voice tables written and read by control `tabwrite` / `tabread` across
+   canvases). test_poly is in `ctlvec-pdlang` and the 16 rows of `harness/testdata/poly-cycle270/` (voice allocation with
+   and without stealing, a repeated pitch, a note-off of a pitch not held, velocity 0, `stop`, `clear`, `poly 1 1`,
+   `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
+   host parameters and an event) are gated against hvcc's own traces in `paramvec`; the libpd and pdlang modes refuse
+   the box as before. A host-fed `poly` whose patch also sends `clear` from a host event is refused by the run-time
+   queue as too large ("dispatch program is too large", inside `tabwrite`); with `stop` only, or load-driven, it
+   builds. The notes that follow
+   are the measurements that led there. The counting loop is measured, not lowered
    (`harness/testdata/polycount-cycle223/`): fed at load with no signal consumer it already passes (the static
    schedule simulates the finite recursion, `pc223a`-`d`); fed from a host parameter, or into a `sig~`
    (`pc223e`-`i`), the queue refuses it ("the run-time control queue dispatch program is too large (or a
@@ -288,13 +293,6 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
      synchronous spigot fan-out that inlines and blows past the cap. Folding it needs a new loop / outline recognition
      (a spigot-gated fan-out across a bounded voice count). Size: comparable to shape A (cycles 223-228). The two
      refusals are reported together by `queue-diag --all`, so shape D is present regardless of shape C.
-   Decision (step 5): neither shape is a small, independent, provable piece that lands within one task without
-   touching non-owned front-end files (C) or building a new loop shape (D), so w1-poly-splice landed only the
-   independent, safe, measured change — it sharpened `POLY_HV_REFUSAL` (`check_hv_poly`, `poly_tests.rs`) to name
-   shapes C and D exactly and to stop claiming the now-built A and B as blocking — and left `poly` refused. The
-   `hvcc-scope.tsv` census row and `test_poly`'s absence from `ctlvec-pdlang` are unchanged. `poly`'s row and refusal
-   move only once BOTH shape C (cross-canvas voice tables) and shape D (the voice-scan spigot loop) are lowered, then
-   poly.pd's body is spliced and test_poly joins `ctlvec-pdlang` (B131).
    Shape C is done (the measure above is superseded; `docs/DESIGN-control-runtime.md` section 82): the canvas test
    in `bq_hv_mtab_init` was a safety predicate, not a need of the cells. hvcc takes a table as one public name whichever
    canvas holds the `table`, `tabwrite` and `tabread` boxes (hvcc native and emcc print the same trace on all five
@@ -307,9 +305,8 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    refusals and then the `spigot`'s `@hv __if` "too large" refusal (listed only after `--all` removed the twelve
    boxes); on the branch it lists none (`queue: OK`, 4892 flat statements, far below `MAX_QUEUE_STMTS`; also for
    `polyx 64 1`), and the spliced abstraction prints hvcc's trace on test-poly.pd line for line (`param_vectors`: pdlang
-   native and wasm vs hvcc native and emcc). `poly` itself stays refused, with `POLY_HV_REFUSAL` saying so (census
-   204 of 206 unchanged): the box is admitted once its own rows (voice allocation with and without stealing, `stop`,
-   `clear`, `poly N 0`) are gated against hvcc.
+   native and wasm vs hvcc native and emcc). The box itself followed once its own rows were gated against hvcc
+   (census 205 of 206).
    `symbolatom` is done (B78): in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
    (`harness/forms/symbolatom.md`, `harness/testdata/symbolatom-cycle221/`). `else/popmenu` is done

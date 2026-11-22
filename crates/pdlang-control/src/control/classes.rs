@@ -171,8 +171,6 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
 /// - two extern receivers of one kind (`r <name> @hv_param` = input parameter,
 ///   `@hv_event` = input event) whose names differ only in case
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
-///
-/// Then, in hvcc mode, a `poly` box ([`check_hv_poly`]: hvcc accepts it, pdlang does not lower its body).
 pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     for n in &patch.nodes {
         // Cycle 62 (S5): a ROOT-canvas let also when the file is flattened (its nodes carry
@@ -225,37 +223,7 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
             }
         }
     }
-    check_hv_poly(patch)
-}
-
-/// Why hvcc mode still refuses `poly`: hvcc builds it from its `libs/pd/poly.pd`, whose body the run-time control
-/// queue now lowers: the counting loop (`QStmt::Loop`/`Recur`), and the voice tables `table $0-pitches`, `$0-used`,
-/// `$0-ids`, declared in the `poly` instance's top canvas and written and read by control `tabwrite` / `tabread`
-/// inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` sub-patches (`bq_hv_mtab_init` keys a table by its resolved
-/// name, whichever canvas holds the box; a sub-patch inherits its parent's `$0`). A copy of that file spliced into
-/// hvcc's test-poly.pd as a user abstraction builds on the queue with no refusal (`pdlang dev queue-diag --all`) and
-/// prints hvcc's trace line for line (`harness/param_vectors.py`). The `poly` box itself stays refused because only
-/// that one patch was measured: no row gates its voice allocation, `stop` and `clear` against hvcc yet.
-pub(crate) const POLY_HV_REFUSAL: &str = "hvcc builds `poly` from its libs/pd/poly.pd body; pdlang's run-time control \
-     queue lowers that body (its counting loop, and its voice tables `table $0-pitches`, `$0-used`, `$0-ids`, \
-     written and read by control `tabwrite` / `tabread` inside its `NoteOn` / `NoteOff` / `Stop` / `Clear` \
-     sub-patches), and a copy of it spliced in as a user abstraction printed hvcc's trace on hvcc's test-poly patch, \
-     but only that one patch was measured: the `poly` box itself is not gated against hvcc yet; not supported";
-
-/// hvcc mode: a `poly` box is refused with [`POLY_HV_REFUSAL`], before any path names a symptom of its body (libpd /
-/// pdlang mode keep their own refusal).
-pub(crate) fn check_hv_poly(patch: &Patch) -> Result<(), String> {
-    if patch.compat.follows_pd() {
-        return Ok(());
-    }
-    match patch
-        .nodes
-        .iter()
-        .find(|n| n.kind == NodeKind::Object && n.name == "poly")
-    {
-        Some(n) => Err(cerr(n, POLY_HV_REFUSAL)),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 // ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
