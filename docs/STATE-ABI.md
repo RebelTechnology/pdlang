@@ -654,7 +654,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
 | Import | Called | With |
 |---|---|---|
 | `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh shim, 64-sample blocks, the whole heap |
-| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the thirteen cyclone control classes; 0 when none allocates) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
+| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the twenty cyclone control classes; 0 when none allocates; `scale` needs 48 bytes a box) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
 | `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first); a class whose lets differ is inert (outputs stay zero) |
 | `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
@@ -668,7 +668,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
   bytes in all. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
-  the cap; the 55 lowered classes together (35 units and 20 control classes) do not fit one patch (the 35 unit classes alone are
+  the cap; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are
   past the 32 classes). The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
   (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
@@ -724,7 +724,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   the dispatch: `frame` is a three-word record on the stack (`base`, the host's `pctx`, the dispatch's `ts`) that the two
   internal hooks read, `outf` runs the downstream of the outlet the external sent a message of floats out of before the method
   goes on (depth first; the arm that runs is the one whose outlet and number of floats match the message: one float for a
-  `c:float` outlet, N for a `c:list<N>` one, `linedrive`'s `c:list2`), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
+  `c:float` outlet, N for a `c:list<N>` one, `linedrive`'s `c:list2` and `scale`'s `c:list1`), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
   as its one symbol atom. The module imports `pdlang_host_print` for it, so a patch with such a box needs the print hook
   linked, as for a `[print]`. The shim holds one global state, so the same one-ctx rule applies.
 - **The `method` of `pdlang_ext_call_f` is part of the ABI** (the module's call and the shim's `pdlang_ext_call` agree on
