@@ -28,7 +28,7 @@
 #define PDSHIM_OBJ_BYTES (1 << 14)
 #endif
 /* The tables hold one patch: 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets `inlet_new` and
- * its kin make and the outlets `outlet_new` makes, each counted alone). 45 classes are lowered (PD_LOWERED_EXTERNALS and
+ * its kin make and the outlets `outlet_new` makes, each counted alone). 47 classes are lowered (PD_LOWERED_EXTERNALS and
  * PD_LOWERED_CONTROL_EXTERNALS), so one patch cannot hold all of them; the compiler refuses a patch past a table at build
  * time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs), so the run-time refusals below are for a host that
  * builds its own patch. The whole state is `struct shim` below, one global: a class slot is sizeof(t_class) and an
