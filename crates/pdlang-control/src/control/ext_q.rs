@@ -9,8 +9,9 @@
 //! What an outlet sends is read from the descriptor's outlet token: `c:float` is one float, `c:list<N>` (`c:list2` of
 //! `linedrive`) a list of exactly N floats, which the arm binds to N consecutive locals and sends downstream as one list
 //! message. The shim's outlet hook carries the atoms of a message, not its kind, so a one-atom `outlet_list` and an
-//! `outlet_float` look alike, which Pd's `pd_defaultlist` treats alike downstream as well. An outlet of another type
-//! that is connected is refused ([`PD_EXT_OUTLET_REFUSAL`]).
+//! `outlet_float` look alike, which Pd's `pd_defaultlist` treats alike downstream as well (`scale` sends the one by a bang
+//! before any message and the other after it: its outlet is `c:list1`). An outlet of another type that is connected is
+//! refused ([`PD_EXT_OUTLET_REFUSAL`]).
 //!
 //! The method is picked at build time with Pd's own rules for a message the class has no exact method for
 //! (`src/m_class.c:298-415`, `pd_defaultbang` / `pd_defaultfloat` / `pd_defaultlist`): a bang becomes an empty list for
@@ -21,6 +22,9 @@
 //!
 //! * a message that is not a bang, a float, a list of floats or a message of a class method with float arguments (a
 //!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]);
+//! * a list of two or more floats into a class that sends a list as long as the one it got (a `list` method and a
+//!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]), and so is a message of a method in
+//!   `UNLOWERED_METHODS` (`scale`'s `classic`, [`PD_EXT_METHOD_REFUSAL`]);
 //! * a feedback path from an outlet back into the same instance is refused ([`PD_EXT_REENTER_REFUSAL`]): Pd recurses
 //!   until its stack limit, a dispatch program cannot follow it;
 //! * a message into an inlet past the first is a method call only where the inlet forwards a selector (`peakamp~`'s
@@ -57,6 +61,19 @@ pub(crate) const PD_EXT_REENTER_REFUSAL: &str = "a message reaching a C external
 pub(crate) const PD_EXT_INLET_REFUSAL: &str =
     "a message into an inlet other than the first of a C external is not \
      lowered in libpd / pdlang mode";
+/// A list of two or more floats into a class whose outlet sends a list as long as the one it got.
+pub(crate) const PD_EXT_LONG_LIST_REFUSAL: &str =
+    "a list of two or more floats into a C external that sends a list as long as the one it got \
+     (`scale` scales every float of a list) is not lowered in libpd / pdlang mode: only a float, a bang and a list \
+     of one float are";
+/// A message of a method of a class the queue does not call.
+pub(crate) const PD_EXT_METHOD_REFUSAL: &str =
+    "a message of a C external's method that is not lowered (`scale`'s `classic`, which switches \
+     it to another formula) is not lowered in libpd / pdlang mode";
+/// The methods of a described class the queue refuses to call, as (class, selector): the message is refused at build
+/// time with [`PD_EXT_METHOD_REFUSAL`]. `scale`'s `classic` selects a formula the descriptor's one-atom outlet and the
+/// rows against libpd do not cover.
+const UNLOWERED_METHODS: [(&str, &str); 1] = [("scale", "classic")];
 /// The most floats one call of a C external carries: the shim's call buffer holds this many (`pdlang_ext_call_f`), which is
 /// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
 /// externals/shim/pdshim.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
@@ -330,6 +347,10 @@ pub(crate) fn resolve_ext_msg(
     };
     let list = |fs: Vec<QV>| -> Result<Option<(u32, Vec<QV>)>, &'static str> {
         if has("list") {
+            // The outlet sends a list as long as this one, and the descriptor states the one-atom case only.
+            if fs.len() > 1 && cls.sends_the_list_it_got() {
+                return Err(PD_EXT_LONG_LIST_REFUSAL);
+            }
             return Ok(Some((3, fs)));
         }
         if fs.is_empty() && has("bang") {
@@ -363,6 +384,9 @@ pub(crate) fn resolve_ext_msg(
                 "list" => list(fs),
                 "bang" if fs.is_empty() => bang(),
                 "float" if fs.len() == 1 => float(fs[0].clone()),
+                s if UNLOWERED_METHODS.contains(&(cls.name.as_str(), s)) => {
+                    Err(PD_EXT_METHOD_REFUSAL)
+                }
                 s => match method_index(cls, s) {
                     Some(m) if !SLOTS.contains(&s) => Ok(Some((m, fs))),
                     _ => Err(PD_EXT_MSG_REFUSAL),
@@ -470,8 +494,8 @@ impl<'a> QSim<'a> {
             if !wired {
                 continue;
             }
-            // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 2 to
-            // `LIST_OUTLET_MAX`): the arm binds one local per float and sends them all on as one message.
+            // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 1 to
+            // `LIST_OUTLET_MAX`; `list1` is `scale`'s): the arm binds one local per float and sends them all on as one message.
             let nfloats = if *kind == Let::Control(Some("float".to_string())) {
                 1
             } else {

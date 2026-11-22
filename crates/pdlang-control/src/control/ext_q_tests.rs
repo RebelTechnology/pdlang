@@ -1014,7 +1014,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 55);
+    assert_eq!(all.len(), 56);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -1457,6 +1457,198 @@ fn linedrive_is_refused_by_name_in_hvcc_mode() {
         let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
         assert!(
             e.contains("`linedrive`") && e.contains("is not lowered by pdlang"),
+            "{}",
+            e
+        );
+    }
+}
+
+/// What a scripted `scale` answers: the scaled copy of the floats it got, as one atom per float (a bang, which has none,
+/// answers one).
+fn scale_answer(_: u32, a: &[f32]) -> Sent {
+    vec![(0, vec![a.first().copied().unwrap_or(0.0) * 10.0])]
+}
+
+/// A float into `scale` reaches its `list` method (slot 3) with one float, as Pd's `pd_defaultfloat` does for a class
+/// with no float method; a bang is its bang method (slot 0), a `list` message of one float or of none the list method
+/// (an empty list is `scale_bang`). Its one outlet is an arm of one float, whatever `outlet_float` or `outlet_list` sent,
+/// and the downstream receives a float.
+#[test]
+fn scale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_method_for_a_bang() {
+    let c = ext_class("scale").expect("described");
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
+    assert_eq!(m(&[f(1.0)]), Ok(Some((3, 1))));
+    assert_eq!(m(&[s("float"), f(1.0)]), Ok(Some((3, 1))));
+    assert_eq!(m(&[s("list"), f(1.0)]), Ok(Some((3, 1))));
+    assert_eq!(m(&[s("list")]), Ok(Some((3, 0))));
+    assert_eq!(m(&[QAtom::Bang]), Ok(Some((0, 0))));
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (msg, want) in [
+            ("5", (0, 3, vec![5.0])),
+            ("list 5", (0, 3, vec![5.0])),
+            ("list", (0, 3, vec![])),
+            ("bang", (0, 0, vec![])),
+        ] {
+            let q = queue(&pt(&chain_of("scale 0 10 0 100", msg), mode)).expect("lowers");
+            assert_eq!(q.exts[0].class, "scale");
+            // the constructor's 32 bytes and the 16 a message needs for the buffer a resize allocates before it frees
+            assert_eq!(q.exts[0].heap, 48);
+            let arms = arms_of_first_call(&q);
+            assert_eq!(arms.len(), 1, "{:?} {}", mode, msg);
+            assert_eq!((arms[0].0, arms[0].1), (0, 1), "{:?} {}", mode, msg);
+            let (calls, out) = calls_and_prints(&q, scale_answer);
+            assert_eq!(calls, vec![want.clone()], "{:?} {}", mode, msg);
+            assert_eq!(
+                out,
+                vec![format!(
+                    "@0 out: {}",
+                    want.2.first().copied().unwrap_or(0.0) * 10.0
+                )],
+                "{:?} {}",
+                mode,
+                msg
+            );
+        }
+        // up to five creation floats lower, and the first five of more
+        for obj in [
+            "scale",
+            "scale 0 127",
+            "scale 0 10 0 100 2",
+            "scale 1 2 3 4 5 6",
+        ] {
+            queue(&pt(&chain_of(obj, "1"), mode)).unwrap_or_else(|e| panic!("`{}`: {}", obj, e));
+        }
+    }
+}
+
+/// The five float inlets of `scale` (inlets 1 to 5) are writes into the object, as `linedrive`'s right inlet is: no
+/// method runs and nothing is sent, and the next float into the main inlet reads what was written.
+#[test]
+fn the_five_right_inlets_of_scale_are_writes() {
+    for inlet in 1..=5usize {
+        let body = format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X msg 0 0 5;\n#X obj 0 0 scale;\n#X obj 0 0 print out;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 {};\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            inlet
+        );
+        let q = queue(&pt(&body, CompatMode::Pdlang)).expect("lowers");
+        let (calls, out) = calls_and_prints(&q, scale_answer);
+        assert_eq!(
+            calls,
+            vec![
+                (0, EXT_INLET_METHOD + inlet as u32, vec![7.0]),
+                (0, 3, vec![5.0])
+            ],
+            "{}",
+            inlet
+        );
+        assert_eq!(out, vec!["@0 out: 50"], "{}", inlet);
+    }
+    // inlet 6 does not exist
+    let e = refusal(&pt(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 scale;\n#X connect 0 0 1 6;\n",
+        CompatMode::Pdlang,
+    ));
+    assert!(e.contains("`scale`") && e.contains("no inlet 6"), "{}", e);
+}
+
+/// What `scale` sends for a list of more than one float is a list as long, which the descriptor's `c:list1` does not
+/// state: a list of two or more floats (a message box, a `list` message, a `pack`) is refused at build time naming the
+/// class, in both pd modes.
+#[test]
+fn a_list_of_two_or_more_floats_into_scale_is_refused_by_name() {
+    let c = ext_class("scale").expect("described");
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    for msg in [
+        vec![f(1.0), f(2.0)],
+        vec![s("list"), f(1.0), f(2.0)],
+        vec![f(1.0), f(2.0), f(3.0)],
+    ] {
+        let e = resolve_ext_msg(c, &msg).expect_err("refused");
+        assert!(e.contains("two or more floats"), "{}", e);
+    }
+    let pack = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 pack f f;\n#X obj 0 0 scale 0 10 0 100;\n\
+                #X obj 0 0 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                #X connect 3 0 4 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for msg in ["1 2", "list 1 2", "1 2 3 4 5", "list 1 2 3"] {
+            let e = refusal(&pt(&chain_of("scale 0 10 0 100", msg), mode));
+            assert!(
+                e.contains("`scale`") && e.contains("two or more floats"),
+                "{:?} {}: {}",
+                mode,
+                msg,
+                e
+            );
+        }
+        let e = refusal(&pt(pack, mode));
+        assert!(
+            e.contains("`scale`") && e.contains("two or more floats"),
+            "{:?} pack: {}",
+            mode,
+            e
+        );
+    }
+}
+
+/// The `classic` message of `scale` (a method of its own that switches the formula), a symbol and any other message
+/// that is not a float are refused at build time naming the class, as is the `@classic` creation argument.
+#[test]
+fn the_classic_message_a_symbol_and_the_classic_creation_argument_of_scale_are_refused_by_name() {
+    let c = ext_class("scale").expect("described");
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let s = |t: &str| QAtom::Sym(t.to_string());
+    let e = resolve_ext_msg(c, &[s("classic"), f(1.0)]).expect_err("refused");
+    assert!(e.contains("`classic`"), "{}", e);
+    assert!(resolve_ext_msg(c, &[s("classic")]).is_err());
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for msg in ["classic 1", "classic 0", "classic"] {
+            let e = refusal(&pt(&chain_of("scale", msg), mode));
+            assert!(
+                e.contains("`scale`") && e.contains("`classic`"),
+                "{:?} {}: {}",
+                mode,
+                msg,
+                e
+            );
+        }
+        for msg in ["symbol x", "foo", "foo 1", "list a b", "float x"] {
+            let e = refusal(&pt(&chain_of("scale", msg), mode));
+            assert!(
+                e.contains("`scale`") && e.contains(PD_EXT_MSG_REFUSAL),
+                "{:?} {}: {}",
+                mode,
+                msg,
+                e
+            );
+        }
+        for obj in ["scale @classic 1", "scale 0 1 0 1 @classic 1", "scale foo"] {
+            let e = refusal(&pt(&chain_of(obj, "1"), mode));
+            assert!(
+                e.contains("`scale`") && e.contains("symbol creation argument"),
+                "{:?} {}: {}",
+                mode,
+                obj,
+                e
+            );
+        }
+    }
+}
+
+/// hvcc mode has no C externals: `scale` is refused with the class named, its right inlets and a list included.
+#[test]
+fn scale_is_refused_by_name_in_hvcc_mode() {
+    for p in [
+        pt(&chain_of("scale", "1.5"), CompatMode::Hvcc),
+        pt(&chain_of("scale 0 10 0 100", "1 2 3"), CompatMode::Hvcc),
+        pt(&rig_of("scale 0 1", "scale", "1.5", 3), CompatMode::Hvcc),
+    ] {
+        let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
+        assert!(
+            e.contains("`scale`") && e.contains("is not lowered by pdlang"),
             "{}",
             e
         );

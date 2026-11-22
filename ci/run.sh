@@ -113,7 +113,7 @@
 #                     # `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` p263 rows, `choice` p259
 #                     # rows, `avg~` p260 rows, `peakamp~` p261 rows, `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv`
 #                     # `rminus` p264 rows, `mean` `accum` `peak` `trough` p265 rows, `poltocar` `cartopol` `split` and
-#                     # the right inlet of `rdiv` `rminus` p266 rows, `maximum` `minimum` p267 rows, `linedrive` p268 rows, `svf~` `scale~` `trapezoid~` p269 rows, `change~` `overdrive~` `mstosamps~` `sampstoms~` p271 rows) in
+#                     # the right inlet of `rdiv` `rminus` p266 rows, `maximum` `minimum` p267 rows, `linedrive` p268 rows, `svf~` `scale~` `trapezoid~` p269 rows, `change~` `overdrive~` `mstosamps~` `sampstoms~` p271 rows, `scale` p273 rows) in
 #                     # the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
@@ -122,7 +122,7 @@
 #                     # make (cyclone's deprecation errors of Clip~, Pow~, maximum~, minimum~), so the trace compared is
 #                     # the patch's own
 #   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
-#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 55 lowered classes). Each patch of
+#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 56 lowered classes). Each patch of
 #                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered
 #                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `avg~`
 #                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
@@ -2047,7 +2047,7 @@ blockunit_pd () {
 
 # extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (the classes of
 # `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS`, crates/pdlang-control/src/control/classes.rs; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
-# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with 18 of the lowered classes, `p262_*.pd` for onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, cross~ at each outlet, two in series, two refused methods), `p270_*.pd` for svf~ (each of its four outlets) scale~ trapezoid~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, three in series), `p272_*.pd` for change~ overdrive~ mstosamps~ sampstoms~ (creation arguments, none, `overdrive~`'s drive as a signal and as a float, noise~ osc~ and phasor~ sources, a source that stops, two in series), one patch with the 31 unit classes and `choice` (`p262_zz_all29_classes.pd`: the file keeps its name), one with the other four unit classes (`p272_zz_four_float_method_classes.pd`: 35 classes do not fit one patch's 32) and one with the 20 control classes (`p262_zzz_control_classes.pd`: linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
+# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with 18 of the lowered classes, `p262_*.pd` for onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, cross~ at each outlet, two in series, two refused methods), `p270_*.pd` for svf~ (each of its four outlets) scale~ trapezoid~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, three in series), `p272_*.pd` for change~ overdrive~ mstosamps~ sampstoms~ (creation arguments, none, `overdrive~`'s drive as a signal and as a float, noise~ osc~ and phasor~ sources, a source that stops, two in series), one patch with the 31 unit classes and `choice` (`p262_zz_all29_classes.pd`: the file keeps its name), one with the other four unit classes (`p272_zz_four_float_method_classes.pd`: 35 classes do not fit one patch's 32) and one with the 21 control classes (`p262_zzz_control_classes.pd`: linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the
 # input pdlang itself renders for the probe with the external replaced by `*~ 1`. Every row must be audible and at least
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
@@ -2217,6 +2217,17 @@ extsig () {
 #         message mid-run, mstosamps~ and sampstoms~ on osc~, noise~ and phasor~ with a *~ scaling the 48-fold output into
 #         range, each after lrshift~ 5 and inside a [pd sub], a source that stops, a host message setting the source's
 #         frequency (change~), and two classes in series
+#   p273  scale (32 rows; a float or a list of one float into the main inlet is scaled and sent out of outlet 0 as a list of
+#         one, which a [print] puts in the trace as a float and the ears read as one; a bang before any input sends a float,
+#         after one a list): creation argument none / `0 10 0 100` / exponent 2, 0.5, 0, below 0, 1.0000001, 2.5 / a reversed
+#         output range (with an exponent too) / a reversed input range / `3 13 100 200` with the input at, beside and past the
+#         input minimum / `5 5 0 1` (NaN at the input minimum, infinities beside it, with exponent 1 and 2) / large floats, an
+#         input beyond the range either side, 1e-20 either side of 0, a bang before and after an input, `list x`, `float x`,
+#         an empty list, the five right inlets written (a float, `float x`, `list x`; the exponent among them, at run time)
+#         before floats and a bang, two boxes with different arguments, a host float into the main inlet (through [t f]) and
+#         into the maximum output, a [pd sub], a [metro] counter, the list into [unpack f], [pack f f], [+ 1], [route 5],
+#         [line] and [t f f], and one scale feeding another; no row sends a list of two or more floats, the `classic` message,
+#         a symbol or a symbol creation argument (`@classic`): each is refused at build time, a unit test
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
@@ -2269,7 +2280,7 @@ externals_pd () {
 
 # extlib: GATED, a leg of `full` after externals-pd. The library a user links with a patch that has C externals
 # (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every class of
-# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (55; the list `build.sh classes` prints is checked against
+# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (56; the list `build.sh classes` prints is checked against
 # crates/pdlang-control/src/control/classes.rs). Every patch of $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `avg~` and
 # `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`,
 # linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
@@ -2320,7 +2331,7 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
     sh "$ROOT/externals/build.sh" "$t" "$w/lib/$t" > "$w/build_$t.log" 2>&1 \
       || { cat "$w/build_$t.log"; grep '^fail' "$w/lib/$t/classes.txt"; fail "extlib: externals/build.sh $t left a class out"; }
     n=$(grep -c '^ok ' "$w/lib/$t/classes.txt")
-    [ "$n" = 56 ] || fail "extlib: externals/build.sh $t built $n of 56 (the shim and 55 classes)"
+    [ "$n" = 57 ] || fail "extlib: externals/build.sh $t built $n of 57 (the shim and 56 classes)"
     tail -n 1 "$w/build_$t.log"
   done
 

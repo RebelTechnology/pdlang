@@ -1094,9 +1094,9 @@ class whose outlet is not `c:float`. (1) *The descriptor says how long the list 
 symbol the constructor gave `outlet_new`; for a `list` outlet the generator writes the length after it, `c:list2`
 (`ext_descgen.py` `list_outlets`). It measures that length as the atom count of every message the class sent out of the outlet
 while `measure_sends` probed it (the host driver's `emit` line carries the atoms), and refuses the class, naming the outlet, when
-the count is not one constant of 2 to 64: a list of one atom is a float, and the shim's outlet hook buffer (`float f[64]`,
+the count is not one constant of 1 to 64: the shim's outlet hook buffer (`float f[64]`,
 `pdshim.c` `emit`) clips a longer message, so a longer one could not be lowered whole. The descriptor reader (`ext.rs`) holds the
-same bounds (`LIST_OUTLET_MAX`) and refuses an outlet token `c:list`, `c:list1`, `c:list65` or `c:list02` by name, so a hand-written
+same bounds (`LIST_OUTLET_MAX`) and refuses an outlet token `c:list`, `c:list0`, `c:list65` or `c:list02` by name, so a hand-written
 or regenerated descriptor cannot reach the queue with a length the arm cannot carry (`Let::list_len` reads it). `sends` is
 unchanged: it counts messages, one per call for `linedrive`. (2) *The arm.* `ext_arms` allocates N consecutive locals for a
 `c:list<N>` outlet (one for `c:float`), builds the arm with `nfloats: N` and emits the downstream message
@@ -1189,6 +1189,41 @@ after `lrshift~ 5`, behind a source that stops and inside a `[pd sub]`; a host m
 `choice` do not fit one patch's 32 classes, so the four are held by a second `_zz` probe, `p272_zz_four_float_method_classes`,
 beside `p262_zz_all29_classes`. The library builds all 55 classes for native, wasm32 and thumbv7em (`externals/build.sh`, 56
 objects with the shim).
+
+**DE18b (DEL8b, M10): `scale`, the control class of a list method that sends as many atoms as it got.** The cyclone control
+class `scale` (`control/scale.c`, not the audio `scale~`) lowers in libpd and pdlang mode for the path a float or a bang takes
+(`PD_LOWERED_CONTROL_EXTERNALS` holds twenty-one, 56 C externals in all with the thirty-five units); hvcc mode keeps refusing every
+external with the text it printed before. It has a `bang`, a `list` and a `classic` method and five `floatinlet_new` inlets (the
+minimum and maximum input, the minimum and maximum output and the exponent, set by up to five creation floats: `A_GIMME`). A float
+into the main inlet reaches `scale_list` as a list of one (`pd_defaultfloat`, no float method); the result goes out of the one
+untyped outlet by `outlet_list`, except that a bang before any message sends one float by `outlet_float`, and a bang after a
+message scales the last list again. (1) *The outlet.* The outlet is `outlet_new(.., 0)`, which the generator writes `c:anything`; the
+queue lowers `c:float` and `c:list<N>`, so the descriptor carries `c:list1` (`list_length` in `ext.rs` takes 1 to 64 now: a list of
+one atom is what `pd_defaultlist` gives a float method as a float, and a `[print]` shows a list of one as a float (`out: 11.25`, with no `list`), which
+the p273 rows hold). The generator (`ext_descgen.py` `list_outlets`) writes it for an untyped outlet that sent one atom for every
+call whose message carried at most one atom, on an instance that had had no longer message (`measure_sends` `one_atom`: a bang or
+an empty list after a list of nine sends nine). The arm is the `c:list<N>` one with N = 1 (one local), so `queue_gen/ext.rs` did not
+change; the one-atom `outlet_list` and `outlet_float` are one message to the shim's hook, as `pd_defaultlist` treats them. (2) *What is
+refused.* `scale` sends as many atoms as the list it got, which `c:list1` does not state, so a class with a `list` method and a
+`c:list1` outlet (`ExtClass::sends_the_list_it_got`) is called with no list of two or more floats: a message box `1 2`, `list 1 2`
+or an edge from a `[pack f f]` is refused at build time naming the class (`PD_EXT_LONG_LIST_REFUSAL`). The `classic` message, which
+switches `check()` to the exponential formula, is refused too (`UNLOWERED_METHODS`, `PD_EXT_METHOD_REFUSAL`), and a symbol or any
+other message that is not a float by the existing `PD_EXT_MSG_REFUSAL`; `@classic` is a symbol creation argument, refused as for every
+C external (`PD_EXT_ARGS_REFUSAL`). Each has a unit test in `ext_q_tests.rs`. (3) *The heap.* The `list` method resizes its two one-atom
+buffers (`t_resizebytes`) on every message, and the shim's `resizebytes` to a block of the same size allocates the new block before
+it frees the old one: a heap of the constructor's 32 bytes (two `t_atom`) drops the first message (`heap full (16 bytes requested),
+message dropped`), 48 runs a bang, floats and lists of one with no failed call. `heap_msg` is 16 (`ext_descgen.py` `MANIFEST`), so a
+box has 48 bytes. (4) *Evidence.* `externals-pd` rows `p273a*`, 32, 625 in all, vs libpd running the real C, every row audible, inf dB
+and line-exact in both pd modes: no creation argument, `0 10 0 100`, exponents 2, 0.5, 0, a negative creation exponent and one
+written at run time (1 is the linear branch), 1.0000001 and 2.5, reversed output and input ranges, the input at, beside and past the
+minimum input, `5 5 0 1` with exponent 1 and 2 (NaN at 5, infinities beside it, which the trace prints alike), a bang before any
+input (a float) and after one (a list), `list x`, `float x` and an empty list, the five inlets written before floats and a bang, two
+boxes, a host float into the main inlet and into the maximum output, a `[pd sub]`, a `[metro]` counter, the list of one into
+`[unpack f]`, `[pack f f]`, `[+ 1]`, `[route 5]`, `[line]` and `[t f f]`, and one `scale` feeding another. `extsig` row
+`p262_zzz_control_classes` holds the twenty-one control classes; the library builds all 56 for native, wasm32 and thumbv7em
+(`externals/build.sh`, 57 objects with the shim; `scale_setup` and the audio class's `scale_tilde_setup` are the only global symbols
+of the two files). `libpd.a` lacks the class, so the oracle driver and the pdlang side both build `scale.c` with `EXT_LINKED_FLAGS`
+(IEEE `-O2`) and the same libm: its double `pow`, `exp` and `log` give the same bits and the rows are inf.
 
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and

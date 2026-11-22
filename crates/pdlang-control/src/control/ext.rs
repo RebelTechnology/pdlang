@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 55] = [
+const DESCRIPTORS: [&str; 56] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/accum.desc"),
@@ -65,6 +65,7 @@ const DESCRIPTORS: [&str; 55] = [
     include_str!("../../../../externals/descriptors/rminus~.desc"),
     include_str!("../../../../externals/descriptors/round~.desc"),
     include_str!("../../../../externals/descriptors/sampstoms~.desc"),
+    include_str!("../../../../externals/descriptors/scale.desc"),
     include_str!("../../../../externals/descriptors/scale~.desc"),
     include_str!("../../../../externals/descriptors/sinh.desc"),
     include_str!("../../../../externals/descriptors/split.desc"),
@@ -158,7 +159,8 @@ pub enum Let {
     /// A control let. An inlet token `c` is `Control(None)` (the class's own methods answer) and `c:<selector>` is
     /// `Control(Some(selector))` (the let forwards that message: `peakamp~`'s `ft1`); an outlet token is always
     /// `c:<type>`: the type symbol the constructor gave `outlet_new` (`c:float`), except for a `list` outlet, whose
-    /// token carries the number of atoms of every list it sends (`c:list2`: [`Let::list_len`]).
+    /// token carries the number of atoms of every list it sends (`c:list2`: [`Let::list_len`]), and an untyped outlet
+    /// that sends one atom for a float or a bang (`c:list1`).
     Control(Option<String>),
 }
 
@@ -167,12 +169,13 @@ pub enum Let {
 /// outlet type of more is refused.
 const LIST_OUTLET_MAX: usize = 64;
 
-/// The length `N` of an outlet type `list<N>` (2 to [`LIST_OUTLET_MAX`], plain decimal): a one-atom list is a float, so
-/// that is a `float` outlet.
+/// The length `N` of an outlet type `list<N>` (1 to [`LIST_OUTLET_MAX`], plain decimal). A one-atom list reaches a
+/// float method as a float (`pd_defaultlist`), so `list1` is what an outlet sends that a float or a bang in answers with
+/// one atom (`scale`'s untyped outlet, which sends as many atoms as the list it got).
 fn list_length(sel: &str) -> Option<usize> {
     let digits = sel.strip_prefix("list")?;
     let n = digits.parse::<usize>().ok()?;
-    (digits == n.to_string() && (2..=LIST_OUTLET_MAX).contains(&n)).then_some(n)
+    (digits == n.to_string() && (1..=LIST_OUTLET_MAX).contains(&n)).then_some(n)
 }
 
 impl Let {
@@ -339,6 +342,15 @@ pub struct ExtClass {
 }
 
 impl ExtClass {
+    /// Does the class send as many atoms as the list it got, and the descriptor state only the one-atom case? That is a
+    /// class with a `list` method and an outlet `c:list1` (`scale`: `outlet_list(.., ac, ..)` of the scaled copy of the
+    /// list): a float, a bang and a list of one float are lowered, a list of two or more floats is not, since the outlet
+    /// would send a list of that many.
+    pub fn sends_the_list_it_got(&self) -> bool {
+        self.methods.iter().any(|m| m == "list")
+            && self.outlets.iter().any(|o| o.list_len() == Some(1))
+    }
+
     /// The most messages one call of any method sends, the bound a lowering of a control class reads: for each method
     /// the counts of its outlets added, the largest of those. `None` when a count is unbounded, and also when the
     /// descriptor has no `sends` line: a caller that reads `None` must refuse the class either way.
@@ -748,7 +760,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                             key,
                             &format!(
                                 "malformed list outlet `{}` (expected `c:list<N>`, N the atoms of every list it sends, \
-                                 2 to {})",
+                                 1 to {})",
                                 t, LIST_OUTLET_MAX
                             ),
                         ));
