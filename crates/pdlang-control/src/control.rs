@@ -236,8 +236,8 @@ pub use queue::{
 };
 pub use queue::{pd_vsnap_index, pd_vsnap_index_sc, VSNAP_CELLS, VSNAP_HELD, VSNAP_N, VSNAP_XT};
 pub use queue::{
-    print_cells, print_text_bytes, PRINT_LABEL_MAX, PRINT_N, PRINT_ROW, PRINT_ROW_BYTES,
-    PRINT_STAGE, PRINT_TEXT,
+    print_cells, print_text_bytes, PrintLines, PrintPosts, PRINT_LABEL_MAX, PRINT_N, PRINT_ROW,
+    PRINT_ROW_BYTES, PRINT_STAGE, PRINT_TEXT,
 };
 pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
 pub use queue::{ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD};
