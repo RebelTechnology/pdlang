@@ -1119,6 +1119,9 @@ pub(crate) fn q_print_label(n: &Node) -> Result<String, String> {
     let label = match n.args.first() {
         None | Some(Arg::Num(0.0)) => "print~".to_string(),
         Some(Arg::Sym(s)) if s.is_empty() => "print~".to_string(),
+        Some(Arg::Sym(s)) if s.contains('$') => {
+            return Err(super::classes::PRINT_DOLLAR_REFUSAL.to_string())
+        }
         Some(Arg::Sym(s)) => s.clone(),
         Some(Arg::Num(_)) => return Err(super::classes::PRINT_ARG_REFUSAL.to_string()),
     };

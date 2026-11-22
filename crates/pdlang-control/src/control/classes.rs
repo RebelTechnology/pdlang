@@ -286,6 +286,12 @@ pub(crate) const PRINT_ARG_REFUSAL: &str =
     "`print~` takes a label symbol (or 0, for none): Pd refuses to create it with any other \
      float, so the box is no object";
 
+/// The refusal of a `print~` whose label holds a `$`: Pd resolves `$0` / `$N` in a creation argument (a `$0` is a
+/// nonzero float, which makes Pd refuse the box), and the label here is the text as written.
+pub(crate) const PRINT_DOLLAR_REFUSAL: &str =
+    "a `print~` label with a `$` is not supported (Pd resolves `$0` / `$N` in the creation \
+     argument; the label here is the text as written)";
+
 /// The refusal of a `print~` whose label does not fit the text buffer it is lowered with.
 pub(crate) const PRINT_LABEL_REFUSAL: &str =
     "a `print~` label of more than 64 bytes is not supported (the module posts its block \

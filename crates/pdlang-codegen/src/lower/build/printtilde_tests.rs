@@ -505,6 +505,22 @@ fn a_creation_argument_pd_refuses_and_a_long_label_are_refused_by_name() {
 }
 
 #[test]
+fn a_label_with_a_dollar_is_refused_by_name() {
+    for mode in MODES {
+        for label in ["$0", "$1", "a$1"] {
+            let e = refusal(&adc_patch(label), mode);
+            assert!(
+                e.contains("a `print~` label with a `$` is not supported"),
+                "{:?} {}: {}",
+                mode,
+                label,
+                e
+            );
+        }
+    }
+}
+
+#[test]
 fn it_is_a_queue_entry_in_both_pd_modes_and_never_a_timed_plan() {
     for mode in MODES {
         let p = plan(&ph_patch("loadbang"), mode);
