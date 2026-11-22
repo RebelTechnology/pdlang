@@ -4,7 +4,8 @@
 //! method, argc, argv)`, where `ud` points at a three-word frame on the stack: the dispatch's `base`, the host's `pctx`
 //! and the dispatch's `ts`. The shim runs the method; every `outlet_float` in it calls `outf`, an internal function of
 //! this site that reads the frame and runs the arm of that outlet (the downstream of the outlet, as statements of the
-//! dispatch with the sent float bound to the arm's parameter) before the method goes on, depth first as Pd's does. Every
+//! dispatch with the sent floats bound to the arm's parameters, one per float of the message) before the method goes on,
+//! depth first as Pd's does. Every
 //! `post` of the method calls `pr`, which hands the line to the host's print hook with the dispatch's print time.
 
 use super::{

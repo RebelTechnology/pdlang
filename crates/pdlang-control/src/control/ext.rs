@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 47] = [
+const DESCRIPTORS: [&str; 48] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/accum.desc"),
@@ -40,6 +40,7 @@ const DESCRIPTORS: [&str; 47] = [
     include_str!("../../../../externals/descriptors/deltaclip~.desc"),
     include_str!("../../../../externals/descriptors/delta~.desc"),
     include_str!("../../../../externals/descriptors/downsamp~.desc"),
+    include_str!("../../../../externals/descriptors/linedrive.desc"),
     include_str!("../../../../externals/descriptors/lores~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
     include_str!("../../../../externals/descriptors/maximum.desc"),
@@ -149,8 +150,32 @@ pub enum Let {
     Signal,
     /// A control let. An inlet token `c` is `Control(None)` (the class's own methods answer) and `c:<selector>` is
     /// `Control(Some(selector))` (the let forwards that message: `peakamp~`'s `ft1`); an outlet token is always
-    /// `c:<type>` (`c:float`), the type symbol the constructor gave `outlet_new`.
+    /// `c:<type>`: the type symbol the constructor gave `outlet_new` (`c:float`), except for a `list` outlet, whose
+    /// token carries the number of atoms of every list it sends (`c:list2`: [`Let::list_len`]).
     Control(Option<String>),
+}
+
+/// The most atoms one message out of an outlet carries to the queue: the shim's outlet hook buffer
+/// (`PDLANG_EXT_OUTLET_MAX` in externals/shim/pdshim.c, which a unit test keeps equal) clips a longer one, so a `list<N>`
+/// outlet type of more is refused.
+const LIST_OUTLET_MAX: usize = 64;
+
+/// The length `N` of an outlet type `list<N>` (2 to [`LIST_OUTLET_MAX`], plain decimal): a one-atom list is a float, so
+/// that is a `float` outlet.
+fn list_length(sel: &str) -> Option<usize> {
+    let digits = sel.strip_prefix("list")?;
+    let n = digits.parse::<usize>().ok()?;
+    (digits == n.to_string() && (2..=LIST_OUTLET_MAX).contains(&n)).then_some(n)
+}
+
+impl Let {
+    /// The number of floats of the list a `c:list<N>` outlet sends, `None` for any other let.
+    pub fn list_len(&self) -> Option<usize> {
+        match self {
+            Let::Control(Some(sel)) => list_length(sel),
+            _ => None,
+        }
+    }
 }
 
 /// The heap a class allocates in its constructor and `dsp` method, as a function of the creation arguments.
@@ -709,6 +734,18 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 ("s", _) => Ok(Let::Signal),
                 ("c", _) if !outlet => Ok(Let::Control(None)),
                 (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
+                    // A `list` outlet names the length of the list it sends (`list2`): the queue builds an arm of that
+                    // many floats, so a token with no length, a bad one or one past the shim's outlet hook is refused.
+                    if outlet && sel.starts_with("list") && list_length(sel).is_none() {
+                        return Err(refuse(
+                            key,
+                            &format!(
+                                "malformed list outlet `{}` (expected `c:list<N>`, N the atoms of every list it sends, \
+                                 2 to {})",
+                                t, LIST_OUTLET_MAX
+                            ),
+                        ));
+                    }
                     Ok(Let::Control(Some(sel.to_string())))
                 }
                 _ => Err(refuse(

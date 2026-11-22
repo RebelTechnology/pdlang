@@ -28,7 +28,7 @@
 #define PDSHIM_OBJ_BYTES (1 << 14)
 #endif
 /* The tables hold one patch: 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets `inlet_new` and
- * its kin make and the outlets `outlet_new` makes, each counted alone). 47 classes are lowered (PD_LOWERED_EXTERNALS and
+ * its kin make and the outlets `outlet_new` makes, each counted alone). 48 classes are lowered (PD_LOWERED_EXTERNALS and
  * PD_LOWERED_CONTROL_EXTERNALS), so one patch cannot hold all of them; the compiler refuses a patch past a table at build
  * time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs), so the run-time refusals below are for a host that
  * builds its own patch. The whole state is `struct shim` below, one global: a class slot is sizeof(t_class) and an
@@ -438,6 +438,12 @@ t_outlet *outlet_new(t_object *o, t_symbol *s)
 }
 void outlet_free(t_outlet *o) { (void)o; }
 
+/* The most atoms of one outlet message the running call's hook gets: its buffer, on the stack, holds this many floats and a
+ * longer message is clipped to them. The descriptor's `c:list<N>` outlet type (N the atoms of every list the class sends) is
+ * refused above this, so the compiler never lowers a list that would be clipped. Kept equal to `LIST_OUTLET_MAX` in
+ * crates/pdlang-control/src/control/ext.rs (docs/STATE-ABI.md); a unit test reads this line. */
+#define PDLANG_EXT_OUTLET_MAX 64
+
 /* An outlet call reaches the host: the host decides where it goes (Pd walks the connection list here). */
 static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
 {
@@ -448,16 +454,16 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
     if (S.frame && S.frame->mode == M_PERFORM) in->n_emit_perform++;
     if (S.cout) {
         /* the running pdlang_ext_call_f takes floats only: any other atom is a shape the descriptor does not declare */
-        float f[64];
+        float f[PDLANG_EXT_OUTLET_MAX];
         int i;
-        for (i = 0; i < argc && i < 64; i++) {
+        for (i = 0; i < argc && i < PDLANG_EXT_OUTLET_MAX; i++) {
             if (argv[i].a_type != A_FLOAT) {
                 if (!in->posted_shape) { in->posted_shape = 1; say(1, "pdlang: %s outlet %d emitted a message of an undeclared shape, dropped", in->cls->name->s_name, o->index); }
                 return;
             }
             f[i] = argv[i].a_w.w_float;
         }
-        S.cout(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, argc < 64 ? argc : 64, f);
+        S.cout(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, argc < PDLANG_EXT_OUTLET_MAX ? argc : PDLANG_EXT_OUTLET_MAX, f);
         return;
     }
     if (S.out) S.out(S.ud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel, argc, argv);
