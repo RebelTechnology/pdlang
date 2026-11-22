@@ -338,7 +338,14 @@ What a host must know:
 - **`pdlang_process` takes whole ticks.** A patch with a signal external is processed in multiples of 64 frames; any other
   `n` writes nothing (the example host's 64-frame blocks are fine; a host with 480-frame blocks must stage them).
 - **A class that posts reaches the host's print hook.** `choice` posts when its heap is full, and the object then imports
-  `pdlang_host_print`; link a host that defines it.
+  `pdlang_host_print` (the generated header declares it); a host that links a patch with externals must define it whenever a
+  class can post (a class's `post` and `pd_error`, the shim's own refusals).
+- **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
+  stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its pools are smaller than
+  the native and wasm32 library's: a heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods
+  per class, in 77,456 B of state in all ([DESIGN-externals.md](DESIGN-externals.md) 1.1a). A patch whose externals need more heap
+  posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the print hook and counts it in
+  `pdlang_ext_failed()`.
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
   bit for bit.

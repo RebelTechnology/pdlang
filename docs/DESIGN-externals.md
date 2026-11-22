@@ -53,8 +53,8 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
 - `malloc`, `calloc`, `realloc`, `free` called directly by an external are refused (K8: no internal allocation): 7 of the
   201 cyclone classes (1.8).
 - The class and symbol tables (`class_new`, `class_addmethod`, `gensym`) live in the ctx too, in one `ext_shim` block per ctx
-  (caps: 32 classes, 64 methods per class, 256 symbols; the generator counts the real use and the descriptor lists the
-  numbers). `setup` runs once per `pdlang_init`, so a second `pdlang_init` on the same ctx rebuilds them (STATE-ABI: init
+  (caps of the native and wasm32 library: 32 classes, 64 methods per class, 256 symbols; the Cortex-M library's are in 1.1a).
+  `setup` runs once per `pdlang_init`, so a second `pdlang_init` on the same ctx rebuilds them (STATE-ABI: init
   "also RESETS all state", `docs/STATE-ABI.md:66`).
 
 *Rests on.* `docs/STATE-ABI.md:56-66,117-125` (the host allocates the ctx; blocks are addressed through a table stored at
@@ -65,6 +65,41 @@ gets a block of its own); `docs/DESIGN-block-unit.md` 5 (units' host-placed buff
 `lrshift~`, 256 B `bob~`, 80 B `choice`, each including the object struct and the let records). *Unknown:* the heap
 peak of `sigmund~`-sized classes (a 4096-point window); `heap_msg` defaults for the 124 admitted cyclone classes (33 of them
 allocate: 1.8), set when each is audited.
+
+### 1.1a The shim's pools in the Cortex-M library
+
+The shim's whole state is one static `struct shim` (`S` in `externals/shim/pdshim.c`): 175,248 B with the defaults of the native and
+wasm32 libraries, which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the shim takes about 30,000 B)
+cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by `-D` (`PDSHIM_HEAP_BYTES`, `PDSHIM_OBJ_BYTES`,
+`MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
+64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
+measurement is a host program that includes `pdshim.c`, runs the `<class>_setup` of all 56 classes in one shim, then creates one
+instance of each and runs its `dsp` method):
+
+| Pool (arm sizes) | native, wasm32 | arm | The use it holds |
+|---|---|---|---|
+| `MAX_METHODS`, named methods of one class (16 B each, 32 classes) | 64 | 16 | 7: `onepole~` (`bang`, `float` and the like are slots, not counted) |
+| `MAX_SYMS` x 12 B and `SYM_CHARS` | 256, 4,096 | 128, 1,024 | 77 symbols and 542 characters interned by the 56 setups and one instance of each; a patch's run-time `pdlang_ext_send` selectors add a few |
+| `MAX_SIG` signal records of one instance (48 B, 32 instances) | 16 | 8 | 7: `svf~` and `scale~` (their signal lets) |
+| `CHAIN_WORDS` of one instance's perform chain (4 B, 32 instances) | 160 | 24 | 11 words: `svf~` and `scale~`; a longer chain is refused with `pdlang: dsp chain full` |
+| `PDSHIM_OBJ_BYTES`, the object structs | 16,384 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
+| `PDSHIM_HEAP_BYTES`, the heap | 65,536 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
+
+With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `pdshim.o`; the `extlib` leg fails at 100,000 B), 39 KB less than the
+pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
+is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
+bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
+message as in 1.1. The tables of the native and wasm32 libraries and these pools hold the same gated rows: `extsig` and
+`externals-pd` give the same results with the arm values as the defaults of a native build.
+
+The arm shim formats its posts with its own formatter (`pdshim_vformat`, compiled with `-DPDSHIM_NO_STDIO`) in place of
+`vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated
+against libpd. The formatter does what a post needs: `%d %i %u %x %X %c %s %%`, the `l` and `z` length modifiers, a width, the `-` and `0`
+flags, a precision, and `%f %e %g` of a double converted exactly (glibc's digits, `inf` and `nan` as glibc prints them), up to a
+precision of 40; `harness/test_pdshim_fmt.c` compares it with `vsnprintf` on every format the shim and the classes use, on integers,
+strings and the whole range of doubles. `externals/build.sh arm` also compiles the shim with `-Werror`: GCC's warning that
+`va_arg(ap, t_atomtype)` names a type the default argument promotions change belongs to no `-W` option, and the object it
+writes aborts at run time.
 
 ### 1.2 The control seam: the queue calls a method, an outlet injects back
 

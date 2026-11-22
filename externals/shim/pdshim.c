@@ -4,7 +4,8 @@
  * must not use here (GUI, files, threads, named state, malloc, stdio, the wall clock) are deliberately not defined, so a
  * class that calls one fails to resolve it and the descriptor generator names that symbol as its refusal cause.
  *
- * Plain C99: string.h, stdarg.h, setjmp.h, vsnprintf, math.h only.
+ * Plain C99: string.h, stdarg.h, setjmp.h, vsnprintf, math.h only. With -DPDSHIM_NO_STDIO (the Cortex-M build) the one
+ * stdio call, vsnprintf in `vsay`, is replaced by the formatter below, so the library references no libc stdio.
  * Host entry points are `pdlang_ext_*` (declared in the driver that uses them). Compile with -DPDSHIM_DESCRIBE to add
  * `pdlang_ext_describe`, the introspection the descriptor generator reads.
  *
@@ -32,16 +33,33 @@
  * PD_LOWERED_CONTROL_EXTERNALS), so one patch cannot hold all of them; the compiler refuses a patch past a table at build
  * time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs), so the run-time refusals below are for a host that
  * builds its own patch. The whole state is `struct shim` below, one global: a class slot is sizeof(t_class) and an
- * instance slot sizeof(inst_t), so these two sizes set how big it is. */
+ * instance slot sizeof(inst_t), so these two sizes set how big it is. Every size below can be set with -D (externals/build.sh
+ * sets the Cortex-M ones, docs/DESIGN-externals.md 1.1a); the class, instance and let tables keep the compiler's numbers. */
+#ifndef MAX_CLASSES
 #define MAX_CLASSES 32
+#endif
+#ifndef MAX_METHODS
 #define MAX_METHODS 64
+#endif
+#ifndef MAX_SYMS
 #define MAX_SYMS 256
+#endif
+#ifndef SYM_CHARS
 #define SYM_CHARS 4096
+#endif
+#ifndef MAX_INST
 #define MAX_INST 32
+#endif
+#ifndef MAX_LETS
 #define MAX_LETS 64
+#endif
+#ifndef MAX_SIG
 #define MAX_SIG 16
+#endif
 #define MAX_CLOCKS 16
+#ifndef CHAIN_WORDS
 #define CHAIN_WORDS 160
+#endif
 #define NPRINT 1000
 #define TIMEUNITPERMSEC (32. * 441.)
 
@@ -110,11 +128,277 @@ static struct shim {
     int failed;
 } S;
 
+/* ---- the formatter of a build without libc stdio (-DPDSHIM_NO_STDIO) ------------------------------------------------------
+ * `pdshim_vformat` is vsnprintf for what a post needs: `%d %i %u %x %X %c %s %%` with the `l` and `z` length modifiers, a
+ * width (a number or `*`), the `-` and `0` flags, a precision (`%.3s`, and the decimals of a double), and `%f %e %g` of a
+ * double, `inf` and `nan` as glibc prints them (`-nan` for a NaN with its sign bit set). Anything else is copied as written
+ * (`%` and the character). The output is always terminated and never past `n`; a precision of a double above FMT_PREC_MAX is
+ * FMT_PREC_MAX, and an integer's precision is ignored.
+ * A double is converted exactly (the digits are those of glibc, which rounds the true binary value half to even): the value
+ * m * 2^e2 * 10^k is a big integer built with 16-bit limbs, so that every product and quotient stays in 32-bit arithmetic
+ * (no libgcc division). */
+#ifdef PDSHIM_NO_STDIO
+#define FMT_LIMBS 80      /* 1280 bits: the largest double (1081 bits with the half bit) scaled by 10^FMT_PREC_MAX */
+#define FMT_PREC_MAX 40
+#define FMT_DIGITS 360    /* the 309 integer digits of the largest double and FMT_PREC_MAX decimals, with the digit pairs' slack */
+
+typedef char fmt_long_is_size_t[sizeof(size_t) == sizeof(unsigned long) ? 1 : -1];
+typedef unsigned short fmt_limb;
+typedef struct { fmt_limb w[FMT_LIMBS]; int n; } fmt_big; /* n limbs in use, least significant first, none zero at the top */
+
+static void big_trim(fmt_big *b) { while (b->n > 0 && !b->w[b->n - 1]) b->n--; }
+static void big_mul(fmt_big *b, unsigned m) /* m < 65536 */
+{
+    unsigned c = 0;
+    int i;
+    for (i = 0; i < b->n; i++) { c += (unsigned)b->w[i] * m; b->w[i] = (fmt_limb)c; c >>= 16; }
+    if (c && b->n < FMT_LIMBS) b->w[b->n++] = (fmt_limb)c;
+}
+static unsigned big_div(fmt_big *b, unsigned d) /* d < 65536; returns the remainder */
+{
+    unsigned r = 0;
+    int i;
+    for (i = b->n - 1; i >= 0; i--) { r = (r << 16) | b->w[i]; b->w[i] = (fmt_limb)(r / d); r %= d; }
+    big_trim(b);
+    return r;
+}
+static void big_shl(fmt_big *b, int s)
+{
+    int ws = s / 16, bs = s % 16, i;
+    unsigned c = 0;
+    if (!b->n) return;
+    if (b->n + ws + 1 > FMT_LIMBS) { b->n = 0; return; } /* not reached for a double and a precision up to FMT_PREC_MAX */
+    if (bs) {
+        for (i = 0; i < b->n; i++) { unsigned v = ((unsigned)b->w[i] << bs) | c; b->w[i] = (fmt_limb)v; c = v >> 16; }
+        if (c) b->w[b->n++] = (fmt_limb)c;
+    }
+    if (ws) {
+        memmove(b->w + ws, b->w, (size_t)b->n * sizeof *b->w);
+        memset(b->w, 0, (size_t)ws * sizeof *b->w);
+        b->n += ws;
+    }
+}
+static int big_shr(fmt_big *b, int s) /* 1 when a one bit was shifted out */
+{
+    int ws = s / 16, bs = s % 16, i, lost = 0;
+    if (ws >= b->n) { lost = b->n != 0; b->n = 0; return lost; }
+    for (i = 0; i < ws; i++) lost |= b->w[i] != 0;
+    if (bs) lost |= (b->w[ws] & ((1u << bs) - 1)) != 0;
+    for (i = 0; i + ws < b->n; i++) {
+        unsigned v = (unsigned)b->w[i + ws] >> bs;
+        if (i + ws + 1 < b->n) v |= ((unsigned)b->w[i + ws + 1] << (16 - bs)) & 0xffffu;
+        b->w[i] = (fmt_limb)v;
+    }
+    b->n -= ws;
+    big_trim(b);
+    return lost;
+}
+static void big_inc(fmt_big *b)
+{
+    int i = 0;
+    while (i < b->n && b->w[i] == 0xffff) b->w[i++] = 0;
+    if (i < b->n) b->w[i]++;
+    else if (b->n < FMT_LIMBS) { b->w[b->n++] = 1; }
+}
+
+/* *b = round-half-even(m * 2^e2 * 10^k), the 53-bit m in four limbs. The value is built as twice itself, floor(2 x 10^k): its
+ * low bit is the half, and `exact` says that nothing below it was lost, which tells a tie from a value above the half. */
+static void scale_round(fmt_big *b, const fmt_limb *m, int e2, int k)
+{
+    static const unsigned pow5[6] = {1, 5, 25, 125, 625, 3125};
+    int i, exact = 1, sh, j, half;
+    memset(b, 0, sizeof *b);
+    for (i = 0; i < 4; i++) b->w[i] = m[i];
+    b->n = 4;
+    big_trim(b);
+    if (!b->n) return;
+    for (j = k; j > 0; j -= 6) big_mul(b, j >= 6 ? 15625u : pow5[j]);
+    sh = e2 + k + 1;
+    if (sh >= 0) big_shl(b, sh); else exact = !big_shr(b, -sh);
+    for (j = -k; j > 0; j -= 6)
+        if (big_div(b, j >= 6 ? 15625u : pow5[j])) exact = 0;
+    half = b->n && (b->w[0] & 1);
+    big_shr(b, 1);
+    if (half && (!exact || (b->n && (b->w[0] & 1)))) big_inc(b);
+}
+
+/* the decimal digits of *b (destroyed) into out, "0" for zero; returns their count. out holds FMT_DIGITS characters. */
+static int big_dec(fmt_big *b, char *out)
+{
+    int len = 0, i;
+    while (b->n && len + 4 <= FMT_DIGITS) {
+        unsigned r = big_div(b, 10000);
+        for (i = 0; i < 4; i++) { out[len++] = (char)('0' + r % 10); r /= 10; }
+    }
+    while (len > 1 && out[len - 1] == '0') len--;
+    if (!len) out[len++] = '0';
+    for (i = 0; i < len / 2; i++) { char c = out[i]; out[i] = out[len - 1 - i]; out[len - 1 - i] = c; }
+    return len;
+}
+
+/* The digits of |x| in t, rounded for `mode`: 'f' the integer round(|x| 10^p), p decimals; 'e' the p+1 significant digits, with
+ * the decimal exponent in *d10. Returns the digit count. x is finite; `w` holds its two 32-bit words, low first. */
+static int dbl_digits(const unsigned w[2], int mode, int p, char *t, int *d10)
+{
+    fmt_big b;
+    fmt_limb m[4];
+    unsigned hi = w[1] & 0xfffffu, ex = (w[1] >> 20) & 0x7ffu;
+    int e2, len, est, tries, bits = 0;
+    if (ex) hi |= 0x100000u;
+    m[0] = (fmt_limb)w[0]; m[1] = (fmt_limb)(w[0] >> 16); m[2] = (fmt_limb)hi; m[3] = (fmt_limb)(hi >> 16);
+    e2 = (ex ? (int)ex : 1) - 1075;
+    if (mode == 'f') { scale_round(&b, m, e2, p); return big_dec(&b, t); }
+    if (!(w[0] | hi)) { memset(t, '0', (size_t)p + 1); *d10 = 0; return p + 1; }
+    for (len = 3; len >= 0 && !m[len]; len--) ;
+    for (est = m[len]; est; est >>= 1) bits++;
+    bits += 16 * len;
+    est = ((bits - 1 + e2) * 78913) >> 18; /* floor(log10 2^top): the decimal exponent, at most one too low */
+    for (tries = 0; tries < 4; tries++) {
+        scale_round(&b, m, e2, p - est);
+        len = big_dec(&b, t);
+        if (len == p + 1) break;
+        est += len > p + 1 ? 1 : -1;
+    }
+    *d10 = est;
+    return len;
+}
+
+struct fmt_out { char *b; size_t n, len; };
+static void fo_put(struct fmt_out *o, char c) { if (o->len + 1 < o->n) o->b[o->len] = c; o->len++; }
+static void fo_fill(struct fmt_out *o, char c, int n) { while (n-- > 0) fo_put(o, c); }
+static void fo_str(struct fmt_out *o, const char *s, int n) { while (n-- > 0) fo_put(o, *s++); }
+/* the sign, then the body, in a field of `width`: padded with spaces on the left, or on the right (`left`), or with zeros after the sign */
+static void fo_field(struct fmt_out *o, const char *sign, const char *body, int blen, int width, int left, int zero)
+{
+    int sl = (int)strlen(sign), pad = width > sl + blen ? width - sl - blen : 0;
+    if (!left && !zero) fo_fill(o, ' ', pad);
+    fo_str(o, sign, sl);
+    if (!left && zero) fo_fill(o, '0', pad);
+    fo_str(o, body, blen);
+    if (left) fo_fill(o, ' ', pad);
+}
+
+/* the body of %f / %e / %g of |x| into t (no sign); returns its length */
+static int fmt_double(char *t, const unsigned w[2], int conv, int prec)
+{
+    int len, d10 = 0, p = prec < 0 ? 6 : prec > FMT_PREC_MAX ? FMT_PREC_MAX : prec, nd, x;
+    unsigned a;
+    if (conv == 'g') {
+        if (!p) p = 1;
+        len = dbl_digits(w, 'e', p - 1, t, &d10);
+        if (d10 < -4 || d10 >= p) { /* the exponent style, the mantissa's trailing zeros dropped */
+            for (nd = p; nd > 1 && t[nd - 1] == '0'; nd--) ;
+            conv = 'e'; p = nd - 1; len = nd;
+        } else { /* fixed: the digits of `p` significant places, the fraction's trailing zeros dropped */
+            if (d10 >= 0) {
+                for (nd = p; nd > d10 + 1 && t[nd - 1] == '0'; nd--) ;
+                if (nd > d10 + 1) { memmove(t + d10 + 2, t + d10 + 1, (size_t)(nd - d10 - 1)); t[d10 + 1] = '.'; return nd + 1; }
+                return d10 + 1;
+            }
+            for (nd = p; nd > 1 && t[nd - 1] == '0'; nd--) ;
+            memmove(t + 1 - d10, t, (size_t)nd);
+            t[0] = '0'; t[1] = '.';
+            memset(t + 2, '0', (size_t)(-d10 - 1));
+            return 1 - d10 + nd;
+        }
+    } else len = dbl_digits(w, conv, p, t, &d10);
+    if (conv == 'f') {
+        if (len <= p) { memmove(t + p + 1 - len, t, (size_t)len); memset(t, '0', (size_t)(p + 1 - len)); len = p + 1; }
+        if (p) { memmove(t + len - p + 1, t + len - p, (size_t)p); t[len - p] = '.'; len++; }
+        return len;
+    }
+    if (p) { memmove(t + 2, t + 1, (size_t)p); t[1] = '.'; len = p + 2; } else len = 1;
+    t[len++] = 'e';
+    t[len++] = d10 < 0 ? '-' : '+';
+    x = d10 < 0 ? -d10 : d10;
+    a = (unsigned)x;
+    if (a >= 100) t[len++] = (char)('0' + a / 100);
+    t[len++] = (char)('0' + a / 10 % 10);
+    t[len++] = (char)('0' + a % 10);
+    return len;
+}
+
+static void pdshim_vformat(char *buf, size_t n, const char *fmt, va_list ap)
+{
+    struct fmt_out o;
+    o.b = buf; o.n = n; o.len = 0;
+    for (; *fmt; fmt++) {
+        int left = 0, zero = 0, width = 0, prec = -1, lng = 0, blen;
+        char tmp[FMT_DIGITS + 8], sign[2];
+        const char *spec = fmt, *body = tmp;
+        if (*fmt != '%') { fo_put(&o, *fmt); continue; }
+        for (fmt++; *fmt == '-' || *fmt == '0'; fmt++) { if (*fmt == '-') left = 1; else zero = 1; }
+        if (*fmt == '*') { width = va_arg(ap, int); fmt++; if (width < 0) { left = 1; width = -width; } }
+        else for (; *fmt >= '0' && *fmt <= '9'; fmt++) width = width > 9999 ? width : width * 10 + (*fmt - '0');
+        if (*fmt == '.') {
+            fmt++; prec = 0;
+            if (*fmt == '*') { prec = va_arg(ap, int); fmt++; }
+            else for (; *fmt >= '0' && *fmt <= '9'; fmt++) prec = prec > 9999 ? prec : prec * 10 + (*fmt - '0');
+        }
+        if (width > NPRINT) width = NPRINT;
+        if (*fmt == 'l' || *fmt == 'z') { lng = 1; fmt++; }
+        sign[0] = sign[1] = 0;
+        switch (*fmt) {
+        case 'd': case 'i': case 'u': case 'x': case 'X': {
+            unsigned long v;
+            int base = *fmt == 'x' || *fmt == 'X' ? 16 : 10, neg = 0;
+            const char *digits = *fmt == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+            if (*fmt == 'd' || *fmt == 'i') {
+                long s = lng ? va_arg(ap, long) : (long)va_arg(ap, int);
+                neg = s < 0;
+                v = neg ? 0ul - (unsigned long)s : (unsigned long)s;
+            } else v = lng ? va_arg(ap, unsigned long) : (unsigned long)va_arg(ap, unsigned);
+            blen = 0;
+            do { tmp[sizeof tmp - 1 - blen++] = digits[v % (unsigned long)base]; v /= (unsigned long)base; } while (v);
+            body = tmp + sizeof tmp - blen;
+            if (neg) sign[0] = '-';
+            fo_field(&o, sign, body, blen, width, left, zero);
+            break;
+        }
+        case 'c': tmp[0] = (char)va_arg(ap, int); fo_field(&o, "", tmp, 1, width, left, 0); break;
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+            if (!s) s = "(null)";
+            for (blen = 0; s[blen] && (prec < 0 || blen < prec); blen++) ;
+            fo_field(&o, "", s, blen, width, left, 0);
+            break;
+        }
+        case '%': fo_put(&o, '%'); break;
+        case 'f': case 'e': case 'g': {
+            double x = va_arg(ap, double);
+            unsigned wd[2], one = 1;
+            memcpy(wd, &x, sizeof wd);
+            if (!*(unsigned char *)&one) { unsigned s = wd[0]; wd[0] = wd[1]; wd[1] = s; } /* big-endian words: low first */
+            if (wd[1] >> 31) sign[0] = '-';
+            if (((wd[1] >> 20) & 0x7ff) == 0x7ff) {
+                body = (wd[1] & 0xfffff) | wd[0] ? "nan" : "inf";
+                fo_field(&o, sign, body, 3, width, left, 0);
+            } else {
+                wd[1] &= 0x7fffffffu;
+                blen = fmt_double(tmp, wd, *fmt, prec);
+                fo_field(&o, sign, tmp, blen, width, left, zero);
+            }
+            break;
+        }
+        default: /* not a conversion of ours (or the end of the format): copied as written */
+            if (!*fmt) { fmt--; }
+            fo_str(&o, spec, (int)(fmt - spec) + 1);
+            break;
+        }
+    }
+    if (n) buf[o.len < n ? o.len : n - 1] = 0;
+}
+#endif
+
 static void say(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static void vsay(int level, const char *fmt, va_list ap)
 {
     char buf[NPRINT];
+#ifdef PDSHIM_NO_STDIO
+    pdshim_vformat(buf, sizeof buf, fmt, ap);
+#else
     vsnprintf(buf, sizeof buf, fmt, ap);
+#endif
     if (S.print) S.print(S.ud, level, buf);
     else if (S.cprint) S.cprint(S.callud, level, buf);
 }
@@ -325,7 +609,8 @@ t_class *class_new(t_symbol *name, t_newmethod newm, t_method freem, size_t size
     c->patchable = type == CLASS_PATCHABLE;
     c->firstin = c->patchable && !(flags & CLASS_NOINLET);
     va_start(ap, a1);
-    while (t != A_NULL && n < MAXPDARG) { c->newargs[n++] = (unsigned char)t; t = va_arg(ap, t_atomtype); }
+    /* t_atomtype is an enum that promotes to int through `...`: va_arg of the enum itself traps under GCC */
+    while (t != A_NULL && n < MAXPDARG) { c->newargs[n++] = (unsigned char)t; t = (t_atomtype)va_arg(ap, int); }
     va_end(ap);
     if (t != A_NULL) pd_error(0, "class %s: sorry: only %d creation args allowed", name->s_name, MAXPDARG);
     return c;
@@ -357,7 +642,7 @@ void class_addmethod(t_class *c, t_method fn, t_symbol *sel, t_atomtype a1, ...)
     m = &c->meth[c->nmeth++];
     m->sel = sel; m->fn = fn;
     va_start(ap, a1);
-    while (t != A_NULL && n < MAXPDARG) { m->args[n++] = (unsigned char)t; t = va_arg(ap, t_atomtype); }
+    while (t != A_NULL && n < MAXPDARG) { m->args[n++] = (unsigned char)t; t = (t_atomtype)va_arg(ap, int); }
     va_end(ap);
     m->args[n] = 0;
 }
@@ -840,8 +1125,17 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
  * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
- * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. */
-void pdlang_ext_set_heap(unsigned bytes) { heap_reset((size_t)bytes); }
+ * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. A patch that needs more than
+ * the library's heap (PDSHIM_HEAP_BYTES) gets the whole heap, one post that names both sizes, and one count in
+ * pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not silently. */
+void pdlang_ext_set_heap(unsigned bytes)
+{
+    if (bytes > PDSHIM_HEAP_BYTES) {
+        say(1, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu", bytes, (unsigned long)PDSHIM_HEAP_BYTES);
+        S.failed++;
+    }
+    heap_reset((size_t)bytes);
+}
 int pdlang_ext_failed(void) { return S.failed; }
 int pdlang_ext_inert(int inst) { return inst < 0 || inst >= S.ninst || !S.insts[inst].live || S.insts[inst].inert; }
 
