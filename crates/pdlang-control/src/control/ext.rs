@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 45] = [
+const DESCRIPTORS: [&str; 47] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
     include_str!("../../../../externals/descriptors/accum.desc"),
@@ -42,8 +42,10 @@ const DESCRIPTORS: [&str; 45] = [
     include_str!("../../../../externals/descriptors/downsamp~.desc"),
     include_str!("../../../../externals/descriptors/lores~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
+    include_str!("../../../../externals/descriptors/maximum.desc"),
     include_str!("../../../../externals/descriptors/maximum~.desc"),
     include_str!("../../../../externals/descriptors/mean.desc"),
+    include_str!("../../../../externals/descriptors/minimum.desc"),
     include_str!("../../../../externals/descriptors/minimum~.desc"),
     include_str!("../../../../externals/descriptors/modulo~.desc"),
     include_str!("../../../../externals/descriptors/onepole~.desc"),
