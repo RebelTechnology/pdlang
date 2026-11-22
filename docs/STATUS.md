@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 260
+Last updated: cycle 261
 
 ## Legend
 
@@ -141,6 +141,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value`/`v` | shared named float | subset | pd only | pd only |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
 | `choice` | best of the stored templates for a list, Pd's extra C run by the shim as methods on the queue | subset | pd only | pd only |
+| `acos` | arc cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `asin` | arc sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `acosh` | inverse hyperbolic cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `asinh` | inverse hyperbolic sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `atanh` | inverse hyperbolic tangent of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `cosh` | hyperbolic cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `sinh` | hyperbolic sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
+| `rdiv` | the right inlet's value (creation argument) divided by a float, cyclone's C run by the shim on the queue | subset | pd only | pd only |
+| `rminus` | the right inlet's value (creation argument) minus a float, cyclone's C run by the shim on the queue | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -348,6 +357,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
+| `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
+| The nine cyclone control classes in hvcc mode (an unknown object there); a message into the right inlet of `rdiv` / `rminus`, or a symbol | refused |
+| A patch with more than 32 C external instances or classes, or 64 inlets or outlets the shim makes, is refused at build time by name | refused |
+| The ten control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
 | `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
 | `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
 | `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
@@ -477,7 +490,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 89 of 90 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 120 of 123 listed |
+| Control objects whose Parser cell is not `none` | 129 of 132 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
