@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 270
+Last updated: cycle 272
 
 ## Legend
 
@@ -22,8 +22,9 @@ Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
 - `trace` — control output (print trace) line-exact against hvcc's golden.
 - `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
-- `pd only` — lowered only in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode (hvcc has no
-  such object, or, for `tabplay~`, pdlang does not lower hvcc's form yet).
+- `pd only` — lowered in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode (hvcc has no
+  such object, or pdlang does not lower hvcc's form yet), except `tabplay~`, which hvcc mode lowers as Pd's class (a
+  vanilla row, D124: `docs/DESIGN-compat.md`) and judges against libpd.
 - `—` — not lowered.
 
 ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
@@ -116,7 +117,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread~` `tabread4~` | table read | subset | inf | inf |
 | `tabwrite~` | table write (message-driven, one writer per table) | subset | inf | inf |
 | `tabosc4~` | wavetable oscillator (hvcc: linear over n - 2 segments; Pd: a table of 2^k + 3 points) | subset | inf | inf |
-| `tabplay~` | table playback (message-driven, readers first in Pd's DSP order) | subset | pd only | pd only |
+| `tabplay~` | table playback (message-driven, readers first in Pd's DSP order; Pd's class in hvcc mode too) | subset | pd only | pd only |
 | `tabreceive~` | table copy (a read-only table's first 64 points each tick, or one `tabsend~` writes) | subset | pd only | pd only |
 | `tabsend~` | table write (the first 64 samples each tick, over a table only `tabreceive~` reads) | subset | pd only | pd only |
 | `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
@@ -471,6 +472,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` as Pd's d_array.c: `bang` / float / list `onset length` / `stop`, x86 truncation, the limit, a written table read first | PASS |
 | `tabplay~` right (done) outlet in libpd / pdlang mode: a bang at the next tick start after a play ends, none after `stop` | PASS |
 | `tabplay~` in libpd / pdlang mode: `set`, a signal in, writer first, a sub-patch, many names, an outlet past the right one | refused |
+| `tabplay~` in hvcc mode as Pd's class (D124): messages and done bang at tick starts, over hvcc's tables; 12 rows >= 90 dB vs libpd | PASS |
 | `tabreceive~` as Pd's d_array.c over a read-only table: the first min(points, 64) each tick, zeros after, no argument zeros, split ticks | PASS |
 | `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a sub-patch, `block~` | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
