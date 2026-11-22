@@ -944,6 +944,70 @@ fn ext_svf_scale_trapezoid_compile_in_the_pd_modes_and_are_unknown_in_hvcc_mode(
     }
 }
 
+/// `change~`, `overdrive~`, `mstosamps~` and `sampstoms~` (a float method on the main inlet; the converters also have a
+/// control outlet): the pd modes lower each box for its signal path, with its argument or with none, and hvcc mode has
+/// no such class, so it refuses it as an unknown one.
+#[test]
+fn ext_float_method_audio_classes_compile_in_the_pd_modes_and_are_unknown_in_hvcc_mode() {
+    for (class, boxes) in [
+        ("change~", ["change~", "change~"]),
+        ("overdrive~", ["overdrive~", "overdrive~ 3"]),
+        ("mstosamps~", ["mstosamps~", "mstosamps~"]),
+        ("sampstoms~", ["sampstoms~", "sampstoms~"]),
+    ] {
+        for text in boxes {
+            let d = Dir::new("ext_float_method_audio");
+            let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", text);
+            d.write("l.pd", &src);
+            for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
+                let mut args = vec!["l.pd", "-o", "x.o"];
+                if let Some(m) = mode {
+                    args.push(m);
+                }
+                let (rc, _, err) = drive_in(&d, &args);
+                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
+            }
+            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+            assert_eq!(rc, 1, "{}", text);
+            assert!(out.is_empty());
+            assert!(
+                err.starts_with(&format!(
+                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
+                    class, text
+                )),
+                "{}",
+                err
+            );
+            assert!(!err.contains("does not lower"), "{}", err);
+            assert!(!d.files().contains(&"y.o".to_string()));
+        }
+    }
+}
+
+/// A float into the main inlet of one of those classes would call its float method, which is not lowered: the driver
+/// refuses the connection in the pd modes naming the class, as it does for an edge out of a converter's control outlet.
+#[test]
+fn a_message_into_the_main_inlet_of_a_float_method_class_is_refused_with_the_class_named() {
+    for class in ["change~", "overdrive~", "mstosamps~", "sampstoms~"] {
+        let d = Dir::new("ext_float_method_msg");
+        let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X msg 30 50 0.5;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 0 0 3 1;\n", class);
+        d.write("m.pd", &src);
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            let (rc, out, err) = drive_in(&d, &["m.pd", "-o", "x.o", mode]);
+            assert_eq!(rc, 1, "{} {}", class, mode);
+            assert!(out.is_empty());
+            assert!(
+                err.contains(&format!("into `{}` (node 2) inlet 0", class)),
+                "{}",
+                err
+            );
+            assert!(err.contains("float method"), "{}", err);
+            assert!(err.contains("lowered yet"), "{}", err);
+            assert!(!d.files().contains(&"x.o".to_string()));
+        }
+    }
+}
+
 /// A message into an inlet of a lowered external that is not a float is a method call, refused naming the class and
 /// pointing at the message box's connection.
 #[test]

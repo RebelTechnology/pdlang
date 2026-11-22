@@ -47,7 +47,7 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_fifty_one_committed_descriptors_parse() {
+fn the_fifty_five_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
@@ -63,6 +63,7 @@ fn the_fifty_one_committed_descriptors_parse() {
             "avg~",
             "bob~",
             "cartopol",
+            "change~",
             "choice",
             "cosh",
             "cross~",
@@ -80,7 +81,9 @@ fn the_fifty_one_committed_descriptors_parse() {
             "minimum",
             "minimum~",
             "modulo~",
+            "mstosamps~",
             "onepole~",
+            "overdrive~",
             "peak",
             "peakamp~",
             "phaseshift~",
@@ -92,6 +95,7 @@ fn the_fifty_one_committed_descriptors_parse() {
             "rminus",
             "rminus~",
             "round~",
+            "sampstoms~",
             "scale~",
             "sinh",
             "split",
@@ -104,7 +108,7 @@ fn the_fifty_one_committed_descriptors_parse() {
             "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 51);
+    assert_eq!(DESCRIPTORS.len(), 55);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -115,7 +119,7 @@ fn the_fifty_one_committed_descriptors_parse() {
 
 #[test]
 fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_ones_outlet() {
-    assert_eq!(crate::control::PD_LOWERED_EXTERNALS.len(), 31);
+    assert_eq!(crate::control::PD_LOWERED_EXTERNALS.len(), 35);
     for name in crate::control::PD_LOWERED_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
         assert_eq!(c.name, name);
@@ -129,12 +133,24 @@ fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_
             "{}",
             name
         );
-        assert_eq!(
-            ExtClass::signal_lets(&c.outlets),
-            if mixed { 0 } else { c.outlets.len() },
-            "{}",
-            name
-        );
+        // `mstosamps~` and `sampstoms~` have one signal outlet and a control outlet that only their float method sends
+        // from, which no lowered path reaches (the lowering refuses an edge out of it)
+        let float_method_converter = matches!(name, "mstosamps~" | "sampstoms~");
+        if float_method_converter {
+            assert_eq!(
+                c.outlets,
+                vec![Let::Signal, Let::Control(Some("float".to_string()))],
+                "{}",
+                name
+            );
+        } else {
+            assert_eq!(
+                ExtClass::signal_lets(&c.outlets),
+                if mixed { 0 } else { c.outlets.len() },
+                "{}",
+                name
+            );
+        }
         // one clock (`peakamp~`'s), set from `perform` and fired by the queue: nothing sends from `perform` itself
         assert_eq!(
             (c.clocks, c.emits_from_perform),

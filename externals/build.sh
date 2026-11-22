@@ -36,6 +36,7 @@ Clip~:cyclone/clip.c thresh~:cyclone/thresh.c degrade~:cyclone/degrade.c zerox~:
 peakamp~:cyclone/peakamp.c onepole~:cyclone/onepole.c lores~:cyclone/lores.c reson~:cyclone/reson.c
 phaseshift~:cyclone/phaseshift.c deltaclip~:cyclone/deltaclip.c round~:cyclone/round.c cross~:cyclone/cross.c
 triangle~:cyclone/triangle.c svf~:cyclone/svf.c scale~:cyclone/scale.c trapezoid~:cyclone/trapezoid.c
+change~:cyclone/change.c overdrive~:cyclone/overdrive.c mstosamps~:cyclone/mstosamps.c sampstoms~:cyclone/sampstoms.c
 choice:pd/choice.c acos:cyclone/control/acos.c asin:cyclone/control/asin.c
 acosh:cyclone/control/acosh.c asinh:cyclone/control/asinh.c atanh:cyclone/control/atanh.c cosh:cyclone/control/cosh.c
 sinh:cyclone/control/sinh.c rdiv:cyclone/control/rdiv.c rminus:cyclone/control/rminus.c mean:cyclone/control/mean.c

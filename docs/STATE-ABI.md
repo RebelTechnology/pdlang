@@ -641,7 +641,8 @@ A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-contr
 `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, whose two signal outlets are the unit's two outputs, `avg~`
 and `peakamp~`, which have no signal outlet: sink units, see below, and the audio classes `onepole~`, `lores~`, `reson~`,
 `phaseshift~`, `deltaclip~`, `round~`, `cross~` (two signal outlets, like `zerox~`), `triangle~`, `svf~` (four signal
-outlets), `scale~` and `trapezoid~`;
+outlets), `scale~` and `trapezoid~`, and the four whose main inlet has a float method, run for their signal path only
+(`change~`, `overdrive~`, `mstosamps~` and `sampstoms~`, the last two with a control outlet nothing may connect to);
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
@@ -666,8 +667,9 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets
   and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
-  bytes in all. A patch with one box of each of the 31 lowered unit classes and `choice` uses 32 of each of the first two,
-  the cap; the 51 lowered classes together (31 units and 20 control classes) do not fit one patch. The caps are enforced at build time,
+  bytes in all. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
+  the cap; the 55 lowered classes together (35 units and 20 control classes) do not fit one patch (the 35 unit classes alone are
+  past the 32 classes). The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
   (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
   likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `svf~`, which has four outlets: 16
@@ -696,7 +698,11 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   or a method message (`saturation 3`) is a method call of the C class, which needs the control seam: the patch is
   refused, naming the class (`... into `bob~` (node N) inlet I: the message `saturation 3` is not a float, so it is a
   method call of the C external, and methods of C externals are not lowered yet`). A float into an inlet that also has
-  a signal connection keeps the control check's refusal.
+  a signal connection keeps the control check's refusal. The exception is the main inlet of a class with a float method
+  (`change~`, `overdrive~`, `mstosamps~`, `sampstoms~`: the descriptor's `methods` holds `float`): a float there is a call of
+  that method, not a constant signal, so any edge into inlet 0 that is not a signal is refused naming the class (`... into
+  `change~` (node N) inlet 0: the main inlet of `change~` has a float method ... not lowered yet`), and so is an edge out of
+  the control outlet of `mstosamps~` or `sampstoms~`, which only that method sends from.
 - **A creation argument that is an inlet's scalar is that inlet's constant signal.** A constructor that gives a signal
   inlet its first value (`maximum~ 5`: `pd_float` on the inlet it made) has it in the descriptor's `inlet_scalars` line
   (docs/DESIGN-externals.md 1.4). The shim drops that float at run time, so the lowering makes it: an inlet nothing

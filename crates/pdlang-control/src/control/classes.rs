@@ -369,7 +369,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 /// whose constructor gives a signal inlet a scalar from a creation argument (`maximum~ 5`) records it in its
 /// descriptor's `inlet_scalars`, which the lowering reads. A class with a clock (`peakamp~`) has its clock run by the
 /// run-time queue ([`super::QExtClock`]).
-pub const PD_LOWERED_EXTERNALS: [&str; 31] = [
+pub const PD_LOWERED_EXTERNALS: [&str; 35] = [
     "lrshift~",
     "bob~",
     "atodb~",
@@ -401,6 +401,10 @@ pub const PD_LOWERED_EXTERNALS: [&str; 31] = [
     "svf~",
     "scale~",
     "trapezoid~",
+    "change~",
+    "overdrive~",
+    "mstosamps~",
+    "sampstoms~",
 ];
 
 /// The C externals libpd / pdlang mode lower on the run-time control queue: only control lets, so no unit. A message into

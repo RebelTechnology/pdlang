@@ -1156,6 +1156,40 @@ fractions equal, `0 1`, `1 0`, reversed, past the unit interval and the defaults
 and `choice`: 32 instances, 32 classes, 38 inlets and 37 outlets, within the shim's tables. The library builds all 51 classes for
 native, wasm32 and thumbv7em (`externals/build.sh`, 52 objects with the shim).
 
+**DE17 (DEL8b, M10): `change~`, `overdrive~`, `mstosamps~` and `sampstoms~`, the audio classes whose main inlet has a float
+method, lowered for their signal path only.** The four lower in libpd and pdlang mode as signal units
+(`PD_LOWERED_EXTERNALS` holds thirty-five, 55 C externals in all with the twenty control classes); hvcc mode keeps refusing
+every external with the text it printed before. They are the lowered classes whose descriptor `methods` line holds `float`
+(`change.c` `change_float` sets the value the next sample is compared with, `overdrive.c` `overdrive_float` sets the drive and
+rewrites the second inlet's scalar, `mstosamps.c` / `sampstoms.c` send the converted float out of a control outlet), and the
+unit builder's reading of a float into an inlet as that inlet's constant signal is wrong for all four: `change~` and
+`overdrive~` register the main signal inlet with `class_addmethod(c, nullfn, gensym("signal"), 0)` beside the float method, and
+the converters use `CLASS_MAINSIGNALIN`, so in Pd a float there is a call, not a signal. (1) *What is refused.* `ext_unit_inlets`
+(`lower/unit/ext.rs`) refuses any edge into inlet 0 of such a class that is not a signal (a message box, a number box, a
+`[r x]`, a `[t b]`, a `[loadbang]`) in both pd modes, with ``control: message edge from `<src>` (node N) into `<class>` (node M)
+inlet 0: the main inlet of `<class>` has a float method, which a message would call, and the float method of a C external is
+not lowered yet (only its signal path is)``; it finds the classes by the `float` in the descriptor's `methods`, not by a list
+(a unit test pins that the four are the only ones). Calling the float method at run time is a later step; every other message
+(`clear`, a list, a symbol) stays a method call and is refused as for any unit. A float into `overdrive~`'s second inlet is not
+the method: it is that signal inlet's constant, as for every lowered class, and its drive (`inlet_scalars 1=arg0:0`) is the
+constructor's float. (2) *The converters' control outlet.* `mstosamps~` and `sampstoms~` have the outlets `s c:float`;
+`unit_class` counts the signal outlet only, so each is a one-in one-out unit, and the control outlet fires only from the float
+method. An edge out of a control outlet of a unit class (not `avg~` or `peakamp~`, whose control outlet the run-time queue
+drives) is refused naming the class (``control: edge from outlet 1 of `mstosamps~` (node N) to node M: that outlet only sends
+from the float method of `mstosamps~`, and the float method of a C external is not lowered yet``); without the refusal the build
+accepted the edge silently (`dev queue-diag`: `queue: OK`, rc 0). The test `every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_ones_outlet`
+names the two converters and asserts their outlets are exactly `s c:float`; it is not weakened for any other class. (3) *Libm.*
+`overdrive~` calls `powf`; both sides build the C with the same flags and libm and every row is inf. (4) *Evidence.*
+`externals-pd` rows `p271*`, 37 in all, 593 rows in all, vs libpd running the real C, every row audible, inf dB and line-exact in
+both pd modes with nothing posted by Pd: `change~` on a rising, falling, wrapping, noise and constant source; `overdrive~` with a
+drive of 0, 0.5, 3, -1 and 1.5, an input in range and past +-1, the drive as a signal, as a `[loadbang]` float and as a host
+message mid-run; the converters on `osc~`, `noise~` and `phasor~` with a `*~` bringing the 48-fold output into range; each class
+after `lrshift~ 5`, behind a source that stops and inside a `[pd sub]`; a host message setting the source's frequency
+(`change~`); four chains of two or three boxes. `extsig` rows `p272_*`, 19, 165 in all, inf in both modes. Thirty-five unit classes and
+`choice` do not fit one patch's 32 classes, so the four are held by a second `_zz` probe, `p272_zz_four_float_method_classes`,
+beside `p262_zz_all29_classes`. The library builds all 55 classes for native, wasm32 and thumbv7em (`externals/build.sh`, 56
+objects with the shim).
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
