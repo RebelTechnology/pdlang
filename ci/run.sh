@@ -113,7 +113,7 @@
 #                     # `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` p263 rows, `choice` p259
 #                     # rows, `avg~` p260 rows, `peakamp~` p261 rows, `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv`
 #                     # `rminus` p264 rows, `mean` `accum` `peak` `trough` p265 rows, `poltocar` `cartopol` `split` and
-#                     # the right inlet of `rdiv` `rminus` p266 rows, `maximum` `minimum` p267 rows, `linedrive` p268 rows) in
+#                     # the right inlet of `rdiv` `rminus` p266 rows, `maximum` `minimum` p267 rows, `linedrive` p268 rows, `svf~` `scale~` `trapezoid~` p269 rows) in
 #                     # the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
@@ -2047,7 +2047,7 @@ blockunit_pd () {
 
 # extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (the classes of
 # `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS`, crates/pdlang-control/src/control/classes.rs; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
-# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with 18 of the lowered classes, `p262_*.pd` for onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, cross~ at each outlet, two in series, two refused methods), one patch with the 28 unit classes and `choice` (`p262_zz_all29_classes.pd`) and one with the 20 control classes (`p262_zzz_control_classes.pd`: linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
+# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with 18 of the lowered classes, `p262_*.pd` for onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, cross~ at each outlet, two in series, two refused methods), `p270_*.pd` for svf~ (each of its four outlets) scale~ trapezoid~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, three in series), one patch with the 31 unit classes and `choice` (`p262_zz_all29_classes.pd`: the file keeps its name) and one with the 20 control classes (`p262_zzz_control_classes.pd`: linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the
 # input pdlang itself renders for the probe with the external replaced by `*~ 1`. Every row must be audible and at least
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
@@ -2200,6 +2200,16 @@ extsig () {
 #         boxes with different arguments, a host float into the main inlet (through [t f]) and into the right inlet, a [pd sub],
 #         a [metro] counter, the list into [pack f f], [+ 1], [route 5], [line] and [t f f], and one linedrive feeding another
 #         through [unpack f f]; no row sends a bang (Pd posts an error) or a list of two floats (refused, a unit test)
+#   p269  svf~ / scale~ / trapezoid~ (55 rows; every inlet after the main one is a signal inlet whose scalar a creation
+#         argument sets; svf~ has four signal outlets, the widest unit): the arguments alone with the other inlets
+#         unconnected, no argument, a signal into the other inlets over the argument (a swept frequency and Q, a swept input
+#         and output range, swept fractions), a float from a [loadbang] message box and from a host message mid-run, noise~,
+#         osc~ and phasor~ sources, a source that stops (a line~ gate ramping to 0), each svf~ outlet alone and all four,
+#         svf~ at a Q of 0.05, 0.8 and 0.95 and a frequency of 0, below 0 and past the Nyquist frequency (the class clamps
+#         it), scale~ at exponent 1, 2, 3, 0.5, 1.5, 0 and below 0 with the input ranges reversed and the input past both
+#         ends of its range, trapezoid~ with equal fractions, 0 1, 1 0, reversed, past the unit interval and the defaults,
+#         each after lrshift~ 5, in series, and inside a [pd sub]; no row sends a float into the main inlet of svf~ or
+#         scale~ (`float-main-inlet`), a method, or a symbol creation argument (refused)
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"

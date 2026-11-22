@@ -640,7 +640,8 @@ A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-contr
 `bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
 `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, whose two signal outlets are the unit's two outputs, `avg~`
 and `peakamp~`, which have no signal outlet: sink units, see below, and the audio classes `onepole~`, `lores~`, `reson~`,
-`phaseshift~`, `deltaclip~`, `round~`, `cross~` (two signal outlets, like `zerox~`) and `triangle~`;
+`phaseshift~`, `deltaclip~`, `round~`, `cross~` (two signal outlets, like `zerox~`), `triangle~`, `svf~` (four signal
+outlets), `scale~` and `trapezoid~`;
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (`n % 64 == 0`, host messages at
@@ -665,12 +666,13 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets
   and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
-  bytes in all. A patch with one box of each of the 28 lowered unit classes and `choice` uses 29 of each of the first two;
-  the 48 lowered classes together (28 units and 20 control classes) do not fit one patch. The caps are enforced at build time,
+  bytes in all. A patch with one box of each of the 31 lowered unit classes and `choice` uses 32 of each of the first two,
+  the cap; the 51 lowered classes together (31 units and 20 control classes) do not fit one patch. The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
   (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
-  likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `peak` and `trough`, which have three outlets: 21
-  boxes use 63 entries and the 22nd is refused at 66, where two-outlet classes fill it with 32 instances exactly). Before the check a 33rd instance was a run-time `no such class` post and an inert box
+  likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `svf~`, which has four outlets: 16
+  boxes use 64 entries and the 17th is refused at 68; `peak` and `trough` have three: 21 boxes use 63 and the 22nd is refused
+  at 66, and two-outlet classes fill it with 32 instances exactly). Before the check a 33rd instance was a run-time `no such class` post and an inert box
   (the host's `pdlang_ext_failed()` counted it), and a 33rd class `class table full`. The lets are counted from the
   descriptors' `inlets` / `outlets` lines (`externals/descriptors/<class>.desc`), which the constructor's own calls
   produced. Moving the state into the ctx is a later step.

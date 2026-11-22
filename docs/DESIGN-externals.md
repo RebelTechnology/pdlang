@@ -1123,6 +1123,38 @@ wasm32 and thumbv7em. `libpd.a` lacks the class, so the oracle driver and the pd
 `EXT_LINKED_FLAGS` (IEEE `-O2`, `plibpd.py`) and the same libm: its `exp` and `log` (the file defines `expf` and `logf` as the double
 functions) give the same bits and the rows are inf.
 
+**DE16 (DEL8b, M10): `svf~`, `scale~` and `trapezoid~`, and the first class with four signal outlets.** The three cyclone audio
+classes lower in libpd and pdlang mode as signal units through the shim (`PD_LOWERED_EXTERNALS` holds thirty-one, 51 C externals in
+all with the twenty control classes); hvcc mode keeps refusing every external with the text it printed before. No lowering code
+changed: a class is lowered by being in `PD_LOWERED_EXTERNALS` with its descriptor embedded (`ext.rs` `DESCRIPTORS`), and the
+unit builder reads its lets and its `inlet_scalars` from the descriptor. `svf~` has three signal inlets and four signal outlets
+(low-pass, high-pass, band-pass, notch), the widest unit so far (`zerox~` and `cross~` have two): the shim's outlet table holds 64,
+so 16 `svf~` boxes fill it and the 17th is refused with the count (a unit test in `ext_q_tests.rs`). `scale~` has six signal
+inlets and one outlet, `trapezoid~` three and one. (1) *The main inlet.* `trapezoid~` calls `CLASS_MAINSIGNALIN` (`trapezoid.c`
+line 174), so a float into its main inlet is the input's constant signal, as in pdlang. `svf~` and `scale~` declare the main
+signal inlet with `class_addmethod(c, nullfn, gensym("signal"), 0)` and do not: Pd drops a float there with a post, pdlang takes
+it as a constant signal, the known deviation `float-main-inlet` (`DESIGN-compat.md`), which this change only adds the two classes
+to; no row sends a float into the main inlet of either. (2) *What stays refused.* Each class has methods beside `dsp` (`svf~`:
+`clear hz Hz linear radians`; `scale~`: `classic`; `trapezoid~`: `lo hi`), and a message into a lowered unit that is not a float
+is refused naming the class (`methods of C externals are not lowered yet`). So is a symbol creation argument, because
+`inlet_scalars` reads the arguments by position: `svf~ 100 0.5 lowpass`, `scale~ 0 127 0 1 foo` and `trapezoid~ 0.2 0.8 @lo 0.1`
+print `` `<class>` (object 1): the symbol argument `<symbol>` is not lowered for a C external yet `` in both pd modes (so does
+`scale~ 0 1 0 1 2 @classic 1`, which is why the `exp` / `log` branch of `scale.c`, reached only with `classic` set, has no row).
+(3) *Scalars.* `inlet_scalars` are `svf~` `1=arg0:0 2=arg1:0.00999999978`, `scale~` `1=arg0:0 2=arg1:127 3=arg2:0 4=arg3:1 5=arg4:1`,
+`trapezoid~` `1=arg0:0.100000001 2=arg1:0.899999976`; an inlet nothing reaches reads its scalar through a constant `sig~`, and a
+float message into it starts the message-driven `sig~` at it. `svf~` reads the first sample of its frequency and Q inlets once per
+block, so a signal there steps per block, as in Pd. (4) *Libm.* `svf~` calls `sinf` and `scale~` the double `pow`; both sides build
+the C with the same flags and libm, and every row is inf. (5) *Evidence.* `externals-pd` rows `p269*`, 55 in all (20 `svf~`, 17
+`scale~`, 18 `trapezoid~`, the last count holding the row of the three in series), 556 rows in all, vs libpd running the real C,
+every row audible, inf dB and line-exact in both pd modes: creation arguments alone, none, a signal over the arguments, a float
+from a message box and from a host message into the non-main inlets, `noise~` / `osc~` / `phasor~` sources, a source that stops,
+each outlet of `svf~` alone and all four together, a Q of 0.05, 0.8 and 0.95, a frequency of 0, a negative one and one past the
+Nyquist frequency (the class clamps them), `scale~` with exponent 1, 2, 3, 0.5, 1.5, 0 and a negative one, an input range
+reversed, an input past both ends of its range, both signs, the input and output ranges swept by signals, `trapezoid~` with
+fractions equal, `0 1`, `1 0`, reversed, past the unit interval and the defaults, after `lrshift~ 5`, in series, and inside a
+`[pd sub]`. `extsig` rows `p270_*`, 27, 146 in all, inf in both modes; the `_zz` probe `p262_zz_all29_classes` holds all 31 units
+and `choice`: 32 instances, 32 classes, 38 inlets and 37 outlets, within the shim's tables.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
