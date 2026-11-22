@@ -956,17 +956,17 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
             }
         }
         BinOp::PdMax => {
-            if k > f {
-                k
-            } else {
+            if f > k {
                 f
+            } else {
+                k
             }
         }
         BinOp::PdMin => {
-            if k < f {
-                k
-            } else {
+            if f < k {
                 f
+            } else {
+                k
             }
         }
         BinOp::PdLogAnd => b(x86_cvtt(f) != 0 && x86_cvtt(k) != 0),
