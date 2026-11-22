@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 268
+Last updated: cycle 269
 
 ## Legend
 
@@ -329,6 +329,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vd~` / `delread4~` in `pdlang` mode: deviation `vd-float`, Pd's interpolation in binary32, >= 148.91 dB vs libpd | PASS |
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
+| A sub-patch's or abstraction's `inlet` / `outlet` objects at one x numbered as Pd's: the later one in the file first (hvcc: file order) | PASS |
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
