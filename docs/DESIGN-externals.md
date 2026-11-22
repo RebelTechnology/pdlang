@@ -1085,11 +1085,43 @@ right inlet written with a float, `float x` and `list x`, lists of 64, 65, 128 a
 and the last index, two boxes with different arguments, a host float through `[t f]` and straight from `[r]` into the main inlet
 and into the right inlet, a `[pd sub]`, a `[metro]` counter and one class feeding the other. Every row is audible, inf dB and
 line-exact in both pd modes. `extsig` row `p262_zzz_control_classes` holds the nineteen control classes; the library builds all 47
-for native, wasm32 and thumbv7em. (4) *`linedrive`, which stays out.* Its one outlet is `c:list` and sends a list of two floats
-(`outlet_list(.., 2, x_outvec)`, `linedrive.c`): `ext_arms` refuses a connected outlet that is not `c:float`
-(`PD_EXT_OUTLET_REFUSAL`) and builds each arm with `nfloats: 1` and one local, and the generated hook runs an arm only when its
-outlet and `argc` equal `nfloats`, so an arm for a two-float list needs the descriptor to say how long the list is (the `sends`
-line counts messages, not atoms), `nfloats` and the locals from it, and a downstream `emit` of the whole list.
+for native, wasm32 and thumbv7em. `linedrive`, whose outlet sends a list, is DE15.
+
+**DE15 (DEL8b, M10): `linedrive`, and an outlet that sends a list.** The cyclone control class `linedrive` lowers in libpd and
+pdlang mode (`PD_LOWERED_CONTROL_EXTERNALS` holds twenty, 48 C externals in all with the 28 units); hvcc mode keeps refusing every
+external. Its one outlet sends a LIST of two floats, `[value delay]` (`outlet_list(.., 0, 2, x_outvec)`, `linedrive.c`), the first
+class whose outlet is not `c:float`. (1) *The descriptor says how long the list is.* An outlet token is `c:<type>`, the type
+symbol the constructor gave `outlet_new`; for a `list` outlet the generator writes the length after it, `c:list2`
+(`ext_descgen.py` `list_outlets`). It measures that length as the atom count of every message the class sent out of the outlet
+while `measure_sends` probed it (the host driver's `emit` line carries the atoms), and refuses the class, naming the outlet, when
+the count is not one constant of 2 to 64: a list of one atom is a float, and the shim's outlet hook buffer (`float f[64]`,
+`pdshim.c` `emit`) clips a longer message, so a longer one could not be lowered whole. The descriptor reader (`ext.rs`) holds the
+same bounds (`LIST_OUTLET_MAX`) and refuses an outlet token `c:list`, `c:list1`, `c:list65` or `c:list02` by name, so a hand-written
+or regenerated descriptor cannot reach the queue with a length the arm cannot carry (`Let::list_len` reads it). `sends` is
+unchanged: it counts messages, one per call for `linedrive`. (2) *The arm.* `ext_arms` allocates N consecutive locals for a
+`c:list<N>` outlet (one for `c:float`), builds the arm with `nfloats: N` and emits the downstream message
+`[F(L(param)), .., F(L(param + N - 1))]`; the generated hook and the reference machine already ran an arm when the outlet and the
+`argc` equal `nfloats` and bound each float, so no code below `ext_arms` changed. `PD_EXT_OUTLET_REFUSAL` stays for a connected
+outlet that is neither `c:float` nor a sized list, with its text. The simpler design the task left open (the type token carrying
+the length) is the one taken: no field was added to `Let`, and the length is read where the arm is built. (3) *What stays
+refused.* A list of two or more floats into the main inlet: `linedrive` has no `list` method and two inlets, so Pd's `obj_list`
+would write the rest into the right inlet, which is not lowered (`PD_EXT_MSG_REFUSAL`, a unit test); a list of one float is a
+float call; a bang has no method (Pd posts `linedrive: no method for 'bang'`, pdlang drops it and posts nothing), so no row sends one.
+The right inlet is a `floatinlet_new` one (DE13): a float, `float x` or `list x` writes the delay, nothing is sent. (4) *The
+message kind.* The shim hook passes the atoms of a message, not whether it was `outlet_float` or `outlet_list`, so a list of one
+float and a float look alike downstream. Pd treats them alike (`pd_defaultlist`), and `linedrive` always sends two atoms, so no
+row reaches the difference. (5) *Evidence.* `externals-pd` rows `p268a*`, 24, 501 rows in all, vs libpd running the real C, every
+row audible, inf dB and line-exact in both pd modes: creation none, `10 20` (exponential), `10 20 1` (linear), `10 20 1.5 5`,
+a negative maximum input, a negative maximum output, a maximum input of 0, curves below and next to 1, floats above, at and below
+the maximum input and at minus it, fractions, 1e-20 on either side of 0 (the epsilon branch), large and negative floats (an
+exponential output of -0 prints `-0` in both), the right inlet written before the floats (a float, `float x`, `list x`) with the
+delay in the output, a list of one float, two boxes, a host float into the main inlet (through `[t f]`) and into the right inlet,
+a `[pd sub]`, a `[metro]` counter, and the list into `[print]`, `[unpack f f]`, `[pack f f]`, `[+ 1]`, `[route 5]`, `[line]`
+and `[t f f]`, and one `linedrive` feeding another through `[unpack f f]`. Every sink held; `[list length]` is out (`@hv __list`
+is not lowered). `extsig` row `p262_zzz_control_classes` holds the twenty control classes; the library builds all 48 for native,
+wasm32 and thumbv7em. `libpd.a` lacks the class, so the oracle driver and the pdlang side both build `linedrive.c` with
+`EXT_LINKED_FLAGS` (IEEE `-O2`, `plibpd.py`) and the same libm: its `exp` and `log` (the file defines `expf` and `logf` as the double
+functions) give the same bits and the rows are inf.
 
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and

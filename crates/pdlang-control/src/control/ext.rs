@@ -155,8 +155,9 @@ pub enum Let {
     Control(Option<String>),
 }
 
-/// The most atoms one message out of an outlet carries to the queue: the shim's outlet hook buffer (`float f[64]` in
-/// externals/shim/pdshim.c) clips a longer one, so a `list<N>` outlet type of more is refused.
+/// The most atoms one message out of an outlet carries to the queue: the shim's outlet hook buffer
+/// (`PDLANG_EXT_OUTLET_MAX` in externals/shim/pdshim.c, which a unit test keeps equal) clips a longer one, so a `list<N>`
+/// outlet type of more is refused.
 const LIST_OUTLET_MAX: usize = 64;
 
 /// The length `N` of an outlet type `list<N>` (2 to [`LIST_OUTLET_MAX`], plain decimal): a one-atom list is a float, so

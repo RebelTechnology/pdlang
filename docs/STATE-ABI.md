@@ -666,7 +666,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
   bytes in all. A patch with one box of each of the 28 lowered unit classes and `choice` uses 29 of each of the first two;
-  the 47 lowered classes together (28 units and 19 control classes) do not fit one patch. The caps are enforced at build time,
+  the 48 lowered classes together (28 units and 20 control classes) do not fit one patch. The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
   (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
   likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `peak` and `trough`, which have three outlets: 21
@@ -714,8 +714,9 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   and `heap_msg` (`choice`: 16 + 16384): a message that needs more is dropped with one post (`docs/DESIGN-compat.md`
   `ext-heap-cap`). Each message into the box is one `pdlang_ext_call_f(frame, outf, post, inst, method, argc, floats)` from
   the dispatch: `frame` is a three-word record on the stack (`base`, the host's `pctx`, the dispatch's `ts`) that the two
-  internal hooks read, `outf` runs the downstream of the outlet the external sent a float out of before the method goes on
-  (depth first), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
+  internal hooks read, `outf` runs the downstream of the outlet the external sent a message of floats out of before the method
+  goes on (depth first; the arm that runs is the one whose outlet and number of floats match the message: one float for a
+  `c:float` outlet, N for a `c:list<N>` one, `linedrive`'s `c:list2`), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
   as its one symbol atom. The module imports `pdlang_host_print` for it, so a patch with such a box needs the print hook
   linked, as for a `[print]`. The shim holds one global state, so the same one-ctx rule applies.
 - **The `method` of `pdlang_ext_call_f` is part of the ABI** (the module's call and the shim's `pdlang_ext_call` agree on
@@ -737,7 +738,10 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   of 256 into `maximum` is a call with 256 arguments, 257 is refused); the shim's `pdlang_ext_call_f` returns 0 and runs
   nothing for an `argc` past it, which only a hand-written host can send: it never truncates, so a call never runs a
   shorter message than the one sent. A message that reaches a method of one float (a list into a class with only a `float`
-  method) is no longer than the call, whatever the message's length. `EXT_CLOCK_METHOD` (`1 << 31` and up) names a
+  method) is no longer than the call, whatever the message's length. **The outlet hook carries at most 64 floats** (`float f[64]`
+  in the shim's `emit`, `LIST_OUTLET_MAX` in `ext.rs`, kept equal): a message out of an outlet is clipped past them, so the
+  descriptor's `c:list<N>` outlet type is refused for an N above 64 and the generator refuses a list outlet that sends more.
+  `EXT_CLOCK_METHOD` (`1 << 31` and up) names a
   clock of the instance and is `pdlang_ext_clock_fire_f`'s call, not `pdlang_ext_call_f`'s. hvcc mode has no external, so
   none of this reaches its output.
 - **A C external with a clock (`peakamp~`) adds queue state.** Each `clock_new` of an instance (the descriptor's `clocks`,

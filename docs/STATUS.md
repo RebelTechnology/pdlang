@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 264
+Last updated: cycle 265
 
 ## Legend
 
@@ -159,6 +159,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `split` | a float in [min, max] (right inlets) out of outlet 0, else outlet 1, as an int (+-2^31), cyclone's C on the queue | subset | pd only | pd only |
 | `maximum` | largest of a float or list (up to 256 floats) and the right inlet: index out of outlet 1, then value, cyclone's C | subset | pd only | pd only |
 | `minimum` | smallest of a float or list (up to 256 floats) and the right inlet: index out of outlet 1, then value, cyclone's C | subset | pd only | pd only |
+| `linedrive` | a float out as a list of 2 floats [value delay], clipped or curved to the maximum output, cyclone's C | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -370,13 +371,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `mean` `accum` `peak` `trough` as cyclone's own C: 62 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
 | `poltocar` `cartopol` `split` as cyclone's own C: 44 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
 | `maximum` `minimum` as cyclone's own C: 38 rows inf dB vs libpd, lists of up to 256 floats, traces line-exact, both pd modes | PASS |
+| `linedrive` as cyclone's own C: 24 rows inf dB vs libpd, its list of 2 floats into print, unpack, pack, +, route, line, t | PASS |
 | A float or a list of one into a `floatinlet_new` inlet (`rdiv` `rminus` `poltocar` `cartopol` `split`) writes the object: 64 rows inf dB vs libpd | PASS |
 | The nine cyclone control classes in hvcc mode (an unknown object there); a symbol into one of them | refused |
 | `mean` `accum` `peak` `trough` in hvcc mode (an unknown object there); a list of two floats into `accum` | refused |
 | `poltocar` `cartopol` `split` in hvcc mode (an unknown object there); a list of two floats into their main inlet | refused |
 | `maximum` `minimum` in hvcc mode (an unknown object there); a message of more than 256 floats in the pd modes | refused |
+| `linedrive` in hvcc mode (an unknown object there); a list of two floats into its main inlet in the pd modes | refused |
 | A patch with more than 32 C external instances or classes, or 64 inlets or outlets the shim makes, is refused at build time by name | refused |
-| The nineteen control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
+| The twenty control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
 | `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
 | `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
 | `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
@@ -506,7 +509,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 89 of 90 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 138 of 141 listed |
+| Control objects whose Parser cell is not `none` | 139 of 142 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |

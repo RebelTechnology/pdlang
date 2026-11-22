@@ -343,6 +343,21 @@ fn a_malformed_let_token_is_refused() {
     .is_ok());
 }
 
+/// The reader's bound on a list outlet is the shim's outlet hook buffer: the two constants are the same number.
+#[test]
+fn the_list_outlet_bound_is_the_shims_outlet_hook_buffer() {
+    let c = include_str!("../../../../externals/shim/pdshim.c");
+    assert!(
+        c.contains(&format!(
+            "#define PDLANG_EXT_OUTLET_MAX {}\n",
+            LIST_OUTLET_MAX
+        )),
+        "the shim's PDLANG_EXT_OUTLET_MAX is not {}",
+        LIST_OUTLET_MAX
+    );
+    assert_eq!(LIST_OUTLET_MAX, 64);
+}
+
 #[test]
 fn a_list_outlet_carries_its_length_two_to_sixty_four() {
     let with_outlet = |tok: &str| {

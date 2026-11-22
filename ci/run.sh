@@ -2192,6 +2192,14 @@ extsig () {
 #         index (the shim's call buffer holds 256 floats; a longer list does nothing in Pd and is refused at build time, a
 #         unit test), two boxes with different arguments, a host float into the main inlet (through [t f] and straight from
 #         [r]) and into the right inlet, a [pd sub], a [metro] counter and one class feeding the other
+#   p268  linedrive (24 rows; a float out of the main inlet is the LIST [value delay] out of outlet 0, which a [print] puts in
+#         the trace whole, or an [unpack f f] with a [print] on each outlet): creation argument none / `10 20` (exponential) /
+#         `10 20 1` (linear) / `10 20 1.5 5` / a negative maximum input / a negative maximum output / a maximum input of 0 /
+#         curves of 0.5, 1.0000001 and 1.001, floats above, on and below the maximum input and at minus it, 1e-20 either side of
+#         0, large floats, the right inlet written (a float, `float x`, `list x`) before the floats, a list of one float, two
+#         boxes with different arguments, a host float into the main inlet (through [t f]) and into the right inlet, a [pd sub],
+#         a [metro] counter, the list into [pack f f], [+ 1], [route 5], [line] and [t f f], and one linedrive feeding another
+#         through [unpack f f]; no row sends a bang (Pd posts an error) or a list of two floats (refused, a unit test)
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
