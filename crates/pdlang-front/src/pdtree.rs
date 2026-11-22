@@ -1130,6 +1130,22 @@ fn load_with(
     Ok((patch, ex.info))
 }
 
+/// hvcc's `libs/pd/poly.pd`, byte for byte: hvcc builds a `poly` box from it, as from a user abstraction.
+const EMBEDDED_POLY: &str = include_str!("hvcc_poly.pd");
+
+/// The path the embedded `poly.pd` goes by in the expansion and in diagnostics: no such directory exists, so the
+/// body's own class lookups (its dir first, then the search paths) find nothing there.
+const EMBEDDED_POLY_PATH: &str = "/<hvcc libs/pd>/poly.pd";
+
+/// The text of the abstraction file `p`: the embedded `poly.pd` for [`EMBEDDED_POLY_PATH`], else the file.
+fn read_abstraction(p: &std::path::Path) -> std::io::Result<String> {
+    if p == std::path::Path::new(EMBEDDED_POLY_PATH) {
+        Ok(EMBEDDED_POLY.to_string())
+    } else {
+        std::fs::read_to_string(p)
+    }
+}
+
 fn canon(p: &std::path::Path) -> std::path::PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
@@ -1855,14 +1871,60 @@ pub(crate) fn dup_connects(f: &PdFile, bad: &[BadConnect]) -> Vec<DupConnect> {
     out
 }
 
+/// What a file's `@hv_arg` lines mean for a missing creation argument.
+#[derive(Clone, Copy)]
+enum HvArg<'a> {
+    /// The file declares none: a missing `$N` is `0`.
+    No,
+    /// The file declares some that [`hv_arg_defaults`] does not model: a missing `$N` is refused.
+    Refuse,
+    /// The defaults of the file's root canvas, by `$N - 1`. hvcc keeps them on the root canvas's graph only: a
+    /// sub-patch gets none (`&[]`), and a missing `$N` there, or past the declared ones, is `0`.
+    Defaults(&'a [String]),
+}
+
+/// The `@hv_arg` defaults of `f` when all of them are modelled: every declaration is in the root canvas, optional
+/// (`false`), of type `int` with an integer default, and they number `$1` .. `$n` once each. hvcc's default is
+/// `str(int(Decimal(text)))` for an `int` ([`HeavyObject.force_arg_type`]); other types print differently
+/// (`float 0` is `0.0`) and are not modelled.
+fn hv_arg_defaults(f: &PdFile) -> Option<Vec<String>> {
+    let src = f.src.as_bytes();
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for r in &f.records {
+        if !r.atoms.iter().any(|t| t.text == "@hv_arg") {
+            continue;
+        }
+        let at = |i: usize| r.atoms.get(i).map(|t| t.raw(src).into_owned());
+        if r.canvas != Some(0)
+            || at(0).as_deref() != Some("#X")
+            || at(1).as_deref() != Some("text")
+            || at(4).as_deref() != Some("@hv_arg")
+            || r.atoms.len() != 10
+            || at(7).as_deref() != Some("int")
+            || at(9).as_deref() != Some("false")
+        {
+            return None;
+        }
+        let idx: usize = at(5)?.strip_prefix("\\$")?.parse().ok()?;
+        let d: i64 = at(8)?.parse().ok()?;
+        found.push((idx, d.to_string()));
+    }
+    found.sort();
+    found
+        .iter()
+        .enumerate()
+        .all(|(i, (idx, _))| *idx == i + 1)
+        .then(|| found.into_iter().map(|(_, d)| d).collect())
+}
+
 /// One `$` atom resolved as hvcc's `__resolve_object_args` does ([A16]), on the RAW token text:
-/// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`).
+/// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`, or an `@hv_arg` default).
 /// `Ok(None)`: nothing to replace. Errors: the `$1` / `$10` prefix ambiguity (hvcc iterates a
-/// Python set), a missing arg where the file has an `@hv_arg` default (not modelled).
+/// Python set), a missing arg where the file has an `@hv_arg` default that is not modelled.
 fn resolve_raw(
     raw: &str,
     vals: &[String],
-    hv_arg: bool,
+    hv_arg: HvArg,
     missing_ok: bool,
 ) -> Result<Option<String>, String> {
     let b = raw.as_bytes();
@@ -1913,14 +1975,21 @@ fn resolve_raw(
                     raw, m
                 ))
             }
-            None if hv_arg => {
-                return Err(format!(
+            None => match hv_arg {
+                HvArg::Refuse => {
+                    return Err(format!(
                     "`{}`: `${}` has no argument and the file declares `@hv_arg` defaults, which \
-                     pdlang does not model",
+                         pdlang does not model",
                     raw, m
                 ))
-            }
-            None => "0".to_string(),
+                }
+                HvArg::Defaults(d) => x
+                    .and_then(|x| x.checked_sub(1))
+                    .and_then(|x| d.get(x))
+                    .cloned()
+                    .unwrap_or_else(|| "0".to_string()),
+                HvArg::No => "0".to_string(),
+            },
         };
         out = out.replace(&format!("\\${}", m), &v);
     }
@@ -1964,6 +2033,9 @@ impl Expander {
 
     /// hvcc's `find_abstraction_path` ([A4]): the file's own dir, then the search paths last
     /// added first; then (pd modes, cycle 165) the `-I` dirs in order (DESIGN-parser §2.20).
+    ///
+    /// hvcc mode only: a `poly` box no file names is hvcc's own `libs/pd/poly.pd`, the embedded text
+    /// ([`EMBEDDED_POLY_PATH`]); a `poly.pd` found on the way wins, as in hvcc.
     fn find(&self, local: &std::path::Path, class: &str) -> Option<std::path::PathBuf> {
         let name = format!("{}.pd", class);
         std::iter::once(local.to_path_buf())
@@ -1971,6 +2043,10 @@ impl Expander {
             .chain(self.global.iter().cloned())
             .map(|d| d.join(&name))
             .find(|p| p.is_file())
+            .or_else(|| {
+                (!self.builtin_first && class == "poly")
+                    .then(|| std::path::PathBuf::from(EMBEDDED_POLY_PATH))
+            })
     }
 
     /// Cycle 166 (B57): for [`bad_connects`], the `(inlets, outlets)` of `class` when it is a user abstraction in
@@ -1983,7 +2059,7 @@ impl Expander {
             return None;
         }
         let p = self.find(local, class)?;
-        Some(std::fs::read_to_string(&p).ok().map(|t| {
+        Some(read_abstraction(&p).ok().map(|t| {
             let af = PdFile::parse(&p.display().to_string(), &t);
             af.canvases.first().map(canvas_lets).unwrap_or((0, 0))
         }))
@@ -2000,6 +2076,7 @@ impl Expander {
             .records
             .iter()
             .any(|r| r.atoms.iter().any(|t| t.text == "@hv_arg"));
+        let hv_defaults = if hv_arg { hv_arg_defaults(f) } else { None };
         let src = f.src.as_bytes();
         let local = std::path::Path::new(&f.path)
             .parent()
@@ -2093,6 +2170,12 @@ impl Expander {
             let raw = f.raw(ri);
             let w = |i: usize| r.text(i);
             let in_root_canvas = r.canvas == Some(0);
+            let hv_mode = match (&hv_defaults, hv_arg) {
+                (_, false) => HvArg::No,
+                (None, true) => HvArg::Refuse,
+                (Some(d), true) if in_root_canvas => HvArg::Defaults(d),
+                (Some(_), true) => HvArg::Defaults(&[]),
+            };
             let sel = if w(0) == Some("#X") { w(1) } else { None };
             // which atoms hvcc resolves at parse time in this record
             let first_resolved = match sel {
@@ -2129,7 +2212,7 @@ impl Expander {
                     continue;
                 }
                 let tr = t.raw(src).into_owned();
-                match resolve_raw(&tr, &vals, hv_arg, sel != Some("restore")) {
+                match resolve_raw(&tr, &vals, hv_mode, sel != Some("restore")) {
                     Ok(Some(v)) => {
                         new_raw[k] = Some(v);
                         self.info.resolved_atoms += 1;
@@ -2192,6 +2275,12 @@ impl Expander {
                         ),
                     );
                 } else if let Some(file) = found {
+                    if file == std::path::Path::new(EMBEDDED_POLY_PATH) {
+                        // the embedded body names classes a user file in the search paths would replace
+                        if let Some((_, _, fall)) = hvcc_lib_cost(&class) {
+                            self.check_fallthrough(f, r.start, &class, fall);
+                        }
+                    }
                     inlined = self.instance(f, r, &file, &class, &new_raw);
                     if inlined.is_none() {
                         // refused (errs) — keep going to report every problem
@@ -2303,7 +2392,7 @@ impl Expander {
             );
             return None;
         }
-        let text = match std::fs::read_to_string(file) {
+        let text = match read_abstraction(file) {
             Ok(t) => t,
             Err(e) => {
                 self.err(
@@ -2370,7 +2459,10 @@ impl Expander {
             ));
         }
         self.info.instances += 1;
-        self.info.files.push(fname.clone());
+        if file != std::path::Path::new(EMBEDDED_POLY_PATH) {
+            // `files` is the dependency list of the depfile: the embedded text is no file
+            self.info.files.push(fname.clone());
+        }
         self.info.dollar_zeros.push(self.counter + 1);
         self.stack.push(canon(file));
         let body = self.expand(&af, &args, false);
@@ -3530,16 +3622,23 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert!(msgs.iter().all(|m| m.body == vec!["\\$1".to_string()]));
         // the $1 / $10 textual-prefix hazard and an @hv_arg default are refused
-        assert!(resolve_raw("\\$1-\\$10", &["1001".into()], false, true).is_err());
-        assert!(resolve_raw("\\$2", &["1001".into()], true, true).is_err());
+        assert!(resolve_raw("\\$1-\\$10", &["1001".into()], HvArg::No, true).is_err());
+        assert!(resolve_raw("\\$2", &["1001".into()], HvArg::Refuse, true).is_err());
         assert_eq!(
-            resolve_raw("\\$0-a", &["1001".into()], false, true).unwrap(),
+            resolve_raw("\\$0-a", &["1001".into()], HvArg::No, true).unwrap(),
             Some("1001-a".to_string())
         );
         assert_eq!(
-            resolve_raw("$1", &["1001".into()], false, true).unwrap(),
+            resolve_raw("$1", &["1001".into()], HvArg::No, true).unwrap(),
             None
         );
+        // modelled `@hv_arg` defaults: the root canvas's `$N` takes the default, a sub-patch's or an undeclared one `0`
+        let defs = ["1".to_string(), "0".to_string()];
+        let one = |raw: &str, hv: HvArg| resolve_raw(raw, &["1001".into()], hv, true).unwrap();
+        assert_eq!(one("\\$1", HvArg::Defaults(&defs)), Some("1".to_string()));
+        assert_eq!(one("\\$2", HvArg::Defaults(&defs)), Some("0".to_string()));
+        assert_eq!(one("\\$3", HvArg::Defaults(&defs)), Some("0".to_string()));
+        assert_eq!(one("\\$1", HvArg::Defaults(&[])), Some("0".to_string()));
         let _ = std::fs::remove_dir_all(&d);
     }
 
