@@ -88,8 +88,8 @@ arm)
   # -Werror: GCC warns, and the object it writes traps, when va_arg names a type the default argument promotions change
   #   (`va_arg(ap, t_atomtype)`: the warning belongs to no -W option);
   # -DPDSHIM_NO_STDIO: the shim formats its posts itself, so the library references no libc stdio;
-  # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the shim's state (`S` of pdshim.o is about 80 KB with these
-  # values, 175 KB with the defaults of the native and wasm32 libraries). Each is a measured use of the 56 classes with room.
+  # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the shim's state (`S` of pdshim.o is 77,456 B with these
+  # values, 175,248 B with the defaults of the native and wasm32 libraries). Each is a measured use of the 56 classes with room.
   shimflags="-Werror -DPDSHIM_NO_STDIO -DPDSHIM_HEAP_BYTES=36864 -DPDSHIM_OBJ_BYTES=6144 -DMAX_METHODS=16 -DMAX_SYMS=128"
   shimflags="$shimflags -DSYM_CHARS=1024 -DMAX_SIG=8 -DCHAIN_WORDS=24"
   ;;
