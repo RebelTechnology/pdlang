@@ -685,11 +685,11 @@ fn ext_calls_of(q: &QueuePlan) -> Vec<(u32, Vec<u32>)> {
         .collect()
 }
 
+/// The calls a scripted external received, (instance, method, floats), and the prints.
+type CallsAndPrints = (Vec<(u32, u32, Vec<f32>)>, Vec<String>);
+
 /// Run `q` against a scripted external answering every call with `answer`.
-fn calls_and_prints(
-    q: &QueuePlan,
-    answer: fn(u32, &[f32]) -> Sent,
-) -> (Vec<(u32, u32, Vec<f32>)>, Vec<String>) {
+fn calls_and_prints(q: &QueuePlan, answer: fn(u32, &[f32]) -> Sent) -> CallsAndPrints {
     let mut h = Script {
         calls: Vec::new(),
         answer,
