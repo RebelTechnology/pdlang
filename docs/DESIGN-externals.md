@@ -1011,6 +1011,49 @@ host float, a `[pd sub]` with an `outlet` per outlet, a class in series with ano
 lists, empty list, list then floats (no clear after a list) and an extra argument. `extsig` row `p262_zzz_control_classes` holds
 the four, inf in both modes.
 
+*Built (cycle 263).* A message into a `floatinlet_new` inlet of a lowered control class is a write into the object, and the
+three cyclone control classes it unlocks lower: `poltocar cartopol split` (`PD_LOWERED_CONTROL_EXTERNALS` holds seventeen, 45 C
+externals in all with the 28 units). The cycle 261 refusal of a message into the right inlet of `rdiv` / `rminus` is gone; the
+text above stays as history. In Pd a `floatinlet_new` inlet is an object of `floatinlet_class`, whose `float` method is
+`*(x->i_floatslot) = f` (`src/m_obj.c:247-250`) and whose `anything` method is `inlet_wrong` (`m_obj.c:1006-1009`): a float
+writes the class's slot, no method of the class runs and nothing is sent out; a list of one float reaches the `float` method
+through `pd_defaultlist` (`src/m_class.c:374`: one atom, a float, a `float` method that is not the default), so it writes too; a
+`float` message with no atom is the float 0 and with several its first (`pd_typedmess`, `m_class.c:1015-1028`); a bang, a
+symbol, a list of two or more atoms and every other message reach `inlet_wrong`, which posts `inlet: expected 'float' but got
+...` and changes nothing. The queue does the same. (1) *Seam.* The descriptor writes a `floatinlet_new` inlet `c:float` (the
+selector is the class's own `float` slot, so no forwarding inlet: `peakamp~`'s `ft1` is a method), and `pd_ext_q` lowers a float
+into it as one `QStmt::ExtCall` whose `method` is `EXT_INLET_METHOD + k` (`1 << 30`, between the method indices and
+`EXT_CLOCK_METHOD`), one float argument and no arms; the generated call is the `pdlang_ext_call_f` of every method (the IR did
+not change), and the shim's `pdlang_ext_call` sends a method from that range to the inlet as a `float` message
+(`inlet_recv`, which stores it in the slot of `floatinlet_new`). `docs/STATE-ABI.md` names the method index as part of the ABI.
+Any other message into such an inlet lowers to no statement, so it is dropped silently where Pd posts: a host receiver may
+send any message, so it cannot be refused (the drop is a unit test, `ext_q_tests.rs`, because the post would enter a probe's
+trace). A float into the right inlet needs no `[t f]` in front; a list of two or more floats into a MAIN inlet of a class with
+more than one inlet stays refused by name (`PD_EXT_MSG_REFUSAL`: Pd's `obj_list` would write the second float into the next
+inlet), so a host float into a main inlet still goes through `[t f]`. A message into an inlet of the class that is neither the
+main one, a forwarding one nor a `floatinlet_new` one is refused as before (`PD_EXT_INLET_REFUSAL`; no lowered class has one
+now). A feedback path from an outlet to the same instance stays refused (`PD_EXT_REENTER_REFUSAL`), a write included: Pd would
+just write the slot, but the call would run inside the instance's own callback. hvcc mode is untouched: the classes are still
+unknown there. The default-selector irdiff against the base (2235 rows, 8981 comparisons) shows 0 differing rows in hvcc mode and,
+in libpd and pdlang mode, 64 (256 comparisons), exactly the `p266` rows, each of which the base refuses (`tag=own`, rc 15 vs 0
+for the render kinds, 1 vs 0 for the driver and ARM ones); no row of the earlier sets moved. (2) *The
+classes.* `poltocar` and `cartopol` have `bang` and `float` methods and no creation argument; each call sends out of outlet 1
+(`amp * sinf(phase)`, `atan2f(imag, real)`) and then out of outlet 0 (`amp * cosf(phase)`, `hypotf(real, imag)`), so the
+traces read `o1` before `o0`. `split` has a `float` method only (a bang is dropped; Pd posts `no method for 'bang'`), two creation
+floats (min and max, swapped when the first is larger) and two `floatinlet_new` inlets that write min and max without sorting
+them again (a minimum above the maximum sends everything out of outlet 1): a float inside `[min, max]` goes out of outlet 0 and
+any other out of outlet 1, both as `(int)f`, which is undefined for a NaN or a float beyond +-2^31 (the rows stay within
++-1e9). The library builds all 45 for native, wasm32 and thumbv7em. Evidence: `externals-pd` rows `p266*` (64: 14 `poltocar`, 14
+`cartopol`, 16 `split`, 10 `rdiv`, 10 `rminus`; 439 rows in all) vs libpd running the real C, every row audible and inf dB in both
+modes with a line-exact trace: the right inlet written with a float, a `float x` message and a `list x` (rows 05 and 06 of
+`rdiv` / `rminus`, row 14 of `poltocar` / `cartopol`) and then fed with a float or a bang, a bang first, two writes before a
+float, `split`'s arguments (none, one, two, swapped) with its bounds written, a minimum above the maximum, a float on, below and
+above each bound, negative, fractional and large (+-1e9) floats, a `[metro]` counter, a host float straight from `[r]` into a
+right inlet and through `[t f]` into the main inlet, a `[pd sub]` with an inlet for each inlet, a class feeding another and two
+boxes of one class. The sinf / cosf / atan2f / hypotf rows are inf: the libpd side and the pdlang side build these sources with the
+same flags (`EXT_LINKED_FLAGS`, IEEE `-O2`) and the same libm. `extsig` row `p262_zzz_control_classes` holds the seventeen control
+classes, inf in both modes.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
