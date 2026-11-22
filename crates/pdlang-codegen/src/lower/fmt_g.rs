@@ -42,8 +42,6 @@ const POW5: [u32; 14] = [
 ];
 
 /// The formatter, defined in `module` on first use (a module that never calls this holds nothing of it).
-// The `print~` lowering calls this; until it lands only the tests do.
-#[allow(dead_code)]
 pub(super) fn fmt_g4_fn<'ctx>(module: &Module<'ctx>) -> FunctionValue<'ctx> {
     if let Some(f) = module.get_function(NAME) {
         return f;

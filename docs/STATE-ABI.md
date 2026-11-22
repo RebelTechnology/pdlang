@@ -23,6 +23,8 @@ int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, 
 /* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object or (cycle 89) a user
    `s __hv_<x>out @hv_param` (see "Host output"): */
 void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
+/* IMPORTED only by a libpd / pdlang-mode patch with a `print~` (see "`print~`: the `pdlang_host_print_str` import"): */
+void    pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 ```
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
@@ -43,7 +45,7 @@ different prefixes (`a_`, `b_`) link into one binary without colliding on `pdlan
 `pdlang_process` / etc. (`a_pdlang_init`, `b_pdlang_init`, ...). The default is empty: the names are
 unchanged, so a default build's object and header are bit-identical to a build without the flag.
 
-The host-**defined** hooks `pdlang_host_print` and `pdlang_host_send` are **never** prefixed, and
+The host-**defined** hooks `pdlang_host_print`, `pdlang_host_print_str` and `pdlang_host_send` are **never** prefixed, and
 neither are `-fmath=host`'s maths imports (`pdlang_expf`, ...): the host provides them, so coexisting
 patches share one definition of each. (Per-patch hooks — a prefix on the hooks too, with the host
 defining one per patch — are a possible later addition; today the flag draws the line at what the
@@ -557,6 +559,20 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   (double)(sr / 1000.0f))` clamped to 0..63 (pdlang mode's sample clock: `(cur - x_time + eps) / us`), `cur` the Pd time
   of the message, so a bang reads the previous tick's block at its own offset in its tick (`vsnapshot_tilde_bang`); a
   bang before the first tick reads the zero block. A patch without a `vsnapshot~` is unchanged.
+* **`print~` in libpd / pdlang mode (additive).** Each `print~` (a `QueuePlan::snaps` entry with `print` set: its label)
+  adds `65 + ceil((len + 2 + 8 * 97 + 1) / 4)` queue cells (`len` the label's bytes, 64 at most: 260 cells for a
+  one-byte label, 276 for 64), appended after every earlier cell (after the `vsnapshot~` cells), and one queue node
+  and target like every `snapshot~` entry. Word 0 is the count (an f32 holding the integer Pd's `x_count` holds; 0 at
+  init); words 1 to 64 are the stage; the rest is the text buffer. A bang stores 1 into the count, a float stores
+  itself (the kernel reads its integer part: a negative, a fraction below 1 and a NaN arm nothing), so a later
+  message replaces the count, as Pd's `print_bang` / `print_float` do. The stage and the text are not initialised by
+  `pdlang_init` (a tick fills the stage before its last sample reads it). Each sample the kernel `pdlang_qsnap<k>`
+  (the `snapshot~` call slot, taking the ctx as a fourth argument) writes the input sample (0 with no signal edge)
+  to the stage; at the tick's last sample a count above 0 is decremented and the text is built and posted (next
+  section). The queue block stays in the hot block, so a patch's `pdlang_block_info` is still one block: a
+  `phasor~ -> dac~` patch with a `del 10` and a `print`, an idle `r pin -> print` to put it on the queue, is
+  8608 bytes (`PDLANG_NUM_BLOCKS 1`), and the same patch with a `print~ A` fed by the `phasor~` and banged by the
+  `del` is 9680 (`PDLANG_NUM_BLOCKS 1`, `PDLANG_BLOCK_0_SIZE 9680`). A patch without a `print~` is unchanged.
 * **`tabsend~` / `tabreceive~` in libpd / pdlang mode (additive).** A `tabreceive~` keeps the sample's index in Pd's
   64-sample tick in the previous-block rings' tick cell (`srblk_tick`, 4 bytes, the one cell a patch with a
   `tabreceive~` and no ring adds). A `tabsend~` that runs before no `tabreceive~` of its table in Pd's DSP order adds
@@ -844,6 +860,42 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
 - **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
   is not a `harness/corpus.txt` row (its link would fail); its trace is gated by `ctlvec-pdlang`
   (`p3_order_width_dac`), its audio is not.
+
+## `print~`: the `pdlang_host_print_str` import (libpd / pdlang mode)
+
+A module with a `print~` (the run-time queue's `QSnap::print`, above) DECLARES — never defines —
+
+```c
+void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
+```
+
+- **Additive.** The declaration, `pdlang_fmt_g4` (the internal `%.4g` formatter) and the kernel exist only in a module
+  with a `print~`; every other module is unchanged. A host defines the hook only to link a patch that uses
+  `print~`. hvcc mode lowers no `print~` (hvcc rejects the class). The name is never prefixed (`--symbol-prefix`).
+- **Arguments.** `ctx` is the pointer the host passed to `pdlang_init`. `ts_samples` is the sample count of the tick's
+  end (`64 (k + 1)` for the tick `k`), in the unit of `pdlang_host_print`'s `ts_samples`; at 48 kHz the first tick's
+  is 64, 1.333 ms. `s` is a NUL-terminated string valid only during the call (it is in the module's ctx: copy it to
+  keep it): `label:` and a newline, then eight rows, each the eight values of the tick's 64 samples, every value
+  `%.4g` followed by two spaces, and a newline after the eighth. That is nine lines, each ended by `\n`, exactly the
+  console lines Pd's `print_perform` posts (`startpost("%.4g  ")`, `endpost()`; pdlang's signals are mono, so there
+  is no `channel N:` line). `label` is the creation argument, `print~` when there is none (or the float 0); a
+  nonzero float is refused by name, as Pd refuses to create the box.
+- **Formatting is the module's.** `%.4g` is glibc's text byte for byte for every binary32 (`nan` with the sign of the
+  value: `nan` or `-nan`; `inf`, `-inf`; a subnormal as `1e-40`), built in integer arithmetic: no libc, no libm, no
+  `double`, no allocation. The longest value is 10 bytes (`-1.234e+38`), so the text is at most `len + 2 + 8 * 97
+  + 1` bytes. A host that prints the text prints each line as it prints a control `print`'s: the harness shims print
+  `[@ <ms>] <line>` per line (`harness/pdlang_param_shim.c`).
+- **When.** The call is made from `pdlang_process`, once per armed tick, at the tick's last sample, after every control
+  line of the tick (a message handled in the tick's start, or, in pdlang mode, at its own sample, has already
+  armed it). Several `print~` post in Pd's DSP order (the last created first when they share a source). A message that
+  arms the count during tick `k` posts the block of tick `k`: a `del 10` bang (sample 480, in tick 7) posts at 512
+  the samples 448 to 511. Do not call `pdlang_send_message` or `pdlang_process` from inside the hook.
+- **Cost** (thumbv7em, cortex-m4, `-fcompat=pdlang`, a patch on the run-time queue with and without one `print~`):
+  `.text` + 2740 bytes, `.rodata` + 56 bytes (the `5^0 .. 5^13` table), the only new undefined symbol
+  `pdlang_host_print_str` (no `memcpy`, `memset`, `snprintf` or `__aeabi_*` call is new); wasm32 `CODE` + 2984, `DATA` + 65;
+  x86-64 `.text` + 5056, `.rodata` + 636. One armed tick (64 values, 522 bytes of text) takes about 8.0 us native
+  (`-O2`, a hook that only counts); an unarmed `print~` adds the stage store and the tick-end test to each sample:
+  about 18 ns per 64-sample tick (71 against 53 ns for a `phasor~ -> dac~` patch).
 
 ## Host message input: `pdlang_send_message` (cycle 54, B60 step 1)
 

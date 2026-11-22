@@ -887,7 +887,22 @@ pub(super) fn build_queue_init<'ctx>(
         };
         st_i(lay.msk + i, v, "q.msk");
     }
+    // A `print~`'s stage and text cells are written before they are read (every sample of a tick fills the stage, the
+    // tick's last sample builds the text), so init leaves them alone: the zeroing would be a `memset` the optimiser
+    // calls out to on thumbv7em.
+    let print_scratch: Vec<std::ops::Range<usize>> = q
+        .snaps
+        .iter()
+        .filter_map(|s| {
+            let label = s.print.as_ref()?;
+            let from = (s.cell + pdlang_control::control::PRINT_STAGE) as usize;
+            Some(from..(s.cell + pdlang_control::control::print_cells(label.len())) as usize)
+        })
+        .collect();
     for (c, v) in q.cells.iter().enumerate() {
+        if print_scratch.iter().any(|r| r.contains(&c)) {
+            continue;
+        }
         // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
         let rand = q.rand_cells.contains(&(c as u32));
         // A moved table's point is stored in its own block.
@@ -2673,6 +2688,200 @@ fn build_pd_bang_kernel<'ctx>(
     f
 }
 
+/// A pd-mode `print~`'s kernel, `pdlang_qsnap<k>(base, x, ts, ctx)` (Pd's `print_perform`, `d_misc.c:22-49`). Every call
+/// stores this sample, `x` (zero for a `print~` with no signal), in the stage at its place in the tick. At the tick's
+/// last sample (`ts` is this sample + 1, a multiple of 64 there) a count above 0 is decremented and the block is
+/// posted: the text `label:` and eight rows of eight `%.4g` values, each followed by two spaces, every line ended by a
+/// newline, is built in the plan's text cells by [`super::fmt_g::fmt_g4_fn`] and handed to
+/// `pdlang_host_print_str(ctx, ts, text)`. The count cell holds a float, read as Pd's `int` (`fptosi.sat`: a NaN is 0,
+/// a negative or a fraction below 1 arms nothing).
+fn build_print_kernel<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    q: &pdlang_control::control::QueuePlan,
+    lay: &QLayout,
+    k: usize,
+) -> FunctionValue<'ctx> {
+    use pdlang_control::control::{PRINT_N, PRINT_ROW, PRINT_STAGE, PRINT_TEXT};
+    let llctx = module.get_context();
+    let i8t = llctx.i8_type();
+    let i32t = llctx.i32_type();
+    let f32t = llctx.f32_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
+    let s = &q.snaps[k];
+    let label = s.print.as_deref().expect("a print~");
+    let f = module.add_function(
+        &format!("pdlang_qsnap{}", k),
+        llctx
+            .void_type()
+            .fn_type(&[ptrt.into(), f32t.into(), i32t.into(), ptrt.into()], false),
+        Some(Linkage::Internal),
+    );
+    let base = f.get_nth_param(0).unwrap().into_pointer_value();
+    let x = f.get_nth_param(1).unwrap().into_float_value();
+    let ts = f.get_nth_param(2).unwrap().into_int_value();
+    let pctx = f.get_nth_param(3).unwrap().into_pointer_value();
+    let c32 = |v: u64| i32t.const_int(v, false);
+    let entry = llctx.append_basic_block(f, "entry");
+    let bpost = llctx.append_basic_block(f, "post");
+    let bemit = llctx.append_basic_block(f, "emit");
+    let bhead = llctx.append_basic_block(f, "head");
+    let bbody = llctx.append_basic_block(f, "body");
+    let bdone = llctx.append_basic_block(f, "done");
+    let bret = llctx.append_basic_block(f, "ret");
+    builder.position_at_end(entry);
+    // the stage takes this sample
+    let i = builder
+        .build_and(
+            builder.build_int_sub(ts, c32(1), "pt.t1").unwrap(),
+            c32((PRINT_N - 1) as u64),
+            "pt.i",
+        )
+        .unwrap();
+    let stage = lay.cw((s.cell + PRINT_STAGE) as usize);
+    let w = builder.build_int_add(i, c32(stage as u64), "pt.w").unwrap();
+    builder
+        .build_store(qw(builder, base, w, "pt.sp"), x)
+        .unwrap();
+    let low = builder
+        .build_and(ts, c32((PRINT_N - 1) as u64), "pt.low")
+        .unwrap();
+    let last = builder
+        .build_int_compare(IntPredicate::EQ, low, c32(0), "pt.last")
+        .unwrap();
+    builder.build_conditional_branch(last, bpost, bret).unwrap();
+    // the tick's last sample: a count above 0 posts
+    builder.position_at_end(bpost);
+    let cp = qwc(builder, base, lay.cw(s.cell as usize), "pt.cp");
+    let cf = builder
+        .build_load(f32t, cp, "pt.cf")
+        .unwrap()
+        .into_float_value();
+    let nm = "llvm.fptosi.sat.i32.f32";
+    let sat = module
+        .get_function(nm)
+        .unwrap_or_else(|| module.add_function(nm, i32t.fn_type(&[f32t.into()], false), None));
+    let cnt = builder
+        .build_call(sat, &[cf.into()], "pt.cnt")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("int")
+        .into_int_value();
+    let armed = builder
+        .build_int_compare(IntPredicate::SGT, cnt, c32(0), "pt.armed")
+        .unwrap();
+    builder
+        .build_conditional_branch(armed, bemit, bret)
+        .unwrap();
+    builder.position_at_end(bemit);
+    let left = builder.build_int_sub(cnt, c32(1), "pt.left").unwrap();
+    let leftf = builder
+        .build_signed_int_to_float(left, f32t, "pt.leftf")
+        .unwrap();
+    builder.build_store(cp, leftf).unwrap();
+    let buf = qwc(
+        builder,
+        base,
+        lay.cw((s.cell + PRINT_TEXT) as usize),
+        "pt.buf",
+    );
+    let at = |p: IntValue<'ctx>, nm: &str| -> PointerValue<'ctx> {
+        // SAFETY: every offset the kernel forms is inside the plan's text cells (`print_text_bytes`).
+        unsafe { builder.build_in_bounds_gep(i8t, buf, &[p], nm) }.unwrap()
+    };
+    // `label:` and its newline
+    let head: Vec<u8> = label.bytes().chain(*b":\n").collect();
+    for (j, b) in head.iter().enumerate() {
+        builder
+            .build_store(at(c32(j as u64), "pt.hp"), i8t.const_int(*b as u64, false))
+            .unwrap();
+    }
+    let jp = super::entry_alloca(builder, i32t, "pt.j");
+    let pp = super::entry_alloca(builder, i32t, "pt.pos");
+    builder.build_store(jp, c32(0)).unwrap();
+    builder.build_store(pp, c32(head.len() as u64)).unwrap();
+    builder.build_unconditional_branch(bhead).unwrap();
+    // the 64 values: `%.4g`, two spaces, and a newline after the eighth of a row
+    builder.position_at_end(bhead);
+    let j = builder
+        .build_load(i32t, jp, "pt.jv")
+        .unwrap()
+        .into_int_value();
+    let more = builder
+        .build_int_compare(IntPredicate::ULT, j, c32(PRINT_N as u64), "pt.more")
+        .unwrap();
+    builder
+        .build_conditional_branch(more, bbody, bdone)
+        .unwrap();
+    builder.position_at_end(bbody);
+    let pos = builder
+        .build_load(i32t, pp, "pt.posv")
+        .unwrap()
+        .into_int_value();
+    let vw = builder
+        .build_int_add(j, c32(stage as u64), "pt.vw")
+        .unwrap();
+    let v = builder
+        .build_load(f32t, qw(builder, base, vw, "pt.vp"), "pt.v")
+        .unwrap();
+    let fmt = super::fmt_g::fmt_g4_fn(module);
+    let n = builder
+        .build_call(fmt, &[at(pos, "pt.dst").into(), v.into()], "pt.n")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("int")
+        .into_int_value();
+    let p1 = builder.build_int_add(pos, n, "pt.p1").unwrap();
+    let sp = i8t.const_int(b' ' as u64, false);
+    builder.build_store(at(p1, "pt.s1"), sp).unwrap();
+    let p1b = builder.build_int_add(p1, c32(1), "pt.p1b").unwrap();
+    builder.build_store(at(p1b, "pt.s2"), sp).unwrap();
+    let p2 = builder.build_int_add(p1, c32(2), "pt.p2").unwrap();
+    // The newline is stored after every value and overwritten by the next one unless it ended a row.
+    builder
+        .build_store(at(p2, "pt.nl"), i8t.const_int(b'\n' as u64, false))
+        .unwrap();
+    let eighth = builder
+        .build_int_compare(
+            IntPredicate::EQ,
+            builder
+                .build_and(j, c32((PRINT_ROW - 1) as u64), "pt.jr")
+                .unwrap(),
+            c32((PRINT_ROW - 1) as u64),
+            "pt.eighth",
+        )
+        .unwrap();
+    let nl = builder.build_int_z_extend(eighth, i32t, "pt.nlz").unwrap();
+    let p3 = builder.build_int_add(p2, nl, "pt.p3").unwrap();
+    builder.build_store(pp, p3).unwrap();
+    builder
+        .build_store(jp, builder.build_int_add(j, c32(1), "pt.j1").unwrap())
+        .unwrap();
+    builder.build_unconditional_branch(bhead).unwrap();
+    // the NUL and the call
+    builder.position_at_end(bdone);
+    let end = builder
+        .build_load(i32t, pp, "pt.end")
+        .unwrap()
+        .into_int_value();
+    builder
+        .build_store(at(end, "pt.nul"), i8t.const_zero())
+        .unwrap();
+    builder
+        .build_call(
+            super::rt::print_str_hook(module),
+            &[pctx.into(), ts.into(), buf.into()],
+            "",
+        )
+        .unwrap();
+    builder.build_unconditional_branch(bret).unwrap();
+    builder.position_at_end(bret);
+    builder.build_return(None).unwrap();
+    f
+}
+
 /// Cycle 67 (w1-fm3, Rule C): `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE (quotes fm3-cycle67 [S2]): if
 /// the snapshot~'s armed cell is set, clear it and queue ONE float `x` (this sample's input) for its target at `ts`
 /// (= this sample + 1) with the next insertion number (equal-ts FIFO, [M1]) -- the same queue insertion as the env~
@@ -2684,6 +2893,9 @@ fn build_snap_kernel<'ctx>(
     lay: &QLayout,
     k: usize,
 ) -> FunctionValue<'ctx> {
+    if q.pd && q.snaps[k].print.is_some() {
+        return build_print_kernel(module, builder, q, lay, k);
+    }
     let llctx = module.get_context();
     let i32t = llctx.i32_type();
     let f32t = llctx.f32_type();

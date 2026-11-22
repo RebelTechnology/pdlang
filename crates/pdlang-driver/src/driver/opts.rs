@@ -76,7 +76,8 @@ pub(crate) struct Options {
     /// into one binary without colliding. Empty (the default, no flag): today's names, so default
     /// output is bit-identical. A C-identifier-safe value (letters, digits, underscore; not
     /// starting with a digit); an invalid value is a `UsageError`. The host-DEFINED hooks
-    /// (`pdlang_host_print` / `pdlang_host_send`) and `-fmath=host`'s imports are never prefixed.
+    /// (`pdlang_host_print` / `pdlang_host_print_str` / `pdlang_host_send`) and `-fmath=host`'s imports are never
+    /// prefixed.
     pub(crate) sym_prefix: String,
 }
 
@@ -191,10 +192,10 @@ OPTIONS:
                           different prefixes link into one binary without colliding. <id> is a
                           C identifier prefix (letters, digits, underscore; not a leading
                           digit). The default is empty: the names are unchanged. The host hooks
-                          pdlang_host_print / pdlang_host_send and -fmath=host's imports
-                          (pdlang_expf, ...) are never prefixed: the host provides them and
-                          coexisting patches share them. -emit-header declares the prefixed
-                          entry points and the unprefixed hooks.
+                          pdlang_host_print / pdlang_host_print_str / pdlang_host_send and
+                          -fmath=host's imports (pdlang_expf, ...) are never prefixed: the host
+                          provides them and coexisting patches share them. -emit-header declares
+                          the prefixed entry points and the unprefixed hooks.
   --text-line-cap=<n>     The most lines a text written at run time holds (libpd and pdlang
                           mode), 1..1024; default 64. A write past it is dropped and posts
                           once. The text's state cells and code grow linearly with <n>. No

@@ -3,7 +3,7 @@
 //! The header declares exactly the `pdlang_*` entry points the module DEFINES (the host calls
 //! them) and the `pdlang_*` hooks it only DECLARES (the host must define them), read from the
 //! module itself, so a patch without host messages has no `pdlang_send_message` in its header
-//! and a patch that prints has `pdlang_host_print`. A `pdlang_*` function with external linkage
+//! and a patch that prints has `pdlang_host_print` (and one with a `print~`, `pdlang_host_print_str`). A `pdlang_*` function with external linkage
 //! that this table does not know is an error (the table is the one place a new ABI symbol is
 //! documented for C), never a silent omission. The one family outside the table is
 //! `-fmath=host`'s maths imports (`pdlang_expf`, ...), declared with their libm prototypes
@@ -144,6 +144,13 @@ const TABLE: &[Entry] = &[
         "void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);",
         "Called for each [print label] message; ts_samples is the time within the run.",
         ATOM_TYPE,
+    ),
+    (
+        "pdlang_host_print_str",
+        Side::Import,
+        "void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);",
+        "Called for each block a [print~] posts; s is its nine NUL-terminated lines, each ended by a newline, valid only during the call; ts_samples is the tick end.",
+        "",
     ),
     (
         "pdlang_host_send",
@@ -392,7 +399,7 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
 /// (the driver writes the header before any output stamps the module with its triple). `prefix`
 /// is `--symbol-prefix`: the entry points the object DEFINES are `{prefix}pdlang_*` in the module
 /// and the header declares them under that name; the host-DEFINED hooks (`pdlang_host_print`,
-/// `pdlang_host_send`) and the `-fmath=host` maths imports keep their base names (the host
+/// `pdlang_host_print_str`, `pdlang_host_send`) and the `-fmath=host` maths imports keep their base names (the host
 /// provides them, shared between coexisting patches).
 pub(crate) fn generate(
     module: &Module,
@@ -546,6 +553,35 @@ mod tests {
         assert_eq!(guard("a02_voice"), "PDLANG_A02_VOICE_H");
         assert_eq!(guard("my-patch.v2"), "PDLANG_MY_PATCH_V2_H");
         assert_eq!(guard("2lfo"), "PDLANG__2LFO_H");
+    }
+
+    /// A module that imports the `print~` text hook has it in its header, unprefixed whatever the prefix; one that does
+    /// not has no declaration of it.
+    #[test]
+    fn the_print_tilde_hook_is_declared_when_imported_and_never_prefixed() {
+        use inkwell::context::Context;
+        use inkwell::AddressSpace;
+        let cx = Context::create();
+        let m = cx.create_module("print_tilde");
+        let ptr = cx.ptr_type(AddressSpace::default());
+        let ty = cx
+            .void_type()
+            .fn_type(&[ptr.into(), cx.i32_type().into(), ptr.into()], false);
+        m.add_function("pdlang_host_print_str", ty, Some(Linkage::External));
+        for prefix in ["", "foo_"] {
+            let h = generate(&m, "x86_64-unknown-linux-gnu", "p.pd", "p", prefix).unwrap();
+            assert!(
+                h.contains(
+                    "void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);"
+                ),
+                "{:?}: {}",
+                prefix,
+                h
+            );
+        }
+        let none = cx.create_module("plain");
+        let h = generate(&none, "x86_64-unknown-linux-gnu", "p.pd", "p", "").unwrap();
+        assert!(!h.contains("pdlang_host_print_str"), "{}", h);
     }
 
     #[test]

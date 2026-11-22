@@ -275,6 +275,22 @@ pub(crate) fn check_hv_poly(patch: &Patch) -> Result<(), String> {
 pub(crate) const VSNAP_SHAPE_REFUSAL: &str = "`vsnapshot~` is lowered only with a signal connected to its one inlet (with none, \
      a float or a bang into it reads the inlet's scalar, which pdlang does not model), and no edge into another inlet";
 
+/// The refusal of a pd-mode `print~` the run-time queue does not lower: it posts when a message reaches its one inlet
+/// (a signal reaches the same inlet and is what it posts), so it needs an edge into it and none into another inlet.
+pub(crate) const PRINT_SHAPE_REFUSAL: &str =
+    "`print~` is lowered only with a connection into its one inlet (a message to arm it, a \
+     signal to print); one with none posts nothing, and an edge into another inlet is not Pd's";
+
+/// The refusal of a `print~` whose creation argument Pd refuses.
+pub(crate) const PRINT_ARG_REFUSAL: &str =
+    "`print~` takes a label symbol (or 0, for none): Pd refuses to create it with any other \
+     float, so the box is no object";
+
+/// The refusal of a `print~` whose label does not fit the text buffer it is lowered with.
+pub(crate) const PRINT_LABEL_REFUSAL: &str =
+    "a `print~` label of more than 64 bytes is not supported (the module posts its block \
+     from a text buffer sized from the label)";
+
 /// The class marker of the B50 diagnostic.
 pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang (an unconnected or unreachable box is \
      not dropped silently)";
@@ -871,6 +887,16 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                 continue;
             }
             return Err(cerr(n, VSNAP_SHAPE_REFUSAL));
+        }
+        // libpd / pdlang mode: `print~` on the run-time queue (`QSnap::print`), when a signal or a message reaches its
+        // one inlet and its label is one Pd creates and the module holds; hvcc rejects the class, so hvcc mode keeps it
+        // refused below.
+        if super::q_print_class(patch, n) {
+            if !super::q_snap_node(patch, n) {
+                return Err(cerr(n, PRINT_SHAPE_REFUSAL));
+            }
+            super::q_print_label(n).map_err(|why| cerr(n, &why))?;
+            continue;
         }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.

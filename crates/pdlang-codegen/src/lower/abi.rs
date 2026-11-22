@@ -1477,9 +1477,12 @@ pub(super) fn emit_block_loop<'ctx>(
                         ),
                         None => f32t.const_float(0.0),
                     };
-                    builder
-                        .build_call(*f, &[q.base.into(), x.into(), ts.into()], "")
-                        .unwrap();
+                    // A `print~` kernel takes the host's ctx as a fourth argument (its text goes to the host).
+                    let mut args = vec![q.base.into(), x.into(), ts.into()];
+                    if f.count_params() == 4 {
+                        args.push(q.print_ctx.into());
+                    }
+                    builder.build_call(*f, &args, "").unwrap();
                 }
             }
         }

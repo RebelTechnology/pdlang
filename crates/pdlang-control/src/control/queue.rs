@@ -426,6 +426,38 @@ pub struct QSnap {
     /// A pd-mode `vsnapshot~` (not a `snapshot~`): `cell` is the first of its [`VSNAP_CELLS`] cells (the stage the
     /// kernel writes, the block it publishes, the publish's Pd time), not one value cell.
     pub vsnap: bool,
+    /// A pd-mode `print~`: its label (the creation symbol, else `print~`; [`PRINT_LABEL_MAX`] bytes at most). `cell`
+    /// is the first of its [`print_cells`] cells: the count, the stage the kernel writes, the text it posts.
+    pub print: Option<String>,
+}
+
+/// The lines of the control `print`s a reference run made: (the stamp, the label, the atoms).
+pub type PrintLines = Vec<(u32, String, Vec<TVal>)>;
+/// The posts of the `print~`s of a reference run: (the tick end, the label, the block's 64 values).
+pub type PrintPosts = Vec<(u32, String, Vec<f32>)>;
+
+/// The longest label a `print~` is lowered with: its text buffer is sized from it.
+pub const PRINT_LABEL_MAX: usize = 64;
+/// A `print~` posts the block's samples as rows of this many values.
+pub const PRINT_ROW: u32 = 8;
+/// The samples of a `print~`'s block: Pd's tick.
+pub const PRINT_N: u32 = 64;
+/// A `print~`'s cells from [`QSnap::cell`]: the count (word 0), then [`PRINT_N`] words of stage, then the text.
+pub const PRINT_STAGE: u32 = 1;
+pub const PRINT_TEXT: u32 = 1 + PRINT_N;
+/// The longest row of text: [`PRINT_ROW`] values of at most 10 bytes (`%.4g`: `-1.234e+38`), two spaces after each,
+/// and the newline.
+pub const PRINT_ROW_BYTES: u32 = PRINT_ROW * (10 + 2) + 1;
+
+/// The bytes of a `print~` text buffer for `label_len` bytes of label: the `label:` line, [`PRINT_N`] / [`PRINT_ROW`]
+/// rows and one NUL.
+pub fn print_text_bytes(label_len: usize) -> u32 {
+    label_len as u32 + 2 + (PRINT_N / PRINT_ROW) * PRINT_ROW_BYTES + 1
+}
+
+/// The cells of a `print~` with a label of `label_len` bytes.
+pub fn print_cells(label_len: usize) -> u32 {
+    PRINT_TEXT + print_text_bytes(label_len).div_ceil(4)
 }
 
 /// A `vsnapshot~`'s cells from [`QSnap::cell`]: `VSNAP_N` words of stage, written one sample per call by
@@ -1103,6 +1135,30 @@ impl QueuePlan {
         m.prints
     }
 
+    /// [`QueuePlan::run`] with the signal side of each pd-mode `print~` ([`QSnap::print`]): after sample `n`'s deliveries
+    /// every one of them takes `sig(n)` as its input sample, as the IR's `pdlang_qsnap<k>` call does. The prints the
+    /// dispatches made, and the posts of the `print~`s: one entry per post, `(tick end, label, the block's 64 values)`
+    /// in the order the kernels run.
+    pub fn run_print(
+        &self,
+        sr: f64,
+        samples: u64,
+        sig: &dyn Fn(u64) -> f32,
+    ) -> (PrintLines, PrintPosts) {
+        assert!(self.pd, "print~ is a pd-mode object");
+        let mut m = QMachine::new(self, sr);
+        let mut posts = Vec::new();
+        for n in 0..samples {
+            m.before_sample(n as u32);
+            for s in self.snaps.iter().filter(|s| s.print.is_some()) {
+                if let Some(p) = m.print_sample(s.cell as usize, sig(n), n as u32) {
+                    posts.push((n as u32 + 1, s.print.clone().unwrap_or_default(), p));
+                }
+            }
+        }
+        (m.prints, posts)
+    }
+
     /// [`QueuePlan::run_vsnap`] driven by a host event list ([`QueuePlan::run_host`]).
     pub fn run_vsnap_host(
         &self,
@@ -1419,6 +1475,24 @@ impl<'a> QMachine<'a> {
             f32::from_bits(l.retarget as u32),
         ];
         self.cells[c..c + w.len()].copy_from_slice(&w);
+    }
+
+    /// The signal side of a `print~` whose cells start at `c` for sample `now` (`pdlang_qsnap<k>`, queue_init.rs
+    /// `build_snap_kernel`): the input sample goes to the stage; at the tick's last sample a count above 0 is
+    /// decremented and the block is posted (returned). The count is the cell's value as Pd's `int` (a conversion that
+    /// saturates, NaN is 0), so a float message arms `trunc(f)` posts and a negative one none.
+    fn print_sample(&mut self, c: usize, x: f32, now: u32) -> Option<Vec<f32>> {
+        self.cells[c + PRINT_STAGE as usize + (now & (PRINT_N - 1)) as usize] = x;
+        if (now + 1) & (PRINT_N - 1) != 0 {
+            return None;
+        }
+        let count = self.cells[c] as i32;
+        if count <= 0 {
+            return None;
+        }
+        self.cells[c] = (count - 1) as f32;
+        let s = c + PRINT_STAGE as usize;
+        Some(self.cells[s..s + PRINT_N as usize].to_vec())
     }
 
     /// The signal side of a `vsnapshot~` whose cells start at `c` for sample `now` (`pdlang_qsnap<k>`, queue_init.rs

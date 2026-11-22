@@ -1083,10 +1083,17 @@ pub(super) fn param_coupling_ok_c62(patch: &Patch) -> bool {
 /// edge into inlet 0 (its one `inlet~ -~>`), at least one from a SIGNAL object and at least one from a control
 /// object (the message that arms it).
 pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
-    if n.kind != NodeKind::Object || !(n.name == "snapshot~" || q_vsnap_class(p, n)) {
+    if n.kind != NodeKind::Object
+        || !(n.name == "snapshot~" || q_vsnap_class(p, n) || q_print_class(p, n))
+    {
         return false;
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    // A `print~` is armed by a message into its one inlet, which a signal also reaches. It is built with either (one
+    // with no signal prints zeros, one with no message never prints) but not with neither.
+    if q_print_class(p, n) {
+        return !ins.is_empty() && ins.iter().all(|e| e.dst_inlet == 0);
+    }
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
     // A `vsnapshot~` with no message into it is built too (it copies its block every tick and never outputs): the forms
     // probe of a `vsnapshot~` has a signal and no message.
@@ -1098,6 +1105,27 @@ pub(super) fn q_snap_node(p: &Patch, n: &Node) -> bool {
 /// A libpd / pdlang-mode `vsnapshot~` box (hvcc rejects the class, so hvcc mode never lowers one).
 pub(crate) fn q_vsnap_class(p: &Patch, n: &Node) -> bool {
     p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "vsnapshot~"
+}
+
+/// A libpd / pdlang-mode `print~` box (hvcc rejects the class, so hvcc mode never lowers one).
+pub(crate) fn q_print_class(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "print~"
+}
+
+/// The label a `print~` posts under: Pd's `A_DEFSYM` creation argument (`m_class.c:1128-1149`): none gives `print~`,
+/// a symbol is the label, a float 0 is the empty symbol (so the label is `print~` too), any other float makes Pd
+/// refuse to create the object, and further arguments are dropped.
+pub(crate) fn q_print_label(n: &Node) -> Result<String, String> {
+    let label = match n.args.first() {
+        None | Some(Arg::Num(0.0)) => "print~".to_string(),
+        Some(Arg::Sym(s)) if s.is_empty() => "print~".to_string(),
+        Some(Arg::Sym(s)) => s.clone(),
+        Some(Arg::Num(_)) => return Err(super::classes::PRINT_ARG_REFUSAL.to_string()),
+    };
+    if label.len() > crate::control::PRINT_LABEL_MAX {
+        return Err(super::classes::PRINT_LABEL_REFUSAL.to_string());
+    }
+    Ok(label)
 }
 
 /// Cycle 67 (w1-fm3): the HOST-PARAMETER path's coupling check: [`param_coupling_ok`] plus a [`q_snap_node`]
