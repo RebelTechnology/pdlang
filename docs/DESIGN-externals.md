@@ -1153,7 +1153,8 @@ Nyquist frequency (the class clamps them), `scale~` with exponent 1, 2, 3, 0.5, 
 reversed, an input past both ends of its range, both signs, the input and output ranges swept by signals, `trapezoid~` with
 fractions equal, `0 1`, `1 0`, reversed, past the unit interval and the defaults, after `lrshift~ 5`, in series, and inside a
 `[pd sub]`. `extsig` rows `p270_*`, 27, 146 in all, inf in both modes; the `_zz` probe `p262_zz_all29_classes` holds all 31 units
-and `choice`: 32 instances, 32 classes, 38 inlets and 37 outlets, within the shim's tables.
+and `choice`: 32 instances, 32 classes, 38 inlets and 37 outlets, within the shim's tables. The library builds all 51 classes for
+native, wasm32 and thumbv7em (`externals/build.sh`, 52 objects with the shim).
 
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
