@@ -1933,6 +1933,76 @@ fn the_cyclone_control_batch_is_unknown_in_hvcc_mode() {
     }
 }
 
+const CYCLONE_CONTROL_BATCH_3: [(&str, &[&str]); 4] = [
+    ("mean", &["mean", "mean 5"]),
+    ("accum", &["accum", "accum 1"]),
+    ("peak", &["peak", "peak 5", "peak -3", "peak 3 4"]),
+    ("trough", &["trough", "trough 5", "trough -3", "trough 3 4"]),
+];
+
+/// The four cyclone control classes `mean` `accum` `peak` `trough` (the last two with three outlets, only one of them
+/// wired here): the pd modes lower each box, with its arguments or without, through the run-time queue.
+#[test]
+fn the_third_cyclone_control_batch_compiles_in_the_pd_modes() {
+    let d = Dir::new("ext_control_batch_3");
+    for (_, boxes) in CYCLONE_CONTROL_BATCH_3 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            for mode in ["libpd", "pdlang"] {
+                let (rc, out, err) =
+                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+                assert!(out.is_empty(), "{}", out);
+            }
+        }
+    }
+}
+
+/// hvcc mode has no C externals: each of the four is an unknown class there.
+#[test]
+fn the_third_cyclone_control_batch_is_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_control_batch_3_hvcc");
+    for (class, boxes) in CYCLONE_CONTROL_BATCH_3 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 1, "{}", obj);
+            assert!(out.is_empty());
+            assert!(
+                err.contains(&format!(
+                    "p.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
+                "{}",
+                err
+            );
+            assert!(!err.contains("externals"), "{}", err);
+        }
+    }
+}
+
+/// A list of two floats into `accum` (three inlets, no list method) is refused by name; into `mean` (a list method) a
+/// list of three floats compiles.
+#[test]
+fn a_list_of_two_floats_into_accum_is_refused_by_name_and_a_list_of_three_into_mean_compiles() {
+    let d = Dir::new("ext_control_batch_3_list");
+    let patch = |obj: &str, msg: &str| {
+        control_ext_patch(obj).replace("#X msg 30 150 1.5;", &format!("#X msg 30 150 {};", msg))
+    };
+    let pd = d.write("p.pd", &patch("accum", "1 2"));
+    for mode in ["libpd", "pdlang"] {
+        let (rc, _, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 1, "{}", mode);
+        assert!(err.contains("`accum`"), "{}: {}", mode, err);
+    }
+    let pd = d.write("p.pd", &patch("mean", "1 2 3"));
+    for mode in ["libpd", "pdlang"] {
+        let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(out.is_empty(), "{}", out);
+    }
+}
+
 /// The shipped example's header for a target, as `-emit-header` writes it.
 fn tone_header(d: &Dir, target: &str) -> String {
     let pd = d.write(

@@ -19,9 +19,10 @@ use std::sync::OnceLock;
 mod ext_tests;
 
 /// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 38] = [
+const DESCRIPTORS: [&str; 42] = [
     include_str!("../../../../externals/descriptors/Clip~.desc"),
     include_str!("../../../../externals/descriptors/Pow~.desc"),
+    include_str!("../../../../externals/descriptors/accum.desc"),
     include_str!("../../../../externals/descriptors/acos.desc"),
     include_str!("../../../../externals/descriptors/acosh.desc"),
     include_str!("../../../../externals/descriptors/asin.desc"),
@@ -41,9 +42,11 @@ const DESCRIPTORS: [&str; 38] = [
     include_str!("../../../../externals/descriptors/lores~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
     include_str!("../../../../externals/descriptors/maximum~.desc"),
+    include_str!("../../../../externals/descriptors/mean.desc"),
     include_str!("../../../../externals/descriptors/minimum~.desc"),
     include_str!("../../../../externals/descriptors/modulo~.desc"),
     include_str!("../../../../externals/descriptors/onepole~.desc"),
+    include_str!("../../../../externals/descriptors/peak.desc"),
     include_str!("../../../../externals/descriptors/peakamp~.desc"),
     include_str!("../../../../externals/descriptors/phaseshift~.desc"),
     include_str!("../../../../externals/descriptors/phasewrap~.desc"),
@@ -56,6 +59,7 @@ const DESCRIPTORS: [&str; 38] = [
     include_str!("../../../../externals/descriptors/sinh.desc"),
     include_str!("../../../../externals/descriptors/thresh~.desc"),
     include_str!("../../../../externals/descriptors/triangle~.desc"),
+    include_str!("../../../../externals/descriptors/trough.desc"),
     include_str!("../../../../externals/descriptors/trunc~.desc"),
     include_str!("../../../../externals/descriptors/zerox~.desc"),
 ];
