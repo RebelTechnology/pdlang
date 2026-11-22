@@ -269,17 +269,19 @@ identical to it, byte for byte, on native and on wasm32.
 
 ## C externals
 
-A patch may use the 45 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
+A patch may use the 47 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
 `zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`, `triangle~` and the control
 classes `acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv`, `rminus`, `mean`, `accum`, `peak`, `trough`,
-`poltocar`, `cartopol`, `split` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
+`poltocar`, `cartopol`, `split`, `maximum`, `minimum` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
 `crates/pdlang-control/src/control/classes.rs`) in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc`
 refuses them as unknown classes. One patch holds at most 32 boxes of them, 32 distinct classes and 64 inlets (all but each
 box's first) and 64 outlets: the compiler refuses a patch past one of these, naming the count. A float (or a list of one
-float) into a right inlet of `rdiv`, `rminus`, `poltocar`, `cartopol` or `split` writes the object's value, as in Pd, and
-any other message into that inlet is dropped; a list of two or more floats into one of their main inlets is refused by name
-(Pd would write the rest into the other inlets), so a host receiver feeding a main inlet goes through a `[t f]`. The
-object does not contain the external's C:
+float) into a right inlet of `rdiv`, `rminus`, `poltocar`, `cartopol`, `maximum`, `minimum` or `split` writes the object's
+value, as in Pd, and any other message into that inlet is dropped; a list of two or more floats into one of the main inlets
+of the classes with no `list` method is refused by name (Pd would write the rest into the other inlets), so a host receiver
+feeding such a main inlet goes through a `[t f]` (`maximum` and `minimum` take the whole list). A message into any of them
+carries at most 256 floats, the bound of the shim's call buffer and of cyclone's lists: a message box of more is refused at
+build time, naming the class. The object does not contain the external's C:
 it imports the small runtime that hosts the classes (`externals/shim/pdshim.c`, entry points `pdlang_ext_*`) and each class's
 `<class>_setup`, and you link both from one library, built for your target from the vendored sources:
 

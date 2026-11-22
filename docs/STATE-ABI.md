@@ -666,7 +666,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
   bytes in all. A patch with one box of each of the 28 lowered unit classes and `choice` uses 29 of each of the first two;
-  the 45 lowered classes together (28 units and 17 control classes) do not fit one patch. The caps are enforced at build time,
+  the 47 lowered classes together (28 units and 19 control classes) do not fit one patch. The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
   (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
   likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `peak` and `trough`, which have three outlets: 21
@@ -704,8 +704,8 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
 - **Creation arguments:** a class whose constructor lists `A_GIMME` (`phasewrap~`) takes any atoms unchecked, and a class
   with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
-- **Control-only externals (`PD_LOWERED_CONTROL_EXTERNALS`: `choice`, and the sixteen cyclone classes `acos` `asin` `acosh`
-  `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split`) add no ctx state.** The class has no unit, no
+- **Control-only externals (`PD_LOWERED_CONTROL_EXTERNALS`: `choice`, and the eighteen cyclone classes `acos` `asin` `acosh`
+  `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state.** The class has no unit, no
   signal vector and no queue cell: its template vector is in the shim's static heap, so the ctx layout and `pdlang_ctx_size`
   are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
   `pdlang_ext_set_heap(bytes)`, `pdlang_ext_setup(<class>_setup)` once per class, `pdlang_ext_new_floats(...)` per box in box
@@ -725,11 +725,19 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   call is a **write into an inlet**: `method - (1 << 30)` is the inlet (the descriptor's numbering: the object's own first
   inlet is 0, so a write names an inlet from 1 on) and `argv[0]` the float, which the shim passes to the inlet as a `float`
   message does in Pd. A `floatinlet_new` inlet (the descriptor's `c:float` past the first inlet: the right inlet of `rdiv`,
-  `rminus`, `poltocar` and `cartopol`, both of `split`) stores it in the object's slot (`src/m_obj.c:247-250`) and no
+  `rminus`, `poltocar`, `cartopol`, `maximum` and `minimum`, both of `split`) stores it in the object's slot (`src/m_obj.c:247-250`) and no
   method runs, so the call sends nothing out of an outlet and the statement has no arms; any other inlet handles it as the
   shim's `inlet_recv` does (the main inlet, and a signal inlet's scalar). The call needs `argc` 1 and a float, and returns 0
   otherwise. A message the inlet would reject in Pd (a bang, a symbol, a list of two or more atoms: `inlet_wrong`, which posts
-  and changes nothing) never reaches the call: the queue lowers it to no statement. `EXT_CLOCK_METHOD` (`1 << 31` and up) names a
+  and changes nothing) never reaches the call: the queue lowers it to no statement.
+  **The message-length bound is part of the call's contract:** one `pdlang_ext_call_f` carries at most 256 floats
+  (`EXT_CALL_MAX_FLOATS` in `ext_q.rs`, `PDLANG_EXT_CALL_MAX` in the shim, kept equal: the shim's call buffer, on its stack
+  because a call inside an outlet hook nests, and cyclone's own bound on a list, `PDCYMAXN` of `maximum` and `minimum`). The
+  compiler refuses at build time a message that would call a method with more floats, naming the class and the bound (a list
+  of 256 into `maximum` is a call with 256 arguments, 257 is refused); the shim's `pdlang_ext_call_f` returns 0 and runs
+  nothing for an `argc` past it, which only a hand-written host can send: it never truncates, so a call never runs a
+  shorter message than the one sent. A message that reaches a method of one float (a list into a class with only a `float`
+  method) is no longer than the call, whatever the message's length. `EXT_CLOCK_METHOD` (`1 << 31` and up) names a
   clock of the instance and is `pdlang_ext_clock_fire_f`'s call, not `pdlang_ext_call_f`'s. hvcc mode has no external, so
   none of this reaches its output.
 - **A C external with a clock (`peakamp~`) adds queue state.** Each `clock_new` of an instance (the descriptor's `clocks`,
