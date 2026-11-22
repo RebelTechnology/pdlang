@@ -431,6 +431,11 @@ pub struct QSnap {
     pub print: Option<String>,
 }
 
+/// The lines of the control `print`s a reference run made: (the stamp, the label, the atoms).
+pub type PrintLines = Vec<(u32, String, Vec<TVal>)>;
+/// The posts of the `print~`s of a reference run: (the tick end, the label, the block's 64 values).
+pub type PrintPosts = Vec<(u32, String, Vec<f32>)>;
+
 /// The longest label a `print~` is lowered with: its text buffer is sized from it.
 pub const PRINT_LABEL_MAX: usize = 64;
 /// A `print~` posts the block's samples as rows of this many values.
@@ -1139,7 +1144,7 @@ impl QueuePlan {
         sr: f64,
         samples: u64,
         sig: &dyn Fn(u64) -> f32,
-    ) -> (Vec<(u32, String, Vec<TVal>)>, Vec<(u32, String, Vec<f32>)>) {
+    ) -> (PrintLines, PrintPosts) {
         assert!(self.pd, "print~ is a pd-mode object");
         let mut m = QMachine::new(self, sr);
         let mut posts = Vec::new();
