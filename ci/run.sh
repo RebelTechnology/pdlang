@@ -111,7 +111,8 @@
 #                     # `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` p254 rows, `maximum~` `minimum~` `rdiv~` `rminus~`
 #                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows, `onepole~`
 #                     # `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` p263 rows, `choice` p259
-#                     # rows, `avg~` p260 rows, `peakamp~` p261 rows) in the pd modes vs libpd
+#                     # rows, `avg~` p260 rows, `peakamp~` p261 rows, `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv`
+#                     # `rminus` p264 rows) in the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
 #                     # (the cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
@@ -2155,6 +2156,14 @@ extsig () {
 #         and both, two or three classes in series, a unit after lrshift~ 5, a host message driving the source's
 #         frequency and a unit inside a [pd sub] sub-patch. A class whose defaults are 0 (reson~'s gain, deltaclip~'s
 #         bounds) has a silent wet channel with no argument: the dry one is audible
+#   p264  acos / asin / acosh / asinh / atanh / cosh / sinh / rdiv / rminus (101 rows; control classes with one float outlet,
+#         the queue calls their bang and float methods): the creation argument and a bang, no argument and a bang, a float
+#         stream in the domain, the edges (past +-1 for acos / asin / atanh, below 1 for acosh, cosh and sinh of 100, a divisor
+#         of 0, -0 and 1e-40), a bang after floats, a [metro] counter, two boxes with different arguments, one class feeding
+#         another, a host float mid-run (through a [t f] for rdiv / rminus), a [pd sub] with inlet / outlet, a list of floats
+#         (the first atom goes to the float method) and, for rdiv / rminus, an argument of 0 and the left operand held across
+#         bangs. Every row has a [print] per box and ears of the last value clipped by [max -1] / [min 1] into a sig~; a row
+#         that can send a NaN reads a constant instead (pdlang's control [max] / [min] pass a NaN, Pd's send the bound)
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"

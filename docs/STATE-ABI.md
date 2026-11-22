@@ -652,7 +652,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
 | Import | Called | With |
 |---|---|---|
 | `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh shim, 64-sample blocks, the whole heap |
-| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice`) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
+| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the nine cyclone control classes; 0 when none allocates) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
 | `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first); a class whose lets differ is inert (outputs stay zero) |
 | `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
@@ -662,9 +662,18 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
   symbol (two modules with different prefixes in one program share one shim).
 - **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
-  externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes and 32 instances at once
-  (`MAX_CLASSES`, `MAX_INST` in `pdshim.c`; a patch with one box of every lowered unit class uses 19 of each), 231,984 bytes
-  in all. Moving the state into the ctx is a later step.
+  externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets
+  and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
+  `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
+  bytes in all. A patch with one box of each of the 28 lowered unit classes and `choice` uses 29 of each of the first two;
+  the 38 lowered classes together (28 units and 10 control classes) do not fit one patch. The caps are enforced at build time,
+  per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
+  (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
+  likewise `classes` and `inlets`; `outlets` too, which no lowered class can reach: the most any has is 2 and 32 instances
+  of them fill the table exactly). Before the check a 33rd instance was a run-time `no such class` post and an inert box
+  (the host's `pdlang_ext_failed()` counted it), and a 33rd class `class table full`. The lets are counted from the
+  descriptors' `inlets` / `outlets` lines (`externals/descriptors/<class>.desc`), which the constructor's own calls
+  produced. Moving the state into the ctx is a later step.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
   own order is unmeasured (DESIGN-externals.md U10); none of the lowered classes depends on it.
 - **One numbering of all external boxes.** The instance number of a box is its position among every external box of the
@@ -695,7 +704,8 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
 - **Creation arguments:** a class whose constructor lists `A_GIMME` (`phasewrap~`) takes any atoms unchecked, and a class
   with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
-- **Control-only externals (`choice`, `PD_LOWERED_CONTROL_EXTERNALS`) add no ctx state.** The class has no unit, no
+- **Control-only externals (`PD_LOWERED_CONTROL_EXTERNALS`: `choice`, and the nine cyclone classes `acos` `asin` `acosh`
+  `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus`) add no ctx state.** The class has no unit, no
   signal vector and no queue cell: its template vector is in the shim's static heap, so the ctx layout and `pdlang_ctx_size`
   are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
   `pdlang_ext_set_heap(bytes)`, `pdlang_ext_setup(<class>_setup)` once per class, `pdlang_ext_new_floats(...)` per box in box
