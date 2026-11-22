@@ -2165,7 +2165,7 @@ EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
 # Those are the classes the image's libpd lacks; a class libpd defines (lrshift~, bob~) has a pd-extra library and is
 # left out, since linking its C again would define its setup twice. Other keys of the descriptor are not read.
 externals_pd_setups () {
-  local d cls desc setup file out=""
+  local d cls desc setup file dir out=""
   for d in $EXTERNALS_PD_PROBES; do
     for cls in $(find "$d" -name '*.pd' -exec grep -hoE '^#X obj [0-9]+ [0-9]+ [^ ;]+' {} + | awk '{print $5}' | sort -u); do
       desc="$ROOT/externals/descriptors/$cls.desc"
@@ -2174,8 +2174,11 @@ externals_pd_setups () {
       setup=$(awk '$1 == "setup" { print $2; exit }' "$desc")
       file=$(awk '$1 == "library" { n = split($4, p, "/"); print p[n]; exit }' "$desc")
       [ -n "$setup" ] && [ -n "$file" ] || fail "externals-pd: $desc has no setup or library line"
-      [ -f "$ROOT/externals/src/cyclone/$file" ] || fail "externals-pd: externals/src/cyclone/$file (of $cls) not found"
-      case " $out " in *" $setup=externals/src/cyclone/$file "*) ;; *) out="$out $setup=externals/src/cyclone/$file" ;; esac
+      # a control class's file is under cyclone/control (its name can be an audio class's: rdiv.c and rdiv~'s rdiv.c)
+      dir=cyclone
+      case "$(awk '$1 == "library" { print $4; exit }' "$desc")" in */control/*) dir=cyclone/control ;; esac
+      [ -f "$ROOT/externals/src/$dir/$file" ] || fail "externals-pd: externals/src/$dir/$file (of $cls) not found"
+      case " $out " in *" $setup=externals/src/$dir/$file "*) ;; *) out="$out $setup=externals/src/$dir/$file" ;; esac
     done
   done
   echo "${out# }"
