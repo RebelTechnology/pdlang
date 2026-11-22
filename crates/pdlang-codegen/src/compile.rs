@@ -80,8 +80,8 @@ pub struct Request<'a> {
     /// (`pdlang_init`, `pdlang_process`, ...; [`entry_sym`]), so two patches compiled with
     /// different prefixes link into one binary without colliding. Empty (the default) leaves every
     /// name exactly as it was, so default output is bit-identical. The host-DEFINED hooks
-    /// (`pdlang_host_print`, `pdlang_host_send`) and the `-fmath=host` imports (`pdlang_expf`, ...)
-    /// are NEVER prefixed: the host provides them and coexisting patches share them.
+    /// (`pdlang_host_print`, `pdlang_host_print_str`, `pdlang_host_send`) and the `-fmath=host` imports
+    /// (`pdlang_expf`, ...) are NEVER prefixed: the host provides them and coexisting patches share them.
     pub sym_prefix: &'a str,
     /// `--text-line-cap=<n>`: the most lines a `text` written at run time holds (libpd / pdlang mode;
     /// hvcc mode has no written text). 64 is the default
@@ -125,7 +125,7 @@ thread_local! {
 /// [`with_lowering_sym_prefix`]). The single source of truth for a prefixed name: the define site
 /// (`abi.rs`, `build.rs`, `kernels.rs`) and the in-module `get_function` lookups all call it, so a
 /// name cannot be prefixed in one place and not another. Host-DEFINED hooks (`pdlang_host_print`,
-/// `pdlang_host_send`) and the `-fmath=host` imports (`pdlang_expf`, ...) do NOT go through it:
+/// `pdlang_host_print_str`, `pdlang_host_send`) and the `-fmath=host` imports (`pdlang_expf`, ...) do NOT go through it:
 /// the host provides them and coexisting patches share them.
 pub fn entry_sym(base: &str) -> String {
     LOWERING_SYM_PREFIX.with(|p| {
