@@ -572,10 +572,17 @@ impl PdFile {
 
     /// Build a [`Patch`] from the tree under a compatibility profile.
     pub(crate) fn to_patch(&self, compat: Compat) -> Result<Patch, ParseError> {
+        self.to_patch_ties(compat, false)
+    }
+
+    /// [`PdFile::to_patch`], with `pd_ties` choosing how a sub-patch's or abstraction's `inlet` / `outlet`
+    /// objects at one x are numbered: `false` is hvcc's (file order), `true` is Pd's (the one later in the
+    /// file gets the lower number, `canvas_resortinlets` / `canvas_resortoutlets`, src/g_graph.c).
+    pub(crate) fn to_patch_ties(&self, compat: Compat, pd_ties: bool) -> Result<Patch, ParseError> {
         match compat {
             #[cfg(test)]
-            Compat::Pdparse => legacy::to_patch(self, compat),
-            Compat::Hvcc => legacy::to_patch(self, compat),
+            Compat::Pdparse => legacy::to_patch(self, compat, pd_ties),
+            Compat::Hvcc => legacy::to_patch(self, compat, pd_ties),
         }
     }
 }
@@ -1052,7 +1059,9 @@ fn load_with(
         std::borrow::Cow::Borrowed(text)
     };
     let root = PdFile::parse(path, text);
-    let mut base = root.to_patch(PRODUCTION).map_err(LoadError::Parse)?;
+    let mut base = root
+        .to_patch_ties(PRODUCTION, builtin_first)
+        .map_err(LoadError::Parse)?;
     base.arrays = array_decls(&root);
     let dir = std::path::Path::new(path)
         .parent()
@@ -1089,7 +1098,7 @@ fn load_with(
     let virt = virt.expect("changed");
     let vf = PdFile::parse(path, &virt);
     let mut patch = if ex.info.instances > 0 {
-        match legacy::flattened_with_arrays(&vf, PRODUCTION) {
+        match legacy::flattened_with_arrays(&vf, PRODUCTION, builtin_first) {
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
             Ok(None) => {
@@ -1113,7 +1122,8 @@ fn load_with(
             }
         }
     } else {
-        vf.to_patch(PRODUCTION).map_err(LoadError::Parse)?
+        vf.to_patch_ties(PRODUCTION, builtin_first)
+            .map_err(LoadError::Parse)?
     };
     // Cycle 50: the `#X array` records of the `$`-resolved file ([A16], [P3]).
     patch.arrays = array_decls(&vf);
@@ -2435,14 +2445,14 @@ mod legacy {
         }
     }
 
-    pub(super) fn to_patch(f: &PdFile, compat: Compat) -> Result<Patch, ParseError> {
+    pub(super) fn to_patch(f: &PdFile, compat: Compat, pd_ties: bool) -> Result<Patch, ParseError> {
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
         let canvases = raws
             .iter()
             .filter(|r| r.trim().starts_with("#N canvas"))
             .count();
         if canvases >= 2 {
-            if let Some(p) = nested(f, &raws, compat, false)? {
+            if let Some(p) = nested(f, &raws, compat, false, pd_ties)? {
                 return Ok(p);
             }
         }
@@ -2463,9 +2473,10 @@ mod legacy {
     pub(super) fn flattened_with_arrays(
         f: &PdFile,
         compat: Compat,
+        pd_ties: bool,
     ) -> Result<Option<Patch>, ParseError> {
         let raws: Vec<&str> = (0..f.records.len()).map(|i| f.raw(i)).collect();
-        nested(f, &raws, compat, true)
+        nested(f, &raws, compat, true, pd_ties)
     }
 
     /// One canvas while flattening (pdparse's `Frame`), built from a tree canvas.
@@ -2487,6 +2498,7 @@ mod legacy {
         raws: &[&str],
         compat: Compat,
         array_graphs: bool,
+        pd_ties: bool,
     ) -> Result<Option<Patch>, ParseError> {
         // Cycle 73: the canvases that are root array graphs (only with `array_graphs`, the S6 path).
         let agraph: Vec<bool> = f
@@ -2646,6 +2658,7 @@ mod legacy {
             compat,
             s5,
             tree,
+            pd_ties,
         )?))
     }
 
@@ -2661,6 +2674,7 @@ mod legacy {
         compat: Compat,
         s5: bool,
         tree: bool,
+        pd_ties: bool,
     ) -> Result<Patch, ParseError> {
         let f = &frames[fi];
         let text = f.recs.join(";\n") + ";\n";
@@ -2707,8 +2721,11 @@ mod legacy {
         for (r_node, &child) in restores.iter().zip(f.kids.iter()) {
             *next_base += 1;
             let cbase = pdparse::SUB_BASE * *next_base;
-            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5, tree)?;
-            // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53).
+            let cp = flatten_frame(frames, child, cbase, next_base, compat, s5, tree, pd_ties)?;
+            // inlet / inlet~ share ONE x-ordered let sequence (PdGraph.add_object, cycle 53). Among lets at
+            // one x hvcc keeps file order (a stable sort); Pd (`pd_ties`) numbers the one later in the file
+            // first: `canvas_resortinlets` / `canvas_resortoutlets` (src/g_graph.c) pick the largest x
+            // repeatedly (the first of equal x in file order) and move each pick to the front.
             let lets = |names: &[&str]| -> Vec<usize> {
                 let mut v: Vec<(i64, usize)> = cp
                     .nodes
@@ -2721,7 +2738,12 @@ mod legacy {
                     })
                     .map(|n| (frames[child].meta[n.index - cbase].0, n.index))
                     .collect();
-                v.sort_by_key(|p| p.0);
+                if pd_ties {
+                    // `n.index` rises with file position inside one canvas.
+                    v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+                } else {
+                    v.sort_by_key(|p| p.0);
+                }
                 v.into_iter().map(|p| p.1).collect()
             };
             if s5 {
@@ -3580,6 +3602,172 @@ mod tests {
             "instance depth = parent + 1"
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The object class (`abs` or `sqrt`) of the node that feeds `print LABEL`, by its inlet 0.
+    fn feeder_of(p: &Patch, label: &str) -> String {
+        let pr = p
+            .nodes
+            .iter()
+            .find(|n| {
+                n.name == "print" && matches!(n.args.first(), Some(Arg::Sym(s)) if s == label)
+            })
+            .unwrap_or_else(|| panic!("no `print {}` in {:?}", label, p.nodes));
+        let e = p
+            .edges
+            .iter()
+            .find(|e| e.dst_node == pr.index && e.dst_inlet == 0)
+            .unwrap_or_else(|| panic!("`print {}` has no edge: {:?}", label, p.edges));
+        p.node(e.src_node).unwrap().name.clone()
+    }
+
+    /// A canvas body with two `outlet`s at one x (100): `abs` (the first in the file) feeds the first, `sqrt` the
+    /// second.
+    const TIE_OUTLETS: &str = "#X obj 10 10 inlet;\n#X obj 10 50 abs;\n#X obj 60 50 sqrt;\n\
+                               #X obj 100 100 outlet;\n#X obj 100 130 outlet;\n#X connect 0 0 1 0;\n\
+                               #X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n";
+
+    /// A canvas body with two `inlet`s at one x (10) and one `outlet`: the first in the file feeds `abs`, the second
+    /// `sqrt`.
+    const TIE_INLETS: &str = "#X obj 10 10 inlet;\n#X obj 10 40 inlet;\n#X obj 10 80 abs;\n\
+                              #X obj 60 80 sqrt;\n#X obj 10 120 outlet;\n#X connect 0 0 2 0;\n\
+                              #X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n";
+
+    /// The root of an equal-x outlet test: `msg 2` into box `X`, outlet 0 into `print a`, outlet 1 into `print b`.
+    /// `sub` is the box: `pd` (an inlined sub-canvas holding `TIE_OUTLETS`) or an abstraction file's name.
+    fn tie_outlets_root(sub: Option<&str>) -> String {
+        let (open, bx, close) = match sub {
+            Some(name) => (
+                String::new(),
+                format!("#X obj 0 30 {};\n", name),
+                String::new(),
+            ),
+            None => (
+                format!("#N canvas 0 0 450 300 sub 0;\n{}", TIE_OUTLETS),
+                String::new(),
+                "#X restore 0 30 pd sub;\n".to_string(),
+            ),
+        };
+        format!(
+            "{}#X msg 0 0 2;\n#X obj 0 60 print a;\n#X obj 60 60 print b;\n{}{}{}\
+             #X connect 0 0 3 0;\n#X connect 3 0 1 0;\n#X connect 3 1 2 0;\n",
+            C, open, bx, close
+        )
+    }
+
+    /// Load `root.pd` of the files in `mode` (the driver's loader).
+    fn load_in(tag: &str, files: &[(&str, &str)], mode: crate::pdparse::CompatMode) -> Patch {
+        let d = absdir(tag, files);
+        let p = d.join("root.pd");
+        let text = std::fs::read_to_string(&p).unwrap();
+        let r = load_patch_file_include(p.to_str().unwrap(), &text, mode, &[]);
+        let _ = std::fs::remove_dir_all(&d);
+        r.unwrap().0
+    }
+
+    /// Pd numbers equal-x `outlet`s the way `canvas_resortoutlets` does (src/g_graph.c: each pick of the largest x,
+    /// the first of equal x in file order, becomes outlet 0): the one LATER in the file is the lower number. Both
+    /// pd modes, a sub-patch and an abstraction.
+    #[test]
+    fn pd_modes_number_equal_x_outlets_by_the_later_file_position_first() {
+        use crate::pdparse::CompatMode::{Libpd, Pdlang};
+        for mode in [Libpd, Pdlang] {
+            let sub = tie_outlets_root(None);
+            let p = load_in("tie_o_sub", &[("root.pd", &sub)], mode);
+            assert_eq!(feeder_of(&p, "a"), "sqrt", "{:?} sub-patch", mode);
+            assert_eq!(feeder_of(&p, "b"), "abs", "{:?} sub-patch", mode);
+            let abs_body = format!("{}{}", C, TIE_OUTLETS);
+            let root = tie_outlets_root(Some("tieabs"));
+            let p = load_in(
+                "tie_o_abs",
+                &[("root.pd", &root), ("tieabs.pd", &abs_body)],
+                mode,
+            );
+            assert_eq!(feeder_of(&p, "a"), "sqrt", "{:?} abstraction", mode);
+            assert_eq!(feeder_of(&p, "b"), "abs", "{:?} abstraction", mode);
+        }
+    }
+
+    /// The same for equal-x `inlet`s: the one later in the file is inlet 0. `msg 1` goes into box inlet 0, `msg 2`
+    /// into inlet 1; the `inlet` that is inlet 0 feeds `sqrt` in the pd modes.
+    #[test]
+    fn pd_modes_number_equal_x_inlets_by_the_later_file_position_first() {
+        use crate::pdparse::CompatMode::{Libpd, Pdlang};
+        let tail = "#X connect 0 0 3 0;\n#X connect 1 0 3 1;\n#X connect 3 0 2 0;\n";
+        let sub = format!(
+            "{}#X msg 0 0 1;\n#X msg 40 0 2;\n#X obj 0 90 print a;\n#N canvas 0 0 450 300 sub 0;\n{}\
+             #X restore 0 30 pd sub;\n{}",
+            C, TIE_INLETS, tail
+        );
+        let root = format!(
+            "{}#X msg 0 0 1;\n#X msg 40 0 2;\n#X obj 0 90 print a;\n#X obj 0 30 tieabs;\n{}",
+            C, tail
+        );
+        let abs_body = format!("{}{}", C, TIE_INLETS);
+        for mode in [Libpd, Pdlang] {
+            for (what, p) in [
+                (
+                    "sub-patch",
+                    load_in("tie_i_sub", &[("root.pd", &sub)], mode),
+                ),
+                (
+                    "abstraction",
+                    load_in(
+                        "tie_i_abs",
+                        &[("root.pd", &root), ("tieabs.pd", &abs_body)],
+                        mode,
+                    ),
+                ),
+            ] {
+                let msg = |v: &str| {
+                    p.nodes
+                        .iter()
+                        .find(|n| n.name == "msg" && n.body.join(" ") == v)
+                        .unwrap()
+                        .index
+                };
+                let feeds = |from: usize| -> String {
+                    let e = p.edges.iter().find(|e| e.src_node == from).unwrap();
+                    p.node(e.dst_node).unwrap().name.clone()
+                };
+                assert_eq!(feeds(msg("1")), "sqrt", "{:?} {}", mode, what);
+                assert_eq!(feeds(msg("2")), "abs", "{:?} {}", mode, what);
+            }
+        }
+    }
+
+    /// hvcc mode keeps hvcc's order: a stable sort by x, equal x in file order (C3).
+    #[test]
+    fn hvcc_mode_keeps_equal_x_lets_in_file_order() {
+        use crate::pdparse::CompatMode::Hvcc;
+        let sub = tie_outlets_root(None);
+        let p = load_in("tie_h_sub", &[("root.pd", &sub)], Hvcc);
+        assert_eq!(feeder_of(&p, "a"), "abs");
+        assert_eq!(feeder_of(&p, "b"), "sqrt");
+        let abs_body = format!("{}{}", C, TIE_OUTLETS);
+        let root = tie_outlets_root(Some("tieabs"));
+        let p = load_in(
+            "tie_h_abs",
+            &[("root.pd", &root), ("tieabs.pd", &abs_body)],
+            Hvcc,
+        );
+        assert_eq!(feeder_of(&p, "a"), "abs");
+        assert_eq!(feeder_of(&p, "b"), "sqrt");
+        let tail = "#X connect 0 0 3 0;\n#X connect 1 0 3 1;\n#X connect 3 0 2 0;\n";
+        let sub = format!(
+            "{}#X msg 0 0 1;\n#X msg 40 0 2;\n#X obj 0 90 print a;\n#N canvas 0 0 450 300 sub 0;\n{}\
+             #X restore 0 30 pd sub;\n{}",
+            C, TIE_INLETS, tail
+        );
+        let p = load_in("tie_h_in", &[("root.pd", &sub)], Hvcc);
+        let m1 = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "msg" && n.body.join(" ") == "1")
+            .unwrap()
+            .index;
+        let e = p.edges.iter().find(|e| e.src_node == m1).unwrap();
+        assert_eq!(p.node(e.dst_node).unwrap().name, "abs");
     }
 
     /// Recursion: a file already on the call stack is refused, positioned in the abstraction —
