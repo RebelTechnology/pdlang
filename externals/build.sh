@@ -35,7 +35,9 @@ rdiv~:cyclone/rdiv.c rminus~:cyclone/rminus.c modulo~:cyclone/modulo.c Pow~:cycl
 Clip~:cyclone/clip.c thresh~:cyclone/thresh.c degrade~:cyclone/degrade.c zerox~:cyclone/zerox.c avg~:cyclone/avg.c
 peakamp~:cyclone/peakamp.c onepole~:cyclone/onepole.c lores~:cyclone/lores.c reson~:cyclone/reson.c
 phaseshift~:cyclone/phaseshift.c deltaclip~:cyclone/deltaclip.c round~:cyclone/round.c cross~:cyclone/cross.c
-triangle~:cyclone/triangle.c choice:pd/choice.c"
+triangle~:cyclone/triangle.c choice:pd/choice.c acos:cyclone/control/acos.c asin:cyclone/control/asin.c
+acosh:cyclone/control/acosh.c asinh:cyclone/control/asinh.c atanh:cyclone/control/atanh.c cosh:cyclone/control/cosh.c
+sinh:cyclone/control/sinh.c rdiv:cyclone/control/rdiv.c rminus:cyclone/control/rminus.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then
@@ -113,7 +115,10 @@ built=0
 for e in $CLASSES; do
   class=${e%%:*}
   src=$here/src/${e#*:}
-  o="$out/obj/$(basename "${e#*:}" .c).o"
+  # the object is named by the source's path, not its file name: `cyclone/rdiv.c` (`rdiv~`) and `cyclone/control/rdiv.c`
+  # (`rdiv`) are two classes
+  rel=${e#*:}
+  o="$out/obj/$(printf '%s' "${rel%.c}" | tr / _).o"
   n=$((n + 1))
   # -w: the vendored sources are not ours to warn about
   if compile "$src" "$o" "-w $inc"; then

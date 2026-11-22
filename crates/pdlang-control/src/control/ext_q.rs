@@ -88,8 +88,19 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
 pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
     is_pd_ext_box(n)
         && (inlet == 0
-            || ext_class(&n.name)
-                .is_some_and(|c| matches!(c.inlets.get(inlet), Some(Let::Control(Some(_))))))
+            || ext_class(&n.name).is_some_and(|c| forwarded_selector(c, inlet).is_some()))
+}
+
+/// The method an inlet past the first forwards its message to (`inlet_new(.., &s_float, gensym("ft1"))`: `ft1`). An
+/// inlet whose selector is one of the class's own slots (`floatinlet_new`, which the descriptor writes `c:float`) forwards
+/// to no method: Pd's `floatinlet_new` writes the float into the object, which the queue cannot call.
+fn forwarded_selector(cls: &ExtClass, inlet: usize) -> Option<&str> {
+    match cls.inlets.get(inlet) {
+        Some(Let::Control(Some(sel))) if inlet > 0 && !SLOTS.contains(&sel.as_str()) => {
+            Some(sel.as_str())
+        }
+        _ => None,
+    }
 }
 
 /// The float a message into a forwarding inlet carries: `inlet_float` forwards a float, and `inlet_list` of a
@@ -133,6 +144,22 @@ fn is_pd_lowered_box(n: &Node) -> bool {
     n.kind == NodeKind::Object && super::is_lowered_external(&n.name)
 }
 
+/// The shim's table sizes (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `externals/shim/pdshim.c`): one patch's classes,
+/// instances and (separately) inlets and outlets made by `inlet_new` / `floatinlet_new` / `signalinlet_new` and
+/// `outlet_new`.
+const SHIM_MAX_CLASSES: usize = 32;
+const SHIM_MAX_INSTANCES: usize = 32;
+const SHIM_MAX_LETS: usize = 64;
+
+/// The refusal of a patch whose C external boxes need more of one shim table than it holds.
+pub(crate) fn shim_cap_refusal(what: &str, count: usize, cap: usize) -> String {
+    format!(
+        "a patch with {} C external {} is not lowered in libpd / pdlang mode: the shim's table of C external {} holds {} \
+         per patch",
+        count, what, what, cap
+    )
+}
+
 /// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
 /// and in the init sequence. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats,
@@ -144,9 +171,40 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     let mut v = Vec::new();
     let mut boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_pd_lowered_box(n)).collect();
     boxes.sort_by_key(|n| n.index);
-    for n in boxes {
+    let mut classes: Vec<&str> = Vec::new();
+    let (mut inlets, mut outlets) = (0usize, 0usize);
+    for (k, n) in boxes.iter().enumerate() {
         let cls =
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
+        // The shim's tables (`externals/shim/pdshim.c`) are global and hold one patch: the first box past a cap is
+        // refused here instead of failing when the patch runs.
+        if !classes.contains(&n.name.as_str()) {
+            classes.push(n.name.as_str());
+            if classes.len() > SHIM_MAX_CLASSES {
+                return Err(cerr(
+                    n,
+                    &shim_cap_refusal("classes", classes.len(), SHIM_MAX_CLASSES),
+                ));
+            }
+        }
+        if k + 1 > SHIM_MAX_INSTANCES {
+            return Err(cerr(
+                n,
+                &shim_cap_refusal("instances", k + 1, SHIM_MAX_INSTANCES),
+            ));
+        }
+        // `inlet_new` / `floatinlet_new` / `signalinlet_new` each take a table entry; the first inlet is the object's own
+        inlets += cls.inlets.len().saturating_sub(1);
+        if inlets > SHIM_MAX_LETS {
+            return Err(cerr(n, &shim_cap_refusal("inlets", inlets, SHIM_MAX_LETS)));
+        }
+        outlets += cls.outlets.len();
+        if outlets > SHIM_MAX_LETS {
+            return Err(cerr(
+                n,
+                &shim_cap_refusal("outlets", outlets, SHIM_MAX_LETS),
+            ));
+        }
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
         let heap_ctor = cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
         let mut creation = Vec::new();
@@ -299,10 +357,7 @@ impl<'a> QSim<'a> {
         // method for reach it.
         let mixed = PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str());
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
-        let forward = match cls.inlets.get(inlet) {
-            Some(Let::Control(Some(sel))) if inlet > 0 => Some(sel.as_str()),
-            _ => None,
-        };
+        let forward = forwarded_selector(cls, inlet);
         if forward.is_none()
             && (inlet != 0
                 || !(cls.inlets[inlet] == Let::Control(None)

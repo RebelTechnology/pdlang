@@ -1870,6 +1870,69 @@ fn an_external_class_is_still_unknown_in_hvcc_mode() {
     }
 }
 
+/// `[loadbang] -> [1.5( -> [obj] -> [print out]` beside an audible `[osc~ 440] -> [dac~]`.
+fn control_ext_patch(obj: &str) -> String {
+    format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X obj 30 110 loadbang;\n#X msg 30 150 1.5;\n\
+         #X obj 30 190 {};\n#X obj 30 230 print out;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n\
+         #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+        obj
+    )
+}
+
+const CYCLONE_CONTROL_BATCH: [(&str, [&str; 2]); 9] = [
+    ("acos", ["acos", "acos 0.5"]),
+    ("asin", ["asin", "asin 0.5"]),
+    ("acosh", ["acosh", "acosh 2"]),
+    ("asinh", ["asinh", "asinh 2"]),
+    ("atanh", ["atanh", "atanh 0.5"]),
+    ("cosh", ["cosh", "cosh 1"]),
+    ("sinh", ["sinh", "sinh 1"]),
+    ("rdiv", ["rdiv", "rdiv 2"]),
+    ("rminus", ["rminus", "rminus 1.5"]),
+];
+
+/// The nine cyclone control classes (`acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus`): the pd modes
+/// lower each box, with its argument or without, through the run-time queue.
+#[test]
+fn the_cyclone_control_batch_compiles_in_the_pd_modes() {
+    let d = Dir::new("ext_control_batch");
+    for (_, boxes) in CYCLONE_CONTROL_BATCH {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            for mode in ["libpd", "pdlang"] {
+                let (rc, out, err) =
+                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+                assert!(out.is_empty(), "{}", out);
+            }
+        }
+    }
+}
+
+/// hvcc mode has no C externals: each of the nine is an unknown class there, as it was before the batch.
+#[test]
+fn the_cyclone_control_batch_is_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_control_batch_hvcc");
+    for (class, boxes) in CYCLONE_CONTROL_BATCH {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 1, "{}", obj);
+            assert!(out.is_empty());
+            assert!(
+                err.contains(&format!(
+                    "p.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
+                "{}",
+                err
+            );
+            assert!(!err.contains("externals"), "{}", err);
+        }
+    }
+}
+
 /// The shipped example's header for a target, as `-emit-header` writes it.
 fn tone_header(d: &Dir, target: &str) -> String {
     let pd = d.write(

@@ -2,7 +2,10 @@
 //! depth first, the refusals, run on the reference machine with a scripted external (no C). The renders against libpd
 //! running the real `choice` are the `p259` rows of the `externals-pd` leg.
 use super::super::*;
-use super::{is_pd_ext_target, resolve_ext_msg, PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL};
+use super::{
+    ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, PD_EXT_INLET_REFUSAL,
+    PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL,
+};
 use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -502,4 +505,226 @@ fn peakamp_with_nothing_connected_needs_no_run_time_queue() {
     assert!(!p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
     let p = pt(PEAK, CompatMode::Libpd);
     assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
+}
+
+/// The nine cyclone control classes of the second batch: one function of the float in, `rdiv` / `rminus` with a right
+/// inlet beside it.
+const NINE: [&str; 9] = [
+    "acos", "asin", "acosh", "asinh", "atanh", "cosh", "sinh", "rdiv", "rminus",
+];
+
+/// `[loadbang] -> [msg] -> [obj] -> [print out]`.
+fn chain_of(obj: &str, msg: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X obj 0 0 print out;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        msg, obj
+    )
+}
+
+#[test]
+fn each_of_the_nine_control_classes_lowers_and_a_float_and_a_bang_call_their_methods() {
+    for class in NINE {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for obj in [class.to_string(), format!("{} 0.5", class)] {
+                for (msg, call, shown) in [
+                    ("1.5", (0, 1, vec![1.5]), "11"),
+                    ("bang", (0, 0, vec![]), "0"),
+                ] {
+                    let q = queue(&pt(&chain_of(&obj, msg), mode))
+                        .unwrap_or_else(|e| panic!("`{}` ({:?}) does not lower: {}", obj, mode, e));
+                    assert_eq!(q.exts.len(), 1, "{}", obj);
+                    assert_eq!(
+                        (q.exts[0].class.as_str(), q.exts[0].setup.clone()),
+                        (class, format!("{}_setup", class)),
+                        "{}",
+                        obj
+                    );
+                    assert_eq!(q.exts[0].creation.len(), obj.split(' ').count() - 1);
+                    let mut h = Script {
+                        calls: Vec::new(),
+                        answer: echo,
+                    };
+                    let out = run(&q, &mut h, 64);
+                    // the float method (slot 1) with the float, or the bang method (slot 0); the scripted answer is
+                    // method * 10 + the number of arguments, and it reaches the print
+                    assert_eq!(h.calls, vec![call], "{} {}", obj, msg);
+                    assert_eq!(out, vec![format!("@0 out: {}", shown)], "{} {}", obj, msg);
+                }
+            }
+        }
+    }
+}
+
+/// hvcc mode has no C externals: each of the nine is refused with the class named, as `acosh` was before the batch.
+#[test]
+fn each_of_the_nine_control_classes_is_refused_by_name_in_hvcc_mode() {
+    for class in NINE {
+        let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
+        // the class check's text, which `pdlang dev queue-diag` prints as `queue: <text>`
+        assert_eq!(
+            check_lowered_classes_env(&p, false, false),
+            Err(format!(
+                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang (an unconnected or unreachable box is not \
+                 dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
+                c = class
+            ))
+        );
+    }
+}
+
+/// The right inlet of `rdiv` / `rminus` is `floatinlet_new`: Pd writes the float into the object, no method runs, so the
+/// queue refuses a message into it by name. It is no forwarding inlet (`peakamp~`'s `ft1` is).
+#[test]
+fn a_message_into_the_right_inlet_of_rdiv_and_rminus_is_refused_by_name() {
+    for class in ["rdiv", "rminus"] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let body = format!(
+                "#X obj 0 0 loadbang;\n#X msg 0 0 4;\n#X obj 0 0 {} 2;\n#X obj 0 0 print out;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+                class
+            );
+            let p = pt(&body, mode);
+            let e = refusal(&p);
+            assert!(
+                e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_INLET_REFUSAL),
+                "{}",
+                e
+            );
+            let n = &p.nodes[index_of(&p, class)];
+            assert!(
+                is_ext_call_inlet(n, 0) && !is_ext_call_inlet(n, 1),
+                "{}",
+                class
+            );
+        }
+    }
+    let p = pt(PEAK, CompatMode::Libpd);
+    let n = &p.nodes[index_of(&p, "peakamp~")];
+    assert!(is_ext_call_inlet(n, 0) && is_ext_call_inlet(n, 1));
+}
+
+/// A list of floats into a one-inlet class with no list method goes to its float method with the first atom (Pd's
+/// `obj_list`); into a class with a second inlet the same message would also write that inlet, which the queue refuses.
+#[test]
+fn a_list_of_floats_into_one_of_the_nine_goes_to_the_float_method_with_the_first_atom() {
+    let f = |x: f32| QAtom::F(QV::K(x));
+    let list = [f(0.5), f(0.25)];
+    for class in NINE {
+        let c = ext_class(class).expect("described");
+        let r = resolve_ext_msg(c, &list).map(|r| r.map(|(m, a)| (m, a.len())));
+        if c.inlets.len() == 1 {
+            assert_eq!(r, Ok(Some((1, 1))), "{}", class);
+        } else {
+            assert_eq!(r, Err(PD_EXT_MSG_REFUSAL), "{}", class);
+        }
+    }
+    let q = queue(&pt(&chain_of("acos", "0.5 0.25"), CompatMode::Libpd)).expect("lowers");
+    let mut h = Script {
+        calls: Vec::new(),
+        answer: |_, _| Vec::new(),
+    };
+    run(&q, &mut h, 64);
+    assert_eq!(h.calls, vec![(0, 1, vec![0.5])]);
+    for class in ["rdiv", "rminus"] {
+        let e = refusal(&pt(&chain_of(class, "0.5 0.25"), CompatMode::Libpd));
+        assert!(
+            e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+    for class in NINE {
+        let e = refusal(&pt(&chain_of(class, "symbol x"), CompatMode::Libpd));
+        assert!(
+            e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+}
+
+/// `n` boxes of each class of `classes` (cycled), unconnected: the lowering still gives every one an instance.
+fn boxes_of(classes: &[&str], n: usize) -> Patch {
+    let body: String = (0..n)
+        .map(|k| format!("#X obj 0 0 {};\n", classes[k % classes.len()]))
+        .collect();
+    pt(&body, CompatMode::Libpd)
+}
+
+/// Every lowered class, units first.
+fn all_lowered() -> Vec<&'static str> {
+    PD_LOWERED_EXTERNALS
+        .iter()
+        .chain(PD_LOWERED_CONTROL_EXTERNALS.iter())
+        .copied()
+        .collect()
+}
+
+#[test]
+fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
+    assert_eq!(
+        ext_boxes(&boxes_of(&["acos"], 32)).expect("32 build").len(),
+        32
+    );
+    let e = ext_boxes(&boxes_of(&["acos"], 33)).expect_err("33 are refused");
+    assert!(
+        e.contains("33 C external instances") && e.contains("holds 32 per patch"),
+        "{}",
+        e
+    );
+}
+
+#[test]
+fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
+    let all = all_lowered();
+    assert_eq!(all.len(), 38);
+    assert_eq!(
+        ext_boxes(&boxes_of(&all[..32], 32))
+            .expect("32 build")
+            .len(),
+        32
+    );
+    let e = ext_boxes(&boxes_of(&all[..33], 33)).expect_err("33 are refused");
+    assert!(
+        e.contains("33 C external classes") && e.contains("holds 32 per patch"),
+        "{}",
+        e
+    );
+}
+
+/// `reson~` makes three inlets with `signalinlet_new` beside its own: 21 boxes use 63 of the 64 entries, 22 use 66.
+#[test]
+fn the_shim_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count() {
+    assert_eq!(ext_class("reson~").expect("described").inlets.len(), 4);
+    assert_eq!(
+        ext_boxes(&boxes_of(&["reson~"], 21))
+            .expect("63 build")
+            .len(),
+        21
+    );
+    let e = ext_boxes(&boxes_of(&["reson~"], 22)).expect_err("66 are refused");
+    assert!(
+        e.contains("66 C external inlets") && e.contains("holds 64 per patch"),
+        "{}",
+        e
+    );
+}
+
+/// No lowered class has more than two outlets and a patch holds 32 instances, so the 64 outlet entries are never
+/// exceeded: 32 `zerox~` boxes use all 64 and build. The count is still checked for a class a descriptor adds.
+#[test]
+fn the_shim_outlet_table_is_filled_but_not_passed_by_32_boxes_of_the_widest_class() {
+    let widest = all_lowered()
+        .into_iter()
+        .map(|c| ext_class(c).expect("described").outlets.len())
+        .max();
+    assert_eq!(widest, Some(2));
+    assert_eq!(
+        ext_boxes(&boxes_of(&["zerox~"], 32))
+            .expect("64 build")
+            .len(),
+        32
+    );
+    assert!(ext_boxes(&boxes_of(&["zerox~"], 33)).is_err());
 }

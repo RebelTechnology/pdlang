@@ -955,6 +955,37 @@ both modes with a line-exact trace. `reson~`, `deltaclip~` and `cross~` with no 
 0): the dry channel keeps those rows audible. `ext_signal_check.py` links a control-only class a probe holds and requires one probe
 that holds every lowered class. All 29 classes build for native, wasm32 and thumbv7em.
 
+*Built (cycle 261).* Nine cyclone control classes lower on the run-time queue in libpd and pdlang mode, the second batch of the
+control seam after `choice`: `acos asin acosh asinh atanh cosh sinh rdiv rminus` (`PD_LOWERED_CONTROL_EXTERNALS` holds ten, 38 C
+externals in all with the 28 units). Each has one float outlet and `bang` and `float` methods; the seam did not change for them
+beyond two points. (1) The right inlet of `rdiv` / `rminus` is `floatinlet_new`, which the descriptor writes `c:float`: the queue
+took that selector for a forwarding inlet (`peakamp~`'s `ft1`) and would have called the main `float` method with the float, so an
+inlet whose selector is one of the class's own slots now forwards nothing and a message into it is refused by name with
+`PD_EXT_INLET_REFUSAL`; the creation float sets it. A list of floats into `rdiv` / `rminus` is refused by name too (Pd would write
+its second atom into that inlet), a list into the other seven goes to `float` with the first atom (`obj_list`), and a host
+receiver into `rdiv` / `rminus` needs a `[t f]` in front (a receiver may send any message). hvcc mode keeps refusing each of the
+nine (the class check's text, `class `X` is not lowered by pdlang ... ERROR_UNKNOWN_OBJECT`, which `dev queue-diag` prints; the
+driver prints `unknown object class 'X'`). (2) The shim's tables are per patch, not per library, and `ext_boxes` now refuses a
+patch past them at build time (`ext_q.rs` `shim_cap_refusal`): more than 32 boxes of lowered classes, more than 32 distinct
+classes, or more than 64 inlets (all but each box's first, from the descriptors) or 64 outlets. The base compiled, linked and ran
+33 `choice` boxes with exit 0 and the 33rd answered nothing (a run-time `pdlang: choice: no such class` post the native host did not
+show, `pdlang_ext_failed()` 1). The class cap cannot fire apart from the instance cap except with 33 boxes of 33 classes (the check
+runs first), and the outlet cap is never exceeded: no lowered class has more than two outlets, and 32 boxes of two fill the 64
+exactly (`zerox~`, `cross~`). The library builds all 38 for native, wasm32 and thumbv7em (`externals/build.sh` names an object by
+its source's path: `cyclone/rdiv.c` of `rdiv~` and `cyclone/control/rdiv.c` of `rdiv` shared one file name). `asinhf`, `acoshf` and
+`atanhf` link on wasm32 (wasi-libc's musl) and thumbv7em (newlib); the OWL firmware's own libm is not what that link measures.
+Evidence: `externals-pd` rows `p264*` (101: 11 for each of the seven function classes, 12 for `rdiv` / `rminus`, at least 10 per class:
+the creation argument and a bang, none and a bang, a stream inside the domain, the edges, a bang after floats, a `[metro]` counter,
+two boxes with different arguments, a series into another class, a host float mid-run, a `[pd sub]`, a list of floats, and for
+`rdiv` / `rminus` an argument of 0 and the left operand held across bangs) vs libpd running the real C, every row audible and inf dB
+in both modes with a line-exact trace: NaN and infinity print identically (`nan`, `inf`, `-inf`, `-0`). A row that can send a NaN
+(`acos` / `asin` past +-1, `acosh` below 1 and its `bang` of a result below 1, `atanh` past +-1) gives its ears a constant instead of
+the value, because pdlang's control `[max]` / `[min]` pass a NaN where Pd's send the other operand (`acos 2 -> [max -1]` is -1 in
+libpd and nan in a pdlang build: a deviation of those two objects, not of the classes). `extsig` row `p262_zzz_control_classes` (the
+ten control classes, one box each; only the dry channel is audible) is inf in both modes and the check now requires every lowered
+class in a `_zz` probe within the caps, which 38 classes need two probes for. `harness/plibpd.py`'s `ext_link_objects` globbed
+`externals/src/*/*.c` and so could not find the control sources under `cyclone/control/`: a one-line widening of that glob.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
