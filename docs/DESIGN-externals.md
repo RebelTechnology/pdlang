@@ -986,6 +986,31 @@ ten control classes, one box each; only the dry channel is audible) is inf in bo
 class in a `_zz` probe within the caps, which 38 classes need two probes for. `harness/plibpd.py`'s `ext_link_objects` globbed
 `externals/src/*/*.c` and so could not find the control sources under `cyclone/control/`: a one-line widening of that glob.
 
+*Built (cycle 262).* Four more cyclone control classes lower on the run-time queue in libpd and pdlang mode: `mean accum peak
+trough` (`PD_LOWERED_CONTROL_EXTERNALS` holds fourteen, 42 C externals in all with the 28 units). The seam did not change: a
+float or bang method, the inlets that forward `ft1` (`accum` also `ft2`) and the messages of a class method (`set`, `clear`,
+`ft1 4`), and several float outlets whose arms the shim's `outf` runs in the order the external sends. What these classes add to
+the first nine is the outlet count and the order. `peak` and `trough` have three outlets and send out of outlet 2, then 1, then 0
+when a float beats the value (`0`, `1`, the value: `peak.c` 21-25, also for `ft1`) and 1 out of outlet 2 and 0 out of outlet 1
+when it does not; `mean` sends the count out of outlet 1 and then the mean out of outlet 0 on every call. The statement holds one
+arm per connected outlet in outlet-number order; the order they run in is the external's, so the traces of the `p265` rows read
+`out2: 0`, `out1: 1`, `out0: 20` for a float that beats the value and `out1: 1`, `out0: 1` for the first `mean` float, line-exact
+against libpd. Messages: a list of two or more floats into `accum`, `peak` or `trough` (several inlets, no list method) is refused
+by name (`PD_EXT_MSG_REFUSAL`: Pd would write the second float into the right inlet), a list of one float is a float, `mean`'s
+`list` takes every atom (also none: a bang), a bang into a forwarding inlet changes nothing and a host receiver into `accum`,
+`peak` or `trough` needs a `[t f]` in front, as for `rdiv`. Pd drops the arguments past a class's creation types, so `mean 5`
+and `peak 3 4` build as they run. hvcc mode keeps refusing each (`unknown object class 'X'`). The outlet table of the shim is
+now reachable: `peak` and `trough` take three entries, so 21 boxes of either use 63 of the 64 and the 22nd is refused at build
+time (`66 C external outlets`). The library builds all 42 for native, wasm32 and thumbv7em. Evidence: `externals-pd` rows `p265*`
+(62: 14 `mean`, 16 `accum`, 16 `peak`, 16 `trough`; a [print] on every outlet, so the order is in the trace) vs libpd running the
+real C, every row audible and inf dB in both modes with a line-exact trace: the creation argument, none and a negative one (the
+defaults are 0 for `peak` and 128 for `trough`), streams that always, never and sometimes beat the value (equal values do not:
+`f > value` is false), `ft1` into inlet 1 and as a message then a bang, a bang first, a second creation atom, `accum`'s `set`,
+`ft1` and `ft2` from message boxes, a `[metro]` counter into a main and into a right inlet (`[t b f]`: the float, then a bang), a
+host float, a `[pd sub]` with an `outlet` per outlet, a class in series with another, two boxes of one class, `mean`'s `clear`,
+lists, empty list, list then floats (no clear after a list) and an extra argument. `extsig` row `p262_zzz_control_classes` holds
+the four, inf in both modes.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
