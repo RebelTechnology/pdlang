@@ -3,8 +3,8 @@
 //! running the real `choice` are the `p259` rows of the `externals-pd` leg.
 use super::super::*;
 use super::{
-    ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, PD_EXT_INLET_REFUSAL,
-    PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL,
+    ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, PD_EXT_MSG_REFUSAL,
+    PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 
@@ -573,35 +573,116 @@ fn each_of_the_nine_control_classes_is_refused_by_name_in_hvcc_mode() {
     }
 }
 
-/// The right inlet of `rdiv` / `rminus` is `floatinlet_new`: Pd writes the float into the object, no method runs, so the
-/// queue refuses a message into it by name. It is no forwarding inlet (`peakamp~`'s `ft1` is).
+/// The `floatinlet_new` inlets of the control classes, (class box, inlet): the right inlet of `rdiv`, `rminus`, `poltocar`
+/// and `cartopol` and both right inlets of `split`.
+const FLOAT_INLETS: [(&str, usize); 6] = [
+    ("rdiv 2", 1),
+    ("rminus 2", 1),
+    ("poltocar", 1),
+    ("cartopol", 1),
+    ("split 1 5", 1),
+    ("split 1 5", 2),
+];
+
+/// The class of a box text.
+fn class_of(obj: &str) -> &str {
+    obj.split(' ').next().expect("a class")
+}
+
+/// A float, a `float` message or a list of one float into a `floatinlet_new` inlet is a write into the object: one call
+/// of [`EXT_INLET_METHOD`] `+ inlet` with the float, no arms (the class's method does not run and nothing is sent), in
+/// both pd modes. The inlet is a call inlet, unlike the others of the class that have no method.
 #[test]
-fn a_message_into_the_right_inlet_of_rdiv_and_rminus_is_refused_by_name() {
-    for class in ["rdiv", "rminus"] {
+fn a_float_into_a_floatinlet_inlet_is_a_slot_write_with_no_arms() {
+    for (obj, inlet) in FLOAT_INLETS {
+        let class = class_of(obj);
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let body = format!(
-                "#X obj 0 0 loadbang;\n#X msg 0 0 4;\n#X obj 0 0 {} 2;\n#X obj 0 0 print out;\n\
-                 #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
-                class
-            );
-            let p = pt(&body, mode);
-            let e = refusal(&p);
-            assert!(
-                e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_INLET_REFUSAL),
-                "{}",
-                e
-            );
-            let n = &p.nodes[index_of(&p, class)];
-            assert!(
-                is_ext_call_inlet(n, 0) && !is_ext_call_inlet(n, 1),
-                "{}",
-                class
-            );
+            for msg in ["4", "float 4", "float 4 5", "list 4"] {
+                let q = queue(&pt(&rig_of(obj, class, msg, inlet), mode))
+                    .unwrap_or_else(|e| panic!("`{}` {} {}: {}", obj, inlet, msg, e));
+                let method = EXT_INLET_METHOD + inlet as u32;
+                assert_eq!(ext_calls_of(&q), vec![(method, vec![])], "{} {}", obj, msg);
+                // the host sends nothing out of a write and the downstream does not run
+                let (calls, out) = calls_and_prints(&q, echo);
+                assert_eq!(calls, vec![(0, method, vec![4.0])], "{} {}", obj, msg);
+                assert!(out.is_empty(), "{} {}: {:?}", obj, msg, out);
+            }
+            // a `float` message with no atom is the float 0 (`pd_typedmess`)
+            let q = queue(&pt(&rig_of(obj, class, "float", inlet), mode)).expect("lowers");
+            let (calls, _) = calls_and_prints(&q, echo);
+            let method = EXT_INLET_METHOD + inlet as u32;
+            assert_eq!(calls, vec![(0, method, vec![0.0])], "{}", obj);
         }
+        let p = pt(&rig_of(obj, class, "4", inlet), CompatMode::Libpd);
+        let n = &p.nodes[index_of(&p, class)];
+        assert!(
+            is_ext_call_inlet(n, 0) && is_ext_call_inlet(n, inlet),
+            "{}",
+            obj
+        );
+        assert!(!is_ext_call_inlet(
+            n,
+            ext_class(class).unwrap().inlets.len()
+        ));
     }
     let p = pt(PEAK, CompatMode::Libpd);
     let n = &p.nodes[index_of(&p, "peakamp~")];
     assert!(is_ext_call_inlet(n, 0) && is_ext_call_inlet(n, 1));
+}
+
+/// Pd's `floatinlet_class` has a `float` method and an `anything` one that is `inlet_wrong`: a bang, a symbol, a list of
+/// two or more atoms, a `float` message that starts with a symbol and any other message post an error and change nothing.
+/// A host receiver may send any of them, so none is refused: each lowers to no call at all.
+#[test]
+fn any_other_message_into_a_floatinlet_inlet_is_dropped_not_refused() {
+    for (obj, inlet) in FLOAT_INLETS {
+        let class = class_of(obj);
+        for msg in [
+            "bang", "symbol x", "list", "list 1 2", "1 2", "list x", "float x", "frob 3", "set 3",
+        ] {
+            let q = queue(&pt(&rig_of(obj, class, msg, inlet), CompatMode::Pdlang))
+                .unwrap_or_else(|e| panic!("`{}` {} {}: {}", obj, inlet, msg, e));
+            assert_eq!(ext_calls_of(&q), vec![], "{} {}", obj, msg);
+        }
+    }
+}
+
+/// A list of two floats into the MAIN inlet of a class with more than one inlet stays refused by name: Pd's `obj_list`
+/// would write the second float into the next inlet, which a call of the main inlet's method does not.
+#[test]
+fn a_list_of_floats_into_the_main_inlet_of_a_class_with_floatinlets_is_refused_by_name() {
+    for (obj, _) in FLOAT_INLETS {
+        let class = class_of(obj);
+        let e = refusal(&pt(&chain_of(obj, "0.5 0.25"), CompatMode::Libpd));
+        assert!(
+            e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+}
+
+/// A write is a call of the instance like any other: a message into the right inlet and one into the main inlet run in
+/// the order they are sent, the write first, and the outlets' arms belong to the main inlet's call only.
+#[test]
+fn a_write_then_a_float_into_the_main_inlet_is_two_calls_in_order() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X msg 0 0 7;\n#X obj 0 0 cartopol;\n\
+                #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n\
+                #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n\
+                #X connect 3 0 4 0;\n#X connect 3 1 5 0;\n";
+    let q = queue(&pt(body, CompatMode::Libpd)).expect("lowers");
+    let (calls, out) = calls_and_prints(&q, |m, _| {
+        if m == 1 {
+            vec![(1, vec![0.5]), (0, vec![7.0])]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(
+        calls,
+        vec![(0, EXT_INLET_METHOD + 1, vec![2.0]), (0, 1, vec![7.0])]
+    );
+    assert_eq!(out, vec!["@0 o1: 0.5", "@0 o0: 7"]);
 }
 
 /// A list of floats into a one-inlet class with no list method goes to its float method with the first atom (Pd's
@@ -922,7 +1003,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 42);
+    assert_eq!(all.len(), 45);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -981,4 +1062,71 @@ fn the_shim_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_count(
         32
     );
     assert!(ext_boxes(&boxes_of(&["zerox~"], 33)).is_err());
+}
+
+/// The three classes of the fourth batch, which take their right inlets as writes: two floats out of two outlets.
+const THREE: [&str; 3] = ["poltocar", "cartopol", "split"];
+
+/// A float into the main inlet of each is a call of the float method with an arm for each connected outlet; a bang is a
+/// call of the bang method of `poltocar` and `cartopol`, and dropped by `split`, which has no bang method (Pd posts an
+/// error). The scripted external sends out of outlet 1 and then outlet 0, as `poltocar` and `cartopol` do, and the
+/// arms run in that order.
+#[test]
+fn poltocar_cartopol_and_split_lower_and_run_outlet_1_before_outlet_0() {
+    for class in THREE {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let obj = if class == "split" { "split 2 5" } else { class };
+            let q = queue(&pt(&rig_of(obj, class, "3.5", 0), mode)).expect("lowers");
+            assert_eq!(q.exts.len(), 1, "{}", class);
+            assert_eq!(
+                (q.exts[0].class.as_str(), q.exts[0].setup.clone()),
+                (class, format!("{}_setup", class))
+            );
+            assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1])], "{}", class);
+            let (calls, out) =
+                calls_and_prints(&q, |_, a| vec![(1, vec![a[0] + 1.0]), (0, vec![a[0]])]);
+            assert_eq!(calls, vec![(0, 1, vec![3.5])], "{}", class);
+            assert_eq!(out, vec!["@0 o1: 4.5", "@0 o0: 3.5"], "{}", class);
+            let q = queue(&pt(&rig_of(obj, class, "bang", 0), mode)).expect("lowers");
+            let want = if class == "split" {
+                vec![]
+            } else {
+                vec![(0, vec![0, 1])]
+            };
+            assert_eq!(ext_calls_of(&q), want, "{}", class);
+        }
+    }
+    // the creation arguments of `split` are floats, `poltocar` and `cartopol` take none (Pd drops what is past them)
+    for (obj, n) in [
+        ("split", 0),
+        ("split 3", 1),
+        ("split 5 2", 2),
+        ("split 1 2 3", 3),
+    ] {
+        let q = queue(&pt(&rig_of(obj, "split", "1", 0), CompatMode::Libpd)).expect("lowers");
+        assert_eq!(q.exts[0].creation.len(), n, "{}", obj);
+    }
+}
+
+/// hvcc mode has no C externals: each of the three is refused with the class named, as the others are.
+#[test]
+fn each_of_the_three_control_classes_is_refused_by_name_in_hvcc_mode() {
+    for class in THREE {
+        let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
+        assert_eq!(
+            check_lowered_classes_env(&p, false, false),
+            Err(format!(
+                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang (an unconnected or unreachable box is not \
+                 dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
+                c = class
+            ))
+        );
+        // a message into a right inlet is no exception: hvcc mode refuses the box
+        let p = pt(&rig_of(class, class, "1.5", 1), CompatMode::Hvcc);
+        assert!(
+            check_lowered_classes_env(&p, false, false).is_err(),
+            "{}",
+            class
+        );
+    }
 }

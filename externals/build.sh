@@ -38,7 +38,8 @@ phaseshift~:cyclone/phaseshift.c deltaclip~:cyclone/deltaclip.c round~:cyclone/r
 triangle~:cyclone/triangle.c choice:pd/choice.c acos:cyclone/control/acos.c asin:cyclone/control/asin.c
 acosh:cyclone/control/acosh.c asinh:cyclone/control/asinh.c atanh:cyclone/control/atanh.c cosh:cyclone/control/cosh.c
 sinh:cyclone/control/sinh.c rdiv:cyclone/control/rdiv.c rminus:cyclone/control/rminus.c mean:cyclone/control/mean.c
-accum:cyclone/control/accum.c peak:cyclone/control/peak.c trough:cyclone/control/trough.c"
+accum:cyclone/control/accum.c peak:cyclone/control/peak.c trough:cyclone/control/trough.c
+poltocar:cyclone/control/poltocar.c cartopol:cyclone/control/cartopol.c split:cyclone/control/split.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then

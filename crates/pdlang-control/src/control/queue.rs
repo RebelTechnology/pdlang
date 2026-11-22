@@ -281,7 +281,8 @@ pub enum QStmt {
     Recur(Vec<QV>),
     /// Call method `method` of C external instance `inst` ([`QueuePlan::exts`]) with the message's floats `args` (a bang
     /// has none). The method is resolved at build time with Pd's own default rules (docs/DESIGN-externals.md 1.2): 0..=4
-    /// the class's bang / float / symbol / list / anything slot, `5 + i` the `i`-th entry of its method table. Whatever
+    /// the class's bang / float / symbol / list / anything slot, `5 + i` the `i`-th entry of its method table (or a write
+    /// into an inlet, [`EXT_INLET_METHOD`], or a clock, [`EXT_CLOCK_METHOD`]). Whatever
     /// the external sends out of an outlet while it runs is one of `arms`, run at once, depth first, as Pd's `outlet_float`
     /// does; an outlet with no arm has no downstream. The arms are part of the statement, so every walker of a body
     /// (the delay and cell analyses, the size count) sees what the external's outlets reach as it sees an `If` arm.
@@ -324,6 +325,12 @@ pub struct QExt {
 /// fires (the external's clock callback runs, and what it sends out of an outlet runs the statement's arms).
 pub const EXT_CLOCK_METHOD: u32 = 1 << 31;
 
+/// [`QStmt::ExtCall::method`] from this value up to [`EXT_CLOCK_METHOD`] is not a method either: `method -
+/// EXT_INLET_METHOD` is an inlet `k` of the instance and the call writes its one float argument into it, as Pd's
+/// `floatinlet_new` inlet does (`float` = `*slot = f`, `src/m_obj.c:247-250`): the class's method does not run and
+/// nothing is sent out, so the statement has no arms. The shim's `PDLANG_EXT_INLET_METHOD` is the same number.
+pub const EXT_INLET_METHOD: u32 = 1 << 30;
+
 /// One clock a C external creates (`clock_new`) in a plan: the queue holds at most one pending node for it, which runs
 /// `target`'s [`QStmt::ExtCall`] of the clock at the clock's Pd time. Empty on every plan whose externals have no clock.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -349,7 +356,8 @@ pub enum QClockOp {
 /// What runs a C external for the reference machine: no C, so a unit test scripts the external's answers.
 pub trait ExtHost {
     /// Run method `method` of instance `inst` on `args`; the messages it sends out, in order, as (outlet, floats). A
-    /// `method` from [`EXT_CLOCK_METHOD`] on fires a clock of the instance.
+    /// `method` from [`EXT_CLOCK_METHOD`] on fires a clock of the instance; one from [`EXT_INLET_METHOD`] up to it writes
+    /// the one float of `args` into inlet `method - EXT_INLET_METHOD` and sends nothing.
     fn call(&mut self, inst: u32, method: u32, args: &[f32]) -> Vec<(u32, Vec<f32>)>;
 
     /// One tick of the instance's unit (its `perform`), called by [`QueuePlan::run_ext_ticks`] after the tick start's

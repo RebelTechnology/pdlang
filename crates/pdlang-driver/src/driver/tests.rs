@@ -2003,6 +2003,80 @@ fn a_list_of_two_floats_into_accum_is_refused_by_name_and_a_list_of_three_into_m
     }
 }
 
+const CYCLONE_CONTROL_BATCH_4: [(&str, &[&str]); 3] = [
+    ("poltocar", &["poltocar"]),
+    ("cartopol", &["cartopol"]),
+    ("split", &["split", "split 5", "split 2 5", "split 5 2"]),
+];
+
+/// The three cyclone control classes `poltocar` `cartopol` `split` (two outlets, one wired here; the right inlets are
+/// writes into the object): the pd modes lower each box, with its arguments or without, through the run-time queue.
+#[test]
+fn the_fourth_cyclone_control_batch_compiles_in_the_pd_modes() {
+    let d = Dir::new("ext_control_batch_4");
+    for (_, boxes) in CYCLONE_CONTROL_BATCH_4 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            for mode in ["libpd", "pdlang"] {
+                let (rc, out, err) =
+                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+                assert!(out.is_empty(), "{}", out);
+            }
+        }
+    }
+}
+
+/// A float into the right inlet of `rdiv` and `poltocar` and into both of `split`'s compiles in the pd modes (a write
+/// into the object) and is an unknown class in hvcc mode, which refuses the box.
+#[test]
+fn a_float_into_a_right_inlet_compiles_in_the_pd_modes_and_hvcc_mode_refuses_the_box() {
+    let d = Dir::new("ext_control_right_inlet");
+    for (obj, inlet) in [
+        ("rdiv 2", 1),
+        ("poltocar", 1),
+        ("split 1 5", 1),
+        ("split 1 5", 2),
+    ] {
+        let patch = control_ext_patch(obj).replace(
+            "#X connect 3 0 4 0;",
+            &format!("#X connect 3 0 4 {};", inlet),
+        );
+        let pd = d.write("p.pd", &patch);
+        for mode in ["libpd", "pdlang"] {
+            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 0, "{} {} {}: {}", mode, obj, inlet, err);
+            assert!(out.is_empty(), "{}", out);
+        }
+        let (rc, _, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 1, "{}", obj);
+        assert!(err.contains("unknown object class"), "{}", err);
+    }
+}
+
+/// hvcc mode has no C externals: each of the three is an unknown class there.
+#[test]
+fn the_fourth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_control_batch_4_hvcc");
+    for (class, boxes) in CYCLONE_CONTROL_BATCH_4 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 1, "{}", obj);
+            assert!(out.is_empty());
+            assert!(
+                err.contains(&format!(
+                    "p.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
+                "{}",
+                err
+            );
+            assert!(!err.contains("externals"), "{}", err);
+        }
+    }
+}
+
 /// The shipped example's header for a target, as `-emit-header` writes it.
 fn tone_header(d: &Dir, target: &str) -> String {
     let pd = d.write(

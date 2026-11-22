@@ -240,7 +240,7 @@ pub use queue::{
     PRINT_ROW_BYTES, PRINT_STAGE, PRINT_TEXT,
 };
 pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
-pub use queue::{ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD};
+pub use queue::{ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD, EXT_INLET_METHOD};
 pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 mod queue_libs;
 use queue_libs::*;
