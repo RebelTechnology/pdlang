@@ -24,6 +24,9 @@
 # a patch does not use. Every class is built this way, so `bob~` here is not libpd's `-O3 -ffast-math` build of it:
 # the harness measures the two at 160-186 dB SNR of each other (a filter near instability amplifies the last bits of
 # its double-precision arithmetic).
+#
+# The arm library is built for a device without a hosted libc: its shim compiles with -Werror, formats its own posts
+# (-DPDSHIM_NO_STDIO) and holds smaller pools than the native and wasm32 ones (the `shimflags` below).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -81,8 +84,17 @@ arm)
   cc="${gnu}arm-none-eabi-gcc"
   ar="${gnu}arm-none-eabi-ar"
   ccflags="-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16"
+  # The shim for the device (docs/DESIGN-externals.md 1.1a):
+  # -Werror: GCC warns, and the object it writes traps, when va_arg names a type the default argument promotions change
+  #   (`va_arg(ap, t_atomtype)`: the warning belongs to no -W option);
+  # -DPDSHIM_NO_STDIO: the shim formats its posts itself, so the library references no libc stdio;
+  # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the shim's state (`S` of pdshim.o is about 80 KB with these
+  # values, 175 KB with the defaults of the native and wasm32 libraries). Each is a measured use of the 56 classes with room.
+  shimflags="-Werror -DPDSHIM_NO_STDIO -DPDSHIM_HEAP_BYTES=36864 -DPDSHIM_OBJ_BYTES=6144 -DMAX_METHODS=16 -DMAX_SYMS=128"
+  shimflags="$shimflags -DSYM_CHARS=1024 -DMAX_SIG=8 -DCHAIN_WORDS=24"
   ;;
 esac
+shimflags=${shimflags:-}
 
 mkdir -p "$out/obj"
 : >"$out/classes.txt"
@@ -108,7 +120,7 @@ compile() {
   return 1
 }
 
-if compile "$here/shim/pdshim.c" "$out/obj/pdshim.o" "-std=c99 $inc"; then
+if compile "$here/shim/pdshim.c" "$out/obj/pdshim.o" "-std=c99 $shimflags $inc"; then
   objs="$out/obj/pdshim.o"
   echo "ok shim" >>"$out/classes.txt"
 else

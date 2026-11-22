@@ -126,7 +126,9 @@
 #                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered
 #                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `avg~`
 #                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
-#                     # `-emit-header` names the library and compiles as C
+#                     # `-emit-header` names the library and compiles as C. The arm library is also checked: it references no
+#                     # stdio, heap or syscall symbol, its shim state is below 100000 bytes, and the shim's own formatter
+#                     # (harness/test_pdshim_fmt.c) equals vsnprintf
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -2289,8 +2291,13 @@ externals_pd () {
 # the wasm32 run reaches the shim's longjmp). The native object is built for `-march=x86-64`: a CPU with fused multiply-add
 # would round the patch's own code differently from wasm32. The `avg~` patch is then compiled for thumbv7em with the OWL
 # device flags (`-fmath=host -fprecision=single`) and linked with arm-none-eabi-gcc and the library; it is linked, not run
-# (D16). The header of that patch (`-emit-header`) must name the library and compile as C. Not a vs-libpd leg: the
-# classes' own audio against libpd is externals-pd's.
+# (D16). The header of that patch (`-emit-header`) must name the library and compile as C. The arm library is built
+# without libc stdio (`-DPDSHIM_NO_STDIO`, `-Werror`: externals/build.sh): `nm -u` over it must name none of vsnprintf,
+# snprintf, printf, puts, putchar, malloc, free, _write, _read, _close, _lseek, _sbrk, fopen (`--specs=nosys.specs` of the
+# link hides an undefined syscall, so the link alone proves nothing), and `nm -S` of its shim object gives the state `S`
+# below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch). harness/test_pdshim_fmt.c compiles
+# the shim's own formatter on the host and compares it with vsnprintf. Not a vs-libpd leg: the classes' own audio
+# against libpd is externals-pd's.
 EXTLIB_PROBES="${EXTLIB_PROBES:-$HARNESS/testdata/extlib-cycle258}"
 
 # extlib_audible FILE: both channels of a 94 x 512 render hold a sample above 1e-3
@@ -2335,6 +2342,28 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
     tail -n 1 "$w/build_$t.log"
   done
 
+  say "extlib: the shim's own formatter (-DPDSHIM_NO_STDIO) vs vsnprintf, and set_heap past the pool (harness/test_pdshim_fmt.c)"
+  gcc -O1 -I "$ROOT/externals/include" -o "$w/test_pdshim_fmt" "$HARNESS/test_pdshim_fmt.c" -lm \
+    || fail "extlib: harness/test_pdshim_fmt.c does not compile"
+  "$w/test_pdshim_fmt" > "$w/test_pdshim_fmt.log" 2>&1 \
+    || { tail -n 45 "$w/test_pdshim_fmt.log"; fail "extlib: the shim's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted"; }
+  tail -n 2 "$w/test_pdshim_fmt.log"
+
+  say "extlib: the arm library needs no stdio, heap or syscall, and the shim's state fits the OWL2 pedal"
+  local arm_nm="$ARM_GNU_BIN/arm-none-eabi-nm" s_hex s_size
+  "$arm_nm" -u "$w/lib/arm/libpdlang_ext.a" | awk '$1 == "U" {print $2}' | sort -u > "$w/arm_undef.txt"
+  "$arm_nm" -g --defined-only "$w/lib/arm/libpdlang_ext.a" | awk 'NF == 3 {print $3}' | sort -u > "$w/arm_defined.txt"
+  for s in vsnprintf snprintf printf puts putchar malloc free _write _read _close _lseek _sbrk fopen; do
+    ! grep -qx "$s" "$w/arm_undef.txt" || fail "extlib: the arm library references $s (its objects: $("$arm_nm" -A -u "$w/lib/arm/libpdlang_ext.a" | grep -w "$s" | cut -d: -f2 | sort -u | tr '\n' ' '))"
+  done
+  echo "extlib: arm-none-eabi-nm -u: $(wc -l < "$w/arm_undef.txt") undefined names, none of vsnprintf snprintf printf puts putchar malloc free _write _read _close _lseek _sbrk fopen"
+  echo "extlib: undefined in the arm library and defined by none of its objects: $(comm -23 "$w/arm_undef.txt" "$w/arm_defined.txt" | tr '\n' ' ')"
+  s_hex=$("$arm_nm" -S "$w/lib/arm/obj/pdshim.o" | awk '$4 == "S" {print $2}')
+  [ -n "$s_hex" ] || fail "extlib: no symbol S in the arm shim object"
+  s_size=$((16#$s_hex))
+  echo "extlib: arm pdshim.o: S (the shim's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
+  [ "$s_size" -lt 100000 ] || fail "extlib: the arm shim's state is $s_size bytes, not below 100000"
+
   say "extlib: each patch of $EXTLIB_PROBES, native vs wasm32 under wasmtime (bit for bit)"
   for p in "$EXTLIB_PROBES"/*.pd; do
     b=$(basename "$p" .pd)
@@ -2377,7 +2406,7 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
   printf '#include "%s"\nint main(void) { return 0; }\n' "$w/avg_nat.h" > "$w/hdr.c"
   gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the avg~ patch is not C"
   echo "extlib wall time: $(( $(date +%s) - t0 )) s"
-  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the avg~ patch links for thumbv7em; -emit-header names the externals)"
+  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the shim's formatter equals vsnprintf; the avg~ patch links for thumbv7em; -emit-header names the externals)"
 }
 
 extlib () {
