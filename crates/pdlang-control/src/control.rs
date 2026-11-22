@@ -285,8 +285,9 @@ pub use build_queue::{
     PD_TABO_MSG_REFUSAL, PD_TABPLAY_MSG_REFUSAL, PD_TABPLAY_SET_REFUSAL,
 };
 pub(crate) use build_queue::{
-    pd_ctl_outlet, q_bang_node, tabplay_done_outlet, HV_TABW_IN_SIZE, HV_TABW_IN_SR, HV_TABW_IN_STOP, HV_TABW_MSPS,
-    HV_TABW_SIZE, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL, PD_TABW_SET_REFUSAL,
+    pd_ctl_outlet, q_bang_node, tabplay_done_outlet, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
+    HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SIZE, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL,
+    PD_TABW_SET_REFUSAL,
 };
 pub(in crate::control) use build_queue::{qsize, queue_tabread, queue_tabwrite};
 mod hvinit;

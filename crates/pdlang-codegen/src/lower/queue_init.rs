@@ -3557,11 +3557,7 @@ pub(super) fn emit_queue_delivery<'ctx>(
     builder.build_conditional_branch(due, bgo, bdone).unwrap();
     builder.position_at_end(bgo);
     builder
-        .build_call(
-            q.run,
-            &[q.base.into(), q.print_ctx.into(), upto.into()],
-            "",
-        )
+        .build_call(q.run, &[q.base.into(), q.print_ctx.into(), upto.into()], "")
         .unwrap();
     builder.build_unconditional_branch(bdone).unwrap();
     builder.position_at_end(bdone);

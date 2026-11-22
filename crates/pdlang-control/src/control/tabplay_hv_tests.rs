@@ -41,7 +41,12 @@ const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode:
 fn every_mode_lowers_a_message_into_tabplays_inlet() {
     for mode in MODES {
         let r = ControlPlan::build(&patch(DONE_UNCONNECTED, mode));
-        assert!(r.is_ok(), "{:?} should lower a message-driven tabplay~: {:?}", mode, r);
+        assert!(
+            r.is_ok(),
+            "{:?} should lower a message-driven tabplay~: {:?}",
+            mode,
+            r
+        );
     }
 }
 
@@ -49,7 +54,12 @@ fn every_mode_lowers_a_message_into_tabplays_inlet() {
 fn every_mode_lowers_the_done_outlet_into_a_control_object() {
     for mode in MODES {
         let r = ControlPlan::build(&patch(DONE_CONNECTED, mode));
-        assert!(r.is_ok(), "{:?} should lower a done-connected tabplay~: {:?}", mode, r);
+        assert!(
+            r.is_ok(),
+            "{:?} should lower a done-connected tabplay~: {:?}",
+            mode,
+            r
+        );
     }
 }
 
@@ -64,7 +74,12 @@ fn hvcc_mode_message_driven_tabplay_takes_the_run_time_queue() {
             .queue
             .as_ref()
             .unwrap_or_else(|| panic!("{:?} has no run-time queue", mode));
-        assert_eq!(q.tabp_cells.len(), 1, "{:?}: one queue-driven tabplay~", mode);
+        assert_eq!(
+            q.tabp_cells.len(),
+            1,
+            "{:?}: one queue-driven tabplay~",
+            mode
+        );
     }
 }
 

@@ -386,10 +386,7 @@ fn tabplay_queue_cells() {
     assert_eq!(q.tabp_cells[0].0, 1);
     // hvcc mode lowers Pd's class too: its queue holds the same cells.
     let ph = pp(&text, pdparse::CompatMode::Hvcc);
-    assert!(pdlang_control::control::q_tabplay_target(
-        &ph,
-        &ph.nodes[1]
-    ));
+    assert!(pdlang_control::control::q_tabplay_target(&ph, &ph.nodes[1]));
     let q = pdlang_control::control::build_queue(&ph).expect("hvcc queue");
     assert_eq!(q.tabp_cells.len(), 1);
     assert_eq!(q.tabp_cells[0].0, 1);
