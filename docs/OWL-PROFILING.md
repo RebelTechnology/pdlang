@@ -669,3 +669,98 @@ helpers for the `double` time the clock entries take (`pdlang_ext_set_systime`, 
 (OwlProgram's wrapper has no stdio and its own `pdlang_host_print`, so every figure above includes the test host's
 `vfprintf` family); the OwlProgram link of a patch with externals (the project links with `arm-none-eabi-gcc` and
 `--specs=nosys.specs`, not with OwlProgram's makefile); the RAM region the 175 KB `.bss` lands in.
+
+## 12. Genius device run: C externals, the device kit, hvcc 0.17.3 and `-fprecision=single` (pdlang `e898d9b7`, 2026-11-22)
+
+Operator run on **OWL Genius** (OWL3, STM32H7), firmware Genius v22.4.0, 48 kHz, block 128, so **1% CPU = 100
+cycles/sample** here. OwlProgram `feature/pdlang` at `45562f8f` (block-allocating wrapper), plus a wrapper change for
+this run (`pdlang_host_print`, `pdlang_host_print_str` and its own `vsnprintf`). Every patch was loaded from RAM. Not
+run on the OWL2 pedal; only the OWL2 link of 12.1 was tried. The operator's raw write-up, with every table, is in the
+loop repo at `evidence/owl-device-2026-11-22/RESULTS.md`. Measurements only below.
+
+### 12.1 C externals (cyclone `avg~`): links and runs only after three fixes
+
+Patches `harness/testdata/extlib-cycle258/pextlib_a_avg_phasor.pd` and `pextlib_b_avg_noise.pd`, built as section 11
+(`-fcompat=pdlang -fmath=host -fprecision=single`) and linked with `libpdlang_ext.a` (51 of 51 classes built).
+
+- **OWL2 pedal: does not link.** `.bss` overflows PATCHRAM by 87,112 B, and by 57,808 B with the wrapper fixes. The
+  shim's static state is 175 KB (`PDSHIM_HEAP_BYTES` 64 KB, `PDSHIM_OBJ_BYTES` 16 KB, plus the tables).
+- **Genius: links only with two wrapper fixes.** The wrapper must define `pdlang_host_print` (referenced from
+  `pdlang_q_xpost`). The shim's `vsnprintf` pulls in newlib stdio and its file syscalls (`_close`, `_lseek`, `_read`,
+  `_write`), which an OWL patch has none of; the wrapper now supplies a `vsnprintf` built on OWL's `msg_itoa` /
+  `msg_ftoa`. Then about 29.4 KB binary, 176 KB `.bss` (fits the Genius's 512 KB PATCHRAM).
+- **Load fails: a trap in the shim.** `externals/shim/pdshim.c` lines 328 and 360 read `va_arg(ap, t_atomtype)`. GCC
+  warns the code aborts and emits `udf #255` in `class_new` and `class_addmethod`, so the first external's setup
+  traps. A value of a type narrower than `int` passed through `...` is promoted to `int`, so reading it back as the
+  enum is undefined; on `arm-none-eabi` (AAPCS short enums, likely the reason) GCC replaces it with a trap. CI builds
+  with clang on x86-64, where the enum is `int`-sized, so it never trapped there. A smaller heap fails the same way.
+- **With `(t_atomtype)va_arg(ap, int)`** (a scratch copy of the shim): both patches load and run, **2% CPU** and about
+  **5.3 KB** memory each, stable over 20 s. Recording of patch a: left a 0..1 ramp at 219.8 Hz (the 220 Hz phasor),
+  right a stepped signal (the stepped average). Patch b: noise left (RMS 0.29), a stepped average near 0.50 right.
+  These patches have no timecode channel, so there is no aligned comparison against a render.
+
+### 12.2 The device kit (15 probes, both modes): CPU only
+
+All 30 builds load and run, 2-6% CPU, each registering 5 parameters (per-probe CPU and memory in the evidence file).
+**No recordings:** USB audio capture on this firmware twice ended in "ADC start failed" on the device, so
+`compare_all.sh` was not run and section 8.5's audio check is still open on the Genius.
+
+### 12.3 hvcc 0.17.3 against pdlang hvcc mode (the device G4 comparison, section 6 Q4)
+
+hvcc 0.17.3 with `harness/owl/c2owl-channel-default.patch`. pdlang hvcc mode built two ways: `-fmath=host
+-fprecision=single` (OwlProgram's defaults) and `-fmath=libm`.
+
+| Patch | hvcc 0.17.3 | pdlang hvcc, host | pdlang hvcc, libm |
+|---|---|---|---|
+| Kick_Drum | 5% | 4% | 4% |
+| Flanjoe | 7% | 7% | 6% |
+| messydelay | 4% | 3% | 3% |
+| Wavefolder | 12% | 12% | 12% |
+| Granular_Delay | 15% | 13% | 14% |
+| Cloud_Delay | 11% | 12% | 12% |
+| PD_Phaser | 9% | 9% | 9% |
+| Jet_Engine | 11% | 10% | 10% |
+| Lich_Margot_Chorus | 14% | 13% | 13% |
+| ACID_Groovebox | 8% | 9% | 9% |
+| Fascination_III | not run | 17% | 18% |
+| MonoLooper | 3% | 5% | 5% |
+| GlitchyMonoLooper | 3% | 5% | 5% |
+| PD_Sampler_Looper_tutorial | 3% | 4% | 4% |
+| Desktop_Sampler | 2% | 4% | 4% |
+
+- Within one point on 10 of the 14 compared. pdlang hvcc mode is **1-2 points (100-200 cycles/sample) slower on the
+  three loopers and Desktop_Sampler**, which run at 2-3% on hvcc: the open G4 gap on the device. Cloud_Delay and
+  ACID_Groovebox are one point over, within the resolution.
+- The program-stats memory figures are not comparable between builds (they count heap allocations only: Cloud_Delay
+  8 KB with hvcc, 973 KB with pdlang).
+
+### 12.4 `-fprecision=single` before and after (section 9.4's re-measure list)
+
+libm maths, so only the precision changes.
+
+| Patch | pdlang double | pdlang single | libpd double | libpd single |
+|---|---|---|---|---|
+| Kick_Drum | 6% | 6% | | |
+| Flanjoe | 8% | 8% | 17% | 7% |
+| messydelay | 5% | 5% | | |
+| Wavefolder | 11% | 11% | | |
+| Granular_Delay | 9% | 9% | 33% | 9% |
+| Cloud_Delay | 11% | 11% | 30% | 11% |
+| PD_Phaser | 7% | 7% | 16% | 7% |
+| Jet_Engine | 12% | 11% | 12% | 11% |
+| Lich_Margot_Chorus | 13% | 12% | 32% | 13% |
+| ACID_Groovebox | 10% | 10% | | |
+| Fascination_III | 17% | 17% | | |
+| MonoLooper | 5% | 5% | | |
+| GlitchyMonoLooper | 5% | 5% | | |
+| PD_Sampler_Looper_tutorial | 3% | 3% | | |
+| Desktop_Sampler | 3% | 3% | | |
+
+As section 9.4 predicted: pdlang mode is unchanged within the 1% resolution (Jet_Engine and Margot Chorus one point
+lower); libpd mode with `single` drops to pdlang mode's level wherever `vd~` dominates (Granular_Delay 33 to 9%,
+Cloud_Delay 30 to 11%, Margot Chorus 32 to 13%), and Jet_Engine (no `vd~`) stays at 12 / 11%.
+
+### 12.5 Still open after this run
+
+Audio on the device (no recordings: the USB capture error), the OWL2 pedal run of anything with externals (the heap
+does not fit), Fascination_III on hvcc 0.17.3, and the DWT cycle counts (section 7).
