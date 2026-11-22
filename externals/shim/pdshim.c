@@ -28,7 +28,7 @@
 #define PDSHIM_OBJ_BYTES (1 << 14)
 #endif
 /* The tables hold one patch: 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets `inlet_new` and
- * its kin make and the outlets `outlet_new` makes, each counted alone). 42 classes are lowered (PD_LOWERED_EXTERNALS and
+ * its kin make and the outlets `outlet_new` makes, each counted alone). 45 classes are lowered (PD_LOWERED_EXTERNALS and
  * PD_LOWERED_CONTROL_EXTERNALS), so one patch cannot hold all of them; the compiler refuses a patch past a table at build
  * time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs), so the run-time refusals below are for a host that
  * builds its own patch. The whole state is `struct shim` below, one global: a class slot is sizeof(t_class) and an
@@ -938,11 +938,24 @@ int pdlang_ext_method_index(int inst, const char *sel)
     for (i = 0; i < S.insts[inst].cls->nmeth; i++) if (!strcmp(S.insts[inst].cls->meth[i].sel->s_name, sel)) return 5 + i;
     return -1;
 }
+/* The method index of a write into an inlet: PDLANG_EXT_INLET_METHOD + k writes the float `argv[0]` into inlet k of the
+ * instance, as a message to a `floatinlet_new` inlet does in Pd (`float` = `*slot = f`, no method runs and nothing is
+ * sent out). Inlets count as in the descriptor: the object's own first inlet is 0. Kept equal to `EXT_INLET_METHOD` in
+ * crates/pdlang-control/src/control/queue.rs (docs/STATE-ABI.md). */
+#define PDLANG_EXT_INLET_METHOD (1 << 30)
+
+static void do_send(void *p);
 /* call a method chosen by index; 1 when it ran to its end, 0 when it was abandoned, refused or the instance is inert */
 int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
 {
     struct call k;
-    if (pdlang_ext_inert(inst) || method < 0 || method >= 5 + S.insts[inst].cls->nmeth) return 0;
+    if (pdlang_ext_inert(inst) || method < 0) return 0;
+    if (method >= PDLANG_EXT_INLET_METHOD) {                  /* a write into inlet `method - PDLANG_EXT_INLET_METHOD` */
+        if (argc != 1 || argv->a_type != A_FLOAT) return 0;
+        k.a = inst; k.b = method - PDLANG_EXT_INLET_METHOD; k.argc = argc; k.argv = argv; k.sel = &s_float; k.result = 0;
+        return k.b > 0 && run_frame(M_METHOD, inst, do_send, &k) && k.result;
+    }
+    if (method >= 5 + S.insts[inst].cls->nmeth) return 0;
     k.a = inst; k.b = method; k.argc = argc; k.argv = argv; k.result = 0;
     return run_frame(M_METHOD, inst, do_call, &k) && k.result;
 }

@@ -17,6 +17,10 @@
 //!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]);
 //! * a feedback path from an outlet back into the same instance is refused ([`PD_EXT_REENTER_REFUSAL`]): Pd recurses
 //!   until its stack limit, a dispatch program cannot follow it;
+//! * a message into an inlet past the first is a method call only where the inlet forwards a selector (`peakamp~`'s
+//!   `ft1`); a `floatinlet_new` inlet (`rdiv`'s right inlet) takes a float, or a list of one, as a write into the
+//!   object ([`EXT_INLET_METHOD`]: no method runs, nothing is sent) and drops any other message as Pd's `inlet_wrong`
+//!   does; any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
 //!   sends more is not lowered);
 //! * a message with no method for it (a bang into a class with no bang, list or anything method) changes nothing: Pd
@@ -25,7 +29,7 @@
 use super::ext::{ext_class, ExtClass, Let};
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
-    MAX_QUEUE_TARGETS, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
+    EXT_INLET_METHOD, MAX_QUEUE_TARGETS, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
     QUEUE_SIZE_REFUSAL, QV,
 };
 use std::cell::RefCell;
@@ -83,22 +87,46 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
                 && p.edges.iter().any(|e| e.src_node == n.index)))
 }
 
-/// Does a message into inlet `inlet` of the C external box `n` reach a method the queue calls: the main inlet, or an
-/// inlet that forwards a selector (`peakamp~`'s `ft1`)?
+/// Does a message into inlet `inlet` of the C external box `n` reach something the queue calls: the main inlet, an
+/// inlet that forwards a selector (`peakamp~`'s `ft1`) or an inlet that takes a float into the object (`rdiv`'s right
+/// inlet)?
 pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
     is_pd_ext_box(n)
         && (inlet == 0
-            || ext_class(&n.name).is_some_and(|c| forwarded_selector(c, inlet).is_some()))
+            || ext_class(&n.name)
+                .is_some_and(|c| forwarded_selector(c, inlet).is_some() || writes_float(c, inlet)))
 }
 
 /// The method an inlet past the first forwards its message to (`inlet_new(.., &s_float, gensym("ft1"))`: `ft1`). An
 /// inlet whose selector is one of the class's own slots (`floatinlet_new`, which the descriptor writes `c:float`) forwards
-/// to no method: Pd's `floatinlet_new` writes the float into the object, which the queue cannot call.
+/// to no method: see [`writes_float`].
 fn forwarded_selector(cls: &ExtClass, inlet: usize) -> Option<&str> {
     match cls.inlets.get(inlet) {
         Some(Let::Control(Some(sel))) if inlet > 0 && !SLOTS.contains(&sel.as_str()) => {
             Some(sel.as_str())
         }
+        _ => None,
+    }
+}
+
+/// Is inlet `inlet` of the class a `floatinlet_new` inlet (the descriptor's `c:float` past the first inlet)? Pd's
+/// `floatinlet_float` writes the float into the object's slot and runs no method (`src/m_obj.c:247-250`); the call is
+/// the shim's write into the inlet ([`EXT_INLET_METHOD`]).
+fn writes_float(cls: &ExtClass, inlet: usize) -> bool {
+    inlet > 0 && cls.inlets.get(inlet) == Some(&Let::Control(Some("float".to_string())))
+}
+
+/// The float a message writes into a `floatinlet_new` inlet, by Pd's rules for the class `floatinlet_class` (a `float`
+/// method and an `anything` one that is `inlet_wrong`): a float, a `float` message (`pd_typedmess` takes the first atom
+/// of one, 0 with none) and a list of one float (`pd_defaultlist`) write it; a bang, a symbol, a list of two or more
+/// atoms and every other message reach `inlet_wrong`, which posts `inlet: expected 'float' ...` and changes nothing
+/// (pdlang does not post), so they write nothing. A host receiver may send any of them, so none can be refused.
+fn written_float(msg: &[QAtom]) -> Option<QV> {
+    match msg {
+        [QAtom::F(x)] => Some(x.clone()),
+        [QAtom::Sym(s)] if s == "float" => Some(QV::K(0.0)),
+        [QAtom::Sym(s), QAtom::F(x), ..] if s == "float" => Some(x.clone()),
+        [QAtom::Sym(s), QAtom::F(x)] if s == "list" => Some(x.clone()),
         _ => None,
     }
 }
@@ -358,7 +386,10 @@ impl<'a> QSim<'a> {
         let mixed = PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str());
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
         let forward = forwarded_selector(cls, inlet);
+        // A `floatinlet_new` inlet takes the float into the object: a write through the shim, no method and no outlet.
+        let write = writes_float(cls, inlet);
         if forward.is_none()
+            && !write
             && (inlet != 0
                 || !(cls.inlets[inlet] == Let::Control(None)
                     || (mixed && cls.inlets[0] == Let::Signal)))
@@ -369,6 +400,7 @@ impl<'a> QSim<'a> {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
         }
         let resolved = match forward {
+            _ if write => written_float(msg).map(|x| (EXT_INLET_METHOD + inlet as u32, vec![x])),
             // A bang: `inlet_bang` of a float-forwarding inlet is `inlet_wrong` (Pd posts `inlet: expected 'float' but got
             // 'bang'` and changes nothing; pdlang does not post). A host receiver may send one, so it cannot be refused.
             Some(_) if matches!(msg, [QAtom::Bang]) => None,
@@ -388,7 +420,11 @@ impl<'a> QSim<'a> {
             .ext_inst
             .get(&node)
             .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
-        let arms = self.ext_arms(node, n, cls, depth)?;
+        let arms = if write {
+            Vec::new()
+        } else {
+            self.ext_arms(node, n, cls, depth)?
+        };
         self.push(
             out,
             QStmt::ExtCall {

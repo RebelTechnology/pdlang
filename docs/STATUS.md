@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 262
+Last updated: cycle 263
 
 ## Legend
 
@@ -148,12 +148,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `atanh` | inverse hyperbolic tangent of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
 | `cosh` | hyperbolic cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
 | `sinh` | hyperbolic sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `rdiv` | the right inlet's value (creation argument) divided by a float, cyclone's C run by the shim on the queue | subset | pd only | pd only |
-| `rminus` | the right inlet's value (creation argument) minus a float, cyclone's C run by the shim on the queue | subset | pd only | pd only |
+| `rdiv` | the right inlet's value (creation argument or a float into it) divided by a float, cyclone's C on the queue | subset | pd only | pd only |
+| `rminus` | the right inlet's value (creation argument or a float into it) minus a float, cyclone's C on the queue | subset | pd only | pd only |
 | `mean` | running mean of floats and lists, count and mean out, cyclone's C run by the shim on the queue | subset | pd only | pd only |
 | `accum` | running total (add, multiply, set, bang), cyclone's C run by the shim on the queue | subset | pd only | pd only |
 | `peak` | largest float so far, three outlets in the order 2, 1, 0, cyclone's C run by the shim on the queue | subset | pd only | pd only |
 | `trough` | smallest float so far, three outlets in the order 2, 1, 0, cyclone's C run by the shim on the queue | subset | pd only | pd only |
+| `poltocar` | amplitude, phase in the right inlet: sin out of outlet 1, then cos out of outlet 0, cyclone's C on the queue | subset | pd only | pd only |
+| `cartopol` | real, imaginary (right inlet): angle out of outlet 1, then magnitude out of outlet 0, cyclone's C on the queue | subset | pd only | pd only |
+| `split` | a float in [min, max] (right inlets) out of outlet 0, else outlet 1, as an int (+-2^31), cyclone's C on the queue | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -363,10 +366,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
 | `mean` `accum` `peak` `trough` as cyclone's own C: 62 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
-| The nine cyclone control classes in hvcc mode (an unknown object there); a message into the right inlet of `rdiv` / `rminus`, or a symbol | refused |
+| `poltocar` `cartopol` `split` as cyclone's own C: 44 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
+| A float or a list of one into a `floatinlet_new` inlet (`rdiv` `rminus` `poltocar` `cartopol` `split`) writes the object: 64 rows inf dB vs libpd | PASS |
+| The nine cyclone control classes in hvcc mode (an unknown object there); a symbol into one of them | refused |
 | `mean` `accum` `peak` `trough` in hvcc mode (an unknown object there); a list of two floats into `accum` | refused |
+| `poltocar` `cartopol` `split` in hvcc mode (an unknown object there); a list of two floats into their main inlet | refused |
 | A patch with more than 32 C external instances or classes, or 64 inlets or outlets the shim makes, is refused at build time by name | refused |
-| The fourteen control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
+| The seventeen control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
 | `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
 | `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
 | `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
@@ -496,7 +502,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 89 of 90 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 133 of 136 listed |
+| Control objects whose Parser cell is not `none` | 136 of 139 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
