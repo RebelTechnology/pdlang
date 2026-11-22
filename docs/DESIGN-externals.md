@@ -970,8 +970,8 @@ patch past them at build time (`ext_q.rs` `shim_cap_refusal`): more than 32 boxe
 classes, or more than 64 inlets (all but each box's first, from the descriptors) or 64 outlets. The base compiled, linked and ran
 33 `choice` boxes with exit 0 and the 33rd answered nothing (a run-time `pdlang: choice: no such class` post the native host did not
 show, `pdlang_ext_failed()` 1). The class cap cannot fire apart from the instance cap except with 33 boxes of 33 classes (the check
-runs first), and the outlet cap is never exceeded: no lowered class has more than two outlets, and 32 boxes of two fill the 64
-exactly (`zerox~`, `cross~`). The library builds all 38 for native, wasm32 and thumbv7em (`externals/build.sh` names an object by
+runs first), and the outlet cap was not reachable with these nine: no lowered class had more than two outlets, and 32 boxes of two fill the
+64 exactly (`zerox~`, `cross~`); `peak` and `trough` (three outlets) reach it. The library builds all 38 for native, wasm32 and thumbv7em (`externals/build.sh` names an object by
 its source's path: `cyclone/rdiv.c` of `rdiv~` and `cyclone/control/rdiv.c` of `rdiv` shared one file name). `asinhf`, `acoshf` and
 `atanhf` link on wasm32 (wasi-libc's musl) and thumbv7em (newlib); the OWL firmware's own libm is not what that link measures.
 Evidence: `externals-pd` rows `p264*` (101: 11 for each of the seven function classes, 12 for `rdiv` / `rminus`, at least 10 per class:
