@@ -494,7 +494,7 @@ full () {
   ctlexpr_pd_run "$BIN"
   sigexpr_pd_run "$BIN"
   fexpr_pd_run "$BIN"
-  tabsig_pd_run "$BIN"  # table signal objects (tabread~, tabwrite~, tabosc4~, tabplay~) vs libpd, inf dB
+  tabsig_pd_run "$BIN"  # table signal objects (tabread~, tabwrite~, tabosc4~, tabplay~) vs libpd, inf dB; hvcc-mode tabplay~ >= 90 dB
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
   vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
@@ -508,7 +508,7 @@ full () {
   forms_gate_run "$BIN"
   vanilla_inv_run "$BIN"
   hvcc_scope_run "$BIN"  # mainline hvcc's supported.md rows keep harness/hvcc-scope.tsv
-  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) and the vsnapshot~ probes (the previous tick's block at a message's own offset: metro, del, host bangs) and the print~ probes (the nine console lines of each armed tick, in Pd's order, after the tick's control lines: bang, float counts, labels, the shapes %.4g is hard on) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
+  say "full tier: PASS (native clustered with native hvcc, wasm with emcc hvcc; refs identical; arm links; quick corpus sweep passes; expected hard errors refused; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; cyclone signal traces line-exact; control expr traces line-exact; expr~ traces vs libpd keep harness/baselines/sigexpr-pd-<mode>.txt; control expr (ctlexpr-pd) and tapped expr~ (sigexpr-pd) audio vs libpd keep harness/baselines/<leg>-audio-<mode>.txt; fexpr~ traces vs libpd keep harness/baselines/fexpr-pd-<mode>.txt and fexpr~ audio is inf dB vs libpd; tabread~ / tabread4~, tabwrite~, tabosc4~ (its phase inlet and a float over a written table too, a user's own sig~ 0 into it too) and tabplay~ probes (tabsig-pd) audible and inf dB vs libpd in both pd modes, the 12 hvcc-mode tabplay~ probes (tabsig-pd) >= 90 dB vs libpd; hvcc-mode tabread~ / tabread4~, tabwrite~ and tabosc4~ probes (tabsig-hv) >= 90 dB vs hvcc native and wasm; value / v probes and switch~ probes and the reading array subcommand probes and the run-time table (tabwrite / array set / tabread / array size) probes and the run-time table range (array sum / get / max / min) probes and the signal readers (tabread~ / tabread4~) over run-time tables probes and tabosc4~ / tabplay~ over run-time tables probes and the control tabread4 probes and the array quantile / array random probes and the array size resize probes and the constant set re-target probes and the array name-inlet symbol re-target probes and the signal readers over an array size resize probes and the run-time symbol value probes and the tabsend~ / tabreceive~ pair probes (a table only tabreceive~ reads, the sender before and after the receiver in Pd's DSP order) and the vsnapshot~ probes (the previous tick's block at a message's own offset: metro, del, host bangs) and the print~ probes (the nine console lines of each armed tick, in Pd's order, after the tick's control lines: bang, float counts, labels, the shapes %.4g is hard on) (vanobj-pd) audible and inf dB vs libpd with a line-exact trace in both pd modes; fft~ / ifft~ probes (blockunit-pd) audible, >= 120 dB vs libpd, not below the dB harness/baselines/blockunit-pd-<mode>.txt holds, with a line-exact trace in both pd modes; probes of the classes the lowering builds as units, PD_LOWERED_EXTERNALS, (extsig) audible and >= 120 dB vs the shim-hosted external in both pd modes; probes of the classes of the leg's rows, lrshift~, bob~ and the cyclone ones, (externals-pd) audible, >= 90 dB vs libpd running the real external, not below the dB harness/baselines/externals-pd-<mode>.txt holds, with a line-exact trace in both pd modes; the C externals library of externals/build.sh builds for native, wasm32 and thumbv7em, its avg~ / lrshift~ / choice patches render bit for bit equal natively and on wasm32 under wasmtime (the choice patch reaches the shim's heap-full exit there too), an avg~ patch links for thumbv7em with the OWL flags and its -emit-header names the library and the setup symbols (extlib); MIDI host-input traces line-exact; host-parameter traces + descriptors match hvcc; FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc; passing form rows match; every box vanilla Pd 0.56-5 creates keeps its per-mode pdlang result in harness/forms/vanilla-0.56-5.tsv; every row of mainline hvcc's supported.md keeps hvcc's verdict and pdlang's hvcc-mode result in harness/hvcc-scope.tsv)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. harness/bench_pd.py (hvcc speed patches + kernel
@@ -1557,8 +1557,9 @@ fexpr_pd () {
 
 # tabsig-pd: GATED, a leg of `full` after fexpr-pd. Pd's table signal objects in libpd / pdlang mode
 # vs libpd: every probe (one folder per row) of the eight probe dirs below goes through
-# harness/plibpd.py and must be audible and inf dB vs libpd in both pd modes; hvcc mode keeps its
-# refusals and has no row here. Each dir has a floor on its row count and an env var that replaces it:
+# harness/plibpd.py and must be audible and inf dB vs libpd in both pd modes; hvcc mode lowers only
+# `tabplay~` as Pd's class, so only the p149 / p150 rows have an hvcc pass (the 12 not in TABPLAY_HV_SKIP:
+# audible, >= 90 dB, p150 traces line-exact). Each dir has a floor on its row count and an env var that replaces it:
 #   p146  TABSIG_PD_PROBES        (>= 8)  tabread~ / tabread4~ over a read-only table
 #   p147  TABWRITE_PD_PROBES      (>= 8)  a message-driven tabwrite~ (loadbang, metro, host receive ->
 #                                         sel, onset, past the end, stop, an `#A` array, no reader) and
@@ -1587,6 +1588,7 @@ TABPLAYDONE_PD_PROBES="${TABPLAYDONE_PD_PROBES:-$HARNESS/testdata/tabplaydone-cy
 TABOSCPHASE_PD_PROBES="${TABOSCPHASE_PD_PROBES:-$HARNESS/testdata/taboscphase-cycle151/probes}"
 TABOSCWRITTEN_PD_PROBES="${TABOSCWRITTEN_PD_PROBES:-$HARNESS/testdata/taboscwritten-cycle152/probes}"
 TABOSCMARK_PD_PROBES="${TABOSCMARK_PD_PROBES:-$HARNESS/testdata/taboscmark-cycle153/probes}"
+TABPLAY_HV_SKIP="p149f_default p150f_written p150g_delorder p150h_delorder2 p150i_tpdel p150j_nosig"
 tabsig_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows f n n6 n7 n8 n9 n10 n11 n12 n13 na nt nt11 nt12 nt13
   t0=$(date +%s)
@@ -1644,8 +1646,43 @@ tabsig_pd_run () {  # $1 = pdlang binary
     [ "$nt12" -eq "$n12" ] || fail "tabsig-pd ($mode): $((n12 - nt12)) p152 probe(s) without a line-exact trace ($w/plibpd.log)"
     [ "$nt13" -eq "$n13" ] || fail "tabsig-pd ($mode): $((n13 - nt13)) p153 probe(s) without a line-exact trace ($w/plibpd.log)"
   done
+  # hvcc mode lowers `tabplay~` as Pd's class (a vanilla row of docs/DESIGN-compat.md), so the p149 / p150 rows are
+  # judged against libpd in hvcc mode too, over the rows hvcc mode lowers: audible, >= 90 dB, each p150 trace
+  # line-exact. TABPLAY_HV_SKIP names the rows left out, none for a `tabplay~` cause: hvcc's size-less `table` has 0
+  # points where Pd's has 100 (p149f); the table is written from `osc~`, whose hvcc kernel is not Pd's (p150f);
+  # `delread~ ... 0` ms is refused in hvcc mode (p150g, p150h, p150i); the hvcc queue route lowers no `threshold~`
+  # (p150j).
+  w="$SCRATCH_DIR/pdlang_tabsig_pd/hvcc"
+  mkdir -p "$w"
+  rows="$w/rows.txt"
+  : > "$rows"
+  n9=0
+  n10=0
+  for f in "$TABPLAY_PD_PROBES"/*/*.pd; do
+    case " $TABPLAY_HV_SKIP " in *" $(basename "$(dirname "$f")") "*) continue ;; esac
+    [ -f "$f" ] && { echo "$f" >> "$rows"; n9=$((n9 + 1)); }
+  done
+  for f in "$TABPLAYDONE_PD_PROBES"/*/*.pd; do
+    case " $TABPLAY_HV_SKIP " in *" $(basename "$(dirname "$f")") "*) continue ;; esac
+    [ -f "$f" ] && { echo "$f" >> "$rows"; n10=$((n10 + 1)); }
+  done
+  n=$((n9 + n10))
+  [ "$n" -eq 12 ] || fail "tabsig-pd (hvcc): $n tabplay~ probes ($n9 p149 + $n10 p150), want 12"
+  say "tabsig-pd (hvcc): harness/plibpd.py ($n9 p149 + $n10 p150 tabplay~ probes, each audible and >= 90 dB vs libpd)"
+  python3 "$HARNESS/plibpd.py" --mode hvcc --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
+    > "$w/plibpd.log" 2>&1
+  rc=$?
+  grep -E "^p14[9]|^p150|^plibpd \(" "$w/plibpd.log"
+  na=$(awk '/^p(149|150)/ && $3 == "audible" && ($2 == "inf" || $2 + 0 >= 90) { c++ } END { print c + 0 }' "$w/plibpd.log")
+  nt=$(grep -cE "^p150[^ ]* +[0-9.inf]+ audible +([0-9]+)/[0-9]+ same " "$w/plibpd.log")
+  echo "tabsig-pd (hvcc): p149 / p150 probes audible and >= 90 dB vs libpd: $na of $n"
+  echo "tabsig-pd (hvcc): p150 probes with a line-exact trace vs libpd: $nt of $n10"
+  [ $rc -eq 0 ] || fail "tabsig-pd (hvcc): plibpd.py failed (rc=$rc, $w/plibpd.log)"
+  [ "$na" -eq "$n" ] || { grep -E "^p(149|150)" "$w/plibpd.log"; \
+    fail "tabsig-pd (hvcc): $((n - na)) probe(s) not audible and >= 90 dB vs libpd ($w/plibpd.log)"; }
+  [ "$nt" -eq "$n10" ] || fail "tabsig-pd (hvcc): $((n10 - nt)) p150 probe(s) without a line-exact trace ($w/plibpd.log)"
   echo "tabsig-pd wall time: $(( $(date +%s) - t0 )) s"
-  echo "tabsig-pd: PASS (every p146 tabread~ / tabread4~, p147 tabwrite~, p148 tabosc4~, p149 tabplay~, p150 tabplay~ done-outlet / delread~-order, p151 tabosc4~ phase-inlet, p152 tabosc4~ float-over-written-table and p153 tabosc4~ user-sig~-0 probe audible and inf dB vs libpd in libpd and pdlang mode, p150, p151, p152 and p153 traces line-exact)"
+  echo "tabsig-pd: PASS (every p146 tabread~ / tabread4~, p147 tabwrite~, p148 tabosc4~, p149 tabplay~, p150 tabplay~ done-outlet / delread~-order, p151 tabosc4~ phase-inlet, p152 tabosc4~ float-over-written-table and p153 tabosc4~ user-sig~-0 probe audible and inf dB vs libpd in libpd and pdlang mode, p150, p151, p152 and p153 traces line-exact; the 12 hvcc-mode p149 / p150 tabplay~ probes audible and >= 90 dB vs libpd, the 5 p150 traces line-exact)"
 }
 
 tabsig_pd () {
