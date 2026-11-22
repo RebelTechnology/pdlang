@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 265
+Last updated: cycle 266
 
 ## Legend
 
@@ -73,6 +73,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `round~` | rounds to the nearest multiple of its argument, a cyclone C external run by the shim | subset | via audio | — |
 | `cross~` | two-way crossover, low and high outlets at a cutoff, a cyclone C external run by the shim | subset | via audio | — |
 | `triangle~` | triangle wave from a 0 to 1 phase ramp, the peak position a scalar, a cyclone C external run by the shim | subset | via audio | — |
+| `svf~` | state-variable filter, four signal outlets (low, high, band, notch), a cyclone C external run by the shim | subset | via audio | — |
+| `scale~` | maps an input range onto an output range through an exponent, a cyclone C external run by the shim | subset | via audio | — |
+| `trapezoid~` | trapezoid wave from a 0 to 1 phase ramp, rise and fall fractions as scalars, a cyclone C external run by the shim | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -350,6 +353,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
 | `peakamp~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
 | `onepole~` `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` in hvcc mode (an unknown class there) | refused |
+| `svf~` `scale~` `trapezoid~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
 | A float on a second or third signal inlet of a lowered C external (`bob~` `maximum~` ...) is a constant signal; any other message is refused | PASS |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |

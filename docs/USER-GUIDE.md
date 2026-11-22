@@ -269,8 +269,9 @@ identical to it, byte for byte, on native and on wasm32.
 
 ## C externals
 
-A patch may use the 48 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
-`zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`, `triangle~` and the control
+A patch may use the 51 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
+`zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`, `triangle~`, `svf~`, `scale~`,
+`trapezoid~` and the control
 classes `acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv`, `rminus`, `mean`, `accum`, `peak`, `trough`,
 `poltocar`, `cartopol`, `split`, `maximum`, `minimum`, `linedrive` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
 `crates/pdlang-control/src/control/classes.rs`) in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc`

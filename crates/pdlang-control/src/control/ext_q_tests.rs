@@ -1014,7 +1014,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 48);
+    assert_eq!(all.len(), 51);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -1047,15 +1047,25 @@ fn the_shim_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count() {
     );
 }
 
-/// `peak` and `trough` have three outlets, the widest lowered class: 21 boxes use 63 of the 64 entries, 22 use 66. Two
-/// outlets (`zerox~`) fill the table with 32 boxes, which the instance cap allows.
+/// `svf~` has four outlets, the widest lowered class: 16 boxes use all 64 entries, 17 use 68. `peak` and `trough` have
+/// three: 21 boxes use 63, 22 use 66. Two outlets (`zerox~`) fill the table with 32 boxes, which the instance cap allows.
 #[test]
 fn the_shim_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_count() {
     let widest = all_lowered()
         .into_iter()
         .map(|c| ext_class(c).expect("described").outlets.len())
         .max();
-    assert_eq!(widest, Some(3));
+    assert_eq!(widest, Some(4));
+    assert_eq!(
+        ext_boxes(&boxes_of(&["svf~"], 16)).expect("64 build").len(),
+        16
+    );
+    let e = ext_boxes(&boxes_of(&["svf~"], 17)).expect_err("68 are refused");
+    assert!(
+        e.contains("68 C external outlets") && e.contains("holds 64 per patch"),
+        "{}",
+        e
+    );
     assert_eq!(
         ext_boxes(&boxes_of(&["peak"], 21)).expect("63 build").len(),
         21

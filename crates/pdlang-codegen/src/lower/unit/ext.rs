@@ -49,7 +49,7 @@ use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 /// [`PD_LOWERED_MIXED_EXTERNALS`] (`avg~`: a control outlet the run-time queue's `ExtCall` drives). The control layer's
 /// class check reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]) but for
 /// the `bang` of a mixed class.
-const LOWERED: [&str; 28] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+const LOWERED: [&str; 31] = pdlang_control::control::PD_LOWERED_EXTERNALS;
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class.
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn every_lowered_external_has_only_signal_lets_but_a_mixed_one_and_no_run_time_machinery() {
-        assert_eq!(LOWERED.len(), 28);
+        assert_eq!(LOWERED.len(), 31);
         for name in LOWERED {
             let c = ext_class(name).expect("has a descriptor");
             assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
@@ -777,7 +777,7 @@ mod tests {
 
     /// The audio batch of cyclone classes with signal lets only and creation arguments that seed an inlet: the class,
     /// its setup symbol, its signal inlets and outlets, and a box of arguments the class takes.
-    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 8] = [
+    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 11] = [
         ("onepole~", "onepole_tilde_setup", 2, 1, "100"),
         ("lores~", "lores_tilde_setup", 3, 1, "100 0.5"),
         ("reson~", "reson_tilde_setup", 4, 1, "1 100 0.5"),
@@ -786,6 +786,9 @@ mod tests {
         ("round~", "round_tilde_setup", 2, 1, "0.5"),
         ("cross~", "cross_tilde_setup", 2, 2, "100"),
         ("triangle~", "triangle_tilde_setup", 2, 1, "0.25"),
+        ("svf~", "svf_tilde_setup", 3, 4, "100 0.5"),
+        ("scale~", "scale_tilde_setup", 6, 1, "0 127 0 1 2"),
+        ("trapezoid~", "trapezoid_tilde_setup", 3, 1, "0.2 0.8"),
     ];
 
     #[test]
@@ -849,6 +852,15 @@ mod tests {
             near(consts("round~ 0.5"), vec![(1, 0.5)]);
             near(consts("cross~ 100"), vec![(1, 100.0)]);
             near(consts("triangle~ 0.25"), vec![(1, 0.25)]);
+            near(consts("svf~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
+            near(
+                consts("scale~ 1 2 3 4 5"),
+                vec![(1, 1.0), (2, 2.0), (3, 3.0), (4, 4.0), (5, 5.0)],
+            );
+            near(consts("trapezoid~ 0.2 0.8"), vec![(1, 0.2), (2, 0.8)]);
+            near(consts("svf~"), vec![(2, 0.01)]);
+            near(consts("scale~"), vec![(2, 127.0), (4, 1.0), (5, 1.0)]);
+            near(consts("trapezoid~"), vec![(1, 0.1), (2, 0.9)]);
             // the classes' own defaults: a coefficient of 1, a minimum Q of 0.01, a peak at the middle; a 0 is nothing added
             near(consts("onepole~"), vec![(1, 1.0)]);
             near(consts("reson~"), vec![(3, 0.01)]);
@@ -872,6 +884,11 @@ mod tests {
             ("round~", "nearest 1"),
             ("cross~", "clear"),
             ("triangle~", "lo 0.5"),
+            ("svf~", "clear"),
+            ("svf~", "hz"),
+            ("scale~", "classic"),
+            ("trapezoid~", "lo 0.5"),
+            ("trapezoid~", "hi 0.5"),
         ] {
             let src = format!(
                 "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
