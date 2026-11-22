@@ -59,9 +59,11 @@ pub enum BinOp {
     PdPow,
     /// `atan2_bang`: `(f1 == 0 || NaN) && (f2 == 0 || NaN) ? f2 : atan2f(f1, f2)`; a bare `[atan2]`'s f2 is 0.
     PdAtan2,
-    /// `binop1_max_bang` (`maxss f1`): `f2 > f1 ? f2 : f1`.
+    /// `binop1_max_float` (`maxss f2` on the incoming float): `f1 > f2 ? f1 : f2`, so a NaN on either side and equal
+    /// zeros of either sign give the right operand. `binop1_max_bang` loads f2 first (`maxss f1`): the same form with
+    /// the operands swapped ([`pd_bang_swaps`]).
     PdMax,
-    /// `binop1_min_bang` (`minss f1`): `f2 < f1 ? f2 : f1`.
+    /// `binop1_min_float` (`minss f2`): `f1 < f2 ? f1 : f2`; `binop1_min_bang` swaps the operands ([`pd_bang_swaps`]).
     PdMin,
     /// `binop2_la_bang`: `(int) f1 && (int) f2`.
     PdLogAnd,
@@ -90,6 +92,14 @@ pub(crate) fn pd_binop(op: BinOp, pd: bool) -> BinOp {
         BinOp::LogOr => BinOp::PdLogOr,
         o => o,
     }
+}
+
+/// Whether a pd-mode binop's bang entry (`binop1_bang`: `f1 op f2` from the stored operands) evaluates `op` with its
+/// operands swapped: x_arithmetic.c's `max` / `min` bang loads f2 into the register and takes f1 as the memory
+/// operand of `maxss` / `minss`, the float entry the other way round, and the instruction returns its memory operand
+/// for a NaN or two equal zeros. Every other pd op has one form for both entries.
+pub(crate) fn pd_bang_swaps(op: BinOp) -> bool {
+    matches!(op, BinOp::PdMax | BinOp::PdMin)
 }
 
 /// Cycle 133 (w1-pdbinop): the unop a unop evaluates with in libpd / pdlang mode: Pd's `log` (-1000 for f <= 0)
@@ -566,17 +576,17 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
             }
         }
         BinOp::PdMax => {
-            if k > f {
-                k
-            } else {
+            if f > k {
                 f
+            } else {
+                k
             }
         }
         BinOp::PdMin => {
-            if k < f {
-                k
-            } else {
+            if f < k {
                 f
+            } else {
+                k
             }
         }
         BinOp::PdLogAnd => {

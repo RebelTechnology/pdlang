@@ -71,10 +71,20 @@ fn pd_table() -> Vec<(BinOp, f32, f32, f32)> {
         (PdAtan2, 7.0, 0.0, std::f32::consts::FRAC_PI_2),
         (PdAtan2, 0.0, 0.0, 0.0),
         (PdAtan2, 0.0, -0.0, -0.0),
-        (PdMax, -0.0, 0.0, -0.0),
-        (PdMax, 1.0, f32::NAN, 1.0),
-        (PdMin, 0.0, -0.0, 0.0),
+        // `max` / `min`, the float entry (`binop1_max_float`: `maxss f2` on the incoming f1), measured against libpd
+        // 0.56-5 with `[max r]` / `[min r]` and a float into the left inlet: a NaN on either side and equal zeros of
+        // either sign give the RIGHT operand (f2).
+        (PdMax, -0.0, 0.0, 0.0),
+        (PdMax, 0.0, -0.0, -0.0),
+        (PdMax, 1.0, f32::NAN, f32::NAN),
+        (PdMax, f32::NAN, 1.0, 1.0),
+        (PdMax, 2.0, 5.0, 5.0),
+        (PdMin, 0.0, -0.0, -0.0),
+        (PdMin, -0.0, 0.0, 0.0),
+        (PdMin, 1.0, f32::NAN, f32::NAN),
+        (PdMin, f32::NAN, 1.0, 1.0),
         (PdMin, 3.0, 2.0, 2.0),
+        (PdMin, 2.0, 5.0, 2.0),
         (PdLogAnd, 0.5, 1.0, 0.0),
         (PdLogAnd, -1.5, 2.0, 1.0),
         (PdLogOr, 0.5, -0.5, 0.0),
@@ -105,10 +115,16 @@ fn pd_ops_match_x_arithmetic() {
             want
         );
     }
-    // Pd's NaN corners (`comiss`: `je` is true for unordered): pow(NaN, 0) takes powf (= 1), max(NaN, 1) is NaN.
+    // Pd's NaN corners (`comiss`: `je` is true for unordered): pow(NaN, 0) takes powf (= 1).
     assert_eq!(rt_binop(BinOp::PdPow, f32::NAN, 0.0), 1.0);
     assert_eq!(rt_binop(BinOp::PdPow, f32::NAN, -1.0), 0.0);
-    assert!(rt_binop(BinOp::PdMax, f32::NAN, 1.0).is_nan());
+    // `maxss` / `minss` return their memory operand (f2 on the float entry) for a NaN: max(NaN, 1) = 1 in libpd's
+    // `[max 1]` (measured `mx: -1` for a NaN into `[max -1]`), and a NaN right operand comes out.
+    assert_eq!(rt_binop(BinOp::PdMax, f32::NAN, 1.0), 1.0);
+    assert!(rt_binop(BinOp::PdMax, 1.0, f32::NAN).is_nan());
+    assert_eq!(rt_binop(BinOp::PdMin, f32::NAN, 1.0), 1.0);
+    assert!(rt_binop(BinOp::PdMin, 1.0, f32::NAN).is_nan());
+    assert!(rt_binop(BinOp::PdMax, f32::NAN, f32::NAN).is_nan());
     assert_eq!(rt_binop(BinOp::PdAtan2, f32::NAN, 0.0), 0.0);
     // x86 `cvttss2si`: (int) NaN = INT_MIN is non-zero, so `&&` is true.
     assert_eq!(rt_binop(BinOp::PdLogAnd, f32::NAN, 1.0), 1.0);
@@ -131,6 +147,26 @@ fn pd_static_and_runtime_agree() {
     ] {
         for f in vals {
             for k in vals {
+                let s = binop_eval_raw(op, f, k).unwrap();
+                assert!(
+                    same(s, rt_binop(op, f, k)),
+                    "{:?}({}, {}): {} vs {}",
+                    op,
+                    f,
+                    k,
+                    s,
+                    rt_binop(op, f, k)
+                );
+            }
+        }
+    }
+    // `max` / `min` on NaN and signed zeros: both evaluators pick an operand the way `maxss` / `minss` do (the
+    // measured table in `MAXMIN_MEASURED`), so they agree bit for bit. A NaN result is reachable here only: the static
+    // schedule refuses it.
+    let odd = [f32::NAN, -0.0, 0.0, 1.0, f32::INFINITY, f32::NEG_INFINITY];
+    for op in [PdMax, PdMin] {
+        for f in odd {
+            for k in odd {
                 let s = binop_eval_raw(op, f, k).unwrap();
                 assert!(
                     same(s, rt_binop(op, f, k)),
@@ -324,6 +360,7 @@ fn queue_runtime_values() {
         ("mod", BinOp::PdModUni),
         ("atan2", BinOp::PdAtan2),
         ("max", BinOp::PdMax),
+        ("min", BinOp::PdMin),
         ("&&", BinOp::PdLogAnd),
     ] {
         // c = 0, 1, 2 ..: left = c * -0.75 (negative, fractional), right = c - 3.
@@ -395,4 +432,206 @@ fn libm_pd_ops_not_folded() {
         assert!(rule_t::fold_points(op, &QV::K(2.0), &QV::K(3.0), &loc).is_none());
     }
     assert!(rule_t::fold_points(BinOp::PdIntDiv, &QV::K(-7.0), &QV::K(2.0), &loc).is_some());
+}
+
+/// One operand generator of [`maxmin_body`] from a float x = 1 (Pd has no NaN literal): `N` a NaN (x * 1e30 * 1e30 is
+/// inf in f32, then inf - inf), `z` -0 (x * 0 * -1), `0` +0 (x * 0), `1` 1. Returns the (first, last) object.
+fn maxmin_operand(
+    objs: &mut Vec<String>,
+    conns: &mut Vec<(usize, usize, usize, usize)>,
+    k: char,
+) -> (usize, usize) {
+    let mut push = |t: &str| {
+        objs.push(format!("#X obj 0 0 {};", t));
+        objs.len() - 1
+    };
+    match k {
+        'N' => {
+            let (a, b, t, s) = (push("* 1e30"), push("* 1e30"), push("t f f"), push("-"));
+            conns.extend([(a, 0, b, 0), (b, 0, t, 0), (t, 1, s, 1), (t, 0, s, 0)]);
+            (a, s)
+        }
+        'z' => {
+            let (a, b) = (push("* 0"), push("* -1"));
+            conns.push((a, 0, b, 0));
+            (a, b)
+        }
+        '0' => {
+            let a = push("* 0");
+            (a, a)
+        }
+        _ => {
+            let (a, b) = (push("* 0"), push("+ 1"));
+            conns.push((a, 0, b, 0));
+            (a, b)
+        }
+    }
+}
+
+/// `[op]` with the right operand `r` set first, then the left operand `l` as a float (the float entry's print), then
+/// a bang into the left inlet (the bang entry's print), the operands from [`maxmin_operand`]: `queue` drives it from
+/// a counter x = 1, 2, ... (run time), else from a constant 1 (the static plan).
+fn maxmin_body(op: &str, l: char, r: char, queue: bool) -> String {
+    let mut objs: Vec<String> = Vec::new();
+    let mut conns: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let push = |objs: &mut Vec<String>, kind: &str, t: &str| {
+        objs.push(format!("#X {} 0 0 {};", kind, t));
+        objs.len() - 1
+    };
+    let lb = push(&mut objs, "obj", "loadbang");
+    let x = if queue {
+        let (mt, f, p1) = (
+            push(&mut objs, "obj", "metro 1"),
+            push(&mut objs, "obj", "f"),
+            push(&mut objs, "obj", "+ 1"),
+        );
+        conns.extend([(lb, 0, mt, 0), (mt, 0, f, 0), (f, 0, p1, 0), (p1, 0, f, 1)]);
+        p1
+    } else {
+        let m = push(&mut objs, "msg", "1");
+        conns.push((lb, 0, m, 0));
+        m
+    };
+    let (t, o, pr) = (
+        push(&mut objs, "obj", "t f f f"),
+        push(&mut objs, "obj", op),
+        push(&mut objs, "obj", "print P"),
+    );
+    conns.extend([(x, 0, t, 0), (o, 0, pr, 0)]);
+    let (ri, ro) = maxmin_operand(&mut objs, &mut conns, r);
+    conns.extend([(t, 2, ri, 0), (ro, 0, o, 1)]);
+    let (li, lo) = maxmin_operand(&mut objs, &mut conns, l);
+    conns.extend([(t, 1, li, 0), (lo, 0, o, 0)]);
+    let bg = push(&mut objs, "msg", "bang");
+    conns.extend([(t, 0, bg, 0), (bg, 0, o, 0)]);
+    let mut s = objs.join("\n");
+    s.push('\n');
+    for (a, ao, b, bi) in conns {
+        s.push_str(&format!("#X connect {} {} {} {};\n", a, ao, b, bi));
+    }
+    s
+}
+
+/// Is `v` the value a measured code names: `N` any NaN, `z` -0, `0` +0, `1` 1.
+fn is_code(v: f32, c: char) -> bool {
+    match c {
+        'N' => v.is_nan(),
+        'z' => same(v, -0.0),
+        '0' => same(v, 0.0),
+        _ => same(v, 1.0),
+    }
+}
+
+/// Vanilla Pd 0.56-5 (libpd) `[max]` and `[min]`, measured with the probe of this test (`maxmin_body`; the two ops
+/// print the same on every row here): `(left, right, float entry's result, bang entry's result)`. The float entry
+/// (`binop1_max_float`: `maxss` with f2 as the memory operand) gives the RIGHT operand for a NaN on either side and for
+/// equal zeros; the bang entry (`binop1_max_bang` loads f2, `maxss` takes f1) gives the LEFT one.
+const MAXMIN_MEASURED: [(char, char, char, char); 9] = [
+    ('N', '1', '1', 'N'),
+    ('1', 'N', 'N', '1'),
+    ('N', 'N', 'N', 'N'),
+    ('z', '0', '0', 'z'),
+    ('0', 'z', 'z', '0'),
+    ('N', 'z', 'z', 'N'),
+    ('z', 'N', 'N', 'z'),
+    ('N', '0', '0', 'N'),
+    ('0', 'N', 'N', '0'),
+];
+
+/// Run-time queue: `[max]` / `[min]` on NaN and signed-zero operands, float and bang entry, equal to libpd's measured
+/// results ([`MAXMIN_MEASURED`]) in both pd modes.
+#[test]
+fn queue_maxmin_nan_and_signed_zero_entries() {
+    for op in ["max", "min"] {
+        for (l, r, wf, wb) in MAXMIN_MEASURED {
+            for m in PD_MODES {
+                let got = queue_prints(&pp(&maxmin_body(op, l, r, true), m), 10);
+                assert!(got.len() >= 8, "{} {} {} {:?}: {:?}", op, l, r, m, got);
+                for (i, c) in got.chunks(2).enumerate().filter(|(_, c)| c.len() == 2) {
+                    assert!(
+                        is_code(c[0], wf) && is_code(c[1], wb),
+                        "{}({}, {}) {:?} tick {}: float {} bang {}, libpd {} {}",
+                        op,
+                        l,
+                        r,
+                        m,
+                        i,
+                        c[0],
+                        c[1],
+                        wf,
+                        wb
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Static plan (a constant chain folded at compile time, which refuses a NaN result): signed zeros through both
+/// entries equal libpd's measured results.
+#[test]
+fn static_maxmin_signed_zero_entries() {
+    for op in ["max", "min"] {
+        for (l, r, wf, wb) in MAXMIN_MEASURED.iter().filter(|r| r.0 != 'N' && r.1 != 'N') {
+            for m in PD_MODES {
+                let got = static_prints(&pp(&maxmin_body(op, *l, *r, false), m));
+                assert_eq!(got.len(), 2, "{} {} {} {:?}: {:?}", op, l, r, m, got);
+                assert!(
+                    is_code(got[0], *wf) && is_code(got[1], *wb),
+                    "{}({}, {}) {:?}: float {} bang {}, libpd {} {}",
+                    op,
+                    l,
+                    r,
+                    m,
+                    got[0],
+                    got[1],
+                    wf,
+                    wb
+                );
+            }
+        }
+    }
+}
+
+/// hvcc mode keeps `fmaxf` / `fminf` semantics: a NaN operand loses (the bang is ignored there, so one print).
+#[test]
+fn hvcc_maxmin_nan_unchanged() {
+    for op in ["max", "min"] {
+        let got = queue_prints(&pp(&maxmin_body(op, 'N', '1', true), CompatMode::Hvcc), 10);
+        assert!(
+            got.len() >= 4 && got.iter().all(|v| same(*v, 1.0)),
+            "{} {:?}",
+            op,
+            got
+        );
+    }
+}
+
+/// A bang into pd's `[max]` / `[min]` swaps the operands of the float entry's form; no other pd op does.
+#[test]
+fn bang_entry_swaps_only_max_and_min() {
+    use super::ops::pd_bang_swaps;
+    use BinOp::*;
+    for op in [PdMax, PdMin] {
+        assert!(pd_bang_swaps(op), "{:?}", op);
+    }
+    for op in [
+        PdIntDiv, PdModUni, PdPow, PdAtan2, PdLogAnd, PdLogOr, Add, Max, Min,
+    ] {
+        assert!(!pd_bang_swaps(op), "{:?}", op);
+    }
+    // the bang entry of `[max]` on (f1, f2) = (-0, 0) is `rt_binop(PdMax, f2, f1)` = -0 (measured: `max_m0_0: ... -0`).
+    assert!(same(rt_binop(PdMax, 0.0, -0.0), -0.0));
+    assert!(rt_binop(PdMax, 1.0, f32::NAN).is_nan());
+}
+
+/// `line`'s grain / ms clamp (`x_grain < ms ? x_grain : ms`, [`BinOp::PdMin`] with the grain on the left): a ms
+/// smaller than, larger than and equal to the grain, and a NaN ms (the ms is the result).
+#[test]
+fn pd_min_grain_ms_clamp() {
+    let grain = |g: f32, ms: f32| rt_binop(BinOp::PdMin, g, ms);
+    assert_eq!(grain(20.0, 5.0), 5.0);
+    assert_eq!(grain(20.0, 500.0), 20.0);
+    assert_eq!(grain(20.0, 20.0), 20.0);
+    assert!(grain(20.0, f32::NAN).is_nan());
 }

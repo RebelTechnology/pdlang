@@ -959,9 +959,10 @@ fn pd_tgl_tmpl(nz: f32) -> Tmpl {
 /// float inlets for lo / hi, a float is stored and sent as `lo > f ? lo : minss(hi, f)` (= `hi < f ? hi : f`, a NaN
 /// passes), a bang sends the stored float the same way, and a list is distributed over the three inlets
 /// (`obj_list`, right to left). Objects: 0-2 inlets, 3 outlet, 4 `__switchcase bang`, 5 `[f 0]` (the stored f),
-/// 6 `[unpack f f f]` (a list's lo / hi first; a float only leaves outlet 0), 7 `[t f f f]`, 8 `[min hi]` (pd-mode
-/// min = minss(f2, f1), cycle 133), 9 `[f 0]` (min's result), 10 `[< lo]` (`f < lo` = `lo > f`, both false on NaN),
-/// 11 `[sel 1 0]`, 12 `[f lo]`.
+/// 6 `[unpack f f f]` (a list's lo / hi first; a float only leaves outlet 0), 7 `[t f f f]`, 8 `[min]` (pd-mode
+/// min's float entry is `f1 < f2 ? f1 : f2`, a NaN gives f2: `hi < f ? hi : f` needs hi as its left operand and f
+/// stored in its right inlet), 9 `[f 0]` (min's result), 10 `[< lo]` (`f < lo` = `lo > f`, both false on NaN),
+/// 11 `[sel 1 0]`, 12 `[f lo]`, 13 `[t b f]` (f into min's right inlet, then a bang), 14 `[f hi]` (hi into min's left).
 fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, String> {
     let mut a = [0.0f64; 2];
     for (i, x) in n.args.iter().take(2).enumerate() {
@@ -989,23 +990,28 @@ fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, String> {
             o("f", &[0.0]),
             os("unpack", &["f", "f", "f"]),
             os("t", &["f", "f", "f"]),
-            o("min", &[a[1]]),
+            o("min", &[]),
             o("f", &[0.0]),
             o("<", &[a[0]]),
             o("sel", &[1.0, 0.0]),
             o("f", &[a[0]]),
+            os("t", &["b", "f"]),
+            o("f", &[a[1]]),
         ],
         &[
             (0, 0, 4, 0),
             (4, 0, 5, 0),
             (4, 1, 6, 0),
-            (6, 2, 8, 1),
+            (6, 2, 14, 1),
             (6, 1, 10, 1),
             (6, 1, 12, 1),
             (6, 0, 7, 0),
             (5, 0, 7, 0),
             (7, 2, 5, 1),
-            (7, 1, 8, 0),
+            (7, 1, 13, 0),
+            (13, 1, 8, 1),
+            (13, 0, 14, 0),
+            (14, 0, 8, 0),
             (8, 0, 9, 1),
             (7, 0, 10, 0),
             (10, 0, 11, 0),
@@ -1015,7 +1021,7 @@ fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, String> {
             (9, 0, 3, 0),
             (1, 0, 10, 1),
             (1, 0, 12, 1),
-            (2, 0, 8, 1),
+            (2, 0, 14, 1),
         ],
     ))
 }

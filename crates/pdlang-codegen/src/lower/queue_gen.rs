@@ -2504,8 +2504,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 let a = libm_call_f32(self.module, b, f32t, "atan2f", &[f, k]);
                 fsel(both, k, a)
             }
-            B::PdMax => fsel(fcmp(FP::OGT, k, f), k, f),
-            B::PdMin => fsel(fcmp(FP::OLT, k, f), k, f),
+            B::PdMax => fsel(fcmp(FP::OGT, f, k), f, k),
+            B::PdMin => fsel(fcmp(FP::OLT, f, k), f, k),
             B::PdLogAnd | B::PdLogOr => {
                 let fnz = b
                     .build_int_compare(IP::NE, self.x86_cvtt(f), i0, "pdfnz")

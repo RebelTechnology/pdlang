@@ -2986,7 +2986,11 @@ impl<'a> QSim<'a> {
             } else {
                 QV::K(k0)
             };
-            let r = self.bin(n, out, op, f1, k)?;
+            let r = if super::ops::pd_bang_swaps(op) {
+                self.bin(n, out, op, k, f1)?
+            } else {
+                self.bin(n, out, op, f1, k)?
+            };
             return self.emit(node, 0, &[QAtom::F(r)], out, depth);
         }
         let f0 = match &msg[0] {
@@ -3276,7 +3280,8 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 137 (w1-pdline): `if (x_grain <= 0) x_grain = 20; clock_delay(x_grain < ms ? x_grain : ms)` (`minsd`,
-    /// [`BinOp::PdMin`]): the ms into the clock's inlet 1, then `clear` and a bang into its inlet 0 (one pending tick).
+    /// [`BinOp::PdMin`] with the grain as its left operand, so a NaN ms gives the ms): the ms into the clock's inlet 1,
+    /// then `clear` and a bang into its inlet 0 (one pending tick).
     fn pd_line_arm(
         &mut self,
         node: usize,
@@ -3291,7 +3296,7 @@ impl<'a> QSim<'a> {
         self.push(&mut fix, QStmt::Store(c + PL_GRAIN, QV::K(20.0)))?;
         self.push(out, QStmt::If(QCond::NonZero(le), fix, Vec::new()))?;
         let g = self.let_(out, QE::Load(c + PL_GRAIN))?;
-        let d = self.let_(out, QE::Bin(BinOp::PdMin, ms, g))?;
+        let d = self.let_(out, QE::Bin(BinOp::PdMin, g, ms))?;
         self.emit(node, 2, &[QAtom::F(d)], out, depth)?;
         self.emit(node, 1, &[QAtom::Sym("clear".into())], out, depth)?;
         self.emit(node, 1, &[QAtom::Bang], out, depth)
