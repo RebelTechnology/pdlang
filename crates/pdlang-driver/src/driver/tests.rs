@@ -2077,6 +2077,101 @@ fn the_fourth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
     }
 }
 
+const CYCLONE_CONTROL_BATCH_5: [(&str, &[&str]); 2] = [
+    ("maximum", &["maximum", "maximum 3", "maximum -2"]),
+    ("minimum", &["minimum", "minimum 3", "minimum -2"]),
+];
+
+/// The two cyclone control classes `maximum` `minimum` (two outlets, one wired here; a `list` method; the right inlet is a
+/// write into the object): the pd modes lower each box, with its argument or without, through the run-time queue.
+#[test]
+fn the_fifth_cyclone_control_batch_compiles_in_the_pd_modes() {
+    let d = Dir::new("ext_control_batch_5");
+    for (_, boxes) in CYCLONE_CONTROL_BATCH_5 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            for mode in ["libpd", "pdlang"] {
+                let (rc, out, err) =
+                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+                assert!(out.is_empty(), "{}", out);
+            }
+        }
+    }
+}
+
+/// hvcc mode has no C externals: each of the two is an unknown class there.
+#[test]
+fn the_fifth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_control_batch_5_hvcc");
+    for (class, boxes) in CYCLONE_CONTROL_BATCH_5 {
+        for obj in boxes {
+            let pd = d.write("p.pd", &control_ext_patch(obj));
+            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 1, "{}", obj);
+            assert!(out.is_empty());
+            assert!(
+                err.contains(&format!(
+                    "p.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
+                "{}",
+                err
+            );
+            assert!(!err.contains("externals"), "{}", err);
+        }
+    }
+}
+
+/// A list of 256 floats (the shim's call buffer, cyclone's bound) from a message box into `maximum` / `minimum` compiles in
+/// the pd modes; one of 257 is refused at build time naming the class and the cap, and a float into the right inlet of
+/// either compiles (a write into the object). A cyclone control class's list never reaches the shim truncated.
+#[test]
+fn a_list_of_256_floats_into_a_cyclone_control_class_compiles_and_257_is_refused() {
+    let d = Dir::new("ext_control_list_cap");
+    let list = |n: usize| (1..=n).map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
+    for class in ["maximum", "minimum"] {
+        for mode in ["libpd", "pdlang"] {
+            let patch = |n: usize| {
+                control_ext_patch(class)
+                    .replace("msg 30 150 1.5", &format!("msg 30 150 {}", list(n)))
+            };
+            let pd = d.write("p.pd", &patch(256));
+            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 0, "{} {}: {}", mode, class, err);
+            assert!(out.is_empty(), "{}", out);
+            let pd = d.write("p.pd", &patch(257));
+            let (rc, _, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 1, "{} {}", mode, class);
+            assert!(
+                err.contains(&format!("`{}`", class))
+                    && err.contains("a message of more than 256 floats"),
+                "{}",
+                err
+            );
+        }
+    }
+}
+
+/// A float into the right inlet of `maximum` and `minimum` compiles in the pd modes (a write into the object) and is an
+/// unknown class in hvcc mode, which refuses the box.
+#[test]
+fn a_float_into_a_right_inlet_of_maximum_and_minimum_compiles_and_hvcc_mode_refuses_the_box() {
+    let d = Dir::new("ext_control_right_inlet_5");
+    for obj in ["maximum 3", "minimum 3"] {
+        let patch = control_ext_patch(obj).replace("#X connect 3 0 4 0;", "#X connect 3 0 4 1;");
+        let pd = d.write("p.pd", &patch);
+        for mode in ["libpd", "pdlang"] {
+            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
+            assert!(out.is_empty(), "{}", out);
+        }
+        let (rc, _, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 1, "{}", obj);
+        assert!(err.contains("unknown object class"), "{}", err);
+    }
+}
+
 /// The shipped example's header for a target, as `-emit-header` writes it.
 fn tone_header(d: &Dir, target: &str) -> String {
     let pd = d.write(
