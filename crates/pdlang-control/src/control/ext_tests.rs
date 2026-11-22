@@ -47,12 +47,13 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_thirty_eight_committed_descriptors_parse() {
+fn the_forty_two_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
             "Clip~",
             "Pow~",
+            "accum",
             "acos",
             "acosh",
             "asin",
@@ -72,9 +73,11 @@ fn the_thirty_eight_committed_descriptors_parse() {
             "lores~",
             "lrshift~",
             "maximum~",
+            "mean",
             "minimum~",
             "modulo~",
             "onepole~",
+            "peak",
             "peakamp~",
             "phaseshift~",
             "phasewrap~",
@@ -87,11 +90,12 @@ fn the_thirty_eight_committed_descriptors_parse() {
             "sinh",
             "thresh~",
             "triangle~",
+            "trough",
             "trunc~",
             "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 38);
+    assert_eq!(DESCRIPTORS.len(), 42);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -134,9 +138,8 @@ fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_
 }
 
 #[test]
-fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_one_float_outlet()
-{
-    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 10);
+fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_float_outlets() {
+    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 14);
     for name in crate::control::PD_LOWERED_CONTROL_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
         assert_eq!(c.name, name);
@@ -146,7 +149,18 @@ fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and
             "{}",
             name
         );
-        assert_eq!(c.outlets, vec![Let::Control(Some("float".to_string()))]);
+        // every outlet sends a float; `peak` and `trough` have three, `mean` two, the others one
+        let outlets = match name {
+            "peak" | "trough" => 3,
+            "mean" => 2,
+            _ => 1,
+        };
+        assert_eq!(
+            c.outlets,
+            vec![Let::Control(Some("float".to_string())); outlets],
+            "{}",
+            name
+        );
         assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
         assert!(c.sends.is_some(), "{}", name);
         assert!(
@@ -164,6 +178,22 @@ fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and
             vec![Let::Control(None), Let::Control(Some("float".to_string()))]
         );
     }
+    // `accum` and `peak` / `trough` make their inlets with `inlet_new(.., &s_float, gensym("ft1"))`: the selector is a
+    // method of the class, which the queue calls with the float
+    let ctl = |s: &str| Let::Control(Some(s.to_string()));
+    assert_eq!(
+        ext_class("accum").unwrap().inlets,
+        vec![Let::Control(None), ctl("ft1"), ctl("ft2")]
+    );
+    for name in ["peak", "trough"] {
+        assert_eq!(
+            ext_class(name).unwrap().inlets,
+            vec![Let::Control(None), ctl("ft1")],
+            "{}",
+            name
+        );
+    }
+    assert_eq!(ext_class("mean").unwrap().inlets, vec![Let::Control(None)]);
 }
 
 #[test]

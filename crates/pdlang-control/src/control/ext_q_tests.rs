@@ -644,6 +644,250 @@ fn a_list_of_floats_into_one_of_the_nine_goes_to_the_float_method_with_the_first
     }
 }
 
+/// The four cyclone control classes of the third batch, in the order of [`PD_LOWERED_CONTROL_EXTERNALS`]: `mean` with
+/// two outlets and a `list` and a `clear` method, `accum` with inlets that forward `ft1` and `ft2` and a `set` method,
+/// `peak` and `trough` with three outlets and an inlet that forwards `ft1`.
+const FOUR: [&str; 4] = ["mean", "accum", "peak", "trough"];
+
+/// The outlets `class` sends from, each wired to a `[print o<k>]`.
+fn outlets_of(class: &str) -> usize {
+    ext_class(class).expect("described").outlets.len()
+}
+
+/// `[loadbang] -> [msg] -> [obj]` into inlet `inlet`, and a `[print o<k>]` on each outlet of the class `class`.
+fn rig_of(obj: &str, class: &str, msg: &str, inlet: usize) -> String {
+    let mut s = format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 {};\n",
+        msg, obj, inlet
+    );
+    for k in 0..outlets_of(class) {
+        s.push_str(&format!(
+            "#X obj 0 0 print o{};\n#X connect 2 {} {} 0;\n",
+            k,
+            k,
+            3 + k
+        ));
+    }
+    s
+}
+
+/// The method and the outlets of the arms of every [`QStmt::ExtCall`] in the first target's body.
+fn ext_calls_of(q: &QueuePlan) -> Vec<(u32, Vec<u32>)> {
+    q.targets[0]
+        .body
+        .iter()
+        .filter_map(|s| match s {
+            QStmt::ExtCall { method, arms, .. } => {
+                Some((*method, arms.iter().map(|a| a.outlet).collect()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The calls a scripted external received, (instance, method, floats), and the prints.
+type CallsAndPrints = (Vec<(u32, u32, Vec<f32>)>, Vec<String>);
+
+/// Run `q` against a scripted external answering every call with `answer`.
+fn calls_and_prints(q: &QueuePlan, answer: fn(u32, &[f32]) -> Sent) -> CallsAndPrints {
+    let mut h = Script {
+        calls: Vec::new(),
+        answer,
+    };
+    let out = run(q, &mut h, 64);
+    (h.calls, out)
+}
+
+/// A float or a bang into each of the four classes, with its creation argument or without, in both pd modes, is a call
+/// of the float method (slot 1) or the bang method (slot 0) with an arm for the one connected outlet. Pd drops the
+/// arguments past the creation types: `[mean 5]` (no types) and `[peak 3 4]` lower as they would run.
+#[test]
+fn each_of_the_four_control_classes_lowers_and_a_float_and_a_bang_call_their_methods() {
+    let boxes = |class: &str| -> Vec<String> {
+        match class {
+            "mean" => vec!["mean".into(), "mean 5".into()],
+            "accum" => vec!["accum".into(), "accum 1".into(), "accum -2.5".into()],
+            _ => vec![
+                class.to_string(),
+                format!("{} 5", class),
+                format!("{} -3", class),
+                format!("{} 3 4", class),
+            ],
+        }
+    };
+    for class in FOUR {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for obj in boxes(class) {
+                for (msg, call, shown) in [
+                    ("1.5", (0, 1, vec![1.5]), "11"),
+                    ("bang", (0, 0, vec![]), "0"),
+                ] {
+                    let q = queue(&pt(&chain_of(&obj, msg), mode))
+                        .unwrap_or_else(|e| panic!("`{}` ({:?}) does not lower: {}", obj, mode, e));
+                    assert_eq!(q.exts.len(), 1, "{}", obj);
+                    assert_eq!(
+                        (q.exts[0].class.as_str(), q.exts[0].setup.clone()),
+                        (class, format!("{}_setup", class)),
+                        "{}",
+                        obj
+                    );
+                    assert_eq!(q.exts[0].creation.len(), obj.split(' ').count() - 1);
+                    let (calls, out) = calls_and_prints(&q, echo);
+                    // the scripted answer is method * 10 + the number of arguments, from outlet 0, into the print
+                    assert_eq!(calls, vec![call], "{} {}", obj, msg);
+                    assert_eq!(out, vec![format!("@0 out: {}", shown)], "{} {}", obj, msg);
+                }
+            }
+        }
+    }
+}
+
+/// hvcc mode has no C externals: each of the four is refused with the class named.
+#[test]
+fn each_of_the_four_control_classes_is_refused_by_name_in_hvcc_mode() {
+    for class in FOUR {
+        let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
+        assert_eq!(
+            check_lowered_classes_env(&p, false, false),
+            Err(format!(
+                "control: `{c}` (node 2): class `{c}` is not lowered by pdlang (an unconnected or unreachable box is not \
+                 dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"{c}\")",
+                c = class
+            ))
+        );
+    }
+}
+
+/// `peak` / `trough` send three floats from three outlets in one call, outlet 2 first, then 1, then 0 (`peak.c` 21-25).
+/// The statement holds one arm per connected outlet, in outlet number order; the order they run in is the order the
+/// external sends, which the scripted external here makes 2, 1, 0 and the prints show.
+#[test]
+fn peak_and_trough_run_the_arm_of_each_outlet_in_the_order_the_external_sends() {
+    for class in ["peak", "trough"] {
+        let q = queue(&pt(&rig_of(class, class, "7", 0), CompatMode::Libpd)).expect("lowers");
+        assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1, 2])], "{}", class);
+        let (calls, out) = calls_and_prints(&q, |_, _| {
+            vec![(2, vec![0.0]), (1, vec![1.0]), (0, vec![7.0])]
+        });
+        assert_eq!(calls, vec![(0, 1, vec![7.0])], "{}", class);
+        assert_eq!(out, vec!["@0 o2: 0", "@0 o1: 1", "@0 o0: 7"], "{}", class);
+        // only the outlets that are connected have an arm
+        let body = format!(
+            "{}#X obj 0 0 print late;\n#X connect 2 1 {} 0;\n",
+            chain_of(class, "7"),
+            4
+        );
+        let q = queue(&pt(&body, CompatMode::Libpd)).expect("lowers");
+        assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1])], "{}", class);
+    }
+}
+
+/// The right inlet of `peak` / `trough` is `inlet_new(.., &s_float, gensym("ft1"))`: a float into it calls `ft1` (the
+/// first table entry, method 5) and so does the message `[ft1 4(` into the main inlet. A bang into it is `inlet_wrong`
+/// and changes nothing.
+#[test]
+fn a_float_into_the_right_inlet_of_peak_and_trough_calls_ft1() {
+    for class in ["peak", "trough"] {
+        for (msg, inlet) in [("4", 1), ("ft1 4", 0)] {
+            let q =
+                queue(&pt(&rig_of(class, class, msg, inlet), CompatMode::Libpd)).expect("lowers");
+            assert_eq!(
+                ext_calls_of(&q),
+                vec![(5, vec![0, 1, 2])],
+                "{} {}",
+                class,
+                msg
+            );
+            let (calls, _) = calls_and_prints(&q, |_, _| Vec::new());
+            assert_eq!(calls, vec![(0, 5, vec![4.0])], "{} {}", class, msg);
+        }
+        let q = queue(&pt(&rig_of(class, class, "bang", 1), CompatMode::Libpd)).expect("lowers");
+        assert_eq!(ext_calls_of(&q), vec![], "{}", class);
+        let e = refusal(&pt(&rig_of(class, class, "symbol x", 1), CompatMode::Libpd));
+        assert!(
+            e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+}
+
+/// `accum`: `ft1` (method 5) adds and `ft2` (6) multiplies, from the inlets made with `inlet_new` and from the messages
+/// of the same name; `set` (7) stores; none of the three sends, so the statement still has the arm of the one outlet but
+/// the scripted external sends nothing. A list of two floats has no list method and the class has three inlets, so it
+/// is refused by name (Pd would write the second float into the right inlet).
+#[test]
+fn accum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
+    let call_of = |msg: &str, inlet: usize| {
+        let q = queue(&pt(
+            &rig_of("accum 1", "accum", msg, inlet),
+            CompatMode::Pdlang,
+        ))
+        .expect("lowers");
+        calls_and_prints(&q, |_, _| Vec::new()).0
+    };
+    assert_eq!(call_of("4", 1), vec![(0, 5, vec![4.0])]);
+    assert_eq!(call_of("2", 2), vec![(0, 6, vec![2.0])]);
+    assert_eq!(call_of("ft1 4", 0), vec![(0, 5, vec![4.0])]);
+    assert_eq!(call_of("ft2 2", 0), vec![(0, 6, vec![2.0])]);
+    assert_eq!(call_of("set 5", 0), vec![(0, 7, vec![5.0])]);
+    let e = refusal(&pt(
+        &rig_of("accum 1", "accum", "1 2", 0),
+        CompatMode::Libpd,
+    ));
+    assert!(
+        e.contains("`accum`") && e.contains(PD_EXT_MSG_REFUSAL),
+        "{}",
+        e
+    );
+    for class in ["peak", "trough"] {
+        let e = refusal(&pt(&rig_of(class, class, "1 2", 0), CompatMode::Libpd));
+        assert!(
+            e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+    // `list 3` is a list of one float, which goes to the float method (`resolve_ext_msg`'s rule for a class with no list method)
+    let r = resolve_ext_msg(
+        ext_class("accum").expect("described"),
+        &[QAtom::Sym("list".to_string()), QAtom::F(QV::K(3.0))],
+    )
+    .map(|r| r.map(|(m, a)| (m, a.len())));
+    assert_eq!(r, Ok(Some((1, 1))));
+}
+
+/// `mean` sends the count out of outlet 1 and then the mean out of outlet 0 on every call that sends (`mean.c` 26-33,
+/// 42-62); it has a `list` method (slot 3, all atoms, also for three floats and for none) and `clear` (the first table
+/// entry, method 5) that sends nothing.
+#[test]
+fn mean_calls_list_with_all_its_atoms_and_clear_and_runs_outlet_1_before_outlet_0() {
+    let q = queue(&pt(&rig_of("mean", "mean", "1 2 6", 0), CompatMode::Libpd)).expect("lowers");
+    assert_eq!(ext_calls_of(&q), vec![(3, vec![0, 1])]);
+    let (calls, out) = calls_and_prints(&q, |_, _| vec![(1, vec![3.0]), (0, vec![3.0])]);
+    assert_eq!(calls, vec![(0, 3, vec![1.0, 2.0, 6.0])]);
+    assert_eq!(out, vec!["@0 o1: 3", "@0 o0: 3"]);
+    for (msg, call) in [
+        ("list", (0, 3, vec![])),
+        ("list 4", (0, 3, vec![4.0])),
+        ("clear", (0, 5, vec![])),
+    ] {
+        let q = queue(&pt(&rig_of("mean", "mean", msg, 0), CompatMode::Pdlang)).expect("lowers");
+        let (calls, _) = calls_and_prints(&q, |_, _| Vec::new());
+        assert_eq!(calls, vec![call], "{}", msg);
+    }
+    // a symbol is refused by name
+    let e = refusal(&pt(
+        &rig_of("mean", "mean", "symbol x", 0),
+        CompatMode::Libpd,
+    ));
+    assert!(
+        e.contains("`mean`") && e.contains(PD_EXT_MSG_REFUSAL),
+        "{}",
+        e
+    );
+}
+
 /// `n` boxes of each class of `classes` (cycled), unconnected: the lowering still gives every one an instance.
 fn boxes_of(classes: &[&str], n: usize) -> Patch {
     let body: String = (0..n)
@@ -678,7 +922,7 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     let all = all_lowered();
-    assert_eq!(all.len(), 38);
+    assert_eq!(all.len(), 42);
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -711,15 +955,25 @@ fn the_shim_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count() {
     );
 }
 
-/// No lowered class has more than two outlets and a patch holds 32 instances, so the 64 outlet entries are never
-/// exceeded: 32 `zerox~` boxes use all 64 and build. The count is still checked for a class a descriptor adds.
+/// `peak` and `trough` have three outlets, the widest lowered class: 21 boxes use 63 of the 64 entries, 22 use 66. Two
+/// outlets (`zerox~`) fill the table with 32 boxes, which the instance cap allows.
 #[test]
-fn the_shim_outlet_table_is_filled_but_not_passed_by_32_boxes_of_the_widest_class() {
+fn the_shim_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_count() {
     let widest = all_lowered()
         .into_iter()
         .map(|c| ext_class(c).expect("described").outlets.len())
         .max();
-    assert_eq!(widest, Some(2));
+    assert_eq!(widest, Some(3));
+    assert_eq!(
+        ext_boxes(&boxes_of(&["peak"], 21)).expect("63 build").len(),
+        21
+    );
+    let e = ext_boxes(&boxes_of(&["peak"], 22)).expect_err("66 are refused");
+    assert!(
+        e.contains("66 C external outlets") && e.contains("holds 64 per patch"),
+        "{}",
+        e
+    );
     assert_eq!(
         ext_boxes(&boxes_of(&["zerox~"], 32))
             .expect("64 build")

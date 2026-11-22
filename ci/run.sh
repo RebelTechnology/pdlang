@@ -112,7 +112,7 @@
 #                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows, `onepole~`
 #                     # `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` p263 rows, `choice` p259
 #                     # rows, `avg~` p260 rows, `peakamp~` p261 rows, `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv`
-#                     # `rminus` p264 rows) in the pd modes vs libpd
+#                     # `rminus` p264 rows, `mean` `accum` `peak` `trough` p265 rows) in the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
 #                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
 #                     # (the cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
@@ -120,7 +120,7 @@
 #                     # make (cyclone's deprecation errors of Clip~, Pow~, maximum~, minimum~), so the trace compared is
 #                     # the patch's own
 #   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
-#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 38 lowered classes). Each patch of
+#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 42 lowered classes). Each patch of
 #                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered
 #                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `avg~`
 #                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
@@ -2164,6 +2164,15 @@ extsig () {
 #         (the first atom goes to the float method) and, for rdiv / rminus, an argument of 0 and the left operand held across
 #         bangs. Every row has a [print] per box and ears of the last value clipped by [max -1] / [min 1] into a sig~; a row
 #         that can send a NaN reads a constant instead (pdlang's control [max] / [min] pass a NaN, Pd's send the bound)
+#   p265  mean / accum / peak / trough (62 rows: 14 mean, 16 accum, 16 peak, 16 trough; control classes with several outlets
+#         or inlets, a [print] on every outlet so the order the external sends in is in the trace: peak and trough send out
+#         of outlet 2, 1, 0 when a float beats the value, mean the count out of outlet 1 and then the mean out of outlet 0):
+#         the creation argument, none and a negative one, a stream that always / never / sometimes beats the value (equal
+#         values do not), ft1 into inlet 1 and as a message then a bang, a bang first, a second creation atom, accum's set /
+#         ft1 / ft2 from message boxes into inlets 1 and 2, mean's clear, lists, an empty list, a list then floats and an extra
+#         argument, a [metro] counter into a main and into a right inlet (through [t b f]), a host float (through a [t f] for
+#         accum / peak / trough), a [pd sub] with an outlet for each outlet, one class feeding another and two boxes of one
+#         class. The ears are the p264 ones, fed by outlet 0
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
@@ -2216,7 +2225,7 @@ externals_pd () {
 
 # extlib: GATED, a leg of `full` after externals-pd. The library a user links with a patch that has C externals
 # (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every class of
-# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (38; the list `build.sh classes` prints is checked against
+# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (42; the list `build.sh classes` prints is checked against
 # crates/pdlang-control/src/control/classes.rs). Every patch of $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `avg~` and
 # `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`,
 # linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
@@ -2267,7 +2276,7 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
     sh "$ROOT/externals/build.sh" "$t" "$w/lib/$t" > "$w/build_$t.log" 2>&1 \
       || { cat "$w/build_$t.log"; grep '^fail' "$w/lib/$t/classes.txt"; fail "extlib: externals/build.sh $t left a class out"; }
     n=$(grep -c '^ok ' "$w/lib/$t/classes.txt")
-    [ "$n" = 39 ] || fail "extlib: externals/build.sh $t built $n of 39 (the shim and 38 classes)"
+    [ "$n" = 43 ] || fail "extlib: externals/build.sh $t built $n of 43 (the shim and 42 classes)"
     tail -n 1 "$w/build_$t.log"
   done
 
