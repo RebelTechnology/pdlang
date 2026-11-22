@@ -447,9 +447,31 @@ compile time depends on the range), so a host that takes user input must clamp i
 **Messages out.** Two functions are *yours to define*; the generated header lists the ones a patch needs, and a patch that
 needs one you did not define fails to link (it never silently drops the message). `pdlang_host_print(ctx, label, ts_samples,
 atoms, n)` receives what a `[print label]` prints: `atoms` are bangs, floats or symbols, and the text is yours to format
-(the object never formats text, which is why it needs no `printf`). `pdlang_host_send(ctx, hash, ts_samples, floats, n)`
-receives the messages of the MIDI output objects and of an `[s Name @hv_param]`. The example uses `pdlang_host_print` only;
-`pdlang_host_send` is described in STATE-ABI.md, "Host output", and is not exercised by this guide's example.
+(the object never formats text, which is why it needs no `printf`; the one exception is `print~`, below).
+`pdlang_host_send(ctx, hash, ts_samples, floats, n)` receives the messages of the MIDI output objects and of an
+`[s Name @hv_param]`. The example uses `pdlang_host_print` only; `pdlang_host_send` is described in STATE-ABI.md,
+"Host output", and is not exercised by this guide's example.
+
+**`[print~]`.** In `-fcompat=libpd` and `-fcompat=pdlang` (hvcc has no such object) a patch with a `[print~ label]`
+needs a third function of yours, `void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s)`, which a
+patch without one never needs. A `bang` or a float `n` into the `[print~]` posts the signal's last 64-sample block,
+once for a bang and `n` times, one per tick, for a float. The object formats the text itself (a `%.4g` of its own, so
+there is still no `printf` or libc in the object) and calls the hook at the end of each armed tick with `s` holding
+what Pd's console shows for it, nine lines each ended by a newline: `label:` and eight rows of eight values, each
+value followed by two spaces. `s` is valid only during the call, and `ts_samples` is the tick's end, in the unit of
+`pdlang_host_print`'s. A host that prints each line the way it prints a control `print`'s:
+
+```c
+void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s) {
+  (void)ctx;
+  const float ms = (float)(1000.0 * (double)ts_samples / 48000.0);
+  for (const char *e; *s && (e = strchr(s, '\n')); s = e + 1) printf("[@ %.3f] %.*s\n", ms, (int)(e - s), s);
+}
+```
+
+A label of more than 64 bytes, and a `print~` in a patch with a block unit (`fft~`, ...), a `block~` or `switch~` canvas
+or a `; pd dsp` message, are refused by name. The block of a thumbv7em object costs about 2.7 KB of code
+(STATE-ABI.md, "`print~`: the `pdlang_host_print_str` import").
 
 ```c from=examples/host-c/main.c
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms,

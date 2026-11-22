@@ -540,10 +540,10 @@ there: hvcc rejects the classes).
 |---|---|---|---|---|
 | `bang~` | `d_misc.c:97-112`: perform `clock_delay(x_clock, 0)`; the clock's tick is `outlet_bang` | at the next tick start, before that tick's samples: **not** mid-chain | a signal-less per-tick clock kernel on the run-time queue (the `tabplay~` done bang with its condition always true) | CT1, first |
 | `vsnapshot~` | `d_ctl.c:535-577`: perform copies the tick's block and stamps `x_time`; a bang reads that block at `(now - x_time)` samples | the previous tick's block at the message's own sample offset in its tick; a host message: index 0 | a signal-to-queue edge as `snapshot~` has, with a published 64-word block and one new `QE` | CT2 |
-| `print~` | `d_misc.c:22-85`: a bang or float arms a count; perform posts the 64 samples | the tick's end, after every control line of that tick | a signal-to-queue kernel that posts through a new host hook | CT3, needs decision E1 |
+| `print~` | `d_misc.c:22-85`: a bang or float arms a count; perform posts the 64 samples | the tick's end, after every control line of that tick | a signal-to-queue kernel that posts through a new host hook | CT3, built |
 
-None is a block unit (8.3). `print~` is the only one that needs a new host-facing entry; if the operator declines it,
-`print~` stays refused by design (8.2).
+None is a block unit (8.3). `print~` is the only one that needs a new host-facing entry, the string hook
+`pdlang_host_print_str` (8.2).
 
 ### 8.2 Per class
 
@@ -670,22 +670,27 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   - `pi_dsporder`: three `print~` armed by one bang post `C`, `B`, `A`: last-created first, as `bang~` and Pd's sort.
   - `pk_host`, `hostrun/pk`: a host bang prints the control `print` at the tick boundary libpd delivers it and the `print~`
     block one tick later (`@22.667` / `@24.000` at host block 37, `@21.333` / `@22.667` at 512 and 64, `@20.000` / `@21.333` at 480).
-- **Smallest mechanism.** A signal -> queue kernel (the `env~` / `snapshot~` shape): one count cell (`Store` of 1, or of
-  `floor(max(f, 0))`, from the dispatch body: no new `QStmt`) and a 64-word stage written one sample per call; at the tick's
-  last sample, if the count is above 0 the kernel decrements it and calls a host hook with the label, the sample stamp of
-  the tick end (rule P: `64 (k + 1)`) and the 64 floats. It posts from the signal side, not from a dispatch, so it lands after
-  every control line of its tick, as measured. The kernel call order is `pd_sigctl_order`, so several `print~` post in Pd's
-  order.
-- **The host hook is the open point (E1).** The existing hook `pdlang_host_print(ctx, label, ts, atoms, n)` (`rt.rs:1514`,
-  `docs/STATE-ABI.md`) is formatted by the host as `label: atoms`, with `%g` for a float (`harness/pdlang_param_shim.c:81-89`):
-  no label-less row and no `%.4g` with two spaces. A line-exact trace needs `print~`'s nine lines. The smallest ABI is one new
-  host-defined import, **`pdlang_host_print_block(ctx, label, ts, const float *v, int32_t n)`**, declared on first use like
-  `pdlang_host_print` (a patch without `print~` gains no import and no host breaks) and never prefixed (STATE-ABI hooks rule); the
-  host formats the nine lines, with the reference formatter in the harness shim and `examples/`. Alternative: refuse `print~`
-  by design.
-  - **In-module formatter, measured.** The compiler emits no text formatter today: the control `print` path
+- **Mechanism, as built.** A signal -> queue kernel on the `snapshot~` / `vsnapshot~` call slot (`QSnap::print`, the label;
+  `build_print_kernel`): one count cell (a message's `Store` of 1 for a bang, of the float itself for a float, from the
+  dispatch body: no new `QStmt`; the kernel reads the cell as Pd's `int`, `fptosi.sat`, so a negative, a fraction below 1
+  and a NaN arm nothing and 2^31 saturates), a 64-word stage written one sample per call (0 when no signal reaches the
+  inlet: a message-only `print~` posts zeros, `p260f_silent`) and the text buffer; at the tick's last sample, if the
+  count is above 0 the kernel decrements it, builds the text and calls the host hook with the tick end `ts` (the
+  kernel's `ts` is this sample + 1, the stamp the traces carry: 512 for `@10.667`). It posts from the signal side, not
+  from a dispatch, so it lands after every control line of its tick, as measured. The call order of several `print~` is
+  Pd's DSP order (`pd_dsp_order_tab`, applied to the `print~` call slots only), so they post last created first. The cells
+  are not initialised (the stage is filled before it is read). A signal-only `print~` builds (it never posts), one with
+  neither a signal nor a message is refused.
+- **The host hook** (operator decision E1). The existing hook `pdlang_host_print(ctx, label, ts, atoms, n)` is formatted by
+  the host as `label: atoms`, with `%g` for a float (`harness/pdlang_param_shim.c`): no label-less row and no `%.4g` with two
+  spaces. A line-exact trace needs `print~`'s nine lines, so there is one new host-defined import, **`void
+  pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s)`**, declared on first use like `pdlang_host_print` (a
+  patch without `print~` gains no import and no host breaks) and never prefixed (STATE-ABI hooks rule). The module builds the
+  nine lines in its own text buffer (K8: no allocation) and the host only emits them; the harness shims print each line as
+  `[@ <ms>] <line>`. The printf-like fallback (the host formats a float array) is not used.
+  - **In-module formatter, measured.** The compiler emitted no text formatter before: the control `print` path
     (`print_call_args`) hands the host atoms and the host formats them (`%g`, above), so a `%.4g` kernel in IR is new code.
-    `lower/fmt_g.rs` builds it (`fmt_g4_fn`, no caller yet): an internal `i32 (ptr dst, float v)` that writes glibc's
+    `lower/fmt_g.rs` builds it (`fmt_g4_fn`, called by the `print~` kernel): an internal `i32 (ptr dst, float v)` that writes glibc's
     `snprintf("%.4g", (double)v)` text, no NUL, at most 10 bytes. Exact integer arithmetic only (a 160-bit big number in five
     32-bit limbs, 14 shift-subtract steps, round half to even on the exact binary value), no `double`, no libc / libm, no
     division wider than 32 bits, no allocation; its one constant is the 56-byte table of `5^0 .. 5^13`. Measured (cycle 259):
@@ -696,16 +701,30 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
     linker's own `__stack_pointer` global, the limb arrays live on the shadow stack). Size as an -O2 object: thumbv7em `.text`
     2228 B (776 instructions, helpers inlined) + `.rodata` 56 B; wasm32 `CODE` 2765 B + `DATA` 62 B; x86-64 `.text` 3805 B +
     `.rodata` 264 B. Native speed: 272.5 ns per call over 10^7 random patterns (glibc's `snprintf`: 163.0 ns on the same
-    patterns). The instruction count of the longest thumbv7em path is not measured (the image has no Arm emulator). Verdict:
-    about 2.3 KB of flash on Cortex-M4 is acceptable for a debug-print object that exists only in a patch that uses `print~`
-    (a patch's `.text` is 28-60 KB in the FascinationMachine rows of `OWL-PROFILING.md`), and the module needs no host
-    formatting hook, only a string hook (`pdlang_host_print_str`); the Planner decides E1's fallback from these numbers.
-- **Files.** As `vsnapshot~` for the control side (`QSnap`-like `QPrint { node, count_cell, stage }`, `qsim.rs` handler
-  `pd_print_msg`, the class tables), `queue_init.rs` (kernel, import declaration beside `print_call_args`, `rt.rs:1514`),
-  `docs/STATE-ABI.md`, `crates/pdlang-driver/src/driver/header.rs` (the hook list of `-emit-header`), `harness/pdlang_param_shim.c`
-  and the other hosts' shims, `harness/plibpd.py` (`pdlang_trace` accepts the nine lines).
+    patterns). The instruction count of the longest thumbv7em path is not measured (the image has no Arm emulator).
+  - **Cost of a `print~`, as built.** The same queue patch (`phasor~ -> dac~`, `loadbang -> del 10 -> print`, an idle
+    `r pin -> print`) with and without one `print~` (fed by the `phasor~`, banged by the `del`), `-fcompat=pdlang`:
+    thumbv7em (cortex-m4) `.text` 5978 -> 8718 B (+2740) and `.rodata` 49 -> 105 B (+56); wasm32 `CODE` 7703 -> 10687 B
+    (+2984) and `DATA` +65; x86-64 `.text` 5963 -> 11019 B (+5056) and `.rodata` +636; `-fcompat=libpd` thumbv7em +2688 B
+    `.text`. `llvm-nm -u` of both thumbv7em objects differs by one symbol, `pdlang_host_print_str` (the `__aeabi_memclr4` and
+    `__aeabi_d*` helpers are in both, from the queue and the sample-clock arithmetic; wasm32 lists the linker's
+    `__stack_pointer`, which the limb arrays of `fmt_g4` need). The text and stage are 260 queue cells for a one-byte
+    label (1040 B in the hot block: a `print~` patch's `pdlang_block_info` is still one block, 8608 -> 9680 B here).
+    Native speed: an armed tick (64 values, 522 bytes) takes about 8.0 us (-O2, a hook that counts) in both pd modes; an
+    unarmed `print~` adds about 18 ns to the 53 ns of a 64-sample tick of `phasor~ -> dac~`. Verdict: about 2.7 KB of flash on Cortex-M4 (the formatter is 2.2 KB of it) for a debug-print object
+    that exists only in a patch that uses `print~` (a patch's `.text` is 28-60 KB in the FascinationMachine rows of
+    `OWL-PROFILING.md`).
+- **Files.** control: `queue.rs` (`QSnap::print`, the cell constants, the reference machine's `run_print`), `qsim.rs`
+  (`pd_print_msg`), `build_queue.rs` (cells, the dsp-message refusal), `params.rs` (`q_print_class`, `q_print_label`,
+  `q_snap_node`), `classes.rs` (the shape, argument and label refusals), `plan.rs` (the queue entry); codegen `queue_init.rs`
+  (`build_print_kernel`), `abi.rs` (the kernel's ctx argument), `build.rs` (the call order of several `print~`, the named
+  block-unit refusal), `rt.rs` (the hook's declaration), `fmt_g.rs`; `driver/header.rs` (the hook list of `-emit-header`);
+  `harness/pdlang_param_shim.c` and the other hosts' shims; the probes `harness/testdata/printtilde-cycle260/` (`p260a_one` ..
+  `p260o_override`, vanobj-pd).
 - **Stays refused.** Multichannel (a `channel N:` line per channel); a patch with a block unit; a reblocked or `switch~` canvas
-  (not measured); `print~` in hvcc mode.
+  (not measured); a `; pd dsp` message in the patch; a message other than a bang or floats; a creation argument Pd refuses (a
+  float other than 0: libpd posts `bad arguments for message 'print~' to object 'objectmaker'` and `couldn't create`) and a
+  label of more than 64 bytes; `print~` in hvcc mode.
 
 ### 8.3 Why none of the three is a block unit
 
@@ -776,7 +795,7 @@ other than a bang that is not a float); (5) `gate worker`, irdiff hvcc 0 rows, `
 `c_del` (10.2 / 10.5 / 11.9 ms), `d_two`, `e_vs_snap`, `f_host` (block-start host bangs), `g_dspoff_refused`, `h_float_scalar`
 (a float into the signal inlet), `i_44k` (44.1 kHz), `j_hostoffset` (host bangs at 1061 / 1100 / 2112 / 3172, host blocks 37 / 480).
 
-**CT3 (~110 calls): `print~`.** Needs E1. Pd rule `d_misc.c:11-85`. Owned: as `print~`'s "Files" list, `docs/STATE-ABI.md` (the new
+**CT3 (~110 calls): `print~`. Done:** built as 8.2 describes, with the string hook `pdlang_host_print_str` (E1 answered yes). Pd rule `d_misc.c:11-85`. Owned: as `print~`'s "Files" list, `docs/STATE-ABI.md` (the new
 hook, the count cell, the 64-word stage), `docs/USER-GUIDE.md` (a host that links a patch with `print~`), `STATUS.md`,
 `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 233), probes, `ci/run.sh`. DoD: (1) `print~` (bang, float, named, unnamed) lowered in both pd
 modes, hvcc mode keeps the refusal; (2) the shim and `examples/` define the hook and format `name:` plus rows of 8 `%.4g` with two
@@ -788,21 +807,19 @@ worker`, irdiff hvcc 0 rows. Probes: the eleven `p246p*` rows of 8.2 (`a_one`, `
 **Not scheduled: CT4, the kernels across a cut.** Only a patch with a block unit and one of these classes needs it; the sole
 recorded one (`pvoc.live~`) also needs BT4, BT5 and `expr~`. Revisit with BT5.
 
-What stays refused, and why: `print~` unless E1 is answered yes (an ABI addition that no recorded library patch needs: the 26 ELSE
-`print~` boxes are in 14 help or tutorial files, none in `Abstractions/`, none in the OWL library or FascinationMachine); multichannel
-`print~`; all three in a block-unit patch, a reblocked canvas or a `switch~` canvas. Value: `bang~` 17 boxes in 11 ELSE files (3
+What stays refused, and why: multichannel `print~`; all three in a block-unit patch, a reblocked canvas or a `switch~` canvas. Value: `bang~` 17 boxes in 11 ELSE files (3
 abstractions, which also need `block~` / FFT: `bang~` alone lowers none), `vsnapshot~` 7 boxes in 3 tutorial files, OWL and
 FascinationMachine none of the three (`census3.out`). The three close three DEL5 rows; CT1 is the cheap one and the pathfinder for DE7.
 
 ### 8.6 Decisions and unknowns
 
-- **E1 (operator, via the Curator).** A host hook for `print~` (8.2): a new host-defined import, or refuse by design. Text:
-  `escalation.md` in the spike's evidence directory. Recommendation: add the import, schedule CT3 last.
+- **E1 (operator, via the Curator).** A host hook for `print~` (8.2): a new host-defined import, or refuse by design.
+  Answered: the import, as a string hook (`pdlang_host_print_str`), the module formatting the text. Built (CT3).
 - **E2 (operator).** `vsnapshot~` for a host message in pdlang mode: the index of the message's own sample (K4's rule applied to
   Pd's formula, one code path, a deviation row) or index 0 (libpd's value, not sample-accurate). Recommendation: the formula.
 - **U7.** All measurements are 48 kHz; `x_sampspermsec` is binary32 (`d_ctl.c:559`), inexact at 44.1 kHz, so CT2's 44.1 kHz set
   is the check. **Unrun:** 44.1 and 32 kHz; `print~` / `vsnapshot~` / `bang~` in `switch~` and reblocked canvases (only `bang~` in
   `block~ 256` ran); `vsnapshot~` after a block-size change (`x_gotone` reset, `d_ctl.c:550-558`); multichannel `print~`; a
-  negative or fractional float into `print~`; every pdlang-mode column (the classes are refused).
+  `print~` creation argument other than a symbol or 0 beyond libpd's refusal to create it.
 - **U8.** `QP_A` at dispatch time equals Pd's `x_time` by the comment of `q_pd_now` (`queue_init.rs:681-683`); CT2's first step
   proves it with the 1003-line set before any other code.

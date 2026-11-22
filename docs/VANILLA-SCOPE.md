@@ -102,7 +102,10 @@ refused), `vline~`. (`bang~` is lowered in libpd / pdlang mode as Pd's per-tick 
 a block unit, in a `block~` / `switch~` canvas or beside a `; pd dsp` message it is refused by name. `vsnapshot~` is
 lowered in libpd / pdlang mode on the run-time queue too: the block each tick publishes, a bang reading it at the
 message's own offset in its tick; it is refused by the same four shapes, in hvcc mode, and for a message that is
-not a bang or a float.)
+not a bang or a float. `print~` is lowered in libpd / pdlang mode on the run-time queue as well: the nine lines Pd
+posts for a block (`label:` and eight rows of `%.4g`), built in the module and handed to the host's
+`pdlang_host_print_str`; it is refused by the same shapes, in hvcc mode, for a message that is not a bang or a
+float, for a creation argument Pd refuses and for a label of more than 64 bytes.)
 
 `bag` is lowered in libpd / pdlang mode on the run-time queue (its list in queue cells, at most 32 elements where Pd's is
 unbounded: docs/DESIGN-compat.md; a creation flag other than `-u`, a symbol or a selector into its velocity inlet, and a

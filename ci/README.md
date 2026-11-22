@@ -215,7 +215,8 @@ In order, each leg failing the tier:
   `tabplay~`) on the probe dirs listed in `ci/run.sh`, each with a minimum row count: every row
   audible and `inf` dB vs libpd; the p150-p153 rows' traces line-exact too.
 - **vanobj-pd**: vanilla objects (`value`, `switch~`, the `array` subcommands, tables written at run
-  time, `set` re-targeting) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
+  time, `set` re-targeting, `bang~`, `vsnapshot~`, and `print~` in the `p260` rows: its nine console lines
+  per armed tick, line-exact with libpd's) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
   needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
 - **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) on
