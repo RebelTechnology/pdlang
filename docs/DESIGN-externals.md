@@ -1225,6 +1225,15 @@ boxes, a host float into the main inlet and into the maximum output, a `[pd sub]
 of the two files). `libpd.a` lacks the class, so the oracle driver and the pdlang side both build `scale.c` with `EXT_LINKED_FLAGS`
 (IEEE `-O2`) and the same libm: its double `pow`, `exp` and `log` give the same bits and the rows are inf.
 
+*Built (DE18a, DEL8b, G6).* A box spelled `cyclone/<class>`, where `<class>` is a lowered external (`is_lowered_external`:
+`PD_LOWERED_EXTERNALS` or `PD_LOWERED_CONTROL_EXTERNALS`), is the class `<class>` in libpd and pdlang mode, as the real patch
+sets spell their cyclone boxes (`cyclone/scale~`). The driver's unknown-class check admits the name and `else_knob_as_knob`
+(`desugar.rs`, the first rewrite of `front_end_passes`) renames the box before every other rewrite, so the queue reports and the
+graph walk see `<class>`; creation arguments and connections are unchanged and a box inside a `[pd sub]` or an abstraction body
+is renamed too. hvcc mode renames nothing: `cyclone/<class>` stays an unknown class there, as does any `cyclone/<x>` whose `<x>`
+is not lowered (`cyclone/zl`, `cyclone/flush`), and hvcc's own `libs/cyclone` names (`cyclone/sinx~`) are untouched. An
+abstraction file `cyclone/<class>.pd` found on `-I` wins: the loader inlines it before the rename, so the box is the abstraction.
+
 **Order and parallelism.** `BT3 -> DE3`; `DE1 || DE2 || BT3`; `DE1, DE2 -> DE3 -> DE4 -> DE5 -> DE6 -> DE7`; `DE8` after DE6;
 `DE9 || DE6 || DE7`; DE10.. after DE5 and DE9. Pairs that must not share a cycle: DE3 and DE5 (both own `lower/build.rs`), DE4 and
 DE5 (the baselines), any two owners of `docs/DESIGN-compat.md`, `lower.rs`, `control.rs`. **The first DEL8 build task, DE1, shares
