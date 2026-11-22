@@ -165,10 +165,13 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    front end builds the box from hvcc's libs/pd/poly.pd, embedded verbatim (`crates/pdlang-front/src/hvcc_poly.pd`; a
    `poly.pd` found in the file's dir or on `-I` wins, as in hvcc), and the run-time queue lowers its body (a synchronous
    counting loop through a `spigot`, `$0-` voice tables written and read by control `tabwrite` / `tabread` across
-   canvases). test_poly is in `ctlvec-pdlang` and the 15 rows of `harness/testdata/poly-cycle270/` (voice allocation with
+   canvases). test_poly is in `ctlvec-pdlang` and the 16 rows of `harness/testdata/poly-cycle270/` (voice allocation with
    and without stealing, a repeated pitch, a note-off of a pitch not held, velocity 0, `stop`, `clear`, `poly 1 1`,
-   `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice) are gated
-   against hvcc's own traces in `paramvec`; the libpd and pdlang modes refuse the box as before. The notes that follow
+   `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
+   host parameters and an event) are gated against hvcc's own traces in `paramvec`; the libpd and pdlang modes refuse
+   the box as before. A host-fed `poly` whose patch also sends `clear` from a host event is refused by the run-time
+   queue as too large ("dispatch program is too large", inside `tabwrite`); with `stop` only, or load-driven, it
+   builds. The notes that follow
    are the measurements that led there. The counting loop is measured, not lowered
    (`harness/testdata/polycount-cycle223/`): fed at load with no signal consumer it already passes (the static
    schedule simulates the finite recursion, `pc223a`-`d`); fed from a host parameter, or into a `sig~`
