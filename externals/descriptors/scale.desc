@@ -1,0 +1,16 @@
+class              scale
+setup              scale_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/scale.c  sha256 4bb920b690c2e0aea960f394697c243a5c3f5853c7166f31a8882055cc47e4b6  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             c c:float c:float c:float c:float c:float
+outlets            c:list1
+methods            bang list classic(F)
+size               128
+heap_ctor          const 32
+heap_msg           16
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+sends              bang=0:1 list=0:1 classic=none

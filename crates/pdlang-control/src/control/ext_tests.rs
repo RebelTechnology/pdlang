@@ -47,7 +47,7 @@ fn shape(class: &str) -> (Vec<Let>, Vec<Let>) {
 }
 
 #[test]
-fn the_fifty_five_committed_descriptors_parse() {
+fn the_fifty_six_committed_descriptors_parse() {
     assert_eq!(
         ext_class_names(),
         vec![
@@ -96,6 +96,7 @@ fn the_fifty_five_committed_descriptors_parse() {
             "rminus~",
             "round~",
             "sampstoms~",
+            "scale",
             "scale~",
             "sinh",
             "split",
@@ -108,7 +109,7 @@ fn the_fifty_five_committed_descriptors_parse() {
             "zerox~"
         ]
     );
-    assert_eq!(DESCRIPTORS.len(), 55);
+    assert_eq!(DESCRIPTORS.len(), 56);
     for t in DESCRIPTORS {
         let c = parse_descriptor(t).unwrap();
         assert!(ext_class(&c.name).is_some());
@@ -164,7 +165,7 @@ fn every_lowered_external_has_an_embedded_descriptor_of_signal_lets_but_a_mixed_
 
 #[test]
 fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and_float_outlets() {
-    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 20);
+    assert_eq!(crate::control::PD_LOWERED_CONTROL_EXTERNALS.len(), 21);
     for name in crate::control::PD_LOWERED_CONTROL_EXTERNALS {
         let c = ext_class(name).unwrap_or_else(|| panic!("`{}` has no embedded descriptor", name));
         assert_eq!(c.name, name);
@@ -174,17 +175,18 @@ fn every_lowered_control_external_has_an_embedded_descriptor_of_control_lets_and
             "{}",
             name
         );
-        // every outlet sends a float, except `linedrive`'s one, which sends a list of two; `peak` and `trough` have three,
-        // `mean`, `poltocar`, `cartopol`, `split`, `maximum` and `minimum` two, the others one
+        // every outlet sends a float, except `linedrive`'s one, which sends a list of two, and `scale`'s, an untyped one
+        // that sends a list of one; `peak` and `trough` have three, `mean`, `poltocar`, `cartopol`, `split`, `maximum` and
+        // `minimum` two, the others one
         let outlets = match name {
             "peak" | "trough" => 3,
             "mean" | "poltocar" | "cartopol" | "split" | "maximum" | "minimum" => 2,
             _ => 1,
         };
-        let kind = if name == "linedrive" {
-            Let::Control(Some("list2".to_string()))
-        } else {
-            Let::Control(Some("float".to_string()))
+        let kind = match name {
+            "linedrive" => Let::Control(Some("list2".to_string())),
+            "scale" => Let::Control(Some("list1".to_string())),
+            _ => Let::Control(Some("float".to_string())),
         };
         assert_eq!(c.outlets, vec![kind; outlets], "{}", name);
         assert_eq!((c.clocks, c.emits_from_perform), (0, false), "{}", name);
@@ -378,7 +380,7 @@ fn the_list_outlet_bound_is_the_shims_outlet_hook_buffer() {
 }
 
 #[test]
-fn a_list_outlet_carries_its_length_two_to_sixty_four() {
+fn a_list_outlet_carries_its_length_one_to_sixty_four() {
     let with_outlet = |tok: &str| {
         parse_descriptor(&with_line(
             text_of("linedrive"),
@@ -401,16 +403,23 @@ fn a_list_outlet_carries_its_length_two_to_sixty_four() {
         with_outlet("c:list64").unwrap().outlets[0].list_len(),
         Some(64)
     );
-    // a length past the shim's outlet hook buffer (64), a one-atom list, no length, a zero or non-decimal one are refused
+    // a list of one is a length too (`scale`'s outlet: what a float or a bang in sends)
+    assert_eq!(
+        with_outlet("c:list1").unwrap().outlets[0].list_len(),
+        Some(1)
+    );
+    let s = ext_class("scale").unwrap();
+    assert_eq!(s.outlets[0].list_len(), Some(1));
+    // a length past the shim's outlet hook buffer (64), no length, a zero or non-decimal one are refused
     for bad in [
-        "c:list65", "c:list1", "c:list0", "c:list", "c:list02", "c:list+2", "c:list2x", "c:listx",
+        "c:list65", "c:list0", "c:list", "c:list02", "c:list01", "c:list+2", "c:list2x", "c:listx",
         "c:list-2",
     ] {
         assert_eq!(
             with_outlet(bad).unwrap_err(),
             format!(
                 "descriptor of `linedrive`: key `outlets`: malformed list outlet `{}` (expected `c:list<N>`, N the atoms of \
-                 every list it sends, 2 to 64)",
+                 every list it sends, 1 to 64)",
                 bad
             )
         );
@@ -805,7 +814,7 @@ fn with_sends(class: &str, line: &str) -> Result<ExtClass, String> {
 
 /// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
 /// on the state the object holds). `split` sends from one of its two outlets on each call, and its bound adds both.
-const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 25] = [
+const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 26] = [
     ("accum", Some(1)),
     ("acos", Some(1)),
     ("acosh", Some(1)),
@@ -825,6 +834,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 25] = [
     ("poltocar", Some(2)),
     ("rdiv", Some(1)),
     ("rminus", Some(1)),
+    ("scale", Some(1)),
     ("sinh", Some(1)),
     ("split", Some(2)),
     ("trough", Some(3)),
@@ -836,7 +846,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 25] = [
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 65);
+    assert_eq!(all.len(), 66);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));
@@ -1023,5 +1033,45 @@ fn a_class_without_a_sends_line_has_no_bound_and_unbounded_counts_have_none_eith
     assert_eq!(
         c.sends.unwrap()[2].outlets,
         vec![(0, SendCount::Bounded(1)), (1, SendCount::Bounded(2))]
+    );
+}
+
+/// `scale`: up to five creation floats set its five `floatinlet_new` inlets, a `list` method scales every float it gets
+/// and sends as many (so the outlet is a `list1` and a list of more floats is not lowered), its message heap is the
+/// 16 bytes of the new buffer a resize allocates before it frees the old one.
+#[test]
+fn scale_is_a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets() {
+    let c = ext_class("scale").unwrap();
+    let float_inlet = Let::Control(Some("float".to_string()));
+    assert_eq!(c.creation, vec![CreationType::Gimme]);
+    assert_eq!(
+        c.inlets,
+        vec![
+            Let::Control(None),
+            float_inlet.clone(),
+            float_inlet.clone(),
+            float_inlet.clone(),
+            float_inlet.clone(),
+            float_inlet
+        ]
+    );
+    assert_eq!(c.outlets, vec![Let::Control(Some("list1".to_string()))]);
+    assert_eq!(c.methods, vec!["bang", "list", "classic"]);
+    assert_eq!((c.heap_ctor, c.heap_msg), (SizeRule::Const(32), 16));
+    assert_eq!(c.messages_per_call(), Some(1));
+    assert!(c.sends_the_list_it_got());
+    // no other class is one: `linedrive` sends a list of two, `choice` and `maximum` have a list method and float outlets
+    for other in ["linedrive", "choice", "maximum", "mean", "peak", "atanh"] {
+        assert!(
+            !ext_class(other).unwrap().sends_the_list_it_got(),
+            "{}",
+            other
+        );
+    }
+    // up to five numbers, any more are read and dropped by the class itself (A_GIMME)
+    assert_eq!(c.check_creation(&[]), Ok(0));
+    assert_eq!(
+        c.check_creation(&[num(0.0), num(10.0), num(0.0), num(100.0), num(2.0)]),
+        Ok(0)
     );
 }

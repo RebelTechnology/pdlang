@@ -42,7 +42,8 @@ acosh:cyclone/control/acosh.c asinh:cyclone/control/asinh.c atanh:cyclone/contro
 sinh:cyclone/control/sinh.c rdiv:cyclone/control/rdiv.c rminus:cyclone/control/rminus.c mean:cyclone/control/mean.c
 accum:cyclone/control/accum.c peak:cyclone/control/peak.c trough:cyclone/control/trough.c
 poltocar:cyclone/control/poltocar.c cartopol:cyclone/control/cartopol.c split:cyclone/control/split.c
-maximum:cyclone/control/maximum.c minimum:cyclone/control/minimum.c linedrive:cyclone/control/linedrive.c"
+maximum:cyclone/control/maximum.c minimum:cyclone/control/minimum.c linedrive:cyclone/control/linedrive.c
+scale:cyclone/control/scale.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then
