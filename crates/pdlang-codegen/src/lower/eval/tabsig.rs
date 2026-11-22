@@ -442,6 +442,17 @@ pub(in crate::lower) fn hv_table(
             ),
         ));
     }
+    hv_table_of(patch, reader, &name)
+}
+
+/// hvcc mode's table `name` for `reader` (a reader class, or a `tabplay~` that Pd's rules lower in hvcc mode): its points
+/// and the one message-driven `tabwrite~` that writes it, with hvcc's table and writer checks.
+fn hv_table_of(
+    patch: &Patch,
+    reader: &pdparse::Node,
+    name: &str,
+) -> Result<(Rc<[f32]>, Option<usize>), String> {
+    let name = name.to_string();
     // Cycle 165 (w1-hvtabwrite): one hvcc-mode `tabwrite~` may write the table (checked by [`hv_tabw_table`]): a
     // message-driven one's run-time slot is read; one no message reaches never writes (the table is read-only).
     let tw = patch
@@ -3468,6 +3479,12 @@ pub(in crate::lower) fn pd_tabplay(
             "it is inside a sub-patch or abstraction (a tabplay~ inside a signal sub-patch is not lowered)",
         ));
     }
+    // hvcc mode: the table as hvcc's own table and writer rules lower it (a message-driven `tabwrite~` writes a
+    // run-time slot, read from the writer's cells).
+    if !patch.compat.follows_pd() {
+        let (data, writer) = hv_table_of(patch, src, &name)?;
+        return Ok((data, writer.map(|w| (w, 0.0))));
+    }
     // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is played from its
     // queue cells, as `pd_table_w` does for `tabread~`.
     if let Some((_, _, len)) = mtabs.iter().find(|(t, _, _)| *t == name) {
@@ -3520,12 +3537,15 @@ fn cvtt_i64<'ctx>(
 /// sample's signal). `cmd` is its three queue cells: the list's onset, its length and the command (0 none, 1 the list
 /// method, 2 `stop`; the last message of the sample wins, as each method overwrites the phase). The command is
 /// cleared. An onset of 2^31 or more (Pd's `(int)start` is out of the table's range: Pd reads outside the array) is
-/// not modelled: the player stays silent.
+/// not modelled: the player stays silent. `tick`: in hvcc mode the queue delivers a message at its own sample, while
+/// Pd runs it at the start of the 64-sample tick that holds its time; the command then waits in its cells until the
+/// sample for which `tick` (an i1) is true. `None` in the pd modes, whose queue delivers at tick starts.
 pub(in crate::lower) fn tabplay_apply<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     base: PointerValue<'ctx>,
     cmd: PointerValue<'ctx>,
+    tick: Option<IntValue<'ctx>>,
     nm: &str,
 ) {
     use inkwell::FloatPredicate as F;
@@ -3547,12 +3567,20 @@ pub(in crate::lower) fn tabplay_apply<'ctx>(
     let flag = ldf(fp, "flag");
     let on = ldf(cell(0, &format!("{}_onp", nm)), "on");
     let len = ldf(cell(1, &format!("{}_lenp", nm)), "len");
-    let play = builder
+    let mut play = builder
         .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_play", nm))
         .unwrap();
-    let stop = builder
+    let mut stop = builder
         .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_stop", nm))
         .unwrap();
+    if let Some(t) = tick {
+        play = builder
+            .build_and(play, t, &format!("{}_playt", nm))
+            .unwrap();
+        stop = builder
+            .build_and(stop, t, &format!("{}_stopt", nm))
+            .unwrap();
+    }
     let s0 = cvtt_i64(builder, i64t, on, &format!("{}_s", nm));
     let sneg = builder
         .build_int_compare(I::SLT, s0, i64t.const_zero(), &format!("{}_sneg", nm))
@@ -3624,7 +3652,14 @@ pub(in crate::lower) fn tabplay_apply<'ctx>(
         .into_int_value();
     builder.build_store(php, ph1).unwrap();
     builder.build_store(limp, lim1).unwrap();
-    builder.build_store(fp, f32t.const_zero()).unwrap();
+    let flag1 = match tick {
+        Some(t) => builder
+            .build_select(t, f32t.const_zero(), flag, &format!("{}_flag1", nm))
+            .unwrap()
+            .into_float_value(),
+        None => f32t.const_zero(),
+    };
+    builder.build_store(fp, flag1).unwrap();
 }
 
 /// Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~`'s phase word (Pd's `d_phase`) in its slot at `base`, now.

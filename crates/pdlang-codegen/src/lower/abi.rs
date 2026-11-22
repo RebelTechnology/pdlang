@@ -594,14 +594,30 @@ pub(super) fn emit_block_loop<'ctx>(
                 }
                 // Cycle 149 (w1-tabplay, pd modes): a command the queue left for a `tabplay~` during this sample's due
                 // messages sets its phase and limit before the sample's signal (Pd runs a message before the tick's DSP).
+                // hvcc mode's queue delivers a message at its own sample: a `tabplay~` command waits for the next tick
+                // start (a multiple of 64 samples), where Pd runs it.
                 for (i, (node, slot)) in g.tab_ps.iter().enumerate() {
                     if let Some((_, w)) = q.tabp_words.iter().find(|(n, _)| n == node) {
+                        let tabp_tick = q.pd.is_none().then(|| {
+                            let lo = builder
+                                .build_and(now_v, i32t.const_int(63, false), "tabp.lo")
+                                .unwrap();
+                            builder
+                                .build_int_compare(
+                                    IntPredicate::EQ,
+                                    lo,
+                                    i32t.const_zero(),
+                                    "tabp.tick",
+                                )
+                                .unwrap()
+                        });
                         let cp = qwc(builder, q.base, *w, &format!("tabp{}_cmd", i));
                         super::eval::tabsig::tabplay_apply(
                             module,
                             builder,
                             lops[*slot].ym_ptr,
                             cp,
+                            tabp_tick,
                             &format!("tabp{}", i),
                         );
                     }
@@ -1491,7 +1507,13 @@ pub(super) fn emit_block_loop<'ctx>(
     // `pd_sigctl_order` (Pd's DSP order), with ts = this sample + 1. Each queues its clock at the tick's last sample
     // at Pd's time A (it runs at the next tick start), so the calls' order is the clocks' order, as in Pd.
     if let (Some(cl), Some(now)) = (ctl, now_cur) {
-        if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_some()) {
+        // hvcc mode has only the `tabplay~` done clocks here (its env~ kernels are called above): the order list holds
+        // nothing else.
+        if let Some(q) = cl
+            .queue
+            .as_ref()
+            .filter(|q| q.pd.is_some() || !q.tabpd_fns.is_empty())
+        {
             if !q.thr_fns.is_empty()
                 || !q.env_fns.is_empty()
                 || !q.tabpd_fns.is_empty()

@@ -22,7 +22,8 @@ use super::{
     q_phasor_target, q_print_class, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target,
     q_tabsel_target, q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells,
     random_seed_map, raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
-    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs, thr_args,
+    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, tabplay_done_outlet,
+    table_defs, thr_args,
     timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of,
     uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet, HostLess,
     InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl, Sim, TState, TableDef,
@@ -225,7 +226,12 @@ impl ControlPlan {
         // run-time queue on every control route too (hvcc's libs/pd/tabwrite~.pd is control objects, a `__delay` and
         // `__tabwrite_stoppable~f`, all run from hvcc's one message queue): no earlier hvcc-mode plan had one (the
         // class was refused).
-        if !patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_hv_tabw_target(patch, n)) {
+        if !patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| q_hv_tabw_target(patch, n) || q_tabplay_target(patch, n))
+        {
             return hv_tabw_queue_plan(patch);
         }
         // Cycle 154 (w1-value, D5): a libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
@@ -1034,7 +1040,9 @@ impl ControlPlan {
         // Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~` no message drives (none reaches this static schedule's
         // patches otherwise: `tabw_queue_plan`) never plays, so its done outlet never sends (Pd: no clock is set
         // while `npoints <= phase`): its connections are dropped.
-        if patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet) {
+        if (patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet))
+            || tabplay_done_outlet(s, e.src_outlet)
+        {
             return Ok(());
         }
         if !is_signal_obj(s) && e.src_node == e.dst_node && !(s.name == "del" || s.name == "delay")
@@ -2429,12 +2437,15 @@ fn hv_tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         let (Some(s), Some(d)) = (patch.node(e.src_node), patch.node(e.dst_node)) else {
             continue;
         };
-        let ok = if is_signal_obj(s) == is_signal_obj(d) {
+        // A `tabplay~`'s done outlet carries messages, as Pd's does.
+        let s_sig = is_signal_obj(s) && !tabplay_done_outlet(s, e.src_outlet);
+        let ok = if s_sig == is_signal_obj(d) {
             true
-        } else if is_signal_obj(s) {
+        } else if s_sig {
             q_snap_node(patch, s)
         } else {
             (q_hv_tabw_target(patch, d) && e.dst_inlet == 0)
+                || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
                 || q_sig_target(patch, d)
                 || q_snap_node(patch, d)
                 || q_line_target(patch, d)

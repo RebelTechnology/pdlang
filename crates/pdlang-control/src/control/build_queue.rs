@@ -2852,8 +2852,19 @@ fn bq_hv_tabw_nodes(p: &mut Patch, meta: &mut BqMeta, origin: &mut SynOrigin) {
 /// ([`tabw_ctl_src`]) or, in libpd / pdlang mode, a `tabplay~`'s right (done) outlet (Pd's `outlet_new(&s_bang)`).
 pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
     p.node(e.src_node)
-        .map(|s| tabw_ctl_src(s) || (p.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet)))
+        .map(|s| {
+            tabw_ctl_src(s)
+                || (p.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet))
+                || tabplay_done_outlet(s, e.src_outlet)
+        })
         .unwrap_or(false)
+}
+
+/// Is outlet `o` of `s` a `tabplay~`'s right (done) outlet? It carries messages in every compat mode: hvcc mode
+/// lowers `tabplay~` as vanilla Pd's class too (a vanilla row of `docs/DESIGN-compat.md`), so its done bang is
+/// Pd's `outlet_new(&s_bang)` there as well.
+pub(crate) fn tabplay_done_outlet(s: &Node, o: usize) -> bool {
+    s.kind == NodeKind::Object && s.name == "tabplay~" && o == 1
 }
 
 /// Cycle 150 (w1-tabplaydone): outlet `o` of the `~` object `s` that carries messages in libpd / pdlang mode although
@@ -2881,8 +2892,7 @@ pub(crate) fn q_tabplay_done(p: &Patch, n: &Node) -> bool {
 /// (`QueuePlan::tabp_cells`) and the signal side applies it to the player's phase and limit. hvcc mode: never
 /// (`tabplay~` keeps its refusal there). Cycle 150: its own done outlet is a control edge too (a loop).
 pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd()
-        && n.kind == NodeKind::Object
+    n.kind == NodeKind::Object
         && n.name == "tabplay~"
         && p.edges
             .iter()
