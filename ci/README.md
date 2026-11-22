@@ -485,7 +485,10 @@ sysroot's libc debug sections).
   the class lists of a `... is driven by `<class>`, expected <list> (<list> scope)` refusal (they grow
   with each newly lowered class) counts as identical, and the summary's `same-errlist=N` says how many;
   `harness/test_irdiff_mode.sh` (fake pdlang binaries, `quick`) checks it and the prefix match. Exit 0 identical, 1 some row differs,
-  2 outside the image or a binary that does not run. `bash harness/irdiff_mode.sh --tag [--sel REGEX
+  2 outside the image or a binary that does not run. `--base-tree DIR` (one-mode form; DIR a worktree of the
+  base commit) labels the rows DIR lacks `tag=new` and prints `base-tree DIR: new-rows=<n> differing-new=<k>
+  differing-outside-new=<m>` after the summary; it exits 0 iff m=0, so a task that adds probes states its
+  result as `differing-outside-new=0`. `bash harness/irdiff_mode.sh --tag [--sel REGEX
   | --all] PATCH...` prints only the tags (any host, no pdlang). `--modes A,B` compares two mode specs
   (`mode[+flag...]`) on one pdlang: a flag is `-f<flag>` (`hvcc+fast-math`), the inexact flags keep their
   name with the `f` optional (`pdlang+fmath=host` and `pdlang+math=host` are `-fmath=host`), as
