@@ -229,7 +229,12 @@ impl<'a> Sim<'a> {
         // the left inlet got (0 at creation). hvcc ignores the bang (C3: hvcc mode unchanged).
         if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) {
             let f1 = self.pd_binop_f1.get(&node).copied().unwrap_or(0.0);
-            let r = binop_eval_raw(op, f1, k).map_err(|e| cerr(n, &e))?;
+            let (a, b) = if super::ops::pd_bang_swaps(op) {
+                (k, f1)
+            } else {
+                (f1, k)
+            };
+            let r = binop_eval_raw(op, a, b).map_err(|e| cerr(n, &e))?;
             if r.is_nan() && !self.nan_only_compared(node) {
                 return Err(cerr(n, &binop_nan_text(op, f1, k)));
             }
