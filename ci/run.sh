@@ -2299,7 +2299,11 @@ externals_pd () {
 # without libc stdio (`-DPDSHIM_NO_STDIO`, `-Werror`: externals/build.sh): `nm -u` over it must name none of vsnprintf,
 # snprintf, printf, puts, putchar, malloc, free, _write, _read, _close, _lseek, _sbrk, fopen (`--specs=nosys.specs` of the
 # link hides an undefined syscall, so the link alone proves nothing), and `nm -S` of its shim object gives the state `S`
-# below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch). harness/test_pdshim_fmt.c compiles
+# below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch). harness/ext_pool_check.sh then measures
+# the use of the 56 lowered classes in one shim (object pool, symbols and their characters, methods of a class, signals and
+# chain words of an instance) and fails naming a pool whose use is above the -D value of the arm case of
+# externals/build.sh; its table is in the leg's output, and its --self-test (a pool one below its use, a class of size 900)
+# must fail naming the pool. harness/test_pdshim_fmt.c compiles
 # the shim's own formatter on the host and compares it with vsnprintf. Not a vs-libpd leg: the classes' own audio
 # against libpd is externals-pd's.
 EXTLIB_PROBES="${EXTLIB_PROBES:-$HARNESS/testdata/extlib-cycle258}"
@@ -2368,6 +2372,14 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
   echo "extlib: arm pdshim.o: S (the shim's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
   [ "$s_size" -lt 100000 ] || fail "extlib: the arm shim's state is $s_size bytes, not below 100000"
 
+  say "extlib: the lowered classes fit the pools of the arm library (harness/ext_pool_check.sh, and its self-test)"
+  sh "$HARNESS/ext_pool_check.sh" > "$w/ext_pool_check.log" 2>&1; rc=$?
+  cat "$w/ext_pool_check.log"
+  [ "$rc" = 0 ] || fail "extlib: a lowered class outgrows a pool of the arm library (harness/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
+  sh "$HARNESS/ext_pool_check.sh" --self-test > "$w/ext_pool_selftest.log" 2>&1; rc=$?
+  tail -n 1 "$w/ext_pool_selftest.log"
+  [ "$rc" = 0 ] || { cat "$w/ext_pool_selftest.log"; fail "extlib: the self-test of harness/ext_pool_check.sh failed"; }
+
   say "extlib: each patch of $EXTLIB_PROBES, native vs wasm32 under wasmtime (bit for bit)"
   for p in "$EXTLIB_PROBES"/*.pd; do
     b=$(basename "$p" .pd)
@@ -2410,7 +2422,7 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
   printf '#include "%s"\nint main(void) { return 0; }\n' "$w/avg_nat.h" > "$w/hdr.c"
   gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the avg~ patch is not C"
   echo "extlib wall time: $(( $(date +%s) - t0 )) s"
-  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the shim's formatter equals vsnprintf; the avg~ patch links for thumbv7em; -emit-header names the externals)"
+  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the lowered classes fit the arm pools (ext_pool_check.sh); the shim's formatter equals vsnprintf; the avg~ patch links for thumbv7em; -emit-header names the externals)"
 }
 
 extlib () {
