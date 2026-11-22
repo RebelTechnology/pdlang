@@ -2461,3 +2461,93 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     }
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
 }
+
+/// `phasor~ -> [<scale>] -> *~ 0.1 -> dac~`, the box spelled as `scale`.
+fn scale_patch(scale: &str) -> String {
+    format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 {};\n#X obj 30 110 *~ 0.1;\n\
+         #X obj 30 150 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
+        scale
+    )
+}
+
+/// A box spelled `cyclone/<class>` of a lowered external is the class in the pd modes: the prefixed signal patch compiles
+/// to the object the plain one does.
+#[test]
+fn a_cyclone_prefixed_signal_external_compiles_in_the_pd_modes() {
+    let d = Dir::new("cyclone_prefix_sig");
+    let prefixed = d.write("a.pd", &scale_patch("cyclone/scale~ 0 1 -1 1"));
+    let plain = d.write("b.pd", &scale_patch("scale~ 0 1 -1 1"));
+    for mode in ["libpd", "pdlang"] {
+        let fc = format!("-fcompat={}", mode);
+        let (rc, out, err) = drive(&[&fc, &prefixed, "-o", &d.p("a.o")]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(out.is_empty() && err.is_empty(), "{} {}", out, err);
+        let ir = |p: &str| drive(&[&fc, "-S", "-emit-llvm", "-o", "-", p]);
+        let (rc_a, ir_a, _) = ir(&prefixed);
+        let (rc_b, ir_b, _) = ir(&plain);
+        assert_eq!((rc_a, rc_b), (0, 0), "{}", mode);
+        assert_eq!(ir_a, ir_b, "{}", mode);
+        assert!(ir_a.contains("scale~"), "{}", ir_a);
+    }
+}
+
+/// hvcc mode has no C externals and no rename: the prefixed name is unknown there as written.
+#[test]
+fn a_cyclone_prefixed_signal_external_is_unknown_in_hvcc_mode() {
+    let d = Dir::new("cyclone_prefix_sig_hvcc");
+    let pd = d.write("a.pd", &scale_patch("cyclone/scale~ 0 1 -1 1"));
+    let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("a.o")]);
+    assert_eq!(rc, 1, "{}", err);
+    assert!(out.is_empty());
+    assert!(
+        err.contains("a.pd:3:14: error: unknown object class 'cyclone/scale~'"),
+        "{}",
+        err
+    );
+}
+
+/// The control class `cosh`, spelled `cyclone/cosh`, is the class in the pd modes and unknown as written in hvcc mode.
+#[test]
+fn a_cyclone_prefixed_control_external_compiles_in_the_pd_modes_only() {
+    let d = Dir::new("cyclone_prefix_ctl");
+    let prefixed = d.write("a.pd", &control_ext_patch("cyclone/cosh"));
+    let plain = d.write("b.pd", &control_ext_patch("cosh"));
+    for mode in ["libpd", "pdlang"] {
+        let fc = format!("-fcompat={}", mode);
+        let (rc, _, err) = drive(&[&fc, &prefixed, "-o", &d.p("a.o")]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        let ir = |p: &str| drive(&[&fc, "-S", "-emit-llvm", "-o", "-", p]).1;
+        assert_eq!(ir(&prefixed), ir(&plain), "{}", mode);
+    }
+    let (rc, _, err) = drive(&["-fcompat=hvcc", &prefixed, "-o", &d.p("a.o")]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("a.pd:6:15: error: unknown object class 'cyclone/cosh'"),
+        "{}",
+        err
+    );
+}
+
+/// A `cyclone/<x>` that is no lowered external keeps today's text in every mode, naming the box as written.
+#[test]
+fn a_cyclone_prefixed_name_that_is_not_lowered_keeps_its_text() {
+    let d = Dir::new("cyclone_prefix_other");
+    for class in ["cyclone/zl", "cyclone/flush"] {
+        let pd = d.write("a.pd", &control_ext_patch(class));
+        for mode in ["hvcc", "libpd", "pdlang"] {
+            let (rc, _, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("a.o")]);
+            assert_eq!(rc, 1, "{} {}", mode, class);
+            assert!(
+                err.contains(&format!(
+                    "a.pd:6:15: error: unknown object class '{}'",
+                    class
+                )),
+                "{} {}: {}",
+                mode,
+                class,
+                err
+            );
+        }
+    }
+}

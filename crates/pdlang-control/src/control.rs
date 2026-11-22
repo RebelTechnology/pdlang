@@ -99,8 +99,8 @@ mod expand;
 use expand::*;
 mod desugar;
 pub use desugar::{
-    binop_arg_warnings, check_cyclone_bitwise_lets, check_pow_lets, desugar_gui,
-    drop_cyclone_bitwise_messages, drop_plain_inlet_messages, else_knob_as_knob,
+    binop_arg_warnings, check_cyclone_bitwise_lets, check_pow_lets, cyclone_prefixed_external,
+    desugar_gui, drop_cyclone_bitwise_messages, drop_plain_inlet_messages, else_knob_as_knob,
     expand_clip_controls, expand_lop_controls, insert_binop_vars, insert_cyclone_cmp_vars,
 };
 pub(in crate::control) use desugar::{expand_values, observable_values};
