@@ -204,10 +204,41 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     let p = else_knob_rename(patch);
     if patch.compat.follows_pd() {
-        pd_class_aliases(&p)
+        pd_class_aliases(&cyclone_prefix_rename(&p))
     } else {
         p
     }
+}
+
+/// The class a box spelled `cyclone/<class>` stands for in libpd / pdlang mode: `<class>` when it is a lowered C
+/// external ([`is_lowered_external`]), as a patch set that spells its cyclone boxes with the library prefix means it.
+/// Any other `cyclone/<x>` (`cyclone/zl`, an abstraction of hvcc's `libs/cyclone` such as `cyclone/sinx~`) is `None`:
+/// it keeps the name as written.
+pub fn cyclone_prefixed_external(class: &str) -> Option<&str> {
+    class
+        .strip_prefix("cyclone/")
+        .filter(|c| super::is_lowered_external(c))
+}
+
+/// libpd / pdlang mode: every object box `cyclone/<class>` with a lowered `<class>` takes the name `<class>`
+/// ([`cyclone_prefixed_external`]); creation arguments and connections stay. A patch without one is returned unchanged.
+fn cyclone_prefix_rename(patch: &Patch) -> Patch {
+    let renamed = |n: &Node| -> Option<String> {
+        if n.kind != NodeKind::Object {
+            return None;
+        }
+        cyclone_prefixed_external(&n.name).map(str::to_string)
+    };
+    if !patch.nodes.iter().any(|n| renamed(n).is_some()) {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    for n in p.nodes.iter_mut() {
+        if let Some(to) = renamed(n) {
+            n.name = to;
+        }
+    }
+    p
 }
 
 fn else_knob_rename(patch: &Patch) -> Patch {
@@ -2514,3 +2545,7 @@ mod desugar_popmenu_tests;
 #[cfg(test)]
 #[path = "desugar/guialias_tests.rs"]
 mod guialias_tests;
+
+#[cfg(test)]
+#[path = "desugar_prefix_tests.rs"]
+mod prefix_tests;
