@@ -1154,7 +1154,7 @@ fn first_call_args(q: &QueuePlan) -> Vec<f32> {
             QStmt::ExtCall { args, .. } => Some(
                 args.iter()
                     .map(|a| match a {
-                        QV::K(x) => *x as f32,
+                        QV::K(x) => *x,
                         other => panic!("not a constant: {:?}", other),
                     })
                     .collect(),
