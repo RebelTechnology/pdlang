@@ -322,8 +322,8 @@ call stack. Per record (quotes `harness/testdata/abstractions-cycle48/hvcc_quote
 
 **Refused (positioned, rc 15), because not modelled:** an abstraction the control flattening cannot inline (a signal
 object, array, `#X coords` or graph inside it or in a sub-canvas: S5); recursion (hvcc fails on it, measured); an
-unresolvable `$N` in an `@hv_obj` restore (hvcc passes `None` = default); a missing `$N` in a file with `@hv_arg`
-defaults; an atom holding both `$1` and `$10` (hvcc's replacement order is a Python set's); a creation argument that is
+unresolvable `$N` in an `@hv_obj` restore (hvcc passes `None` = default); a missing `$N` in a file whose `@hv_arg` defaults are not all root-canvas, optional `int` ones (those take hvcc's
+default: the embedded `poly.pd` relies on it); an atom holding both `$1` and `$10` (hvcc's replacement order is a Python set's); a creation argument that is
 not one plain atom (space, backslash, `$`, `;`, `,`); a user `NAME.pd` in a search path where NAME is a class an hvcc
 library abstraction looks up outside its own dir (it would change that library: the `HVCC_LIB_COST` fall-through list);
 a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`). **Ownership hold:** the args of
@@ -1046,7 +1046,7 @@ then MATCHES is measured when that step runs, not claimed here.
   command line (hvcc joins a relative `-path` onto `search_paths[0]` a second time, so with a RELATIVE root path hvcc's own
   declare lookup goes wrong — pdlang uses the root's directory once); a `ParseError` from the inlined (virtual) text carries
   virtual record numbers (none seen); `HVCC_LIB_COST` is valid for the pinned hvcc only (regenerate with `gen_libcost.py`
-  on a new pin); `@hv_arg` abstractions are refused (a SIGNAL abstraction is inlined since cycle 62 where the S5 rule
+  on a new pin); `@hv_arg` abstractions are refused unless their defaults are root-canvas optional `int`s (a SIGNAL abstraction is inlined since cycle 62 where the S5 rule
   holds, §2.14; a GOP one since cycle 65, an array one since cycle 101, §2.19). `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
   text, so a record ending in `\ ` (0 in the corpus) loses that space as before. The S2 proof covers the files the container mounts; the 3 OwlProgram files were
   not run in cycle 46 (cycle 45 tokenized a scratch snapshot of them).

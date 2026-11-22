@@ -1242,7 +1242,7 @@ impl ControlPlan {
             // priority `depth * 1000 - instance` orders by depth first ONLY while two
             // instance numbers differ by < 1000. pd2hv counts one instance per
             // receive-family object, and every such object is (or is expanded from) one
-            // node here (the only libs/pd class with more, poly.pd, is not lowered), so
+            // node here (the only libs/pd class with more is poly.pd, whose instances are counted the same way), so
             // fewer than 1000 nodes keeps every difference < 1000.
             if patch.nodes.len() >= 1000 {
                 return Err(cerr(
