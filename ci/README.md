@@ -218,8 +218,9 @@ In order, each leg failing the tier:
   (the six in `TABPLAY_HV_SKIP` are left out: none is a `tabplay~` cause): audible and at least 90 dB vs libpd, the
   five p150 traces line-exact.
 - **vanobj-pd**: vanilla objects (`value`, `switch~`, the `array` subcommands, tables written at run
-  time, `set` re-targeting, `bang~`, `vsnapshot~`, and `print~` in the `p260` rows: its nine console lines
-  per armed tick, line-exact with libpd's) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
+  time, `set` re-targeting, `bang~`, `vsnapshot~`, `print~` in the `p260` rows: its nine console lines
+  per armed tick, line-exact with libpd's, and a table class inside a plain signal sub-patch in the `p286` rows:
+  `tabwrite~`, `tabread~`, `tabread4~`, `tabreceive~`, the reader run before the writer) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
   needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
 - **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) and
