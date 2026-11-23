@@ -688,24 +688,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                     ));
                 }
             };
-            tmpl(
-                vec![
-                    TObj::Inlet(0),
-                    TObj::Outlet(0),
-                    TObj::Inlet(1),
-                    os(HV_LIST, &[ty.as_str()]),
-                    TObj::Outlet(1),
-                    TObj::Outlet(2),
-                    TObj::Skip,
-                ],
-                &[
-                    (0, 0, 3, 0),
-                    (2, 0, 3, 1),
-                    (3, 0, 1, 0),
-                    (3, 1, 4, 0),
-                    (3, 2, 5, 0),
-                ],
-            )
+            list_tmpl(vec![Arg::Sym(ty)])
         }
         // Cycle 44: libs/pd/until.pd, object for object (file indices 0..18) and
         // connection for connection (file order). Inlets by x: obj 0 (x39) = 0,
@@ -878,11 +861,43 @@ pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, String> {
     ))
 }
 
+/// libs/pd/list.pd's graph: inlet 0 and 1 into one `__list` node whose outlets 0 / 1 / 2 are the object's. `args` are
+/// the node's arguments: the type, then (`list prepend` in the pd modes only) the creation atoms.
+fn list_tmpl(args: Vec<Arg>) -> Tmpl {
+    tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Outlet(0),
+            TObj::Inlet(1),
+            TObj::Obj(HV_LIST.to_string(), args),
+            TObj::Outlet(1),
+            TObj::Outlet(2),
+            TObj::Skip,
+        ],
+        &[
+            (0, 0, 3, 0),
+            (2, 0, 3, 1),
+            (3, 0, 1, 0),
+            (3, 1, 4, 0),
+            (3, 2, 5, 0),
+        ],
+    )
+}
+
 /// Cycle 116 (w1-pdrandom): the expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
 /// Pd's `random` there, [`expansion`] otherwise.
 pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
+    }
+    // `list prepend <atoms>` in the pd modes: Pd's `list_prepend_new` (x_list.c) stores the creation atoms as the
+    // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them).
+    if pd && n.kind == NodeKind::Object && n.name == "list" {
+        if let [Arg::Sym(s), _, ..] = n.args.as_slice() {
+            if s == "prepend" {
+                return Ok(Some(list_tmpl(n.args.clone())));
+            }
+        }
     }
     if pd && n.kind == NodeKind::Object {
         if let Some(prim) = pd_acoustic_prim(&n.name) {

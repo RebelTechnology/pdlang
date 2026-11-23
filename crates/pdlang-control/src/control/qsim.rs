@@ -15,7 +15,7 @@ use super::{
     Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom,
     PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt, QTarget, SynOrigin, UnOp,
     HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL,
-    HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
+    HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
     HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
     HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL,
     HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
@@ -45,6 +45,49 @@ pub(super) fn list_operand(msg: &[QAtom]) -> Option<QV> {
     }
 }
 
+/// `cList_trim` (HvControlList.c:72-94) on a run-time message: a leading `list` / `symbol` is dropped (a lone one
+/// leaves a bang).
+fn q_list_trim(m: &[QAtom]) -> Vec<QAtom> {
+    match m.first() {
+        Some(QAtom::Sym(s)) if s == "list" || s == "symbol" => {
+            if m.len() <= 1 {
+                vec![QAtom::Bang]
+            } else {
+                m[1..].to_vec()
+            }
+        }
+        _ => m.to_vec(),
+    }
+}
+
+/// `cList_combine_lists` (:43-69): a, then b, a lone bang contributing nothing; nothing at all gives a bang.
+fn q_list_combine(a: &[QAtom], b: &[QAtom]) -> Vec<QAtom> {
+    let empty = |x: &[QAtom]| x.len() == 1 && x[0] == QAtom::Bang;
+    let mut n = Vec::new();
+    if !empty(a) {
+        n.extend_from_slice(a);
+    }
+    if !empty(b) {
+        n.extend_from_slice(b);
+    }
+    if n.is_empty() {
+        n.push(QAtom::Bang);
+    }
+    n
+}
+
+/// `cList_untrim` (:109-126): a list whose element 0 is a symbol gets `symbol` (one element) or `list` in front.
+fn q_list_untrim(m: &[QAtom]) -> Vec<QAtom> {
+    if matches!(m.first(), Some(QAtom::Sym(_))) {
+        let tag = if m.len() == 1 { "symbol" } else { "list" };
+        let mut n = vec![QAtom::Sym(tag.to_string())];
+        n.extend_from_slice(m);
+        n
+    } else {
+        m.to_vec()
+    }
+}
+
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
@@ -65,6 +108,10 @@ pub(super) struct QSim<'a> {
     pub(super) cell_of: HashMap<usize, u32>,
     /// Cycle 54: `__pack`'s element cells, per (node, element).
     pub(super) pack_cells: HashMap<(usize, usize), u32>,
+    /// A pd-mode `list prepend`'s stored list as of the code generated so far (absent = its creation atoms), and the
+    /// ones a left-inlet dispatch has already been generated for ([`QSim::pd_list_prepend_q`]).
+    pub(super) lprep: HashMap<usize, Vec<QAtom>>,
+    pub(super) lprep_used: HashSet<usize>,
     /// Cycle 138 (w1-qexpr): each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
     pub(super) expr_cells: HashMap<usize, u32>,
     /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
@@ -1393,6 +1440,12 @@ impl<'a> QSim<'a> {
         if nm == HV_TABWRITE {
             return self.send_hv_tabwrite(node, n, inlet, msg, out);
         }
+        if nm == HV_LIST
+            && self.p.compat.follows_pd()
+            && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "prepend")
+        {
+            return self.pd_list_prepend_q(node, n, inlet, msg, out, depth);
+        }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
         }
@@ -1788,6 +1841,101 @@ impl<'a> QSim<'a> {
             };
         }
         unreachable!("send_hv_prim: not an hvcc control primitive")
+    }
+
+    /// `list prepend` in the pd modes (`__list` of type `prepend`; x_list.c `list_prepend_list` / `_anything`): the
+    /// left inlet sends stored ++ message. The stored list is known at compile time: the creation atoms, replaced by
+    /// a right-inlet message only while the init target is generated and only when that message is a constant sent
+    /// by a message box that only a `loadbang` feeds (the init target runs once, in generation order, before any
+    /// other target, so the list a later dispatch sees is the one generated last). Any other right-inlet feed, or one
+    /// after the list was already used, is refused.
+    fn pd_list_prepend_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let stored = self
+            .lprep
+            .entry(node)
+            .or_insert_with(|| {
+                super::prims::list_initial(&n.args)
+                    .into_iter()
+                    .map(|a| match a {
+                        MAtom::F(v) => QAtom::F(QV::K(v)),
+                        MAtom::Bang => QAtom::Bang,
+                        MAtom::Stop => QAtom::Sym("stop".to_string()),
+                        MAtom::Sym(s) => QAtom::Sym(s),
+                    })
+                    .collect()
+            })
+            .clone();
+        match inlet {
+            0 => {
+                self.lprep_used.insert(node);
+                let m = q_list_trim(msg);
+                let res = q_list_untrim(&q_list_combine(&stored, &m));
+                self.emit(node, 0, &res, out, depth)
+            }
+            1 => {
+                let constant = msg
+                    .iter()
+                    .all(|a| matches!(a, QAtom::Bang | QAtom::Sym(_) | QAtom::F(QV::K(_))));
+                if !self.init_gen
+                    || self.lprep_used.contains(&node)
+                    || !constant
+                    || !self.lprep_init_fed(node)
+                {
+                    return Err(cerr(n, super::host::QUEUE_LIST_PREPEND_RIGHT_REFUSAL));
+                }
+                self.lprep.insert(node, q_list_trim(msg));
+                Ok(())
+            }
+            _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
+        }
+    }
+
+    /// Is every wire into inlet 1 of `node` from a message box that only `loadbang`s (through `trigger`s, which keep no
+    /// state and branch on nothing) feed, so its message is sent once, by the init target's own straight-line code?
+    fn lprep_init_fed(&self, node: usize) -> bool {
+        let mut any = false;
+        for src in self.senders_of(node, Some(1)) {
+            any = true;
+            let Ok(s) = self.node(src) else { return false };
+            if s.kind != NodeKind::Placeholder || s.name != "msg" || !self.init_only(src, 0) {
+                return false;
+            }
+        }
+        any
+    }
+
+    /// The nodes with a wire into `node` (into inlet `inlet`, or any).
+    fn senders_of(&self, node: usize, inlet: Option<usize>) -> Vec<usize> {
+        self.out
+            .iter()
+            .filter(|(_, v)| {
+                v.iter()
+                    .any(|(x, xi)| *x == node && inlet.is_none_or(|i| i == *xi))
+            })
+            .map(|((s, _), _)| *s)
+            .collect()
+    }
+
+    /// Does `node` have senders, all of them `loadbang`s or `trigger`s that are themselves [`Self::init_only`]?
+    fn init_only(&self, node: usize, depth: usize) -> bool {
+        let from = self.senders_of(node, None);
+        depth < 16
+            && !from.is_empty()
+            && from.iter().all(|f| match self.node(*f) {
+                Ok(l) if l.kind == NodeKind::Object && l.name == "loadbang" => true,
+                Ok(l) if l.kind == NodeKind::Object && matches!(l.name.as_str(), "t" | "trigger") => {
+                    self.init_only(*f, depth + 1)
+                }
+                _ => false,
+            })
     }
 
     /// Pd's stateful control objects lowered to queue primitives: `timer`, control `line`, `random`.
