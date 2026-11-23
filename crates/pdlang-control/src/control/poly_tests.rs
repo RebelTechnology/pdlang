@@ -509,6 +509,137 @@ fn a_poly_voice_search_covers_the_largest_voice_count() {
     assert_eq!(voices, want);
 }
 
+/// Pd's `poly` (x_midi.c:1006-1131) restated on plain integers: the voices' (pitch, used, serial), the counter, the
+/// velocity and the steal flag. `step` returns the (velocity, pitch, voice) triples one message outputs, in order.
+struct PolyModel {
+    v: Vec<(i64, bool, u64)>,
+    counter: u64,
+    vel: i64,
+    steal: bool,
+}
+
+impl PolyModel {
+    fn flush(&mut self, i: usize, out: &mut Vec<(i64, i64, usize)>) {
+        out.push((0, self.v[i].0, i + 1));
+        self.v[i].1 = false;
+        self.v[i].2 = self.counter;
+        self.counter += 1;
+    }
+
+    fn step(&mut self, msg: &str) -> Vec<(i64, i64, usize)> {
+        let mut out = Vec::new();
+        let words: Vec<&str> = msg.split(' ').collect();
+        match words.as_slice() {
+            ["stop"] => {
+                for i in 0..self.v.len() {
+                    if self.v[i].1 {
+                        self.flush(i, &mut out);
+                    }
+                }
+            }
+            ["clear"] => self.v.iter_mut().for_each(|x| {
+                x.1 = false;
+                x.2 = 0;
+            }),
+            ["steal", f] => self.steal = f.parse::<f64>().unwrap() != 0.0,
+            [f] => {
+                let f: i64 = f.parse().unwrap();
+                if self.vel > 0 {
+                    // the smallest serial wins, the lowest index among equals (a strict `<`)
+                    let pick = |used: bool| {
+                        (0..self.v.len())
+                            .filter(|&i| self.v[i].1 == used)
+                            .fold(None, |b: Option<usize>, i| match b {
+                                Some(j) if self.v[j].2 <= self.v[i].2 => Some(j),
+                                _ => Some(i),
+                            })
+                    };
+                    let target = pick(false).or(if self.steal { pick(true) } else { None });
+                    if let Some(i) = target {
+                        if self.v[i].1 {
+                            self.flush(i, &mut out);
+                        }
+                        out.push((self.vel, f, i + 1));
+                        self.v[i] = (f, true, self.counter);
+                        self.counter += 1;
+                    }
+                } else if let Some(i) = (0..self.v.len())
+                    .filter(|&i| self.v[i].1 && self.v[i].0 == f)
+                    .fold(None, |b: Option<usize>, i| match b {
+                        Some(j) if self.v[j].2 <= self.v[i].2 => Some(j),
+                        _ => Some(i),
+                    })
+                {
+                    self.flush(i, &mut out);
+                }
+            }
+            _ => unreachable!("{}", msg),
+        }
+        out
+    }
+}
+
+#[test]
+fn random_streams_follow_pds_poly_on_voice_counts_up_to_the_cap() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    for (voices, steal) in [(1, 0), (3, 1), (5, 0), (7, 1), (POLY_CAP, 1)] {
+        let mut model = PolyModel {
+            v: vec![(0, false, 0); voices],
+            counter: 0,
+            vel: 0,
+            steal: steal != 0,
+        };
+        let mut texts: Vec<String> = Vec::new();
+        let mut inlets: Vec<usize> = Vec::new();
+        for _ in 0..60 {
+            let (t, i) = match next(14) {
+                0 => ("stop".to_string(), 0),
+                1 => ("clear".to_string(), 0),
+                2 => (format!("steal {}", next(2)), 0),
+                3..=5 => (["100", "64", "0", "-1"][next(4) as usize].to_string(), 1),
+                _ => ((60 + next(6)).to_string(), 0),
+            };
+            texts.push(t);
+            inlets.push(i);
+        }
+        let steps: Vec<(&str, usize)> = texts
+            .iter()
+            .zip(&inlets)
+            .map(|(t, i)| (t.as_str(), *i))
+            .collect();
+        let mut want = Vec::new();
+        for (t, i) in &steps {
+            if *i == 1 {
+                model.vel = t.parse().unwrap();
+            } else {
+                want.extend(notes(
+                    &model
+                        .step(t)
+                        .iter()
+                        .map(|(v, p, n)| (v.to_string(), p.to_string(), n.to_string()))
+                        .collect::<Vec<_>>()
+                        .iter()
+                        .map(|(a, b, c)| (a.as_str(), b.as_str(), c.as_str()))
+                        .collect::<Vec<_>>(),
+                ));
+            }
+        }
+        assert_eq!(
+            run(&format!(" {} {}", voices, steal), &steps),
+            want,
+            "{} voices, steal {}",
+            voices,
+            steal
+        );
+    }
+}
+
 // ---- the refusals ----
 
 #[test]
