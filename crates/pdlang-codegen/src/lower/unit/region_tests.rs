@@ -945,7 +945,11 @@ fn expr_with_several_signal_inlets_and_outlets_runs_over_the_window() {
         );
         // the first expression of the zeros before the input arrives is 1
         assert!(l[..192].iter().all(|v| *v == 1.0), "{:?}", mode);
-        assert!(l[192..].iter().all(|v| (v - 3.0).abs() < 1e-6), "{:?}", mode);
+        assert!(
+            l[192..].iter().all(|v| (v - 3.0).abs() < 1e-6),
+            "{:?}",
+            mode
+        );
         // the second outlet is the second expression (`dac~` right is wired to region outlet 1)
         let (_, r) = render(
             &two_inlets("2", "3", "expr~ $v1 + 1 \\; $v2 * 10", "block~ 256", 2),
@@ -953,7 +957,11 @@ fn expr_with_several_signal_inlets_and_outlets_runs_over_the_window() {
             512,
         );
         assert!(r[..192].iter().all(|v| *v == 0.0), "{:?}", mode);
-        assert!(r[192..].iter().all(|v| (v - 30.0).abs() < 1e-6), "{:?}", mode);
+        assert!(
+            r[192..].iter().all(|v| (v - 30.0).abs() < 1e-6),
+            "{:?}",
+            mode
+        );
     }
 }
 

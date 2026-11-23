@@ -1054,6 +1054,22 @@ fn bgm_feedback_close(
                         Signal::Sig(*idx, 0.0)
                     });
                 }
+                // Then the sender's input of each ring of the canvas (a `tabreceive~` that runs before its `tabsend~`:
+                // `unit/region.rs` `tab_rings`), stored at each sample for the next run.
+                for ring in super::unit::region::tab_rings(patch, super::unit::region::canvas_of(u))
+                {
+                    let sender = patch
+                        .node(ring.sender)
+                        .ok_or_else(|| format!("`tabsend~` (node {}) is missing", ring.sender))?;
+                    ins.push(resolve_tabsend_input(
+                        patch,
+                        sender,
+                        &mut oscs_order,
+                        &mut lops_order,
+                        &mut noises_order,
+                        &srp,
+                    )?);
+                }
                 fb.unit_inputs.push(ins);
                 continue;
             }
@@ -3945,11 +3961,14 @@ fn bgm_units<'ctx>(
     }
     // A `tabreceive~` over a table nothing writes reads constants at the sample's place in the tick, which every segment
     // seeds (`abi.rs`) and a region seeds with its window's index (`unit/region.rs`); a table written at run time, or one
-    // a `tabsend~` writes, is ordered against its receiver in a way a cut tick does not carry.
-    let tabsend = patch
-        .nodes
-        .iter()
-        .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabsend~");
+    // a `tabsend~` writes, is ordered against its receiver in a way a cut tick does not carry. A `tabsend~` inside a
+    // region (a canvas of its own block length: its receiver of the same canvas is placed by the canvas's own loop,
+    // `unit/region.rs` `tab_rings`) does not count.
+    let tabsend = patch.nodes.iter().any(|n| {
+        n.kind == pdparse::NodeKind::Object
+            && n.name == "tabsend~"
+            && !matches!(super::eval::tabsig::tabrecv_block(patch, n), Ok(b) if b > 64)
+    });
     if tabsend
         || !sigs.blk_sends.is_empty()
         || !sigs.tab_ws.is_empty()

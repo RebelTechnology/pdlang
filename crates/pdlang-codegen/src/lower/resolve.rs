@@ -1906,7 +1906,12 @@ fn resolve_table(
                                     srp,
                                 )?))
                             } else {
-                                srp.tab_ring(src.index, s.index, &data);
+                                // A region's receiver reads the window's ring of its own canvas (`unit/region.rs`
+                                // `tab_rings`); a canvas of 64 the patch's block ring.
+                                match tabsig::tabrecv_block(patch, src) {
+                                    Ok(64) | Err(_) => srp.tab_ring(src.index, s.index, &data),
+                                    Ok(_) => super::unit::region::ring_refusal(patch, src)?,
+                                }
                                 TabFeed::Ring
                             }
                         }
