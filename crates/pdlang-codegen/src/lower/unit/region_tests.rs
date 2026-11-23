@@ -424,6 +424,55 @@ fn a_transform_pair_in_a_region_returns_the_input_n_minus_64_frames_late() {
 }
 
 #[test]
+fn a_plain_sub_patch_inside_a_region_shares_its_block_and_one_beside_it_keeps_the_tick() {
+    // The transforms in a plain sub-patch inside `block~ 128` run over 128 points, like those written in the canvas itself;
+    // a plain sub-patch beside the region (its own transforms over the 64-point tick, no delay) is not the region's.
+    let nested = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n\
+         #N canvas 0 0 450 300 inner 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n\
+         #X obj 10 100 *~ 0.0078125;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 10 40 pd inner;\n\
+         #X obj 10 70 outlet~;\n#X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X restore 10 50 pd r;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let beside = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n\
+         #X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n#X obj 10 100 *~ 0.0078125;\n#X obj 10 130 outlet~;\n\
+         #X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 10 50 pd r;\n\
+         #N canvas 0 0 450 300 p 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n\
+         #X obj 10 100 *~ 0.015625;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 60 50 pd p;\n\
+         #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n";
+    let direct = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n";
+    for mode in MODES {
+        let want = render(&round_trip("block~ 128", "0.0078125"), mode, 320).0;
+        let (n, _) = render(nested, mode, 320);
+        let worst = (0..320)
+            .map(|f| (n[f] - want[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 1e-6, "{:?}: nested differs by {}", mode, worst);
+        let (l, r) = render(beside, mode, 320);
+        let osc = render(direct, mode, 320).0;
+        let worst = (0..320)
+            .map(|f| (l[f] - want[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            worst < 1e-6,
+            "{:?}: region beside differs by {}",
+            mode,
+            worst
+        );
+        let worst = (0..320)
+            .map(|f| (r[f] - osc[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            worst < 2e-5,
+            "{:?}: 64-point pair beside differs by {}",
+            mode,
+            worst
+        );
+    }
+}
+
+#[test]
 fn rfft_in_a_region_writes_the_packed_half_spectrum() {
     // A constant 1 into `rfft~` with both outlets straight out: the first window is N - 64 zeros then 64 ones, delivered
     // as the first N output frames. Bin 0 is their sum; the real part above bin N/2 and the imaginary part at bins 0 and
