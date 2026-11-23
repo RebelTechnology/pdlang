@@ -332,7 +332,7 @@ fn a_region_without_an_outlet_is_refused() {
 #[test]
 fn a_signal_class_outside_the_region_set_is_named() {
     for mode in MODES {
-        for class in ["lop~ 100", "bang~", "print~ x", "tabsend~ t", "fft~"] {
+        for class in ["lop~ 100", "bang~", "print~ x", "tabsend~ t", "framp~"] {
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",
                 &format!(
@@ -373,4 +373,263 @@ fn hvcc_mode_compiles_the_block_as_before() {
              #X obj 10 40 *~ 0.5;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
              #X restore 10 50 pd s256;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     lower(t, CompatMode::Hvcc).expect("hvcc mode lowers the same file");
+}
+
+/// `osc~ 330 -> pd r -> dac~` (both channels), the sub-patch `inlet~ -> rfft~ -> rifft~ -> *~ scale -> outlet~` with
+/// `block~ args`.
+fn round_trip(block: &str, scale: &str) -> String {
+    text(
+        "#X obj 10 10 osc~ 330;\n",
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n#X obj 10 100 *~ {};\n\
+             #X obj 10 130 outlet~;\n#X obj 100 10 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            scale, block
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+    )
+}
+
+#[test]
+fn a_transform_pair_in_a_region_returns_the_input_n_minus_64_frames_late() {
+    // `rfft~ -> rifft~ * 1/N` over the canvas's block is the identity on the window, so the output is the oscillator
+    // delayed by the region's `N - 64` (Pd's own start-up), at every block length from 128 to 4096 and in both kernels.
+    let direct = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n";
+    for mode in MODES {
+        for n in [128usize, 512, 2048, 4096] {
+            let scale = format!("{:?}", 1.0 / n as f64);
+            let frames = n + 192;
+            let (r, _) = render(&round_trip(&format!("block~ {}", n), &scale), mode, frames);
+            let (d, _) = render(direct, mode, frames);
+            let delay = n - 64;
+            // (the window's leading zeros come back as rounding noise of the transforms, not exact zeros)
+            assert!(
+                r[..delay].iter().all(|v| v.abs() < 2e-5),
+                "{:?} N={}",
+                mode,
+                n
+            );
+            let worst = (delay..frames)
+                .map(|f| (r[f] - d[f - delay]).abs())
+                .fold(0.0f32, f32::max);
+            assert!(worst < 2e-5, "{:?} N={}: worst error {}", mode, n, worst);
+            assert!(
+                d[..frames - delay].iter().any(|v| v.abs() > 0.5),
+                "{:?} N={}",
+                mode,
+                n
+            );
+        }
+    }
+}
+
+#[test]
+fn a_plain_sub_patch_inside_a_region_shares_its_block_and_one_beside_it_keeps_the_tick() {
+    // The transforms in a plain sub-patch inside `block~ 128` run over 128 points, like those written in the canvas itself;
+    // a plain sub-patch beside the region (its own transforms over the 64-point tick, no delay) is not the region's.
+    let nested = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n\
+         #N canvas 0 0 450 300 inner 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n\
+         #X obj 10 100 *~ 0.0078125;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 10 40 pd inner;\n\
+         #X obj 10 70 outlet~;\n#X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X restore 10 50 pd r;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let beside = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n\
+         #X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n#X obj 10 100 *~ 0.0078125;\n#X obj 10 130 outlet~;\n\
+         #X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 10 50 pd r;\n\
+         #N canvas 0 0 450 300 p 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n\
+         #X obj 10 100 *~ 0.015625;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 60 50 pd p;\n\
+         #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n";
+    let direct = "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n";
+    for mode in MODES {
+        let want = render(&round_trip("block~ 128", "0.0078125"), mode, 320).0;
+        let (n, _) = render(nested, mode, 320);
+        let worst = (0..320)
+            .map(|f| (n[f] - want[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 1e-6, "{:?}: nested differs by {}", mode, worst);
+        let (l, r) = render(beside, mode, 320);
+        let osc = render(direct, mode, 320).0;
+        let worst = (0..320)
+            .map(|f| (l[f] - want[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            worst < 1e-6,
+            "{:?}: region beside differs by {}",
+            mode,
+            worst
+        );
+        let worst = (0..320)
+            .map(|f| (r[f] - osc[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            worst < 2e-5,
+            "{:?}: 64-point pair beside differs by {}",
+            mode,
+            worst
+        );
+    }
+}
+
+#[test]
+fn rfft_in_a_region_writes_the_packed_half_spectrum() {
+    // A constant 1 into `rfft~` with both outlets straight out: the first window is N - 64 zeros then 64 ones, delivered
+    // as the first N output frames. Bin 0 is their sum; the real part above bin N/2 and the imaginary part at bins 0 and
+    // from N/2 up are the zeros Pd writes.
+    let n = 256;
+    let t = text(
+        "#X obj 10 10 sig~ 1;\n",
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 outlet~;\n#X obj 50 70 outlet~;\n\
+             #X obj 100 10 block~ {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n",
+            n
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n",
+    );
+    for mode in MODES {
+        let (re, im) = render(&t, mode, n);
+        assert!(
+            (re[0] - 64.0).abs() < 1e-3,
+            "{:?}: bin 0 is {}",
+            mode,
+            re[0]
+        );
+        assert!(re[1..=n / 2].iter().any(|v| v.abs() > 1.0), "{:?}", mode);
+        assert!(re[n / 2 + 1..].iter().all(|v| *v == 0.0), "{:?}", mode);
+        assert!(
+            im[0] == 0.0 && im[n / 2..].iter().all(|v| *v == 0.0),
+            "{:?}",
+            mode
+        );
+        assert!(im[1..n / 2].iter().any(|v| v.abs() > 1.0), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_stateful_source_read_by_a_transform_and_directly_advances_once_a_sample() {
+    // `noise~` feeds `rfft~ -> rifft~ * 1/N` (left) and `*~ 0.5` (right): the two outlets read the one generator, so the
+    // transform's identity round trip is twice the right channel, frame for frame (a second advance would break it).
+    let n = 256;
+    let t = text(
+        "",
+        &format!(
+            "#X obj 10 10 noise~;\n#X obj 10 40 rfft~;\n#X obj 10 70 rifft~;\n#X obj 10 100 *~ {:?};\n\
+             #X obj 10 130 outlet~;\n#X obj 60 40 *~ 0.5;\n#X obj 60 130 outlet~;\n#X obj 100 10 block~ {};\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+             #X connect 0 0 5 0;\n#X connect 5 0 6 0;\n",
+            1.0 / n as f64,
+            n
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n",
+    );
+    for mode in MODES {
+        let (l, r) = render(&t, mode, n);
+        assert!(r.iter().any(|v| v.abs() > 0.1), "{:?}", mode);
+        let worst = (0..n)
+            .map(|f| (l[f] - 2.0 * r[f]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 2e-5, "{:?}: worst error {}", mode, worst);
+    }
+}
+
+#[test]
+fn a_transform_over_a_block_that_is_not_a_power_of_two_is_refused() {
+    // Pd posts "fft: blocksize (192) not a power of 2" and outputs zeros (`src/d_fft.c:110-119`): refused by name.
+    for mode in MODES {
+        for (n, class) in [
+            (192, "rfft~"),
+            (384, "rifft~"),
+            (192, "fft~"),
+            (384, "ifft~"),
+        ] {
+            let t = text(
+                "#X obj 10 10 sig~ 1;\n",
+                &format!(
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ {};\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                    class, n
+                ),
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            );
+            let e = refusal(&t, mode);
+            assert!(e.contains("`block~` (node"), "{}", e);
+            assert!(
+                e.contains(&format!("`{}` (node {})", class, SUB_BASE + 1)),
+                "{}: {}",
+                class,
+                e
+            );
+            assert!(
+                e.contains(&format!("block length {} is not a power of 2", n)),
+                "{}",
+                e
+            );
+        }
+    }
+}
+
+#[test]
+fn a_transform_in_a_block_below_a_tick_is_refused_by_the_block() {
+    for mode in MODES {
+        for class in ["rfft~", "fft~"] {
+            let t = text(
+                "#X obj 10 10 sig~ 1;\n",
+                &format!(
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 32;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                    class
+                ),
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            );
+            let e = refusal(&t, mode);
+            assert!(e.contains("`block~ 32` is not built"), "{}", e);
+        }
+    }
+}
+
+#[test]
+fn a_float_or_message_into_a_transform_in_a_region_is_refused() {
+    for mode in MODES {
+        let t = text(
+            "#X obj 10 10 sig~ 1;\n",
+            "#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X msg 60 10 1;\n#X obj 10 70 outlet~;\n\
+             #X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n",
+            "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        );
+        let e = refusal(&t, mode);
+        assert!(
+            e.contains(&format!(
+                "a float or message into `rfft~` (node {}) inside the reblocked canvas is not built",
+                SUB_BASE + 1
+            )),
+            "{}",
+            e
+        );
+    }
+}
+
+#[test]
+fn the_largest_block_builds_with_its_work_vectors_in_the_ctx() {
+    // `block~ 4096`: the transforms' work vectors (2 N words of the kernel's float, more for `rifft~`) do not fit a
+    // Cortex-M stack; they are ctx words, so the module needs no stack array of that size.
+    for mode in MODES {
+        let t = round_trip("block~ 4096", "0.000244140625");
+        let ctx = Context::create();
+        let m =
+            build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(&t, mode), None).expect("builds");
+        m.verify().expect("verifies");
+        let ir = m.print_to_string().to_string();
+        assert!(
+            !ir.contains("%fft.work = alloca"),
+            "{:?}: a stack array of work vectors",
+            mode
+        );
+        assert!(
+            !ir.contains("%rifft.tr = alloca"),
+            "{:?}: a stack array of work vectors",
+            mode
+        );
+        assert!(ir.contains("reg0_scratch"), "{:?}", mode);
+    }
 }

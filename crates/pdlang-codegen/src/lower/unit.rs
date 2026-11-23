@@ -52,12 +52,17 @@ pub(in crate::lower) enum KernelFloat {
 }
 
 /// What a unit body is called with: the module and builder it emits into, the kernel's float type, and the input and
-/// output vectors (each `TICK` binary32 floats).
+/// output vectors (each `n` binary32 floats: `TICK` for a unit of the patch's own tick, the canvas's block length for a
+/// unit inside a reblocked canvas).
 pub(in crate::lower) struct UnitCall<'a, 'ctx> {
     pub(in crate::lower) ctx: &'ctx Context,
     pub(in crate::lower) module: &'a Module<'ctx>,
     pub(in crate::lower) builder: &'a Builder<'ctx>,
     pub(in crate::lower) float: KernelFloat,
+    /// The number of samples of the vectors.
+    pub(in crate::lower) n: usize,
+    /// ctx words the body may use as work vectors ([`fft::scratch_words`]), `None` for a stack array.
+    pub(in crate::lower) scratch: Option<PointerValue<'ctx>>,
     pub(in crate::lower) ins: &'a [PointerValue<'ctx>],
     pub(in crate::lower) outs: &'a [PointerValue<'ctx>],
 }
@@ -199,6 +204,9 @@ pub(in crate::lower) struct UnitPlan {
     pub(in crate::lower) units: Vec<UnitInst>,
     pub(in crate::lower) segs: Vec<SegPlan>,
     pub(in crate::lower) n_taps: usize,
+    /// The ctx words the units' work vectors share (`fft::scratch_words`, the largest of the units'): `0` for the patch's
+    /// own cut, whose units keep theirs on the stack, and for a canvas without a transform.
+    pub(in crate::lower) scratch_words: usize,
 }
 
 /// The state of [`build_plan`]'s walk over the segments' trees.
@@ -305,20 +313,48 @@ pub(in crate::lower) fn build_plan(
         } else {
             KernelFloat::F64
         };
+    let classes: Vec<Option<UnitClass>> = nodes
+        .iter()
+        .map(|&node| patch.node(node).and_then(|n| unit_class_at(patch, n)))
+        .collect();
+    // A unit inside a reblocked canvas belongs to that region's own cut (over the canvas's block length), not to the
+    // patch's: `owner(i)` is the region unit `nodes[i]` is inside, if any.
+    let region_canvases: Vec<(usize, usize)> = classes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| matches!(c, Some(c) if matches!(c.body, UnitBody::Region)))
+        .map(|(i, _)| (i, region::canvas_of(nodes[i])))
+        .collect();
+    let owner = |i: usize| -> Option<usize> {
+        if matches!(classes[i], Some(c) if matches!(c.body, UnitBody::Region)) {
+            return None;
+        }
+        region_canvases
+            .iter()
+            .find(|(_, c)| region::strictly_within(patch, region::canvas_of(nodes[i]), *c))
+            .map(|(r, _)| *r)
+    };
+    let outer: Vec<usize> = (0..nodes.len()).filter(|&i| owner(i).is_none()).collect();
     let mut units: Vec<UnitInst> = Vec::new();
     let (mut n_in, mut n_out) = (0, 0);
-    for (ui, &node) in nodes.iter().enumerate() {
+    for &ui in &outer {
+        let node = nodes[ui];
         let nd = patch.node(node);
         let name = nd.map(|n| n.name.as_str()).unwrap_or("");
-        let class = nd
-            .and_then(|n| unit_class_at(patch, n))
-            .ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
+        let class =
+            classes[ui].ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
         // A region's resolved inputs are its inlets' signals followed by its outlets' inner trees.
         let region = match (class.body, nd) {
             (UnitBody::Region, Some(b)) => {
                 let sh = region::shape_of(patch, b)
                     .ok_or_else(|| format!("`block~` (node {}) is not a region", node))?;
-                Some(region::Body::new(&sh, inputs[ui][class.n_in..].to_vec()))
+                let trees = inputs[ui][class.n_in..].to_vec();
+                let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
+                    .filter(|&j| owner(j) == Some(ui))
+                    .map(|j| (nodes[j], classes[j], inputs[j].as_slice()))
+                    .collect();
+                let plan = inner_plan(patch, &members, &trees, (float, sh.n))?;
+                Some(region::Body::new(&sh, trees, plan))
             }
             _ => None,
         };
@@ -353,11 +389,52 @@ pub(in crate::lower) fn build_plan(
             }
         }
     }
-    let index_of: HashMap<usize, usize> = nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
+    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks)?;
+    // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
+    // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
+    // stays the resolver's, which keeps every patch without an external as it was.)
+    if let Some(order) = super::delay::pd_dsp_order(patch) {
+        let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        for seg in segs.iter_mut() {
+            let has_ext = seg
+                .calls
+                .iter()
+                .any(|c| matches!(units[*c].class.body, UnitBody::External));
+            if has_ext && seg.calls.iter().all(|c| pos.contains_key(&units[*c].node)) {
+                seg.calls.sort_by_key(|c| pos[&units[*c].node]);
+            }
+        }
+    }
+    Ok(UnitPlan {
+        units,
+        segs,
+        n_taps,
+        scratch_words: 0,
+    })
+}
+
+/// The cut of the units `units` (each with its inputs, `inputs[i]` the signals feeding unit `i`) and the sink trees
+/// `sinks` into segments: sets every unit's level and returns the segments (one more than the deepest level, plus the
+/// sink segment) and the number of taps.
+fn segment(
+    patch: &Patch,
+    units: &mut [UnitInst],
+    inputs: &[&[Signal]],
+    sinks: &[&Signal],
+) -> Result<(Vec<SegPlan>, usize), String> {
+    let label = |node: usize| {
+        patch
+            .node(node)
+            .map(|n| n.name.clone())
+            .unwrap_or_else(|| "block unit".to_string())
+    };
+    let index_of: HashMap<usize, usize> =
+        units.iter().enumerate().map(|(i, u)| (u.node, i)).collect();
     // The level of a unit is one more than the deepest unit its inputs read.
     let reads: Vec<Vec<usize>> = inputs
         .iter()
-        .zip(&units)
+        .zip(units.iter())
         .map(|(ins, u)| {
             let mut v = Vec::new();
             for s in ins.iter().take(u.class.n_in) {
@@ -399,7 +476,7 @@ pub(in crate::lower) fn build_plan(
         outs: HashMap::new(),
         visited: HashSet::new(),
     };
-    for u in &units {
+    for u in units.iter() {
         for p in 0..u.class.n_out {
             w.outs.insert(unit_out_key(u.node, p), u.out_base + p);
         }
@@ -422,27 +499,56 @@ pub(in crate::lower) fn build_plan(
     for (i, u) in units.iter().enumerate() {
         w.segs[u.level].calls.push(i);
     }
-    // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
-    // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
-    // stays the resolver's, which keeps every patch without an external as it was.)
-    if let Some(order) = super::delay::pd_dsp_order(patch) {
-        let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(i, n)| (*n, i)).collect();
-        for seg in w.segs.iter_mut() {
-            let has_ext = seg
-                .calls
-                .iter()
-                .any(|c| matches!(units[*c].class.body, UnitBody::External));
-            if has_ext && seg.calls.iter().all(|c| pos.contains_key(&units[*c].node)) {
-                seg.calls.sort_by_key(|c| pos[&units[*c].node]);
-            }
-        }
-    }
     let n_taps = w.taps.len();
-    Ok(UnitPlan {
+    Ok((w.segs, n_taps))
+}
+
+/// The cut of the units inside one reblocked canvas (`members`: each unit's node, class and input signals), whose sinks
+/// are the canvas's `outlet~` trees `trees`, over `n` samples with kernels of `float`: `None` for a canvas without a
+/// unit, which its own per-sample loop evaluates whole.
+fn inner_plan(
+    patch: &Patch,
+    members: &[(usize, Option<UnitClass>, &[Signal])],
+    trees: &[Signal],
+    (float, n): (KernelFloat, usize),
+) -> Result<Option<UnitPlan>, String> {
+    if members.is_empty() {
+        return Ok(None);
+    }
+    let (mut n_in, mut n_out) = (0, 0);
+    let mut units = Vec::new();
+    for &(node, class, _) in members {
+        let class = class.ok_or_else(|| format!("node {} is not a block unit", node))?;
+        units.push(UnitInst {
+            node,
+            level: 0,
+            class,
+            float,
+            in_base: n_in,
+            out_base: n_out,
+            ext_inst: None,
+            region: None,
+        });
+        n_in += class.n_in;
+        n_out += class.n_out;
+    }
+    let ins: Vec<&[Signal]> = members.iter().map(|m| m.2).collect();
+    let sinks: Vec<&Signal> = trees.iter().collect();
+    let (segs, n_taps) = segment(patch, &mut units, &ins, &sinks)?;
+    let scratch_words = units
+        .iter()
+        .map(|u| {
+            let name = patch.node(u.node).map_or("", |n| n.name.as_str());
+            fft::scratch_words(name, float, n)
+        })
+        .max()
+        .unwrap_or(0);
+    Ok(Some(UnitPlan {
         units,
-        segs: w.segs,
+        segs,
         n_taps,
-    })
+        scratch_words,
+    }))
 }
 
 /// Allocate the unit and tap buffers (ctx slots of 64 words, zeroed) into `dl`.
@@ -488,9 +594,8 @@ pub(in crate::lower) fn alloc_bufs<'ctx>(
                 builder,
                 st,
                 r,
-                u.class.n_in,
-                u.class.n_out,
-                b.n,
+                (u.class.n_in, u.class.n_out),
+                b,
             )?);
         }
     }
@@ -619,6 +724,8 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                     module: env.module,
                     builder,
                     float: inst.float,
+                    n: TICK as usize,
+                    scratch: None,
                     ins,
                     outs,
                 }),

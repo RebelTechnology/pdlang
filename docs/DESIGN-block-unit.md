@@ -244,7 +244,7 @@ A `switch~ N` that reblocks is the same canvas plus the on / off of `lower/switc
 switched canvas, `src/d_ugen.c:1276-1280`; not measured here).
 
 Built (BT4): the region is one unit body, as sketched, but its inner loop is a plain `eval_node` loop over `N` samples, not
-a second `emit_block_loop` (the class set is stateless / self-contained; a segmented inner graph is BT5's). For hop `H = N /
+a second `emit_block_loop` (the class set is stateless / self-contained; the segmented inner graph of a canvas with a transform is BT5a's, below). For hop `H = N /
 overlap` and `S = N / 64` the ring slots are `t mod S`, a run is due at `t mod (H / 64) == 0`, the window starts at ring word
 `(64 (t + 1)) mod N` and the outlet accumulates at `(64 t + s) mod N`; this equals Pd's `x_write` / `x_read` / `x_hop`
 arithmetic for phase 0, the case `block_prolog` has at the start of DSP (`u_phase` 0), which the `p280` rows match.
@@ -516,6 +516,39 @@ region and is checked too, so such a sibling can refuse a region it does not bel
 `hann` window table read by `tabread4~`, overlap 4. Probes (>= 8): `block~ 1024 4` and `block~ 2048 4` analysis-resynthesis (rfft -> rifft
 with a windowed overlap-add; identity within 1/N), a spectral gain, `framp~` on the region's spectrum, a region with an `rfft~` and a
 `delwrite~` loop of one block, and the refusals (an `fft~` in a canvas of length 100, `N` = 2). DoD as BT4.
+
+*Built (BT5a: the FFT family in a region; BT5b is `framp~`, `tabread4~`, `expr~`).* `fft~`, `ifft~`, `rfft~`, `rifft~` inside a
+`block~ N [overlap]` canvas are units of the canvas's own graph, over `N` points (Pd: the kernel length is the canvas's block,
+`src/d_fft.c:102-141`). `build_plan` splits the resolver's units: those whose canvas lies strictly below a region's canvas
+(`region::strictly_within`; a canvas whose owner chain the front end did not record is refused, not guessed) belong to that
+region's inner `UnitPlan` (`region::Body::plan`), the rest to the patch's, so an `rfft~` in the canvas and one beside it (64
+points) are two units. The inner plan is the same cut as the patch's (`unit::segment`, shared: levels, segments, taps, unit
+seeds), with the sinks the canvas's `outlet~` trees and the loops over `N` samples: `region::emit_cut` emits per segment a
+`for s in 0..N` loop (memo seeded from the `inlet~` rings, the earlier units' outputs and the taps; feeds stored into the units'
+input buffers; the last segment adds the outlets into the rings as BT4 does), then the segment's kernels
+(`emit_fft` / `emit_rfft` / `emit_rifft` with `n = N`, the float of the patch's units: binary64 in libpd mode, binary32 in pdlang
+mode under `fft-float`). A canvas without a transform keeps BT4's single loop, byte for byte.
+
+- **Taps: reused, `N` words.** A node one segment evaluates and a later segment reads (a `noise~` read by an `rfft~` and by an
+  outlet; also a stateless node such as an `inlet~` gain the transform and an outlet both read) is stored once in an `N`-word
+  `reg<R>_tap<T>` buffer and seeded into the later segment, exactly as the patch's taps are, so a stateful node advances once
+  a sample (`p283i`); nothing is refused for fan-out.
+- **Scratch: ctx, at every `N`.** The transforms' work vectors are `reg<R>_scratch` (`fft::scratch_words`: `2 N` floats of the
+  kernel's type, `2 N` words more for `rifft~`'s rebuilt spectrum, the largest of the canvas's units, shared since units run one
+  after another) instead of a stack array: 24576 words (96 KB) for a binary64 `rifft~` at `N` = 4096, 16384 words in binary32.
+  `N` up to 4096 builds (a unit test), and the `N` = 2048 row (`p283c_rt2048`) compiles for `thumbv7em-none-eabihf` (31920
+  bytes) and `wasm32` (29204 bytes) with no stack array of work vectors. The patch's own 64-point units keep the stack array.
+- **Measured** (`blockunit-pd`, 11 rows, `harness/testdata/blockunit-cycle278/`, worst channel dB vs libpd, libpd mode / pdlang
+  mode, every row line-exact): `p283a` `rfft~ -> rifft~ * 1/N` of a non-aligned `osc~` at `block~ 512` 335.29 / 136.83, `p283b`
+  `128` 200.34 / 137.65, `p283c` `2048` 332.95 / 135.62, `p283d` `block~ 1024 4` (scale 1 / 4N) 330.89 / 139.26, `p283e` a
+  spectral gain of 0.5 on each outlet 335.29 / 136.83, `p283f` the packed half spectrum straight to two `outlet~`s inf / 139.03,
+  `p283g` `fft~ -> ifft~` with `sig~ 0` at `block~ 256` 335.20 / 137.68, `p283h` two pairs in series 332.57 / 132.83, `p283i` a
+  `noise~` read by the transform and directly 192.56 / 136.74, `p283j` the region beside the direct `osc~` and an outer 64-point
+  pair 197.78 / 136.83, `p283k` `block~ 512 2` with `fft~ -> ifft~` 332.34 / 138.44. No row needs binary64 in pdlang mode.
+- **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a transform in a canvas whose `N` is not a power of two
+  (`block~ 192`, `384`: Pd's own error and zero output), below 64 (`block~ 32`, the block's own refusal), `framp~` (and `tabread4~`,
+  `tabsend~`, `tabreceive~`, `expr~`: not in the class set), a float or message into a transform in the canvas (the existing rule
+  and text), and, as before, a reblocking `switch~`, a reblocked canvas inside another, an `osc~` / `phasor~` at overlap above 1.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

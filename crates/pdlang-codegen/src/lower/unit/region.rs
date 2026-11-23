@@ -12,18 +12,26 @@
 //!    first, zeros before the start), and each outlet's value is added to its ring at `t * 64 + s` (modulo `N`);
 //! 3. 64 samples are read from each outlet ring at `t * 64` into the unit's output vector and zeroed.
 //!
-//! The inner graph is the stateless / self-contained subset of [`REGION_SIGNAL_OK`]; its objects' state (an `osc~`'s
-//! phase) lives in the ctx like any other and advances `N` samples a run.
+//! The inner graph is the self-contained subset of [`REGION_SIGNAL_OK`] and the transforms of [`REGION_FFT_OK`]; its
+//! objects' state (an `osc~`'s phase) lives in the ctx like any other and advances `N` samples a run. A canvas without
+//! a transform is that one per-sample loop. A transform (`fft~`, `ifft~`, `rfft~`, `rifft~`: Pd's kernel runs over the
+//! canvas's block, `src/d_fft.c:102-141`) is a unit of the inner graph, which is cut as the patch's own is
+//! (`unit.rs`): a segment is a per-sample loop over the `N` samples, a unit runs its `N`-point kernel on `N`-word
+//! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
 
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
     entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch, PointerValue, Signal,
 };
-use super::{unit_out_key, TickEnv, UnitBody, UnitClass, TICK};
+use super::fft::{elem, for_range, load_f, store_f};
+use super::{unit_out_key, TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
 pub(in crate::lower) const REGION_SIGNAL_OK: &[&str] = SWITCH_SIGNAL_OK;
+
+/// The transforms an inner graph may hold, over the canvas's block length (a power of two).
+pub(in crate::lower) const REGION_FFT_OK: &[&str] = &["fft~", "ifft~", "rfft~", "rifft~"];
 
 /// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` and
 /// per `outlet~`. Zeroed by `pdlang_init`.
@@ -32,6 +40,13 @@ pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) slot: PointerValue<'ctx>,
     pub(in crate::lower) ins: Vec<PointerValue<'ctx>>,
     pub(in crate::lower) outs: Vec<PointerValue<'ctx>>,
+    /// A canvas with a transform (the inner cut of [`Body::plan`]): the `N`-word input and output buffers of its units
+    /// (`reg<R>_u<K>_in<E>` / `_out<P>`), the taps (`reg<R>_tap<T>`) and the work vectors the units share
+    /// (`reg<R>_scratch`, absent when no unit needs any).
+    pub(in crate::lower) unit_in: Vec<PointerValue<'ctx>>,
+    pub(in crate::lower) unit_out: Vec<PointerValue<'ctx>>,
+    pub(in crate::lower) taps: Vec<PointerValue<'ctx>>,
+    pub(in crate::lower) scratch: Option<PointerValue<'ctx>>,
 }
 
 /// What a lowered region is: its `block~` box, the canvas and the block shape.
@@ -46,7 +61,7 @@ pub(in crate::lower) struct Shape {
     pub(in crate::lower) outs: Vec<usize>,
 }
 
-fn canvas_of(i: usize) -> usize {
+pub(in crate::lower) fn canvas_of(i: usize) -> usize {
     i / pdparse::SUB_BASE
 }
 
@@ -146,6 +161,24 @@ fn within(p: &Patch, mut k: usize, c: usize) -> bool {
     }
 }
 
+/// Is canvas `k` the canvas `c` or a canvas below it, by an owner chain the front end recorded all the way? (A canvas
+/// [`within`] counts as below for want of a record is not strictly within: it is not the region's.)
+pub(in crate::lower) fn strictly_within(p: &Patch, mut k: usize, c: usize) -> bool {
+    let mut hops = 0;
+    loop {
+        if k == c {
+            return true;
+        }
+        match p.canvases.get(&k) {
+            Some((parent, _)) if *parent != k && hops < 64 => {
+                k = *parent;
+                hops += 1;
+            }
+            _ => return false,
+        }
+    }
+}
+
 fn is_signal(n: &pdparse::Node) -> bool {
     n.name.ends_with('~') || pdparse::is_sig_let(&n.name)
 }
@@ -225,6 +258,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         .filter(|n| {
             c == 0
                 || !(REGION_SIGNAL_OK.contains(&n.name.as_str())
+                    || REGION_FFT_OK.contains(&n.name.as_str())
                     || n.name == pdparse::SIG_LET_IN
                     || n.name == pdparse::SIG_LET_OUT)
         })
@@ -247,6 +281,40 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         return Ok(());
     }
     let (n, period) = params(b)?;
+    // A transform runs over the canvas's block length: Pd posts "fft: blocksize (N) not a power of 2" and outputs zeros
+    // for any other (`src/d_fft.c:110-119`, `:206-214`), which is not built.
+    if let Some(f) = signal
+        .iter()
+        .filter(|s| REGION_FFT_OK.contains(&s.name.as_str()))
+        .min_by_key(|s| s.index)
+    {
+        if !n.is_power_of_two() {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) inside a `block~` canvas whose block length {} is not a power of 2 is not built (Pd posts \
+                     \"fft: blocksize ({}) not a power of 2\" and outputs zeros)",
+                    f.name, f.index, n, n
+                ),
+            ));
+        }
+    }
+    if let Some(f) = signal
+        .iter()
+        .filter(|s| {
+            REGION_FFT_OK.contains(&s.name.as_str()) && !strictly_within(p, canvas_of(s.index), c)
+        })
+        .min_by_key(|s| s.index)
+    {
+        return Err(err(
+            b,
+            &format!(
+                "`{}` (node {}) is in a canvas whose owner the front end did not record, so it cannot be tied to this \
+                 reblocked canvas's block length: not built",
+                f.name, f.index
+            ),
+        ));
+    }
     // Pd runs a canvas with an overlap `O` at `O` times the parent's sample rate (`src/d_ugen.c` 1143), so an object whose
     // step depends on the rate (`osc~`, `phasor~`) would run at `1 / O` of its frequency; that scaling is not built.
     if n / (period * TICK as usize) > 1 {
@@ -337,10 +405,10 @@ pub(in crate::lower) fn alloc<'ctx>(
     builder: &Builder<'ctx>,
     st: &super::super::StateAlloc<'ctx>,
     r: usize,
-    n_in: usize,
-    n_out: usize,
-    n: usize,
+    (n_in, n_out): (usize, usize),
+    body: &Body,
 ) -> Result<RegionRt<'ctx>, String> {
+    let n = body.n;
     let c = st.ctxp.ok_or_else(|| {
         "a reblocked canvas needs the ctx ABI: the render ABI does not carry one".to_string()
     })?;
@@ -361,33 +429,62 @@ pub(in crate::lower) fn alloc<'ctx>(
             .unwrap();
         p
     };
+    let ins = (0..n_in)
+        .map(|e| ring(format!("reg{}_in{}", r, e)))
+        .collect();
+    let outs = (0..n_out)
+        .map(|p| ring(format!("reg{}_out{}", r, p)))
+        .collect();
+    // The inner units' buffers are written in full by their segment or kernel before anything reads them: no zeroing.
+    let (mut unit_in, mut unit_out, mut taps, mut scratch) =
+        (Vec::new(), Vec::new(), Vec::new(), None);
+    if let Some(plan) = &body.plan {
+        let buf =
+            |name: String, words: usize| st.alloc_words(builder, c, f32t.into(), &name, words);
+        for (k, u) in plan.units.iter().enumerate() {
+            for e in 0..u.class.n_in {
+                unit_in.push(buf(format!("reg{}_u{}_in{}", r, k, e), n));
+            }
+            for p in 0..u.class.n_out {
+                unit_out.push(buf(format!("reg{}_u{}_out{}", r, k, p), n));
+            }
+        }
+        for t in 0..plan.n_taps {
+            taps.push(buf(format!("reg{}_tap{}", r, t), n));
+        }
+        if plan.scratch_words > 0 {
+            scratch = Some(buf(format!("reg{}_scratch", r), plan.scratch_words));
+        }
+    }
     Ok(RegionRt {
         slot,
-        ins: (0..n_in)
-            .map(|e| ring(format!("reg{}_in{}", r, e)))
-            .collect(),
-        outs: (0..n_out)
-            .map(|p| ring(format!("reg{}_out{}", r, p)))
-            .collect(),
+        ins,
+        outs,
+        unit_in,
+        unit_out,
+        taps,
+        scratch,
     })
 }
 
-/// The inner graph of one region: its block shape, the memo keys its `inlet~` leaves are seeded under and the tree of
-/// each `outlet~`.
+/// The inner graph of one region: its block shape, the memo keys its `inlet~` leaves are seeded under, the tree of
+/// each `outlet~` and, when the canvas holds a transform, the cut of the graph around its units.
 pub(in crate::lower) struct Body {
     pub(in crate::lower) n: usize,
     pub(in crate::lower) period: usize,
     pub(in crate::lower) in_keys: Vec<usize>,
     pub(in crate::lower) trees: Vec<Signal>,
+    pub(in crate::lower) plan: Option<UnitPlan>,
 }
 
 impl Body {
-    pub(in crate::lower) fn new(sh: &Shape, trees: Vec<Signal>) -> Body {
+    pub(in crate::lower) fn new(sh: &Shape, trees: Vec<Signal>, plan: Option<UnitPlan>) -> Body {
         Body {
             n: sh.n,
             period: sh.period,
             in_keys: sh.ins.iter().map(|i| unit_out_key(*i, 0)).collect(),
             trees,
+            plan,
         }
     }
 }
@@ -451,61 +548,65 @@ pub(in crate::lower) fn emit<'ctx>(
     // The window starts at the oldest of the last `N` samples: the slot after this tick's.
     let next = builder.build_int_add(off, c64(TICK), "reg.next").unwrap();
     let base = wrap(next, "reg.base");
-    let s_slot = entry_alloca(builder, i64t, "reg.s");
-    builder.build_store(s_slot, c64(0)).unwrap();
-    let check = ctx.append_basic_block(func, "reg.s.check");
-    let sbody = ctx.append_basic_block(func, "reg.s.body");
-    let send = ctx.append_basic_block(func, "reg.s.end");
-    builder.build_unconditional_branch(check).unwrap();
-    builder.position_at_end(check);
-    let s = builder
-        .build_load(i64t, s_slot, "reg.s.cur")
-        .unwrap()
-        .into_int_value();
-    let more = builder
-        .build_int_compare(IntPredicate::ULT, s, c64(n), "reg.s.lt")
-        .unwrap();
-    builder.build_conditional_branch(more, sbody, send).unwrap();
-    builder.position_at_end(sbody);
-    let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
-        std::collections::HashMap::new();
-    let rd = wrap(builder.build_int_add(base, s, "reg.rd0").unwrap(), "reg.rd");
-    for (e, key) in body.in_keys.iter().enumerate() {
-        let v = builder
-            .build_load(f32t, gep(rt.ins[e], rd), "reg.in")
+    if let Some(plan) = &body.plan {
+        emit_cut(env, body, plan, rt, off, base);
+    } else {
+        let s_slot = entry_alloca(builder, i64t, "reg.s");
+        builder.build_store(s_slot, c64(0)).unwrap();
+        let check = ctx.append_basic_block(func, "reg.s.check");
+        let sbody = ctx.append_basic_block(func, "reg.s.body");
+        let send = ctx.append_basic_block(func, "reg.s.end");
+        builder.build_unconditional_branch(check).unwrap();
+        builder.position_at_end(check);
+        let s = builder
+            .build_load(i64t, s_slot, "reg.s.cur")
             .unwrap()
-            .into_float_value();
-        cache.insert(*key, v);
+            .into_int_value();
+        let more = builder
+            .build_int_compare(IntPredicate::ULT, s, c64(n), "reg.s.lt")
+            .unwrap();
+        builder.build_conditional_branch(more, sbody, send).unwrap();
+        builder.position_at_end(sbody);
+        let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
+            std::collections::HashMap::new();
+        let rd = wrap(builder.build_int_add(base, s, "reg.rd0").unwrap(), "reg.rd");
+        for (e, key) in body.in_keys.iter().enumerate() {
+            let v = builder
+                .build_load(f32t, gep(rt.ins[e], rd), "reg.in")
+                .unwrap()
+                .into_float_value();
+            cache.insert(*key, v);
+        }
+        let wr = wrap(builder.build_int_add(off, s, "reg.wr0").unwrap(), "reg.wr");
+        let qrt = env.ctl.and_then(|c| c.queue.as_ref());
+        for (p, tree) in body.trees.iter().enumerate() {
+            let v = eval_node(
+                tree,
+                env.module,
+                builder,
+                env.fma_fn,
+                f32t,
+                i32t,
+                env.oscs,
+                env.lops,
+                env.noises,
+                &[],
+                qrt,
+                &mut cache,
+            );
+            let dst = gep(rt.outs[p], wr);
+            let old = builder
+                .build_load(f32t, dst, "reg.acc")
+                .unwrap()
+                .into_float_value();
+            let sum = builder.build_float_add(old, v, "reg.sum").unwrap();
+            builder.build_store(dst, sum).unwrap();
+        }
+        let s_next = builder.build_int_add(s, c64(1), "reg.s.next").unwrap();
+        builder.build_store(s_slot, s_next).unwrap();
+        builder.build_unconditional_branch(check).unwrap();
+        builder.position_at_end(send);
     }
-    let wr = wrap(builder.build_int_add(off, s, "reg.wr0").unwrap(), "reg.wr");
-    let qrt = env.ctl.and_then(|c| c.queue.as_ref());
-    for (p, tree) in body.trees.iter().enumerate() {
-        let v = eval_node(
-            tree,
-            env.module,
-            builder,
-            env.fma_fn,
-            f32t,
-            i32t,
-            env.oscs,
-            env.lops,
-            env.noises,
-            &[],
-            qrt,
-            &mut cache,
-        );
-        let dst = gep(rt.outs[p], wr);
-        let old = builder
-            .build_load(f32t, dst, "reg.acc")
-            .unwrap()
-            .into_float_value();
-        let sum = builder.build_float_add(old, v, "reg.sum").unwrap();
-        builder.build_store(dst, sum).unwrap();
-    }
-    let s_next = builder.build_int_add(s, c64(1), "reg.s.next").unwrap();
-    builder.build_store(s_slot, s_next).unwrap();
-    builder.build_unconditional_branch(check).unwrap();
-    builder.position_at_end(send);
     builder.build_unconditional_branch(after).unwrap();
     builder.position_at_end(after);
     // The tick's output: 64 samples of each ring at this tick's slot, read and zeroed.
@@ -526,4 +627,124 @@ pub(in crate::lower) fn emit<'ctx>(
         .into_int_value();
     let nxt32 = builder.build_int_truncate(nxt, i32t, "reg.nxt32").unwrap();
     builder.build_store(rt.slot, nxt32).unwrap();
+}
+
+/// One run of a region whose canvas holds units, at the builder's position, which is left after it: per segment of the
+/// inner cut a per-sample loop over the `N` samples of the window, then the segment's units over the whole `N`-word
+/// vectors. `off` is the tick's slot in the outlet rings, `base` the ring word of the window's first sample. A segment
+/// seeds the memo as the patch's own segments do (`abi.rs` `emit_block_loop`): the `inlet~` rings, the outputs of the
+/// units it reads, the taps; it stores the units' inputs and the taps a later segment reads; the last adds the outlets.
+fn emit_cut<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    body: &Body,
+    plan: &UnitPlan,
+    rt: &RegionRt<'ctx>,
+    off: IntValue<'ctx>,
+    base: IntValue<'ctx>,
+) {
+    let (ctx, builder, func) = (env.ctx, env.builder, env.func);
+    let (f32t, i32t, i64t) = (ctx.f32_type(), ctx.i32_type(), ctx.i64_type());
+    let n = body.n as u64;
+    let c64 = |v: u64| i64t.const_int(v, false);
+    let wrap = |v: IntValue<'ctx>, name: &str| {
+        let ge = builder
+            .build_int_compare(IntPredicate::UGE, v, c64(n), "reg.ge")
+            .unwrap();
+        let sub = builder.build_int_sub(v, c64(n), "reg.sub").unwrap();
+        builder
+            .build_select(ge, sub, v, name)
+            .unwrap()
+            .into_int_value()
+    };
+    let qrt = env.ctl.and_then(|c| c.queue.as_ref());
+    let nseg = plan.segs.len();
+    for (s, sp) in plan.segs.iter().enumerate() {
+        let last = s + 1 == nseg;
+        for_range(
+            ctx,
+            builder,
+            func,
+            &format!("reg.seg{}", s),
+            i32t.const_zero(),
+            i32t.const_int(n, false),
+            &mut |smp| {
+                let s64 = builder.build_int_z_extend(smp, i64t, "reg.smp").unwrap();
+                let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
+                    std::collections::HashMap::new();
+                let rd = wrap(
+                    builder.build_int_add(base, s64, "reg.rd0").unwrap(),
+                    "reg.rd",
+                );
+                for (e, key) in body.in_keys.iter().enumerate() {
+                    let p = elem(builder, f32t, rt.ins[e], rd, "reg.inp");
+                    cache.insert(*key, load_f(builder, f32t, p, "reg.in"));
+                }
+                for (key, buf) in &sp.unit_seeds {
+                    let p = elem(builder, f32t, rt.unit_out[*buf], smp, "reg.uop");
+                    cache.insert(*key, load_f(builder, f32t, p, "reg.uo"));
+                }
+                for (key, tap) in &sp.tap_seeds {
+                    let p = elem(builder, f32t, rt.taps[*tap], smp, "reg.tapp");
+                    cache.insert(*key, load_f(builder, f32t, p, "reg.tap"));
+                }
+                let mut eval = |sig: &Signal| {
+                    eval_node(
+                        sig,
+                        env.module,
+                        builder,
+                        env.fma_fn,
+                        f32t,
+                        i32t,
+                        env.oscs,
+                        env.lops,
+                        env.noises,
+                        &[],
+                        qrt,
+                        &mut cache,
+                    )
+                };
+                for (buf, sig) in &sp.feeds {
+                    let v = eval(sig);
+                    let p = elem(builder, f32t, rt.unit_in[*buf], smp, "reg.uip");
+                    store_f(builder, p, v);
+                }
+                for (sig, tap) in &sp.tap_stores {
+                    let v = eval(sig);
+                    let p = elem(builder, f32t, rt.taps[*tap], smp, "reg.tsp");
+                    store_f(builder, p, v);
+                }
+                if last {
+                    let wr = wrap(
+                        builder.build_int_add(off, s64, "reg.wr0").unwrap(),
+                        "reg.wr",
+                    );
+                    for (p, tree) in body.trees.iter().enumerate() {
+                        let v = eval(tree);
+                        let dst = elem(builder, f32t, rt.outs[p], wr, "reg.outp");
+                        let old = load_f(builder, f32t, dst, "reg.acc");
+                        let sum = builder.build_float_add(old, v, "reg.sum").unwrap();
+                        store_f(builder, dst, sum);
+                    }
+                }
+            },
+        );
+        for &u in &sp.calls {
+            let inst = &plan.units[u];
+            let ins = &rt.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
+            let outs = &rt.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
+            match inst.class.body {
+                UnitBody::Emitted(kernel) => kernel(&UnitCall {
+                    ctx,
+                    module: env.module,
+                    builder,
+                    float: inst.float,
+                    n: body.n,
+                    scratch: rt.scratch,
+                    ins,
+                    outs,
+                }),
+                _ => unreachable!("a reblocked canvas holds only emitted units"),
+            }
+        }
+    }
 }

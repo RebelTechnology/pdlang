@@ -2574,6 +2574,10 @@ pub(super) fn emit_ctx_process<'ctx>(
                 slot: remap(r.slot),
                 ins: r.ins.iter().map(|p| remap(*p)).collect(),
                 outs: r.outs.iter().map(|p| remap(*p)).collect(),
+                unit_in: r.unit_in.iter().map(|p| remap(*p)).collect(),
+                unit_out: r.unit_out.iter().map(|p| remap(*p)).collect(),
+                taps: r.taps.iter().map(|p| remap(*p)).collect(),
+                scratch: r.scratch.map(remap),
             })
             .collect(),
     };
