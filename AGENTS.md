@@ -68,105 +68,114 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 
 ## 5. Build and test
 
-Run every command from the root of your worktree, with `SCRATCH_DIR` set to your own scratch directory. Needs docker and
+Run every command from the root of your worktree, with `SCRATCH_DIR` set to your own scratch directory: export it in every
+tool call (a `cd` resets the shell; `ci/container.sh` stops with the `SCRATCH_DIR` message without it). Needs docker and
 bash. The inputs have no host defaults (`ci/container.sh` top, `ci/README.md` "Inputs"): `PDLANG_HVCC_SRC` (the hvcc
 checkout) is required, and `PDLANG_REFCACHE_DIR` (the hvcc reference store) unless `PDLANG_REFCACHE=off`;
-`PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` (FascinationMachine, the OWL patch library) unset means not mounted, and the legs
-that need them say so. `harness/pd_src.sh` keeps Pd's source in `pure-data-f009fd8d` beside `$PDLANG_REFCACHE_DIR`
-unless `PDLANG_PD_SRC` is set. Inside the container every input is at a fixed mount point (`ci/container.sh`'s `C_*`
-values), which the corpus files and baselines name.
+`PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` (FascinationMachine, the OWL patch library) unset: not mounted (their legs say so). `harness/pd_src.sh` keeps Pd's source in `pure-data-f009fd8d` beside `$PDLANG_REFCACHE_DIR` unless
+`PDLANG_PD_SRC` is set. In the container every input has a fixed mount point (`ci/container.sh`'s `C_*`), named by the corpus
+files and baselines.
 
 | Need | Command | Cost |
 |---|---|---|
-| The quick gate (run before you report done); it does NOT build the debug `pdlang` a probe or pdref run needs | `bash ci/gate.sh quick` | ~1 min (48 s measured, cold scratch) |
-| The debug / release `pdlang` (into `$SCRATCH_DIR/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`; cycle 133) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir (cycle 133) |
-| The full gate (the Curator runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm, more cold |
-| Unit tests, failures only; a filter that matches no test prints `error: no test matched` and exits 4 (cycle 157) | `bash ci/test.sh [filter]` | under a minute warm |
+| The quick gate (run before you report done); it does NOT build the debug `pdlang` a probe runner or pdref needs (`ci/container.sh run cargo build` or `pdref-gate` first) | `bash ci/gate.sh quick` | ~1 min |
+| The debug / release `pdlang` (into `$SCRATCH_DIR/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir |
+| The full gate (the Curator runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm |
+| Unit tests, failures only; a filter that matches no test prints `error: no test matched` and exits 4 | `bash ci/test.sh [filter]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
-| pdlang vs vanilla Pd (libpd), gated per mode since D1 (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, with per-mode JSON under `$SCRATCH_DIR/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm (cycle 132 w2) |
-| One row's every channel, for still-low and listed rows (the summary bands by the worst channel) | `python3 harness/pdref_baseline.py --baseline <B.json> --current <C.json> --mode <mode> --list-still-low` | seconds |
-| pdlang vs vanilla Pd, a report (no verdict) on any rows or mode | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus (not timed here); `--rows` for a subset |
-| libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes (not timed here) |
-| Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes (not timed here) |
-| A mode's IR unchanged vs the base (base and branch pdlang built first; the base is the commit your task branch was rebased on) or, on ONE pdlang, mode spec A's IR vs B's (`mode[+flag...]`, `hvcc+fast-math` = `-fcompat=hvcc -ffast-math`; a flag skips the render kinds, counted `skipped=`). `--base-tree DIR` (one-mode form; DIR = a worktree of the base commit) marks the rows DIR lacks as new: their DIFF lines end `tag=new`, a `base-tree DIR: new-rows=<n> differing-new=<k> differing-outside-new=<m>` line follows the summary, and the exit is 0 iff m=0; a task that adds probes states its DoD as `differing-outside-new=0` | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base> <branch> [out] [--sel 'cpole~\|rpole~' \| --all] [--base-tree DIR]`; `... irdiff_mode.sh --modes <A>,<B> <pdlang> [out] [--sel ... \| --all]` | release builds, hvcc mode (cycle 124, 4 runs at once): ~12 min default rows, ~27 min `--all`; debug builds ~8x slower |
-| Which differing rows hold a selected object: every DIFF line's `tag=own\|abs\|none`, grouped after the summary; the tags alone. A name matches after an optional library prefix (`--sel popmenu` selects `else/popmenu`) | `bash harness/irdiff_mode.sh --tag [--sel REGEX \| --all] PATCH...` | seconds, any host |
-| Write a probe `.pd` from a spec (`LABEL: obj TEXT [@X,Y]` per box, `#A RECORD` below a box for its data record, e.g. a `text define -k`'s contents; `LABEL: array NAME SIZE` for a table, its `#A 0 v...` filling it at load; `LABEL:OUT -> LABEL:IN` per wire), never `#X connect` by hand; errors name an unknown label or a port past a known class's outlets / inlets. The section 6 probe rules still hold | `python3 harness/mkprobe.py SPEC -o p<topic>_x.pd` (format: `--help`) | instant, any host |
-| The differing descriptor and trace lines of each `descN` / `natH` DIFF row of the plib report (the row lines unchanged) | `bash ci/gate.sh plib --show-diff [--only <seo>]` | as the report (all 70 rows ~90 s, store warm) |
-| The `-march` CPU list (`pdlang_codegen::X86_64_CPUS`) vs the image clang's note for an unknown x86_64 CPU; run it on an LLVM bump (exit 1 names each missing / extra CPU) | `ci/container.sh run sh harness/check_march_cpus.sh [--self-test]` | ~1 s in the image |
-| A run-time queue refusal's own reason: `render-emit-ctx` on a queue-only probe reports only the static schedule's refusal | `ci/container.sh run <pdlang> dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--all]` (prints `queue: OK ...` or the refusal) | ~1 s (debug build, a 21-box probe) |
-| hvcc-mode print / host-send traces on an event list: hvcc's own build and pdlang's, each line-exact vs a hand-written golden (`ci/probe.sh` compares audio only) | `ci/container.sh run python3 harness/param_vectors.py --pdlang <pdlang> --probe <p.pd>...` (`<p>.events.txt`, `<p>.golden.txt` beside it; `--help`) | not timed here |
-| Pin a pd-mode cause with a Pd-equivalent variant: base vs edited copy (spec format: `python3 harness/variants.py --help`), SNR only when Pd's render + trace are unchanged | `bash ci/gate.sh variants harness/variant-specs/<spec>.py...` (`sh harness/variant-specs/run.sh TAG [SPEC...]` keeps the result lines in `harness/variant-specs/logs/`) | seconds warm (cycle 131: 2 library specs x 2 modes 8 s, cargo warm; 20 s with a first cargo build in a fresh target) |
+| pdlang vs vanilla Pd (libpd), gated per mode (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, per-mode JSON under `$SCRATCH_DIR/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm |
+| One row's every channel, for still-low rows (the summary bands by the worst channel) | `python3 harness/pdref_baseline.py --baseline <B.json> --current <C.json> --mode <mode> --list-still-low` | seconds |
+| pdlang vs vanilla Pd, a report (no verdict) on any rows or mode | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus; `--rows` for a subset |
+| libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes |
+| Benchmark (a number, not a gate) | `bash ci/gate.sh bench` | minutes |
+| A mode's IR unchanged vs the base (both pdlang built first) or, on ONE pdlang, mode spec A's IR vs B's (`mode[+flag...]`, `hvcc+fast-math` = `-fcompat=hvcc -ffast-math`; a flag skips the render kinds, counted `skipped=`). `--base-tree DIR` (one-mode form; a worktree of the base commit) marks the rows DIR lacks as new (`tag=new`); a `base-tree DIR: new-rows=<n> differing-new=<k> differing-outside-new=<m>` line follows the summary, exit 0 iff m=0: a task that adds probes states its DoD as `differing-outside-new=0` | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base> <branch> [out] [--sel 'cpole~\|rpole~' \| --all] [--base-tree DIR]`; `... irdiff_mode.sh --modes <A>,<B> <pdlang> [out] [--sel ... \| --all]` | release builds, hvcc mode: ~12 min default rows, ~27 min `--all` |
+| Which differing rows hold a selected object: the tags (`tag=own\|abs\|none`) alone. A name matches after an optional library prefix (`--sel popmenu` selects `else/popmenu`) | `bash harness/irdiff_mode.sh --tag [--sel REGEX \| --all] PATCH...` | seconds, any host |
+| Write a probe `.pd` from a spec (`LABEL: obj TEXT [@X,Y]` per box, `#A RECORD` below a box for its data record, e.g. a `text define -k`'s contents; `LABEL: array NAME SIZE` for a table, its `#A 0 v...` filling it at load; `LABEL:OUT -> LABEL:IN` per wire), never `#X connect` by hand; errors name an unknown label or a port past a class's outlets / inlets. Section 6's probe rules hold | `python3 harness/mkprobe.py SPEC -o p<topic>_x.pd` (format: `--help`) | instant, any host |
+| The differing descriptor and trace lines of each `descN` / `natH` DIFF row of the plib report | `bash ci/gate.sh plib --show-diff [--only <seo>]` | as the report (70 rows ~90 s, store warm) |
+| The `-march` CPU list (`pdlang_codegen::X86_64_CPUS`) vs the image clang's note for an unknown x86_64 CPU; run on an LLVM bump (exit 1 names each missing / extra CPU) | `ci/container.sh run sh harness/check_march_cpus.sh [--self-test]` | ~1 s in the image |
+| A queue refusal's own reason (`render-emit-ctx` on a queue-only probe reports only the static schedule's) | `ci/container.sh run <pdlang> dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--all]` (prints `queue: OK ...` or the refusal) | ~1 s |
+| hvcc-mode print / host-send traces on an event list: hvcc's build and pdlang's, each line-exact vs a hand-written golden (`ci/probe.sh` compares audio only) | `ci/container.sh run python3 harness/param_vectors.py --pdlang <pdlang> --probe <p.pd>...` (`<p>.events.txt`, `<p>.golden.txt` beside it) | not timed here |
+| Pin a pd-mode cause with a Pd-equivalent variant: base vs edited copy (`python3 harness/variants.py --help`), SNR only when Pd's render + trace are unchanged | `bash ci/gate.sh variants harness/variant-specs/<spec>.py...` (`sh harness/variant-specs/run.sh TAG [SPEC...]` keeps results in `harness/variant-specs/logs/`) | seconds warm (2 library specs x 2 modes 8 s; 20 s with a first cargo build) |
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
-| A shell in the build container | `ci/container.sh shell` | — |
+| A shell in the container | `ci/container.sh shell` | — |
+
+- `irdiff_mode.sh --sel` matches the whole class name (`--sel scale`, never `^scale$`; `scale~` is not selected; line 95): check
+  a selector on one row with `--tag` before a 25-minute run. A release `pdlang` built in the container needs its libc (on the
+  host: `GLIBC_2.27 not found`): run it only through `ci/container.sh run`. The container does not mount the evidence dir: copy a
+  helper script into scratch, run it there, copy its output back.
+- plibpd's work dir for a row is `<work>/<mode>/<row>/` (`harness/plibpd.py` lines 404, 849; default `--work` `$SCRATCH_DIR/plibpd`).
 
 ## 6. Working rules
 
 Builds and container runs:
-- Run each long measurement (an irdiff, mutants, coverage, a gate) in the foreground within one turn, one command under 30 min,
-  and commit its log before the next step: a background run ends with the wake and its scratch is reclaimed.
-  A run that must go detached (longer than one tool call) is awaited with `sh ci/waitrc.sh <log>.rc [seconds]`: it prints the `.rc` code and exits with it (3 on timeout: run it again).
+- Run each long measurement (an irdiff, mutants, coverage, a gate) in the foreground, one command under 30 min per call,
+  and commit its log before the next step (a background run ends with the wake; its scratch is reclaimed).
+  A run that must go detached is awaited with `sh ci/waitrc.sh <log>.rc [seconds]` (prints the `.rc` code and exits with it; 3 on timeout: rerun).
 - Every cargo build and gate run of a worktree sets its own `CARGO_TARGET_DIR` (e.g. `$SCRATCH_DIR/t_<worktree-name>`),
-  never a shared one: test binaries keep the `CARGO_MANIFEST_DIR` of the worktree that built them.
-- A probe runner on the debug `pdlang` needs `ci/container.sh run cargo build` (or `bash ci/gate.sh pdref-gate`) first: `quick` does not build it.
-- A base build sets its target dir from a separate variable (zsh expands `A=x B=$A cmd` with the new `A`;
-  the base is the commit your task branch was rebased on, `git merge-base HEAD <your task's base branch>`,
-  or the parent of your first commit, checked out in a separate worktree):
+  never a shared one (test binaries keep the `CARGO_MANIFEST_DIR` of the worktree that built them).
+- A base build (the base is the commit your task branch was rebased on, `git merge-base HEAD <your task's base branch>`,
+  checked out in a separate worktree) sets its target dir from a separate variable (zsh expands `A=x B=$A cmd` with the new `A`):
   `T=$SCRATCH_DIR/base_target` on its own line, then `CARGO_TARGET_DIR=$T ci/container.sh run cargo build --release`
-  from the base worktree. `ci/container.sh` mounts the worktree of the current directory, not the one the script
-  lives in: run it from inside the worktree you mean to build.
+  from the base worktree. `ci/container.sh` mounts the worktree of the current directory, not the script's.
 - A container mounts its worktree and its `SCRATCH_DIR` (plus the read-only hvcc / library checkouts and the reference store):
-  every input, json, work and `CARGO_TARGET_DIR` path of a run lies in the first two. A run that reads binaries from several
-  builds uses one `SCRATCH_DIR` with a sub-dir per build.
-- Image-only scripts (e.g. `harness/irdiff_mode.sh`) run as `ci/container.sh run ...`; inside the image `PDLANG_CONTAINER=1`.
-- `irdiff_mode.sh` compares release builds (~12 min; debug ~2 h) and its evidence keeps the whole log. A change with no `src/**` or
+  every input, json, work and `CARGO_TARGET_DIR` path lies in the first two. Several builds' binaries: one `SCRATCH_DIR`, a sub-dir each.
+- Image-only scripts (e.g. `harness/irdiff_mode.sh`) run as `ci/container.sh run ...` (inside the image `PDLANG_CONTAINER=1`).
+- `irdiff_mode.sh` compares release builds (debug ~2 h); its evidence keeps the whole log. A change with no `src/**` or
   `crates/**` change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
-- An irdiff reads COPIES of the base and branch release binaries in your scratch (`cp .../release/pdlang
-  $SCRATCH_DIR/pdlang_<name>` first): a later release rebuild changes the default-path binary mid-run (cycle 147 w2 lost ~15 min).
-- `ci/container.sh` caps cargo's parallel jobs in your container runs: when `$SCRATCH_DIR/cargo_home/config.toml` is missing
-  it writes one holding `[build]` / `jobs = ${PDLANG_CARGO_JOBS:-4}` (cycle 163); set `PDLANG_CARGO_JOBS` on a fresh scratch (or edit
-  the file, which is never overwritten) to change it. It is scratch, never committed.
+- An irdiff reads COPIES of the base and branch release binaries (`cp .../release/pdlang $SCRATCH_DIR/pdlang_<name>` first):
+  a later rebuild changes the default binary mid-run.
+- `ci/container.sh` caps cargo's parallel jobs: a missing `$SCRATCH_DIR/cargo_home/config.toml` is written with
+  `jobs = ${PDLANG_CARGO_JOBS:-4}`; set `PDLANG_CARGO_JOBS` on a fresh scratch (or edit the file) to change it.
 - `ci/container.sh run cargo fmt` is always allowed.
-- A patch to a file another worker owns is made in a detached worktree under your own scratch (`git worktree add --detach <dir> HEAD`,
-  `git worktree remove` afterwards), never by editing your worktree while a gate runs there.
+- A patch to a file you do not own is made in a detached worktree in your scratch (`git worktree add --detach <dir> HEAD`,
+  `git worktree remove` after), never in your worktree during a gate run.
 
 References and parity:
 - Pd 0.56-5's source is at the path `sh harness/pd_src.sh` prints (downloaded and sha256-checked once); cite its files as `src/<file>.c` at f009fd8d.
-- `harness/forms/vanilla.py --build` needs a Pd source inside the container's mounts: get one with
-  `PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh` and pass it as `--pdsrc` (cycle 165 w1).
+- `harness/forms/vanilla.py --build` needs a Pd source in the container's mounts: `PDLANG_PD_SRC=$SCRATCH_DIR/pdsrc sh harness/pd_src.sh`,
+  passed as `--pdsrc`.
 - A Pd kernel's reference is the `-ffast-math` `/opt/libpd/lib/libpd.a` in the image:
   `ci/container.sh run sh -c 'ar x /opt/libpd/lib/libpd.a <obj>.o && objdump -d <obj>.o'`.
-- ACID_Groovebox compiles in hvcc mode with no seed option (the default seeds); the bench and llvm-tools scripts
-  pass explicit seeds, `--random-seed=1,2,3 --noise-seed=1,2`. A bench checksum is not a whole-patch output proof.
+- ACID_Groovebox compiles in hvcc mode with the default seeds; the bench and llvm-tools scripts pass
+  `--random-seed=1,2,3 --noise-seed=1,2`. A bench checksum does not prove a whole patch's output.
 - A pd-mode kernel change checks `bash ci/gate.sh plibpd-gate` (`harness/plibpd.py --baseline`, both pd modes), and stops
-  blocked with a fallen row pinned (fallen: a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
+  blocked with a fallen row pinned (a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
 - A change that adds pd-mode queue cells runs `bash ci/gate.sh fmpd-gate` right after its first queue change.
 - hvcc's test patches are in the hvcc checkout's `tests/pd` (`HVCC_TESTS` in `harness/bench_pd.py`); never search the whole filesystem (`find /`).
+- The cyclone / ELSE sources (`/work/pd-libs/{pd-cyclone,pd-else}`) are not in the container but are readable,
+  read-only, from a Worker's host shell: a task that needs a box-level census reads that path and discloses it in the report
+  (no committed census holds box text).
 
 Tests, probes and evidence:
 - "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,
-  `git worktree remove` afterwards), never by editing and reverting in place. When the test touches a struct field the change
-  adds, apply only the test-side diff there, with the new field removed by hand (`35ea9b65:harness/evidence/vdfloat-cycle139/parent-tests.diff`).
+  `git worktree remove` afterwards), never by editing and reverting in place. A test that touches a struct field the change adds:
+  apply only the test-side diff there, the new field removed by hand (`35ea9b65:harness/evidence/vdfloat-cycle139/parent-tests.diff`).
 - Unit-test modules are declared in `crates/pdlang-codegen/src/lower.rs` / `crates/pdlang-control/src/control.rs` (shared files):
   a change that does not own them declares its test module from a file it owns (e.g. `crates/pdlang-codegen/src/lower/delay.rs`
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).
-- A probe, rows file or expected output a gate or test reads goes under `harness/testdata/<topic>/`; the results, logs and
-  measurements of a run go in the loop's evidence dir, never the tree.
+- Gate inputs go under `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
 - A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
-  with output in your scratch.
-- Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path, so `pow.pd`
-  shadows `pow` for every other probe.
+  with output in scratch.
+- Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path
+  (`pow.pd` shadows `pow` for every other probe).
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `harness/testdata/pdmtof-cycle127/gen_probes.py`).
-  The lowering folds `*~ 0` and drops what feeds only it: a probe that checks the code emitted upstream of the
-  carrier also wires that code to `dac~` another way.
-  A loadbang-only `line -> sig~` or an `env~ -> sig~` probe is refused by the static route although the queue builds it
-  (`dev queue-diag`: `queue: OK`). An unconnected `[r pin]` does not send either to the queue; `[r pin] -> [print]` sends the
-  `line` probe, and only an `[r pin]` that feeds a `sig~` (the probe's own or another) sends the `env~` probe, in both pd
-  modes (measured: the loop repo's `evidence/cycle201/w3-owlharn/rpin/`).
-- A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: Pd's console
-  posts enter the trace like a [print] line, and only the by-value compare drops them.
-- `harness/plibpd.py` renders 94 host blocks of 512 frames at 48 kHz (`HOST`, `NBLK`: 48128 frames), so a hand-written
-  `.events.txt` must cover that length or the run fails with "length mismatch".
+  The lowering folds `*~ 0` and drops what feeds only it: a probe of code upstream of the carrier also wires it to `dac~`.
+  A loadbang-only `line -> sig~` or `env~ -> sig~` probe is refused by the static route although the queue builds it
+  (`dev queue-diag`: `queue: OK`). An unconnected `[r pin]` sends neither to the queue; `[r pin] -> [print]` sends the `line`
+  probe, and only an `[r pin]` feeding a `sig~` sends the `env~` probe, in both pd modes (measured: the loop repo's
+  `evidence/cycle201/w3-owlharn/rpin/`).
+- A probe that must be line-exact vs libpd (`harness/plibpd.py`'s trace) must not make Pd post an error: console posts enter
+  the trace like a [print] line; only the by-value compare drops them.
+- `harness/plibpd.py` renders 94 host blocks of 512 frames at 48 kHz (`HOST`, `NBLK`: 48128 frames): a hand-written
+  `.events.txt` must cover it or the run fails with "length mismatch".
+- plibpd host events (`pd_events`, `harness/plibpd.py` lines 83-112): `send NAME 0 v` is a bang (no value) or a float (one value);
+  a line with more atoms is skipped. A probe that needs a list or a symbol feeds it through `[r goN] -> [msg(`.
+- A rows file for plibpd lists `<row>/<row>.pd` only: a glob `*/*.pd` also lists an abstraction in a row's folder as a row
+  (`pd_leg_run` in `ci/run.sh` lists the main file only).
+- A gated probe row must be audible: a spec copied from a non-gated probe dir has no sound, so add one (and the idle `[r pin]`
+  where the static schedule needs it, template above); on the static loadbang schedule it is a constant tone (a list
+  object's output is not modelled there).
 - A `docs/STATUS.md` row fits 160 characters.
-- A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's own
-  `f32` / `f64` maths (e.g. `cbrt`) is not glibc's and can differ by an ulp (`crates/pdlang-codegen/src/lower/fexpr_pd_cycle142_tests.rs`,
+- A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's `f32` / `f64`
+  maths (e.g. `cbrt`) can differ by an ulp (`crates/pdlang-codegen/src/lower/fexpr_pd_cycle142_tests.rs`,
   `each_sample_is_typed_as_pds_control_expr`).
