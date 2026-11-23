@@ -678,9 +678,33 @@ writer had not stored when the reader read it.
   B112 (a): the reader sees the whole tick's writes, which the per-sample body cannot produce. Not lifted for a sub-patch writer:
   the block-unit machinery has no body for a table writer (`unit_class` names the FFT family, a region and the C externals; a
   `tabwrite~` would need its own `UnitBody` and a staging of the tick's stores), so nothing was built at 120 dB. The text now adds, for a
-  writer in a sub-patch, the measured order above. A `tabreceive~` over a table a `tabwrite~` writes keeps its refusal
-  (`pd_tabrecv`: "written at run time"), in the root as in a sub-patch; `tabosc4~`, `tabplay~`, `throw~` and `catch~` keep the
+  writer in a sub-patch, the measured order above. A `tabreceive~` over a table a `tabwrite~` writes in a sub-patch keeps its
+  refusal (`pd_tabrecv`; the root case is BT5b4a below); `tabosc4~`, `tabplay~`, `throw~` and `catch~` keep the
   signal-sub-patch order-class text.
+
+*BT5b4a (a float into `clip~`'s main inlet; a `tabreceive~` over a written table).* Two lifts of libpd / pdlang mode, each the
+first stopper of a corpus patch of the FFT reblocking work (J09.bandlimited, I03.resynthesis); hvcc mode keeps every refusal.
+- **A float into the main inlet 0 of `clip~`** when no signal reaches it (`J09`'s `floatatom -> clip~ 1 999999`). Pd's `clip~` is
+  `CLASS_MAINSIGNALIN` (`d_math.c`); an unconnected signal inlet is its scalar copied into a full vector every tick
+  (`d_ugen.c` `dsp_add_scalarcopy`), so the float is a `sig~`'s output exactly, and `lo` / `hi` are read at the start of each
+  perform. `expand_clip_main_controls` (`control/desugar.rs`, called from `lower/build.rs` before `expand_clip_controls`, so control
+  edges into the bounds compose with it) puts a message-driven `sig~ 0` in front of a top-level `clip~` whose inlet 0 takes control
+  edges only, the shape `expand_lop_controls` gives `lop~`; the queue already drives that `sig~`, so the static (loadbang) and the
+  run-time forms both lower. Refused as before: hvcc mode, a signal beside the control edge on inlet 0, a signal into a bound,
+  a `clip~` in a sub-patch or a `block~` region, and every other signal-only class (`wrap~`, `abs~`).
+- **A `tabreceive~` over a table one `tabwrite~` writes**, the receiver sorted before the writer in Pd's DSP order (the writer's
+  boxes created first). Pd's receiver copies the table's first `min(points, 64)` points at its place in the tick, before the writer
+  runs, so it sees the table as it stood at the tick's start; the lowered writer stages its tick's 64 stores and commits them after
+  the tick's last sample, so a reader of the writer's slot at the sample's place in the tick (`Signal::TabRead` at the tick
+  index, the memo's `TABRECV_TICK_KEY`) is exact for every `start` / `stop` / `bang` the queue delivers, a `metro` restart and a
+  host bang included. `pd_tabrecv` returns the writer slot beside the sender; `tabw_writer` counts a `tabreceive~` among the
+  readers it orders. Refused with the cause named: the writer sorted before the receiver (the whole tick's writes, B112 (a)), a
+  second writer, a `tabsend~` and a `tabwrite~` of one table, a `set` that re-targets the writer at the table or the receiver, a
+  `tabwrite~` or a `tabreceive~` in a sub-patch, a receiver in a `block~` region, a table shorter than a block (Pd zero-pads the
+  copy), a `tabwrite~` nothing starts.
+- **Probes:** prefix `p287`, `harness/testdata/clipctl-cycle282/` (`gen_probes.py`): rows `a` .. `h` for `clip~`, `i` .. `o` for the
+  table; all inf dB with a line-exact trace in both pd modes. I03.resynthesis keeps a refusal: its `tabreceive~` objects are in a
+  `block~ 512` region and its `tabwrite~` in a sub-patch.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

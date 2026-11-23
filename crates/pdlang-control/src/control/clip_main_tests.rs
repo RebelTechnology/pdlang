@@ -4,10 +4,12 @@
 //! edge into inlet 0 keep their diagnostics.
 
 use super::*;
-use crate::pdparse::{parse_patch, CompatMode};
+use crate::pdparse::CompatMode;
 
 fn pp(text: &str, compat: CompatMode) -> Patch {
-    let mut p = parse_patch(&format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses");
+    let mut p =
+        crate::pdtree::parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text))
+            .expect("parses");
     p.compat = compat;
     p
 }
@@ -82,6 +84,39 @@ fn a_signal_plus_a_control_edge_on_inlet_0_is_left_alone() {
         let after = expand_clip_main_controls(&before);
         assert_eq!(after.nodes.len(), before.nodes.len(), "{:?}", mode);
         assert_eq!(after.edges.len(), before.edges.len(), "{:?}", mode);
+    }
+}
+
+/// A `clip~` in a sub-patch (a `block~` region is one) keeps its refusal: only the top-level canvas is rewritten, and the
+/// `sig~` of a top-level `clip~` stays in the top-level canvas, whatever sub-patches the patch holds.
+#[test]
+fn only_a_top_level_clip_is_rewritten() {
+    let sub = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#N canvas 0 0 1 1 s 0;\n#X obj 0 0 inlet;\n#X obj 0 0 clip~ 0 1;\n\
+               #X obj 0 0 outlet~;\n#X obj 0 0 block~ 128;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd s;\n\
+               #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let before = pp(sub, mode);
+        assert!(before
+            .nodes
+            .iter()
+            .any(|n| n.name == "clip~" && n.index >= crate::pdparse::SUB_BASE));
+        let after = expand_clip_main_controls(&before);
+        assert_eq!(after.nodes.len(), before.nodes.len(), "{:?}", mode);
+        assert_eq!(after.edges.len(), before.edges.len(), "{:?}", mode);
+        // With a sub-patch beside it, a top-level `clip~`'s `sig~` still lands in the top-level canvas.
+        let beside = format!(
+            "{}#N canvas 0 0 1 1 s 0;\n#X obj 0 0 inlet;\n#X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n#X restore 0 0 pd s;\n",
+            LOADBANG_FLOAT
+        );
+        let before = pp(&beside, mode);
+        assert!(before
+            .nodes
+            .iter()
+            .any(|n| n.index >= crate::pdparse::SUB_BASE));
+        let after = expand_clip_main_controls(&before);
+        assert_eq!(after.nodes.len(), before.nodes.len() + 1, "{:?}", mode);
+        let var = after.nodes.iter().find(|n| n.name == "sig~").unwrap();
+        assert!(var.index < crate::pdparse::SUB_BASE, "{:?}", mode);
     }
 }
 

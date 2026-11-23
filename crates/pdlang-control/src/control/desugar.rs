@@ -1251,8 +1251,9 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
 /// (`d_ugen.c` `dsp_add_scalarcopy`): exactly the output of a `sig~` holding the float. The rewrite is the one
 /// [`expand_lop_controls`] makes for `lop~`: a message-driven `sig~ 0` takes the control edges and feeds the inlet, which
 /// the queue already drives. It runs before [`expand_clip_controls`], so control edges into inlets 1 / 2 then compose with
-/// it (a signal into inlet 0, control into the bounds). hvcc mode, an inlet 0 with a signal edge, and every other
-/// signal-only class keep their diagnostics; a patch with no such `clip~` is returned unchanged.
+/// it (a signal into inlet 0, control into the bounds). Only a `clip~` of the top-level canvas is rewritten: hvcc mode,
+/// an inlet 0 with a signal edge, a `clip~` in a sub-patch or a `block~` region, and every other signal-only class keep
+/// their diagnostics; a patch with no such `clip~` is returned unchanged.
 pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
     if !patch.compat.follows_pd() {
         return patch.clone();
@@ -1267,6 +1268,8 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "clip~")
+        // The top-level canvas only: a `clip~` in a sub-patch or a `block~` region keeps its refusal.
+        .filter(|n| n.index < crate::pdparse::SUB_BASE)
         .filter(|n| {
             let ins: Vec<&Edge> = patch
                 .edges
@@ -1281,7 +1284,14 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    // The new box belongs to the top-level canvas, like the `clip~` it feeds.
+    let first = p
+        .nodes
+        .iter()
+        .filter(|n| n.index < crate::pdparse::SUB_BASE)
+        .map(|n| n.index + 1)
+        .max()
+        .unwrap_or(0);
     for (next, clip) in (first..).zip(todo) {
         p.nodes.push(Node {
             index: next,
