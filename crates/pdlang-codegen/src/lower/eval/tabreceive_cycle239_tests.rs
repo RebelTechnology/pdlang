@@ -320,21 +320,220 @@ fn each_unlowered_shape_is_refused_naming_tabreceive() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// A `tabreceive~` in a signal sub-patch is refused (its place in the parent's DSP order is not modelled).
+/// A `tabreceive~` in a signal sub-patch (one with an `outlet~`) over a table nothing writes lowers: it copies the
+/// table once a tick wherever its sub-patch sits in the parent's DSP order, so the output is the root form's. A patch
+/// that also holds a `tabsend~` keeps the refusal (the order of a sender and a receiver across canvases is not
+/// modelled).
 #[test]
-fn a_tabreceive_in_a_signal_sub_patch_is_refused() {
-    let text = format!(
+fn a_tabreceive_over_a_read_only_table_in_a_signal_sub_patch_lowers() {
+    let sub = format!(
         "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 outlet~;\n\
          #X connect 0 0 1 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n",
         array("tt", 64)
     );
     for mode in MODES {
-        let e = refusal(&text, mode);
+        let want: Vec<f32> = (0..256).map(|j| window(64, j)).collect();
+        assert_bits(
+            &run(&sub, mode, 48000.0, None, 64, 256),
+            &want,
+            &format!("{mode:?}"),
+        );
+        assert_bits(
+            &run(&plain(64), mode, 48000.0, None, 64, 256),
+            &want,
+            &format!("{mode:?} root"),
+        );
+    }
+    let with_sender = format!(
+        "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 outlet~;\n\
+         #X connect 0 0 1 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 dac~;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 tabsend~ tt;\n\
+         {}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+        array("tt", 64)
+    );
+    for mode in MODES {
+        let e = refusal(&with_sender, mode);
         assert!(
             e.contains("`tabreceive~`") && e.contains("inside a signal sub-patch"),
             "{mode:?}: {e}"
         );
     }
+}
+
+/// `phasor~ 750` is one ramp per Pd tick (48000 / 64 Hz): sample `j` of the tick holds `j / 64`, exactly.
+const RAMP: &str = "phasor~ 750";
+
+/// Where the `tabwrite~` of the table `tt` and its reader are: the writer (`loadbang` into a `phasor~ 750 -> tabwrite~
+/// tt`) in the root or in a `pd w` sub-patch (a control `inlet` for the bang; `sig` adds a signal `inlet~` from a
+/// root ramp instead), the reader (`phasor~ 750 -> *~ 64 -> tabread~ tt`, so sample `j` reads point `j`) in the root or
+/// in a `pd r` sub-patch (`outlet~`). `writer_created_first`: the writer's boxes (or its sub-patch box) are created
+/// before the reader's, so Pd sorts the reader first (it sorts from the last created object).
+struct TabW {
+    sub_writer: bool,
+    sub_reader: bool,
+    writer_created_first: bool,
+}
+
+impl TabW {
+    fn text(&self) -> String {
+        let mut nodes: Vec<String> = Vec::new();
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        nodes.push("#X obj 0 0 loadbang;\n".to_string());
+        let writer = |nodes: &mut Vec<String>, edges: &mut Vec<(usize, usize)>| {
+            if self.sub_writer {
+                nodes.push(format!(
+                    "#N canvas 0 0 1 1 w 0;\n#X obj 0 0 inlet;\n#X obj 0 0 {RAMP};\n#X obj 0 0 tabwrite~ tt;\n\
+                     #X connect 1 0 2 0;\n#X connect 0 0 2 0;\n#X restore 0 0 pd w;\n"
+                ));
+                edges.push((0, nodes.len() - 1));
+            } else {
+                nodes.push(format!("#X obj 0 0 {RAMP};\n"));
+                nodes.push("#X obj 0 0 tabwrite~ tt;\n".to_string());
+                let w = nodes.len() - 1;
+                edges.push((w - 1, w));
+                edges.push((0, w));
+            }
+        };
+        let reader = |nodes: &mut Vec<String>, edges: &mut Vec<(usize, usize)>| {
+            let at = nodes.len();
+            if self.sub_reader {
+                nodes.push(format!(
+                    "#N canvas 0 0 1 1 r 0;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#X obj 0 0 tabread~ tt;\n\
+                     #X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                     #X restore 0 0 pd r;\n"
+                ));
+            } else {
+                nodes.push(format!("#X obj 0 0 {RAMP};\n"));
+                nodes.push("#X obj 0 0 *~ 64;\n".to_string());
+                nodes.push("#X obj 0 0 tabread~ tt;\n".to_string());
+                edges.push((at, at + 1));
+                edges.push((at + 1, at + 2));
+            }
+            let last = nodes.len() - 1;
+            nodes.push("#X obj 0 0 dac~;\n".to_string());
+            edges.push((last, last + 1));
+        };
+        if self.writer_created_first {
+            writer(&mut nodes, &mut edges);
+            reader(&mut nodes, &mut edges);
+        } else {
+            reader(&mut nodes, &mut edges);
+            writer(&mut nodes, &mut edges);
+        }
+        let conns: String = edges
+            .iter()
+            .map(|(a, b)| format!("#X connect {a} 0 {b} 0;\n"))
+            .collect();
+        format!(
+            "#N canvas 0 0 1 1 10;\n{}{}{}",
+            nodes.concat(),
+            array("tt", 64),
+            conns
+        )
+    }
+
+    /// The reader's output when the reader runs before the writer: the table's load-time points in the first tick (the
+    /// writer has not recorded yet), the previous tick's ramp (`j / 64` at point `j`) after it.
+    fn reader_first(&self, total: usize) -> Vec<f32> {
+        (0..total)
+            .map(|j| {
+                if j < 64 {
+                    points(64)[j]
+                } else {
+                    (j % 64) as f32 / 64.0
+                }
+            })
+            .collect()
+    }
+}
+
+/// The reader runs before the writer in Pd's sort (the sub-patch box or the writer's boxes created first): the table
+/// holds the load-time points in tick 0 and the writer's ramp after it, whichever of the two is in a sub-patch.
+#[test]
+fn a_tabwrite_in_a_sub_patch_runs_at_its_boxs_place_in_the_parents_order() {
+    for mode in MODES {
+        for (sub_writer, sub_reader) in [(false, false), (true, false), (false, true)] {
+            let shape = TabW {
+                sub_writer,
+                sub_reader,
+                writer_created_first: true,
+            };
+            let got = run(&shape.text(), mode, 48000.0, None, 64, 512);
+            assert_bits(
+                &got,
+                &shape.reader_first(512),
+                &format!("{mode:?} sub_writer {sub_writer} sub_reader {sub_reader}"),
+            );
+            // A host buffer that cuts the ticks does not move a sample.
+            let cut = run(&shape.text(), mode, 48000.0, None, 37, 512);
+            assert_bits(
+                &cut,
+                &got,
+                &format!("{mode:?} cut sub_writer {sub_writer} sub_reader {sub_reader}"),
+            );
+        }
+    }
+}
+
+/// The writer runs before the reader (its sub-patch box, or its boxes, created after the reader's): the reader would
+/// see the whole tick's writes, which the per-sample body cannot produce. Refused for a writer in the root or in a
+/// sub-patch; the sub-patch text names the measured order of a sub-patch box.
+#[test]
+fn a_writer_sorted_before_its_reader_is_refused_in_a_sub_patch_too() {
+    for mode in MODES {
+        for (sub_writer, sub_reader) in [(false, false), (true, false), (false, true)] {
+            let shape = TabW {
+                sub_writer,
+                sub_reader,
+                writer_created_first: false,
+            };
+            let e = refusal(&shape.text(), mode);
+            assert!(
+                e.contains("`tabwrite~`")
+                    && e.contains("Pd runs the writer before its reader")
+                    && e.contains("backlog B112 (a)")
+                    && e.contains("in a sub-patch, which Pd sorts as one box") == sub_writer,
+                "{mode:?} sub_writer {sub_writer} sub_reader {sub_reader}: {e}"
+            );
+        }
+    }
+}
+
+/// A `tabwrite~` and its reader whose order is not modelled are still refused, and the classes the lowering does not
+/// order stay refused in a signal sub-patch: `tabosc4~` and `tabplay~` read a table in a sub-patch with an `outlet~`,
+/// `throw~` / `catch~` keep the order-class text.
+#[test]
+fn the_classes_the_lowering_does_not_order_stay_refused_in_a_signal_sub_patch() {
+    for mode in MODES {
+        for obj in ["tabosc4~ tt", "tabplay~ tt", "throw~ x", "catch~ x"] {
+            let text = format!(
+                "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 sig~ 100;\n#X obj 0 0 {obj};\n#X obj 0 0 outlet~;\n\
+                 #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n",
+                array("tt", 64)
+            );
+            let e = refusal(&text, mode);
+            let class = obj.split(' ').next().unwrap();
+            assert!(
+                e.contains(&format!("`{class}`")) && e.contains("inside a signal sub-patch"),
+                "{mode:?} {obj}: {e}"
+            );
+        }
+    }
+}
+
+/// hvcc mode keeps the order-class refusal of a `tabwrite~` in a signal sub-patch, byte for byte.
+#[test]
+fn hvcc_mode_keeps_the_signal_sub_patch_refusal_of_a_tabwrite() {
+    let shape = TabW {
+        sub_writer: true,
+        sub_reader: true,
+        writer_created_first: true,
+    };
+    let e = refusal(&shape.text(), pdparse::CompatMode::Hvcc);
+    assert!(
+        e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal order")
+            && e.contains("order-dependent class (B-OP3 S5)"),
+        "{e}"
+    );
 }
 
 /// The two writer shapes the control layer owns name `tabreceive~` and the table: a control `tabwrite` and an

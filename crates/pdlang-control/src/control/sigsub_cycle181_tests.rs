@@ -81,3 +81,52 @@ fn s5_messages_order_classes_and_root_lets_refused() {
     let e = check_sig_subpatch(&p).unwrap_err();
     assert!(e.contains(SIGSUB_INNER_INLET_REFUSAL), "{}", e);
 }
+
+/// libpd / pdlang mode: `tabwrite~`, `tabread~` and `tabread4~` in a signal sub-patch pass the order-class check (the
+/// lowering orders them in Pd's nested DSP sort and names every shape it cannot), a `tabreceive~` too when no `tabsend~`
+/// is in the patch; `tabosc4~`, `tabplay~` and `throw~` keep the refusal. hvcc mode keeps every one of them refused.
+#[test]
+fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
+    use crate::pdparse::CompatMode;
+    let shape = |obj: &str| {
+        format!(
+            "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 inlet~;\n\
+             #X obj 10 30 {obj};\n#X obj 10 60 outlet~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X restore 10 50 pd g;\n#X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+        )
+    };
+    let with_mode = |text: &str, mode: CompatMode| {
+        let mut p = hv(text);
+        p.compat = mode;
+        p
+    };
+    for obj in ["tabread~ t", "tabread4~ t", "tabreceive~ t", "tabwrite~ t"] {
+        let text = shape(obj);
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            assert!(
+                check_sig_subpatch(&with_mode(&text, mode)).is_ok(),
+                "{obj} {mode:?}"
+            );
+        }
+        let e = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc)).unwrap_err();
+        assert!(
+            e.contains("inside a signal sub-patch: hvcc runs a sub-graph at its own place")
+                && e.contains("order-dependent class (B-OP3 S5)"),
+            "{obj}: {e}"
+        );
+    }
+    for obj in ["tabosc4~ t", "tabplay~ t", "throw~ t"] {
+        let text = shape(obj);
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+            let e = check_sig_subpatch(&with_mode(&text, mode)).unwrap_err();
+            assert!(e.contains("order-dependent class"), "{obj} {mode:?}: {e}");
+        }
+    }
+    // A `tabsend~` anywhere keeps the `tabreceive~` refusal in the sub-patch.
+    let sender = shape("tabreceive~ t").replace(
+        "#X obj 10 90 dac~;",
+        "#X obj 10 90 dac~;\n#X obj 90 90 tabsend~ t;",
+    );
+    let e = check_sig_subpatch(&with_mode(&sender, CompatMode::Libpd)).unwrap_err();
+    assert!(e.contains("order-dependent class"), "{e}");
+}

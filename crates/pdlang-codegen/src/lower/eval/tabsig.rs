@@ -1104,12 +1104,6 @@ fn tabw_writer(
             "it names more than one table (a multichannel writer is not lowered)",
         ));
     }
-    if w.index >= pdparse::SUB_BASE {
-        return Err(refuse_w(
-            w,
-            "it is inside a sub-patch or abstraction (a writer inside a signal sub-patch is not lowered)",
-        ));
-    }
     if let Some(e) = patch
         .edges
         .iter()
@@ -1167,15 +1161,25 @@ fn tabw_writer(
             match (pos(*r), wp) {
                 (Some(rp), Some(wp)) if rp < wp => {}
                 (Some(_), Some(_)) => {
+                    // A writer in a plain sub-patch is one box of its parent's sort, at the sub-patch's `#N canvas`
+                    // line (measured on libpd, docs/DESIGN-block-unit.md "BT5b3 Design"): the same order, so the same
+                    // shape stays out.
+                    let nested = if w.index >= pdparse::SUB_BASE {
+                        "; the writer is in a sub-patch, which Pd sorts as one box of its parent created at its \
+                         `#N canvas` line: a sub-patch created after the reader runs its writer chain first, and \
+                         the reader sees the writer's samples of the same tick"
+                    } else {
+                        ""
+                    };
                     return Err(refuse_w(
                         w,
                         &format!(
                             "table `{}`: Pd runs the writer before its reader (node {}) in the DSP chain, so the \
                              reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (it \
-                             needs the writer's chain evaluated block-major, backlog B112 (a))",
-                            name, r
+                             needs the writer's chain evaluated block-major, backlog B112 (a)){}",
+                            name, r, nested
                         ),
-                    ))
+                    ));
                 }
                 _ => {
                     return Err(refuse_w(

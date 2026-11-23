@@ -64,14 +64,20 @@ pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~"
 /// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
 pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 
-/// libpd / pdlang mode: a `tabreceive~` copies its table once a block, which the lowering
-/// (`lower::eval::tabsig::pd_tabrecv`) places by its canvas's block length, so it needs no signal order of hvcc's when
-/// its canvas is the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`) or has
-/// no signal let of its own (nothing crosses the canvas's border). The order matters only when a `tabsend~` writes a
-/// table, so a patch holding one keeps the refusal, except for a `tabreceive~` and a `tabsend~` in the canvas of a
-/// reblocking `block~`: the lowering orders those by the canvas's own DSP sort and names every other shape of a table a
-/// `tabsend~` writes (`pd_tabrecv`, `pd_tabsend`).
-fn pd_read_only_tabrecv(patch: &Patch, n: &Node) -> bool {
+/// libpd / pdlang mode: the table classes the lowering orders itself, so they need no signal order of hvcc's inside a
+/// signal sub-patch. Pd runs a plain sub-patch as one box of its parent's sort, at the place of its `#N canvas` line,
+/// and the nested DSP order (`lower::delay::pd_dsp_order_tab`) models that; measured on libpd, with the writer or the
+/// reader in the sub-patch, in both creation orders (`docs/DESIGN-block-unit.md`, "BT5b3 Design").
+/// - `tabwrite~`, `tabread~`, `tabread4~`: the lowering (`lower::eval::tabsig`, `tabw_writer`) checks the order of a
+///   table's one writer against its readers in that sorted chain and names every shape it cannot produce.
+/// - `tabreceive~` copies its table once a block, placed by its canvas's block length (`pd_tabrecv`): its order matters
+///   only when a `tabsend~` writes a table, so a patch holding one keeps the refusal, except for a `tabreceive~` and a
+///   `tabsend~` in the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`):
+///   the lowering orders those by the canvas's own DSP sort and names every other shape of a table a `tabsend~`
+///   writes (`pd_tabrecv`, `pd_tabsend`).
+///
+/// `tabosc4~`, `tabplay~`, `throw~` and `catch~` keep the refusal.
+fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
     let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
     let c = canvas(n.index);
     let reblocked = patch.nodes.iter().any(|b| {
@@ -81,16 +87,13 @@ fn pd_read_only_tabrecv(patch: &Patch, n: &Node) -> bool {
             && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0)
     });
     patch.compat.follows_pd()
-        && ((matches!(n.name.as_str(), "tabreceive~" | "tabsend~") && reblocked)
+        && (matches!(n.name.as_str(), "tabwrite~" | "tabread~" | "tabread4~")
+            || (matches!(n.name.as_str(), "tabreceive~" | "tabsend~") && reblocked)
             || (n.name == "tabreceive~"
                 && !patch
                     .nodes
                     .iter()
-                    .any(|m| m.kind == NodeKind::Object && m.name == "tabsend~")
-                && !patch
-                    .nodes
-                    .iter()
-                    .any(|l| canvas(l.index) == c && crate::pdparse::is_sig_let(&l.name))))
+                    .any(|m| m.kind == NodeKind::Object && m.name == "tabsend~")))
 }
 
 /// The Pd spelling of an S5 kept let (for diagnostics).
@@ -179,7 +182,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             && SIGSUB_ORDER_CLASSES.contains(&n.name.as_str())
             && !SIGSUB_DELAY_CLASSES.contains(&n.name.as_str())
             && !SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str())
-            && !pd_read_only_tabrecv(patch, n)
+            && !pd_ordered_tab_class(patch, n)
     }) {
         return Err(cerr(
             n,
