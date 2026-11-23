@@ -101,7 +101,8 @@ mod desugar;
 pub use desugar::{
     binop_arg_warnings, check_cyclone_bitwise_lets, check_pow_lets, cyclone_prefixed_external,
     desugar_gui, drop_cyclone_bitwise_messages, drop_plain_inlet_messages, else_knob_as_knob,
-    expand_clip_controls, expand_lop_controls, insert_binop_vars, insert_cyclone_cmp_vars,
+    expand_clip_controls, expand_clip_main_controls, expand_lop_controls, insert_binop_vars,
+    insert_cyclone_cmp_vars,
 };
 pub(in crate::control) use desugar::{expand_values, observable_values};
 pub(crate) use desugar::{
@@ -818,6 +819,10 @@ mod ctlsig_cycle95_tests;
 /// Cycle 97 (w2-hpsig): B70 / B-OP7, control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
 #[cfg(test)]
 mod hpsig_cycle97_tests;
+
+/// libpd / pdlang mode: a float into `clip~`'s main inlet 0 (`expand_clip_main_controls`).
+#[cfg(test)]
+mod clip_main_tests;
 
 /// Cycle 99 (w2-binsc): B-OP7 (e), a signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
 #[cfg(test)]

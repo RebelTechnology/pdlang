@@ -1,0 +1,139 @@
+//! libpd / pdlang mode: a float into the main (signal) inlet 0 of `clip~` when no signal reaches it
+//! (`expand_clip_main_controls`). Pd's `clip~` is `CLASS_MAINSIGNALIN` (`src/d_math.c`), so the float is the inlet's
+//! scalar, which Pd copies into a full vector every tick: a message-driven `sig~`. hvcc mode and every shape with a signal
+//! edge into inlet 0 keep their diagnostics.
+
+use super::*;
+use crate::pdparse::{parse_patch, CompatMode};
+
+fn pp(text: &str, compat: CompatMode) -> Patch {
+    let mut p = parse_patch(&format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses");
+    p.compat = compat;
+    p
+}
+
+/// `loadbang -> [800( -> clip~ 1 999999 -> *~ (right)`, an `osc~` on the left: J09's shape.
+const LOADBANG_FLOAT: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 clip~ 1 999999;\n#X obj 0 0 osc~ 300;\n\
+                              #X obj 0 0 *~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 1;\n\
+                              #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
+
+/// The same with an `osc~` into the `clip~` AND the float: a signal plus a control edge on inlet 0.
+const MIXED: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 clip~ 1 999999;\n#X obj 0 0 osc~ 300;\n\
+                     #X obj 0 0 *~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 2 0;\n\
+                     #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
+
+/// A control edge into the lower bound too (`[r lo]` into inlet 1), with the float on inlet 0.
+const BOUND_TOO: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 clip~ 1 999999;\n#X obj 0 0 osc~ 300;\n\
+                         #X obj 0 0 *~;\n#X obj 0 0 dac~;\n#X obj 0 0 r lo;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                         #X connect 6 0 2 1;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
+
+/// The same with a signal source into inlet 1: the `clip~` is not rewritten by this function either way.
+const SIGNAL_BOUND: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 clip~ 1 999999;\n#X obj 0 0 osc~ 300;\n\
+                            #X obj 0 0 *~;\n#X obj 0 0 dac~;\n#X obj 0 0 phasor~ 2;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                            #X connect 6 0 2 1;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n";
+
+fn into(p: &Patch, node: usize, inlet: usize) -> Vec<&Edge> {
+    p.edges
+        .iter()
+        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
+        .collect()
+}
+
+fn clip_index(p: &Patch) -> usize {
+    p.nodes.iter().find(|n| n.name == "clip~").unwrap().index
+}
+
+#[test]
+fn a_float_into_clip_inlet_0_gets_a_sig_in_front_in_the_pd_modes() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let before = pp(LOADBANG_FLOAT, mode);
+        let after = expand_clip_main_controls(&before);
+        assert_eq!(after.nodes.len(), before.nodes.len() + 1, "{:?}", mode);
+        let var = after.nodes.last().unwrap();
+        assert_eq!((var.name.as_str(), var.kind), ("sig~", NodeKind::Object));
+        assert_eq!(var.args, vec![Arg::Num(0.0)]);
+        let clip = clip_index(&after);
+        // The `sig~` is the only edge into inlet 0, and the float's edge now ends at the `sig~`.
+        let main = into(&after, clip, 0);
+        assert_eq!(main.len(), 1, "{:?}", mode);
+        assert_eq!((main[0].src_node, main[0].src_outlet), (var.index, 0));
+        let fed = into(&after, var.index, 0);
+        assert_eq!(fed.len(), 1);
+        assert_eq!(fed[0].src_node, 1, "the message box feeds the sig~");
+        // The rest of the patch is untouched.
+        assert_eq!(after.edges.len(), before.edges.len() + 1);
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_the_clip_unchanged() {
+    let before = pp(LOADBANG_FLOAT, CompatMode::Hvcc);
+    let after = expand_clip_main_controls(&before);
+    assert_eq!(after.nodes.len(), before.nodes.len());
+    assert_eq!(after.edges.len(), before.edges.len());
+    let clip = clip_index(&after);
+    assert_eq!(into(&after, clip, 0)[0].src_node, 1);
+}
+
+#[test]
+fn a_signal_plus_a_control_edge_on_inlet_0_is_left_alone() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+        let before = pp(MIXED, mode);
+        let after = expand_clip_main_controls(&before);
+        assert_eq!(after.nodes.len(), before.nodes.len(), "{:?}", mode);
+        assert_eq!(after.edges.len(), before.edges.len(), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_clip_with_no_edge_into_inlet_0_is_left_alone() {
+    let before = pp(
+        "#X obj 0 0 clip~ 0 1;\n#X obj 0 0 osc~ 300;\n#X obj 0 0 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n",
+        CompatMode::Pdlang,
+    );
+    let after = expand_clip_main_controls(&before);
+    assert_eq!(after.nodes.len(), before.nodes.len());
+}
+
+#[test]
+fn another_signal_only_class_is_left_alone() {
+    // `wrap~` and `abs~` keep the message-into-signal-only-object refusal.
+    for class in ["wrap~", "abs~"] {
+        let before = pp(
+            &format!(
+                "#X obj 0 0 loadbang;\n#X msg 0 0 800;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                class
+            ),
+            CompatMode::Pdlang,
+        );
+        let after = expand_clip_main_controls(&before);
+        assert_eq!(after.nodes.len(), before.nodes.len(), "{}", class);
+    }
+}
+
+#[test]
+fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
+    let p = pp(BOUND_TOO, CompatMode::Pdlang);
+    let main = expand_clip_main_controls(&p);
+    let clip = clip_index(&main);
+    // After the main-inlet rewrite the bound's control edge is still on inlet 1 ...
+    assert_eq!(into(&main, clip, 1).len(), 1);
+    // ... and `expand_clip_controls` (run next) now rewrites the pair into `min~` / `max~`, which it leaves alone otherwise.
+    let alone = expand_clip_controls(&p);
+    assert!(alone.nodes.iter().any(|n| n.name == "clip~"));
+    let both = expand_clip_controls(&main);
+    assert!(both.nodes.iter().all(|n| n.name != "clip~"));
+    assert!(both.nodes.iter().any(|n| n.name == "min~"));
+    assert!(both.nodes.iter().any(|n| n.name == "max~"));
+}
+
+#[test]
+fn a_signal_into_a_bound_is_not_this_rewrites_business() {
+    let p = pp(SIGNAL_BOUND, CompatMode::Pdlang);
+    let after = expand_clip_main_controls(&p);
+    // The float on inlet 0 is still rewritten (the bound's signal edge is the lowering's to refuse or lower).
+    assert_eq!(after.nodes.len(), p.nodes.len() + 1);
+    let clip = clip_index(&after);
+    assert_eq!(into(&after, clip, 1).len(), 1);
+}
