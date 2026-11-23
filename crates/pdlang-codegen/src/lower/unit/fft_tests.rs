@@ -39,6 +39,7 @@ fn run_kernel(
         &builder,
         float,
         n,
+        None,
         inverse,
         [p(0), p(1)],
         [p(2), p(3)],
@@ -522,7 +523,7 @@ fn run_rfft(float: KernelFloat, n: usize, x: &[f32]) -> (Vec<f32>, Vec<f32>) {
     let (mut a, mut b) = (vec![f32::NAN; n], vec![f32::NAN; n]);
     let mut input = x.to_vec();
     jit4(
-        |ctx, m, bl, p| emit_rfft(ctx, m, bl, float, n, p[0], [p[1], p[2]]),
+        |ctx, m, bl, p| emit_rfft(ctx, m, bl, float, n, None, p[0], [p[1], p[2]]),
         [
             input.as_mut_ptr(),
             a.as_mut_ptr(),
@@ -538,7 +539,7 @@ fn run_rifft(float: KernelFloat, n: usize, re: &[f32], im: &[f32]) -> Vec<f32> {
     let mut out = vec![f32::NAN; n];
     let (mut r, mut i) = (re.to_vec(), im.to_vec());
     jit4(
-        |ctx, m, bl, p| emit_rifft(ctx, m, bl, float, n, [p[0], p[1]], p[2]),
+        |ctx, m, bl, p| emit_rifft(ctx, m, bl, float, n, None, [p[0], p[1]], p[2]),
         [
             r.as_mut_ptr(),
             i.as_mut_ptr(),
@@ -560,6 +561,8 @@ fn run_framp(re: &[f32], im: &[f32]) -> (Vec<f32>, Vec<f32>) {
                 module: m,
                 builder: bl,
                 float: KernelFloat::F64,
+                n: 64,
+                scratch: None,
                 ins: &[p[0], p[1]],
                 outs: &[p[2], p[3]],
             })

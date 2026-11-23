@@ -2012,7 +2012,13 @@ vanobj_pd () {
 #         a run), `block~ 512 2`, `512 4` and `256 4` (overlap-add), two regions in series, two inlet~ and two outlet~,
 #         the region beside the direct osc~ on the other channel (the tap), a plain sub-patch inside the region and the
 #         region as an abstraction
-BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes}"
+#   p283  the transforms over a reblocked canvas's block length (`fft~` / `ifft~` / `rfft~` / `rifft~` inside a `block~ N
+#         [overlap]` sub-patch: the inner graph cut around them, lower/unit/region.rs): rfft~ -> rifft~ (gain 1 / N) of a
+#         non-aligned osc~ at N = 512, 128 and 2048 (the output N - 64 frames late), `block~ 1024 4`, a spectral gain, the
+#         packed half spectrum straight to two outlet~s, fft~ -> ifft~ with a sig~ 0 imaginary input, two pairs in series, a
+#         noise~ read by the transform and directly (the tap), the region beside the direct osc~ and an outer 64-point
+#         rfft~ -> rifft~, and `block~ 512 2` with fft~ -> ifft~
+BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
 

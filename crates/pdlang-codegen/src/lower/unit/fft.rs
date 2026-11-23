@@ -17,10 +17,12 @@
 //! arithmetic Pd runs (`FFTFLT` is `double`) and rounds once to binary32 at the store, binary32 is the faster
 //! kernel of the pdlang-mode deviation `fft-float`. The twiddles and the bit-reversal table are `internal constant`
 //! globals computed at compile time, so the module needs no libm call (the ARM and wasm32 builds import nothing for
-//! it). The work vectors are a stack array of `2 N` internal floats, so the units of one patch share nothing and a
-//! ctx is not touched beyond its tick buffers.
+//! it). The work vectors of a unit over the 64-sample tick are a stack array of `2 N` internal floats, so the units of
+//! one patch share nothing and a ctx is not touched beyond its tick buffers. A unit in a reblocked canvas
+//! (`unit/region.rs`) transforms the canvas's `N` points (up to 4096), whose work vectors do not belong on the stack:
+//! they are a ctx area the canvas's units share ([`scratch_words`]).
 
-use super::{entry_alloca, KernelFloat, UnitCall, TICK};
+use super::{entry_alloca, KernelFloat, UnitCall};
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
@@ -28,12 +30,12 @@ use inkwell::types::{BasicType, FloatType};
 use inkwell::values::{BasicValue, FloatValue, FunctionValue, IntValue, PointerValue};
 use inkwell::IntPredicate;
 
-/// The body of `fft~`: the forward transform of the tick's `TICK` points.
+/// The body of `fft~`: the forward transform of the `call.n` points of the tick (the canvas's block).
 pub(in crate::lower) fn fft_body(call: &UnitCall<'_, '_>) {
     emit_call(call, false);
 }
 
-/// The body of `ifft~`: the unnormalised inverse transform of the tick's `TICK` points.
+/// The body of `ifft~`: the unnormalised inverse transform of the `call.n` points of the tick.
 pub(in crate::lower) fn ifft_body(call: &UnitCall<'_, '_>) {
     emit_call(call, true);
 }
@@ -45,7 +47,8 @@ pub(in crate::lower) fn rfft_body(call: &UnitCall<'_, '_>) {
         call.module,
         call.builder,
         call.float,
-        TICK as usize,
+        call.n,
+        call.scratch,
         call.ins[0],
         [call.outs[0], call.outs[1]],
     );
@@ -58,7 +61,8 @@ pub(in crate::lower) fn rifft_body(call: &UnitCall<'_, '_>) {
         call.module,
         call.builder,
         call.float,
-        TICK as usize,
+        call.n,
+        call.scratch,
         [call.ins[0], call.ins[1]],
         call.outs[0],
     );
@@ -70,11 +74,28 @@ fn emit_call(call: &UnitCall<'_, '_>, inverse: bool) {
         call.module,
         call.builder,
         call.float,
-        TICK as usize,
+        call.n,
+        call.scratch,
         inverse,
         [call.ins[0], call.ins[1]],
         [call.outs[0], call.outs[1]],
     );
+}
+
+/// The 4-byte ctx words the work vectors of the transform class `name` over `n` points need when they live in the ctx
+/// (`scratch` of [`emit_fft`]): `0` for a class that is not a transform. `rifft~` also rebuilds its half spectrum there.
+pub(in crate::lower) fn scratch_words(name: &str, float: KernelFloat, n: usize) -> usize {
+    let work = 2
+        * n
+        * match float {
+            KernelFloat::F32 => 1,
+            KernelFloat::F64 => 2,
+        };
+    match name {
+        "fft~" | "ifft~" | "rfft~" => work,
+        "rifft~" => 2 * n + work,
+        _ => 0,
+    }
 }
 
 /// `(cos, sin)` of `2 pi k / n`, exact at the multiples of a quarter turn and symmetric about the octants (so the
@@ -178,7 +199,8 @@ pub(super) fn store_f<'ctx>(builder: &Builder<'ctx>, p: PointerValue<'ctx>, v: F
 /// Emit the `n`-point transform of `ins` (real, imaginary; `n` binary32 each) into `outs`, at the builder's
 /// position, which is left after it. `n` is a power of two of at least 4; `inverse` flips the sign of the exponent;
 /// neither transform scales. `ins` and `outs` may alias in whole vectors: the input is read into the work vectors
-/// before any output is written.
+/// before any output is written. The work vectors (`2 n` of the kernel's float) are a stack array, or, given `scratch`,
+/// that many words of the ctx from the pointer on ([`scratch_words`]), for a transform too long for the stack.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn emit_fft<'ctx>(
     ctx: &'ctx Context,
@@ -186,6 +208,7 @@ pub(in crate::lower) fn emit_fft<'ctx>(
     builder: &Builder<'ctx>,
     float: KernelFloat,
     n: usize,
+    scratch: Option<PointerValue<'ctx>>,
     inverse: bool,
     ins: [PointerValue<'ctx>; 2],
     outs: [PointerValue<'ctx>; 2],
@@ -230,7 +253,8 @@ pub(in crate::lower) fn emit_fft<'ctx>(
     );
 
     // The work vectors: the real parts at `work[0..n)`, the imaginary parts at `work[n..2n)`.
-    let work = entry_alloca(builder, ty.array_type(2 * n as u32), "fft.work");
+    let work =
+        scratch.unwrap_or_else(|| entry_alloca(builder, ty.array_type(2 * n as u32), "fft.work"));
     let n_i = c32(n as u64);
     let at = |builder: &Builder<'ctx>, i: IntValue<'ctx>| elem(builder, ty, work, i, "fft.w");
     let at_im = |builder: &Builder<'ctx>, i: IntValue<'ctx>| {
@@ -371,6 +395,7 @@ pub(in crate::lower) fn emit_rfft<'ctx>(
     builder: &Builder<'ctx>,
     float: KernelFloat,
     n: usize,
+    scratch: Option<PointerValue<'ctx>>,
     input: PointerValue<'ctx>,
     outs: [PointerValue<'ctx>; 2],
 ) {
@@ -382,7 +407,17 @@ pub(in crate::lower) fn emit_rfft<'ctx>(
         f32t,
         f32t.const_array(&vec![f32t.const_zero(); n]),
     );
-    emit_fft(ctx, module, builder, float, n, false, [input, zeros], outs);
+    emit_fft(
+        ctx,
+        module,
+        builder,
+        float,
+        n,
+        scratch,
+        false,
+        [input, zeros],
+        outs,
+    );
     let half = n as u64 / 2;
     // The real outlet holds bins 0..=n/2; the imaginary one bins 1..n/2 (bins 0 and n/2 of a real signal are real).
     for_range(
@@ -427,6 +462,7 @@ pub(in crate::lower) fn emit_rifft<'ctx>(
     builder: &Builder<'ctx>,
     float: KernelFloat,
     n: usize,
+    scratch: Option<PointerValue<'ctx>>,
     ins: [PointerValue<'ctx>; 2],
     out: PointerValue<'ctx>,
 ) {
@@ -434,12 +470,23 @@ pub(in crate::lower) fn emit_rifft<'ctx>(
     let c32 = |v: u64| i32t.const_int(v, false);
     let half = n as u64 / 2;
     let vec_t = f32t.array_type(n as u32);
-    let (tr, ti, sink) = (
-        entry_alloca(builder, vec_t, "rifft.tr"),
-        entry_alloca(builder, vec_t, "rifft.ti"),
-        entry_alloca(builder, vec_t, "rifft.sink"),
-    );
     let n_i = c32(n as u64);
+    // On the stack: three vectors of their own. In the ctx `scratch`: the rebuilt spectrum's two vectors (the transform
+    // may write its unused imaginary output over the imaginary input, which it has read by then), then the transform's
+    // work vectors.
+    let (tr, ti, sink, work) = match scratch {
+        None => (
+            entry_alloca(builder, vec_t, "rifft.tr"),
+            entry_alloca(builder, vec_t, "rifft.ti"),
+            entry_alloca(builder, vec_t, "rifft.sink"),
+            None,
+        ),
+        Some(s) => {
+            let ti = elem(builder, f32t, s, n_i, "rifft.ti");
+            let work = elem(builder, f32t, s, c32(2 * n as u64), "rifft.work");
+            (s, ti, ti, Some(work))
+        }
+    };
     let at = |base: PointerValue<'ctx>, i: IntValue<'ctx>| elem(builder, f32t, base, i, "rifft.p");
     // bins 0..=n/2 of the real part
     for_range(
@@ -477,5 +524,15 @@ pub(in crate::lower) fn emit_rifft<'ctx>(
     );
     store_f(builder, at(ti, c32(0)), f32t.const_zero());
     store_f(builder, at(ti, c32(half)), f32t.const_zero());
-    emit_fft(ctx, module, builder, float, n, true, [tr, ti], [out, sink]);
+    emit_fft(
+        ctx,
+        module,
+        builder,
+        float,
+        n,
+        work,
+        true,
+        [tr, ti],
+        [out, sink],
+    );
 }
