@@ -145,16 +145,18 @@ fn refusal(body: &str, mode: CompatMode) -> String {
 
 #[test]
 fn a_creation_tempo_other_than_1ms_is_refused_in_the_pd_modes() {
+    // Still refused: a sample unit (it depends on the run-time sample rate), a missing unit, an unknown name.
     for x in [
-        "delay 1 1 sec",
-        "delay 250 2 msec",
-        "del 10 1 min",
         "delay 10 1 samp",
+        "delay 10 2 persamp",
+        "del 10 3 samples",
         "delay 10 2",
         "delay 10 2 ms2",
-        "metro 100 2 msec",
-        "timer 1 sec",
-        "timer 0.5 permsec",
+        "metro 100 2 samp",
+        "metro 100 2 perpersec",
+        "timer 1 samp",
+        "timer 0.5 persamp",
+        "timer 2",
     ] {
         let body = driver(x, 1, &[(0, "bang")], true);
         for mode in PD_MODES {
@@ -210,9 +212,177 @@ fn a_unit_1ms_creation_args_keep_their_timing() {
 
 #[test]
 fn a_hvcc_mode_keeps_its_creation_arg_handling() {
+    // hvcc mode reads no unit: every one of these keeps its refusal text.
     let body = driver("delay 1 1 sec", 1, &[(0, "bang")], true);
     let e = refusal(&body, CompatMode::Hvcc);
     assert!(!e.contains("other than 1 millisecond"), "{}", e);
+    assert!(
+        e.contains("del with more than one arg (time units)"),
+        "{}",
+        e
+    );
+    let e = refusal(
+        &driver("timer 1 sec", 1, &[(0, "bang")], true),
+        CompatMode::Hvcc,
+    );
+    assert!(
+        e.contains("a `timer` creation arg is dropped by hvcc"),
+        "{}",
+        e
+    );
+    let m = "#X obj 10 10 loadbang;\n#X obj 10 40 metro 50 1 sec;\n#X obj 10 70 print M;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, m)).unwrap();
+    p.compat = CompatMode::Hvcc;
+    let e = build_queue(&p).expect_err("refused");
+    assert!(e.contains("takes at most 1 creation arg(s)"), "{}", e);
+}
+
+/// Delays whose creation unit is a fixed multiple of a millisecond, each with the firing time in ms Pd computes
+/// (`parsetimeunits`, `x_time.c:17-56`).
+const MS_UNITS: [(&str, f64); 12] = [
+    ("delay 0.01 1 sec", 10.0),
+    ("delay 0.005 1 min", 300.0),
+    ("delay 1 4 persec", 250.0),
+    ("delay 1 120 permin", 500.0),
+    ("delay 2 100 msec", 200.0),
+    ("delay 100 0 sec", 100.0),
+    ("delay 0.1 -3 sec", 100.0),
+    ("delay 5 1 msec", 5.0),
+    ("delay 1 0.5 permsec", 2.0),
+    ("del 0.01 1 seconds", 10.0),
+    ("delay 1 2 millisecond", 2.0),
+    ("delay 1 3 minutes", 180000.0),
+];
+
+fn one_clock(x: &str, rest: &str) -> String {
+    format!(
+        "#X obj 10 10 loadbang;\n#X obj 10 40 {};\n#X obj 10 70 print O0;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n{}",
+        x, rest
+    )
+}
+
+/// The reported sample of every print `O0`, over `ms` ms at 48 kHz.
+fn queue_stamps(p: &Patch, ms: u64) -> Vec<u32> {
+    build_queue(p)
+        .unwrap()
+        .run(48000.0, 48 * ms)
+        .into_iter()
+        .filter(|(_, l, _)| l == "O0")
+        .map(|(t, _, _)| t)
+        .collect()
+}
+
+#[test]
+fn a_ms_multiple_unit_is_accepted_and_times_the_delay_on_the_queue() {
+    for (x, want_ms) in &MS_UNITS[..10] {
+        for mode in PD_MODES {
+            let p = pt(&one_clock(x, ""), mode);
+            let got = queue_stamps(&p, 600);
+            // Pd's time of the print: `14112 * unit * value` units, at the sample that holds it.
+            assert_eq!(
+                got,
+                [pd_print_ts(want_ms * PD_UNITS_PER_MS, 48000.0)],
+                "{} {:?}",
+                x,
+                mode
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ms_multiple_unit_is_accepted_by_the_static_schedule() {
+    // `loadbang -> delay 0.25 1 sec -> [0.5( -> sig~`: the plan's one dispatch has the unit and Pd's time.
+    for (x, want_ms) in &MS_UNITS {
+        let body = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 {};\n#X msg 10 70 0.5;\n#X obj 10 100 sig~;\n#X obj 10 130 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            x
+        );
+        for mode in PD_MODES {
+            let plan = ControlPlan::build(&pt(&body, mode))
+                .unwrap_or_else(|e| panic!("{} {:?}: {}", x, mode, e))
+                .expect("a control plan");
+            assert_eq!(plan.dispatches.len(), 1, "{} {:?}", x, mode);
+            let d = &plan.dispatches[0];
+            let tk = plan.pd_ticks.as_ref().expect("pd ticks");
+            assert_eq!(tk.s, [pd_time_u(0.0, d.ms, d.unit)], "{} {:?}", x, mode);
+            let want = d.unit as f64 * PD_UNITS_PER_MS * d.ms as f64;
+            assert!(
+                (tk.s[0] - want_ms * PD_UNITS_PER_MS).abs() < 1e-6 * want,
+                "{} {:?}: {} vs {}",
+                x,
+                mode,
+                tk.s[0],
+                want_ms
+            );
+        }
+    }
+}
+
+#[test]
+fn a_unit_does_not_change_a_clock_without_one() {
+    assert_eq!(pd_time_u(5.0, 3.0, 1.0), pd_time(5.0, 3.0));
+    assert_eq!(pd_time_u(0.0, -2.0, 1000.0), 0.0);
+    assert_eq!(
+        sclock_units_u(1.37, 1.0, sclock_rule()),
+        sclock_units(1.37, sclock_rule())
+    );
+    assert_eq!(
+        pd_timer_value_u(9.0e6, 1.0e6, 1.0),
+        pd_timer_value(9.0e6, 1.0e6)
+    );
+    // Pd's order: `c_unit = (double) unit * 14112` first, then `* delaytime`.
+    assert_eq!(
+        pd_time_u(0.0, 0.3, 1000.0),
+        (1000.0f64 * 14112.0) * 0.3f32 as f64
+    );
+    // the sample clock: the exact product, rounded to its 2^-16 unit grid
+    assert_eq!(
+        sclock_units_u(0.25, 1000.0, sclock_rule()),
+        250 * sclock_ms_unit(sclock_rule())
+    );
+}
+
+#[test]
+fn a_metro_with_a_unit_beats_at_its_period_in_both_pd_modes() {
+    // `metro 0.05 1 sec`: 50 ms; `metro 1 0.1 permsec`: 10 ms (unit 1 / 0.1 as an f32 is exactly 10)
+    for (x, period_ms) in [("metro 0.05 1 sec", 50u64), ("metro 1 0.1 permsec", 10)] {
+        for mode in PD_MODES {
+            let got = queue_stamps(&pt(&one_clock(x, ""), mode), 175);
+            let want: Vec<u32> = (0..=(175 / period_ms))
+                .map(|k| (k * period_ms * 48) as u32)
+                .collect();
+            assert_eq!(got, want, "{} {:?}", x, mode);
+        }
+    }
+}
+
+#[test]
+fn a_timer_with_a_unit_reads_the_elapsed_time_in_it() {
+    // loadbang -> [t b b] -> timer (start) and -> delay 250 -> timer's right inlet: 250 ms in the timer's unit
+    for (x, want) in [
+        ("timer 100 msec", "2.5"),
+        ("timer 1 sec", "0.25"),
+        ("timer 0.5 permsec", "125"),
+    ] {
+        let body = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X obj 10 70 {};\n#X obj 80 70 delay 250;\n\
+             #X obj 10 100 print O0;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\
+             #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n",
+            x
+        );
+        for mode in PD_MODES {
+            assert_eq!(
+                queue_prints(&pt(&body, mode), 400),
+                [format!("O0: {}", want)],
+                "{} {:?}",
+                x,
+                mode
+            );
+        }
+    }
 }
 
 // ---- (B) the tempo method -------------------------------------------------------------------------------------
