@@ -1,0 +1,335 @@
+//! `list prepend <atoms>` in the libpd / pdlang modes (x_list.c `list_prepend_new`: the creation atoms are the stored
+//! list): the static schedule and the run-time queue send stored ++ message, the queue takes a right-inlet message
+//! only from a constant a loadbang sends, `list append` / `list split` with creation atoms and hvcc mode keep their
+//! refusals. Expected lines are libpd 0.56-5's (the p279 probes, harness/testdata/listprep-cl0).
+use crate::control::*;
+use crate::pdparse::CompatMode;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+fn pt(body: &str, mode: CompatMode) -> Patch {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).unwrap();
+    p.compat = mode;
+    p
+}
+
+fn atom_text(a: &MAtom) -> String {
+    match a {
+        MAtom::F(v) => format!("{}", v),
+        MAtom::Bang => "bang".to_string(),
+        MAtom::Stop => "stop".to_string(),
+        MAtom::Sym(s) => s.clone(),
+    }
+}
+
+/// The static plan's prints `label: atoms`, in order.
+fn static_prints(p: &Patch) -> Vec<String> {
+    ControlPlan::build(p)
+        .unwrap()
+        .expect("a control plan")
+        .all_ops()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => Some(format!(
+                "{}: {}",
+                label,
+                atoms.iter().map(atom_text).collect::<Vec<_>>().join(" ")
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn tval_text(v: &TVal) -> String {
+    match v {
+        TVal::Bang => "bang".to_string(),
+        TVal::F(f) => format!("{}", f),
+        TVal::S(s) => s.clone(),
+    }
+}
+
+/// The queue's prints `label: atoms` for the host events `ev` (a `go<k>` bang, or `go` with a float), each followed
+/// by a 512-sample block, the init target having run first.
+fn queue_prints(p: &Patch, ev: &[(&str, Option<f32>)]) -> Vec<String> {
+    let mut events: Vec<HostEvent> = vec![Err(512)];
+    for (name, v) in ev {
+        events.push(Ok((hv_hash_str(name), 0.0, v.iter().copied().collect())));
+        events.push(Err(512));
+    }
+    build_queue(p)
+        .unwrap()
+        .run_host(48000.0, &events)
+        .0
+        .into_iter()
+        .filter(|(_, l, _)| l == "OUT")
+        .map(|(_, l, v)| {
+            format!(
+                "{}: {}",
+                l,
+                v.iter().map(tval_text).collect::<Vec<_>>().join(" ")
+            )
+        })
+        .collect()
+}
+
+/// `[r go<k>] -> [msg k( -> [list prepend ...] -> [print OUT]` for each message `msgs[k-1]`.
+fn host_body(obj: &str, msgs: &[&str]) -> String {
+    let mut s = format!("#X obj 10 200 {};\n#X obj 10 260 print OUT;\n", obj);
+    s += "#X connect 0 0 1 0;\n";
+    let mut n = 2;
+    for (k, m) in msgs.iter().enumerate() {
+        s += &format!("#X obj 10 10 r go{};\n#X msg 10 60 {};\n", k + 1, m);
+        s += &format!(
+            "#X connect {} 0 {} 0;\n#X connect {} 0 0 0;\n",
+            n,
+            n + 1,
+            n + 1
+        );
+        n += 2;
+    }
+    s
+}
+
+/// `[loadbang] -> [t b ..]` -> each message box in order -> the object -> print OUT (the static schedule).
+fn lb_body(obj: &str, msgs: &[&str]) -> String {
+    let mut s = format!(
+        "#X obj 10 200 {};\n#X obj 10 260 print OUT;\n#X obj 10 10 loadbang;\n#X obj 10 40 t{};\n",
+        obj,
+        " b".repeat(msgs.len())
+    );
+    s += "#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    for (k, m) in msgs.iter().enumerate() {
+        s += &format!("#X msg 10 60 {};\n", m);
+        let mi = 4 + k;
+        s += &format!(
+            "#X connect 3 {} {} 0;\n#X connect {} 0 0 0;\n",
+            msgs.len() - 1 - k,
+            mi,
+            mi
+        );
+    }
+    s
+}
+
+const SHAPES: [&str; 7] = ["3 4", "5", "bang", "symbol hi", "foo 2", "1 foo 2", "foo"];
+
+/// The host bang to `[r go<k>]`.
+fn go(k: usize) -> (&'static str, Option<f32>) {
+    (
+        ["go1", "go2", "go3", "go4", "go5", "go6", "go7"][k - 1],
+        None,
+    )
+}
+
+/// The libpd lines of the seven shapes for each object (`harness/testdata/listprep-cl0/probes/p279{a,b,c,d,j}`).
+fn expected(obj: &str) -> Vec<&'static str> {
+    match obj {
+        "list prepend 7" => vec![
+            "OUT: 7 3 4",
+            "OUT: 7 5",
+            "OUT: 7",
+            "OUT: 7 hi",
+            "OUT: 7 foo 2",
+            "OUT: 7 1 foo 2",
+            "OUT: 7 foo",
+        ],
+        "list prepend 7 8" => vec![
+            "OUT: 7 8 3 4",
+            "OUT: 7 8 5",
+            "OUT: 7 8",
+            "OUT: 7 8 hi",
+            "OUT: 7 8 foo 2",
+            "OUT: 7 8 1 foo 2",
+            "OUT: 7 8 foo",
+        ],
+        "list prepend a b" => vec![
+            "OUT: list a b 3 4",
+            "OUT: list a b 5",
+            "OUT: list a b",
+            "OUT: list a b hi",
+            "OUT: list a b foo 2",
+            "OUT: list a b 1 foo 2",
+            "OUT: list a b foo",
+        ],
+        "list prepend" => vec![
+            "OUT: 3 4",
+            "OUT: 5",
+            "OUT: bang",
+            "OUT: symbol hi",
+            "OUT: list foo 2",
+            "OUT: 1 foo 2",
+            "OUT: symbol foo",
+        ],
+        _ => unreachable!(),
+    }
+}
+
+const OBJS: [&str; 4] = [
+    "list prepend 7",
+    "list prepend 7 8",
+    "list prepend a b",
+    "list prepend",
+];
+
+#[test]
+fn creation_atoms_are_the_stored_list_on_the_static_path() {
+    for mode in PD_MODES {
+        for obj in OBJS {
+            let st = static_prints(&pt(&lb_body(obj, &SHAPES), mode));
+            // the loadbang's `t b ...` fires its outlets right to left, so the box order is the shapes' own
+            assert_eq!(st, expected(obj), "static, {:?}, {}", mode, obj);
+        }
+    }
+}
+
+#[test]
+fn creation_atoms_are_the_stored_list_on_the_queue() {
+    for mode in PD_MODES {
+        for obj in OBJS {
+            let ev: Vec<_> = (1..=7).map(go).collect();
+            let q = queue_prints(&pt(&host_body(obj, &SHAPES), mode), &ev);
+            assert_eq!(q, expected(obj), "queue, {:?}, {}", mode, obj);
+        }
+    }
+}
+
+#[test]
+fn a_host_float_is_prepended_on_the_queue() {
+    for mode in PD_MODES {
+        let body = "#X obj 10 10 r go;\n#X obj 10 60 list prepend 7;\n#X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let q = queue_prints(&pt(body, mode), &[("go", Some(5.0)), ("go", Some(-2.5))]);
+        assert_eq!(q, vec!["OUT: 7 5", "OUT: 7 -2.5"], "{:?}", mode);
+    }
+}
+
+/// `[loadbang] -> [t b b]`: the right outlet sends `right` into inlet 1 of `list prepend 1`, then the left one sends
+/// `left` into inlet 0 (the init target), and each host message of `SHAPES` follows.
+fn right_body(right: &str, left: Option<&str>) -> String {
+    let mut s = String::from(
+        "#X obj 10 200 list prepend 1;\n#X obj 10 260 print OUT;\n#X obj 10 10 loadbang;\n\
+         #X obj 10 40 t b b;\n#X msg 10 80 ",
+    );
+    s += right;
+    s += ";\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 0 1;\n";
+    // the right outlet (1) fires first
+    s += "#X connect 3 1 4 0;\n";
+    if let Some(l) = left {
+        s += &format!(
+            "#X msg 50 80 {};\n#X connect 3 0 5 0;\n#X connect 5 0 0 0;\n",
+            l
+        );
+    }
+    s
+}
+
+#[test]
+fn a_loadbang_constant_sets_the_right_inlet_in_the_init_target() {
+    for mode in PD_MODES {
+        // the right inlet first, then the left one, both in the init target
+        let q = queue_prints(&pt(&right_body("7 8", Some("3 4")), mode), &[]);
+        assert_eq!(q, vec!["OUT: 7 8 3 4"], "queue, {:?}", mode);
+        // a symbol and a bang (the stored list becomes empty)
+        let q = queue_prints(&pt(&right_body("symbol q", Some("3 4")), mode), &[]);
+        assert_eq!(q, vec!["OUT: list q 3 4"], "queue, {:?}", mode);
+        let q = queue_prints(&pt(&right_body("bang", Some("3 4")), mode), &[]);
+        assert_eq!(q, vec!["OUT: 3 4"], "queue, {:?}", mode);
+        // no message at all reaches the left inlet: the unconnected right inlet keeps the creation atoms
+        let mut body = host_body("list prepend 1", &["3 4"]);
+        body +=
+            "#X obj 200 10 loadbang;\n#X msg 200 40 9;\n#X connect 4 0 5 0;\n#X connect 5 0 0 1;\n";
+        let q = queue_prints(&pt(&body, mode), &[("go1", None)]);
+        assert_eq!(q, vec!["OUT: 9 3 4"], "host after the init, {:?}", mode);
+        let q = queue_prints(
+            &pt(&host_body("list prepend 1", &["3 4"]), mode),
+            &[("go1", None)],
+        );
+        assert_eq!(q, vec!["OUT: 1 3 4"], "unconnected right inlet, {:?}", mode);
+    }
+}
+
+fn queue_err(body: &str, mode: CompatMode) -> String {
+    build_queue(&pt(body, mode)).expect_err("refused")
+}
+
+const RIGHT_REFUSAL: &str = "`list prepend`: a run-time right inlet is not lowered by pdlang";
+
+#[test]
+fn every_other_right_inlet_feed_is_refused_by_name() {
+    for mode in PD_MODES {
+        // a host float
+        let body = "#X obj 10 10 r go;\n#X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 1;\n#X connect 1 0 2 0;\n";
+        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+        // a constant a host message box sends
+        let body = "#X obj 10 10 r go;\n#X msg 10 30 7 8;\n#X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+        // a constant a delayed message sends
+        let body = "#X obj 10 10 loadbang;\n#X obj 10 20 delay 10;\n#X msg 10 30 7 8;\n\
+                    #X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 3 0 4 0;\n";
+        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+        // the left inlet already sent in the init target before the right one is set
+        let body =
+            "#X obj 10 10 loadbang;\n#X obj 10 20 t b b;\n#X msg 10 30 7 8;\n#X msg 60 30 3 4;\n\
+                    #X obj 10 60 list prepend 1;\n#X obj 10 100 print OUT;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 1 3 0;\n#X connect 1 0 2 0;\n\
+                    #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        assert!(queue_err(body, mode).contains(RIGHT_REFUSAL), "{:?}", mode);
+    }
+}
+
+#[test]
+fn append_and_split_with_creation_atoms_keep_their_refusal() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+        for t in ["append", "split"] {
+            let e = ControlPlan::build(&pt(&lb_body(&format!("list {} 1", t), &["3 4"]), mode))
+                .expect_err("refused");
+            assert!(
+                e.contains(&format!(
+                    "`list {}` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` \
+                     to `__list` and drops the rest (Pd would use them), so it is not supported",
+                    t
+                )),
+                "{:?} {}: {}",
+                mode,
+                t,
+                e
+            );
+        }
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
+    let creation = "`list prepend` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only \
+                    `$1` to `__list` and drops the rest (Pd would use them), so it is not supported";
+    let e = ControlPlan::build(&pt(&lb_body("list prepend 7", &["3 4"]), CompatMode::Hvcc))
+        .expect_err("refused");
+    assert!(e.contains(creation), "{}", e);
+    // host-fed, no creation atom: `__list` has no queue lowering in hvcc mode
+    let e = queue_err(&host_body("list prepend", &["3 4"]), CompatMode::Hvcc);
+    assert!(
+        e.contains("`@hv __list`")
+            && e.contains("is not lowered by the run-time control queue (cycle 46)"),
+        "{}",
+        e
+    );
+    // the other `__list` types keep the queue refusal in the pd modes (`list store` is refused earlier: its host
+    // receiver is outside the queue)
+    for mode in PD_MODES {
+        assert!(build_queue(&pt(&host_body("list store", &["3 4"]), mode)).is_err());
+        for t in ["append", "split", "trim", "length"] {
+            let e = queue_err(&host_body(&format!("list {}", t), &["3 4"]), mode);
+            assert!(
+                e.contains("`@hv __list`")
+                    && e.contains("is not lowered by the run-time control queue (cycle 46)"),
+                "{:?} {}: {}",
+                mode,
+                t,
+                e
+            );
+        }
+    }
+}

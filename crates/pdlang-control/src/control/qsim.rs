@@ -15,8 +15,8 @@ use super::{
     Cast, CellOp, HashMap, HashSet, MAtom, Node, NodeKind, Patch, PdArrayOp, PdArraySpec, PdAtom,
     PdRandomMsg, PdResize, QAtom, QCond, QDelay, QProc, QShape, QStmt, QTarget, SynOrigin, UnOp,
     HOST_MAX_FLOATS, HOST_SEND_ANY, HOST_SEND_ANY_SHAPE_REFUSAL, HOST_SEND_SHAPE_REFUSAL,
-    HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
-    HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
+    HV_CAST_B, HV_CEIL, HV_DELAY_SLOTS, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE,
+    HV_SWITCH, HV_TABLEN, HV_TABREAD, HV_TABWRITE, HV_TABW_CMD, HV_TABW_IN_SIZE, HV_TABW_IN_SR,
     HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SET_REFUSAL, HV_TABW_SIZE, HV_TABW_START_REFUSAL,
     HV_TABW_VAL, HV_UNUSED_INLET, HV_VAR, MAX_DEPTH, MAX_QUEUE_TARGETS, PARAM_SEND_SHAPE_REFUSAL,
     PD_ARRAY_DEFINE_MSG_REFUSAL, PD_ARRAY_RANGE_MAX_LEN, PD_ARRAY_RESIZE_REFUSAL,
@@ -1931,7 +1931,9 @@ impl<'a> QSim<'a> {
             && !from.is_empty()
             && from.iter().all(|f| match self.node(*f) {
                 Ok(l) if l.kind == NodeKind::Object && l.name == "loadbang" => true,
-                Ok(l) if l.kind == NodeKind::Object && matches!(l.name.as_str(), "t" | "trigger") => {
+                Ok(l)
+                    if l.kind == NodeKind::Object && matches!(l.name.as_str(), "t" | "trigger") =>
+                {
                     self.init_only(*f, depth + 1)
                 }
                 _ => false,
