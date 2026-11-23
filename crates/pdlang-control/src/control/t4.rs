@@ -802,7 +802,11 @@ pub(super) fn timing_bound_count_why(
             ))
         };
     }
-    let xms = delays.get(x).ok_or("no such delay")?.init_ms;
+    let dx = delays.get(x).ok_or("no such delay")?;
+    if dx.unit != 1.0 {
+        return Err("a clock with a creation time unit is not proven".into());
+    }
+    let xms = dx.init_ms;
     if !xms.is_finite() {
         return Err("non-finite init delay".into());
     }

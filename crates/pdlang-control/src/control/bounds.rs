@@ -335,7 +335,12 @@ pub(super) fn timing_bound(
     if !one || alpha.is_nan() || alpha <= 0.0 {
         return None;
     }
-    let xms = delays.get(x)?.init_ms;
+    // The proof reads the delay's ms (init and writes) as plain ms: a clock with a creation time unit is not proven.
+    let dx = delays.get(x)?;
+    if dx.unit != 1.0 {
+        return None;
+    }
+    let xms = dx.init_ms;
     if !xms.is_finite() {
         return None;
     }
@@ -865,8 +870,12 @@ pub(super) fn timing_bound_rel(
     {
         return None;
     }
-    let xms = delays.get(x)?.init_ms;
-    let mms = delays.get(m as usize)?.init_ms;
+    let (dx, dm) = (delays.get(x)?, delays.get(m as usize)?);
+    // Plain ms only: a clock with a creation time unit is not proven.
+    if dx.unit != 1.0 || dm.unit != 1.0 {
+        return None;
+    }
+    let (xms, mms) = (dx.init_ms, dm.init_ms);
     if !xms.is_finite() || !mms.is_finite() {
         return None;
     }

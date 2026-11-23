@@ -86,6 +86,8 @@ pub(super) struct QSim<'a> {
     pub(super) rand_cells: Vec<u32>,
     /// Cycle 117 (w2-pdmetro): each pd-mode `timer`'s first cell (its f64 start in two cells).
     pub(super) pdtimer_cells: Vec<u32>,
+    /// Each pd-mode `timer` with a creation time unit other than 1.0: (its first cell, the unit).
+    pub(super) pdtimer_units: Vec<(u32, f32)>,
     /// Cycle 137 (w1-pdline): each pd-mode control `line`'s first cell (its [`PD_LINE_CELLS`] cells).
     pub(super) pdline_cells: Vec<u32>,
     /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
@@ -1812,6 +1814,10 @@ impl<'a> QSim<'a> {
                     let c = self.cell(node, 0.0);
                     self.cells.push(0.0);
                     self.pdtimer_cells.push(c);
+                    // `@hv __pd_timer unit` (queue_libs): the creation time unit, written when it is not 1.0.
+                    if let Some(u) = n.args.first().and_then(|a| a.as_num()) {
+                        self.pdtimer_units.push((c, c_float_literal(u)));
+                    }
                     c
                 }
             };
@@ -3342,7 +3348,8 @@ impl<'a> QSim<'a> {
             1 => match &msg[0] {
                 QAtom::F(v) => {
                     if let QV::K(ms) = v {
-                        if !ms.is_finite() || (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
+                        let unit = self.delays[d as usize].unit as f64;
+                        if !ms.is_finite() || (ms.max(0.0) as f64) * unit * 192.0 >= 4294967296.0 {
                             return Err(cerr(n, QUEUE_PERIOD_REFUSAL));
                         }
                     }

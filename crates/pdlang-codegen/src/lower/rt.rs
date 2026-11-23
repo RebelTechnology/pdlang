@@ -2739,8 +2739,11 @@ pub(super) fn build_ctl_rt<'ctx>(
         let p = d.parent.map(|p| ts[p]).unwrap_or(zt);
         let o = match (sc, per) {
             (Some(c), Some(_)) => llctx.i64_type().const_int(
-                pdlang_control::control::sclock_units(pdlang_control::control::pd_ms(d.ms), c)
-                    as u64,
+                pdlang_control::control::sclock_units_u(
+                    pdlang_control::control::pd_ms(d.ms),
+                    d.unit,
+                    c,
+                ) as u64,
                 false,
             ),
             _ => ms2samples_ir(builder, sr, d.ms, &format!("ctld{}", i)),

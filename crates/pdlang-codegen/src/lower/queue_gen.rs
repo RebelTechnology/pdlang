@@ -3,10 +3,10 @@
 use super::{
     build_fp_binop_intrinsic, entry_alloca, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
     hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_ir, pd_print_ts_ir, pd_q_ins,
-    print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none, qt_store, qt_units, qt_us,
-    qw, qwc, sl_word, store_f64, timed_cstr, AddressSpace, Builder, FloatValue, FunctionValue,
-    IntPredicate, IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR,
-    QP_MIN, QP_TPT, QW_HEAD, QW_MIN,
+    print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none, qt_store, qt_units,
+    qt_units_u, qt_us, qw, qwc, sl_word, store_f64, timed_cstr, AddressSpace, Builder, FloatValue,
+    FunctionValue, IntPredicate, IntValue, Linkage, Module, PointerValue, QLayout, PD_COSTAB, QP_A,
+    QP_CUR, QP_MIN, QP_TPT, QW_HEAD, QW_MIN,
 };
 
 /// `-fprecision=single` ([`crate::compile::lowering_precision`], only ever set in a pd mode): the pd-mode control
@@ -933,9 +933,25 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             )
                             .into_int_value();
                             let d = b.build_int_sub(cur, st, "ptm.d").unwrap();
-                            let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
-                            b.build_float_div(df, f32t.const_float(ms_unit as f64), "ptm.v")
-                                .unwrap()
+                            let unit = self.q.timer_unit(*c);
+                            if unit == 1.0 {
+                                let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
+                                b.build_float_div(df, f32t.const_float(ms_unit as f64), "ptm.v")
+                                    .unwrap()
+                            } else {
+                                // A creation time unit: `(double) d / (ms_unit * unit)`, as an f32
+                                // (`control::sclock_timer_ms_u`).
+                                let f64t = self.module.get_context().f64_type();
+                                let df = b.build_signed_int_to_float(d, f64t, "ptm.df").unwrap();
+                                let q = b
+                                    .build_float_div(
+                                        df,
+                                        f64t.const_float(ms_unit as f64 * unit as f64),
+                                        "ptm.q",
+                                    )
+                                    .unwrap();
+                                b.build_float_trunc(q, f32t, "ptm.v").unwrap()
+                            }
                         }
                         QE::PdTimer(c) => {
                             let cur = load_f64(
@@ -952,10 +968,10 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let q = b
                                 .build_float_div(
                                     d,
-                                    self.module
-                                        .get_context()
-                                        .f64_type()
-                                        .const_float(pdlang_control::control::PD_UNITS_PER_MS),
+                                    self.module.get_context().f64_type().const_float(
+                                        pdlang_control::control::PD_UNITS_PER_MS
+                                            * self.q.timer_unit(*c) as f64,
+                                    ),
                                     "ptm.q",
                                 )
                                 .unwrap();
@@ -1406,15 +1422,19 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 )
                                 .unwrap()
                                 .into_float_value();
+                            // A creation time unit (`control::pd_time_u`, `sclock_units_u`); 1.0 = none.
+                            let unit = self.q.delays[d].unit;
                             let dl = match self.lay.sc {
                                 // Cycle 123 (sample clock): `cur + units(x)`, x the delay word's f32 samples.
                                 // Cycle 135: its ms, exact (`control::sclock_units`).
-                                Some(c) => qt_units(self.module, b, msf, c, "pdu").into(),
+                                Some(c) => qt_units_u(self.module, b, msf, unit, c, "pdu").into(),
                                 None => {
                                     let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
                                     b.build_float_mul(
                                         me,
-                                        f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS),
+                                        f64t.const_float(
+                                            unit as f64 * pdlang_control::control::PD_UNITS_PER_MS,
+                                        ),
                                         "pdd",
                                     )
                                     .unwrap()

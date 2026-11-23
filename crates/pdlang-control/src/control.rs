@@ -113,8 +113,8 @@ pub(crate) use desugar::{
 pub(crate) use desugar::{lower_pd_sends, symbol_led_msg, BF5_SIG_BINOPS, PD_VALUE_RENAME_REFUSAL};
 mod msg;
 pub(in crate::control) use msg::{
-    augment_remote, bng_names_empty, cast_s, cerr, ctl_succ, del_arg_ms, is_list_store,
-    is_recv_obj, is_send_obj, parse_msg_tokens, plain_symbol, raw_reaches_signal, reaches_signal,
+    augment_remote, bng_names_empty, cast_s, cerr, ctl_succ, del_args, is_list_store, is_recv_obj,
+    is_send_obj, parse_msg_tokens, plain_symbol, raw_reaches_signal, reaches_signal,
     refused_reason, static_ls_artifact, substitute, trigger_casts, trigger_casts_s,
     trigger_s_to_print, Cast, HostLess, SynOrigin, C52_NEW, GUI_GEN_TAG, LIST_DEL_REFUSAL,
     TRIGGER_S_REFUSAL, VALUE_DEL_REFUSAL,
@@ -150,11 +150,12 @@ pub use ext::{ext_class, ext_class_names, ExtClass, Let, MethodSends, SendCount}
 pub use ext_q::ext_boxes;
 mod plan;
 pub(in crate::control) use plan::pd_bind_serial;
+pub(in crate::control) use plan::pd_creation_unit;
 pub(crate) use plan::random_step;
 #[cfg(test)]
 pub(crate) use plan::PD_VALUE_COUPLING_REFUSAL;
 pub use plan::{ms2samples, pd_effect, pd_print_ts, pd_tpt};
-pub use plan::{pd_time, PD_PRINT_EPS, PD_UNITS_PER_MS};
+pub use plan::{pd_time, pd_time_u, PD_PRINT_EPS, PD_UNITS_PER_MS};
 pub(crate) use plan::{random_seed_of, PD_SIGOBJ_COUPLING_REFUSAL};
 mod timed;
 pub use timed::TEvent;
@@ -230,16 +231,18 @@ pub use queue::pd_tabread4;
 pub(in crate::control) use queue::rt_binop_ok;
 pub(crate) use queue::{line_words, pd_tab_index, rt_binop, rt_unop, QShape, THR_CELLS};
 pub use queue::{
-    pd_ms, samples_of, sclock_ms_unit, sclock_rule, sclock_units, CellOp, QAtom, QCond, QEnv,
-    QStmt, QueuePlan, SClock, PD_UNITS_PER_SEC, QE, QV, THR_ACTIVE, THR_FIRED, THR_HI, THR_HIDEAD,
-    THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
+    pd_ms, samples_of, sclock_ms_unit, sclock_rule, sclock_units, sclock_units_u, CellOp, QAtom,
+    QCond, QEnv, QStmt, QueuePlan, SClock, PD_UNITS_PER_SEC, QE, QV, THR_ACTIVE, THR_FIRED, THR_HI,
+    THR_HIDEAD, THR_LO, THR_LODEAD, THR_STATE, THR_WAIT,
 };
 pub use queue::{pd_vsnap_index, pd_vsnap_index_sc, VSNAP_CELLS, VSNAP_HELD, VSNAP_N, VSNAP_XT};
 pub use queue::{
     print_cells, print_text_bytes, PrintLines, PrintPosts, PRINT_LABEL_MAX, PRINT_N, PRINT_ROW,
     PRINT_ROW_BYTES, PRINT_STAGE, PRINT_TEXT,
 };
-pub use queue::{sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_us};
+pub use queue::{
+    sclock_print_eps, sclock_sample, sclock_tick, sclock_timer_ms, sclock_timer_ms_u, sclock_us,
+};
 pub use queue::{ExtHost, QClockOp, QExt, QExtArm, QExtClock, EXT_CLOCK_METHOD, EXT_INLET_METHOD};
 pub use queue::{QBang, QDelay, QProc, QSnap, QTabDone, QTarget, QThr};
 mod queue_libs;
@@ -327,8 +330,12 @@ pub(crate) use pdrandom::{
 mod pdmetro;
 #[cfg(test)]
 pub(crate) use pdmetro::pd_metro_period;
+#[cfg(test)]
 pub(crate) use pdmetro::pd_timer_value;
-pub(in crate::control) use pdmetro::{pd_metro_creation_ms, pd_metro_text, PD_TIMER_TEXT};
+pub(crate) use pdmetro::pd_timer_value_u;
+pub(in crate::control) use pdmetro::{
+    pd_clock_creation_unit, pd_metro_creation_ms, pd_metro_text, PD_TIMER_TEXT,
+};
 /// Cycle 137 (w1-pdline, D2): Pd's control `line` for `-fcompat=libpd` / `pdlang`.
 mod pdctlline;
 #[cfg(test)]
@@ -436,6 +443,8 @@ pub struct Dispatch {
     pub(crate) del_node: usize,
     /// The del time (ms, f32) in effect when it was scheduled.
     pub ms: f32,
+    /// The del's creation time unit ([`pd_time_u`]; 1.0 = none, always in hvcc mode): the delay is `unit * ms`.
+    pub unit: f32,
     /// The updates its propagation applies, in order.
     pub ops: Vec<CtlOp>,
 }

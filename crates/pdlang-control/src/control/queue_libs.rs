@@ -3,10 +3,11 @@
 use super::pd_symbol_tmpl;
 use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
-    pd_line_creation, pd_line_text, pd_metro_creation_ms, pd_metro_text, queue_tabread,
-    queue_tabwrite, table_defs, tgl_names_empty, uses_control_tables, Arg, Edge, HashMap, Node,
-    NodeKind, Patch, SynOrigin, TObj, Tmpl, LIB_BANG, LIB_DEL, LIB_DELAY, LIB_LINE, LIB_METRO,
-    LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL, QUEUE_SIZE_REFUSAL,
+    pd_clock_creation_unit, pd_line_creation, pd_line_text, pd_metro_creation_ms, pd_metro_text,
+    queue_tabread, queue_tabwrite, table_defs, tgl_names_empty, uses_control_tables, Arg, Edge,
+    HashMap, Node, NodeKind, Patch, SynOrigin, TObj, Tmpl, LIB_BANG, LIB_DEL, LIB_DELAY, LIB_LINE,
+    LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
+    QUEUE_SIZE_REFUSAL,
 };
 
 // ---- the queue path: libs/pd abstractions -----------------------------------------
@@ -322,9 +323,39 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         let pd_line = (x.name == "line" && p.compat.follows_pd())
             .then(|| pd_line_creation(&x))
             .flatten();
+        // A pd-mode `delay` / `del` / `metro` / `timer` reads its creation tempo and unit itself ([`pd_clock_creation_unit`],
+        // checked at plan time): the template sees the time argument only and the unit is an argument of the clock
+        // (`__delay ms unit`, `__pd_timer unit`), written only when it is not 1.0. A unit `ms` after a tempo keeps hvcc's
+        // argument count check (Pd reports it unknown; `delay` drops it as it always did).
+        let clock_at = match x.name.as_str() {
+            "delay" | "del" | "metro" => Some(1),
+            "timer" => Some(0),
+            _ => None,
+        }
+        .filter(|_| p.compat.follows_pd() && x.kind == NodeKind::Object);
+        let ms_unit = |at: usize| {
+            matches!(x.args.get(at), Some(Arg::Num(t)) if *t != 0.0)
+                && matches!(x.args.get(at + 1), Some(Arg::Sym(s)) if s == "ms")
+        };
+        let unit = clock_at.map_or(1.0, |at| pd_clock_creation_unit(&x, at));
+        let xl = match clock_at {
+            Some(at) if x.args.len() > at && (x.name == "delay" || !ms_unit(at)) => {
+                let mut c = x.clone();
+                c.args.truncate(at);
+                c
+            }
+            _ => x.clone(),
+        };
         let t = match (queue_lib(&x.name), midi_lib(&x.name)) {
             (Some(_), _) if pd_metro.is_some() => {
-                lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0)), &x)?
+                lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0), unit), &xl)?
+            }
+            // A `delay` / `del` with a time unit: delay.pd's text with the unit as the `__delay`'s second argument.
+            (Some(_), _) if unit != 1.0 && matches!(x.name.as_str(), "delay" | "del") => {
+                lib_template(
+                    &LIB_DELAY.replace("__delay \\$1;", &format!("__delay \\$1 {unit:?};")),
+                    &xl,
+                )?
             }
             (Some(_), _) if pd_line.is_some() => {
                 let (f, g) = pd_line.unwrap_or((0.0, 0.0));
@@ -332,9 +363,14 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             }
             // Cycle 117 (w2-pdmetro, D2): a pd-mode `timer` is Pd's (`pdmetro.rs`, one primitive).
             (Some(_), _) if x.name == "timer" && p.compat.follows_pd() => {
-                lib_template(PD_TIMER_TEXT, &x)?
+                let text = if unit == 1.0 {
+                    PD_TIMER_TEXT.to_string()
+                } else {
+                    PD_TIMER_TEXT.replace("__pd_timer;", &format!("__pd_timer {unit:?};"))
+                };
+                lib_template(&text, &xl)?
             }
-            (Some(src), _) => lib_template(src, &x)?,
+            (Some(src), _) => lib_template(src, &xl)?,
             // A pd-mode `symbol` is Pd's, a cell holding a run-time symbol (symvals.rs).
             (None, None)
                 if x.name == "symbol" && x.kind == NodeKind::Object && p.compat.follows_pd() =>

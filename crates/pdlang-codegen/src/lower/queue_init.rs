@@ -419,6 +419,54 @@ pub(super) fn qt_us<'ctx>(
 /// [`pdlang_control::control::sclock_units`]: `w = fptoui.sat.i32(x)`, `y = (x - (float)w) * 2^(k + 5)`, `w2 =
 /// fptoui.sat.i32(y)`, `f = fptoui.sat.i32((y - (float)w2) * 441 + 0.5)`, `zext w * (14112 << k) + zext w2 * 441 +
 /// zext f`. Only f32 and integer instructions (no soft-double, no 64-bit float conversion).
+/// [`qt_units`] of a clock with a creation time unit `unit` (`control::sclock_units_u`): `floor(x * unit * (14112 <<
+/// k) + 0.5)` in f64 (`x` a non-negative f32, extended), saturated to i64 (`llvm.fptosi.sat`; NaN -> 0), the same
+/// operations in the same order as the Rust function. `unit == 1.0` is [`qt_units`] (the f32 and integer code).
+pub(super) fn qt_units_u<'ctx>(
+    module: &Module<'ctx>,
+    b: &Builder<'ctx>,
+    x: FloatValue<'ctx>,
+    unit: f32,
+    c: pdlang_control::control::SClock,
+    nm: &str,
+) -> IntValue<'ctx> {
+    if unit == 1.0 {
+        return qt_units(module, b, x, c, nm);
+    }
+    let llctx = module.get_context();
+    let (i64t, f64t) = (llctx.i64_type(), llctx.f64_type());
+    let sat = module
+        .get_function("llvm.fptosi.sat.i64.f64")
+        .unwrap_or_else(|| {
+            module.add_function(
+                "llvm.fptosi.sat.i64.f64",
+                i64t.fn_type(&[f64t.into()], false),
+                None,
+            )
+        });
+    let n = |s: &str| format!("{}.{}", nm, s);
+    let xe = b.build_float_ext(x, f64t, &n("xe")).unwrap();
+    let xu = b
+        .build_float_mul(xe, f64t.const_float(unit as f64), &n("xu"))
+        .unwrap();
+    let xm = b
+        .build_float_mul(
+            xu,
+            f64t.const_float(pdlang_control::control::sclock_ms_unit(c) as f64),
+            &n("xm"),
+        )
+        .unwrap();
+    let v = b
+        .build_float_add(xm, f64t.const_float(0.5), &n("v"))
+        .unwrap();
+    b.build_call(sat, &[v.into()], nm)
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("i64")
+        .into_int_value()
+}
+
 pub(super) fn qt_units<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,

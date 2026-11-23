@@ -550,6 +550,10 @@ pub struct QDelay {
     pub(crate) origin: usize,
     /// `cDelay_init(.., {float(delay)}f)`: the creation ms (f32).
     pub init_ms: f32,
+    /// The creation time unit in ms (1.0 = none, always in hvcc mode; [`super::pd_creation_unit`]): a message set
+    /// at Pd time `s` fires at `s + unit * ms` ([`super::pd_time_u`]). Only the libpd / pdlang-mode `delay` /
+    /// `metro` with a creation tempo and unit (`__delay ms unit`) has another value.
+    pub unit: f32,
     /// Proven upper bound on its pending messages (<= 8 in hvcc mode; cycle 125: <= PD_DELAY_SLOTS_MAX in libpd /
     /// pdlang mode).
     pub(crate) bound: u32,
@@ -725,6 +729,20 @@ pub struct QueuePlan {
     /// [`QueuePlan::capacity`]: its one pending node, and the node of its own firing while the callback sets it again.
     /// Empty on every plan whose externals have no clock (unchanged layout and IR).
     pub ext_clocks: Vec<QExtClock>,
+    /// The creation time units of the pd-mode `timer`s ([`QE::PdTimer`]) that have one other than 1.0: (the timer's
+    /// start cell, the unit in ms; [`super::pd_creation_unit`]). Empty on every plan without one (unchanged layout and
+    /// IR) and in hvcc mode.
+    pub timer_units: Vec<(u32, f32)>,
+}
+
+impl QueuePlan {
+    /// The creation time unit of the timer whose start cell is `cell` (1.0 = none).
+    pub fn timer_unit(&self, cell: u32) -> f32 {
+        self.timer_units
+            .iter()
+            .find(|(c, _)| *c == cell)
+            .map_or(1.0, |(_, u)| *u)
+    }
 }
 
 /// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
@@ -822,6 +840,23 @@ pub fn sclock_units(x: f32, c: SClock) -> i64 {
     (w as i64) * sclock_ms_unit(c) + (w2 as i64) * 441 + f as i64
 }
 
+/// [`sclock_units`] of a clock with a creation time unit `unit` (ms; [`super::pd_creation_unit`]): the clock units of
+/// `unit * x` ms, `x` a non-negative f32 ms (NaN -> 0). Pd's time of the firing is `(double) unit * 14112 * x`
+/// (`m_sched.c:113-122`, [`super::pd_time_u`]); the product of two f32 is exact in f64, so this rounds that exact
+/// product to the nearest clock unit (the grid is `2^-frac_bits` of Pd's unit): `floor(x * unit * (14112 <<
+/// k) + 0.5)` in f64, saturated to `i64`, as the IR computes it. It is [`sclock_units`] itself for `unit == 1.0`
+/// (the f32-only conversion, exact for an `x` with at most `k + 5` fraction bits). A product with more fraction
+/// bits than the grid (`0.3 sec`: f32 0.3 * 1000) is within half a clock unit of Pd's time, 1/925 of a sample at
+/// 48 kHz; `sec` / `min` of a dyadic value are exact.
+pub fn sclock_units_u(x: f32, unit: f32, c: SClock) -> i64 {
+    if unit == 1.0 {
+        return sclock_units(x, c);
+    }
+    let v = x as f64 * unit as f64 * sclock_ms_unit(c) as f64 + 0.5;
+    // `as` saturates and maps NaN to 0, as the IR's `llvm.fptosi.sat`.
+    v.floor() as i64
+}
+
 /// Cycle 123: the slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
 /// [`super::PD_PRINT_EPS`] (1/128 sample): cycle 135, `us >> 7` clock units.
 pub fn sclock_print_eps(us: i64) -> i64 {
@@ -837,6 +872,16 @@ pub fn sclock_sample(s: i64, us: i64) -> u32 {
 /// 14112)` in double; equal when `d` holds at most 24 significant bits, e.g. any whole or dyadic ms).
 pub fn sclock_timer_ms(d: i64, c: SClock) -> f32 {
     d as f32 / sclock_ms_unit(c) as f32
+}
+
+/// [`sclock_timer_ms`] of a timer with a creation time unit `unit` (ms): Pd's `(pd_systime - x_settime) /
+/// (TIMEUNITPERMSEC * unit)` in double, as an f32 (`m_sched.c:162-171`), the clock difference `d` over `(14112 << k)
+/// * unit`. With `unit == 1.0` it is [`sclock_timer_ms`].
+pub fn sclock_timer_ms_u(d: i64, unit: f32, c: SClock) -> f32 {
+    if unit == 1.0 {
+        return sclock_timer_ms(d, c);
+    }
+    (d as f64 / (sclock_ms_unit(c) as f64 * unit as f64)) as f32
 }
 
 /// Cycle 129 (B122, K4): the clock time of the start of sample `now` (the samples processed so far, between process
@@ -1872,16 +1917,18 @@ impl<'a> QMachine<'a> {
                         QE::PdTimer(c) => {
                             let lo = self.cells[*c as usize].to_bits() as u64;
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;
+                            let unit = self.p.timer_unit(*c);
                             match self.sc {
                                 // Cycle 123: `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
                                 // Cycle 135: `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
                                 Some(c) => {
                                     let d = self.pcur as i64 - (lo | (hi << 32)) as i64;
-                                    sclock_timer_ms(d, c)
+                                    sclock_timer_ms_u(d, unit, c)
                                 }
-                                None => super::pd_timer_value(
+                                None => super::pd_timer_value_u(
                                     self.pcur,
                                     f64::from_bits(lo | (hi << 32)),
+                                    unit,
                                 ),
                             }
                         }
@@ -2085,9 +2132,10 @@ impl<'a> QMachine<'a> {
                     let nts = ts.wrapping_add(self.dsamp[d]);
                     if self.p.pd {
                         // Cycle 106 (rule X): the child's Pd time from the dispatching node's own `s`.
+                        let unit = self.p.delays[d].unit;
                         let s = match self.sc {
-                            Some(c) => self.pcur + sclock_units(self.pms[d], c) as f64,
-                            None => super::pd_time(self.pcur, self.pms[d]),
+                            Some(c) => self.pcur + sclock_units_u(self.pms[d], unit, c) as f64,
+                            None => super::pd_time_u(self.pcur, self.pms[d], unit),
                         };
                         self.ps[k] = s;
                         if s < self.pmin {
