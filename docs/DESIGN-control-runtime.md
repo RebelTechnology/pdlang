@@ -2485,8 +2485,9 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    canvas whose owner chain the front end did not record counts as below). Pd delays such a canvas's output by N - 64
    samples (`block_prolog` / `block_epilog`, `vinlet_doprolog` / `voutlet_doepilog`); pdlang lowers it as a **region**
    (`docs/DESIGN-block-unit.md` 2.4, BT4) when the canvas is a sub-patch whose signal objects are `osc~` `phasor~`
-   `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`, the transforms `fft~` `ifft~` `rfft~` `rifft~` and its own
-   `inlet~` / `outlet~`, N is a multiple of 64 and at least 64, the overlap is 1, 2 or 4 with a hop N / overlap of at
+   `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~` `sqrt~` `clip~`, the transforms `fft~` `ifft~` `rfft~` `rifft~`,
+   `framp~`, a `tabreceive~` over a table nothing writes at run time (it copies the first min(points, N) points a window)
+   and its own `inlet~` / `outlet~`, N is a multiple of 64 and at least 64, the overlap is 1, 2 or 4 with a hop N / overlap of at
    least 64, and there is an `outlet~`. A transform in the canvas runs over the canvas's N points, as Pd's kernel does
    (`src/d_fft.c:102-141`, BT5a): the inner graph is cut around it into per-sample loops over the window with the
    N-point kernel between them, and a transform in a canvas whose N is not a power of two (Pd's "fft: blocksize (N) not
@@ -2495,8 +2496,8 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    an overlap of 3 or 8, a hop below 64, resampling, an offset, a `set` or any message into the `block~`, two `block~` /
    `switch~` in one canvas, a reblocked canvas inside another, a float or message into an object of the canvas, a
    canvas without an `outlet~`, an `osc~` / `phasor~` where the overlap is above 1 (Pd's canvas then runs at overlap
-   times the sample rate), and any other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one:
-   `framp~` is one).
+   times the sample rate), a `tabreceive~` over a table a `tabsend~`, a `tabwrite~` or a control `tabwrite` writes, and any
+   other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one: `tabsend~` is one).
    Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
    `block~`) is untouched.
 

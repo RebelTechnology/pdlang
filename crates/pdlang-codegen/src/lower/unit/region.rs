@@ -12,13 +12,14 @@
 //!    first, zeros before the start), and each outlet's value is added to its ring at `t * 64 + s` (modulo `N`);
 //! 3. 64 samples are read from each outlet ring at `t * 64` into the unit's output vector and zeroed.
 //!
-//! The inner graph is the self-contained subset of [`REGION_SIGNAL_OK`] and the transforms of [`REGION_FFT_OK`]; its
+//! The inner graph is the self-contained subset of [`region_signal_ok`] and the units of [`region_unit_ok`]; its
 //! objects' state (an `osc~`'s phase) lives in the ctx like any other and advances `N` samples a run. A canvas without
 //! a transform is that one per-sample loop. A transform (`fft~`, `ifft~`, `rfft~`, `rifft~`: Pd's kernel runs over the
 //! canvas's block, `src/d_fft.c:102-141`) is a unit of the inner graph, which is cut as the patch's own is
 //! (`unit.rs`): a segment is a per-sample loop over the `N` samples, a unit runs its `N`-point kernel on `N`-word
 //! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
 
+use super::super::eval::tabsig::TABRECV_TICK_KEY;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
     entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch, PointerValue, Signal,
@@ -28,10 +29,24 @@ use super::{unit_out_key, TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
-pub(in crate::lower) const REGION_SIGNAL_OK: &[&str] = SWITCH_SIGNAL_OK;
+/// These are the classes of a `switch~` canvas ([`SWITCH_SIGNAL_OK`]), the per-sample classes without state that
+/// `eval_node` lowers (`sqrt~`, `clip~`) and `tabreceive~`, which reads the sample's index in the window
+/// ([`TABRECV_TICK_KEY`]) and whose shapes the resolver checks (`tabsig::pd_tabrecv`).
+pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
+    SWITCH_SIGNAL_OK.contains(&name) || matches!(name, "sqrt~" | "clip~" | "tabreceive~")
+}
 
 /// The transforms an inner graph may hold, over the canvas's block length (a power of two).
 pub(in crate::lower) const REGION_FFT_OK: &[&str] = &["fft~", "ifft~", "rfft~", "rifft~"];
+
+/// The block units besides the transforms an inner graph may hold: `framp~` runs over the canvas's block length too
+/// (any multiple of 64, Pd needs no power of two there).
+const REGION_FRAMP: &str = "framp~";
+
+/// Is `name` a block unit that runs over the canvas's block length?
+fn region_unit_ok(name: &str) -> bool {
+    REGION_FFT_OK.contains(&name) || name == REGION_FRAMP
+}
 
 /// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` and
 /// per `outlet~`. Zeroed by `pdlang_init`.
@@ -179,6 +194,21 @@ pub(in crate::lower) fn strictly_within(p: &Patch, mut k: usize, c: usize) -> bo
     }
 }
 
+/// Does canvas `k` have an owner chain the front end recorded all the way to the root canvas?
+pub(in crate::lower) fn chain_recorded(p: &Patch, mut k: usize) -> bool {
+    let mut hops = 0;
+    while k != 0 {
+        match p.canvases.get(&k) {
+            Some((parent, _)) if *parent != k && hops < 64 => {
+                k = *parent;
+                hops += 1;
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
 fn is_signal(n: &pdparse::Node) -> bool {
     n.name.ends_with('~') || pdparse::is_sig_let(&n.name)
 }
@@ -257,8 +287,8 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         .iter()
         .filter(|n| {
             c == 0
-                || !(REGION_SIGNAL_OK.contains(&n.name.as_str())
-                    || REGION_FFT_OK.contains(&n.name.as_str())
+                || !(region_signal_ok(&n.name)
+                    || region_unit_ok(&n.name)
                     || n.name == pdparse::SIG_LET_IN
                     || n.name == pdparse::SIG_LET_OUT)
         })
@@ -301,9 +331,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     }
     if let Some(f) = signal
         .iter()
-        .filter(|s| {
-            REGION_FFT_OK.contains(&s.name.as_str()) && !strictly_within(p, canvas_of(s.index), c)
-        })
+        .filter(|s| region_unit_ok(&s.name) && !strictly_within(p, canvas_of(s.index), c))
         .min_by_key(|s| s.index)
     {
         return Err(err(
@@ -475,18 +503,47 @@ pub(in crate::lower) struct Body {
     pub(in crate::lower) in_keys: Vec<usize>,
     pub(in crate::lower) trees: Vec<Signal>,
     pub(in crate::lower) plan: Option<UnitPlan>,
+    /// The graph holds a `tabreceive~`: each sample's loop seeds the sample's index in the window under
+    /// [`TABRECV_TICK_KEY`].
+    tabrecv: bool,
+}
+
+/// Does `sig` or a tree under it hold a `tabreceive~`?
+fn holds_tabrecv(sig: &Signal) -> bool {
+    matches!(sig, Signal::TabRecv(..)) || sig.kids().into_iter().any(holds_tabrecv)
 }
 
 impl Body {
     pub(in crate::lower) fn new(sh: &Shape, trees: Vec<Signal>, plan: Option<UnitPlan>) -> Body {
+        let tabrecv = trees.iter().any(holds_tabrecv)
+            || plan.as_ref().is_some_and(|p| {
+                p.segs.iter().any(|s| {
+                    s.feeds.iter().any(|(_, g)| holds_tabrecv(g))
+                        || s.tap_stores.iter().any(|(g, _)| holds_tabrecv(g))
+                })
+            });
         Body {
             n: sh.n,
             period: sh.period,
             in_keys: sh.ins.iter().map(|i| unit_out_key(*i, 0)).collect(),
             trees,
             plan,
+            tabrecv,
         }
     }
+}
+
+/// Seed the memo with the window sample `s`'s index, the place `tabreceive~` reads its table at.
+fn seed_tabrecv<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    s: IntValue<'ctx>,
+    cache: &mut std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>>,
+) {
+    let idx = builder
+        .build_unsigned_int_to_float(s, ctx.f32_type(), "reg.tabrecv")
+        .unwrap();
+    cache.insert(TABRECV_TICK_KEY, idx);
 }
 
 /// Emit one tick of region `body` over the ring state `rt`: `ins` are the tick's input vectors, `outs` its output vectors.
@@ -569,6 +626,9 @@ pub(in crate::lower) fn emit<'ctx>(
         builder.position_at_end(sbody);
         let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
             std::collections::HashMap::new();
+        if body.tabrecv {
+            seed_tabrecv(ctx, builder, s, &mut cache);
+        }
         let rd = wrap(builder.build_int_add(base, s, "reg.rd0").unwrap(), "reg.rd");
         for (e, key) in body.in_keys.iter().enumerate() {
             let v = builder
@@ -671,6 +731,9 @@ fn emit_cut<'ctx>(
                 let s64 = builder.build_int_z_extend(smp, i64t, "reg.smp").unwrap();
                 let mut cache: std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>> =
                     std::collections::HashMap::new();
+                if body.tabrecv {
+                    seed_tabrecv(ctx, builder, s64, &mut cache);
+                }
                 let rd = wrap(
                     builder.build_int_add(base, s64, "reg.rd0").unwrap(),
                     "reg.rd",

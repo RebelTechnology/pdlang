@@ -2018,7 +2018,12 @@ vanobj_pd () {
 #         packed half spectrum straight to two outlet~s, fft~ -> ifft~ with a sig~ 0 imaginary input, two pairs in series, a
 #         noise~ read by the transform and directly (the tap), the region beside the direct osc~ and an outer 64-point
 #         rfft~ -> rifft~, and `block~ 512 2` with fft~ -> ifft~
-BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes}"
+#   p284  `sqrt~`, `clip~`, `framp~` and `tabreceive~` over a reblocked canvas's block length: `sqrt~` of a squared signal
+#         and of one with negative samples, `clip~ -0.5 0.5` of a loud oscillator and `clip~` with no argument, `rfft~ ->
+#         framp~` at `block~ 512` and `1024 2` (frequency and amplitude out), `framp~` into `rifft~`, a 512-point Hann
+#         table at `block~ 512` and `1024` (zeros after its points), a table of 100 points at `block~ 256`, a `tabreceive~`
+#         with no argument, and a region beside a plain 64-sample canvas each holding a `tabreceive~` of one table
+BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
 

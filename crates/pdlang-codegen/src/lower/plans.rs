@@ -830,8 +830,8 @@ impl FmaPlan {
             ),
             Signal::TabRead(ni, t, x, o) => Signal::TabRead(ni, t, bx(x)?, o.map(bx).transpose()?),
             Signal::TabOsc(ni, s, t, f) => Signal::TabOsc(ni, s, t, bx(f)?),
-            Signal::TabRecv(ni, t, TabFeed::Direct(s)) => {
-                Signal::TabRecv(ni, t, TabFeed::Direct(bx(s)?))
+            Signal::TabRecv(ni, t, TabFeed::Direct(s), cap) => {
+                Signal::TabRecv(ni, t, TabFeed::Direct(bx(s)?), cap)
             }
             Signal::Gate(key, g) => {
                 let g = *g;

@@ -661,7 +661,7 @@ class in `pdlang_block_info`):
 - **Host messages in pdlang mode** reach a unit patch at the start of the next tick, as in libpd mode: the run split at a
   host message's own sample (K4) is not taken, because the segments after the first would see it at earlier samples.
 - **Not carried yet** (the lowering refuses the patch naming the first it finds): the render ABI, a one-sample `s~` /
-  `r~` variable, table writers and `tabreceive~`, signal -> control objects, `adc~`, `vd~`, a timed control plan. A
+  `r~` variable, table writers and a `tabreceive~` over a table a `tabsend~` writes, signal -> control objects, `adc~`, `vd~`, a timed control plan. A
   `delwrite~` / `delread~` pair across a unit must be a tick or more apart: the reads run in the first segment and the
   writes in the last.
 - **A signal loop is refused in every mode** (before any tree is walked): `<class> (node N) is in a signal loop: Pd

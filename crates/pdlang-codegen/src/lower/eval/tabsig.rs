@@ -3878,6 +3878,44 @@ fn reblocking_box(patch: &Patch) -> Option<&pdparse::Node> {
     })
 }
 
+/// The block length of the canvas of the `tabreceive~` `src`, which sets how many points of its table Pd copies a block:
+/// 64 for a canvas outside every reblocked one, the `block~` length `N` for one inside a region (`unit/region.rs`, whose
+/// loop seeds the sample's index under [`TABRECV_TICK_KEY`]), or the first reblocking box of the patch when the canvas
+/// cannot be placed: a root-canvas `block~` (it reblocks the whole patch), a reblocking `switch~`, a `block~` that is
+/// not a region, or an owner chain the front end did not record to the root.
+pub(in crate::lower) fn tabrecv_block<'a>(
+    patch: &'a Patch,
+    src: &pdparse::Node,
+) -> Result<usize, &'a pdparse::Node> {
+    use crate::lower::unit::region;
+    let Some(first) = reblocking_box(patch) else {
+        return Ok(64);
+    };
+    let k = region::canvas_of(src.index);
+    let mut inside = None;
+    for b in patch.nodes.iter().filter(|m| {
+        m.kind == NodeKind::Object
+            && matches!(m.name.as_str(), "block~" | "switch~")
+            && !block_args_keep_64(m)
+    }) {
+        let c = region::canvas_of(b.index);
+        if b.name != "block~" || c == 0 {
+            return Err(b);
+        }
+        if region::strictly_within(patch, k, c) {
+            match region::shape_of(patch, b) {
+                Some(sh) => inside = Some(sh.n),
+                None => return Err(b),
+            }
+        }
+    }
+    match inside {
+        Some(n) => Ok(n),
+        None if region::chain_recorded(patch, k) => Ok(64),
+        None => Err(first),
+    }
+}
+
 /// A `tabreceive~`'s table: its load-time points and the node of the `tabsend~` that writes it, if one ([`pd_tabrecv`]).
 type RecvTable = (Rc<[f32]>, Option<usize>);
 
@@ -3957,16 +3995,19 @@ pub(in crate::lower) fn pd_tabrecv(
             ),
         ));
     }
-    if let Some(b) = reblocking_box(patch) {
-        return Err(refuse(
-            src,
-            &format!(
-                "`{}` (node {}) may change the block length (Pd copies one block of the table per tick, which is not \
-                 64 samples there)",
-                b.name, b.index
-            ),
-        ));
-    }
+    let block = match tabrecv_block(patch, src) {
+        Ok(n) => n,
+        Err(b) => {
+            return Err(refuse(
+                src,
+                &format!(
+                    "`{}` (node {}) may change the block length (Pd copies one block of the table per tick, which is not \
+                     64 samples there)",
+                    b.name, b.index
+                ),
+            ))
+        }
+    };
     let Some(name) = name else {
         return Ok(None);
     };
@@ -3999,6 +4040,16 @@ pub(in crate::lower) fn pd_tabrecv(
     }
     let sender = senders.first().map(|s| s.index);
     if let Some(s) = senders.first() {
+        if block != 64 {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is written at run time by `tabsend~` (node {}), and a `tabreceive~` inside a reblocked \
+                     `block~` canvas of {} samples over a table a `tabsend~` writes is not built",
+                    name, s.index, block
+                ),
+            ));
+        }
         if s.args.len() != 1 {
             return Err(refuse(
                 src,
@@ -4277,13 +4328,15 @@ pub(in crate::lower) fn tabrecv_fed<'ctx>(
         .into_float_value()
 }
 
-/// A pd-mode `tabreceive~`'s output at the tick position `tick` (an f32 holding 0..63, [`TABRECV_TICK_KEY`]): Pd's
-/// `tabreceive_perform` copies the table's first `min(points, 64)` points each tick and writes zeros after them.
+/// A pd-mode `tabreceive~`'s output at the block position `tick` (an f32 holding 0..`cap`-1, [`TABRECV_TICK_KEY`]): Pd's
+/// `tabreceive_perform` copies the table's first `min(points, cap)` points each block and writes zeros after them, `cap`
+/// the block length of the box's canvas (64, or `N` in a reblocked canvas).
 pub(in crate::lower) fn tabrecv_sample<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     t: &TabSig,
     tick: FloatValue<'ctx>,
+    cap: usize,
 ) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
     let llctx = module.get_context();
@@ -4293,8 +4346,8 @@ pub(in crate::lower) fn tabrecv_sample<'ctx>(
         .build_float_to_signed_int(tick, i32t, "trc_idx")
         .unwrap();
     let g = table_global(module, f32t, t);
-    let lim = t.data.len().min(64) as u64;
-    if lim >= 64 {
+    let lim = t.data.len().min(cap) as u64;
+    if lim >= cap as u64 {
         return load_at(builder, f32t, g, idx, "trc_v");
     }
     let inside = builder
