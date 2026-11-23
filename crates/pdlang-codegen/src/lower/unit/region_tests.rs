@@ -194,6 +194,38 @@ fn a_hop_below_one_tick_is_refused() {
 }
 
 #[test]
+fn a_rate_dependent_object_in_an_overlapped_region_is_refused() {
+    // Pd runs the canvas at overlap times the parent's sample rate: an `osc~` / `phasor~` inside would step at `1 / O`
+    // of the frequency it has here. Overlap 1 and an overlapped canvas without them lower.
+    for mode in MODES {
+        for class in ["osc~ 330", "phasor~ 330"] {
+            for block in ["block~ 256 2", "block~ 512 4"] {
+                let inner = format!(
+                    "#X obj 10 10 {};\n#X obj 10 40 *~ 0.5;\n#X obj 10 70 outlet~;\n#X obj 100 10 {};\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                    class, block
+                );
+                let t = text("", &inner, "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n");
+                let e = refusal(&t, mode);
+                assert_named(&e, "overlap above 1");
+                assert!(e.contains(class.split(' ').next().unwrap()), "{}", e);
+                assert!(
+                    lower(&t.replace(block, "block~ 256"), mode).is_ok(),
+                    "{:?} {}",
+                    mode,
+                    class
+                );
+            }
+        }
+        assert!(
+            lower(&step("block~ 256 2", "0.5"), mode).is_ok(),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
 fn resampling_and_an_offset_are_refused() {
     for mode in MODES {
         assert_named(&refusal(&step("block~ 256 1 2", "0.5"), mode), "resamples");

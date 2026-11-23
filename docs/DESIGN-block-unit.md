@@ -501,7 +501,10 @@ region, `p280m` the region as an abstraction (the pd modes flatten an abstractio
 per pd mode): the root canvas, a size that is not a multiple of 64 or is below 64 (32, 100), an overlap other than 1, 2, 4
 (3, 8), a hop below 64 (`128 4`), resampling, an offset, a `set` or any message into the `block~`, two `block~` / `switch~` in
 one canvas, a reblocked canvas inside another (stage C is not built), a float or message into an object of the canvas, a canvas
-without an `outlet~`, any signal class outside the set (naming it), a reblocking `switch~` (BT4b). Limits kept: Pd takes a region's phase from the global tick count `u_phase` when the DSP chain is compiled
+without an `outlet~`, any signal class outside the set (naming it), an `osc~` / `phasor~` in a canvas with an overlap above 1
+(Pd runs the canvas at overlap times the parent's sample rate, `src/d_ugen.c:1143`, so the oscillator's step per sample is
+`1 / overlap` of the parent's; probed at `-24` dB for `block~ 128 2` and `12` dB for `512 4` before the refusal, the scaling is
+not built), a reblocking `switch~` (BT4b). Limits kept: Pd takes a region's phase from the global tick count `u_phase` when the DSP chain is compiled
 (`src/d_ugen.c:1154`, `:409`; `u_phase` counts every DSP tick since the process started and is never reset), so a host that
 turned DSP on after ticks had run, or recompiles the chain mid-run, starts the runs at another phase; pdlang's tick counter
 starts at 0 in `pdlang_init`, which is Pd's phase for a patch loaded and started on a fresh libpd (the harness). A region's

@@ -2490,7 +2490,8 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    each text naming the `block~` and the cause: a root-canvas `block~`, a size that is not a multiple of 64 (32, 100),
    an overlap of 3 or 8, a hop below 64, resampling, an offset, a `set` or any message into the `block~`, two `block~` /
    `switch~` in one canvas, a reblocked canvas inside another, a float or message into an object of the canvas, a
-   canvas without an `outlet~`, and any other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one).
+   canvas without an `outlet~`, an `osc~` / `phasor~` where the overlap is above 1 (Pd's canvas then runs at overlap
+   times the sample rate), and any other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one).
    Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
    `block~`) is untouched.
 

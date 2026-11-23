@@ -246,7 +246,25 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     if c == 0 {
         return Ok(());
     }
-    params(b)?;
+    let (n, period) = params(b)?;
+    // Pd runs a canvas with an overlap `O` at `O` times the parent's sample rate (`src/d_ugen.c` 1143), so an object whose
+    // step depends on the rate (`osc~`, `phasor~`) would run at `1 / O` of its frequency; that scaling is not built.
+    if n / (period * TICK as usize) > 1 {
+        if let Some(s) = signal
+            .iter()
+            .filter(|s| matches!(s.name.as_str(), "osc~" | "phasor~"))
+            .min_by_key(|s| s.index)
+        {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) inside a `block~` canvas with an overlap above 1 is not built (Pd runs the canvas at overlap \
+                     times the sample rate)",
+                    s.name, s.index
+                ),
+            ));
+        }
+    }
     let same_canvas = |n: &pdparse::Node| {
         n.kind == NodeKind::Object
             && n.index != b.index
