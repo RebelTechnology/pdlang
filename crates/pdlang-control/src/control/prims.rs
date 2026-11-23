@@ -503,6 +503,25 @@ pub(super) fn sym_of(a: &MAtom) -> Option<&str> {
     }
 }
 
+/// A `__list` node's stored list at creation: `cList_init`'s lone bang, or (`list prepend` in the pd modes, Pd's
+/// `list_prepend_new`) the creation atoms after the type.
+pub(super) fn list_initial(args: &[Arg]) -> Vec<MAtom> {
+    let atoms: Vec<MAtom> = args
+        .iter()
+        .skip(1)
+        .map(|a| match a {
+            Arg::Num(v) => MAtom::F(*v as f32),
+            Arg::Sym(s) if s == "stop" => MAtom::Stop,
+            Arg::Sym(s) => MAtom::Sym(s.clone()),
+        })
+        .collect();
+    if atoms.is_empty() {
+        vec![MAtom::Bang]
+    } else {
+        atoms
+    }
+}
+
 /// `aIsEmpty = (msg_getNumElements(a) == 1 && msg_isBang(a, 0))`.
 fn list_is_empty(a: &[MAtom]) -> bool {
     a.len() == 1 && a[0] == MAtom::Bang

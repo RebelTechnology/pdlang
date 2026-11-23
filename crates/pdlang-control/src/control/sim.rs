@@ -1,7 +1,7 @@
 //! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
 
 use super::msg::SYMBOLATOM_REFUSAL;
-use super::prims::HV_SYMATOM;
+use super::prims::{list_initial, HV_SYMATOM};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
     binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args, del_is_stop, exp_clamp,
@@ -471,7 +471,7 @@ impl<'a> Sim<'a> {
         let st = self
             .lists
             .entry(node)
-            .or_insert_with(|| vec![MAtom::Bang])
+            .or_insert_with(|| list_initial(&n.args))
             .clone();
         let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
         match inlet {
