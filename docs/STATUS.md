@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 272
+Last updated: cycle 273
 
 ## Legend
 
@@ -191,7 +191,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
-| `poly` | MIDI voice allocator (hvcc mode, from hvcc's libs/pd/poly.pd; refused in libpd / pdlang mode) | subset | trace | trace |
+| `poly` | MIDI voice allocator (hvcc mode: hvcc's libs/pd/poly.pd; libpd / pdlang mode: Pd's, at most 16 voices) | subset | trace | trace |
 | `tgl` | toggle | subset | trace | trace |
 | `bng` | bang GUI | subset | trace | trace |
 | `floatatom` | number box | subset | trace | trace |
@@ -483,6 +483,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
 | `bag` in libpd / pdlang mode: a flag but `-u`, a symbol into inlet 1, a message reaching the bag from its own bang / flush output | refused |
+| `poly` as Pd's x_midi.c: voice by the oldest freed serial, steal, `stop` in voice order, `clear`, `steal`, lists `x v`, up to 16 voices | PASS |
+| `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a bang, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `block~` in libpd / pdlang mode that reblocks (size, overlap, resampling, offset) a canvas holding signal objects, below it too | refused |

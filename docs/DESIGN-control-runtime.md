@@ -3997,4 +3997,87 @@ rows of `harness/testdata/poly-cycle270/` in `paramvec`, line-exact against hvcc
 Unit tests: `control/hvtabq_tests.rs` (one per shape (a)-(e), two instances across a sub-patch, a table declared twice),
 `control/poly_tests.rs`.
 
+## 83. `poly` in libpd / pdlang mode (D5, G6)
+
+**Pd's rule** (pure-data f009fd8d `src/x_midi.c:981-1139`, `poly_new` / `poly_float` / `poly_flushvoice` / `poly_stop` /
+`poly_clear` / `poly_steal`; `poly_resize` is `:1101`). A `poly` has two inlets (left: float, `stop`, `clear`, `steal <f>`,
+`resize <f>`; right: a `floatinlet` into `x_vel`, 0 at creation) and three outlets (left to right: the voice number,
+1-based; the pitch; the velocity). Its state is `n` voices of (pitch, used, serial), one `x_serial` counter (0 at
+creation, never reset) and the steal flag. The creation arguments are two optional floats (`A_DEFFLOAT`,
+`m_class.c:1115-1127`): the voice count, truncated, below 1 it is 1 (`:1011`), and the steal flag `!= 0` (`:1017`). A
+symbol among the first two makes the creation fail (`bad arguments for message 'poly' to object 'objectmaker'`), a third
+argument is ignored; both probed in libpd (`creation-args/` of this cycle's evidence: `poly x`, `poly 4 x`, `poly 3 foo
+bar` fail, `poly 4 1 x` and `poly 4 1 7` create). A float `f` with `x_vel > 0` is a note on: of the vacant voices the one
+with the smallest serial wins, the lowest index among equal serials (`:1047-1053`, a strict `<` from `0xffffffff`; a
+never-used voice has serial 0); it outputs the velocity, the pitch (and stores it) and the voice number, in that order
+(outlets fire right to left, `:1056-1058`), and only then marks the voice used with `serial = x_serial++`
+(`:1059-1060`). With every voice used and the steal flag set, the used voice with the smallest serial is flushed
+(`poly_flushvoice`: velocity 0, its old pitch, its number, then vacant with `serial = x_serial++`, `:1026-1033`) and
+the note takes it, a second `x_serial++` (`:1063-1071`); with the flag clear nothing happens. With `x_vel <= 0` (a
+negative velocity and a NaN too) the used voice holding the pitch `f` with the smallest serial is flushed (`:1073-1081`).
+`stop` flushes every used voice in index order (`:1085-1092`), so each takes a new serial; `clear` makes every voice
+vacant with serial 0 and prints nothing (`:1094-1099`). A list goes through `obj_list` (`m_obj.c:296-315`): atoms 1 on
+are sent to the inlets first (atom 1 is the velocity), then atom 0 to the float method; a bang is an error post
+(`pd_defaultbang`, no method), as any selector but `stop`, `clear`, `steal`, `resize`.
+
+**Lowered** (libpd and pdlang mode; hvcc mode is untouched: the loader expands hvcc's `libs/pd/poly.pd` first, so the
+control layer sees its body and never a `poly` box, `pdtree.rs` `Expander::find`). `control/poly.rs`
+(`QSim::pd_poly_q`, routed from `send_inner` and from `plan.rs`'s pd-mode queue route like `bag`) holds a box's state in
+`8 + 3 * n` cells from its `cell_of` cell: the steal flag, the velocity, the serial counter, the once-posted flag, four
+cells for the searches' results (the smallest serial and its voice number among the vacant voices and among the used
+ones), then the voices' pitches, used flags and serials as three arrays of `n` cells. The voice count is a creation
+constant, so every search is unrolled over `n` (not over the cap) and no cell holds it. It uses the statements the queue
+already has (`Load`, `Store`, `If`, `StoreAt`, `QE::CellAt`, no new variant): a note on resets the four search cells and
+walks the voices in index order, `if used { if serial < on_best { on_best = serial; on_idx = i + 1 } } else { ...
+off ... }` (the strict `<` and the walk order give Pd's tie to the lowest index); the voice a note takes is then a
+run-time value (`off_idx`, or `on_idx` for a steal), so the three outputs are emitted once, with `StoreAt` writing the
+pitch, the used flag and the next serial at index `idx - 1`, and a flush reads the old pitch with `CellAt`. A note off
+walks the voices with the guard `used * (pitch == f)`. `stop` is one flush per voice, guarded by its used flag (the
+three emits of each flush carry the outlets' whole downstream, so `stop` is the part of the program that grows with
+`n`). The stores come after the emits, as in Pd's code; nothing can observe the order because a message that reaches the
+box again is refused (below). The flat program of one message into a 16-voice poly with its three outlets printed
+(`poly_tests.rs` `the_emitted_program_stays_small_per_message`): a float 449 statements, `stop` 176, `clear` 32.
+
+**The serial counter** is the queue's f32 cell: it counts exactly to 2^24 = 16,777,216 (a note on takes one serial, a
+flush one, a steal two). From there `x + 1 == x`: the counter stops advancing, so every voice stamped after that has the
+same serial and the lowest index among the vacant (or among the used) wins, where Pd's unsigned long keeps counting. The
+first float into the box after that posts once `error: poly: serial counter past 2^24: voice order approximate`. At 100
+notes a second with their offs that is about 23 hours of continuous playing; no gated row comes near it. Pd's own bound
+is 2^32 (the searches compare `unsigned int`, `:1040`, `:1049`).
+
+**The cap** is `POLY_CAP = 16` voices where Pd's count is unbounded (K8: every mode stays static). A larger count is a
+creation constant, so it is refused when the plan is built (`PD_POLY_CAP_REFUSAL`) and no run-time overflow exists. 16
+holds the voices of a synth patch (hvcc's own test is 8, Pd's help 4); the searches cost about 14 statements per voice
+for a note on and 12 for a note off, and `stop` carries `n` copies of the three outlets' downstream, so 32 would double
+all of it; 56 cells of state at 16 voices. The deviation is the `poly-cap` row of `docs/DESIGN-compat.md`.
+
+**Re-entry is refused, not reproduced.** Pd has no guard on a message that comes back from an outlet while the box is
+mid-output (a flush's outputs fire before the voice is marked vacant, a note's before it is marked used), so the
+message sees state half updated. The program of a send is generated once and shared (`QStmt::Call`), so it cannot
+follow a path that depends on how far an output has got. The walk keeps the set of polys whose outputs it is inside;
+any message that reaches one of them (a float, a list, `stop`, `clear`, `steal`, a velocity into the right inlet) is
+refused by `PD_POLY_REENTER_REFUSAL`. A float of the same shape into the same inlet is caught first by the queue's own
+synchronous-loop check (`QUEUE_SIZE_REFUSAL`, naming the poly); the unit tests accept either text for that case and pin
+the by-name one for every other path.
+
+**Refused**, each naming `poly` and pinned in `control/poly_tests.rs`: a voice count past 16 (`PD_POLY_CAP_REFUSAL`); a
+creation argument among the first two that is not a float (`PD_POLY_ARGS_REFUSAL`; Pd cannot create the box); `resize`
+(`PD_POLY_RESIZE_REFUSAL`, a run-time change of the voice count); a message into the left inlet other than a float, a
+list of floats, `stop`, `clear` or `steal <f>` (`PD_POLY_MSG_REFUSAL`; a bang, a symbol, a missing or non-float
+`steal` argument, extra atoms after `stop` / `clear`, a list whose second atom is not a float); a symbol or selector
+into the right inlet (`PD_POLY_INLET1_REFUSAL`); the re-entry above. A bang or a list of floats into the right inlet is
+lowered as `inlet_wrong`'s post (as `bag`; the unit test, the `p275` probes keep Pd's console clean).
+
+**Measured.** `harness/testdata/poly-cycle273/` (`bash ci/gate.sh vanobj-pd`): 14 probes, each audible, inf dB vs libpd
+and line-exact in its print trace in libpd and pdlang mode, every step from a `[metro 65]`: notes into `poly 4` below the
+cap, `poly 2 1` stealing, `poly 2 0` full, the same pitch twice and an off taking the older, an off for a pitch not held,
+`stop`, `clear`, `steal` mid-stream, bare `poly`, a list `x v`, the right inlet's velocity (fraction, negative), a
+truncated count and a third creation argument, a fan-out of each outlet, and `makenote` into a stealing `poly`.
+`poly_tests.rs` also runs 60-message random streams on 1, 3, 5, 7 and 16 voices against a model of `poly_float` written
+from the source above. The 16 `ppoly270_*_x` rows of cycle 270, run through `harness/plibpd.py`: 14 are line-exact vs Pd
+in both pd modes, `poly 64` is refused by name (the cap), the host-fed row prints Pd's lines at other host times.
+Against hvcc, Pd's traces differ on five of the 16 rows, from two causes recorded in `docs/DESIGN-compat.md` (hvcc mode
+keeps hvcc's behaviour, D124): `stop` stamps each flushed voice with a new serial in Pd and, as measured, not in hvcc, and
+a bare `poly` has one voice in Pd and none in hvcc.
+
 

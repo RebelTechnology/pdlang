@@ -288,6 +288,17 @@ impl ControlPlan {
             }
             return tabw_queue_plan(patch);
         }
+        // And one with a `poly` (its voices live in queue cells); a box's creation-argument refusal comes first.
+        if patch.compat.follows_pd() && patch.nodes.iter().any(super::poly::is_pd_poly_box) {
+            if let Some((n, why)) = patch
+                .nodes
+                .iter()
+                .find_map(|n| super::poly::pd_poly_shape_refusal(n).map(|w| (n, w)))
+            {
+                return Err(cerr(n, why));
+            }
+            return tabw_queue_plan(patch);
+        }
         // A libpd / pdlang-mode patch with a C external a message can call (`choice`, or an `avg~` a message edge
         // reaches) goes to the run-time queue too: a message into it is a method call of C code run by the shim, and no
         // static schedule holds that (ext_q.rs). A box's creation arguments are checked first, naming the class.

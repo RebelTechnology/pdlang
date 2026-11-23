@@ -68,6 +68,22 @@ The six probe rows of `p149` / `p150` that hvcc mode does not pass against libpd
 * `p150j_nosig`: `threshold~` beside `tabplay~`; the hvcc run-time queue lowers no `threshold~` (its refusal text names
   `tabwrite~`).
 
+### `poly` (hvcc mode keeps hvcc's behaviour)
+
+hvcc mode builds `poly` from hvcc's `libs/pd/poly.pd` and is judged against hvcc, so it keeps two behaviours that differ
+from Pd's (libpd and pdlang mode lower Pd's class, `docs/DESIGN-control-runtime.md` section 83). Measured on the 16
+`harness/testdata/poly-cycle270/ppoly270_*_x.pd` rows, Pd's print trace against hvcc's golden (the loop's
+`evidence/cycle273/`): 11 are equal, five differ (`hostfed`, `noarg`, `stop`, `stopclear_steal`, `two`), from these two:
+
+* `stop`: Pd's `poly_flushvoice` stamps each flushed voice with a new serial (`src/x_midi.c:1032`, called by `poly_stop`,
+  `:1089-1091`), and a note takes the vacant voice with the smallest serial (`:1050`), so after a `stop` the voices
+  come back in the order the `stop` flushed them and a never-used voice (serial 0, `:1015`) before any of them. hvcc, as
+  its goldens measure it (inferred from the traces, not read from poly.pd's wiring), leaves a voice's serial at its last
+  note on: after `stop` a note takes the voice whose last note was oldest, and a never-used voice ties with it and loses
+  to the lower index. Rows `stop` (65 takes voice 4 in Pd, 1 in hvcc), `stopclear_steal`, `hostfed`, `two`.
+* a bare `poly`: Pd makes one voice for a count below 1 (`:1011`) and prints; hvcc's has none (its `$1` defaults to 0 in
+  the sub-patches that hold no `@hv_arg`) and prints nothing. Row `noarg`.
+
 ## How the value travels
 
 One value, never per-object flags:
@@ -335,6 +351,7 @@ capacity, and a write past it is a known deviation from Pd, listed here. These a
 |---|---|---|---|---|---|
 | `text-line-cap` | a `text` written at run time (`text set` / `insert`, `text define`'s `set` / `addline`; control/text.rs `TEXT_LINE_CAP`, `--text-line-cap=<n>`) | the binbuf grows (`binbuf_resize`) | at most `n` lines per text (`--text-line-cap=<n>`, 1..1024, default 64; state cells and code grow linearly with `n`): a write that would make line `n` + 1 (an `insert`, a `set` past the end, an `addline` / `set` line) does nothing, and the first such write of the text posts `error: text NAME: line capacity <n> full: write dropped`; Pd posts nothing and keeps the line. A text that never holds more than `n` lines is Pd's (the p199 probes at the default, inf dB and line-exact vs libpd; `harness/testdata/textcap-cycle217/` at `--text-line-cap=128`, inf dB and line-exact vs libpd) | `control/text3_tests.rs` `a_write_past_the_capacity_is_dropped_and_posted_once` (70 inserts: 64 lines, one post), `a_smaller_capacity_drops_the_write_past_it_and_posts_once`, `a_larger_capacity_holds_lines_past_the_default`; `control/text5_tests.rs` `a_sequence_and_a_search_reach_a_line_past_the_default_capacity`; the default-cap overflow is not a `vanobj-pd` probe (it differs from libpd by design) | the loop's `.10km/evidence/cycle199-worker3-ctpt1z8b/`, `.10km/evidence/cycle217-worker2-fs6xtdxw/` |
 | `bag-cap` | `bag` (control/bag.rs `BAG_CAP`) | the list grows without bound (`bag_newelem`) | at most 32 elements per bag (36 queue cells and a few hundred statements per send; a fixed constant, no option): an add that would make element 33 (a float with a nonzero velocity, not a unique duplicate) does nothing, and the first such add of the box posts `error: bag: capacity 32 full: element dropped`; Pd posts nothing and keeps the element. A removal frees a slot. A bag that never holds more than 32 elements is Pd's (the p245 probes, inf dB and line-exact vs libpd) | `control/bag_tests.rs` `a_full_bag_drops_the_adds_and_posts_once` (35 adds: 32 elements, one post), `a_removal_makes_room_after_a_full_bag_dropped_an_add`; the overflow is not a `vanobj-pd` probe (it differs from libpd by design) | the loop's `evidence/cycle245/` |
+| `poly-cap` | `poly` (control/poly.rs `POLY_CAP`) | the voice count is any int (`poly_new`) and a `resize` changes it at run time | at most 16 voices per poly (`8 + 3n` queue cells, about 14 statements per voice for a note on, `stop` one flush per voice; a fixed constant, no option): `poly N` with N past 16 is refused by name when the plan is built (the count is a creation constant), and `resize` is refused by name. The serial counter is the queue's f32: exact to 2^24 notes and flushes, then it stops advancing (the lowest vacant index wins ties) and the box's first float after that posts `error: poly: serial counter past 2^24: voice order approximate`; Pd's counts to 2^32. A poly within both is Pd's (the p275 probes, inf dB and line-exact vs libpd) | `control/poly_tests.rs` `a_voice_count_past_the_cap_is_refused_by_name`, `resize_and_every_other_message_the_poly_has_no_method_for_are_refused_by_name`, `random_streams_follow_pds_poly_on_voice_counts_up_to_the_cap` (16 voices); the serial limit is not a probe (2^24 messages) | the loop's `evidence/cycle273/` |
 
 ## A float into the main inlet of a signal class with no float method (both pd modes)
 

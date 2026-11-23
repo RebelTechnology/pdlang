@@ -112,6 +112,13 @@ unbounded: docs/DESIGN-compat.md; a creation flag other than `-u`, a symbol or a
 message that reaches the bag again from its own `bang` / `flush` output stay refused by name:
 docs/DESIGN-control-runtime.md section 81); hvcc has no `bag`, so hvcc mode keeps refusing it.
 
+`poly` is lowered in libpd / pdlang mode on the run-time queue (its voices in queue cells, at most 16 where Pd's count is
+unbounded: docs/DESIGN-compat.md `poly-cap`; a `resize` message, a creation argument that is not a float, a message
+Pd has no method for (a bang among them), a symbol or a selector into its velocity inlet and a message that reaches
+the `poly` again from its own output stay refused by name: docs/DESIGN-control-runtime.md section 83). hvcc mode builds
+the box from hvcc's own `libs/pd/poly.pd` and is unchanged; the inventory's box probe bangs the box, which Pd answers
+with an error post, so the row counts as lowered by its args probe (a float, `FEED` in `harness/forms/vanilla.py`).
+
 Beside objects, the same probe hit four limits of pdlang's control layer, each the first error of many abstractions
 (an abstraction used as a box, fed by `[loadbang]` or `[sig~ 1]`):
 
