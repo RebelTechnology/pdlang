@@ -3943,7 +3943,18 @@ fn bgm_units<'ctx>(
     if !sigs.var_sends.is_empty() {
         unsupported.push("a one-sample `s~` / `r~` variable");
     }
-    if sigs.tabrecv || !sigs.tab_ws.is_empty() || !sigs.sig_tabpd.is_empty() {
+    // A `tabreceive~` over a table nothing writes reads constants at the sample's place in the tick, which every segment
+    // seeds (`abi.rs`) and a region seeds with its window's index (`unit/region.rs`); a table written at run time, or one
+    // a `tabsend~` writes, is ordered against its receiver in a way a cut tick does not carry.
+    let tabsend = patch
+        .nodes
+        .iter()
+        .any(|n| n.kind == pdparse::NodeKind::Object && n.name == "tabsend~");
+    if tabsend
+        || !sigs.blk_sends.is_empty()
+        || !sigs.tab_ws.is_empty()
+        || !sigs.sig_tabpd.is_empty()
+    {
         unsupported.push("table writers or `tabreceive~`");
     }
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
