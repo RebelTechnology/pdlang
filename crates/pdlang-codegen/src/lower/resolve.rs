@@ -1879,7 +1879,8 @@ fn resolve_table(
             ))
         }
         // libpd / pdlang mode's `tabreceive~` over a read-only patch table (eval/tabsig.rs `pd_tabrecv`): the table's
-        // first 64 points by the sample's index in Pd's tick; with no argument Pd's empty array name outputs zeros.
+        // first 64 points (a reblocked canvas's `N`) by the sample's index in Pd's block; with no argument Pd's empty
+        // array name outputs zeros.
         "tabreceive~" => {
             let mtabs: &[(String, u32, u32)] = srp
                 .ctl
@@ -1923,6 +1924,7 @@ fn resolve_table(
                             alts: Vec::new(),
                         }),
                         feed,
+                        tabsig::tabrecv_block(patch, src).unwrap_or(64),
                     )
                 }
             })
@@ -1983,8 +1985,20 @@ fn resolve_range(
                     }),
                 }
             };
+            // Vanilla Pd's `clip~` takes both bounds from `A_DEFFLOAT` arguments, so a missing one is 0 (`src/d_math.c:26`,
+            // `clip_new`): the pd modes follow it, hvcc's abstraction has the upper default 1.
+            let pd = patch.compat.follows_pd();
             let lo = bound(0, 0.0, "lower ($1)")?;
-            let hi = bound(1, 1.0, "upper ($2)")?;
+            let hi = bound(1, if pd { 0.0 } else { 1.0 }, "upper ($2)")?;
+            // Pd's `x < lo ? lo : x > hi ? hi : x` is the min / max nest below only while `lo <= hi`; above it, a sample
+            // at or over `lo` gives `hi`, which the nest does not.
+            if pd && lo > hi {
+                return Err(format!(
+                    "clip~ (node {}) with its lower bound {} above its upper bound {} is not built in this mode (Pd gives \
+                     the lower bound below it and the upper one at or above it, which is not the min / max pair)",
+                    src.index, lo, hi
+                ));
+            }
             let input = resolve_signal(
                 patch,
                 src.index,

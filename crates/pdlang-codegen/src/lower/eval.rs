@@ -1052,14 +1052,14 @@ pub(super) fn eval_node<'ctx>(
             };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
-        Signal::TabRecv(ni, t, feed) => {
-            // Pd's tabreceive~ (eval/tabsig.rs `tabrecv_sample`): the sample's index in the tick, seeded into the memo
-            // at the sample's start by the per-sample body (abi.rs).
+        Signal::TabRecv(ni, t, feed, cap) => {
+            // Pd's tabreceive~ (eval/tabsig.rs `tabrecv_sample`): the sample's index in the block, seeded into the memo
+            // at the sample's start by the per-sample body (abi.rs) or, in a reblocked canvas, by the region's loop.
             let tick = *cache
                 .get(&tabsig::TABRECV_TICK_KEY)
                 .expect("a patch with a tabreceive~ seeds the tick index");
             match feed {
-                TabFeed::Table => tabsig::tabrecv_sample(module, builder, t, tick),
+                TabFeed::Table => tabsig::tabrecv_sample(module, builder, t, tick, *cap),
                 // A `tabsend~` that runs first has stored this sample's input by the time the receiver copies it.
                 TabFeed::Direct(input) => {
                     let v = eval_node(

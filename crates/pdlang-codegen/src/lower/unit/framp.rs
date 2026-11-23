@@ -2,7 +2,8 @@
 //! `sigframp_perform` and `sigsqrt_perform` of `src/d_math.c:295`), as a block unit (`lower/unit.rs`).
 //!
 //! It reads the real and imaginary parts of a spectrum (signal inlets 0 and 1) and writes the frequency (outlet 0, in
-//! bins) and the amplitude (outlet 1) of the samples `1..=N/2 - 2` of the tick's `N`; every other sample of both
+//! bins) and the amplitude (outlet 1) of the samples `1..=N/2 - 2` of the vector's `N` (the tick's 64, or the block
+//! length of a reblocked canvas, `UnitCall::n`); every other sample of both
 //! outlets is zero. Pd's arithmetic is binary32 in every mode, and so is this kernel: no `fft-float` deviation, no
 //! dependence on [`KernelFloat`](super::KernelFloat). For bin `i` with neighbours `l = in[i-1]`, `c = in[i]`, `r = in[i+1]`
 //! of each part:
@@ -17,7 +18,7 @@
 //! outlet is then square-rooted. The emitted loop is the formula with selects for the two branches.
 
 use super::fft::{elem, for_range, load_f, store_f};
-use super::{UnitCall, TICK};
+use super::UnitCall;
 use crate::lower::unary_f32;
 use inkwell::FloatPredicate;
 
@@ -30,8 +31,9 @@ pub(in crate::lower) fn framp_body(call: &UnitCall<'_, '_>) {
         .and_then(|b| b.get_parent())
         .expect("builder is inside a function");
     let c32 = |v: u64| i32t.const_int(v, false);
-    // Pd's `n` here is half the tick: the loop covers `n2 - 2` bins, the rest of the vector is zero.
-    let n2 = TICK / 2;
+    // Pd's `n` here is half the vector (the canvas's block length): the loop covers `n2 - 2` bins, the rest is zero.
+    let len = call.n as u64;
+    let n2 = len / 2;
     let (re_in, im_in) = (call.ins[0], call.ins[1]);
     let (freq_out, amp_out) = (call.outs[0], call.outs[1]);
     let zero = f32t.const_zero();
@@ -41,7 +43,7 @@ pub(in crate::lower) fn framp_body(call: &UnitCall<'_, '_>) {
         func,
         "framp.zero",
         c32(0),
-        c32(TICK),
+        c32(len),
         &mut |i| {
             store_f(builder, elem(builder, f32t, freq_out, i, "framp.zf"), zero);
             store_f(builder, elem(builder, f32t, amp_out, i, "framp.za"), zero);

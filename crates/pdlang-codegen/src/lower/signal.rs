@@ -586,11 +586,12 @@ pub(super) enum Signal {
     /// (`FilterKind::PdTabPlay`), its table)`. A leaf: its messages arrive through the queue's cells; lowered per
     /// sample by `eval::tabsig::tabplay_sample` (vanilla Pd's d_array.c as libpd.a computes it).
     TabPlay(usize, usize, Box<super::eval::TabSig>),
-    /// A libpd / pdlang-mode `tabreceive~` -- `(node index, its table, where the table's points come from)`: the
-    /// table's first `min(points, 64)` points by the sample's index in Pd's tick, zeros after them
-    /// (`eval::tabsig::tabrecv_sample`; the index is the memo's `TABRECV_TICK_KEY` cell). A leaf unless a `tabsend~`
-    /// that runs before it in Pd's DSP order writes the table ([`TabFeed::Direct`]).
-    TabRecv(usize, Box<super::eval::TabSig>, TabFeed),
+    /// A libpd / pdlang-mode `tabreceive~` -- `(node index, its table, where the table's points come from, its
+    /// canvas's block length)`: the table's first `min(points, block length)` points by the sample's index in the
+    /// block (Pd's tick of 64, or a reblocked canvas's `N`), zeros after them (`eval::tabsig::tabrecv_sample`; the
+    /// index is the memo's `TABRECV_TICK_KEY` cell). A leaf unless a `tabsend~` that runs before it in Pd's DSP order
+    /// writes the table ([`TabFeed::Direct`], only in a canvas of 64).
+    TabRecv(usize, Box<super::eval::TabSig>, TabFeed, usize),
     /// Cycle 155 (w1-switch, D5): one output of a `switch~` canvas -- `(memo key: the `outlet~` let's node index, or
     /// `switch::root_gate_key(channel)` on the root canvas, the canvas's whole gate)`. Lowered by `eval_node`: every
     /// exit of the gate in one branch taken while its flag is non-zero, 0.0 otherwise (`lower::switch`).
@@ -929,7 +930,7 @@ impl Signal {
             }
             Signal::CFilt(_, _, _, _, _, ins) => ins.iter().flatten().collect(),
             Signal::TabRead(_, _, x, o) => std::iter::once(&**x).chain(o.as_deref()).collect(),
-            Signal::TabRecv(_, _, TabFeed::Direct(s)) => vec![&**s],
+            Signal::TabRecv(_, _, TabFeed::Direct(s), _) => vec![&**s],
             Signal::Expr(_, _, ins, _) | Signal::Fexpr(_, _, _, _, _, ins) => ins.iter().collect(),
             Signal::Gate(_, g) => std::iter::once(&g.flag)
                 .chain(g.inputs.iter())
@@ -1005,7 +1006,7 @@ impl Signal {
             Signal::TabRead(ni, _, _, _) => *ni,
             Signal::TabOsc(ni, _, _, _) => *ni,
             Signal::TabPlay(ni, _, _) => *ni,
-            Signal::TabRecv(ni, _, _) => *ni,
+            Signal::TabRecv(ni, _, _, _) => *ni,
             Signal::Gate(key, _) => *key,
         }
     }
