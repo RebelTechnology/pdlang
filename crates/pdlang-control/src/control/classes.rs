@@ -854,6 +854,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if super::bag::is_pd_bag_box(n) && patch.compat.follows_pd() {
             continue;
         }
+        // libpd / pdlang mode lower the vanilla `poly` on the run-time queue (poly.rs), which refuses each shape it does
+        // not build by name; hvcc mode never gets here with a `poly` (the loader expands hvcc's poly.pd).
+        if super::poly::is_pd_poly_box(n) && patch.compat.follows_pd() {
+            continue;
+        }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
         // and its table where the walk reaches it (eval/tabsig.rs `hv_table`). And `tabosc4~`: lower's front end checks
         // it and splits off its `phasor~` (eval/tabsig.rs `expand_hv_tabosc`), the rest is a reader.
@@ -1022,7 +1027,3 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "poly_tests.rs"]
-mod poly_tests;

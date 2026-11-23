@@ -303,6 +303,8 @@ pub(crate) use hvinit::{
 mod bag;
 /// Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule.
 mod ctlexpr;
+/// Vanilla Pd's `poly` in libpd / pdlang mode (x_midi.c), on the run-time queue.
+mod poly;
 /// Vanilla Pd's `samplerate~` in libpd / pdlang mode (d_ugen.c), on the run-time queue.
 mod samplerate;
 /// Vanilla Pd's `vu` in libpd / pdlang mode (g_vumeter.c), on the run-time queue.
