@@ -2578,6 +2578,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                 unit_out: r.unit_out.iter().map(|p| remap(*p)).collect(),
                 taps: r.taps.iter().map(|p| remap(*p)).collect(),
                 scratch: r.scratch.map(remap),
+                tab_rings: r.tab_rings.iter().map(|p| remap(*p)).collect(),
             })
             .collect(),
     };

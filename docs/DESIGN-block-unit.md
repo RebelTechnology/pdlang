@@ -517,7 +517,7 @@ region and is checked too, so such a sibling can refuse a region it does not bel
 with a windowed overlap-add; identity within 1/N), a spectral gain, `framp~` on the region's spectrum, a region with an `rfft~` and a
 `delwrite~` loop of one block, and the refusals (an `fft~` in a canvas of length 100, `N` = 2). DoD as BT4.
 
-*Built (BT5a: the FFT family in a region; BT5b1 follows, BT5b2 is `tabsend~` / `tabwrite~`, `expr~`, `tabread4~`).* `fft~`, `ifft~`, `rfft~`, `rifft~` inside a
+*Built (BT5a: the FFT family in a region; BT5b1 and BT5b2 follow, BT5b3 is `tabwrite~`, `tabread4~` and the control side).* `fft~`, `ifft~`, `rfft~`, `rifft~` inside a
 `block~ N [overlap]` canvas are units of the canvas's own graph, over `N` points (Pd: the kernel length is the canvas's block,
 `src/d_fft.c:102-141`). `build_plan` splits the resolver's units: those whose canvas lies strictly below a region's canvas
 (`region::strictly_within`; a canvas whose owner chain the front end did not record is refused, not guessed) belong to that
@@ -588,6 +588,63 @@ the binary64 transforms in pdlang mode as before. Unlike the transforms, `framp~
   control `tabwrite` / `array set` writes (the region's own refusals, BT5b2), a pd-mode `clip~` with its lower bound above the
   upper one, a float or message into a region's `clip~` (the existing rule and text), and the classes of BT5b2 (`tabsend~`,
   `tabwrite~`, `expr~`, `tabread4~`) by the `block~` refusal, as before.
+
+*Design (BT5b2: `expr~` and `tabsend~` across a region; the order Pd gives, measured).* `expr~` is per-sample code without state for
+`$v` inlets (`sigexpr.rs`), so it joins the inner class set as `sqrt~` did (stage A). `tabsend~` is a store: Pd copies
+`min(N, points)` samples of its input to the table's first points at each run of ITS canvas (`src/d_array.c:646-700`, `N` the
+canvas's block length), and a `tabreceive~` copies `min(N', points)` points at each run of ITS canvas (`:734-775`); what a reader
+sees follows the whole patch's DSP sort (`src/d_ugen.c:1259-1334`: the canvas's objects newest first, each with no signal input
+starts a depth-first walk; a sub-canvas's chain is added where its box is scheduled, its `block~` prolog / epilog around it). The
+orders were run against libpd (`plibpd`, 48 kHz, 94 x 512 frames, a `phasor~ 10` ramp of 4800 frames as the sender's input so a
+sample's value names its frame; probes and decoder in the loop's evidence, `cycle280-worker1-68m7mgvz/order/`), each row at
+both creation orders. What each reader sees:
+- **One region, sender and receiver in its canvas** (`block~ 256`, table 512 points; rows `m1` .. `m6`): the sort is the canvas's
+  own, so a receiver sorted before the sender copies the sample the sender stored at the PREVIOUS run (the table's loaded points
+  before the first run), and one sorted after it the sample of the same window. Both are the sample-for-sample copy at the same
+  window index, offset by one window (`N` frames) between the two orders. A table of 100 points stores and copies 100 points per
+  window and the receiver writes zeros after them in both orders. At `block~ 512 2` the runs are 256 frames apart and the same
+  rule holds per run. The sender's input is created before the receiver (its `inlet~` is walked last) for the receiver-first
+  order.
+- **A region's `tabsend~` read by a `tabreceive~` of a plain 64-sample canvas beside it** (`m7` .. `m9c`): the reader copies the
+  first 64 points of the table each tick, which are the first 64 samples of the region's last window; they stay those of one
+  window for `N / 64` ticks (frame lags 256, 320, 384, 448 over four ticks at `block~ 256`, then the next window's again).
+  Sorted before the region the reader holds the window of the previous run at the run's own tick, sorted after it the current
+  one: the same values one tick (64 frames) fresher (lags 192, 256, 320, 384).
+- **A root-canvas `tabsend~` read by a region's `tabreceive~`** (`m10` .. `m12`): the sender stores its 64 points a tick, so the
+  region's reader (which copies `min(N, points)` at its run, every `N / 64` ticks) sees the tick's 64 samples in window indices
+  0..63 (the run tick's own when the sender is sorted first, the previous tick's otherwise: lag 0 and 64) and the table's loaded
+  points, never written, from index 64 on.
+- **Two regions of different `N`** (`m13` .. `m16`): the writer stores `min(N_A, points)` points and the reader copies
+  `min(N_B, points)`; points the writer never stores keep their loaded values (the `block~ 256` writer and `block~ 512` reader
+  show the loaded points in the second half of each window), the two runs falling on one tick at start-up in either order.
+
+*Built (BT5b2: `expr~` and `tabsend~` + `tabreceive~` of one region).*
+- **`expr~`** (stage A): `region_signal_ok` takes it; the inner loop's `eval_node` runs the box as outside a region (`$v` inlets from
+  the canvas's signals, a constant expression, `;`-separated outlets), delivered `N - 64` frames late; an unconnected `$v` inlet is
+  the zero buffer. The root's refusal of a `$f` / `$i` inlet holds in a region with its text (unit test per pd mode in
+  `unit/region_tests.rs`; a message connection and the other forms the root refuses go through the same resolver). Measured
+  `blockunit-pd` rows `p285a` .. `p285h`: J09's `expr~ 50 + 20 * log($v1)/log(10)` then `max~ 0` at `block~ 512` 150.15 dB in both
+  modes (libm's `log` in binary32), every other row inf. `switch~` keeps its own class list.
+- **`tabsend~` and `tabreceive~` in one region** (stage B, rows (i) and (iv)): `tabsig::pd_tabsend` / `pd_tabrecv` place both by
+  their canvas's block length (`tabrecv_block`) and take a pair only in ONE canvas of one block length; a pair in the same canvas
+  of 64 is the root's. `tabsend_runs_first` reads the canvas's own sort (`delay::pd_dsp_order_tab`). A receiver sorted after
+  the sender evaluates the sender's input at the same window index (`TabFeed::Direct`); one sorted before it reads a ring of `N`
+  words per receiver in the ctx (`reg<R>_tabring<K>`, `region::tab_rings`): the loop seeds the receiver's memo cell from the ring
+  at the sample's index, and stores the sender's input (a `PD_BIGORSMALL` sample as 0, `tabsend_flush`) there after the sample,
+  which is the previous run's sample at the next run. The ring starts as the table's loaded points. The receiver's zeros after
+  `min(points, N)` come from `tabrecv_fed` with the canvas's block length (it was fixed at 64). The sender's input rides as an
+  extra `unit_inputs` entry after the outlet trees. `control/classes.rs` lets both classes into a reblocking canvas of the pd modes
+  and the bgm gate (`bgm_units`) no longer counts a `tabsend~` inside a region. Rows `p285i` .. `p285q` of `blockunit-pd`
+  (`harness/testdata/blockunit-cycle280/`) match libpd at **inf dB** in both modes, line-exact.
+- **Refused by name, with what Pd does** (unit tests per pd mode): a region's `tabsend~` read outside its canvas or a reader of a
+  `tabsend~` outside its canvas (`pd_tabrecv`: "written by `tabsend~` ... in a canvas of N samples and read in a canvas of N'"):
+  the plain reader would hold the first 64 points of the last window for `N / 64` ticks, and the order across canvases is the
+  whole patch's sort, which the region's own loop does not carry; a receiver sorted before its sender in a region that also holds
+  a transform (`region::ring_refusal`: the cut loop's segments are not given the ring). Left for BT5b3, as before: `tabwrite~`,
+  `tabread4~`, a control object in a region, a control reader of a table `tabsend~` writes, `osc~` / `phasor~` at overlap above 1.
+- **Reported, not changed:** a `floatatom` or a control `tabread tt` with no incoming message inside a region COMPILES (probed in
+  both pd modes: no diagnostic; neither is a signal object, and the region's message check fires only when a connection reaches
+  a box). A message into any box of the canvas keeps the refusal "a float or message into `X` ... inside the reblocked canvas".
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

@@ -19,7 +19,7 @@
 //! (`unit.rs`): a segment is a per-sample loop over the `N` samples, a unit runs its `N`-point kernel on `N`-word
 //! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
 
-use super::super::eval::tabsig::TABRECV_TICK_KEY;
+use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
     entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch, PointerValue, Signal,
@@ -30,10 +30,71 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
 /// These are the classes of a `switch~` canvas ([`SWITCH_SIGNAL_OK`]), the per-sample classes without state that
-/// `eval_node` lowers (`sqrt~`, `clip~`) and `tabreceive~`, which reads the sample's index in the window
-/// ([`TABRECV_TICK_KEY`]) and whose shapes the resolver checks (`tabsig::pd_tabrecv`).
+/// `eval_node` lowers (`sqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the sample's index in the window
+/// ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a `tabreceive~` of the same canvas
+/// reads them ([`tab_rings`]); the resolver checks the shapes of both (`tabsig::pd_tabrecv`, `pd_tabsend`).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
-    SWITCH_SIGNAL_OK.contains(&name) || matches!(name, "sqrt~" | "clip~" | "tabreceive~")
+    SWITCH_SIGNAL_OK.contains(&name)
+        || matches!(
+            name,
+            "sqrt~" | "clip~" | "tabreceive~" | "tabsend~" | "expr~"
+        )
+}
+
+/// A `tabreceive~` of region canvas `c` that runs before the `tabsend~` writing its table in Pd's DSP order: it copies
+/// what the sender stored at the previous run of the canvas, so the region keeps one ring of `N` words per such receiver
+/// (the sender's input at each sample of the window, the table's load-time points before the first run).
+pub(in crate::lower) struct TabRing {
+    /// The receiver, whose memo key ([`tabsig::tabrecv_ring_key`]) the window's loop seeds from the ring.
+    pub(in crate::lower) recv: usize,
+    /// The `tabsend~` whose input the ring stores.
+    pub(in crate::lower) sender: usize,
+    /// The table's points as loaded: the ring's content before the first run.
+    pub(in crate::lower) init: Vec<f32>,
+}
+
+/// The [`TabRing`]s of canvas `c`, by receiver node. A receiver whose shape the resolver refuses has none.
+pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
+    let mut rings = Vec::new();
+    for r in patch.nodes.iter().filter(|r| {
+        r.kind == NodeKind::Object && r.name == "tabreceive~" && canvas_of(r.index) == c
+    }) {
+        let Ok(Some((data, Some(sender)))) = tabsig::pd_tabrecv(patch, r, &[]) else {
+            continue;
+        };
+        let Some(s) = patch.node(sender) else {
+            continue;
+        };
+        if tabsig::tabsend_runs_first(patch, r, s) == Ok(false) {
+            rings.push(TabRing {
+                recv: r.index,
+                sender,
+                init: data.to_vec(),
+            });
+        }
+    }
+    rings.sort_by_key(|t| t.recv);
+    rings
+}
+
+/// A region's receiver that runs before its sender needs the previous window's samples in a ring, which is kept in the
+/// canvas's own loop: not built where that canvas also holds a transform or `framp~` (its segments are not given the
+/// ring). `Ok` otherwise.
+pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Result<(), String> {
+    let c = canvas_of(recv.index);
+    match patch.nodes.iter().find(|u| {
+        u.kind == NodeKind::Object && region_unit_ok(&u.name) && strictly_within(patch, canvas_of(u.index), c)
+    }) {
+        Some(u) => Err(err(
+            recv,
+            &format!(
+                "it runs before the `tabsend~` of its table in a reblocked `block~` canvas that also holds `{}` (node {}): the \
+                 previous window's samples are not built for a canvas with a transform",
+                u.name, u.index
+            ),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The transforms an inner graph may hold, over the canvas's block length (a power of two).
@@ -62,6 +123,8 @@ pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) unit_out: Vec<PointerValue<'ctx>>,
     pub(in crate::lower) taps: Vec<PointerValue<'ctx>>,
     pub(in crate::lower) scratch: Option<PointerValue<'ctx>>,
+    /// The `N`-word rings of the canvas's [`TabRing`]s (`reg<R>_tabring<K>`), loaded with the tables' points.
+    pub(in crate::lower) tab_rings: Vec<PointerValue<'ctx>>,
 }
 
 /// What a lowered region is: its `block~` box, the canvas and the block shape.
@@ -484,6 +547,28 @@ pub(in crate::lower) fn alloc<'ctx>(
             scratch = Some(buf(format!("reg{}_scratch", r), plan.scratch_words));
         }
     }
+    // A ring starts as its table's points as loaded (the zeros of `ring` beyond them).
+    let mut tab_rings = Vec::new();
+    for (k, t) in body.tab_rings.iter().enumerate() {
+        let p = ring(format!("reg{}_tabring{}", r, k));
+        for (i, v) in t.init.iter().take(n).enumerate() {
+            if *v != 0.0 {
+                let at = unsafe {
+                    builder.build_in_bounds_gep(
+                        f32t,
+                        p,
+                        &[ctx.i64_type().const_int(i as u64, false)],
+                        "reg.tr",
+                    )
+                }
+                .unwrap();
+                builder
+                    .build_store(at, f32t.const_float(*v as f64))
+                    .unwrap();
+            }
+        }
+        tab_rings.push(p);
+    }
     Ok(RegionRt {
         slot,
         ins,
@@ -492,7 +577,16 @@ pub(in crate::lower) fn alloc<'ctx>(
         unit_out,
         taps,
         scratch,
+        tab_rings,
     })
+}
+
+/// One ring of a region's `tabreceive~` that runs before its `tabsend~`: the memo key the loop seeds with the ring's
+/// word at the sample's index, the sender's input stored there after the sample, and the ring's load-time points.
+pub(in crate::lower) struct RingBody {
+    pub(in crate::lower) key: usize,
+    pub(in crate::lower) store: Signal,
+    pub(in crate::lower) init: Vec<f32>,
 }
 
 /// The inner graph of one region: its block shape, the memo keys its `inlet~` leaves are seeded under, the tree of
@@ -503,6 +597,8 @@ pub(in crate::lower) struct Body {
     pub(in crate::lower) in_keys: Vec<usize>,
     pub(in crate::lower) trees: Vec<Signal>,
     pub(in crate::lower) plan: Option<UnitPlan>,
+    /// The canvas's [`TabRing`]s, one entry per ring in the order of [`tab_rings`].
+    pub(in crate::lower) tab_rings: Vec<RingBody>,
     /// The graph holds a `tabreceive~`: each sample's loop seeds the sample's index in the window under
     /// [`TABRECV_TICK_KEY`].
     tabrecv: bool,
@@ -514,7 +610,22 @@ fn holds_tabrecv(sig: &Signal) -> bool {
 }
 
 impl Body {
-    pub(in crate::lower) fn new(sh: &Shape, trees: Vec<Signal>, plan: Option<UnitPlan>) -> Body {
+    /// `rings` are the canvas's [`tab_rings`] with the sender's input of each (the resolver's extra inputs after the
+    /// outlets' trees).
+    pub(in crate::lower) fn new(
+        sh: &Shape,
+        trees: Vec<Signal>,
+        plan: Option<UnitPlan>,
+        rings: Vec<(TabRing, Signal)>,
+    ) -> Body {
+        let tab_rings = rings
+            .into_iter()
+            .map(|(t, store)| RingBody {
+                key: tabsig::tabrecv_ring_key(t.recv),
+                store,
+                init: t.init,
+            })
+            .collect();
         let tabrecv = trees.iter().any(holds_tabrecv)
             || plan.as_ref().is_some_and(|p| {
                 p.segs.iter().any(|s| {
@@ -528,6 +639,7 @@ impl Body {
             in_keys: sh.ins.iter().map(|i| unit_out_key(*i, 0)).collect(),
             trees,
             plan,
+            tab_rings,
             tabrecv,
         }
     }
@@ -637,6 +749,14 @@ pub(in crate::lower) fn emit<'ctx>(
                 .into_float_value();
             cache.insert(*key, v);
         }
+        // A `tabreceive~` that runs before its `tabsend~` reads the sample the sender stored at the previous run.
+        for (k, ring) in body.tab_rings.iter().enumerate() {
+            let v = builder
+                .build_load(f32t, gep(rt.tab_rings[k], s), "reg.tr")
+                .unwrap()
+                .into_float_value();
+            cache.insert(ring.key, v);
+        }
         let wr = wrap(builder.build_int_add(off, s, "reg.wr0").unwrap(), "reg.wr");
         let qrt = env.ctl.and_then(|c| c.queue.as_ref());
         for (p, tree) in body.trees.iter().enumerate() {
@@ -661,6 +781,25 @@ pub(in crate::lower) fn emit<'ctx>(
                 .into_float_value();
             let sum = builder.build_float_add(old, v, "reg.sum").unwrap();
             builder.build_store(dst, sum).unwrap();
+        }
+        // The `tabsend~` of each ring stores its input for the next run (Pd's `PD_BIGORSMALL` flush: 0).
+        for (k, ring) in body.tab_rings.iter().enumerate() {
+            let v = eval_node(
+                &ring.store,
+                env.module,
+                builder,
+                env.fma_fn,
+                f32t,
+                i32t,
+                env.oscs,
+                env.lops,
+                env.noises,
+                &[],
+                qrt,
+                &mut cache,
+            );
+            let v = tabsig::tabsend_flush(builder, i32t, v, &format!("reg.tsf{}", k));
+            builder.build_store(gep(rt.tab_rings[k], s), v).unwrap();
         }
         let s_next = builder.build_int_add(s, c64(1), "reg.s.next").unwrap();
         builder.build_store(s_slot, s_next).unwrap();

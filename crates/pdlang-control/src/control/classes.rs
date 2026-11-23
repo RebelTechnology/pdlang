@@ -68,25 +68,29 @@ pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 /// (`lower::eval::tabsig::pd_tabrecv`) places by its canvas's block length, so it needs no signal order of hvcc's when
 /// its canvas is the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`) or has
 /// no signal let of its own (nothing crosses the canvas's border). The order matters only when a `tabsend~` writes a
-/// table, so a patch holding one keeps the refusal.
+/// table, so a patch holding one keeps the refusal, except for a `tabreceive~` and a `tabsend~` in the canvas of a
+/// reblocking `block~`: the lowering orders those by the canvas's own DSP sort and names every other shape of a table a
+/// `tabsend~` writes (`pd_tabrecv`, `pd_tabsend`).
 fn pd_read_only_tabrecv(patch: &Patch, n: &Node) -> bool {
     let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
     let c = canvas(n.index);
+    let reblocked = patch.nodes.iter().any(|b| {
+        b.kind == NodeKind::Object
+            && b.name == "block~"
+            && canvas(b.index) == c
+            && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0)
+    });
     patch.compat.follows_pd()
-        && n.name == "tabreceive~"
-        && !patch
-            .nodes
-            .iter()
-            .any(|m| m.kind == NodeKind::Object && m.name == "tabsend~")
-        && (patch.nodes.iter().any(|b| {
-            b.kind == NodeKind::Object
-                && b.name == "block~"
-                && canvas(b.index) == c
-                && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0)
-        }) || !patch
-            .nodes
-            .iter()
-            .any(|l| canvas(l.index) == c && crate::pdparse::is_sig_let(&l.name)))
+        && ((matches!(n.name.as_str(), "tabreceive~" | "tabsend~") && reblocked)
+            || (n.name == "tabreceive~"
+                && !patch
+                    .nodes
+                    .iter()
+                    .any(|m| m.kind == NodeKind::Object && m.name == "tabsend~")
+                && !patch
+                    .nodes
+                    .iter()
+                    .any(|l| canvas(l.index) == c && crate::pdparse::is_sig_let(&l.name))))
 }
 
 /// The Pd spelling of an S5 kept let (for diagnostics).

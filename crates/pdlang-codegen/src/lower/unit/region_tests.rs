@@ -332,7 +332,7 @@ fn a_region_without_an_outlet_is_refused() {
 #[test]
 fn a_signal_class_outside_the_region_set_is_named() {
     for mode in MODES {
-        for class in ["lop~ 100", "bang~", "print~ x", "tabsend~ t", "tabwrite~ t"] {
+        for class in ["lop~ 100", "bang~", "print~ x", "tabwrite~ t"] {
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",
                 &format!(
@@ -785,6 +785,172 @@ fn a_region_tabreceive_copies_min_of_points_and_the_block() {
     }
 }
 
+/// `sig~ INPUT -> pd r -> dac~` (both channels); the region of `block~ N` holds `inlet~ -> tabsend~ tt` and `tabreceive~ tt
+/// -> outlet~` over a table of `len` points, created in the order that sorts the sender first (`sender_first`: Pd walks a
+/// canvas's objects newest first, so the `tabsend~`'s `inlet~` created after the `tabreceive~` is walked before it) or last.
+fn tab_pair(sender_first: bool, n: usize, len: usize, input: &str) -> String {
+    let pts: Vec<String> = tab_points(len).iter().map(|v| v.to_string()).collect();
+    let inner = if sender_first {
+        "#X obj 10 10 tabreceive~ tt;\n#X obj 10 40 inlet~;\n#X obj 10 70 tabsend~ tt;\n#X obj 10 100 outlet~;\n\
+         #X obj 100 10 block~ N;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n"
+    } else {
+        "#X obj 10 10 inlet~;\n#X obj 10 40 tabsend~ tt;\n#X obj 10 70 tabreceive~ tt;\n#X obj 10 100 outlet~;\n\
+         #X obj 100 10 block~ N;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
+    };
+    text(
+        &format!("#X obj 10 10 sig~ {};\n", input),
+        &inner.replace('N', &n.to_string()),
+        &format!(
+            "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#N canvas 0 0 1 1 (subpatch) 0;\n\
+             #X array tt {} float 1;\n#A 0 {};\n#X restore 0 0 graph;\n",
+            len,
+            pts.join(" ")
+        ),
+    )
+}
+
+#[test]
+fn a_tabsend_and_tabreceive_of_one_region_follow_pds_order() {
+    // Pd's `tabsend~` stores `min(N, points)` points at each run of its canvas and a `tabreceive~` of the same canvas
+    // copies `min(N, points)` at its own place in the sort: the sender's samples of the same window when the sender runs
+    // first, those of the previous run (the table's points at load, before the first) when it runs after. The input
+    // is a constant 0.5 arriving after `N - 64` frames of zeros (the region's delay).
+    let (n, c) = (128usize, 0.5f32);
+    for mode in MODES {
+        for len in [100usize, 128, 300] {
+            let cap = len.min(n);
+            let pts = tab_points(len);
+            let run = |sender_first: bool| {
+                let (l, r) = render(&tab_pair(sender_first, n, len, "0.5"), mode, 4 * n);
+                assert_eq!(l, r);
+                l
+            };
+            let sent = |s: usize, window: usize| -> f32 {
+                // the sender's input at window sample `s`: zeros until the input arrives in the first window
+                if window == 0 && s < n - 64 {
+                    0.0
+                } else {
+                    c
+                }
+            };
+            let first = run(true);
+            let after = run(false);
+            for f in 0..4 * n {
+                let (window, s) = (f / n, f % n);
+                let sender_first = if s < cap { sent(s, window) } else { 0.0 };
+                assert_eq!(
+                    first[f], sender_first,
+                    "{:?} points {} sender first, frame {}",
+                    mode, len, f
+                );
+                let recv_first = if s >= cap {
+                    0.0
+                } else if window == 0 {
+                    pts[s]
+                } else {
+                    sent(s, window - 1)
+                };
+                assert_eq!(
+                    after[f], recv_first,
+                    "{:?} points {} receiver first, frame {}",
+                    mode, len, f
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_receiver_before_its_sender_in_a_region_with_a_transform_is_refused_by_name() {
+    // The previous window's samples are kept in the canvas's single loop only; a canvas cut around an `fft~` has none.
+    let t = text(
+        "#X obj 10 10 sig~ 1;\n",
+        "#X obj 10 10 inlet~;\n#X obj 10 40 tabsend~ tt;\n#X obj 10 70 tabreceive~ tt;\n#X obj 10 100 fft~;\n\
+         #X obj 10 130 outlet~;\n#X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n#X connect 0 0 3 0;\n\
+         #X connect 2 0 3 1;\n#X connect 3 0 4 0;\n",
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#N canvas 0 0 1 1 (subpatch) 0;\n\
+         #X array tt 8 float 1;\n#A 0 1 2 3 4 5 6 7 8;\n#X restore 0 0 graph;\n",
+    );
+    for mode in MODES {
+        let e = refusal(&t, mode);
+        assert!(
+            e.contains("`tabreceive~` (node")
+                && e.contains("runs before the `tabsend~` of its table")
+                && e.contains("`fft~` (node"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_tabsend_flushes_what_pd_flags_as_big_or_small() {
+    // `tabsend~` stores 0 for a sample `PD_BIGORSMALL` flags, so the receiver (after the sender in Pd's order) sees 0.
+    for mode in MODES {
+        let (l, _) = render(&tab_pair(true, 128, 128, "1e20"), mode, 512);
+        assert!(l.iter().all(|v| *v == 0.0), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_tabsend_and_tabreceive_across_canvases_of_different_blocks_are_refused_by_name() {
+    // Measured against libpd (docs/DESIGN-block-unit.md, BT5b2): a plain reader beside a region holds the first 64
+    // points of the region's last window, and a region reading a root `tabsend~` sees the tick's 64 points: not built.
+    let region_send = |plain_reader: bool| {
+        let (r_in, top_obj, top_conn) = if plain_reader {
+            (
+                "#X obj 10 10 inlet~;\n#X obj 10 40 tabsend~ tt;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 256;\n\
+                 #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n",
+                "#X obj 10 10 sig~ 1;\n",
+                "",
+            )
+        } else {
+            (
+                "#X obj 10 10 tabreceive~ tt;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n",
+                "#X obj 10 10 sig~ 1;\n#X obj 80 10 tabsend~ tt;\n",
+                "#X connect 0 0 1 0;\n",
+            )
+        };
+        text(
+            top_obj,
+            r_in,
+            &format!(
+                "#X obj 10 130 dac~;\n{}{}#N canvas 0 0 1 1 (subpatch) 0;\n#X array tt 8 float 1;\n#A 0 1 2 3 4 5 6 7 8;\n\
+                 #X restore 0 0 graph;\n",
+                if plain_reader {
+                    "#X obj 10 90 tabreceive~ tt;\n#X connect 3 0 2 0;\n#X connect 0 0 1 0;\n"
+                } else {
+                    "#X connect 2 0 3 0;\n"
+                },
+                top_conn
+            ),
+        )
+    };
+    for mode in MODES {
+        // a region's `tabsend~` read by a `tabreceive~` of the root canvas
+        let e = refusal(&region_send(true), mode);
+        assert!(
+            e.contains("`tabreceive~` (node")
+                && e.contains("written by `tabsend~`")
+                && e.contains("in a canvas of 256 samples and read in a canvas of 64"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        // a root `tabsend~` read by a region's `tabreceive~`
+        let e = refusal(&region_send(false), mode);
+        assert!(
+            e.contains("`tabreceive~` (node")
+                && e.contains("written by `tabsend~`")
+                && e.contains("in a canvas of 64 samples and read in a canvas of 256"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
 #[test]
 fn a_tabreceive_takes_the_block_length_of_its_canvas() {
     use super::super::eval::tabsig::tabrecv_block;
@@ -867,10 +1033,142 @@ fn a_region_tabreceive_of_a_written_table_is_refused_by_name() {
 }
 
 #[test]
+fn expr_runs_over_the_window() {
+    // `expr~` is per-sample code without state: the same arithmetic as outside a region, delivered `N - 64` frames late.
+    // A constant expression (no `$v`) is its constant on every sample. The `N - 64` frames before the input arrives are
+    // the expression of the input's zeros (`log(0)` is -inf, so J09's form starts at -inf). The expected values are the
+    // f32 results of the formulas (the tolerance covers the binary32 rounding of the chain).
+    let cases: [(&str, &str, f32, f32); 4] = [
+        ("0.5", "expr~ $v1 * $v1 + 1", 1.0, 1.25),
+        (
+            "4",
+            "expr~ 50 + 20 * log($v1)/log(10)",
+            f32::NEG_INFINITY,
+            62.041,
+        ),
+        ("3", "expr~ 0.25", 0.25, 0.25),
+        ("-2", "expr~ $v1 * 3 - 1", -1.0, -7.0),
+    ];
+    for mode in MODES {
+        for (sig, obj, at_zero, want) in cases {
+            let (l, r) = render(&through(sig, obj, "block~ 128"), mode, 256);
+            assert!(
+                l[64..].iter().all(|v| (v - want).abs() < 1e-3),
+                "{:?} {} of {}: {:?}",
+                mode,
+                obj,
+                sig,
+                &l[60..70]
+            );
+            assert!(l[..64].iter().all(|v| *v == at_zero), "{:?} {}", mode, obj);
+            assert_eq!(l, r);
+        }
+    }
+}
+
+/// Two constants into the region's two `inlet~`s, `OBJ` over them, `outlet~`s: the top boxes are `sig~ a` (node 0),
+/// `sig~ b` (node 1), the region (node 2), `dac~` (node 3).
+fn two_inlets(a: &str, b: &str, obj: &str, block: &str, outs: usize) -> String {
+    let outlets: String = (0..outs)
+        .map(|k| format!("#X obj 10 {} outlet~;\n", 70 + 30 * k))
+        .collect();
+    let wires: String = (0..outs)
+        .map(|k| format!("#X connect 2 {} 3 {};\n", k, k))
+        .collect();
+    text(
+        &format!("#X obj 10 10 sig~ {};\n#X obj 80 10 sig~ {};\n", a, b),
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 80 10 inlet~;\n#X obj 10 40 {};\n{}#X obj 100 100 {};\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n{}",
+            obj,
+            outlets,
+            block,
+            (0..outs)
+                .map(|k| format!("#X connect 2 {} {} 0;\n", k, 3 + k))
+                .collect::<String>()
+        ),
+        &format!(
+            "#X obj 10 130 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n{}",
+            wires
+        ),
+    )
+}
+
+#[test]
+fn expr_with_several_signal_inlets_and_outlets_runs_over_the_window() {
+    // `$v1`, `$v2` from two `inlet~`s, three of them, and a `;`-separated box with one outlet~ per expression.
+    for mode in MODES {
+        let (l, _) = render(
+            &two_inlets("0.5", "4", "expr~ $v1 * $v2", "block~ 128", 1),
+            mode,
+            256,
+        );
+        assert!(l[64..].iter().all(|v| (v - 2.0).abs() < 1e-6), "{:?}", mode);
+        let (l, _) = render(
+            &two_inlets("2", "3", "expr~ $v1 + 1 \\; $v2 * 10", "block~ 256", 2),
+            mode,
+            512,
+        );
+        // the first expression of the zeros before the input arrives is 1
+        assert!(l[..192].iter().all(|v| *v == 1.0), "{:?}", mode);
+        assert!(
+            l[192..].iter().all(|v| (v - 3.0).abs() < 1e-6),
+            "{:?}",
+            mode
+        );
+        // the second outlet is the second expression (`dac~` right is wired to region outlet 1)
+        let (_, r) = render(
+            &two_inlets("2", "3", "expr~ $v1 + 1 \\; $v2 * 10", "block~ 256", 2),
+            mode,
+            512,
+        );
+        assert!(r[..192].iter().all(|v| *v == 0.0), "{:?}", mode);
+        assert!(
+            r[192..].iter().all(|v| (v - 30.0).abs() < 1e-6),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
+fn expr_over_an_overlapped_window_is_added_per_window() {
+    // `expr~ $v1 + 0.5` at `block~ 256 2`: two windows cover each frame once the first delivers, so the step settles at
+    // twice the expression (1.5); before it the windows hold the expression of the zeros (0.5).
+    for mode in MODES {
+        let (l, _) = render(
+            &through("0.25", "expr~ $v1 + 0.5", "block~ 256 2"),
+            mode,
+            1024,
+        );
+        assert_eq!(l[0], 0.5, "{:?}", mode);
+        assert_eq!(l[1023], 1.5, "{:?}", mode);
+    }
+}
+
+#[test]
+fn an_expr_with_a_control_inlet_is_still_refused_in_a_region() {
+    // `$f` / `$i` inlets are not built outside a region either: the root's text, naming the box.
+    for mode in MODES {
+        for obj in ["expr~ $f1 + $v2", "expr~ $i1 + $v2"] {
+            let e = refusal(&through("1", obj, "block~ 128"), mode);
+            assert!(
+                e.contains("`expr~` (node")
+                    && e.contains("a `$f` / `$i` (control) inlet of an `expr~` is not built"),
+                "{:?} {}: {}",
+                mode,
+                obj,
+                e
+            );
+        }
+    }
+}
+
+#[test]
 fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
     // `tabwrite~` and `tabread4~` (a writer, an interpolating reader) are still outside the set, named as before.
     for mode in MODES {
-        for class in ["tabwrite~ t", "tabread4~ t", "expr~ $v1", "osc~ 100"] {
+        for class in ["tabwrite~ t", "tabread4~ t", "osc~ 100"] {
             let overlap = if class.starts_with("osc~") { " 2" } else { "" };
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",

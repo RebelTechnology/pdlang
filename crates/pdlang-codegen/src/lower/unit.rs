@@ -348,13 +348,19 @@ pub(in crate::lower) fn build_plan(
             (UnitBody::Region, Some(b)) => {
                 let sh = region::shape_of(patch, b)
                     .ok_or_else(|| format!("`block~` (node {}) is not a region", node))?;
-                let trees = inputs[ui][class.n_in..].to_vec();
+                let trees = inputs[ui][class.n_in..class.n_in + class.n_out].to_vec();
+                // After the outlets' trees, the sender's input of each ring of the canvas (the resolver's extra inputs).
+                let rings: Vec<(region::TabRing, Signal)> =
+                    region::tab_rings(patch, region::canvas_of(b.index))
+                        .into_iter()
+                        .zip(inputs[ui][class.n_in + class.n_out..].iter().cloned())
+                        .collect();
                 let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
                     .filter(|&j| owner(j) == Some(ui))
                     .map(|j| (nodes[j], classes[j], inputs[j].as_slice()))
                     .collect();
                 let plan = inner_plan(patch, &members, &trees, (float, sh.n))?;
-                Some(region::Body::new(&sh, trees, plan))
+                Some(region::Body::new(&sh, trees, plan, rings))
             }
             _ => None,
         };

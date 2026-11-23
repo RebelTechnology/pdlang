@@ -4040,13 +4040,26 @@ pub(in crate::lower) fn pd_tabrecv(
     }
     let sender = senders.first().map(|s| s.index);
     if let Some(s) = senders.first() {
-        if block != 64 {
+        // Pd's `tabsend~` stores `min(N, points)` points at each run of its own canvas and a `tabreceive~` copies
+        // `min(N', points)` at each run of its own, in the order of the whole patch's DSP sort. Only a sender and a
+        // receiver of one canvas (one block length, one run, one sort) are built across a block length other than 64.
+        let sender_block = tabrecv_block(patch, s);
+        let same_canvas = crate::lower::unit::region::canvas_of(s.index)
+            == crate::lower::unit::region::canvas_of(src.index);
+        if sender_block.ok() != Some(block) || (block != 64 && !same_canvas) {
             return Err(refuse(
                 src,
                 &format!(
-                    "table `{}` is written at run time by `tabsend~` (node {}), and a `tabreceive~` inside a reblocked \
-                     `block~` canvas of {} samples over a table a `tabsend~` writes is not built",
-                    name, s.index, block
+                    "table `{}` is written by `tabsend~` (node {}) in a canvas of {} samples and read in a canvas of {}: \
+                     not built across canvases of different block lengths or two canvases of one reblocked length (Pd stores \
+                     `min(N, points)` points at each run of the sender's canvas and the reader copies `min(N', points)` at \
+                     each run of its own, in the order of the whole patch: measured against libpd, a plain reader holds the \
+                     first 64 points of the region's last window for N / 64 ticks and a region reading a 64-sample \
+                     sender's table sees the first 64 points of the tick it runs in, the rest unwritten)",
+                    name,
+                    s.index,
+                    sender_block.map_or_else(|b| format!("an unplaced `{}`", b.name), |n| n.to_string()),
+                    block
                 ),
             ));
         }
@@ -4189,7 +4202,9 @@ pub(in crate::lower) fn pd_tabsend(
             ),
         ));
     }
-    if let Some(b) = reblocking_box(patch) {
+    // Pd stores `min(N, points)` points a run of the canvas, `N` its block length: 64 outside every reblocked canvas, the
+    // `block~` length inside a region, and a box that cannot be placed is named.
+    if let Err(b) = tabrecv_block(patch, src) {
         return Err(refuse(
             src,
             &format!(
@@ -4300,19 +4315,20 @@ pub(in crate::lower) fn tabsend_flush<'ctx>(
         .into_float_value()
 }
 
-/// A pd-mode `tabreceive~` over a table a `tabsend~` writes, at the tick position `tick` (an f32 holding 0..63,
-/// [`TABRECV_TICK_KEY`]): `v` is the point the sender stored for that position (the sender's flushed input of this
-/// sample, or the one it stored a tick ago), and zero from the table's `min(points, 64)` on, where Pd's
-/// `tabreceive_perform` writes zeros.
+/// A pd-mode `tabreceive~` over a table a `tabsend~` writes, at the block position `tick` (an f32 holding 0..`cap`-1,
+/// [`TABRECV_TICK_KEY`]; `cap` the block length of the box's canvas, 64 or a region's `N`): `v` is the point the sender
+/// stored for that position (the sender's flushed input of this sample, or the one it stored a block ago), and zero from
+/// the table's `min(points, cap)` on, where Pd's `tabreceive_perform` writes zeros.
 pub(in crate::lower) fn tabrecv_fed<'ctx>(
     builder: &Builder<'ctx>,
     t: &TabSig,
     tick: FloatValue<'ctx>,
     v: FloatValue<'ctx>,
+    cap: usize,
 ) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
-    let lim = t.data.len().min(64) as u64;
-    if lim >= 64 {
+    let lim = t.data.len().min(cap) as u64;
+    if lim >= cap as u64 {
         return v;
     }
     let i32t = builder.get_insert_block().unwrap().get_context().i32_type();

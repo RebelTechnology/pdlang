@@ -1067,14 +1067,14 @@ pub(super) fn eval_node<'ctx>(
                         cache,
                     );
                     let v = tabsig::tabsend_flush(builder, i32t, v, &format!("tsd{}", ni));
-                    tabsig::tabrecv_fed(builder, t, tick, v)
+                    tabsig::tabrecv_fed(builder, t, tick, v, *cap)
                 }
                 // A `tabsend~` that runs after it: the point stored a tick ago, seeded at the sample's start.
                 TabFeed::Ring => {
                     let v = *cache.get(&tabsig::tabrecv_ring_key(*ni)).expect(
                         "a tabreceive~ over a ring has its point seeded at the sample start",
                     );
-                    tabsig::tabrecv_fed(builder, t, tick, v)
+                    tabsig::tabrecv_fed(builder, t, tick, v, *cap)
                 }
             }
         }

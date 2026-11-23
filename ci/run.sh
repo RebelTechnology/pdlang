@@ -2023,7 +2023,13 @@ vanobj_pd () {
 #         framp~` at `block~ 512` and `1024 2` (frequency and amplitude out), `framp~` into `rifft~`, a 512-point Hann
 #         table at `block~ 512` and `1024` (zeros after its points), a table of 100 points at `block~ 256`, a `tabreceive~`
 #         with no argument, and a region beside a plain 64-sample canvas each holding a `tabreceive~` of one table
-BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes}"
+#   p285  `expr~` and `tabsend~` over a reblocked canvas's block length: `expr~ 50 + 20 * log($v1)/log(10)` of a squared
+#         signal then `max~ 0` at `block~ 512`, two and three `$v` inlets, `block~ 1024 2` and `512 4`, a constant
+#         expression, a `;`-separated box with two outlets, a comparison with `abs`; a region's `inlet~ -> tabsend~` and
+#         `tabreceive~` of one table with the receiver sorted before and after the sender (the previous window's samples
+#         and the window's own), a table of 100 points in a block of 256, `block~ 512 2`, a table longer than the block,
+#         two receivers on both sides of the sender, and a sample `tabsend~` flushes to 0
+BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes $HARNESS/testdata/blockunit-cycle280/probes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
 
