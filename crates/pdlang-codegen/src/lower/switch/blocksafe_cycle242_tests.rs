@@ -62,12 +62,25 @@ fn assert_block_refusal(e: &str, node: usize, sig: &str, sig_node: usize) {
 }
 
 #[test]
-fn a_reblocking_subpatch_over_signals_is_refused() {
-    // p242a: the block~ is node 2 of the sub-patch (index SUB_BASE + 2); the lowest-numbered signal object below it
-    // is the sub-patch's own inlet~ (SUB_BASE).
-    let base = pdlang_front::pdparse::SUB_BASE;
+fn a_reblocking_subpatch_over_the_stateless_signal_classes_is_a_region() {
+    // p242a (`inlet~ -> outlet~` under `block~ 256`) and p242c (`block~ 512 4`) are reblocked canvases of the classes a
+    // region lowers (`unit/region.rs`), no longer refused.
     for mode in PD_MODES {
-        assert_block_refusal(&refusal(A, mode), base + 2, "inlet~", base);
+        lower(A, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        lower(C, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+    }
+}
+
+#[test]
+fn a_reblocking_subpatch_over_another_signal_class_names_it() {
+    // The same canvas with a `lop~` in it: the first signal object outside the region's classes is named.
+    let base = pdlang_front::pdparse::SUB_BASE;
+    let text = A.replace(
+        "#X obj 10 60 outlet~;",
+        "#X obj 10 60 outlet~;\n#X obj 10 30 lop~ 100;",
+    );
+    for mode in PD_MODES {
+        assert_block_refusal(&refusal(&text, mode), base + 3, "lop~", base + 2);
     }
 }
 
@@ -79,33 +92,30 @@ fn a_reblocking_block_at_the_root_is_refused() {
 }
 
 #[test]
-fn an_overlap_is_refused() {
+fn a_resampling_block_over_an_oscillator_is_refused_by_name() {
+    // `block~ 64 1 2` over an `osc~`: the oscillator is a region class, so the refusal is the resampling argument's.
     let base = pdlang_front::pdparse::SUB_BASE;
     for mode in PD_MODES {
-        assert_block_refusal(&refusal(C, mode), base + 2, "inlet~", base);
-    }
-}
-
-#[test]
-fn a_resampling_block_over_an_oscillator_is_refused() {
-    let base = pdlang_front::pdparse::SUB_BASE;
-    for mode in PD_MODES {
-        assert_block_refusal(&refusal(D, mode), base + 2, "osc~", base);
-    }
-}
-
-#[test]
-fn a_signal_object_two_canvases_below_is_refused() {
-    for mode in PD_MODES {
-        let e = refusal(E, mode);
-        assert!(e.contains("`block~` (node"), "{}", e);
-        assert!(e.contains(BLOCK_REBLOCK_REFUSAL), "{}", e);
-        // The inner canvas's `osc~` and `outlet~` are below the box; the first one by index is named.
+        let e = refusal(D, mode);
         assert!(
-            e.contains("`outlet~` (node") || e.contains("`osc~` (node"),
+            e.contains(&format!("`block~` (node {})", base + 2)),
             "{}",
             e
         );
+        assert!(e.contains("resamples"), "{}", e);
+    }
+}
+
+#[test]
+fn a_signal_object_two_canvases_below_is_checked_against_the_region_classes() {
+    // The inner canvas's `osc~` and `outlet~` are region classes: the nested plain canvas lowers as part of the region.
+    for mode in PD_MODES {
+        lower(E, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let text = E.replace("osc~ 440", "lop~ 440");
+        let e = refusal(&text, mode);
+        assert!(e.contains("`block~` (node"), "{}", e);
+        assert!(e.contains(BLOCK_REBLOCK_REFUSAL), "{}", e);
+        assert!(e.contains("`lop~` (node"), "{}", e);
         assert!(!e.contains("(node 0)"), "{}", e);
     }
 }
@@ -156,7 +166,7 @@ fn a_block_that_keeps_64_stays_lowered_and_is_output_neutral() {
             lower(&text, mode).unwrap_or_else(|e| panic!("`block~{}`: {}", args, e));
         }
     }
-    // Every spelling of "reblocks" is refused over signals.
+    // Every spelling of "reblocks" is refused over signals at the root (the whole patch's tick).
     for args in [
         " 32",
         " 128",

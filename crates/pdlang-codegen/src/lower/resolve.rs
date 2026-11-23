@@ -3445,6 +3445,27 @@ fn resolve_sig_let(
             return Ok(Signal::Gate(src.index, Box::new(spec)));
         }
     }
+    // A reblocked canvas (`unit/region.rs`): its `outlet~` is the unit's output port (the unit's inputs and inner trees are
+    // resolved with the other units), and an `inlet~` read from inside is the leaf its inner loop seeds.
+    if patch.compat.follows_pd() && (n == pdparse::SIG_LET_OUT || n == pdparse::SIG_LET_IN) {
+        if let Some((block, sh)) =
+            super::unit::region::region_of_canvas(patch, src.index / pdparse::SUB_BASE)
+        {
+            if n == pdparse::SIG_LET_IN {
+                return Ok(Signal::UnitOut(src.index, 0));
+            }
+            let port = sh
+                .outs
+                .iter()
+                .position(|o| *o == src.index)
+                .expect("a region's outlet~ is one of its outputs");
+            let mut units = srp.units.borrow_mut();
+            if !units.contains(&block) {
+                units.push(block);
+            }
+            return Ok(Signal::UnitOut(block, port));
+        }
+    }
     resolve_signal(
         patch,
         src.index,

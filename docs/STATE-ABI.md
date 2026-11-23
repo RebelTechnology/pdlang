@@ -621,6 +621,23 @@ class in `pdlang_block_info`):
 | `unit<K>_out<P>` | 64 | the tick's output vector `P` of unit `K`, written by the unit's body, read by every later segment that uses it |
 | `tap<K>` | 64 | a node (a stateful one, a message-driven kernel or a delay read) one segment evaluates and a later segment also reads: evaluated once, stored at the sample's place in the tick, seeded into the later segment's per-sample memo |
 
+- **A reblocked canvas is a unit too** (`block~ N [overlap]` over a sub-patch, `crates/pdlang-codegen/src/lower/unit/region.rs`):
+  its signal `inlet~`s are the unit's input vectors and its `outlet~`s its output vectors, in node order, and its body keeps
+  the ring state below in the ctx (SAMPLE class, zeroed by `pdlang_init`; a slot of 256 words or more is a block of its
+  own, 2.1 of `docs/DESIGN-memory.md`). `R` counts the patch's regions in node order:
+
+  | Slot | Words | Holds |
+  |---|---|---|
+  | `reg<R>_slot` | 1 (i32) | the tick counter modulo `N / 64`, starting at 0 |
+  | `reg<R>_in<E>` | `N` | inlet `E`'s last `N` input samples, tick slot `t` at words `64 t .. 64 t + 63` |
+  | `reg<R>_out<P>` | `N` | outlet `P`'s overlap-add accumulator, read and zeroed 64 words a tick at `64 t` |
+
+  Each tick the body stores the 64 input samples at slot `t`; every `N / overlap / 64` ticks (`t` a multiple of it) it runs
+  the inner graph over `N` samples (sample `s` reads inlet word `(64 (t + 1) + s) mod N`, and adds the outlets' values to
+  outlet word `(64 t + s) mod N`); then it copies and zeroes outlet words `64 t .. 64 t + 63` into the output vectors and
+  advances `t`. The output is Pd's: the input `N - 64` samples late, the overlapping windows added. The inner objects'
+  own state (an `osc~` phase) lives in the ctx as for any `osc~` and advances `N` samples a run. No `n % 64` rule beyond the
+  unit patch's own (below); a region adds no import.
 - **`n % 64 == 0`.** A unit patch's `pdlang_process(ctx, out, n)` processes whole ticks only: a call with any other `n`
   writes nothing and changes no state (a later multiple-of-64 call is unaffected). A host that calls in other sizes
   needs the staging of a later step. `n = 0` is a no-op.

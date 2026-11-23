@@ -243,6 +243,12 @@ delivers its last `B` input samples, and the epilog hands out its first `B`. Hop
 A `switch~ N` that reblocks is the same canvas plus the on / off of `lower/switch.rs` (Pd: prolog and epilog also around a
 switched canvas, `src/d_ugen.c:1276-1280`; not measured here).
 
+Built (BT4): the region is one unit body, as sketched, but its inner loop is a plain `eval_node` loop over `N` samples, not
+a second `emit_block_loop` (the class set is stateless / self-contained; a segmented inner graph is BT5's). For hop `H = N /
+overlap` and `S = N / 64` the ring slots are `t mod S`, a run is due at `t mod (H / 64) == 0`, the window starts at ring word
+`(64 (t + 1)) mod N` and the outlet accumulates at `(64 t + s) mod N`; this equals Pd's `x_write` / `x_read` / `x_hop`
+arithmetic for phase 0, the case `block_prolog` has at the start of DSP (`u_phase` 0), which the `p280` rows match.
+
 What the region task refuses by name, each mirroring a Pd rule: `N` not a multiple of 64 with an `inlet~` or `outlet~`
 (`src/d_ugen.c:1217-1246`: "invalid reblocking ... canvas was not scheduled"); `N < 64`; an overlap not a power of two
 (`:193-197`); resampling (upsample / downsample argument; the resampler of `g_io.c:289-298`, `:651-662` is not built); an
@@ -475,6 +481,34 @@ overlap-add of `block~ 512 4`; two regions in series; a region inside a region; 
 overlap 3, a run-time `set`, a root `block~ 1024`). DoD: Pd's `N - B` delay and overlap-add matched in both modes at >= 120 dB; the
 refusals named; `gate worker` + the three legs; irdiff 0 differing rows for every row without a reblocking `block~`.
 
+*Built (stages A and B; C refused by name).* A `block~ N [overlap]` over a sub-patch is a unit of `UnitBody::Region`
+(`lower/unit/region.rs`): its inputs are the canvas's `inlet~`s (the parent's signals), its outputs the `outlet~`s, read in
+the parent as `Signal::UnitOut(block node, port)`. The body is the ring procedure of 2.4, emitted at the tick boundary: the
+tick's 64 samples into the inlet ring, every `N / overlap / 64` ticks a per-sample loop over `N` samples calling `eval_node`
+on each outlet's inner tree (its `inlet~` leaves seeded from the ring under `unit_out_key(inlet node, 0)`) and adding into the
+outlet ring, then 64 samples out. It does not call `emit_block_loop` for the inner graph: the inner class set (`osc~`
+`phasor~` `noise~` `sig~` and the binops, constant arguments, signal wires) needs none of its header, queue or clock
+machinery, and `eval_node` over a fresh memo per sample is the same lowering the outer loop uses (an `osc~`'s phase is the
+ctx cell it always is, advancing `N` samples a run). The inner trees travel as extra entries after the parent's inputs in
+`unit_inputs` (so the FMA pass sees them) and are never visited by the outer segments. Pd's start-up (phase 0 at the first
+tick, the window the first run sees is zeros then the first 64 samples) is the model, and the 13 `p280` rows of
+`blockunit-pd` (`harness/testdata/blockunit-cycle277/`) match libpd in both pd modes, **inf dB** each, line-exact:
+`p280a` pass-through at `block~ 256`, `p280b` `1024`, `p280c` `128`, `p280d` an inner `osc~` (no inlet: no delay), `p280e` an
+inner `phasor~` plus a scaled input, `p280f` `block~ 512 2`, `p280g` `512 4`, `p280h` `256 4`, `p280i` two regions in series,
+`p280j` two `inlet~` and two `outlet~`, `p280k` the tap beside the direct `osc~`, `p280l` a plain sub-patch inside the
+region, `p280m` the region as an abstraction (the pd modes flatten an abstraction as a sub-patch). A region needs
+`n % 64 == 0` like every unit patch. Refused, each text naming the `block~` and the cause (unit tests in `unit/region_tests.rs`
+per pd mode): the root canvas, a size that is not a multiple of 64 or is below 64 (32, 100), an overlap other than 1, 2, 4
+(3, 8), a hop below 64 (`128 4`), resampling, an offset, a `set` or any message into the `block~`, two `block~` / `switch~` in
+one canvas, a reblocked canvas inside another (stage C is not built), a float or message into an object of the canvas, a canvas
+without an `outlet~`, any signal class outside the set (naming it), a reblocking `switch~` (BT4b). Limits kept: Pd takes a region's phase from the global tick count `u_phase` when the DSP chain is compiled
+(`src/d_ugen.c:1154`, `:409`; `u_phase` counts every DSP tick since the process started and is never reset), so a host that
+turned DSP on after ticks had run, or recompiles the chain mid-run, starts the runs at another phase; pdlang's tick counter
+starts at 0 in `pdlang_init`, which is Pd's phase for a patch loaded and started on a fresh libpd (the harness). A region's
+`inlet~` the parent leaves unconnected reads zeros, an `outlet~` nothing feeds outputs zeros; a canvas whose owner chain the
+front end did not record (a plain sub-patch beside the region that holds a class outside the set) counts as below the
+region and is checked too, so such a sibling can refuse a region it does not belong to.
+
 **BT5 (~100 calls): FFT objects inside a region (pvoc shape).** The inner graph is segmented: `rfft~` / `rifft~` over `N` points, a
 `hann` window table read by `tabread4~`, overlap 4. Probes (>= 8): `block~ 1024 4` and `block~ 2048 4` analysis-resynthesis (rfft -> rifft
 with a windowed overlap-add; identity within 1/N), a spectral gain, `framp~` on the region's spectrum, a region with an `rfft~` and a
@@ -516,8 +550,10 @@ hold BT4 and later until the Planner decides how much of ELSE's phase-vocoder fa
 - **U3.** Whether any tutorial no-argument `block~` is later `set` (only morph~ and pvoc.live~ were inspected, both `set`).
 - **U4.** Pd's multichannel signals (`CLASS_MULTICHANNEL`, `src/d_fft.c:156-164`, `:235`, `:311`): pdlang's signals are mono, so only
   one channel is designed.
-- **U5.** That the pd-mode flattening keeps the `inlet~` / `outlet~` boundary objects of a canvas as hvcc's S5 flattening does
-  (section 5): the first step of BT4.
+- **U5 (settled, BT4).** The pd-mode flattening keeps the `inlet~` / `outlet~` boundary objects of a sub-patch as hvcc's S5
+  flattening does: they are nodes `SUB_BASE * k + i` named `@let inlet~` / `@let outlet~`, the parent's wires end at them and
+  the canvas's own wires start there. A region reads the sub-patch's lets as its unit's ports (`Shape::ins` / `outs` in node
+  order) and drops no node.
 - **U6.** The census counts boxes by text; an FFT class typed with a `$1`-built name or created by a message is not seen.
 
 ## 8. Control-side units: `print~`, `bang~`, `vsnapshot~` (spike; G6, DEL5)

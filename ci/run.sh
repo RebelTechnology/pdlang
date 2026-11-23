@@ -2007,7 +2007,12 @@ vanobj_pd () {
 #         spectrum (both sides of its `pow > 1e-19` test), of silence and of two oscillators, a spectral gain, a signal
 #         in the imaginary inlet, the pair inside a delwrite~ / delread~ loop of 128 samples, a host message into the
 #         osc~ frequency and a float on rifft~'s left inlet
-BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes}"
+#   p280  reblocked canvases (`block~ N [overlap]` in a sub-patch: lower/unit/region.rs): a non-aligned osc~ through
+#         `block~ 256`, `1024` and `128` (the output N - 64 frames late), an osc~ and a phasor~ inside (state advancing N
+#         a run), `block~ 512 2`, `512 4` and `256 4` (overlap-add), two regions in series, two inlet~ and two outlet~,
+#         the region beside the direct osc~ on the other channel (the tap), a plain sub-patch inside the region and the
+#         region as an abstraction
+BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
 
