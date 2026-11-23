@@ -343,6 +343,15 @@ fn a_unit_does_not_change_a_clock_without_one() {
         sclock_units_u(0.25, 1000.0, sclock_rule()),
         250 * sclock_ms_unit(sclock_rule())
     );
+    // a product off the grid (0.3 is not exact in binary32) is Pd's time rounded to the nearest 2^-16 unit
+    let exact = 0.3f32 as f64 * 1000.0 * sclock_ms_unit(sclock_rule()) as f64;
+    let got = sclock_units_u(0.3, 1000.0, sclock_rule());
+    assert!(
+        (got as f64 - exact).abs() <= 0.5 + 1e-3,
+        "{} vs {}",
+        got,
+        exact
+    );
 }
 
 #[test]
