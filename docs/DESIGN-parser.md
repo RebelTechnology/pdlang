@@ -101,7 +101,7 @@ Rec      { atoms: Vec<pdlex::Token>, width, start: Pos, end (byte of its `;`), t
 Canvas   { header, restore, depth (root 1), parent, kind: Root | Subpatch{name} | HvObj{ty, args} | Graph
            | OtherRestore{word} | Unclosed, records (all it owns, file order), items, connects, arrays{name, size, data: #A},
            declares, coords, widths (#X f), children (restore order) }
-Item     { ordinal, rec, pos, x, y, width, kind: Obj{class, args} | Msg | Text | FloatAtom | SymbolAtom (atoms) | Sub(c) }
+Item     { ordinal, rec, pos, x, y, width, kind: Obj{class, args} | Msg | Text | FloatAtom | SymbolAtom | ListBox (atoms) | Sub(c) }
 Connect  { rec, pos, src, outlet, dst, inlet }                           (ordinals of its own canvas)
 ```
 
@@ -702,7 +702,12 @@ connection failed"`, drops the connection and loads the patch. The counts:
 * not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box, an `@hv_obj` box, an
   empty box, a class whose counts follow arguments in a way not modelled (`expr` family, iemguis, MIDI-in filters, `pipe`, `clone`,
   data-structure fields, `readsf~` / `writesf~`, `snake~`, ...: `PORTS_UNMODELLED`), a `$` class, and a whole file holding a record the
-  tree does not number (`unknown-record`, e.g. `#X listbox`): its ordinals may not be Pd's.
+  tree does not number (`unknown-record`, e.g. `#X scalar`; `#X listbox` in hvcc mode): its ordinals may not be Pd's.
+
+**`#X listbox`** (Pd's list box, saved like a `floatatom`; `canvas_atom` of `A_LIST`, `src/g_text.c`) takes a node ordinal and is
+an atom box (`ItemKind::ListBox`, never an outlet / inlet finding) in the pd modes: `PdFile::parse`. hvcc does not parse the
+record: `PdFile::parse_hvcc` (hvcc's root file, hvcc mode's abstractions) keeps the `unknown-record` and leaves the record without an
+ordinal, so a later `#X connect` past it is a `connect-range` error there. Pd's own `extra/output~.pd` holds two.
 
 **libpd / pdlang mode = Pd.** The loader (`Expander::expand`, every file: root, sub-patches, each abstraction instance) leaves the
 record out of the inlined text and adds one `LoadInfo::warnings` line `pdlang: warning: <file>:<line>:<col>: \`#X connect a b c d\`:
