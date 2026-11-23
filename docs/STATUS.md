@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 273
+Last updated: cycle 274
 
 ## Legend
 
@@ -444,8 +444,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `hdl` / `vdl` (Pd's old dial: `x_compat` list output) | refused |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
-| `delay` / `metro` / `timer` creation units: 1 ms only (no tempo, tempo 0, `1 msec` / `1 millisecond`, tempo <= 0, `ms`); any other tempo or unit | refused |
-| A `tempo` message (to a delay / metro / timer / pipe, or anywhere in a patch that holds one) | refused |
+| `delay` / `metro` / `timer` creation units that are a ms multiple (`sec`, `min`, `msec`, `per...`, tempo 0), static and run-time | PASS |
+| Sample units (`samp`, `persamp`), the unit `ms` and a `tempo` message (to a delay / metro / timer / pipe, or in a patch that holds one) | refused |
 | Control `expr` as Pd's x_vexp: long ints, `%g` atoms, int-converting `%` `<<` `&` `&&`, double functions, fast-math NaN rules; static and run-time | PASS |
 | Control `expr`'s `expr_bang`: the last expression evaluated and output first, the one before it next (it sees what that output fed back) | PASS |
 | `expr` in libpd / pdlang mode: `$s`, tables, strings, `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
