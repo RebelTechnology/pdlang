@@ -547,12 +547,13 @@ impl PolyModel {
                 if self.vel > 0 {
                     // the smallest serial wins, the lowest index among equals (a strict `<`)
                     let pick = |used: bool| {
-                        (0..self.v.len())
-                            .filter(|&i| self.v[i].1 == used)
-                            .fold(None, |b: Option<usize>, i| match b {
+                        (0..self.v.len()).filter(|&i| self.v[i].1 == used).fold(
+                            None,
+                            |b: Option<usize>, i| match b {
                                 Some(j) if self.v[j].2 <= self.v[i].2 => Some(j),
                                 _ => Some(i),
-                            })
+                            },
+                        )
                     };
                     let target = pick(false).or(if self.steal { pick(true) } else { None });
                     if let Some(i) = target {
