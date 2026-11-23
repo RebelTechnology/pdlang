@@ -247,10 +247,10 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 170 | 147 | 0 | 0 |
 | fed inlets | pdlang | 170 | 147 | 0 | 0 |
 | args | hvcc | 172 | 145 | 0 | 0 |
-| args | libpd | 222 | 95 | 0 | 0 |
-| args | pdlang | 222 | 95 | 0 | 0 |
+| args | libpd | 223 | 94 | 0 | 0 |
+| args | pdlang | 223 | 94 | 0 | 0 |
 
-Class gaps (libpd mode lowers neither probe): 89 of 317 created rows.
+Class gaps (libpd mode lowers neither probe): 88 of 317 created rows.
 
 | object | alias of | kind | in | out | hvcc | FORMS batch | Parser `full`? | hvcc mode | libpd mode | pdlang mode | args box | args hvcc | args libpd | args pdlang | class gap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -391,7 +391,7 @@ Class gaps (libpd mode lowers neither probe): 89 of 317 created rows.
 | `polytouchout` |  | control | ccc | - | yes | 18 | no | lowered | lowered | lowered | `polytouchout` | lowered | lowered | lowered | no |
 | `makenote` |  | control | ccc | cc | yes | 9 | no | lowered | lowered | lowered | `makenote 64 100` | lowered | lowered | lowered | no |
 | `stripnote` |  | control | cc | cc | yes | 9 | no | lowered | lowered | lowered | `stripnote` | lowered | lowered | lowered | no |
-| `poly` |  | control | cc | ccc | yes |  |  | lowered | refused | refused | `poly 4` | lowered | refused | refused | yes |
+| `poly` |  | control | cc | ccc | yes |  |  | lowered | refused | refused | `poly 4` | lowered | lowered | lowered | no |
 | `bag` |  | control | cc | cc | no |  |  | refused | lowered | lowered | `bag` | refused | lowered | lowered | no |
 | `random` |  | control | cc | c | yes | 4 | no | lowered | lowered | lowered | `random 10` | lowered | lowered | lowered | no |
 | `loadbang` |  | control | - | c | yes | 15 | yes | lowered | lowered | lowered | `loadbang` | lowered | lowered | lowered | no |
@@ -590,7 +590,7 @@ Error in libpd mode (0): none.
 
 Error in pdlang mode (0): none.
 
-Class gaps (89): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `poly`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `vline~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `bonk~`, `fiddle~`, `fiddle`, `loop~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
+Class gaps (88): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`, `drawcurve`, `filledpolygon`, `filledcurve`, `plot`, `drawtext`, `drawsymbol`, `drawnumber`, `pointer`, `vpointer`, `get`, `set`, `element`, `getsize`, `setsize`, `append`, `clone`, `trace`, `array`, `sysexin`, `namecanvas`, `cputime`, `realtime`, `oscparse`, `oscformat`, `fudiparse`, `fudiformat`, `netsend`, `netreceive`, `file`, `qlist`, `textfile`, `openpanel`, `savepanel`, `key`, `keyup`, `keyname`, `pdcontrol`, `scalar`, `vline~`, `snake_in~`, `snake_out~`, `snake~`, `soundfiler`, `readsf~`, `writesf~`, `libpd_receive`, `bonk~`, `fiddle~`, `fiddle`, `loop~`, `pd~`, `pique`, `sigmund~`, `stdout`, `array define`, `array d`, `file define`, `file handle`, `file which`, `file patchpath`, `file glob`, `file stat`, `file size`, `file isfile`, `file isdirectory`, `file mkdir`, `file delete`, `file copy`, `file move`, `file cwd`, `file split`, `file join`, `file splitext`, `file splitname`, `file isabsolute`, `file normalize`, `scalar define`, `scalar d`, `snake~ in`, `snake~ out`, `text delete`, `text fromlist`.
 
 First refusal per object, pdlang mode (the tsv has every mode):
 
@@ -630,7 +630,7 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `array`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `table`: `table` (object 4): class `table` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently) except as an unconnected box with a name
 - `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
-- `poly`: `poly` (object 4): class `poly` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/poly.pd), pdlang does not
+- `poly`: `poly` (object 4): a message into `poly` other than a float, a list of floats, `stop`, `clear` or `steal <f>` (Pd posts an error and changes nothing) is not lowered in libpd
 - `namecanvas`: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
 - `cputime`: `cputime` (object 4): class `cputime` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
 - `realtime`: `realtime` (object 4): class `realtime` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't
@@ -769,7 +769,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `trace` (`trace`): refused: `trace` (object 4): is not a supported control target
 - `array` (`array`): refused: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `sysexin` (`sysexin`): refused: `sysexin` (object 4): is not a supported control source (loadbang, msg, t, del, bng)
-- `poly` (`poly 4`): refused: `poly` (object 4): is not a supported control target
 - `namecanvas` (`namecanvas p145n`): refused: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
 - `cputime` (`cputime`): refused: `cputime` (object 4): a periodic / runtime-timed control object is outside the static loadbang schedule
 - `realtime` (`realtime`): refused: `realtime` (object 4): a periodic / runtime-timed control object is outside the static loadbang schedule
