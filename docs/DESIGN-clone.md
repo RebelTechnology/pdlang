@@ -183,14 +183,15 @@ fractional instance number is dropped where Pd casts it to an int (p278r).
   connection to or from a `clone` box is never checked.
 - `clone` is in `VANILLA_PD_CLASSES` (`:1176`) and in `vanilla_classes.rs:55`, so it is a known class; its refusal is
   produced downstream (`B50_NOT_LOWERED`).
-- `list prepend <n>` is NOT lowered in the pd modes today. `docs/FORMS.md` (the `list prepend` row, form `list prepend 1`)
-  is `refused` in every mode, with `crates/pdlang-control/src/control/expand.rs` ("`list prepend` with creation args after
-  the sub-selector: hvcc's libs/pd/list.pd passes only `$1` to `__list` and drops the rest"). A `list prepend` with no
-  creation argument and its value sent to the right inlet is refused too when a host message feeds it (the run-time queue
-  does not lower `@hv __list`). The probe abstraction `p278_c` and the router of 3.2 item 4 both use `list prepend <n>`, so
-  every p278 row is refused on the pdlang side for that reason until `list prepend <n>` is lowered, not only for `clone`
-  (p278q on the pdlang side: refused at its first `list prepend`; its Pd side is as 1.3 says). Whether `route` and
-  `t a a a` (3.2 item 3) lower with a host-fed `route all` is therefore unmeasured. This is why section 4 has a CL0.
+- `list prepend <n>` is lowered in the pd modes (CL0, `docs/DESIGN-control-runtime.md` section 85): the creation atoms are
+  the stored list on the static schedule and on the run-time queue, a left-inlet message sends stored ++ message as libpd
+  does (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`: line-exact, inf dB, p279a-d), and an unconnected
+  right inlet keeps the creation atoms, which is all the router and the probe abstraction `p278_c` use. hvcc mode keeps
+  its refusal ("`list prepend` with creation args after the sub-selector ..."), as do `list append <atoms>` and
+  `list split <atoms>` in every mode. A right inlet set at run time is refused (`` `list prepend`: a run-time right inlet
+  is not lowered by pdlang ``) except a constant a loadbang's message box sends in the init target. A host-fed `route all`,
+  `t a a a` and `route 0 1 2` lower and run on the pdlang side: p279h is p278q's router with three `p278_c <n>` instances
+  and matches libpd in both pd modes (3.2 item 3).
 
 ### 3.2 The expansion
 
@@ -206,7 +207,7 @@ The sub-canvas holds, in this order (the order is the object order that decides 
    function splits: today's `instance` reads the file and the arguments from the box record; the part after "read the
    file, take the arguments" becomes a function that takes the file and the argument list.
 3. For each inlet `k` a router, built of vanilla objects (`route`, `trigger`, `list prepend`; `docs/STATUS.md`: `route`
-   full, `trigger` static; `list prepend <n>` is not lowered yet: 3.1, CL0):
+   full, `trigger` static; `list prepend <n>` lowers since CL0: 3.1):
    - `[route all]` takes `all ...` (its first outlet is the message without `all`, `x_connective.c` `route_anything`);
      that outlet feeds `[t a a ... a]` (n outlets, instance 0 on the RIGHTMOST outlet, so instance 0 gets it first: the
      trigger fires right to left), each outlet wired to inlet `k` of one instance (p278d: instance order 0,1,2).
@@ -269,7 +270,7 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 
 | Step | Content | Owned files | Probe rows | Definition of Done |
 |---|---|---|---|---|
-| CL0 | prerequisite (3.1): lower `list prepend <n>` (creation arguments after the sub-selector, as Pd's `list_prepend_new` does) in `libpd` / `pdlang` mode on the static path and on the run-time queue, host-fed; then measure that a host-fed `[route all]`, `[t a a a]` and `[route 0 1 2]` lower (p278q's router) | `crates/pdlang-control/src/control/expand.rs` and the queue / static lowering files the step names after `ci/where.sh list`, tests, `harness/testdata/listprep-cl0/`, `docs/STATUS.md` / `docs/OBJECTS.md` / `docs/FORMS.md` / `harness/forms/*` rows of `list prepend` | `list prepend 1`, `list prepend 0 1` and a host-fed one with a list, a float, a bang, a symbol and a selector message, each compared with libpd (line-exact, inf dB); p278q with its abstraction runs on the pdlang side; hvcc mode keeps its refusal text (`differing-outside-new=0`); the rows of the three status files move together |
+| CL0 (done) | prerequisite (3.1): lower `list prepend <n>` (creation arguments after the sub-selector, as Pd's `list_prepend_new` does) in `libpd` / `pdlang` mode on the static path and on the run-time queue, host-fed; then measure that a host-fed `[route all]`, `[t a a a]` and `[route 0 1 2]` lower (p278q's router) | `crates/pdlang-control/src/control/expand.rs` and the queue / static lowering files the step names after `ci/where.sh list`, tests, `harness/testdata/listprep-cl0/`, `docs/STATUS.md` / `docs/OBJECTS.md` / `docs/FORMS.md` / `harness/forms/*` rows of `list prepend` | `list prepend 1`, `list prepend 0 1` and a host-fed one with a list, a float, a bang, a symbol and a selector message, each compared with libpd (line-exact, inf dB); p278q with its abstraction runs on the pdlang side; hvcc mode keeps its refusal text (`differing-outside-new=0`); the rows of the three status files move together. Measured: 15 p279 rows (`harness/testdata/listprep-cl0/`), each inf dB and line-exact vs libpd in both pd modes (`vanobj-pd`: 563 of 563, 548 before), p279h = p278q's router with its abstraction; no shape refused; a run-time right inlet is refused by name (`docs/DESIGN-control-runtime.md` section 85) |
 | CL1 | control-only core (after CL0): the flags `-s`, `-x`, both argument orders, leading-number routing, `all`, the outlet proxy, `vis` dropped; the refusals of section 2 with their texts; the kind-per-port helper | `crates/pdlang-front/src/pdtree.rs` (the branch and the `instance` split), a new `crates/pdlang-front/src/pdtree/clone.rs` for the parsing and the router text if the file grows, their unit tests, `harness/testdata/clone-cl1/` | p278a, b (its non-error lines), c, d, f, g, h, i, n, o, p, q, r | each row compiles in `libpd` and `pdlang` mode and its trace equals libpd's (rows with an `error:` line: only those lines differ, listed); a refused form gives its text; hvcc mode still refuses `clone` with today's text; the `clone` rows of `docs/STATUS.md`, `docs/OBJECTS.md` and `harness/forms/vanilla-0.56-5.tsv` move together |
 | CL2 | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, `harness/testdata/clone-cl2/` | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
 | CL3 | scale and state: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` send / receive and tables, a clone inside a clone, a patch holding `#A set <i>` records of a saved clone | `pdtree/clone.rs`, tests, `harness/testdata/clone-cl3/`, `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, is decided here and written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance; a saved clone's `#A` lines load |

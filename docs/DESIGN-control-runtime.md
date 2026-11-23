@@ -4149,4 +4149,69 @@ float and a bang into a `delay`'s left inlet (`sec`, `min`), the right inlet the
 and by a second float (`msec`), `stop` before the firing, a host float 1 / 0 / 3 into a `metro` (`sec`) and its right inlet
 changing the period (`sec`, `msec`), a `timer`'s left and right bangs (`msec`, `persec`), and a row with no print.
 
+## 85. `list prepend <atoms>` in libpd / pdlang mode (D5, G6; the clone router's prerequisite)
+
+**Pd's rule** (pure-data f009fd8d, `src/x_list.c:278-330`). `list_prepend_new` stores its creation atoms (floats and
+symbols, any number) as the initial list; the right inlet replaces that list with the message it gets (a bang empties
+it); a message into the left inlet sends stored ++ message from the outlet as one list (`list_prepend_list`, and
+`list_prepend_anything` for a selector, which becomes the first atom of the message part).
+
+**What lowers.** hvcc's `libs/pd/list.pd` passes only `$1` to `__list`, so hvcc mode drops the creation atoms and refuses
+them (its text is unchanged). In the pd modes `expansion_mode` (`expand.rs`) gives a `list prepend` with creation atoms
+the same template with the atoms after the type on the `@hv __list` node (`list_tmpl`); `list append <atoms>` and
+`list split <atoms>` keep the hvcc text in every mode. Both paths read the atoms as the node's initial stored list
+(`list_initial`, `prims.rs`; no atom is `cList_init`'s lone bang, which `list_combine` treats as empty):
+
+- The static schedule (`sim.rs` `list_msg`) starts `self.lists` from them. Everything else is the code that already ran
+  for hvcc's `__list` (`list_untrim(list_combine(stored, list_trim(msg)))`), which equals Pd's output for the seven shapes
+  of p279a (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`).
+- The run-time queue (`qsim.rs` `pd_list_prepend_q`, pd modes, type `prepend` only) emits stored ++ message from the left
+  inlet. A message's atom kinds are static, so trim, combine and untrim are decided at compile time and only the atom
+  values (a host float) stay run-time locals; the stored list is a compile-time value, so there is no new `QStmt` / `QE`.
+  A symbol or selector message prints as libpd prints it (`list a b hi`, `symbol hi`, `list foo 2`). The right inlet
+  needs no wiring: an unconnected one keeps the creation atoms, which is the clone router's use. `list append`,
+  `list split`, `list store`, `list trim` and `list length` keep today's queue refusal, and so does `list prepend` in
+  hvcc mode (`` `@hv __list` ... is not lowered by the run-time control queue (cycle 46) ``).
+
+**The queue's right-inlet rule.** The stored list is a compile-time value, so it can change only where the code is
+generated in execution order: the init target (every `loadbang`, generated first, once). A right-inlet message is
+lowered when (1) it is sent while the init target is generated, (2) it is a constant (floats, symbols, a bang), (3) the
+sender is a message box that only `loadbang`s (through `trigger`s, which keep no state and branch on nothing) feed, and
+(4) no left-inlet message of that object has been generated yet (a dispatch generated earlier, such as a delayed one,
+would otherwise see the old list). Every other feed (a host float or message, a delayed message, a message after the
+left inlet was used, a computed value) is refused by `` `list prepend`: a run-time right inlet is not lowered by pdlang ``
+(`QUEUE_LIST_PREPEND_RIGHT_REFUSAL`, `host.rs`). A run-time right inlet would need a cell per stored atom with a
+run-time length, which no object has today; it is not claimed.
+
+**Shapes the lowering cannot match**: none was found. The seven shapes over one, two, no and symbol creation atoms match
+libpd line for line, and so do a host float (`7 5`, `7 -2.5`; with no atom, the float alone), the right inlet set by a
+list, a symbol and a bang, and a `stop` creation atom (a symbol like any other here).
+
+**Measured.** `harness/testdata/listprep-cl0/` (`bash ci/gate.sh vanobj-pd`, 563 of 563 in both pd modes, 548 before):
+15 probes (p279), each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode:
+
+| Row | Feeds | Result |
+|---|---|---|
+| p279a_one | `list prepend 7`, the seven shapes from the host (`[r go<k>]` -> message box) | 7 of 7 |
+| p279b_two | `list prepend 7 8`, the seven shapes from the host | 7 of 7 |
+| p279c_syms | `list prepend a b`, the seven shapes from the host | 7 of 7 |
+| p279d_noatom | `list prepend`, the seven shapes from the host | 7 of 7 |
+| p279e_right | `list prepend 1`, the right inlet set by `loadbang -> [7 8(`, the seven shapes from the host | 7 of 7 |
+| p279f_loadbang | `list prepend 7`, the seven shapes from one loadbang (the static schedule) | 7 of 7 |
+| p279g_float | `list prepend 7`, a host float (5, 1.5, -2) with no message box | 3 of 3 |
+| p279h_manual | the clone router by hand: `route all` / `t a a a` / `route 0 1 2`, three `p278_c <n>` instances, `list prepend <n>` after each; go1 .. go7 and `all 4` | 7 of 7 |
+| p279i_loadbang_q | p279f's shapes with the idle `[r pin]` (the queue's init target) | 7 of 7 |
+| p279j_stopatom | `list prepend stop 1`, the seven shapes from the host | 7 of 7 |
+| p279k_float_noatom | `list prepend`, a host float (5, 1.5, -2) | 3 of 3 |
+| p279l_right_static | `loadbang -> t b b`: `[7 8(` into the right inlet, then `[3 4(` into the left (static) | 1 of 1 |
+| p279m_right_init_q | the same with the idle `[r pin]` and the seven host shapes after it | 8 of 8 |
+| p279n_right_symbol | right inlet set by `[symbol q(`, the seven host shapes | 7 of 7 |
+| p279o_right_bang | right inlet set by `[bang(` (the stored list is empty), the seven host shapes | 7 of 7 |
+
+`listprep_cl0_tests.rs` pins the static and queue lines of the four object forms, the host float, the init-target right
+inlet, the right-inlet refusals (host float, host message box, delayed message, the left inlet used first), the
+unchanged `list append` / `list split` and hvcc-mode texts and the other `__list` types' queue refusal. p279h also
+measures that a host-fed `route all`, `t a a a` and `route 0 1 2` lower and run (design of `clone`, `docs/DESIGN-clone.md`
+3.1).
+
 
