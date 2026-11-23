@@ -130,6 +130,29 @@ fn a_clip_with_no_edge_into_inlet_0_is_left_alone() {
     assert_eq!(after.nodes.len(), before.nodes.len());
 }
 
+/// A `bang` or a symbol into `clip~` is a Pd error ("clip~: no method for 'bang'"), which a `sig~` would swallow: the
+/// refusal stays. A list is the same, a float is the rewrite.
+#[test]
+fn a_message_box_that_is_not_one_float_keeps_the_refusal() {
+    for (body, rewritten) in [
+        ("bang", false),
+        ("symbol x", false),
+        ("1 2", false),
+        ("-2", true),
+        ("0.5", true),
+    ] {
+        let text = LOADBANG_FLOAT.replace("#X msg 0 0 800;", &format!("#X msg 0 0 {};", body));
+        let before = pp(&text, CompatMode::Pdlang);
+        let after = expand_clip_main_controls(&before);
+        assert_eq!(
+            after.nodes.len(),
+            before.nodes.len() + usize::from(rewritten),
+            "{}",
+            body
+        );
+    }
+}
+
 #[test]
 fn another_signal_only_class_is_left_alone() {
     // `wrap~` and `abs~` keep the message-into-signal-only-object refusal.

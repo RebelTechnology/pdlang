@@ -1252,8 +1252,9 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
 /// [`expand_lop_controls`] makes for `lop~`: a message-driven `sig~ 0` takes the control edges and feeds the inlet, which
 /// the queue already drives. It runs before [`expand_clip_controls`], so control edges into inlets 1 / 2 then compose with
 /// it (a signal into inlet 0, control into the bounds). Only a `clip~` of the top-level canvas is rewritten: hvcc mode,
-/// an inlet 0 with a signal edge, a `clip~` in a sub-patch or a `block~` region, and every other signal-only class keep
-/// their diagnostics; a patch with no such `clip~` is returned unchanged.
+/// an inlet 0 with a signal edge, a message box that is not a single float (a `bang` or a symbol is a Pd error at
+/// `clip~`), a `clip~` in a sub-patch or a `block~` region, and every other signal-only class keep their diagnostics; a
+/// patch with no such `clip~` is returned unchanged.
 pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
     if !patch.compat.follows_pd() {
         return patch.clone();
@@ -1276,7 +1277,18 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
                 .iter()
                 .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
                 .collect();
-            !ins.is_empty() && ins.iter().all(|e| !sig_src(e.src_node))
+            // A message box that is not one float (a `bang`, a symbol, a list) is a Pd error at `clip~` ("no method for
+            // ..."), which a `sig~` would swallow: it keeps the refusal.
+            let float_only = |i: usize| match patch.node(i) {
+                Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg" => {
+                    s.body.len() == 1 && s.body[0].parse::<f64>().is_ok()
+                }
+                _ => true,
+            };
+            !ins.is_empty()
+                && ins
+                    .iter()
+                    .all(|e| !sig_src(e.src_node) && float_only(e.src_node))
         })
         .map(|n| n.index)
         .collect();
