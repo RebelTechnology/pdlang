@@ -1890,7 +1890,38 @@ fn resolve_table(
                 .unwrap_or(&[]);
             Ok(match tabsig::pd_tabrecv(patch, src, mtabs)? {
                 None => Signal::Sig(src.index, 0.0),
-                Some((data, sender)) => {
+                // A message-driven `tabwrite~` writes the table after this receiver in Pd's DSP order (`tabw_writer`
+                // checked it), so the receiver copies the table as it stood at the tick's start, which the writer's
+                // staged writes leave until the tick's end: the writer's slot read at the sample's place in the tick,
+                // `tabread~` at that index (the table has at least a block of points, so no index is clamped).
+                Some((data, _, Some((w, disc)))) => {
+                    let slot = match lops_order
+                        .iter()
+                        .position(|(ni, d, k)| *ni == w && *d == disc && *k == FilterKind::PdTab)
+                    {
+                        Some(i) => i,
+                        None => {
+                            lops_order.push((w, disc, FilterKind::PdTab));
+                            lops_order.len() - 1
+                        }
+                    };
+                    Signal::TabRead(
+                        src.index,
+                        Box::new(tabsig::TabSig {
+                            interp: false,
+                            name: match src.args.first() {
+                                Some(pdparse::Arg::Sym(s)) => s.clone(),
+                                _ => String::new(),
+                            },
+                            data,
+                            slot: Some(slot),
+                            alts: Vec::new(),
+                        }),
+                        Box::new(Signal::Sig(tabsig::TABRECV_TICK_KEY, 0.0)),
+                        None,
+                    )
+                }
+                Some((data, sender, None)) => {
                     // A `tabsend~` writes the table once a tick at its place in Pd's DSP order: before the receiver,
                     // the receiver copies this tick's flushed input; after it, the one stored a tick ago.
                     let feed = match sender.and_then(|s| patch.node(s)) {

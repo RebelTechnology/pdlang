@@ -59,7 +59,7 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     for r in patch.nodes.iter().filter(|r| {
         r.kind == NodeKind::Object && r.name == "tabreceive~" && canvas_of(r.index) == c
     }) {
-        let Ok(Some((data, Some(sender)))) = tabsig::pd_tabrecv(patch, r, &[]) else {
+        let Ok(Some((data, Some(sender), _))) = tabsig::pd_tabrecv(patch, r, &[]) else {
             continue;
         };
         let Some(s) = patch.node(sender) else {
