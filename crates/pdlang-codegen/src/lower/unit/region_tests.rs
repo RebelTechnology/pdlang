@@ -765,10 +765,8 @@ fn tab_points(n: usize) -> Vec<f32> {
 }
 
 /// A `tabreceive~` in a region copies the first `min(points, N)` points of its table a window and zeros after them.
-/// The control layer's refusal of a signal sub-patch's `tabreceive~` (`control/classes.rs`) stands in this tree until the
-/// patch of the loop's evidence lifts it for a region's canvas, so these run with `--ignored` on that patch.
+/// The control layer lets a read-only `tabreceive~` into a region's canvas in the pd modes (`control/classes.rs`).
 #[test]
-#[ignore = "needs the control layer to take a tabreceive~ in a region's canvas (evidence control-tabreceive-subpatch.patch)"]
 fn a_region_tabreceive_copies_min_of_points_and_the_block() {
     for mode in MODES {
         for (n, len) in [(128usize, 200usize), (128, 128), (128, 100), (256, 64)] {
