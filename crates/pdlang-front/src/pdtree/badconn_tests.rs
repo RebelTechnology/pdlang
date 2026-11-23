@@ -210,15 +210,115 @@ fn comments_and_abstractions() {
     );
 }
 
-/// A file with a record the tree does not number (here `#X listbox`) is not checked: its ordinals may not be Pd's.
+/// A file with a record the tree does not number (here `#X scalar`) is not checked: its ordinals may not be Pd's.
 #[test]
 fn a_file_with_an_unknown_record_is_not_checked() {
     assert_eq!(
         bad(&osc(
-            "#X listbox 10 90 5 0 0 0 - - - 0;\n#X connect 0 0 9 0;\n"
+            "#X scalar 10 90 5 0 0 0 - - - 0;\n#X connect 0 0 9 0;\n"
         )),
         vec![]
     );
+}
+
+/// `osc~ -> listbox -> dac~`, the connects named by ordinal (the list box is object 1).
+const LISTBOX: &str =
+    "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 440;\n#X listbox 10 50 5 0 0 0 - - - 0;\n\
+                       #X obj 10 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+
+/// What `diags` of `f` say, rendered: (code, rendered text) per diagnostic.
+fn rendered(f: &PdFile) -> Vec<(String, String)> {
+    f.diags
+        .iter()
+        .map(|d| (d.code.to_string(), d.render(&f.path)))
+        .collect()
+}
+
+/// pd modes: `#X listbox` is a box with one inlet and one outlet that takes an ordinal (Pd's `canvas_atom`), so the
+/// connects past it name the boxes Pd names, and a bad one past it is reported.
+#[test]
+fn a_listbox_takes_an_ordinal_in_the_pd_modes() {
+    let f = PdFile::parse("t.pd", LISTBOX);
+    assert_eq!(rendered(&f), vec![]);
+    assert!(matches!(
+        f.canvases[0].items[1].kind,
+        ItemKind::ListBox { .. }
+    ));
+    assert_eq!(f.canvases[0].items.len(), 3);
+    assert_eq!(bad_connects(&f, &none), vec![]);
+    // a connect past the list box to a box that does not exist
+    let s = format!("{}#X connect 2 0 3 0;\n#X connect 1 4 2 0;\n", LISTBOX);
+    let b = bad(&s);
+    assert_eq!(b.len(), 1, "{:?}", b);
+    assert_eq!(b[0].what, BadEnd::DstBox { have: 3 });
+    assert!(b[0]
+        .describe(&PdFile::parse("t.pd", &s))
+        .contains("(the patch has 3 object(s))"));
+    // both pd modes load it: the list box is a node, the connects past it are kept
+    let d = dir("listbox", &[("pbc_listbox.pd", LISTBOX)]);
+    for m in PD_MODES {
+        let (p, i) = load(&d, "pbc_listbox.pd", m).expect("a list box parses");
+        assert!(i.warnings.is_empty(), "{:?}", i.warnings);
+        assert_eq!(p.nodes.len(), 3, "{:?}", m);
+        assert_eq!(p.nodes[1].name, "listbox");
+        assert_eq!(p.edges.len(), 2);
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// hvcc mode: `#X listbox` is a record hvcc does not parse, as before: the tree's `unknown-record` and the connects
+/// counted without it (hvcc does not number it), and the connect checks do not run.
+#[test]
+fn a_listbox_is_refused_in_hvcc_mode() {
+    let f = PdFile::parse_hvcc("t.pd", LISTBOX);
+    assert_eq!(
+        rendered(&f),
+        vec![
+            (
+                "unknown-record".to_string(),
+                "t.pd:3:1: error: don't know how to parse `#X listbox` (hvcc: \"Don't know how to parse line\")"
+                    .to_string()
+            ),
+            (
+                "connect-range".to_string(),
+                "t.pd:6:1: error: `#X connect` destination 2 does not exist: its canvas has 2 object(s)".to_string()
+            ),
+        ]
+    );
+    assert_eq!(f.canvases[0].items.len(), 2);
+    assert_eq!(bad_connects(&f, &none), vec![]);
+}
+
+/// A user abstraction holding a list box (Pd's own `output~`): the pd modes instantiate it, hvcc mode refuses it with
+/// the parse errors of the abstraction's file.
+#[test]
+fn an_abstraction_with_a_listbox_loads_in_the_pd_modes_only() {
+    let root = format!("{}#X obj 10 10 pbc_lbabs;\n", C);
+    let d = dir(
+        "lbabs",
+        &[("pbc_lbroot.pd", &root), ("pbc_lbabs.pd", LISTBOX)],
+    );
+    for m in PD_MODES {
+        let (p, i) = load(&d, "pbc_lbroot.pd", m).expect("the abstraction parses");
+        assert!(i.warnings.is_empty(), "{:?}", i.warnings);
+        assert!(p.nodes.iter().any(|n| n.name == "listbox"), "{:?}", m);
+    }
+    match load(&d, "pbc_lbroot.pd", CompatMode::Hvcc) {
+        Err(LoadError::Refused(es)) => {
+            let a = d.join("pbc_lbabs.pd");
+            assert!(
+                es.iter().any(|e| e.contains(&format!(
+                    "{}:3:1: error: don't know how to parse `#X listbox` (hvcc: \"Don't know how to parse line\")",
+                    a.display()
+                ))),
+                "{:?}",
+                es
+            );
+            assert!(es.iter().any(|e| e.contains("which is malformed")));
+        }
+        r => panic!("hvcc mode refuses: {:?}", r.map(|x| x.1)),
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// pd modes: the bad connects are dropped with one warning each, and the patch is the one without them; hvcc mode

@@ -15,8 +15,8 @@
 //! parent canvas. Every record is kept ([`PdFile::records`], with its file:line:col start and raw
 //! byte span) and owned by exactly one canvas. Object ordinals follow hvcc's pd2hv rule
 //! (DESIGN §2.2, `[H6] [H8] [H13]-[H16]`): an ordinal is taken by `#X obj` (also an empty one),
-//! `#X msg`, `#X text`, `#X floatatom`, `#X symbolatom` and a sub-canvas (at its `#X restore`), PER
-//! CANVAS, starting at 0; NOT by `#X connect`, `#X array`, `#X declare`, `#X coords`, `#X f`, `#A`
+//! `#X msg`, `#X text`, `#X floatatom`, `#X symbolatom`, `#X listbox` (not under [`PdFile::parse_hvcc`]: hvcc
+//! does not parse it) and a sub-canvas (at its `#X restore`), PER CANVAS, starting at 0; NOT by `#X connect`, `#X array`, `#X declare`, `#X coords`, `#X f`, `#A`
 //! or `#N canvas`. `#X connect` endpoints are resolved inside their own canvas. `#X declare`,
 //! `#X coords`, `#X f`, `#X array` + its `#A` rows are kept as records of their canvas. Malformed
 //! nesting, unknown chunks and bad connects become positioned [`Diag`]s (clang form,
@@ -130,6 +130,11 @@ pub enum ItemKind {
         atoms: Vec<Token>,
     },
     SymbolAtom {
+        atoms: Vec<Token>,
+    },
+    /// `#X listbox` (Pd's list box: `canvas_atom` of `A_LIST`, saved like a `floatatom`). Only [`PdFile::parse`]
+    /// reads it; hvcc does not parse the record ([`PdFile::parse_hvcc`]).
+    ListBox {
         atoms: Vec<Token>,
     },
     /// A sub-canvas (its ordinal is taken at its `#X restore`).
@@ -246,8 +251,21 @@ fn item_is_text_define(it: &Item) -> bool {
 }
 
 impl PdFile {
-    /// Build the tree. Never panics, never fails: problems are [`PdFile::diags`].
+    /// Build the tree as vanilla Pd reads the file (the pd modes). Never panics, never fails: problems are
+    /// [`PdFile::diags`].
     pub fn parse(path: &str, text: &str) -> PdFile {
+        Self::parse_for(path, text, true)
+    }
+
+    /// Build the tree as hvcc reads the file: [`PdFile::parse`], but `#X listbox` is a record hvcc does not parse
+    /// (an `unknown-record`, no ordinal).
+    pub fn parse_hvcc(path: &str, text: &str) -> PdFile {
+        Self::parse_for(path, text, false)
+    }
+
+    /// [`PdFile::parse`] in a pd mode (`pd`), else [`PdFile::parse_hvcc`].
+    fn parse_for(path: &str, text: &str, pd: bool) -> PdFile {
+        let listbox = pd;
         let src = text.as_bytes();
         let (lrecs, mut diags) = pdlex::lex_records(src);
         let mut records: Vec<Rec> = Vec::with_capacity(lrecs.len());
@@ -362,7 +380,9 @@ impl PdFile {
                             rec.role = Role::Restore(child);
                         }
                     }
-                    Some(sel @ ("obj" | "msg" | "text" | "floatatom" | "symbolatom")) => {
+                    Some(
+                        sel @ ("obj" | "msg" | "text" | "floatatom" | "symbolatom" | "listbox"),
+                    ) if sel != "listbox" || listbox => {
                         if rec.atoms.len() < 4 {
                             diags.push(diag(
                                 Severity::Error,
@@ -380,6 +400,7 @@ impl PdFile {
                             "msg" => ItemKind::Msg { atoms: body },
                             "text" => ItemKind::Text { atoms: body },
                             "floatatom" => ItemKind::FloatAtom { atoms: body },
+                            "listbox" => ItemKind::ListBox { atoms: body },
                             _ => ItemKind::SymbolAtom { atoms: body },
                         };
                         let c = &mut canvases[cur];
@@ -610,7 +631,7 @@ pub(crate) const PRODUCTION: Compat = Compat::Hvcc;
 /// the same [`ParseError`] (record number + reason) `pdparse::parse_patch` returns for it (the D1 /
 /// D2 fixes change no accept / reject: measured by the corpus driver).
 pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
-    let f = PdFile::parse(path, text);
+    let f = PdFile::parse_hvcc(path, text);
     let mut p = f.to_patch(PRODUCTION)?;
     p.arrays = array_decls(&f);
     Ok(p)
@@ -1058,7 +1079,7 @@ fn load_with(
     } else {
         std::borrow::Cow::Borrowed(text)
     };
-    let root = PdFile::parse(path, text);
+    let root = PdFile::parse_for(path, text, builtin_first);
     let mut base = root
         .to_patch_ties(PRODUCTION, builtin_first)
         .map_err(LoadError::Parse)?;
@@ -1096,7 +1117,7 @@ fn load_with(
         return Ok((base, ex.info));
     }
     let virt = virt.expect("changed");
-    let vf = PdFile::parse(path, &virt);
+    let vf = PdFile::parse_for(path, &virt, builtin_first);
     let mut patch = if ex.info.instances > 0 {
         match legacy::flattened_with_arrays(&vf, PRODUCTION, builtin_first) {
             Ok(Some(p)) => p,
@@ -1710,6 +1731,7 @@ fn item_text(f: &PdFile, it: &Item) -> String {
         ItemKind::Text { .. } => "comment".to_string(),
         ItemKind::FloatAtom { .. } => "floatatom".to_string(),
         ItemKind::SymbolAtom { .. } => "symbolatom".to_string(),
+        ItemKind::ListBox { .. } => "listbox".to_string(),
         ItemKind::Sub(c) => match f.canvases.get(*c).map(|c| &c.kind) {
             Some(CanvasKind::Subpatch { name: Some(n) }) => format!("pd {}", n),
             Some(CanvasKind::Graph) => "graph".to_string(),
@@ -1740,7 +1762,7 @@ pub(crate) type AbsLets = Option<Option<(usize, usize)>>;
 /// of a class that is a user abstraction in this mode's lookup (`Some(None)`: an abstraction that cannot be
 /// read), `None` for any other class. A box whose counts are not modelled ([`vanilla_ports`], an atom box, an
 /// `@hv_obj` box, an empty box) is never an outlet / inlet finding. A file holding a record the tree does not
-/// number but Pd might (an `unknown-record`, e.g. `#X listbox` or `#X scalar`) is not checked at all: its
+/// number but Pd might (an `unknown-record`, e.g. `#X scalar`, or `#X listbox` under [`PdFile::parse_hvcc`]) is not checked at all: its
 /// ordinals may not be Pd's.
 pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) -> Vec<BadConnect> {
     let mut out = Vec::new();
@@ -2060,7 +2082,7 @@ impl Expander {
         }
         let p = self.find(local, class)?;
         Some(read_abstraction(&p).ok().map(|t| {
-            let af = PdFile::parse(&p.display().to_string(), &t);
+            let af = PdFile::parse_for(&p.display().to_string(), &t, self.builtin_first);
             af.canvases.first().map(canvas_lets).unwrap_or((0, 0))
         }))
     }
@@ -2412,7 +2434,7 @@ impl Expander {
         } else {
             text
         };
-        let af = PdFile::parse(&fname, &text);
+        let af = PdFile::parse_for(&fname, &text, self.builtin_first);
         // Cycle 166 (B57): in a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.
         let es: Vec<String> = af
             .errors()
@@ -3238,6 +3260,7 @@ mod tests {
             ItemKind::Text { .. } => "text".into(),
             ItemKind::FloatAtom { .. } => "floatatom".into(),
             ItemKind::SymbolAtom { .. } => "symbolatom".into(),
+            ItemKind::ListBox { .. } => "listbox".into(),
         }
     }
 
