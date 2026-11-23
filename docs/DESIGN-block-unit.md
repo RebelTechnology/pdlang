@@ -517,7 +517,7 @@ region and is checked too, so such a sibling can refuse a region it does not bel
 with a windowed overlap-add; identity within 1/N), a spectral gain, `framp~` on the region's spectrum, a region with an `rfft~` and a
 `delwrite~` loop of one block, and the refusals (an `fft~` in a canvas of length 100, `N` = 2). DoD as BT4.
 
-*Built (BT5a: the FFT family in a region; BT5b is `framp~`, `tabread4~`, `expr~`).* `fft~`, `ifft~`, `rfft~`, `rifft~` inside a
+*Built (BT5a: the FFT family in a region; BT5b1 follows, BT5b2 is `tabsend~` / `tabwrite~`, `expr~`, `tabread4~`).* `fft~`, `ifft~`, `rfft~`, `rifft~` inside a
 `block~ N [overlap]` canvas are units of the canvas's own graph, over `N` points (Pd: the kernel length is the canvas's block,
 `src/d_fft.c:102-141`). `build_plan` splits the resolver's units: those whose canvas lies strictly below a region's canvas
 (`region::strictly_within`; a canvas whose owner chain the front end did not record is refused, not guessed) belong to that
@@ -546,9 +546,48 @@ mode under `fft-float`). A canvas without a transform keeps BT4's single loop, b
   `noise~` read by the transform and directly 192.56 / 136.74, `p283j` the region beside the direct `osc~` and an outer 64-point
   pair 197.78 / 136.83, `p283k` `block~ 512 2` with `fft~ -> ifft~` 332.34 / 138.44. No row needs binary64 in pdlang mode.
 - **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a transform in a canvas whose `N` is not a power of two
-  (`block~ 192`, `384`: Pd's own error and zero output), below 64 (`block~ 32`, the block's own refusal), `framp~` (and `tabread4~`,
-  `tabsend~`, `tabreceive~`, `expr~`: not in the class set), a float or message into a transform in the canvas (the existing rule
+  (`block~ 192`, `384`: Pd's own error and zero output), below 64 (`block~ 32`, the block's own refusal), `tabread4~`, `tabsend~`,
+  `expr~` and the other classes outside the set, a float or message into a transform in the canvas (the existing rule
   and text), and, as before, a reblocking `switch~`, a reblocked canvas inside another, an `osc~` / `phasor~` at overlap above 1.
+
+*Built (BT5b1: `sqrt~`, `clip~`, `framp~` and a read-only `tabreceive~` in a region).* The region's class set (`region_signal_ok`,
+`unit/region.rs`) is `switch~`'s plus `sqrt~`, `clip~` and `tabreceive~`; `switch.rs` keeps its own list, so a `switch~` canvas
+moves nowhere. `sqrt~` and `clip~` are per-sample and stateless: the inner loop's `eval_node` runs them as it does outside a region
+(no new IR). `framp~` is a unit over the canvas's block (`region_unit_ok`: the transforms and `framp~`); `framp_body` takes `UnitCall::n`
+for Pd's `n2 = N / 2` (bins `1 ..= N/2 - 2`, `1 / n2^2` before the square root, zeros elsewhere), and a patch holding `framp~` keeps
+the binary64 transforms in pdlang mode as before. Unlike the transforms, `framp~` needs no power of two.
+- **`tabreceive~`: index and cap.** Pd copies the first `min(points, n)` points of the table each run and writes zeros after them,
+  `n` the canvas's block length. The resolver now gives `Signal::TabRecv` its canvas's block length (`tabsig::tabrecv_block`: 64
+  outside every region, `N` strictly inside one by the front end's owner chain), `tabrecv_sample` caps the read at it, and the
+  region's loop seeds the memo cell `TABRECV_TICK_KEY` with the sample's index in the window (`0..N`, a `sitofp` of the loop
+  counter, only when the graph holds a `tabreceive~`) as the outer per-sample body does with 0..63. No ctx word is added
+  (`docs/STATE-ABI.md` is unchanged).
+- **The lifted refusal.** `pd_tabrecv` refused every `tabreceive~` of a patch holding any reblocking `block~` / `switch~`; it now
+  refuses only the box it cannot place: a root-canvas `block~`, a reblocking `switch~`, a `block~` that is not a region, or a
+  `tabreceive~` whose canvas has no owner chain recorded to the root. A region's `tabreceive~` and one outside every reblocked
+  canvas lower (a plain canvas beside a region reads 64 points). A patch holding a block unit no longer refuses a read-only
+  `tabreceive~` (`bgm_units`): a table a `tabsend~` or `tabwrite~` writes keeps that refusal.
+- **Control layer.** `check_sig_subpatch` (`pdlang-control`, `control/classes.rs`) refuses a `tabreceive~` in a signal sub-patch with
+  hvcc's order text in every mode; libpd / pdlang mode lifts it for a `tabreceive~` in the canvas of a reblocking `block~` or in a
+  canvas with no signal let of its own, in a patch with no `tabsend~` (the patch of the cycle's evidence,
+  `control-tabreceive-subpatch.patch`).
+- **`clip~` in the pd modes.** Pd's `clip~` takes both bounds from `A_DEFFLOAT` arguments (`src/d_math.c:26`), so a missing bound
+  is 0: no argument gives zeros and one argument `lo` limits to `[lo, 0]`. The lowering used hvcc's upper default 1 in every mode
+  (a mismatch of -3 dB for no argument, measured against libpd outside a region too); the pd modes now default to 0. Pd's
+  `x < lo ? lo : x > hi ? hi : x` equals the min / max pair only while `lo <= hi`, so a pd-mode `clip~` with a lower bound above
+  the upper one (`clip~ 0.25`) is refused by name.
+- **Measured** (`blockunit-pd`, 13 `p284` rows, `harness/testdata/blockunit-cycle279/`, worst channel dB vs libpd, libpd mode /
+  pdlang mode, every row line-exact): `p284a` `sqrt~` of a squared signal at `block~ 512` inf / inf, `p284b` `sqrt~` of negative
+  samples inf / inf, `p284c` `clip~ -0.5 0.5` of a loud oscillator at `block~ 256` inf / inf, `p284d` `clip~` with no argument
+  inf / inf, `p284e` `rfft~ -> framp~` at `block~ 512` 149.19 / 149.19, `p284f` at `block~ 1024 2` 147.33 / 147.33, `p284g`
+  `framp~ -> rifft~` 171.96 / 171.96, `p284h` a 512-point Hann table at `block~ 512` inf / inf, `p284i` the table at `block~ 1024`
+  (zeros after it) inf / inf, `p284j` a table of 100 points at `block~ 256` inf / inf, `p284k` no argument inf / inf, `p284l` a
+  region and a plain canvas reading one table inf / inf, `p284m` `clip~ -0.5` at `block~ 512 2` inf / inf. The `framp~` rows sit
+  below inf by the amplitude outlet's `sqrt` (libpd.a's vectorised `rsqrtps`, as in `p244`) and are equal in the two modes.
+- **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a `tabreceive~` over a table a `tabsend~`, a `tabwrite~` or a
+  control `tabwrite` / `array set` writes (the region's own refusals, BT5b2), a pd-mode `clip~` with its lower bound above the
+  upper one, a float or message into a region's `clip~` (the existing rule and text), and the classes of BT5b2 (`tabsend~`,
+  `tabwrite~`, `expr~`, `tabread4~`) by the `block~` refusal, as before.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
