@@ -91,7 +91,7 @@ fn is_switch(n: &pdparse::Node) -> bool {
 
 /// Pd's `switch~` arguments (`block_set`, `d_ugen.c:169-221`) that do not reblock under a 64-sample parent: block
 /// size 0 (the parent's) or 64, overlap 0 or 1 (`overlap < 1` -> 1), up-sampling 0 or 1 (`<= 0` -> 1), offset 0.
-fn args_ok(n: &pdparse::Node) -> bool {
+pub(super) fn args_ok(n: &pdparse::Node) -> bool {
     let ok = |i: usize, allowed: &[f64]| match n.args.get(i) {
         None => true,
         Some(Arg::Num(v)) => allowed.contains(v),
@@ -194,57 +194,15 @@ fn is_block(n: &pdparse::Node) -> bool {
     n.kind == NodeKind::Object && n.name == "block~"
 }
 
-/// A node with a signal inlet or outlet that is not a `block~` / `switch~` box: an object whose class name ends in `~`
-/// (a kept `inlet~` / `outlet~` included) other than `samplerate~`, whose ports are all control.
-fn is_signal_object(n: &pdparse::Node) -> bool {
-    n.kind == NodeKind::Object
-        && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
-        && !matches!(n.name.as_str(), "block~" | "switch~" | "samplerate~")
-}
-
-/// Is the node of canvas `k` in the canvas tree below canvas `c` (or `c` itself)? A canvas whose owner chain the front
-/// end did not record (not the root, not in `Patch::hv_tree`) may be anywhere, so it counts as below.
-fn below_or_unknown(p: &Patch, k: usize, c: usize) -> bool {
-    let mut at = k;
-    loop {
-        if at == c || c == 0 {
-            return true;
-        }
-        match p.hv_tree.get(&at) {
-            Some((parent, _)) if *parent != at => at = *parent,
-            _ => return at != 0,
-        }
-    }
-}
-
-/// libpd / pdlang mode: a `block~` that reblocks (arguments [`args_ok`] does not accept) over a canvas, or a canvas
-/// below it, that holds a signal object. Pd delays such a canvas's signal output by N - 64 samples and runs its
-/// objects at the other block size, which pdlang does not model. The lowest-numbered signal object is named. A
-/// reblocking `switch~` is refused earlier, by [`SWITCH_ARGS_REFUSAL`], whatever its canvas holds.
+/// libpd / pdlang mode: a `block~` that reblocks (arguments [`args_ok`] does not accept) is lowered as a region
+/// (`unit/region.rs`) when it is a static sub-patch canvas of the signal classes [`SWITCH_SIGNAL_OK`] with an `outlet~`;
+/// every other shape is refused there, naming the `block~` and the cause (a canvas holding another signal object names
+/// the lowest-numbered one). A reblocking `switch~` is refused earlier, by [`SWITCH_ARGS_REFUSAL`], whatever its canvas
+/// holds.
 fn check_reblocking(p: &Patch) -> Result<(), String> {
     for b in p.nodes.iter().filter(|n| is_block(n)) {
-        if args_ok(b) {
-            continue;
-        }
-        let c = canvas_of(b.index);
-        let sig = p
-            .nodes
-            .iter()
-            .filter(|n| is_signal_object(n) && below_or_unknown(p, canvas_of(n.index), c))
-            .min_by_key(|n| n.index);
-        if let Some(s) = sig {
-            // A kept `inlet~` / `outlet~` carries an internal name ("@let inlet~"): show the class the patch spells.
-            let shown = s
-                .name
-                .strip_prefix("@let ")
-                .unwrap_or(&s.name)
-                .split(' ')
-                .next()
-                .unwrap_or(&s.name);
-            return Err(err(
-                b,
-                &format!("{} `{}` (node {})", BLOCK_REBLOCK_REFUSAL, shown, s.index),
-            ));
+        if !args_ok(b) {
+            super::unit::region::check(p, b)?;
         }
     }
     Ok(())

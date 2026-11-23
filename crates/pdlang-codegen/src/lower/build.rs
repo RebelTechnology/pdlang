@@ -1026,9 +1026,37 @@ fn bgm_feedback_close(
             let u = srp.units.borrow()[fb.unit_inputs.len()];
             let n_in = patch
                 .node(u)
-                .and_then(|n| super::unit::unit_class(patch, &n.name))
+                .and_then(|n| super::unit::unit_class_at(patch, n))
                 .map_or(0, |c| c.n_in);
             let mut ins = Vec::new();
+            // A reblocked canvas (`unit/region.rs`): the parent's signal into each `inlet~` (zero when unconnected, as in
+            // Pd), then the inner tree of each `outlet~` (the canvas's own wiring; zero when nothing feeds it).
+            if let Some(sh) = patch
+                .node(u)
+                .and_then(|n| super::unit::region::shape_of(patch, n))
+            {
+                for idx in sh.ins.iter().chain(sh.outs.iter()) {
+                    let wired = patch
+                        .edges
+                        .iter()
+                        .any(|e| e.dst_node == *idx && e.dst_inlet == 0);
+                    ins.push(if wired {
+                        resolve_signal(
+                            patch,
+                            *idx,
+                            0,
+                            &mut oscs_order,
+                            &mut lops_order,
+                            &mut noises_order,
+                            &srp,
+                        )?
+                    } else {
+                        Signal::Sig(*idx, 0.0)
+                    });
+                }
+                fb.unit_inputs.push(ins);
+                continue;
+            }
             for e in 0..n_in {
                 ins.push(resolve_signal(
                     patch,

@@ -25,6 +25,7 @@
 pub(in crate::lower) mod ext;
 mod fft;
 mod framp;
+pub(in crate::lower) mod region;
 
 use super::abi::{emit_block_loop, SampleGraph, SegRole};
 use super::{
@@ -71,6 +72,8 @@ pub(in crate::lower) enum UnitBody {
     Emitted(UnitBodyFn),
     /// A C external (`unit/ext.rs`): one `pdlang_ext_perform(instance)` call.
     External,
+    /// A reblocked canvas (`unit/region.rs`): the rings and the inner loop of [`UnitInst::region`].
+    Region,
 }
 
 /// What a unit class is: its signal inlets and outlets and its body.
@@ -106,6 +109,17 @@ pub(in crate::lower) fn unit_class(patch: &Patch, name: &str) -> Option<UnitClas
             body: UnitBody::External,
         }),
     }
+}
+
+/// The unit class the box `node` is: a region (`block~ N` over a sub-patch canvas) or the class its name names.
+pub(in crate::lower) fn unit_class_at(
+    patch: &Patch,
+    node: &pdlang_front::pdparse::Node,
+) -> Option<UnitClass> {
+    if patch.compat.follows_pd() && region::is_region_block(node) {
+        return region::class_of(patch, node);
+    }
+    unit_class(patch, &node.name)
 }
 
 /// The identity unit: the output vector is the input vector.
@@ -161,6 +175,8 @@ pub(in crate::lower) struct UnitInst {
     /// numbered by the position of their box among all the patch's external boxes in node order, the order
     /// `pdlang_init` creates them in and the number a queue `ExtCall` of the same box carries.
     pub(in crate::lower) ext_inst: Option<usize>,
+    /// The inner graph of a reblocked canvas ([`UnitBody::Region`]), `None` for every other unit.
+    pub(in crate::lower) region: Option<region::Body>,
 }
 
 /// What one segment's loop does beyond the roots every segment shares.
@@ -291,10 +307,21 @@ pub(in crate::lower) fn build_plan(
         };
     let mut units: Vec<UnitInst> = Vec::new();
     let (mut n_in, mut n_out) = (0, 0);
-    for &node in nodes {
-        let name = patch.node(node).map(|n| n.name.as_str()).unwrap_or("");
-        let class = unit_class(patch, name)
+    for (ui, &node) in nodes.iter().enumerate() {
+        let nd = patch.node(node);
+        let name = nd.map(|n| n.name.as_str()).unwrap_or("");
+        let class = nd
+            .and_then(|n| unit_class_at(patch, n))
             .ok_or_else(|| format!("{} (node {}) is not a block unit", name, node))?;
+        // A region's resolved inputs are its inlets' signals followed by its outlets' inner trees.
+        let region = match (class.body, nd) {
+            (UnitBody::Region, Some(b)) => {
+                let sh = region::shape_of(patch, b)
+                    .ok_or_else(|| format!("`block~` (node {}) is not a region", node))?;
+                Some(region::Body::new(&sh, inputs[ui][class.n_in..].to_vec()))
+            }
+            _ => None,
+        };
         units.push(UnitInst {
             node,
             level: 0,
@@ -303,6 +330,7 @@ pub(in crate::lower) fn build_plan(
             in_base: n_in,
             out_base: n_out,
             ext_inst: None,
+            region,
         });
         n_in += class.n_in;
         n_out += class.n_out;
@@ -329,9 +357,10 @@ pub(in crate::lower) fn build_plan(
     // The level of a unit is one more than the deepest unit its inputs read.
     let reads: Vec<Vec<usize>> = inputs
         .iter()
-        .map(|ins| {
+        .zip(&units)
+        .map(|(ins, u)| {
             let mut v = Vec::new();
-            for s in ins {
+            for s in ins.iter().take(u.class.n_in) {
                 unit_reads(s, &mut v);
             }
             v
@@ -383,7 +412,7 @@ pub(in crate::lower) fn build_plan(
             }
         } else {
             for (i, u) in units.iter().enumerate().filter(|(_, u)| u.level == s) {
-                for (e, sig) in inputs[i].iter().enumerate() {
+                for (e, sig) in inputs[i].iter().take(u.class.n_in).enumerate() {
                     w.segs[s].feeds.push((u.in_base + e, sig.clone()));
                     w.visit(sig, s);
                 }
@@ -450,6 +479,20 @@ pub(in crate::lower) fn alloc_bufs<'ctx>(
     }
     for t in 0..plan.n_taps {
         dl.taps.push(one(format!("tap{}", t)));
+    }
+    for u in &plan.units {
+        if let Some(b) = &u.region {
+            let r = dl.regions.len();
+            dl.regions.push(region::alloc(
+                ctx,
+                builder,
+                st,
+                r,
+                u.class.n_in,
+                u.class.n_out,
+                b.n,
+            )?);
+        }
     }
     Ok(())
 }
@@ -560,6 +603,17 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             let ins = &env.dl.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
             let outs = &env.dl.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
             match (inst.class.body, inst.ext_inst) {
+                (UnitBody::Region, _) => {
+                    let r = plan.units[..u]
+                        .iter()
+                        .filter(|x| x.region.is_some())
+                        .count();
+                    let body = inst
+                        .region
+                        .as_ref()
+                        .expect("a region unit has its inner graph");
+                    region::emit(env, body, &env.dl.regions[r], ins, outs);
+                }
                 (UnitBody::Emitted(body), _) => body(&UnitCall {
                     ctx,
                     module: env.module,

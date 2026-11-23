@@ -2567,6 +2567,15 @@ pub(super) fn emit_ctx_process<'ctx>(
         unit_in: dl.unit_in.iter().map(|p| remap(*p)).collect(),
         unit_out: dl.unit_out.iter().map(|p| remap(*p)).collect(),
         taps: dl.taps.iter().map(|p| remap(*p)).collect(),
+        regions: dl
+            .regions
+            .iter()
+            .map(|r| super::unit::region::RegionRt {
+                slot: remap(r.slot),
+                ins: r.ins.iter().map(|p| remap(*p)).collect(),
+                outs: r.outs.iter().map(|p| remap(*p)).collect(),
+            })
+            .collect(),
     };
     if let Some(plan) = g.unit {
         // A patch with block units: per tick, the cut segments with the unit calls between them.

@@ -639,6 +639,8 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) unit_in: Vec<PointerValue<'ctx>>,
     pub(super) unit_out: Vec<PointerValue<'ctx>>,
     pub(super) taps: Vec<PointerValue<'ctx>>,
+    /// The ring state of each reblocked canvas (`lower/unit/region.rs`), in the order of the plan's region units.
+    pub(super) regions: Vec<super::unit::region::RegionRt<'ctx>>,
 }
 
 /// What one `vd~` needs in the per-sample body (cycle 33): its table's buffer,
