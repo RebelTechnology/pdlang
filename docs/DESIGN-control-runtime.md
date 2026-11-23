@@ -2479,13 +2479,20 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    a source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
 
-   A `block~` that reblocks (the same arguments `SWITCH_ARGS_REFUSAL` lists) is refused by the same pass
-   (`check_reblocking`, `BLOCK_REBLOCK_REFUSAL`, naming the box and one signal object below it) when its canvas or a
-   canvas below it holds a signal object (a class name ending in `~` other than `block~` / `switch~` / `samplerate~`, a
-   kept `inlet~` / `outlet~` included; a canvas whose owner chain the front end did not record counts as below):
-   Pd delays such a canvas's output by N - 64 samples (`block_prolog` / `block_epilog`, `vinlet_doprolog` /
-   `voutlet_doepilog`), which pdlang does not model; over control objects only, or with arguments that keep 64, it is
-   lowered as before, and hvcc mode (which ignores `block~`) is untouched.
+   A `block~` that reblocks (the same arguments `SWITCH_ARGS_REFUSAL` lists) is checked by the same pass
+   (`check_reblocking`, which calls `unit/region.rs`'s `check`) when its canvas or a canvas below it holds a signal object
+   (a class name ending in `~` other than `block~` / `switch~` / `samplerate~`, a kept `inlet~` / `outlet~` included; a
+   canvas whose owner chain the front end did not record counts as below). Pd delays such a canvas's output by N - 64
+   samples (`block_prolog` / `block_epilog`, `vinlet_doprolog` / `voutlet_doepilog`); pdlang lowers it as a **region**
+   (`docs/DESIGN-block-unit.md` 2.4, BT4) when the canvas is a sub-patch whose signal objects are `osc~` `phasor~`
+   `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~` and its own `inlet~` / `outlet~`, N is a multiple of 64 and at least
+   64, the overlap is 1, 2 or 4 with a hop N / overlap of at least 64, and there is an `outlet~`. The rest is refused,
+   each text naming the `block~` and the cause: a root-canvas `block~`, a size that is not a multiple of 64 (32, 100),
+   an overlap of 3 or 8, a hop below 64, resampling, an offset, a `set` or any message into the `block~`, two `block~` /
+   `switch~` in one canvas, a reblocked canvas inside another, a float or message into an object of the canvas, a
+   canvas without an `outlet~`, and any other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one).
+   Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
+   `block~`) is untouched.
 
 Evidence: `35ea9b65:harness/evidence/switch-cycle155/RESULTS.md` (the p155 probes vs libpd, the `vanobj-pd` leg of `full`, the
 always-on mutant, the unit tests `crates/pdlang-codegen/src/lower/switch_cycle155_tests.rs`).
