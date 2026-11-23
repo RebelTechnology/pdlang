@@ -6,21 +6,22 @@
 //! `tabreceive~`; hvcc mode keeps its refusal; a patch with no `tabreceive~` holds no tick cell.
 use crate::lower::*;
 
-const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
+pub(super) const MODES: [pdparse::CompatMode; 2] =
+    [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
-fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
+pub(super) fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
     p.compat = mode;
     p
 }
 
 /// The table's points: distinct values, none 0 (exact in f32).
-fn points(n: usize) -> Vec<f32> {
+pub(super) fn points(n: usize) -> Vec<f32> {
     (1..=n).map(|i| i as f32 * 0.25).collect()
 }
 
 /// An `#X array NAME N` graph sub-patch holding [`points`].
-fn array(name: &str, n: usize) -> String {
+pub(super) fn array(name: &str, n: usize) -> String {
     let vals: Vec<String> = points(n).iter().map(|v| format!("{}", v)).collect();
     format!(
         "#N canvas 0 0 1 1 (subpatch) 0;\n#X array {name} {n} float 0;\n#A 0 {};\n#X restore 0 0 graph;\n",
@@ -48,7 +49,7 @@ fn plain(n: usize) -> String {
 
 /// dac~ channel 0 of `text` in `mode` at `sr` over `total` samples, in host buffers of `part` samples; `msg`: a host
 /// float `v` into `r host` that lands at sample `k` of the stream.
-fn run(
+pub(super) fn run(
     text: &str,
     mode: pdparse::CompatMode,
     sr: f64,
@@ -105,7 +106,7 @@ fn window(n: usize, j: usize) -> f32 {
     }
 }
 
-fn assert_bits(got: &[f32], want: &[f32], what: &str) {
+pub(super) fn assert_bits(got: &[f32], want: &[f32], what: &str) {
     assert_eq!(got.len(), want.len(), "{what}");
     if let Some(i) = (0..got.len()).find(|i| got[*i].to_bits() != want[*i].to_bits()) {
         panic!("{what}: sample {i}: jit {} model {}", got[i], want[i]);
@@ -217,7 +218,7 @@ fn a_patch_with_no_tabreceive_holds_no_tick_cell() {
     }
 }
 
-fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
+pub(super) fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
     let ctx = Context::create();
     let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).err();
     e.unwrap_or_else(|| panic!("lowered: {text}"))

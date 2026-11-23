@@ -4149,16 +4149,6 @@ pub(in crate::lower) fn pd_tabrecv(
                 ),
             ));
         }
-        if w >= pdparse::SUB_BASE || src.index >= pdparse::SUB_BASE {
-            return Err(refuse(
-                src,
-                &format!(
-                    "table `{}` is written by `tabwrite~` (node {}) and copied by a `tabreceive~` where one of them is in a \
-                     sub-patch: only a `tabwrite~` and a `tabreceive~` of the top-level canvas are lowered together",
-                    name, w
-                ),
-            ));
-        }
         if block != 64 {
             return Err(refuse(
                 src,
@@ -4167,6 +4157,16 @@ pub(in crate::lower) fn pd_tabrecv(
                      (a `block~` region): Pd's receiver there copies the first {} points of the table once a run of the \
                      region, which the writer's 64-sample ticks do not stage; not lowered",
                     name, w, block, block
+                ),
+            ));
+        }
+        if w >= pdparse::SUB_BASE || src.index >= pdparse::SUB_BASE {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is written by `tabwrite~` (node {}) and copied by a `tabreceive~` where one of them is in a \
+                     sub-patch: only a `tabwrite~` and a `tabreceive~` of the top-level canvas are lowered together",
+                    name, w
                 ),
             ));
         }
@@ -4466,3 +4466,7 @@ mod tabreceive_cycle239_tests;
 #[cfg(test)]
 #[path = "tabsend_cycle240_tests.rs"]
 mod tabsend_cycle240_tests;
+
+#[cfg(test)]
+#[path = "tabrecv_written_tests.rs"]
+mod tabrecv_written_tests;
