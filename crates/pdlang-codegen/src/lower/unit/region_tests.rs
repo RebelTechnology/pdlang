@@ -332,7 +332,7 @@ fn a_region_without_an_outlet_is_refused() {
 #[test]
 fn a_signal_class_outside_the_region_set_is_named() {
     for mode in MODES {
-        for class in ["lop~ 100", "bang~", "print~ x", "tabsend~ t", "framp~"] {
+        for class in ["lop~ 100", "bang~", "print~ x", "tabsend~ t", "tabwrite~ t"] {
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",
                 &format!(
@@ -631,5 +631,267 @@ fn the_largest_block_builds_with_its_work_vectors_in_the_ctx() {
             mode
         );
         assert!(ir.contains("reg0_scratch"), "{:?}", mode);
+    }
+}
+
+/// `sig~ SIG -> pd r -> dac~` (both channels), the sub-patch `inlet~ -> OBJ -> outlet~` with `block~ BLOCK`.
+fn through(sig: &str, obj: &str, block: &str) -> String {
+    text(
+        &format!("#X obj 10 10 sig~ {};\n", sig),
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 {};\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            obj, block
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+    )
+}
+
+#[test]
+fn sqrt_and_clip_run_over_the_window() {
+    // The per-sample classes without state: the same arithmetic as outside a region, delivered `N - 64` frames late.
+    // (Pd's `clip~` takes a missing bound as 0, so no argument limits to [0, 0] and one argument to [lo, 0]).
+    let cases: [(&str, &str, f32); 6] = [
+        ("4", "sqrt~", 2.0),
+        ("-4", "sqrt~", 0.0),
+        ("3", "clip~ -0.5 0.5", 0.5),
+        ("-3", "clip~ -0.5 0.5", -0.5),
+        ("0.7", "clip~", 0.0),
+        ("-0.7", "clip~ -0.5", -0.5),
+    ];
+    for mode in MODES {
+        for (sig, obj, want) in cases {
+            let (l, r) = render(&through(sig, obj, "block~ 128"), mode, 256);
+            assert!(
+                l[64..].iter().all(|v| (v - want).abs() < 1e-3),
+                "{:?} {} of {}: {:?}",
+                mode,
+                obj,
+                sig,
+                &l[60..70]
+            );
+            assert_eq!(l, r);
+        }
+    }
+}
+
+#[test]
+fn a_clip_with_its_lower_bound_above_the_upper_one_is_refused() {
+    // Pd's `x < lo ? lo : x > hi ? hi : x` is not the min / max pair there, so the pd modes name it.
+    for mode in MODES {
+        for obj in ["clip~ 0.25", "clip~ 0.5 -0.5"] {
+            let e = refusal(&through("1", obj, "block~ 128"), mode);
+            assert!(e.contains("above its upper bound"), "{} {}", obj, e);
+        }
+    }
+}
+
+#[test]
+fn a_float_into_a_region_clip_is_refused() {
+    // A float into `clip~`'s bound inlets would retune it at a tick the window's loop does not reach.
+    let t = text(
+        "#X obj 10 10 sig~ 1;\n",
+        "#X obj 10 10 inlet~;\n#X obj 10 40 clip~ -0.5 0.5;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 128;\n\
+         #X msg 100 40 0.25;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 1 1;\n",
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+    );
+    for mode in MODES {
+        let t = t.as_str();
+        let e = refusal(t, mode);
+        assert!(e.contains("`block~` (node"), "{}", e);
+        assert!(e.contains("float or message into `clip~`"), "{}", e);
+    }
+}
+
+/// `osc~ HZ -> pd r -> dac~` (left channel), the sub-patch `inlet~ -> rfft~ -> framp~` with the frequency outlet on
+/// `outlet~` and `block~ N`.
+fn framp_region(hz: &str, n: usize) -> String {
+    text(
+        &format!("#X obj 10 10 osc~ {};\n", hz),
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X obj 10 70 framp~;\n#X obj 10 100 outlet~;\n\
+             #X obj 100 10 block~ {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n\
+             #X connect 2 0 3 0;\n",
+            n
+        ),
+        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+    )
+}
+
+#[test]
+fn framp_runs_over_the_block_length() {
+    // The frequency outlet of a spectrum over N points: bins `1 ..= N/2 - 2` hold the estimate, which for an oscillator
+    // between bins is its frequency in bins (`hz N / 48000`); every other sample is 0 (`src/d_fft.c:362-398`).
+    for mode in MODES {
+        for (hz, n) in [(3100.0f64, 128usize), (1234.0, 512), (5000.0, 1024)] {
+            let (l, _) = render(&framp_region(&format!("{}", hz), n), mode, 3 * n);
+            let win = &l[2 * n..3 * n];
+            let bin = (hz * n as f64 / 48000.0) as f32;
+            assert_eq!(win[0], 0.0, "{:?} N={}", mode, n);
+            assert!(
+                win[n / 2 - 1..].iter().all(|v| *v == 0.0),
+                "{:?} N={}: the upper half is zero",
+                mode,
+                n
+            );
+            let near = (bin as usize - 1..=bin as usize + 2).any(|i| (win[i] - bin).abs() < 0.2);
+            assert!(near, "{:?} N={}: want {} in {:?}", mode, n, bin, win);
+        }
+    }
+}
+
+/// `pd r` holding `inlet~`-less `tabreceive~ ARGS -> outlet~` with `block~ N`, a table `tt` of `len` points on the top
+/// canvas (the points of `tab_points`), into `dac~`.
+fn tab_region(args: &str, n: usize, len: usize) -> String {
+    let pts: Vec<String> = tab_points(len).iter().map(|v| format!("{}", v)).collect();
+    text(
+        "",
+        &format!(
+            "#X obj 10 10 tabreceive~ {};\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ {};\n#X connect 0 0 1 0;\n",
+            args, n
+        ),
+        &format!(
+            "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#N canvas 0 0 1 1 (subpatch) 0;\n\
+             #X array tt {} float 1;\n#A 0 {};\n#X restore 0 0 graph;\n",
+            len,
+            pts.join(" ")
+        ),
+    )
+}
+
+/// The table's points: distinct, none 0, exact in f32.
+fn tab_points(n: usize) -> Vec<f32> {
+    (1..=n).map(|i| i as f32 * 0.25).collect()
+}
+
+/// A `tabreceive~` in a region copies the first `min(points, N)` points of its table a window and zeros after them.
+/// The control layer's refusal of a signal sub-patch's `tabreceive~` (`control/classes.rs`) stands in this tree until the
+/// patch of the loop's evidence lifts it for a region's canvas, so these run with `--ignored` on that patch.
+#[test]
+#[ignore = "needs the control layer to take a tabreceive~ in a region's canvas (evidence control-tabreceive-subpatch.patch)"]
+fn a_region_tabreceive_copies_min_of_points_and_the_block() {
+    for mode in MODES {
+        for (n, len) in [(128usize, 200usize), (128, 128), (128, 100), (256, 64)] {
+            let (l, r) = render(&tab_region("tt", n, len), mode, 3 * n);
+            let win = &l[2 * n..3 * n];
+            let pts = tab_points(len);
+            for (s, v) in win.iter().enumerate() {
+                let want = if s < len.min(n) { pts[s] } else { 0.0 };
+                assert_eq!(*v, want, "{:?} N={} points={} sample {}", mode, n, len, s);
+            }
+            assert_eq!(l, r);
+        }
+        // no argument: Pd's empty array name, zeros
+        let (l, _) = render(&tab_region("", 128, 16), mode, 384);
+        assert!(l.iter().all(|v| *v == 0.0), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_tabreceive_takes_the_block_length_of_its_canvas() {
+    use super::super::eval::tabsig::tabrecv_block;
+    for mode in MODES {
+        // in the region of `block~ 128`: 128; in the root canvas beside it: 64
+        let p = parsed(&tab_region("tt", 128, 200), mode);
+        let tr = p.node(SUB_BASE).expect("tabreceive~ of the region");
+        assert_eq!(tr.name, "tabreceive~");
+        assert_eq!(tabrecv_block(&p, tr).ok(), Some(128), "{:?}", mode);
+        let beside = text(
+            "#X obj 10 10 tabreceive~ tt;\n",
+            "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n",
+            "#X obj 10 130 dac~;\n#X connect 0 0 2 0;\n",
+        );
+        let p = parsed(&beside, mode);
+        let tr = p.node(0).expect("tabreceive~ of the root canvas");
+        assert_eq!(tabrecv_block(&p, tr).ok(), Some(64), "{:?}", mode);
+        // a root-canvas `block~ 128` reblocks the whole patch: the box is named
+        let root = "#N canvas 0 0 450 300 12;\n#X obj 10 10 tabreceive~ tt;\n#X obj 100 10 block~ 128;\n#X obj 10 130 dac~;\n\
+                    #X connect 0 0 2 0;\n";
+        let p = parsed(root, mode);
+        let tr = p.node(0).unwrap();
+        let b = tabrecv_block(&p, tr).expect_err("the root block~ is named");
+        assert_eq!(b.name, "block~", "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_region_tabreceive_of_a_written_table_is_refused_by_name() {
+    // A table a `tabsend~`, a `tabwrite~` or a control `tabwrite` writes keeps its refusal for a region's `tabreceive~`,
+    // naming the writer.
+    use super::super::eval::tabsig::pd_tabrecv;
+    let base = |extra: &str| {
+        text(
+            "#X obj 10 10 sig~ 1;\n",
+            "#X obj 10 10 tabreceive~ tt;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 128;\n#X connect 0 0 1 0;\n",
+            &format!(
+                "#X obj 10 130 dac~;\n#X connect 1 0 2 0;\n#N canvas 0 0 1 1 (subpatch) 0;\n#X array tt 8 float 1;\n\
+                 #A 0 1 2 3 4 5 6 7 8;\n#X restore 0 0 graph;\n{}",
+                extra
+            ),
+        )
+    };
+    let cases = [
+        (
+            "a `tabsend~`",
+            base("#X obj 10 50 tabsend~ tt;\n"),
+            "`tabsend~` (node",
+        ),
+        (
+            "a `tabwrite~`",
+            base("#X obj 10 50 tabwrite~ tt;\n"),
+            "written at run time",
+        ),
+    ];
+    for mode in MODES {
+        for (what, t, why) in &cases {
+            let p = parsed(t, mode);
+            let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
+            let e = pd_tabrecv(&p, tr, &[]).expect_err(what);
+            assert!(
+                e.contains("`tabreceive~`") && e.contains(why),
+                "{:?} {}: {}",
+                mode,
+                what,
+                e
+            );
+        }
+        // a control `tabwrite` / `array set` writes it at run time: the queue plan's cell names the table
+        let p = parsed(&base(""), mode);
+        let tr = p.node(SUB_BASE).unwrap();
+        let e = pd_tabrecv(&p, tr, &[("tt".to_string(), 0, 8)]).expect_err("written by control");
+        assert!(
+            e.contains("`tabreceive~`") && e.contains("control `tabwrite`"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
+    // `tabwrite~` and `tabread4~` (a writer, an interpolating reader) are still outside the set, named as before.
+    for mode in MODES {
+        for class in ["tabwrite~ t", "tabread4~ t", "expr~ $v1", "osc~ 100"] {
+            let overlap = if class.starts_with("osc~") { " 2" } else { "" };
+            let t = text(
+                "#X obj 10 10 sig~ 1;\n",
+                &format!(
+                    "#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 256{};\n#X obj 10 90 {};\n\
+                     #X connect 0 0 1 0;\n",
+                    overlap, class
+                ),
+                "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            );
+            let e = refusal(&t, mode);
+            let name = class.split(' ').next().unwrap();
+            assert!(e.contains("`block~` (node"), "{}", e);
+            assert!(
+                e.contains(&format!("`{}` (node {})", name, SUB_BASE + 3)),
+                "{}: {}",
+                class,
+                e
+            );
+        }
     }
 }

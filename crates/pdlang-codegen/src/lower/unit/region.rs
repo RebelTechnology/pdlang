@@ -19,11 +19,11 @@
 //! (`unit.rs`): a segment is a per-sample loop over the `N` samples, a unit runs its `N`-point kernel on `N`-word
 //! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
 
+use super::super::eval::tabsig::TABRECV_TICK_KEY;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
     entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch, PointerValue, Signal,
 };
-use super::super::eval::tabsig::TABRECV_TICK_KEY;
 use super::fft::{elem, for_range, load_f, store_f};
 use super::{unit_out_key, TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
