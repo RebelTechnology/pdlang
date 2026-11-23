@@ -4143,6 +4143,10 @@ each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdl
 right-inlet value in the unit, `delay 0.3 1 sec`, `metro 0.05 1 sec` and `metro 1 0.1 permsec` stepped through a counter,
 `timer 100 msec` / `timer 1 sec` with the bang and bang2 inlets, two clocks of different units in the same tick order,
 and two static-schedule rows. `pdctlfix_cycle138_tests.rs` pins the accepted and the still-refused lists and the static,
-queue, metro and timer paths.
+queue, metro and timer paths. `harness/testdata/units-cycle275/` (548 of 548 in both pd modes): 12 probes (p277) with the
+clock started by a host message (`.events.txt` at block starts), each inf dB and line-exact in libpd and pdlang mode: a host
+float and a bang into a `delay`'s left inlet (`sec`, `min`), the right inlet then a bang (`persec`), a re-arm by a second bang
+and by a second float (`msec`), `stop` before the firing, a host float 1 / 0 / 3 into a `metro` (`sec`) and its right inlet
+changing the period (`sec`, `msec`), a `timer`'s left and right bangs (`msec`, `persec`), and a row with no print.
 
 
