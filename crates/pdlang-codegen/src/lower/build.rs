@@ -299,6 +299,9 @@ pub(super) fn front_end_passes(
     }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = pdlang_control::control::insert_cyclone_cmp_vars(&cyc);
+    // libpd / pdlang mode: a float into a `clip~`'s main inlet 0 (no signal there) is that inlet's scalar, a `sig~`. Before
+    // the rewrite below, so control edges into the bounds compose with it.
+    let cyc = pdlang_control::control::expand_clip_main_controls(&cyc);
     // Cycle 95 (B70): a `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
     let cyc = pdlang_control::control::expand_clip_controls(&cyc);
     // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.

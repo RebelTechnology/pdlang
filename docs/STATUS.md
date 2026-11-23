@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 281
+Last updated: cycle 282
 
 ## Legend
 
@@ -118,7 +118,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` | table write (message-driven, one writer per table) | subset | inf | inf |
 | `tabosc4~` | wavetable oscillator (hvcc: linear over n - 2 segments; Pd: a table of 2^k + 3 points) | subset | inf | inf |
 | `tabplay~` | table playback (message-driven, readers first in Pd's DSP order; Pd's class in hvcc mode too) | subset | pd only | pd only |
-| `tabreceive~` | table copy (a read-only table's first 64 points each tick, N in a `block~ N` canvas, or one `tabsend~` writes) | subset | pd only | pd only |
+| `tabreceive~` | table copy (first 64 points a tick, N in a `block~ N` canvas; read-only or one `tabsend~` / `tabwrite~` writes) | subset | pd only | pd only |
 | `tabsend~` | table write (the first 64 samples a tick, N in a `block~ N` canvas, over a table only `tabreceive~` reads) | subset | pd only | pd only |
 | `switch~` | canvas DSP on / off (no reblocking) | subset | pd only | pd only |
 | `expr~` | signal expression | subset | trace | trace |
@@ -477,7 +477,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabreceive~` as Pd's d_array.c over a read-only table: the first min(points, 64) each tick, zeros after, no argument zeros, split ticks | PASS |
 | `tabreceive~` over a read-only table in a `block~ N` canvas: the first min(points, N) each window, zeros after, a plain canvas beside it reads 64 | PASS |
 | `tabreceive~` over a read-only table in a signal sub-patch of a patch with no `tabsend~`: the first min(points, 64) each tick | PASS |
-| `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a `tabwrite~` writes it | refused |
+| `tabreceive~` over a table one top-level message-driven `tabwrite~` writes after it in Pd's DSP order: the table as at the tick's start | PASS |
+| `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
 | `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its canvas, a `tabwrite~` or a control `tabwrite` writes | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
@@ -497,6 +498,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `block~` in pd modes: root, N not 64k, overlap 3, hop < 64, resampling, offset, `set`, nested, `tabwrite~` `tabread4~`, FFT at N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (`clip~ 0.25`, one argument) | refused |
+| `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |
+| A message into the main inlet of `clip~` in hvcc mode, of `wrap~` `abs~`, or beside a signal edge; a `clip~` in a sub-patch or `block~` region | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
 | `array` in libpd / pdlang mode: a run-time resize value, `-k`, a relayed re-target, a run-time `get` range, a written `get` over 255 points | refused |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |

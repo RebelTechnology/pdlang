@@ -1246,6 +1246,101 @@ pub fn expand_lop_controls(patch: &Patch) -> Patch {
     p
 }
 
+/// libpd / pdlang mode: a `clip~` whose main (signal) inlet 0 takes message edges only. Pd's `clip~` is
+/// `CLASS_MAINSIGNALIN`, so a float sent to inlet 0 is that inlet's scalar, which Pd copies into a full vector every tick
+/// (`d_ugen.c` `dsp_add_scalarcopy`): exactly the output of a `sig~` holding the float. The rewrite is the one
+/// [`expand_lop_controls`] makes for `lop~`: a message-driven `sig~ 0` takes the control edges and feeds the inlet, which
+/// the queue already drives. It runs before [`expand_clip_controls`], so control edges into inlets 1 / 2 then compose with
+/// it (a signal into inlet 0, control into the bounds). Only a `clip~` of the top-level canvas is rewritten: hvcc mode,
+/// an inlet 0 with a signal edge, a message box that is not a single float (a `bang` or a symbol is a Pd error at
+/// `clip~`), a `clip~` in a sub-patch or a `block~` region, and every other signal-only class keep their diagnostics; a
+/// patch with no such `clip~` is returned unchanged.
+pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
+    if !patch.compat.follows_pd() {
+        return patch.clone();
+    }
+    let sig_src = |i: usize| {
+        patch
+            .node(i)
+            .map(|n| is_signal_obj(n) && !ctl_outlet_class(patch, n))
+            .unwrap_or(false)
+    };
+    let todo: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "clip~")
+        // The top-level canvas only: a `clip~` in a sub-patch or a `block~` region keeps its refusal.
+        .filter(|n| n.index < crate::pdparse::SUB_BASE)
+        .filter(|n| {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+                .collect();
+            // A message box that is not one float (a `bang`, a symbol, a list) is a Pd error at `clip~` ("no method for
+            // ..."), which a `sig~` would swallow: it keeps the refusal.
+            let float_only = |i: usize| match patch.node(i) {
+                Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg" => {
+                    s.body.len() == 1 && s.body[0].parse::<f64>().is_ok()
+                }
+                _ => true,
+            };
+            !ins.is_empty()
+                && ins
+                    .iter()
+                    .all(|e| !sig_src(e.src_node) && float_only(e.src_node))
+        })
+        .map(|n| n.index)
+        .collect();
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    // The new box belongs to the top-level canvas, like the `clip~` it feeds.
+    let first = p
+        .nodes
+        .iter()
+        .filter(|n| n.index < crate::pdparse::SUB_BASE)
+        .map(|n| n.index + 1)
+        .max()
+        .unwrap_or(0);
+    for (next, clip) in (first..).zip(todo) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == clip && e.dst_inlet == 0)
+            .cloned()
+            .collect();
+        p.edges
+            .retain(|e| !(e.dst_node == clip && e.dst_inlet == 0));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: clip,
+            dst_inlet: 0,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&clip).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
 /// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
 /// forms pdlang lowers as pd2hv does.
 /// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the

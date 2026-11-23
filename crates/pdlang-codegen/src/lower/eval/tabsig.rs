@@ -1138,7 +1138,7 @@ fn tabw_writer(
             n.kind == NodeKind::Object
                 && matches!(
                     n.name.as_str(),
-                    "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~"
+                    "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
                 )
                 && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
         })
@@ -3920,13 +3920,15 @@ pub(in crate::lower) fn tabrecv_block<'a>(
     }
 }
 
-/// A `tabreceive~`'s table: its load-time points and the node of the `tabsend~` that writes it, if one ([`pd_tabrecv`]).
-type RecvTable = (Rc<[f32]>, Option<usize>);
+/// A `tabreceive~`'s table: its load-time points, the node of the `tabsend~` that writes it, if one, and the message-driven
+/// `tabwrite~` that writes it, if one (its slot, [`WriterSlot`]); never both writers ([`pd_tabrecv`]).
+type RecvTable = (Rc<[f32]>, Option<usize>, WriterSlot);
 
-/// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it, and the `tabsend~` node that writes it, if one:
-/// `Ok(Some((points, sender)))` for a patch table that nothing writes or that one `tabsend~` writes, `Ok(None)` for a box
-/// with no argument (Pd's empty array name: it outputs zeros and posts no error), or the refusal naming `tabreceive~` and
-/// why the shape is not lowered. `mtabs` is the queue plan's run-time-written tables.
+/// The table a pd-mode `tabreceive~` copies each tick, as Pd loads it, and the node that writes it, if one:
+/// `Ok(Some((points, sender, writer)))` for a patch table that nothing writes, that one `tabsend~` writes (`sender`) or
+/// that one message-driven top-level `tabwrite~` writes after the receiver in Pd's DSP order (`writer`), `Ok(None)` for a
+/// box with no argument (Pd's empty array name: it outputs zeros and posts no error), or the refusal naming `tabreceive~`
+/// and why the shape is not lowered. `mtabs` is the queue plan's run-time-written tables.
 pub(in crate::lower) fn pd_tabrecv(
     patch: &Patch,
     src: &pdparse::Node,
@@ -4077,9 +4079,28 @@ pub(in crate::lower) fn pd_tabrecv(
             ));
         }
     }
-    if let Some((n, why)) =
-        writer_of_skip(patch, &name, &sender.into_iter().collect::<Vec<_>>(), false)
-    {
+    // The message-driven `tabwrite~` boxes that name the table: the one writer lowered below, beside the receiver (a
+    // `tabwrite~` that nothing starts writes nothing and stays a writer `writer_of_skip` refuses).
+    let tabwrites: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            pdlang_control::control::q_tabw_target(patch, n)
+                && n.args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if *s == name))
+        })
+        .map(|n| n.index)
+        .collect();
+    if let Some((n, why)) = writer_of_skip(
+        patch,
+        &name,
+        &sender
+            .into_iter()
+            .chain(tabwrites.iter().copied())
+            .collect::<Vec<_>>(),
+        false,
+    ) {
         let also = match sender {
             Some(s) => format!(
                 ", besides `tabsend~` (node {}): two writers of one table are not lowered",
@@ -4104,15 +4125,65 @@ pub(in crate::lower) fn pd_tabrecv(
             ),
         ));
     }
-    // `table_of` reads the patch's `#X array` / `table` as Pd sizes and fills it; a `tabwrite~` writer was refused above.
-    let (data, writer) = table_of_skip(patch, src, &name, &[], sender)?;
-    if writer.is_some() {
+    if let (Some(s), Some(w)) = (sender, tabwrites.first()) {
         return Err(refuse(
             src,
-            &format!("table `{}` is written by a `tabwrite~`", name),
+            &format!(
+                "table `{}` is written by `tabsend~` (node {}) and by `tabwrite~` (node {}): two writers of one table are \
+                 not lowered",
+                name, s, w
+            ),
         ));
     }
-    Ok(Some((data, sender)))
+    // `table_of` reads the patch's `#X array` / `table` as Pd sizes and fills it, and finds the one `tabwrite~` writer
+    // (refusing a second one, and a writer Pd runs before this receiver: `tabw_writer` checks the DSP order).
+    let (data, writer) = table_of_skip(patch, src, &name, &[], sender)?;
+    if let Some((w, disc)) = writer {
+        if disc != 0.0 {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is written by `tabwrite~` (node {}) after a `set` re-targets it (the table a `set` names \
+                     is not copied by a `tabreceive~`)",
+                    name, w
+                ),
+            ));
+        }
+        if block != 64 {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is written by `tabwrite~` (node {}) and copied by a `tabreceive~` in a canvas of {} samples \
+                     (a `block~` region): Pd's receiver there copies the first {} points of the table once a run of the \
+                     region, which the writer's 64-sample ticks do not stage; not lowered",
+                    name, w, block, block
+                ),
+            ));
+        }
+        if w >= pdparse::SUB_BASE || src.index >= pdparse::SUB_BASE {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` is written by `tabwrite~` (node {}) and copied by a `tabreceive~` where one of them is in a \
+                     sub-patch: only a `tabwrite~` and a `tabreceive~` of the top-level canvas are lowered together",
+                    name, w
+                ),
+            ));
+        }
+        if data.len() < block {
+            return Err(refuse(
+                src,
+                &format!(
+                    "table `{}` of {} points is written by `tabwrite~` (node {}) and copied by a `tabreceive~`: a table \
+                     shorter than the block (Pd zero-pads the copy) is not lowered over a written table",
+                    name,
+                    data.len(),
+                    w
+                ),
+            ));
+        }
+    }
+    Ok(Some((data, sender, writer)))
 }
 
 /// Whether the `tabsend~` `sender` runs before the `tabreceive~` `recv` of its table in Pd's DSP chain (a tick of the
@@ -4395,3 +4466,7 @@ mod tabreceive_cycle239_tests;
 #[cfg(test)]
 #[path = "tabsend_cycle240_tests.rs"]
 mod tabsend_cycle240_tests;
+
+#[cfg(test)]
+#[path = "tabrecv_written_tests.rs"]
+mod tabrecv_written_tests;
