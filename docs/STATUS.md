@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 280
+Last updated: cycle 281
 
 ## Legend
 
@@ -463,7 +463,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` as Pd's tabwrite_tilde_set: a constant `set NAME` re-targets the writer among the patch's tables, from the next block | PASS |
 | `tabwrite~` as Pd's arrayvec_set: a run-time `set $k` re-targets and stops the writer; an id no table binds posts no such array once | PASS |
-| `tabwrite~` in libpd / pdlang mode: writer before a reader, a float `set`, two writers, a control `tabread`, a float in, in a sub-patch | refused |
+| `tabwrite~` in libpd / pdlang mode: writer before a reader, a float `set`, two writers, a control `tabread`, a float in | refused |
+| `tabwrite~` `tabread~` `tabread4~` in a plain signal sub-patch, read before written: the sub-patch sorts as one box of its parent | PASS |
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |
 | `tabosc4~` phase inlet as Pd's tabosc4_tilde_ft1: a float sets the phase at the next tick start, the last one wins, any value | PASS |
 | `tabosc4~` float frequency over a `tabwrite~`-written table, readers first: the float is its scalar, a source in Pd's DSP order | PASS |
@@ -475,7 +476,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` in hvcc mode as Pd's class (D124): messages and done bang at tick starts, over hvcc's tables; 12 rows >= 90 dB vs libpd | PASS |
 | `tabreceive~` as Pd's d_array.c over a read-only table: the first min(points, 64) each tick, zeros after, no argument zeros, split ticks | PASS |
 | `tabreceive~` over a read-only table in a `block~ N` canvas: the first min(points, N) each window, zeros after, a plain canvas beside it reads 64 | PASS |
-| `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a signal-let sub-patch | refused |
+| `tabreceive~` over a read-only table in a signal sub-patch of a patch with no `tabsend~`: the first min(points, 64) each tick | PASS |
+| `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a `tabwrite~` writes it | refused |
 | `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its canvas, a `tabwrite~` or a control `tabwrite` writes | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |

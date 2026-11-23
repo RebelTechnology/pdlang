@@ -646,6 +646,42 @@ both creation orders. What each reader sees:
   both pd modes: no diagnostic; neither is a signal object, and the region's message check fires only when a connection reaches
   a box). A message into any box of the canvas keeps the refusal "a float or message into `X` ... inside the reblocked canvas".
 
+*BT5b3 Design (a table class in a plain signal sub-patch; the order Pd gives, measured).* A plain `pd` sub-patch (no
+`block~`) is one object of its parent's DSP sort; the question was where its chain runs among the parent's objects. Measured on
+libpd (`plibpd.py`, 48 rows, the evidence dir's `stageA/`: `gen_order.py` writes them, `decode.py` reads `pd.f32`): table `T`
+of 64 or 200 points, all -1 at load, `tabwrite~ T` fed by `phasor~ 10` (sample `f` holds `f / 4800`) and started by a `loadbang`
+bang, a reader (`tabreceive~`, `tabread~` over `phasor~ -> *~ n`, `tabread4~`) into `dac~`; `-1` in the output is a point the
+writer had not stored when the reader read it.
+- **A sub-patch with no signal let sorts at its `#N canvas` line.** The writer's `phasor~ 10 -> tabwrite~` in `pd w` (a control
+  `inlet` for the bang), the reader in the root: with the sub-patch box created BEFORE the reader's boxes the reader runs first (tick 0
+  all 64 samples `-1`, from tick 1 the written points; a 200-point table read by a ramp shows `-1` for the points the writer
+  has not reached: ticks 0-2 all 64, tick 3 nine of them); with the box created AFTER the reader's the writer runs first (tick 0
+  holds the written points, no `-1` ever). The same table written and read in the root gives the same two outputs, row for row
+  (`root_*_wfirst` = `wsub_*_subfirst`, `root_*_wafter` = `wsub_*_subafter`, all of `tabreceive~`, `tabread~`, `tabread4~`, both
+  sizes). Pd sorts from the last created object, so the later created one runs first among sources.
+- **The reader in the sub-patch** (an `outlet~` to the root `dac~`, the root writer's boxes created before / after the sub-patch box)
+  gives the same output again (`rsub_*`): the sub-patch box is a source at its creation place, whichever side holds the table class.
+- **A sub-patch with a signal let** is not a source: it runs where its input does. `pd w { inlet, inlet~ -> tabwrite~ }` fed by a
+  root `phasor~ 10` created before the reader's boxes: the reader first (`wsubsig_*_srcfirst`); after them: the writer first. A
+  reader `inlet~ -> tabread~ -> outlet~` fed by a root ramp created after the writer's boxes: the reader first
+  (`rsubsig_*_rampafter`); before them: the writer first.
+  This is what `delay::pd_dsp_order_nested` already sorts (a child box is one object; its chain is added where the sort schedules it),
+  so no order code moved: `tabw_writer` asks `pd_dsp_order_tab` for the writer's and the readers' places, as at the root.
+- **Built:** the writer-in-a-sub-patch refusal of `tabw_writer` (`w.index >= SUB_BASE`) is gone; `control/classes.rs` lets `tabwrite~`,
+  `tabread~` and `tabread4~` through the signal-sub-patch order-class check in the pd modes (`pd_ordered_tab_class`: the lowering
+  orders them), and a `tabreceive~` too when no `tabsend~` is in the patch (it copies a table nothing writes, or `pd_tabrecv`
+  refuses the table). Every shape with the reader first lowers at **inf dB** in both pd modes (rows `p286a` .. `p286n` of `vanobj-pd`,
+  `harness/testdata/subtab-cycle281/`: 64, 200 and 1000 points, `tabread~` / `tabread4~`, a writer or a reader in a sub-patch, signal lets,
+  two readers, a writer two sub-patches deep, a metro re-starting the writer, a `tabreceive~` over a read-only table in a sub-patch
+  with lets). hvcc mode keeps its refusal byte for byte.
+- **Refused by name:** the writer sorted before its reader (`wsub_*_subafter`, `rsub_*_wafter`, ...), the pd-mode refusal of backlog `41da4592` /
+  B112 (a): the reader sees the whole tick's writes, which the per-sample body cannot produce. Not lifted for a sub-patch writer:
+  the block-unit machinery has no body for a table writer (`unit_class` names the FFT family, a region and the C externals; a
+  `tabwrite~` would need its own `UnitBody` and a staging of the tick's stores), so nothing was built at 120 dB. The text now adds, for a
+  writer in a sub-patch, the measured order above. A `tabreceive~` over a table a `tabwrite~` writes keeps its refusal
+  (`pd_tabrecv`: "written at run time"), in the root as in a sub-patch; `tabosc4~`, `tabplay~`, `throw~` and `catch~` keep the
+  signal-sub-patch order-class text.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
