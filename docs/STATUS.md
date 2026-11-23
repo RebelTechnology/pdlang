@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 277
+Last updated: cycle 278
 
 ## Legend
 
@@ -487,8 +487,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a bang, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
-| `block~ N [overlap]` in libpd / pdlang mode over a sub-patch of `osc~` `phasor~` `noise~` `sig~` and the binops: N - 64 delay, overlap-add | PASS |
-| `block~` in pd modes: root, size not a multiple of 64, overlap 3, hop < 64, resampling, offset, `set`, nested, other classes, osc~ at overlap > 1 | refused |
+| `block~ N [overlap]` in libpd / pdlang mode over `osc~` `phasor~` `noise~` `sig~`, binops, the FFT family over N points: N - 64 delay, overlap-add | PASS |
+| `block~` in pd modes: root, N not 64k, overlap 3, hop < 64, resampling, offset, `set`, nested, `framp~` and other classes, FFT with N not 2^k | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
 | `array` in libpd / pdlang mode: a run-time resize value, `-k`, a relayed re-target, a run-time `get` range, a written `get` over 255 points | refused |
 | `tabwrite` `array set` as Pd's d_array.c / x_array.c at run time, read by `tabread` / `array size`; `tabread`'s int-cast index clamp | PASS |

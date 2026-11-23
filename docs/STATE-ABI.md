@@ -638,6 +638,23 @@ class in `pdlang_block_info`):
   advances `t`. The output is Pd's: the input `N - 64` samples late, the overlapping windows added. The inner objects'
   own state (an `osc~` phase) lives in the ctx as for any `osc~` and advances `N` samples a run. No `n % 64` rule beyond the
   unit patch's own (below); a region adds no import.
+
+  **A region that holds a transform** (`fft~`, `ifft~`, `rfft~`, `rifft~` inside the canvas, over its `N` points, `N` a power
+  of two) cuts its inner graph as the patch's own is cut: a per-sample loop over the `N` samples per segment, each unit's
+  kernel between two loops on whole `N`-word vectors. `K` counts the canvas's units in the order the walk reached them, `T` its
+  taps, `R` the region as above. The buffers are written in full before they are read (no `pdlang_init` zeroing); none exists
+  for a region without a transform:
+
+  | Slot | Words | Holds |
+  |---|---|---|
+  | `reg<R>_u<K>_in<E>` | `N` | the window's input vector `E` of inner unit `K`, written by the segment that feeds it |
+  | `reg<R>_u<K>_out<P>` | `N` | output vector `P` of inner unit `K`, written by its kernel, read by every later segment that uses it |
+  | `reg<R>_tap<T>` | `N` | an inner node one segment evaluates and a later segment also reads (a `noise~` read by a transform and by an outlet): evaluated once, stored at the sample's place in the window, seeded into the later segment's memo |
+  | `reg<R>_scratch` | `2 N` (binary32 kernel), `4 N` (binary64) for `fft~` / `ifft~` / `rfft~`; `2 N` more for `rifft~` | the transforms' work vectors (in the patch's own 64-point tick they are a stack array), shared by the canvas's units, which run one after another; a canvas with no transform has none. At `N` = 4096 and binary64 `rifft~` it is 24576 words (96 KB) |
+
+  The units of the canvas are not units of the patch's own cut: an `rfft~` in the canvas and another beside it (64 points) are
+  two different units. A region's transform reads its inputs from the window of the canvas's own graph, so it adds the
+  `N - 64` delay once, with the region's, not again.
 - **`n % 64 == 0`.** A unit patch's `pdlang_process(ctx, out, n)` processes whole ticks only: a call with any other `n`
   writes nothing and changes no state (a later multiple-of-64 call is unaffected). A host that calls in other sizes
   needs the staging of a later step. `n = 0` is a no-op.

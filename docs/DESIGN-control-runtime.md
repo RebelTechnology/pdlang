@@ -2485,13 +2485,18 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    canvas whose owner chain the front end did not record counts as below). Pd delays such a canvas's output by N - 64
    samples (`block_prolog` / `block_epilog`, `vinlet_doprolog` / `voutlet_doepilog`); pdlang lowers it as a **region**
    (`docs/DESIGN-block-unit.md` 2.4, BT4) when the canvas is a sub-patch whose signal objects are `osc~` `phasor~`
-   `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~` and its own `inlet~` / `outlet~`, N is a multiple of 64 and at least
-   64, the overlap is 1, 2 or 4 with a hop N / overlap of at least 64, and there is an `outlet~`. The rest is refused,
+   `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`, the transforms `fft~` `ifft~` `rfft~` `rifft~` and its own
+   `inlet~` / `outlet~`, N is a multiple of 64 and at least 64, the overlap is 1, 2 or 4 with a hop N / overlap of at
+   least 64, and there is an `outlet~`. A transform in the canvas runs over the canvas's N points, as Pd's kernel does
+   (`src/d_fft.c:102-141`, BT5a): the inner graph is cut around it into per-sample loops over the window with the
+   N-point kernel between them, and a transform in a canvas whose N is not a power of two (Pd's "fft: blocksize (N) not
+   a power of 2" error and zero output) is refused. The rest is refused,
    each text naming the `block~` and the cause: a root-canvas `block~`, a size that is not a multiple of 64 (32, 100),
    an overlap of 3 or 8, a hop below 64, resampling, an offset, a `set` or any message into the `block~`, two `block~` /
    `switch~` in one canvas, a reblocked canvas inside another, a float or message into an object of the canvas, a
    canvas without an `outlet~`, an `osc~` / `phasor~` where the overlap is above 1 (Pd's canvas then runs at overlap
-   times the sample rate), and any other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one).
+   times the sample rate), and any other signal class (`BLOCK_REBLOCK_REFUSAL`, naming the lowest-numbered one:
+   `framp~` is one).
    Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
    `block~`) is untouched.
 
