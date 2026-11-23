@@ -349,10 +349,11 @@ pub(in crate::lower) fn build_plan(
                 let sh = region::shape_of(patch, b)
                     .ok_or_else(|| format!("`block~` (node {}) is not a region", node))?;
                 let trees = inputs[ui][class.n_in..].to_vec();
-                let inner: Vec<usize> =
-                    (0..nodes.len()).filter(|&j| owner(j) == Some(ui)).collect();
-                let plan =
-                    inner_plan(patch, nodes, &classes, &inputs, &inner, &trees, float, sh.n)?;
+                let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
+                    .filter(|&j| owner(j) == Some(ui))
+                    .map(|j| (nodes[j], classes[j], inputs[j].as_slice()))
+                    .collect();
+                let plan = inner_plan(patch, &members, &trees, (float, sh.n))?;
                 Some(region::Body::new(&sh, trees, plan))
             }
             _ => None,
@@ -502,27 +503,24 @@ fn segment(
     Ok((w.segs, n_taps))
 }
 
-/// The cut of the units inside one reblocked canvas (`idx` indexes `nodes`, `classes` and `inputs`), whose sinks are the
-/// canvas's `outlet~` trees: `None` for a canvas without a unit, which its own per-sample loop evaluates whole.
+/// The cut of the units inside one reblocked canvas (`members`: each unit's node, class and input signals), whose sinks
+/// are the canvas's `outlet~` trees `trees`, over `n` samples with kernels of `float`: `None` for a canvas without a
+/// unit, which its own per-sample loop evaluates whole.
 fn inner_plan(
     patch: &Patch,
-    nodes: &[usize],
-    classes: &[Option<UnitClass>],
-    inputs: &[Vec<Signal>],
-    idx: &[usize],
+    members: &[(usize, Option<UnitClass>, &[Signal])],
     trees: &[Signal],
-    float: KernelFloat,
-    n: usize,
+    (float, n): (KernelFloat, usize),
 ) -> Result<Option<UnitPlan>, String> {
-    if idx.is_empty() {
+    if members.is_empty() {
         return Ok(None);
     }
     let (mut n_in, mut n_out) = (0, 0);
     let mut units = Vec::new();
-    for &j in idx {
-        let class = classes[j].ok_or_else(|| format!("node {} is not a block unit", nodes[j]))?;
+    for &(node, class, _) in members {
+        let class = class.ok_or_else(|| format!("node {} is not a block unit", node))?;
         units.push(UnitInst {
-            node: nodes[j],
+            node,
             level: 0,
             class,
             float,
@@ -534,7 +532,7 @@ fn inner_plan(
         n_in += class.n_in;
         n_out += class.n_out;
     }
-    let ins: Vec<&[Signal]> = idx.iter().map(|&j| inputs[j].as_slice()).collect();
+    let ins: Vec<&[Signal]> = members.iter().map(|m| m.2).collect();
     let sinks: Vec<&Signal> = trees.iter().collect();
     let (segs, n_taps) = segment(patch, &mut units, &ins, &sinks)?;
     let scratch_words = units

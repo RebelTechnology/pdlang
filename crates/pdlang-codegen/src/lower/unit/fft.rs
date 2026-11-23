@@ -47,8 +47,7 @@ pub(in crate::lower) fn rfft_body(call: &UnitCall<'_, '_>) {
         call.module,
         call.builder,
         call.float,
-        call.n,
-        call.scratch,
+        (call.n, call.scratch),
         call.ins[0],
         [call.outs[0], call.outs[1]],
     );
@@ -61,8 +60,7 @@ pub(in crate::lower) fn rifft_body(call: &UnitCall<'_, '_>) {
         call.module,
         call.builder,
         call.float,
-        call.n,
-        call.scratch,
+        (call.n, call.scratch),
         [call.ins[0], call.ins[1]],
         call.outs[0],
     );
@@ -394,8 +392,7 @@ pub(in crate::lower) fn emit_rfft<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     float: KernelFloat,
-    n: usize,
-    scratch: Option<PointerValue<'ctx>>,
+    (n, scratch): (usize, Option<PointerValue<'ctx>>),
     input: PointerValue<'ctx>,
     outs: [PointerValue<'ctx>; 2],
 ) {
@@ -461,8 +458,7 @@ pub(in crate::lower) fn emit_rifft<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     float: KernelFloat,
-    n: usize,
-    scratch: Option<PointerValue<'ctx>>,
+    (n, scratch): (usize, Option<PointerValue<'ctx>>),
     ins: [PointerValue<'ctx>; 2],
     out: PointerValue<'ctx>,
 ) {
