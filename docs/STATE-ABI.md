@@ -651,6 +651,7 @@ class in `pdlang_block_info`):
   | `reg<R>_u<K>_out<P>` | `N` | output vector `P` of inner unit `K`, written by its kernel, read by every later segment that uses it |
   | `reg<R>_tap<T>` | `N` | an inner node one segment evaluates and a later segment also reads (a `noise~` read by a transform and by an outlet): evaluated once, stored at the sample's place in the window, seeded into the later segment's memo |
   | `reg<R>_scratch` | `2 N` (binary32 kernel), `4 N` (binary64) for `fft~` / `ifft~` / `rfft~`; `2 N` more for `rifft~` | the transforms' work vectors (in the patch's own 64-point tick they are a stack array), shared by the canvas's units, which run one after another; a canvas with no transform has none. At `N` = 4096 and binary64 `rifft~` it is 24576 words (96 KB) |
+  | `reg<R>_tabring<K>` | `N` | a `tabreceive~` of the canvas that Pd's sort runs before the `tabsend~` writing its table: the sender's input at each sample of the window (a `PD_BIGORSMALL` sample as 0), read at the same index at the next run; loaded with the table's points at `pdlang_init`; absent when every receiver runs after its sender |
 
   The units of the canvas are not units of the patch's own cut: an `rfft~` in the canvas and another beside it (64 points) are
   two different units. A region's transform reads its inputs from the window of the canvas's own graph, so it adds the
