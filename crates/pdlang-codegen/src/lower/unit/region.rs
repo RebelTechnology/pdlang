@@ -167,11 +167,15 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         v.sort_unstable();
         v
     };
+    let (ins, outs) = (lets(pdparse::SIG_LET_IN), lets(pdparse::SIG_LET_OUT));
+    if ins.is_empty() && outs.is_empty() {
+        return None;
+    }
     Some(Shape {
         n,
         period,
-        ins: lets(pdparse::SIG_LET_IN),
-        outs: lets(pdparse::SIG_LET_OUT),
+        ins,
+        outs,
     })
 }
 
@@ -201,7 +205,9 @@ pub(in crate::lower) fn class_of(patch: &Patch, node: &pdparse::Node) -> Option<
 /// length of the whole patch).
 pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String> {
     let c = canvas_of(b.index);
-    let outside = p
+    // A canvas that holds no signal object (control objects and `samplerate~` only) runs no signal at the other block
+    // size: its `block~` is not a region and keeps the rules of `samplerate~`.
+    let signal: Vec<&pdparse::Node> = p
         .nodes
         .iter()
         .filter(|n| {
@@ -209,10 +215,18 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 && (n.name.ends_with('~') || pdparse::is_sig_let(&n.name))
                 && !matches!(n.name.as_str(), "block~" | "switch~" | "samplerate~")
                 && within(p, canvas_of(n.index), c)
-                && (c == 0
-                    || !(REGION_SIGNAL_OK.contains(&n.name.as_str())
-                        || n.name == pdparse::SIG_LET_IN
-                        || n.name == pdparse::SIG_LET_OUT))
+        })
+        .collect();
+    if signal.is_empty() {
+        return Ok(());
+    }
+    let outside = signal
+        .iter()
+        .filter(|n| {
+            c == 0
+                || !(REGION_SIGNAL_OK.contains(&n.name.as_str())
+                    || n.name == pdparse::SIG_LET_IN
+                    || n.name == pdparse::SIG_LET_OUT)
         })
         .min_by_key(|n| n.index);
     if let Some(s) = outside {
@@ -286,8 +300,11 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
             ));
         }
     }
-    let sh = shape_of(p, b).ok_or_else(|| err(b, "not a region"))?;
-    if sh.outs.is_empty() {
+    if !p
+        .nodes
+        .iter()
+        .any(|n| n.name == pdparse::SIG_LET_OUT && canvas_of(n.index) == c)
+    {
         return Err(err(
             b,
             "a reblocking `block~` canvas without an `outlet~` is not built (its output is nothing to deliver)",

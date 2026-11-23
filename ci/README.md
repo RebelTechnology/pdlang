@@ -222,8 +222,9 @@ In order, each leg failing the tier:
   per armed tick, line-exact with libpd's) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
   needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
-- **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) on
-  `harness/testdata/blockunit-cycle243/probes` (`BLOCKUNIT_PD_PROBES`), at least 8 rows per prefix, in
+- **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) and
+  the reblocked canvases `block~ N [overlap]` (`lower/unit/region.rs`, prefix `p280`) on
+  `harness/testdata/blockunit-cycle243/probes` and `harness/testdata/blockunit-cycle277/probes` (`BLOCKUNIT_PD_PROBES`), at least 8 rows per prefix, in
   libpd and pdlang mode. Every row audible, line-exact in its print trace, at least 120 dB vs libpd
   (`BLOCKUNIT_PD_BAR`) and not below the dB `harness/baselines/blockunit-pd-<mode>.txt` holds for it
   (`inf` held: inf). `vanobj-pd`'s inf bar does not fit: pdlang mode's kernel is binary32 (the
