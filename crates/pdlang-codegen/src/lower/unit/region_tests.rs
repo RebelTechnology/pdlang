@@ -867,10 +867,134 @@ fn a_region_tabreceive_of_a_written_table_is_refused_by_name() {
 }
 
 #[test]
+fn expr_runs_over_the_window() {
+    // `expr~` is per-sample code without state: the same arithmetic as outside a region, delivered `N - 64` frames late.
+    // A constant expression (no `$v`) is its constant on every sample. The `N - 64` frames before the input arrives are
+    // the expression of the input's zeros (`log(0)` is -inf, so J09's form starts at -inf). The expected values are the
+    // f32 results of the formulas (the tolerance covers the binary32 rounding of the chain).
+    let cases: [(&str, &str, f32, f32); 4] = [
+        ("0.5", "expr~ $v1 * $v1 + 1", 1.0, 1.25),
+        (
+            "4",
+            "expr~ 50 + 20 * log($v1)/log(10)",
+            f32::NEG_INFINITY,
+            62.041,
+        ),
+        ("3", "expr~ 0.25", 0.25, 0.25),
+        ("-2", "expr~ $v1 * 3 - 1", -1.0, -7.0),
+    ];
+    for mode in MODES {
+        for (sig, obj, at_zero, want) in cases {
+            let (l, r) = render(&through(sig, obj, "block~ 128"), mode, 256);
+            assert!(
+                l[64..].iter().all(|v| (v - want).abs() < 1e-3),
+                "{:?} {} of {}: {:?}",
+                mode,
+                obj,
+                sig,
+                &l[60..70]
+            );
+            assert!(l[..64].iter().all(|v| *v == at_zero), "{:?} {}", mode, obj);
+            assert_eq!(l, r);
+        }
+    }
+}
+
+/// Two constants into the region's two `inlet~`s, `OBJ` over them, `outlet~`s: the top boxes are `sig~ a` (node 0),
+/// `sig~ b` (node 1), the region (node 2), `dac~` (node 3).
+fn two_inlets(a: &str, b: &str, obj: &str, block: &str, outs: usize) -> String {
+    let outlets: String = (0..outs)
+        .map(|k| format!("#X obj 10 {} outlet~;\n", 70 + 30 * k))
+        .collect();
+    let wires: String = (0..outs)
+        .map(|k| format!("#X connect 2 {} 3 {};\n", k, k))
+        .collect();
+    text(
+        &format!("#X obj 10 10 sig~ {};\n#X obj 80 10 sig~ {};\n", a, b),
+        &format!(
+            "#X obj 10 10 inlet~;\n#X obj 80 10 inlet~;\n#X obj 10 40 {};\n{}#X obj 100 100 {};\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 2 1;\n{}",
+            obj,
+            outlets,
+            block,
+            (0..outs)
+                .map(|k| format!("#X connect 2 {} {} 0;\n", k, 3 + k))
+                .collect::<String>()
+        ),
+        &format!(
+            "#X obj 10 130 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n{}",
+            wires
+        ),
+    )
+}
+
+#[test]
+fn expr_with_several_signal_inlets_and_outlets_runs_over_the_window() {
+    // `$v1`, `$v2` from two `inlet~`s, three of them, and a `;`-separated box with one outlet~ per expression.
+    for mode in MODES {
+        let (l, _) = render(
+            &two_inlets("0.5", "4", "expr~ $v1 * $v2", "block~ 128", 1),
+            mode,
+            256,
+        );
+        assert!(l[64..].iter().all(|v| (v - 2.0).abs() < 1e-6), "{:?}", mode);
+        let (l, _) = render(
+            &two_inlets("2", "3", "expr~ $v1 + 1 \\; $v2 * 10", "block~ 256", 2),
+            mode,
+            512,
+        );
+        // the first expression of the zeros before the input arrives is 1
+        assert!(l[..192].iter().all(|v| *v == 1.0), "{:?}", mode);
+        assert!(l[192..].iter().all(|v| (v - 3.0).abs() < 1e-6), "{:?}", mode);
+        // the second outlet is the second expression (`dac~` right is wired to region outlet 1)
+        let (_, r) = render(
+            &two_inlets("2", "3", "expr~ $v1 + 1 \\; $v2 * 10", "block~ 256", 2),
+            mode,
+            512,
+        );
+        assert!(r[..192].iter().all(|v| *v == 0.0), "{:?}", mode);
+        assert!(r[192..].iter().all(|v| (v - 30.0).abs() < 1e-6), "{:?}", mode);
+    }
+}
+
+#[test]
+fn expr_over_an_overlapped_window_is_added_per_window() {
+    // `expr~ $v1 + 0.5` at `block~ 256 2`: two windows cover each frame once the first delivers, so the step settles at
+    // twice the expression (1.5); before it the windows hold the expression of the zeros (0.5).
+    for mode in MODES {
+        let (l, _) = render(
+            &through("0.25", "expr~ $v1 + 0.5", "block~ 256 2"),
+            mode,
+            1024,
+        );
+        assert_eq!(l[0], 0.5, "{:?}", mode);
+        assert_eq!(l[1023], 1.5, "{:?}", mode);
+    }
+}
+
+#[test]
+fn an_expr_with_a_control_inlet_is_still_refused_in_a_region() {
+    // `$f` / `$i` inlets are not built outside a region either: the root's text, naming the box.
+    for mode in MODES {
+        for obj in ["expr~ $f1 + $v2", "expr~ $i1 + $v2"] {
+            let e = refusal(&through("1", obj, "block~ 128"), mode);
+            assert!(
+                e.contains("`expr~` (node")
+                    && e.contains("a `$f` / `$i` (control) inlet of an `expr~` is not built"),
+                "{:?} {}: {}",
+                mode,
+                obj,
+                e
+            );
+        }
+    }
+}
+
+#[test]
 fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
     // `tabwrite~` and `tabread4~` (a writer, an interpolating reader) are still outside the set, named as before.
     for mode in MODES {
-        for class in ["tabwrite~ t", "tabread4~ t", "expr~ $v1", "osc~ 100"] {
+        for class in ["tabwrite~ t", "tabread4~ t", "osc~ 100"] {
             let overlap = if class.starts_with("osc~") { " 2" } else { "" };
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",

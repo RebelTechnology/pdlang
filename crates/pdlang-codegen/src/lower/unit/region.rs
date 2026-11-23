@@ -33,7 +33,7 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// `eval_node` lowers (`sqrt~`, `clip~`) and `tabreceive~`, which reads the sample's index in the window
 /// ([`TABRECV_TICK_KEY`]) and whose shapes the resolver checks (`tabsig::pd_tabrecv`).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
-    SWITCH_SIGNAL_OK.contains(&name) || matches!(name, "sqrt~" | "clip~" | "tabreceive~")
+    SWITCH_SIGNAL_OK.contains(&name) || matches!(name, "sqrt~" | "clip~" | "tabreceive~" | "expr~")
 }
 
 /// The transforms an inner graph may hold, over the canvas's block length (a power of two).
