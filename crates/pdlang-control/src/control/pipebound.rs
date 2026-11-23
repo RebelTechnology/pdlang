@@ -324,8 +324,14 @@ pub(super) fn pd_windows(
     p: u32,
     sclock: bool,
 ) -> Result<PdWindows, String> {
-    let p0 = delays.get(p as usize).ok_or("no such delay")?.init_ms as f64;
-    let x0 = delays.get(x as usize).ok_or("no such delay")?.init_ms as f64;
+    let (dp, dx) = (
+        delays.get(p as usize).ok_or("no such delay")?,
+        delays.get(x as usize).ok_or("no such delay")?,
+    );
+    if dp.unit != 1.0 || dx.unit != 1.0 {
+        return Err("a clock with a creation time unit is not proven".into());
+    }
+    let (p0, x0) = (dp.init_ms as f64, dx.init_ms as f64);
     if !p0.is_finite() || p0 <= 0.0 || !x0.is_finite() {
         return Err(format!("creation ms: period {} ms, delay {} ms", p0, x0));
     }

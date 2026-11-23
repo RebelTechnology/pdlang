@@ -1054,17 +1054,21 @@ fn bq_delays(
         if n.kind == NodeKind::Object && n.name == "@hv __delay" {
             let ms = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
             let ms = c_float_literal(ms);
+            let unit = n.args.get(1).and_then(|a| a.as_num()).unwrap_or(1.0);
+            let unit = c_float_literal(unit);
             let org = origin.get(&n.index).map(|o| o.0).unwrap_or(n.index);
             if !ms.is_finite() {
                 return Err(cerr(patch.node(org).unwrap_or(n), TIMED_MS_REFUSAL));
             }
-            if (ms.max(0.0) as f64) * 192.0 >= 4294967296.0 {
+            // The period in ms is `unit * ms` (a unit past hvcc's sample bound is refused by the same bound).
+            if (ms.max(0.0) as f64) * (unit as f64) * 192.0 >= 4294967296.0 {
                 return Err(cerr(patch.node(org).unwrap_or(n), QUEUE_PERIOD_REFUSAL));
             }
             delay_of.insert(n.index, delays.len() as u32);
             delays.push(QDelay {
                 origin: org,
                 init_ms: ms,
+                unit,
                 bound: 0,
                 slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
@@ -1400,6 +1404,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         rand_init: rand_init.clone(),
         rand_cells: Vec::new(),
         pdtimer_cells: Vec::new(),
+        pdtimer_units: Vec::new(),
         pdline_cells: Vec::new(),
         line_cell: HashMap::new(),
         bp_cell: HashMap::new(),
@@ -2619,6 +2624,7 @@ fn bq_plan(
         syms: sim.syms.names().to_vec(),
         exts: super::ext_q::ext_boxes(p)?,
         ext_clocks: sim.ext_clock_plan,
+        timer_units: sim.pdtimer_units,
     })
 }
 

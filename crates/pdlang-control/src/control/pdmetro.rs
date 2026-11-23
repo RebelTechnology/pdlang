@@ -24,8 +24,16 @@ pub(crate) fn pd_metro_period(g: f32) -> f32 {
 /// (`m_sched.c:162-173`) = `(pd_systime - x_settime) / (TIMEUNITPERMSEC * 1)` in double, output as `t_float`. `now` and
 /// `start` are Pd logical times (Pd time units, [`super::pd_time`]); `timer_new` / `timer_bang` set `start` from the
 /// logical time (0 at creation).
+#[cfg(test)]
 pub(crate) fn pd_timer_value(now: f64, start: f64) -> f32 {
-    ((now - start) / PD_UNITS_PER_MS) as f32
+    pd_timer_value_u(now, start, 1.0)
+}
+
+/// [`pd_timer_value`] of a timer with a creation time unit `unit` (ms, [`super::pd_creation_unit`]; `timer_new` calls
+/// `clock_setunit` like `delay_new`): the divisor is `TIMEUNITPERMSEC * unit` (`m_sched.c:162-171`), in double.
+/// With `unit == 1.0` the divisor is `PD_UNITS_PER_MS` and this is `pd_timer_value` bit for bit.
+pub(crate) fn pd_timer_value_u(now: f64, start: f64, unit: f32) -> f32 {
+    ((now - start) / (PD_UNITS_PER_MS * unit as f64)) as f32
 }
 
 /// The pd-mode `metro` abstraction text for the queue path ([`super::queue_libs`]): Pd's `metro_float` / `metro_tick` /
@@ -35,7 +43,14 @@ pub(crate) fn pd_timer_value(now: f64, start: f64) -> f32 {
 /// 8 `t b b` on anything else: tick, then hit = 1; 9 `t b b b` the tick: hit = 0 (cell 11 `f`), outlet, then if
 /// hit == 0 re-arm (13: `clear` then schedule, as `clock_delay` re-sets the one clock); 14 `__delay` fires into the
 /// tick; 15 `moses 0` / 17 `sel 0` / 16 `1`: the right inlet's `metro_ft1` into `__delay` inlet 1 (ms).
-pub(super) fn pd_metro_text(ms: f32) -> String {
+/// `unit` is the creation time unit ([`super::pd_creation_unit`]): the `__delay`'s second argument, written only when
+/// it is not 1.0 (a metro without a unit keeps its text).
+pub(super) fn pd_metro_text(ms: f32, unit: f32) -> String {
+    let unit = if unit == 1.0 {
+        String::new()
+    } else {
+        format!(" {unit:?}")
+    };
     format!(
         "#N canvas 0 0 450 300 10;
 #X obj 10 10 inlet;
@@ -62,7 +77,7 @@ pub(super) fn pd_metro_text(ms: f32) -> String {
 #X obj 197 44 inlet;
 #X obj 179 240 outlet;
 #X obj 272 47 inlet;
-#X restore 100 370 pd @hv_obj __delay {ms:?};
+#X restore 100 370 pd @hv_obj __delay {ms:?}{unit};
 #X obj 300 40 moses 0;
 #X msg 300 100 1;
 #X obj 350 70 sel 0;
@@ -118,4 +133,10 @@ pub(super) fn pd_metro_creation_ms(n: &Node) -> Option<f32> {
         Some(Arg::Num(v)) => Some(pd_metro_period(*v as f32)),
         Some(Arg::Sym(_)) => None,
     }
+}
+
+/// The creation time unit of a pd-mode `metro` / `timer` ([`super::pd_creation_unit`]: the tempo and unit args at
+/// `at`), 1.0 for a missing or refused one (the check [`super::plan`] runs first names the refusal).
+pub(super) fn pd_clock_creation_unit(n: &Node, at: usize) -> f32 {
+    super::pd_creation_unit(n, at).unwrap_or(1.0)
 }

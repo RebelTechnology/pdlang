@@ -645,7 +645,12 @@ pub(super) fn timing_bound_range(
         }
     };
     // I3: X's largest delay (ms), init included.
-    let xms = delays.get(x)?.init_ms;
+    let dx = delays.get(x)?;
+    // Plain ms only: a clock with a creation time unit is not proven.
+    if dx.unit != 1.0 {
+        return None;
+    }
+    let xms = dx.init_ms;
     if !xms.is_finite() {
         return None;
     }
@@ -952,8 +957,14 @@ fn timing_bound_feeder_why(
             QV::L(l) => facts.loc[ti].get(l).cloned(),
         }
     };
-    let xms = delays.get(x).ok_or("no such delay")?.init_ms;
-    let mms = delays.get(m as usize).ok_or("no such delay")?.init_ms;
+    let (dx, dm) = (
+        delays.get(x).ok_or("no such delay")?,
+        delays.get(m as usize).ok_or("no such delay")?,
+    );
+    if dx.unit != 1.0 || dm.unit != 1.0 {
+        return Err("a clock with a creation time unit is not proven".into());
+    }
+    let (xms, mms) = (dx.init_ms, dm.init_ms);
     if !xms.is_finite() || !mms.is_finite() {
         return Err("non-finite init delay".into());
     }

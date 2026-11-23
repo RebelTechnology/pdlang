@@ -4,7 +4,7 @@ use super::ms2samples;
 #[cfg(test)]
 use super::QStmt;
 use super::{
-    c_float_literal, cerr, ctl_succ, del_arg_ms, del_is_stop, expr_connected_in, is_ctl_supported,
+    c_float_literal, cerr, ctl_succ, del_args, del_is_stop, expr_connected_in, is_ctl_supported,
     is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
@@ -724,6 +724,8 @@ const SNAP_SEQ: u64 = 1 << 62;
 struct TDelay {
     /// The delay in ms; hvcc stores `ms2samples(ms)` at set time, the same value.
     ms: f32,
+    /// The creation time unit ([`super::pd_creation_unit`]; 1.0 = none): a message is delayed `unit * ms`.
+    unit: f32,
     slots: [Option<usize>; HV_DELAY_SLOTS],
     /// Cycle 108 (w2-pipebang): a pd-mode `pipe`'s stored float (`pipe_new`: 0, `x_time.c:458-463`).
     stored: f32,
@@ -759,13 +761,14 @@ impl<'a> Sim<'a> {
     }
 
     fn tdelay(&mut self, n: &Node) -> Result<&mut TDelay, String> {
-        let ms = if n.name == "pipe" {
-            pipe_arg_ms(n)?
+        let (ms, unit) = if n.name == "pipe" {
+            (pipe_arg_ms(n)?, 1.0)
         } else {
-            del_arg_ms(n)?
+            del_args(self.patch, n)?
         };
         Ok(self.tq().delays.entry(n.index).or_insert(TDelay {
             ms,
+            unit,
             slots: [None; HV_DELAY_SLOTS],
             stored: 0.0,
         }))
@@ -883,15 +886,24 @@ impl<'a> Sim<'a> {
         if self.tq().flushing.contains(&n.index) {
             return Err(cerr(n, TIMED_FLUSH_REFUSAL));
         }
-        let ms = self.tdelay(n)?.ms;
+        let (ms, unit) = {
+            let d = self.tdelay(n)?;
+            (d.ms, d.unit)
+        };
         timed_ms_ok(n, ms)?;
         let free = self.tdelay(n)?.slots.iter().position(|s| s.is_none());
         let slot = free.ok_or_else(|| cerr(n, TIMED_SLOTS_REFUSAL))?;
-        let ts = ts_push(&self.tq().now, ms);
+        // The symbolic timestamp holds the delay in ms: `unit * ms` (exact in f64, rounded to the f32 it holds).
+        let eff = if unit == 1.0 {
+            ms
+        } else {
+            (unit as f64 * ms as f64) as f32
+        };
+        let ts = ts_push(&self.tq().now, eff);
         if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
             return Err(cerr(n, TIMED_TS_REFUSAL));
         }
-        let pd = super::pd_time(self.tq().now_pd, ms);
+        let pd = super::pd_time_u(self.tq().now_pd, ms, unit);
         let st = self.tq();
         st.seq += 1;
         let node = TNode {
@@ -1034,7 +1046,8 @@ impl<'a> Sim<'a> {
                         let npd0 = self.tq().now_pd;
                         let spd = self.tq().timers_pd.get(&n.index).copied().unwrap_or(0.0);
                         let atom = if pdm {
-                            RawAtom::C(MAtom::F(super::pd_timer_value(npd0, spd)))
+                            let unit = super::pd_clock_creation_unit(n, 0);
+                            RawAtom::C(MAtom::F(super::pd_timer_value_u(npd0, spd, unit)))
                         } else {
                             RawAtom::Timer {
                                 now: now.clone(),

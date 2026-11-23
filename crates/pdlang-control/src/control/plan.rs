@@ -8,7 +8,7 @@ use super::{
     binop_mix_refusal, binop_of, bng_names_empty, build_queue, bus_name, c63_queue_entry,
     c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
     check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
-    check_sig_subpatch, coupled_queue_eligible_c62, del_arg_ms, expand_values, explore_timed,
+    check_sig_subpatch, coupled_queue_eligible_c62, del_args, expand_values, explore_timed,
     extern_decl, has_host_param, has_sigctl, host_params, host_send_of, iemgui_init_value,
     init_class, init_priority, is_ctl_supported_m, is_engaging, is_hv_init_recv, is_list_store,
     is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, is_new_queue_refusal, is_new_timed_refusal,
@@ -1353,7 +1353,7 @@ impl ControlPlan {
                     }
                 }
                 "del" | "delay" => {
-                    let ms = del_arg_ms(n)?;
+                    let (ms, _) = del_args(patch, n)?;
                     if timed {
                         timed_ms_ok(n, ms)?;
                     }
@@ -1362,7 +1362,8 @@ impl ControlPlan {
                     let ms = pipe_arg_ms(n)?;
                     timed_ms_ok(n, ms)?;
                 }
-                "timer" if timed && !n.args.is_empty() => {
+                // A pd-mode timer's args are its tempo and unit, read by `check_pd_clock_units` (hvcc drops them).
+                "timer" if timed && !n.args.is_empty() && !patch.compat.follows_pd() => {
                     return Err(cerr(n, TIMED_TIMER_ARGS));
                 }
                 "snapshot~" if sigctl && !n.args.is_empty() => {
@@ -1939,8 +1940,15 @@ pub fn pd_tpt(sr: f64) -> f64 {
 /// `parent + 14112 * (double) ms` (`m_sched.c:113-119`), with a negative / NaN delay as 0 (`x_time.c`
 /// `delay_ft` clamps at 0; pdlang's `ms2samples` maps NaN to 0 alike).
 pub fn pd_time(parent: f64, ms: f32) -> f64 {
+    pd_time_u(parent, ms, 1.0)
+}
+
+/// [`pd_time`] of a clock with a creation time unit `unit` (ms, `parsetimeunits`; 1.0 = no unit): `clock_delay`
+/// (`m_sched.c:113-122`) adds `c_unit * delaytime` with `c_unit = (double) unit * TIMEUNITPERMSEC`, so the unit
+/// multiplies the 14112 first. With `unit == 1.0` this is `pd_time` bit for bit.
+pub fn pd_time_u(parent: f64, ms: f32, unit: f32) -> f64 {
     let m = if ms > 0.0 { ms } else { 0.0 };
-    parent + PD_UNITS_PER_MS * m as f64
+    parent + (unit as f64 * PD_UNITS_PER_MS) * m as f64
 }
 
 /// Cycle 109 (rule P, docs/DESIGN-pd-ticks.md "`print` time as built"): the slack added before the floor of
@@ -1986,7 +1994,7 @@ pub(super) fn pd_order(dispatches: &[Dispatch]) -> PdTicks {
     let mut s = vec![0.0f64; dispatches.len()];
     for (i, d) in dispatches.iter().enumerate() {
         let p = d.parent.map(|p| s[p]).unwrap_or(0.0);
-        s[i] = pd_time(p, d.ms);
+        s[i] = pd_time_u(p, d.ms, d.unit);
     }
     let mut rank: Vec<Option<u32>> = vec![None; dispatches.len()];
     let mut out = PdTicks::default();
@@ -2078,11 +2086,11 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
     patch.nesting.get(&i).map(|(_, s)| *s).unwrap_or(i)
 }
 
-/// Cycle 138 (w2-pdctlfix, B105 A): a libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit
-/// give a clock unit other than 1 ms. Pd's `delay_new` / `metro_new` / `timer_new` call `parsetimeunits` and
-/// `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o, `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/`); pdlang's
-/// clocks count milliseconds only, so a unit of seconds, minutes, samples, `per...` or a tempo other than 1 would be
-/// dropped silently.
+/// A libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit are not a fixed multiple of a
+/// millisecond: a sample unit (`samp`, `persamp`: Pd's `clock_setunit` makes the clock count samples, which depend on
+/// the run-time sample rate), an empty or unknown unit name (Pd posts an error and uses 1 ms). Pd's `delay_new` /
+/// `metro_new` / `timer_new` call `parsetimeunits` and `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o,
+/// `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/`). The units that are a ms multiple are [`pd_creation_unit`].
 pub(crate) const PD_CLOCK_UNIT_REFUSAL: &str =
     "a creation tempo / time unit other than 1 millisecond (Pd's time units, \
      `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode";
@@ -2119,7 +2127,7 @@ pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
             "timer" => 0,
             _ => continue,
         };
-        pd_creation_unit_ok(n, at)?;
+        pd_creation_unit(n, at)?;
     }
     // (B) a `tempo` message box.
     let clocks: Vec<&Node> = patch
@@ -2166,13 +2174,44 @@ pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
-/// `delay_new` / `metro_new` / `timer_new` + `parsetimeunits` (x_time.o): the clock unit is 1 ms when the tempo arg
-/// (index `at`) is missing or 0, or when the unit is `msec` / `millisecond` (Pd's names; `ms` too, which Pd reports
-/// as an unknown unit and then uses 1 ms) and the tempo is 1 or <= 0 (`parsetimeunits` makes an amount <= 0 into 1).
-/// A symbol tempo or a float unit is Pd's "bad arguments" (the object is not created).
-fn pd_creation_unit_ok(n: &Node, at: usize) -> Result<(), String> {
+/// `parsetimeunits` (`src/x_time.c:17-56`, Pd 0.56-5) for the units that are a fixed multiple of a millisecond: the
+/// unit in ms as Pd stores it, a `t_float` of the double quotient or product. `amount <= 0` is 1; a name starting
+/// `per` divides (`permillisecond`, `permsec`, `persec*`, `permin*`), a plain one multiplies (`millisecond`, `msec`,
+/// `sec*`, `min*`). `None`: a sample unit (`sam*`, `persam*`: it depends on the run-time sample rate), the empty
+/// name and any other name (Pd posts an error and uses 1 ms).
+fn pd_parse_time_unit(amount: f32, name: &str) -> Option<f32> {
+    let amount = if amount <= 0.0 { 1.0 } else { amount } as f64;
+    if let Some(s) = name.strip_prefix("per") {
+        if s == "millisecond" || s == "msec" {
+            Some((1.0 / amount) as f32)
+        } else if s.starts_with("sec") {
+            Some((1000.0 / amount) as f32)
+        } else if s.starts_with("min") {
+            Some((60000.0 / amount) as f32)
+        } else {
+            None
+        }
+    } else if name == "millisecond" || name == "msec" {
+        Some(amount as f32)
+    } else if name.starts_with("sec") {
+        Some((1000.0 * amount) as f32)
+    } else if name.starts_with("min") {
+        Some((60000.0 * amount) as f32)
+    } else {
+        None
+    }
+}
+
+/// `delay_new` / `metro_new` / `timer_new` + `parsetimeunits` (x_time.o): the clock unit in ms (1.0 = the base, no
+/// `clock_setunit`) of the creation tempo and unit args (index `at`, `at + 1`). It is 1 when the tempo is missing or
+/// 0 (Pd reads no unit then), when the unit is `msec` / `millisecond` and the amount is 1 (or <= 0), and for `ms`
+/// (which Pd reports as an unknown unit and then uses 1 ms: the caller refuses it, [`pd_clock_args`]). Any other
+/// fixed multiple of a millisecond (`sec`, `min`, `per...`, `msec` with another amount) is that multiple; a sample
+/// unit and any unknown name are refused. A symbol tempo or a float unit is Pd's "bad arguments" (the object is not
+/// created).
+pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
     let tempo = match n.args.get(at) {
-        None => return Ok(()),
+        None => return Ok(1.0),
         Some(Arg::Num(t)) => *t as f32,
         Some(Arg::Sym(_)) => {
             return Err(cerr(
@@ -2187,7 +2226,7 @@ fn pd_creation_unit_ok(n: &Node, at: usize) -> Result<(), String> {
         }
     };
     if tempo == 0.0 {
-        return Ok(());
+        return Ok(1.0);
     }
     let unit = match n.args.get(at + 1) {
         Some(Arg::Sym(s)) => s.as_str(),
@@ -2204,10 +2243,11 @@ fn pd_creation_unit_ok(n: &Node, at: usize) -> Result<(), String> {
         }
         None => "",
     };
-    let amount = if tempo > 0.0 { tempo } else { 1.0 };
-    let ok = unit == "ms" || (matches!(unit, "msec" | "millisecond") && amount == 1.0);
-    if ok {
-        return Ok(());
+    if unit == "ms" {
+        return Ok(1.0);
+    }
+    if let Some(u) = pd_parse_time_unit(tempo, unit) {
+        return Ok(u);
     }
     Err(cerr(
         n,

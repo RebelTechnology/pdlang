@@ -4080,4 +4080,69 @@ Against hvcc, Pd's traces differ on five of the 16 rows, from two causes recorde
 keeps hvcc's behaviour, D124): `stop` stamps each flushed voice with a new serial in Pd and, as measured, not in hvcc, and
 a bare `poly` has one voice in Pd and none in hvcc.
 
+## 84. Creation time units of `delay` / `metro` / `timer` in libpd / pdlang mode (D5, G6)
+
+**Pd's rule** (pure-data f009fd8d). `delay_new` / `metro_new` take `(time, tempo, unit)` and `timer_new` takes `(tempo,
+unit)` (`src/x_time.c:113-128`, `:196-210`, `:383-394`); when the tempo is not 0 they call `parsetimeunits`
+(`:17-56`) and `clock_setunit`. `parsetimeunits(amount, name)`: an `amount <= 0` is 1; a name starting `per` divides
+(`permillisecond`, `permsec`: `1/amount` ms; `persec*`: `1000/amount`; `permin*`: `60000/amount`; `persam*`: samples), a
+plain one multiplies (`millisecond`, `msec`: `amount`; `sec*`: `1000 * amount`; `min*`: `60000 * amount`; `sam*`:
+samples); anything else, the empty name and `ms` included, posts an error and uses 1 ms. The quotient or product is
+a double stored in a `t_float` (binary32). A tempo of 0 reads no unit at all (`delay 100 0 sec` is 100 ms). The unit
+enters the clock in `clock_delay` (`src/m_sched.c:113-122`): the Pd time of the firing is `pd_systime + c_unit *
+delaytime`, `c_unit = (double) unit * TIMEUNITPERMSEC` (14112 per ms, `m_sched.c:21`); `clock_setunit` (`:124-144`) is
+a no-op while the unit does not change, so `1 msec` is exactly the base. The delay's right inlet, a float or bang into
+a `delay` and `metro`'s re-arm (`metro_tick`, `x_time.c:159-164`) all use the unit. `timer`'s reading is
+`(pd_systime - x_settime) / (TIMEUNITPERMSEC * unit)` in double (`clock_gettimesincewithunits`, `m_sched.c:162-171`),
+output as a float. `pipe` has no unit.
+
+**Lowered** (libpd and pdlang mode, `patch.compat.follows_pd()`; hvcc mode reads no unit and keeps every refusal text).
+The unit `u` (an f32, `pd_creation_unit` in `plan.rs`: 1.0 when the tempo is missing or 0, for `msec` with amount 1
+and for `ms`, which the callers handle) is carried with each clock next to its ms, so a clock without a unit keeps its
+code and its IR (`u == 1.0` is `pd_time` bit for bit: `(1.0 * 14112) * ms`):
+
+- the static schedule: `Dispatch::unit` (sim.rs `DelSt::unit`, from `del_args` in msg.rs), read by `pd_order` through
+  `pd_time_u(parent, ms, unit) = parent + ((double) unit * 14112) * (double) max(ms, 0)`, Pd's multiplication order;
+  in pdlang mode `rt.rs` makes the dispatch's clock units a compile-time constant (`sclock_units_u`);
+- the timed path (`timed.rs`): `TDelay::unit`, the same `pd_time_u`; the symbolic timestamp holds `unit * ms` rounded to
+  its f32 (the pd modes order by the Pd time, the timestamp is the hvcc one);
+- the run-time queue: a `delay` / `del` with a unit is built from delay.pd's text with `__delay \$1 <unit>`
+  (`queue_libs.rs`), a `metro` from `pd_metro_text(ms, unit)` (the same second argument), a `timer` from
+  `__pd_timer <unit>`; the creation tempo and unit are removed from the node the template sees (the unit `ms` after a
+  tempo keeps hvcc's argument-count check, except `delay`, which has always dropped extra arguments). `QDelay::unit`
+  (`build_queue.rs`) and `QueuePlan::timer_units` hold them. The reference machine (`QMachine`) schedules at `pd_time_u`
+  and the IR (`queue_gen.rs`) multiplies the delay word's f64 by the constant `unit * 14112` (a per-delay constant; the
+  IR of a clock with `unit == 1.0` is unchanged); a timer's divisor is the constant `14112 * unit`;
+- the periods: a constant period or right-inlet value is refused by `QUEUE_PERIOD_REFUSAL` when `unit * ms * 192 >=
+  2^32`, as the existing bound reads ms.
+
+**pdlang mode** (the sample clock, `sclock_units_u` in `queue.rs`, `qt_units_u` in `queue_init.rs`): the clock counts
+`2^-16` of Pd's unit and the delay's ms enter as an f32 with at most 21 fraction bits, exactly (`sclock_units`). A unit
+does not fit that conversion, so a clock with a unit converts the exact product `x * unit` (an f32 times an f32 is
+exact in f64) to `floor(x * unit * (14112 << 16) + 0.5)` in f64, saturated to i64 (`llvm.fptosi.sat`), the IR doing
+the same operations in the same order. The result is Pd's time rounded to the nearest `2^-16` unit: exact for `sec` and
+`min` of a dyadic value and within half a clock unit (1/925 of a sample at 48 kHz) of libpd's f64 time otherwise
+(`delay 0.3 1 sec`: f32 0.3 times 1000). No probed row differs from libpd (p276: inf dB and line-exact in both modes),
+so there is no `docs/DESIGN-compat.md` row. A timer's reading is `(double) d / (ms_unit * unit)` as an f32 (`sclock_timer_ms_u`).
+
+**Bounds**: the queue's pending-message proofs that read a delay's ms (`bounds.rs` rule T windows, `rule_t.rs`, `t4.rs`,
+`pipebound.rs`) assume plain ms; a clock with a unit among their delays is not proven and the patch is refused with the
+bound refusal, never assumed. The proofs that count messages per dispatch (a metro's `clear` then schedule) are
+independent of the time and hold; the p276 metro rows build.
+
+**Refused, with the base's texts**: a sample unit (`samp`, `persamp`, `samples`: it depends on the run-time sample
+rate) and an empty or unknown unit name (`PD_CLOCK_UNIT_REFUSAL`); a symbol tempo or a float unit (Pd's bad arguments);
+the unit `ms` after a nonzero tempo (Pd reports it unknown: the static and timed paths refuse by `del_arg_ms`'s text,
+`delay` on the queue keeps ignoring it, `metro` / `del` keep the argument-count text); more than three arguments; a
+`tempo` message into any clock (`PD_TEMPO_METHOD_REFUSAL`, it rescales a pending timeout). A `timer` or `delay`
+whose tempo is 0 accepts any unit name, as Pd reads none (`timer 0` is accepted: hvcc mode still refuses it).
+
+**Measured.** `harness/testdata/units-cycle274/` (`bash ci/gate.sh vanobj-pd`, 536 of 536 in both pd modes): 16 probes,
+each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode: `delay 0.25 1 sec`, `delay
+0.005 1 min`, `delay 1 4 persec`, `delay 1 120 permin`, `delay 2 100 msec`, `delay 100 0 sec`, `delay 0.1 -3 sec`, a
+right-inlet value in the unit, `delay 0.3 1 sec`, `metro 0.05 1 sec` and `metro 1 0.1 permsec` stepped through a counter,
+`timer 100 msec` / `timer 1 sec` with the bang and bang2 inlets, two clocks of different units in the same tick order,
+and two static-schedule rows. `pdctlfix_cycle138_tests.rs` pins the accepted and the still-refused lists and the static,
+queue, metro and timer paths.
+
 
