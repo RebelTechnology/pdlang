@@ -687,7 +687,8 @@ fn ctl_outlet(s: &str, o: usize) -> bool {
         s,
         "snapshot~" | "vsnapshot~" | "threshold~" | "env~" | "bang~"
     ) || (s == "tabplay~" && o == 1)
-        || pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&s)
+        || pdlang_control::control::ext_class(s)
+            .is_some_and(pdlang_control::control::ExtClass::is_mixed)
 }
 
 /// Cycle 147 (w2-tabwrite): [`pd_dsp_order`] that also knows `adc~` / `tabread~` / `tabread4~` outlets (measured on the

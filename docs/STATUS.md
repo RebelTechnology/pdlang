@@ -180,8 +180,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
 | `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
-| `change` `swap` | gating | static | trace | trace |
-| `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | static | trace | trace |
+| `change` `swap` | gating, also into `sig~`, `osc~` or a `*~` inlet | static | trace | trace |
+| `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion, also into `sig~`, `osc~` or a `*~` inlet | static | trace | trace |
 | `random` | random | subset | trace | trace |
 | `table` | control table | subset | trace | trace |
 | `tabread` `tabwrite` | table I/O | subset | trace | trace |

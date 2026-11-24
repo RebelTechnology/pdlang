@@ -195,8 +195,8 @@ Message-rate objects. Names in one row are variants of one object.
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
-| `change` `swap` | gating | `static` | prints and sends exactly what hvcc does (native and wasm) |
-| `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | `static` | prints and sends exactly what hvcc does (native and wasm) |
+| `change` `swap` | gating, also into `sig~`, `osc~` or a `*~` inlet | `static` | prints and sends exactly what hvcc does (native and wasm) |
+| `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion, also into `sig~`, `osc~` or a `*~` inlet | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `random` | random | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `table` | control table | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `tabread` `tabwrite` | table I/O | `subset` | prints and sends exactly what hvcc does (native and wasm) |
