@@ -1420,14 +1420,18 @@ pub(super) fn pd_vd_ir<'ctx>(
         .build_int_add(m0, i32t.const_int(zerodel, false), &nm("m"))
         .unwrap();
     let w = b.build_load(i32t, p.w, &nm("w")).unwrap().into_int_value();
+    // A cut tick's segment before the last reads before the tick's writes: the head is the tick start's, so the
+    // sample's own head is `w + tick` with nothing of it written (`m >= 65` there, `bgm_units`: b's index stays in
+    // `[1, 2S - 3]`).
+    let (w, written) = if p.ahead {
+        (b.build_int_add(w, p.tick, &nm("wseg")).unwrap(), false)
+    } else {
+        (w, p.mode.written)
+    };
     let s = p.size;
     let wm = b.build_int_sub(w, m, &nm("wm")).unwrap();
     let wm1 = b
-        .build_int_sub(
-            wm,
-            i32t.const_int(u64::from(p.mode.written), false),
-            &nm("wm1"),
-        )
+        .build_int_sub(wm, i32t.const_int(u64::from(written), false), &nm("wm1"))
         .unwrap();
     let bi0 = b.build_int_add(wm1, s, &nm("bi0")).unwrap();
     let ge = b

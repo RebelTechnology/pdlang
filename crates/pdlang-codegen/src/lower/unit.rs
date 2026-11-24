@@ -199,6 +199,8 @@ pub(in crate::lower) struct SegPlan {
     pub(in crate::lower) unit_seeds: Vec<(usize, usize)>,
     /// The units that run after this segment (their level is its index).
     pub(in crate::lower) calls: Vec<usize>,
+    /// The `vd~` boxes this segment evaluates: `(node, index of its Signal::VdRead)`, in node order.
+    pub(in crate::lower) vds: Vec<(usize, usize)>,
 }
 
 /// The cut of one patch: its units and its segments (one more than the deepest unit level, plus the sink segment).
@@ -435,6 +437,67 @@ pub(in crate::lower) fn build_plan(
     })
 }
 
+/// Per pd-mode `vd~` (`n` of them, by their `Signal::VdRead` index), whether the cut tick `plan` evaluates it in a
+/// segment before the last; `order(k)` is `(Pd runs its delwrite~ first, the block length it runs at)`.
+///
+/// Every delay write is in the last segment, so an earlier segment reads the lines as they stood at the tick's start.
+/// That is Pd's read when every sample the vd~ can reach was written before the tick: Pd's `sigvd_perform`
+/// (`src/d_delay.c`) reads `b` `m = idel - fn + zerodel` samples behind its input's sample and `a` one sample newer,
+/// with `idel >= fn + 1`, so `m >= 1 + zerodel`. A vd~ Pd sorts after its writer (`zerodel` 0) or that runs in a canvas
+/// of block `N < 64` (`zerodel` `N`) can read this tick's samples (a lag of 1 sample), which the cut has not written yet:
+/// refused by name. A vd~ Pd sorts before its writer at block 64 reads 65 samples back at least: built. A vd~ the last
+/// segment evaluates runs beside its writer as on a patch without a unit.
+pub(in crate::lower) fn early_vds(
+    patch: &Patch,
+    plan: &UnitPlan,
+    n: usize,
+    order: impl Fn(usize) -> Option<(bool, u32)>,
+) -> Result<Vec<bool>, String> {
+    let mut early = vec![false; n];
+    let nseg = plan.segs.len();
+    for seg in plan.segs.iter().take(nseg.saturating_sub(1)) {
+        for &(node, k) in &seg.vds {
+            let Some((writer_first, bs)) = order(k) else {
+                continue;
+            };
+            let text = patch.node(node).map_or_else(
+                || "vd~".to_string(),
+                |b| match b.args.first() {
+                    Some(pdlang_front::pdparse::Arg::Sym(s)) => format!("{} {}", b.name, s),
+                    _ => b.name.clone(),
+                },
+            );
+            let unit = seg
+                .calls
+                .first()
+                .and_then(|&u| plan.units.get(u))
+                .map(|u| {
+                    let name = patch.node(u.node).map_or("block unit", |b| b.name.as_str());
+                    format!("the block unit {} (node {})", name, u.node)
+                })
+                .unwrap_or_else(|| "a block unit".to_string());
+            let why = if writer_first {
+                "Pd runs its `delwrite~` first, so it reads from 1 sample back".to_string()
+            } else if bs < TICK as u32 {
+                format!(
+                    "it runs in a canvas of block {}, where Pd reads it from {} samples back",
+                    bs,
+                    bs + 1
+                )
+            } else {
+                early[k] = true;
+                continue;
+            };
+            return Err(format!(
+                "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
+                 runs before the tick's delay writes",
+                text, node, why, unit
+            ));
+        }
+    }
+    Ok(early)
+}
+
 /// The cut of the units `units` (each with its inputs, `inputs[i]` the signals feeding unit `i`) and the sink trees
 /// `sinks` into segments: sets every unit's level and returns the segments (one more than the deepest level, plus the
 /// sink segment) and the number of taps.
@@ -527,6 +590,14 @@ fn segment(
     }
     for (i, u) in units.iter().enumerate() {
         w.segs[u.level].calls.push(i);
+    }
+    for (e, sig) in w.evaluated.values() {
+        if let Signal::VdRead(node, k, _) = sig {
+            w.segs[*e].vds.push((*node, *k));
+        }
+    }
+    for s in w.segs.iter_mut() {
+        s.vds.sort_unstable();
     }
     let n_taps = w.taps.len();
     Ok((w.segs, n_taps))
@@ -711,6 +782,13 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             sig_l: if last { g.sig_l } else { &no_sig },
             sig_r: if last { g.sig_r } else { &no_sig },
             var_inputs: if last { g.var_inputs } else { &[] },
+            // The signal -> control kernels (`env~`, `threshold~`, `snapshot~`) are sinks: they run at their sample's
+            // own time, which the last segment's clock gives, after every unit of the tick.
+            sig_env: if last { g.sig_env } else { &[] },
+            sig_qthr: if last { g.sig_qthr } else { &[] },
+            sig_qsnap: if last { g.sig_qsnap } else { &[] },
+            qsnap_order: if last { g.qsnap_order } else { &[] },
+            pd_sigctl_order: if last { g.pd_sigctl_order } else { &[] },
             blk_inputs: if last { g.blk_inputs } else { &[] },
             tab_ws: if last {
                 &late_ws

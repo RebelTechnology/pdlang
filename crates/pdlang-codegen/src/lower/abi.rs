@@ -484,13 +484,22 @@ pub(super) fn emit_block_loop<'ctx>(
         }
     }
     // vd~ handles (cycle 33; empty without vd~). Cycle 117 (w1-pdvd): a pd-mode vd~ reads the tick index.
+    // A cut tick advances the tick cell in its last segment only: an earlier segment, whose loop starts at the tick's
+    // first sample, takes the index from its loop counter.
+    let early_seg = cut && !seg.last();
     let pd_tick_v: Option<IntValue<'ctx>> = dl.pd_tick.map(|p| {
-        builder
-            .build_load(i32t, p, "pdvd_tick.v")
-            .unwrap()
-            .into_int_value()
+        if early_seg {
+            builder
+                .build_int_truncate(i_cur, i32t, "pdvd_tick.seg")
+                .unwrap()
+        } else {
+            builder
+                .build_load(i32t, p, "pdvd_tick.v")
+                .unwrap()
+                .into_int_value()
+        }
     });
-    let vd_insts = dl.vd_insts(pd_tick_v);
+    let vd_insts = dl.vd_insts(pd_tick_v, early_seg);
     let vds = &vd_insts[..];
     // Per used table read by a vd~: the "mirror due" flag of this sample's write
     // (see the table write below), applied at the END of the sample.
@@ -959,6 +968,31 @@ pub(super) fn emit_block_loop<'ctx>(
                 };
                 cache.insert(*node, y);
             }
+        } else if let Some(q) = &cl.queue {
+            // A later segment of a cut tick: the queue-driven filter coefficients are no tree's nodes, so no tap
+            // carries them; the queue delivers only at the tick start (the first segment), so their cells hold the
+            // values the first segment read.
+            let ld = |w: usize, nm: &str| {
+                builder
+                    .build_load(f32t, qwc(builder, q.base, w, nm), nm)
+                    .unwrap()
+                    .into_float_value()
+            };
+            for (node, w) in q.bp_words.iter() {
+                for j in 0..3 {
+                    cache.insert(bp_coef_key(*node, j), ld(*w + j, "seg.qbp"));
+                }
+            }
+            for (slot, w) in q.lop_words.iter() {
+                for j in 0..2 {
+                    cache.insert(lop_coef_key(*slot, j), ld(*w + j, "seg.qlop"));
+                }
+            }
+            for (slot, w) in q.vcf_words.iter() {
+                for j in 0..3 {
+                    cache.insert(vcf_coef_key(*slot, j), ld(*w + j, "seg.qvcf"));
+                }
+            }
         }
         if seg.last() {
             let now1 = builder
@@ -1172,23 +1206,30 @@ pub(super) fn emit_block_loop<'ctx>(
             Some(seq) => {
                 // Cycle 66 (B74 (b)): every read / write in hvcc's per-graph order; a vd~ is
                 // evaluated (memoised) at its place, a delread~ loaded there; unreached ones skipped.
+                // A cut tick keeps the order within each segment: a `delread~` is loaded in the first (later ones take
+                // it through a tap), a vd~ is evaluated in the segment whose roots reach it (a later one finds it
+                // seeded), and every write is in the last.
                 let roots: Vec<&Signal> = g
                     .sig_l
                     .iter()
                     .chain(g.sig_r.iter())
-                    .chain(dl.inputs.iter().flatten())
+                    .chain(dl.inputs.iter().flatten().filter(|_| seg.last()))
                     .chain(g.sig_snap.iter().flatten())
                     .chain(g.sig_thr.iter())
                     .chain(g.sig_env.iter().flatten())
                     .chain(g.sig_qthr.iter().flatten())
                     .chain(g.var_inputs.iter())
                     .chain(g.blk_inputs.iter())
+                    .chain(g.unit_feeds.iter().map(|(_, s)| s))
+                    .chain(g.tap_stores.iter().map(|(s, _)| s))
                     .collect();
                 for op in seq {
                     match op {
                         DelOp::Read(node) => {
                             if let Some(k) = dl.readers.iter().position(|r| r.3 == *node) {
-                                read(k, &mut cache);
+                                if pre {
+                                    read(k, &mut cache);
+                                }
                             } else if let Some(s) = roots.iter().find_map(|r| r.find(*node)) {
                                 eval_node(
                                     s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
@@ -1198,7 +1239,9 @@ pub(super) fn emit_block_loop<'ctx>(
                         }
                         DelOp::Write(pt) => {
                             if let Some(ti) = dl.plan_tables.iter().position(|t| t == pt) {
-                                write_table(ti, &mut cache, &mut mirror_due);
+                                if seg.last() {
+                                    write_table(ti, &mut cache, &mut mirror_due);
+                                }
                             }
                         }
                     }
@@ -2597,6 +2640,7 @@ pub(super) fn emit_ctx_process<'ctx>(
         pd_bs: dl.pd_bs.clone(),
         pd_srv: pd_srv_slot.map(|sl| load_f(sl, "pdvd_srv.v")),
         pd_tick: dl.pd_tick.map(remap),
+        vd_early: dl.vd_early.clone(),
         blk_bufs: dl.blk_bufs.iter().map(|p| remap(*p)).collect(),
         blk_tick: dl.blk_tick.map(remap),
         unit_in: dl.unit_in.iter().map(|p| remap(*p)).collect(),
