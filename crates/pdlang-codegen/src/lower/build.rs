@@ -288,7 +288,13 @@ pub(super) fn front_end_passes(
     // (control::lower_hv_init) before every other rewrite, so every path fires it with the init bang. A patch
     // without one is unchanged.
     // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
-    let ek = pdlang_control::control::else_knob_as_knob(patch);
+    // libpd / pdlang mode: the words after a send / receive name, which Pd never reads, are dropped (each box
+    // warned about once), before any route reads the name.
+    let (plain, extra_warns) = pdlang_control::control::drop_extra_bus_words(patch);
+    for w in extra_warns {
+        warn(w);
+    }
+    let ek = pdlang_control::control::else_knob_as_knob(&plain);
     // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
     // libpd / pdlang mode: the control boxes nothing can fire (and what only they keep alive) are taken out first
     // (`unit/dead.rs`).

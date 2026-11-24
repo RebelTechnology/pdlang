@@ -1463,6 +1463,71 @@ pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
         .collect()
 }
 
+/// The host annotations of a send / receive (`params.rs`, `hvinit.rs`): words with a meaning on the host path.
+const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
+
+/// libpd / pdlang mode: the words after the name of a `s` / `send` / `r` / `receive` / `r~` / `receive~` / `throw~`
+/// box are dropped, one `extra-arguments` warning per box naming them. Pd's constructors take one `A_DEFSYM`
+/// (`send_new`, `receive_new`: src/x_connective.c 286-299, 348-366; `sigreceive_new`, `sigthrow_new`:
+/// src/d_global.c 223-229, 396-399 at f009fd8d) and `pd_typedmess` drops the arguments past the last one it reads
+/// without a post (src/m_class.c 1094-1156). A box is kept as it is (its refusal unchanged) when a word after its
+/// name is a number (a receiver priority, refused) or a host annotation ([`HOST_ANNOTATIONS`], read by the host
+/// path), or its name is not a symbol. `s~` / `send~` / `catch~` read a channel count after the name (`A_DEFFLOAT`:
+/// a symbol there fails the box's creation in Pd), so they are not touched; nor is any box in hvcc mode.
+pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
+    if !patch.compat.follows_pd() {
+        return (patch.clone(), Vec::new());
+    }
+    let mut out: Option<Patch> = None;
+    let mut warns = Vec::new();
+    for (k, n) in patch.nodes.iter().enumerate() {
+        let bus = matches!(
+            n.name.as_str(),
+            "s" | "send" | "r" | "receive" | "r~" | "receive~" | "throw~"
+        );
+        if n.kind != NodeKind::Object || !bus || n.args.len() < 2 {
+            continue;
+        }
+        let Some(Arg::Sym(name)) = n.args.first() else {
+            continue;
+        };
+        let mut words = Vec::new();
+        for a in &n.args[1..] {
+            match a {
+                Arg::Sym(s) if !HOST_ANNOTATIONS.contains(&s.as_str()) => words.push(s.as_str()),
+                _ => break,
+            }
+        }
+        if words.len() != n.args.len() - 1 {
+            continue;
+        }
+        let what = if words.len() == 1 {
+            format!(
+                "the word `{}` after the name `{}` is ignored",
+                words[0], name
+            )
+        } else {
+            format!(
+                "the words `{}` after the name `{}` are ignored",
+                words.join(" "),
+                name
+            )
+        };
+        warns.push(Warning::new(
+            super::warn::EXTRA_ARGUMENTS,
+            Some(n.index),
+            cerr(
+                n,
+                &format!("{} (Pd's `{}` reads only its name)", what, n.name),
+            ),
+        ));
+        out.get_or_insert_with(|| patch.clone()).nodes[k]
+            .args
+            .truncate(1);
+    }
+    (out.unwrap_or_else(|| patch.clone()), warns)
+}
+
 /// [`binop_arg_warnings`] as `binop-argument` warnings.
 pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
     patch

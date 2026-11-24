@@ -2878,3 +2878,50 @@ fn warn_options_resolve_as_clang_does() {
     assert_eq!(lv(&["-Werror=unsent-receive"], n), Warning);
     assert_eq!(lv(&["-Wno-delay-pool-cap", "-Wall"], n), Warning);
 }
+
+/// `[s freq x2]` (PatchLibrary's `[s time x2]` shape): the pd modes compile it with an `extra-arguments` warning at
+/// the box, once; hvcc mode keeps its refusal.
+#[test]
+fn an_extra_word_on_a_send_is_warned_about_and_dropped_in_the_pd_modes() {
+    let d = Dir::new("sextra");
+    d.write(
+        "qa_sextra.pd",
+        "#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 330;\n#X obj 10 70 s freq x2;\n\
+         #X obj 100 10 r freq;\n#X obj 100 70 osc~;\n#X obj 100 120 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+    );
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "qa_sextra.pd", "-o", "q.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            vec![
+                "qa_sextra.pd:4:14: warning: `s` (object 2): the word `x2` after the name `freq` is ignored (Pd's \
+                 `s` reads only its name) [-Wextra-arguments]",
+                "#X obj 10 70 s freq x2;",
+                "             ^",
+            ],
+            "{}",
+            mode
+        );
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "qa_sextra.pd", "-o", "e.o", "-Werror=extra-arguments"],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            err.contains("error: `s` (object 2)") && err.contains("[-Werror,-Wextra-arguments]")
+        );
+        assert!(!d.0.join("e.o").exists());
+    }
+    let (rc, _, err) = drive_in(&d, &["-fcompat=hvcc", "qa_sextra.pd", "-o", "h.o"]);
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(
+        err.starts_with(
+            "qa_sextra.pd:5:15: error: `r` (object 3): runtime / host input is outside the static loadbang schedule"
+        ),
+        "{}",
+        err
+    );
+    assert!(!err.contains("warning"), "{}", err);
+}

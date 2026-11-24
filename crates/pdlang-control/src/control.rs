@@ -102,7 +102,7 @@ use expand::*;
 mod desugar;
 pub use desugar::{
     binop_arg_warnings, binop_arg_warnings_named, check_cyclone_bitwise_lets, check_pow_lets,
-    cyclone_prefixed_external, desugar_gui, drop_cyclone_bitwise_messages,
+    cyclone_prefixed_external, desugar_gui, drop_cyclone_bitwise_messages, drop_extra_bus_words,
     drop_plain_inlet_messages, drop_plain_inlet_messages_named, else_knob_as_knob,
     expand_clip_controls, expand_clip_main_controls, expand_lop_controls, insert_binop_vars,
     insert_cyclone_cmp_vars,
