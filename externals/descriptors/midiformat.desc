@@ -1,0 +1,16 @@
+class              midiformat
+setup              midiformat_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/midiformat.c  sha256 d5dea488c635288e7a6314c23afc5bb5bf5fc007df84c1d27b99254e22873b96  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             c c:lst1 c:lst2 c:ft3 c:ft4 c:ft5 c:float
+outlets            c:float
+methods            list lst1(g) lst2(g) ft3(f) ft4(f) ft5(f) hires(f)
+size               56
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+sends              list=0:3 lst1=0:3 lst2=0:3 ft3=0:2 ft4=0:2 ft5=0:3 hires=none
