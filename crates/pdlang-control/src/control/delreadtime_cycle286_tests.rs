@@ -207,3 +207,27 @@ fn the_pd_mode_census_has_no_delread_row() {
         );
     }
 }
+
+/// An `env~` (node 10, its print node 11) beside the queue-driven reader is lowered with it in the pd modes (the
+/// corpus patch sprayloops); beside a message-driven `tabwrite~` it keeps the class refusal.
+#[test]
+fn an_env_beside_the_reader_is_lowered() {
+    let env =
+        "#X obj 0 0 env~;\n#X obj 0 0 print E;\n#X connect 2 0 10 0;\n#X connect 10 0 11 0;\n";
+    let with_env =
+        metro_chain().replace("#X connect 0 0 1 0;", &format!("{env}#X connect 0 0 1 0;"));
+    for mode in PD_MODES {
+        let q = queue(&with_env, mode);
+        delr(&q);
+        assert_eq!(q.envs.len(), 1, "{mode:?}");
+        let tabw = with_env.replace(
+            "#X connect 0 0 1 0;",
+            "#X obj 0 0 tabwrite~ t;\n#X obj 0 0 table t 64;\n#X connect 5 0 12 0;\n#X connect 0 0 1 0;",
+        );
+        let e = ControlPlan::build(&patch(&tabw, mode)).unwrap_err();
+        assert!(
+            e.contains("`env~` (node 10): class `env~` is not lowered"),
+            "{mode:?}: {e}"
+        );
+    }
+}

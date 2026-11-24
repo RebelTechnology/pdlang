@@ -201,10 +201,71 @@ does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at ini
 - a writer Pd runs first whose reader pdlang reads before the write (a guard: no known patch).
 
 **Not covered (hvcc rules kept in libpd mode):** a line also read by `vd~` / `delread4~` (it keeps hvcc's buffer, so its
-`delread~` keeps hvcc's rules, including the 0 ms refusal); delay-time messages into `delread~` (still refused in both
-modes); `delwrite~` with 0 or no length (still refused).
+`delread~` keeps hvcc's rules, including the 0 ms refusal); `delwrite~` with 0 or no length (still refused).
+Delay-time messages into `delread~`: section 10.
 
 **Measured** (`35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`): inf dB against libpd on 16 probes × 2 rates (19 /
 19.99 / 20 / 0 ms in both orders, j103e 10.011 ms, two readers, feedback, longer, negative). The missing-argument form is
 unit-tested only: `pdref.py` needs an hvcc render, and hvcc refuses that patch. The corpus `delread~` rows
 with `phasor~` sources score >= 107 dB, 12 of 15 at inf; the other 3 are limited by `lop~` / `bp~`.
+
+## 10. A delay-time message into `delread~` (libpd / pdlang mode)
+
+**Pd's rule** (`src/d_delay.c:236-249` `sigdelread_float`, `:251-270` the perform routine, `:272-296` `sigdelread_dsp`). A
+float stores `x_deltime` and at once computes `delsamps = (int)(0.5 + sr_ms * ms) + n - zerodel`, clamped to `[n, c_n]`,
+with the same `sr_ms`, `n` and `zerodel` as the creation delay (section 9); `sigdelread_dsp` recomputes it from `x_deltime`
+when DSP starts. The perform routine reads `delsamps` once per block, `c_phase - delsamps` behind the write phase, so a
+message (in Pd's scheduler, before the tick's DSP) takes effect for the whole next 64-sample tick. A list is its first
+float (`m_obj.c` `obj_list`: `delread~` has no other inlet), `float f` / `list f` are the float, and a bang posts "no
+method for 'bang'" and changes nothing. Measured against libpd (the p297 / p298 rows of
+`harness/testdata/delreadtime-cycle286/`, gated in `vanobj-pd`, inf dB and line-exact in both pd modes): delay 0 with the
+writer and with the reader sorted first, a negative delay, one past the line, the half-sample rounding (a counter walking
+48 + k / 4 samples), a reader in an abstraction, two readers of one line, a 1 ms metro (the last float of a tick wins),
+a 1000 ms line, an `env~` of the reader.
+
+**What is built.** Every route takes the run-time queue: a pd-mode patch with a control edge into a `delread~`'s inlet 0
+(`control/build_queue.rs` `q_delread_target`) goes to it like a message-driven `tabwrite~` (`plan.rs`, the loadbang
+message, a host receive and a `metro` chain alike; an `env~` beside it is admitted). The queue gives the reader two cells,
+the delay in ms and a pending flag (`QueuePlan::delr_cells`); a float stores both (`qsim.rs` `send_sig_delread`). In the
+per-sample body, after the sample's due messages and before its delay-line reads and writes, a pending delay at a tick
+start (`now mod 64 == 0`) re-seeks the reader (`delay.rs` `pd_delread_apply`): the head moves to `w + r0 mod size`, `w` the
+line's write head and `r0` the init's offset for that delay (`pd_head_ms_ir`, the same rounding and clamp as `pd_head_ir`),
+and the flag is cleared. The heads advance together, so at a sample start the reader lags the writer by the delay exactly
+as the init head does. A flag set mid-tick (a pdlang-mode host message at its own sample) waits for the next tick start, as
+Pd's perform does. The cost is a branch-free select chain per queue-driven reader per sample; a patch without one is
+unchanged.
+
+**What stays refused.** hvcc mode, every route, with its texts unchanged: a loadbang message (the static schedule's "message
+edge ... into the signal-only object `delread~`"), a host receive (this plan's "has an incoming edge ...: runtime
+delay-time messages are not supported"), a `metro` chain (the static `metro` text; `dev queue-diag` lists the coupling with
+`DELREAD_TIME_REFUSAL` and the queue's "is not lowered by the run-time control queue"): hvcc's libs/pd/delread~.pd
+re-seeks from the table head and re-arms two `__delay` timers, which is not modelled. In the pd modes: a symbol or a
+message whose first atom is not a float (`PD_DELREAD_MSG_REFUSAL`), and a line below one tick (a reader inside a `block~ 32`
+canvas, or outside one whose line is written inside it: the canvas's own refusals, as for a creation delay), and a reader
+of a name no `delwrite~` writes (this plan's "runtime delay-time messages" text; Pd outputs zeros and posts an error).
+Not measured: a reader of a line a `vd~` also reads.
+
+**The corpus patches** (`dev queue-diag --all`, pdlang mode, release build; no `delread~` row is left). sprayloops:
+
+    coupling: a signal -> control edge: `env~` (node 88) outlet 0 -> `>` (node 99) inlet 0
+    coupling: a signal -> control edge: `env~` (node 88) outlet 0 -> `mtof` (node 111) inlet 0
+    refusal: control: `pipe` (node 94): the run-time control queue cannot prove a bound of at most 64 pending messages ...
+    refusal: control: `pipe` (node 100): the run-time control queue cannot prove a bound of at most 64 pending messages ...
+    queue: OK after the removals above
+
+(the two `env~` rows are the static route's coupling check; the queue lowers `env~`). Its next blocker, the first error
+of a compile in both pd modes, is `pipe` (node 94)'s pending-message bound. clickstrings1:
+
+    coupling: a signal -> control edge: `env~` (node 86) outlet 0 -> `dbtorms` (node 81) inlet 0
+    coupling: ... `metro` (node 111) outlet 0 -> `tabwrite~` (node 112) inlet 0
+    coupling: ... `msg` (node 1048584) outlet 0 -> `tabwrite~` (node 1048585) inlet 0
+    coupling: ... `msg` (node 2097179) outlet 0 -> `block~` (node 2097174) inlet 0
+    coupling: a signal -> control edge: `bang~` (node 3145732) outlet 0 -> `f` (node 3145729) inlet 0
+    refusal: control: `block~` (node 2097174): class `block~` is not lowered by pdlang ...
+    refusal: control: `snapshot~` (node 10485766): a run-time-queue `snapshot~` in a patch that also has an `env~` ...
+    refusal: control: `snapshot~` (node 10485773): a run-time-queue `snapshot~` in a patch that also has an `env~` ...
+    refusal: control: `@hv __slice` (node 41943494): the run-time control queue dispatch program is too large ...
+    stop: the refusal names no node to remove
+
+Its next blocker is a check before any route: a `tabreceive~` (node 2097177) inside a signal sub-patch, whose place in
+the parent's signal order is not modelled.

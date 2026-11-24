@@ -2446,11 +2446,18 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
     }
     // A patch with a `bang~` also admits `env~` (a clock of the same kind, ordered with it): the queue builds both.
     // A `vsnapshot~` or a `print~` queues nothing, so its order against an `env~` is not a question: it admits `env~`
-    // too.
-    if patch
-        .nodes
-        .iter()
-        .any(|n| q_bang_node(patch, n) || q_vsnap_class(patch, n) || q_print_class(patch, n))
+    // too. So does a queue-driven `delread~` beside no message-driven `tabwrite~` / `tabplay~`: its re-seek is a tick
+    // start's, before every signal kernel, so an `env~`'s place in the sample does not touch it.
+    let delread_env = patch.nodes.iter().any(|n| q_delread_target(patch, n))
+        && !patch
+            .nodes
+            .iter()
+            .any(|n| q_tabw_target(patch, n) || q_tabplay_target(patch, n));
+    if delread_env
+        || patch
+            .nodes
+            .iter()
+            .any(|n| q_bang_node(patch, n) || q_vsnap_class(patch, n) || q_print_class(patch, n))
     {
         check_lowered_classes_env(patch, true, true)?;
     } else {

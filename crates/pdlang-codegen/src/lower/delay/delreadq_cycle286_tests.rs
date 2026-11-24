@@ -158,3 +158,18 @@ fn hvcc_mode_keeps_the_runtime_delay_text() {
          supported (no control scheduler)"
     );
 }
+
+/// In the pd modes a reader of a name no `delwrite~` writes is no queue-driven reader: a message into it keeps the
+/// same text.
+#[test]
+fn a_reader_of_no_line_keeps_the_runtime_delay_text() {
+    let t = line_with(" 10", "#X obj 0 0 r tm;\n#X connect 4 0 2 0;\n", false)
+        .replace("delread~ d", "delread~ e");
+    for mode in PD_MODES {
+        let e = DelayPlan::build(&parsed(&t, mode)).unwrap_err();
+        assert!(
+            e.contains("runtime delay-time messages are not supported"),
+            "{mode:?}: {e}"
+        );
+    }
+}
