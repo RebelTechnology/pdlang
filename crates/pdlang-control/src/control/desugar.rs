@@ -2586,7 +2586,8 @@ pub(super) fn expand_values(
 /// refusal there (`observable_values`). The messages each class takes there are checked by the simulation
 /// (`Sim::lifted_input_refusal`).
 pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
-    "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses",
+    "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof", "ftom",
+    "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap",
 ];
 
 /// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
