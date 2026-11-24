@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 284
+Last updated: cycle 285
 
 ## Legend
 
@@ -144,7 +144,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `&` `\|` `<<` `>>` | bitwise | subset | trace | trace |
 | `>` `<` `==` `!=` `>=` `<=` | comparison | full | trace | trace |
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
-| `float`/`f` `int`/`i` | storage | static | trace | trace |
+| `float`/`f` `int`/`i` | storage, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
 | `symbol` | symbol storage | subset | trace | trace |
 | `value`/`v` | shared named float | subset | pd only | pd only |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
