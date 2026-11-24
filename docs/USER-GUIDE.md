@@ -385,8 +385,8 @@ cc -O2 -DPD -I externals/include -c 'externals/src/pd/loop~.c' -o loop.o
 cc -O2 -o host main.c patch.o loop.o <outdir>/libpdlang_ext.a -lm
 ```
 
-The folders are searched in order, before the built-in descriptors; a descriptor for a built-in class replaces it with a
-`pdlang: warning:` naming both. A folder that does not exist, a descriptor that fails validation (the error names the file,
+The folders are searched in order, before the built-in descriptors; a descriptor for a built-in class replaces it with an
+`ext-descriptor-override` warning naming both. A folder that does not exist, a descriptor that fails validation (the error names the file,
 the class and the key) and a class the descriptor describes as one pdlang cannot build are errors; a class with no
 descriptor anywhere keeps its `unsupported object class` error, with a note naming the folders searched. `-fcompat=hvcc`
 reads no descriptor. The rows of the `extpath` leg (`harness/testdata/extpath-cycle287`) render such a `loop~` patch as libpd
@@ -611,10 +611,38 @@ pdlang: note: pdlang compiles one patch at a time
 
 Where the error is in a sub-patch or an abstraction, or comes from the later stages of compilation, the position is not known yet:
 the line is `file: error: message` and the box is named by its number in the file and its position on the canvas
-(`object N at canvas position (x, y)`). A few constructs compile but cannot be honoured, and the compiler prints a
-`pdlang: warning:` line on standard error for them (for instance a receive that nothing in the patch sends to, when the patch is
-rendered through the older render ABI). Those lines are not positioned and can be long. [CLI.md](CLI.md) has the full list of
-options, the exit codes (0 for success, 1 for any error) and what is positioned.
+(`object N at canvas position (x, y)`).
+
+Some constructs compile with a warning, printed as an error is and ending with the warning's name. Vanilla Pd reads only the
+name of a `[s freq x2]`; pdlang (in `libpd` and `pdlang` mode) drops the extra word too and says so:
+
+```sh gate
+cd "$OUT"
+printf '#N canvas 0 0 400 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 330;\n#X obj 10 70 s freq x2;\n#X obj 100 10 r freq;\n#X obj 100 70 osc~;\n#X obj 100 120 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n' > sextra.pd
+pdlang -c sextra.pd -o sextra.o
+```
+
+```text gate-expect
+sextra.pd:4:14: warning: `s` (object 2): the word `x2` after the name `freq` is ignored (Pd's `s` reads only its name) [-Wextra-arguments]
+#X obj 10 70 s freq x2;
+             ^
+```
+
+`-Wno-extra-arguments` silences it; `-Werror` (every warning) or `-Werror=extra-arguments` (this one) makes it an error, and the
+compile fails and writes nothing:
+
+```sh gate-fail
+cd "$OUT" && pdlang -Werror -c sextra.pd -o sextra_strict.o
+```
+
+```text gate-expect
+sextra.pd:4:14: error: `s` (object 2): the word `x2` after the name `freq` is ignored (Pd's `s` reads only its name) [-Werror,-Wextra-arguments]
+#X obj 10 70 s freq x2;
+             ^
+```
+
+[CLI.md](CLI.md) has the full list of options and warnings, the exit codes (0 for success, 1 for any error) and what is
+positioned.
 
 ## Which objects work
 
@@ -660,9 +688,8 @@ What you cannot do yet, or that differs from what you may expect:
   machine.
 * **ARM** is compiled and linked for the Cortex-M4F with the hard-float ABI (`FPv4-SP-D16`: no double precision instructions), and
   it is **not run** by the project. Nobody has measured its audio against hvcc's yet.
-* **Compiler options.** `-O0` to `-O3` and `-g` change nothing. There are no warning options (`-W`, `-Werror`), no
-  linking, one input file, no standard input.
-* **Warnings** from the lowering have no file position.
+* **Compiler options.** `-O0` to `-O3` and `-g` change nothing. There is no linking, one input file, no standard input.
+* **Warnings** about a box in a sub-patch or an abstraction have no file position (as errors there).
 * **Thread safety.** A ctx is not thread safe; distinct ctxs are independent.
 * **Operating systems.** The project builds and tests on Linux only.
 * **Not tested here.** A wasm32 program in a browser or an AudioWorklet, and anything on a microcontroller.
