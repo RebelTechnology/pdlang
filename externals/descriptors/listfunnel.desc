@@ -1,6 +1,6 @@
 class              listfunnel
 setup              listfunnel_setup
-library            cyclone 9bc7fd1  cyclone_objects/binaries/control/listfunnel.c  sha256 d4c61a72775605f5754021397f2a29db1e79955adb09cae4fc5e1993085a5543  licence BSD-3
+library            cyclone 9bc7fd1  cyclone_objects/binaries/control/listfunnel.c  sha256 d4c61a72775605f5754021397f2a29db1e79955adb09cae4fc5e1993085a5543  licence GPL-2.0-or-later
 pd                 0.56-5 f009fd8d  shim 1
 creation           A_DEFFLOAT
 inlets             c
