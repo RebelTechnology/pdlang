@@ -856,7 +856,10 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         sig_edges: &[&pdparse::Edge],
         box_of: &HashMap<usize, usize>,
         rep: &dyn Fn(usize, usize) -> Option<usize>,
-        (ranks, canvas): (&std::collections::BTreeMap<usize, usize>, &dyn Fn(usize) -> usize),
+        (ranks, canvas): (
+            &std::collections::BTreeMap<usize, usize>,
+            &dyn Fn(usize) -> usize,
+        ),
         out: &mut Vec<usize>,
     ) -> Option<()> {
         let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
@@ -2362,6 +2365,9 @@ mod delreadq_cycle286_tests;
 mod precision_tests;
 #[cfg(test)]
 mod sprayloops_cycle287_tests;
+// Pd's DSP order in place of hvcc's per-graph refusals in the pd modes; sub-patch box outlet ranks.
+#[cfg(test)]
+mod pdorder_cycle288_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;

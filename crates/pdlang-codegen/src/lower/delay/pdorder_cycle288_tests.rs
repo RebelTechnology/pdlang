@@ -1,0 +1,268 @@
+//! Pd's DSP sort order in libpd / pdlang mode where hvcc mode refuses a shape inside a signal sub-patch because pdlang
+//! cannot prove hvcc's per-graph schedule, and the outlet ranks of a sub-patch box in that sort (docs/DESIGN-delay.md
+//! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged. The renders
+//! against libpd: the p304 / p305 rows of harness/testdata/delreadtime-cycle286.
+
+use crate::lower::*;
+use inkwell::context::Context;
+use pdlang_front::pdparse::CompatMode;
+
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// The front end the driver uses (`load_patch_file_mode`) under `mode`.
+fn loaded(text: &str, mode: CompatMode) -> Patch {
+    let (mut p, _) = pdlang_front::pdtree::load_patch_file_mode("t.pd", text, mode).expect("loads");
+    p.compat = mode;
+    p
+}
+
+/// The build of `p`: `Ok` or its refusal.
+fn build(p: &Patch) -> Result<(), String> {
+    let ctx = Context::create();
+    build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|m| m.verify().expect("verifies"))
+}
+
+/// `text` builds in both pd modes; in hvcc mode it is refused with an error holding `hvcc`.
+fn lifted(text: &str, hvcc: &str) {
+    for mode in PD_MODES {
+        if let Err(e) = build(&loaded(text, mode)) {
+            panic!("{:?}: {}", mode, e);
+        }
+    }
+    let e = build(&loaded(text, CompatMode::Hvcc)).expect_err("hvcc mode refuses");
+    assert!(e.contains(hvcc), "{}", e);
+}
+
+/// A sub-patch holding a delay line (inlet~ -> delwrite~ l, delread~ l -> outlet~), as the root's node 1.
+const SUB_LINE: &str = "#N canvas 0 0 450 300 line 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 delwrite~ l 100;\n\
+                        #X obj 10 70 delread~ l 15;\n#X obj 10 100 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                        #X restore 10 40 pd line;\n";
+
+/// quadsine's shape: a delay line inside a sub-patch, a throw~ / catch~ at the root.
+#[test]
+fn throw_catch_beside_a_sub_patch_delay_line() {
+    let t = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 throw~ t;\n\
+         #X obj 10 100 catch~ t;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n"
+    );
+    lifted(
+        &t,
+        "throw~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
+         catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not modelled \
+         (B-OP3 S5, cycle 66)",
+    );
+}
+
+/// The same with a `tabwrite~` at the root (a signal table writer): the pd modes refuse with Pd's order not modelled.
+#[test]
+fn table_writer_beside_a_sub_patch_delay_line_stays_refused() {
+    let t = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 tabwrite~ tb;\n\
+         #X obj 10 100 table tb 64;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 0 4 0;\n"
+    );
+    for mode in PD_MODES {
+        let e = build(&loaded(&t, mode)).expect_err("refused");
+        assert!(
+            e.contains(
+                "tabwrite~ (node 2): under -fcompat=libpd or pdlang, a patch with a delay line inside a signal \
+                 sub-patch AND a signal object that writes a table is not lowered: their relative order in Pd's DSP \
+                 sort is not modelled"
+            ),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+/// grindy-lich's shape: connected signal sends of two names inside one sub-patch.
+#[test]
+fn sends_of_two_names_inside_a_sub_patch() {
+    let t = "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 sends 0;\n#X obj 10 10 osc~ 220;\n#X obj 10 40 s~ a;\n\
+             #X obj 100 10 phasor~ 330;\n#X obj 100 40 s~ b;\n#X obj 10 70 r~ a;\n#X obj 100 70 r~ b;\n\
+             #X obj 10 100 +~;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 6 0;\n\
+             #X connect 5 0 6 1;\n#X connect 6 0 7 0;\n#X restore 10 10 pd sends;\n#X obj 10 40 dac~;\n\
+             #X connect 0 0 1 0;\n";
+    lifted(
+        t,
+        "sub-canvas 1 holds connected signal sends of more than one name: the order of their __varwrite~f leaves \
+         (remap order) is not modelled inside a signal sub-patch (B-OP3 S5, cycle 71)",
+    );
+}
+
+/// An `s~` at the root, its `r~` inside a sub-patch.
+#[test]
+fn root_send_into_a_sub_patch_receive() {
+    let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 220;\n#X obj 10 40 s~ x;\n#N canvas 0 0 450 300 rcv 0;\n\
+             #X obj 10 10 r~ x;\n#X obj 10 40 outlet~;\n#X connect 0 0 1 0;\n#X restore 10 70 pd rcv;\n\
+             #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    lifted(
+        t,
+        "s~ (node 1): a signal send / receive at the root of a patch that has one inside a signal sub-patch: their \
+         order across graphs is not modelled (B-OP3 S5, cycle 71)",
+    );
+}
+
+/// lfo-lich's shape: two run-time-queue `snapshot~`s inside a sub-patch, banged by a metro, sent out through `s`.
+#[test]
+fn two_queue_snapshots_inside_a_sub_patch() {
+    let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 50;\n#X obj 10 70 s tick;\n\
+             #N canvas 0 0 450 300 lfo 0;\n#X obj 10 10 r tick;\n#X obj 100 10 osc~ 3;\n#X obj 200 10 phasor~ 2;\n\
+             #X obj 100 40 snapshot~;\n#X obj 200 40 snapshot~;\n#X obj 100 70 s va;\n#X obj 200 70 s vb;\n\
+             #X obj 10 100 outlet~;\n#X connect 0 0 3 0;\n#X connect 0 0 4 0;\n#X connect 1 0 3 0;\n\
+             #X connect 2 0 4 0;\n#X connect 3 0 5 0;\n#X connect 4 0 6 0;\n#X connect 1 0 7 0;\n\
+             #X restore 10 100 pd lfo;\n#X obj 100 130 r va;\n#X obj 100 160 print A;\n#X obj 200 130 r vb;\n\
+             #X obj 200 160 print B;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 4 0 5 0;\n#X connect 6 0 7 0;\n#X connect 3 0 8 0;\n";
+    lifted(
+        t,
+        "control: `snapshot~` (node 1048579): two run-time-queue snapshot~s (nodes 1048579 and 1048580) in a nested \
+         patch whose hvcc signal order pdlang cannot prove",
+    );
+}
+
+/// A `catch~` inside a sub-patch (no delay line), its `throw~` at the root.
+#[test]
+fn catch_inside_a_sub_patch() {
+    let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 220;\n#X obj 10 40 throw~ t;\n#N canvas 0 0 450 300 c 0;\n\
+             #X obj 10 10 catch~ t;\n#X obj 10 40 *~ 0.5;\n#X obj 10 70 outlet~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X restore 10 70 pd c;\n#X obj 10 100 dac~;\n#X connect 0 0 1 0;\n\
+             #X connect 2 0 3 0;\n";
+    lifted(
+        t,
+        "control: `catch~` (node 1048576): inside a signal sub-patch: hvcc runs a sub-graph at its own place in its \
+         parent's signal order (HeavyGraph.order_signal_objects), which pdlang does not model for this \
+         order-dependent class (B-OP3 S5)",
+    );
+}
+
+/// A `tabosc4~` inside a sub-patch beside a `tabwrite~`: the pd modes refuse with Pd's order not modelled.
+#[test]
+fn table_oscillator_inside_a_sub_patch_beside_a_table_writer_stays_refused() {
+    let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 table tb 64;\n#X obj 10 40 osc~ 3;\n#X obj 10 70 tabwrite~ tb;\n\
+             #N canvas 0 0 450 300 o 0;\n#X obj 10 10 sig~ 330;\n#X obj 10 40 tabosc4~ tb;\n#X obj 10 70 outlet~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore 10 100 pd o;\n#X obj 10 130 dac~;\n\
+             #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+    for mode in PD_MODES {
+        let e = build(&loaded(t, mode)).expect_err("refused");
+        assert!(
+            e.contains(
+                "control: `tabosc4~` (node 1048577): inside a signal sub-patch, under -fcompat=libpd or pdlang, beside \
+                 a `tabwrite~` / `tabsend~`: its table read's place in Pd's DSP sort against the table's writer is \
+                 not modelled"
+            ),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+/// A sub-patch box (root node 0) whose `phasor~` leaves by the outlet at x `xp`, its `sig~ 1` by the one at x `xs`
+/// (the phasor~'s outlet~ first in the file); box outlet 0 into `delwrite~ d` (node 1), outlet 1 into the delay of
+/// `vd~ d` (node 2).
+fn two_outlets(xp: u32, xs: u32) -> String {
+    format!(
+        "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 two 0;\n#X obj 10 10 phasor~ 50;\n#X obj 100 10 sig~ 1;\n\
+         #X obj {xp} 100 outlet~;\n#X obj {xs} 100 outlet~;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
+         #X restore 10 10 pd two;\n#X obj 10 40 delwrite~ d 100;\n#X obj 10 70 vd~ d;\n#X obj 10 100 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 2 0 3 0;\n"
+    )
+}
+
+/// Pd's sort walks a box's outlets in outlet order: the writer on outlet 0 runs before the `vd~` on outlet 1.
+/// pdlang used to try both orders and refuse, as they disagree.
+#[test]
+fn box_outlets_are_walked_in_outlet_order() {
+    for mode in PD_MODES {
+        let p = loaded(&two_outlets(10, 100), mode);
+        assert_eq!(
+            p.outlet_ranks.values().copied().collect::<Vec<_>>(),
+            vec![0, 1],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            crate::lower::delay::pd_writer_first(&p, 1, 2),
+            Ok(true),
+            "{:?}",
+            mode
+        );
+        assert!(build(&p).is_ok(), "{:?}", mode);
+    }
+}
+
+/// The outlet number is the x rank of the `outlet~` box, not its file position; at one x Pd numbers the one later in
+/// the file first (`canvas_resortoutlets`), hvcc mode keeps file order.
+#[test]
+fn box_outlet_ranks_follow_x_and_pd_ties() {
+    for mode in PD_MODES {
+        // the phasor~'s outlet~ (node 1048578) at x 100: outlet 1, the reader's input, so the writer runs second
+        let p = loaded(&two_outlets(100, 10), mode);
+        assert_eq!(p.outlet_ranks.get(&1048578), Some(&1), "{:?}", mode);
+        assert_eq!(p.outlet_ranks.get(&1048579), Some(&0), "{:?}", mode);
+        // a tie at x 50: the later `outlet~` (node 1048579) is outlet 0
+        let p = loaded(&two_outlets(50, 50), mode);
+        assert_eq!(p.outlet_ranks.get(&1048579), Some(&0), "{:?}", mode);
+        assert_eq!(p.outlet_ranks.get(&1048578), Some(&1), "{:?}", mode);
+    }
+    let p = loaded(&two_outlets(50, 50), CompatMode::Hvcc);
+    assert_eq!(p.outlet_ranks.get(&1048578), Some(&0));
+    assert_eq!(p.outlet_ranks.get(&1048579), Some(&1));
+}
+
+/// A box inside a box: the inner box's outlets carry their ranks through the outer flattening, and the nested DSP
+/// order (`pd_dsp_order`) is modelled for a box with two connected signal outlets.
+#[test]
+fn nested_box_outlet_ranks() {
+    let t = "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 outer 0;\n#N canvas 0 0 450 300 inner 0;\n\
+             #X obj 10 10 phasor~ 50;\n#X obj 100 10 sig~ 1;\n#X obj 10 100 outlet~;\n#X obj 100 100 outlet~;\n\
+             #X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X restore 10 10 pd inner;\n#X obj 10 100 outlet~;\n\
+             #X obj 100 100 outlet~;\n#X connect 0 0 2 0;\n#X connect 0 1 1 0;\n#X restore 10 10 pd outer;\n\
+             #X obj 10 40 delwrite~ d 100;\n#X obj 10 70 vd~ d;\n#X obj 10 100 dac~;\n#X connect 0 0 2 0;\n\
+             #X connect 0 1 1 0;\n#X connect 2 0 3 0;\n";
+    for mode in PD_MODES {
+        let p = loaded(t, mode);
+        assert_eq!(p.outlet_ranks.len(), 4, "{:?}: {:?}", mode, p.outlet_ranks);
+        // the outer box's outlet 0 (the inner sig~) is the vd~ delay: the reader is scheduled first
+        assert_eq!(
+            crate::lower::delay::pd_writer_first(&p, 1, 2),
+            Ok(false),
+            "{:?}",
+            mode
+        );
+        assert!(
+            crate::lower::delay::pd_dsp_order(&p).is_some(),
+            "{:?}",
+            mode
+        );
+        assert!(build(&p).is_ok(), "{:?}", mode);
+    }
+}
+
+/// FmDronePoly's shape: the control desugaring's `sig~` in front of a sub-patch binop's message-fed signal inlet takes
+/// an index in the LAST sub-canvas's range; the DSP-order models place it beside its binop, so the last box does not
+/// look like a box of 7 connected outlets (5040 orders, refused before).
+#[test]
+fn desugared_vars_of_sub_patch_binops_stay_in_their_canvas() {
+    let voice = "#N canvas 0 0 450 300 voice 0;\n#X obj 10 10 osc~ 3;\n#X obj 10 40 +~;\n#X obj 10 70 *~;\n\
+                 #X obj 10 100 outlet~;\n#X obj 100 10 r g;\n#X obj 200 10 r f;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 1 1;\n#X connect 5 0 2 1;\n";
+    let mut t = String::from("#N canvas 0 0 450 300 10;\n");
+    for k in 0..4 {
+        t.push_str(voice);
+        t.push_str(&format!("#X restore {} 10 pd voice;\n", 10 + 60 * k));
+    }
+    t.push_str(
+        "#X obj 10 40 delwrite~ d 100;\n#X obj 10 70 sig~ 1;\n#X obj 10 100 vd~ d;\n#X obj 10 130 dac~;\n\
+         #X connect 0 0 4 0;\n#X connect 1 0 4 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n\
+         #X connect 6 0 7 0;\n",
+    );
+    for mode in PD_MODES {
+        let p = loaded(&t, mode);
+        if let Err(e) = build(&p) {
+            panic!("{:?}: {}", mode, e);
+        }
+    }
+}

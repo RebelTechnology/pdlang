@@ -85,7 +85,13 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
     patch.compat.follows_pd()
         && (matches!(
             n.name.as_str(),
-            "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "tabsend~" | "throw~" | "catch~"
+            "tabwrite~"
+                | "tabread~"
+                | "tabread4~"
+                | "tabreceive~"
+                | "tabsend~"
+                | "throw~"
+                | "catch~"
         ) || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
 }
 
