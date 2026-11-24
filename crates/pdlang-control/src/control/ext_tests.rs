@@ -814,7 +814,7 @@ fn with_sends(class: &str, line: &str) -> Result<ExtClass, String> {
 
 /// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
 /// on the state the object holds). `split` sends from one of its two outlets on each call, and its bound adds both.
-const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 26] = [
+const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 28] = [
     ("accum", Some(1)),
     ("acos", Some(1)),
     ("acosh", Some(1)),
@@ -826,9 +826,11 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 26] = [
     ("cosh", Some(1)),
     ("flush", None),
     ("linedrive", Some(1)),
+    ("listfunnel", None),
     ("maximum", Some(2)),
     ("mean", Some(2)),
     ("midiflush", None),
+    ("midiformat", Some(3)),
     ("minimum", Some(2)),
     ("peak", Some(3)),
     ("poltocar", Some(2)),
@@ -846,7 +848,7 @@ const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 26] = [
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 66);
+    assert_eq!(all.len(), 68);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));
