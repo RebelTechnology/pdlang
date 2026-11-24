@@ -5,7 +5,7 @@ use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
     plain_symbol, raw_reaches_signal, split_msg, table_resolves, tgl_names_empty, Arg, Edge,
-    HashMap, HashSet, Node, NodeKind, Patch, SynOrigin, TObj, TableDef, GUI_GEN_TAG,
+    HashMap, HashSet, Node, NodeKind, Patch, SynOrigin, TObj, TableDef, Warning, GUI_GEN_TAG,
     MIDI_IN_RECEIVERS,
 };
 
@@ -513,8 +513,15 @@ fn zero_buffer_inlet(n: &Node) -> bool {
 /// `rzero_rev~` `czero~` `czero_rev~` pd2hv's own warning text (P23); for `rpole~` `cpole~` `bp~` (where pd2hv
 /// prints none) the same cause in pdlang's words. A source with a control outlet (`snapshot~` `threshold~` `env~`)
 /// sends messages too. An edge into an inlet the object does not have is kept (its refusal is unchanged). A patch
-/// without such an edge is returned unchanged, with no warning.
+/// without such an edge is returned unchanged, with no warning. The warnings are `pdlang: warning:` lines
+/// ([`drop_plain_inlet_messages_named`]'s).
 pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
+    let (p, w) = drop_plain_inlet_messages_named(patch);
+    (p, w.iter().map(Warning::line).collect())
+}
+
+/// [`drop_plain_inlet_messages`] with `ignored-signal-message` warnings.
+pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
     // Cycle 134 (w1-pdfiltcoef): in libpd / pdlang mode the six raw filters' control edges are Pd's scalar
     // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
     if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
@@ -573,7 +580,7 @@ pub(super) fn ctl_outlet_class(patch: &Patch, n: &Node) -> bool {
 ///   its control edges are dropped (with the message chain that only fed them), with one warning per object.
 ///
 /// Every other object, and hvcc mode, is unchanged.
-fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<String>) {
+fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
     let ctl_src = |i: usize| {
         patch
             .node(i)
@@ -616,16 +623,17 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<String>) {
             continue;
         }
         let n = patch.node(*d).expect("filter node exists");
-        warns.push(format!(
-            "pdlang: warning: {}",
+        warns.push(Warning::new(
+            super::warn::IGNORED_SIGNAL_MESSAGE,
+            Some(n.index),
             cerr(
                 n,
                 &format!(
                     "a control message into signal inlet {} of `{}` is ignored (as in Pd: the inlet has a signal \
                      connection, which replaces its scalar)",
                     k, n.name
-                )
-            )
+                ),
+            ),
         ));
     }
     let mut p = patch.clone();
@@ -680,7 +688,7 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<String>) {
 
 /// hvcc's drop (every mode for bp~ / env~ / samphold~ / vcf~ / vd~ / delread4~; hvcc mode for the six raw
 /// filters): see [`drop_plain_inlet_messages`].
-fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
+fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let ctl_src = |i: usize| {
         patch
             .node(i)
@@ -730,7 +738,11 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
                 e.dst_inlet, d.name
             )
         };
-        warns.push(format!("pdlang: warning: {}", cerr(d, &text)));
+        warns.push(Warning::new(
+            super::warn::IGNORED_SIGNAL_MESSAGE,
+            Some(d.index),
+            cerr(d, &text),
+        ));
     }
     let pure = |n: &Node| n.kind == NodeKind::Placeholder && n.name == "msg";
     let mut p = patch.clone();
@@ -1442,22 +1454,32 @@ fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
 }
 
 /// Cycle 83 (B78 BF-5, quotes83 L22): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~`
-/// (`"<arg>" cannot be resolved to a number. Defaulting to zero.`), one per object, as `pdlang: warning:` lines.
+/// (`"<arg>" cannot be resolved to a number. Defaulting to zero.`), one per object, as `pdlang: warning:` lines
+/// ([`binop_arg_warnings_named`]'s).
 pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
+    binop_arg_warnings_named(patch)
+        .iter()
+        .map(Warning::line)
+        .collect()
+}
+
+/// [`binop_arg_warnings`] as `binop-argument` warnings.
+pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
     patch
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && is_bf5_binop(&n.name))
         .filter_map(|n| match n.args.first() {
-            Some(a @ Arg::Sym(s)) if non_number_arg(a) => Some(format!(
-                "pdlang: warning: {}",
+            Some(a @ Arg::Sym(s)) if non_number_arg(a) => Some(Warning::new(
+                super::warn::BINOP_ARGUMENT,
+                Some(n.index),
                 cerr(
                     n,
                     &format!(
                         "\"{}\" cannot be resolved to a number. Defaulting to zero.",
                         s
-                    )
-                )
+                    ),
+                ),
             )),
             _ => None,
         })

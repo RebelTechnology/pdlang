@@ -296,22 +296,23 @@ fn binop_bf5_arg(n: &Node, op: BinOp) -> Option<&str> {
 }
 
 /// Cycle 81 (B78 BF-5): hvcc's compile-time WARNING for a non-number binop arg
-/// (K03, K05: a warning, the build goes on), as a pdlang warning on stderr.
-pub(crate) fn binop_arg_warning(n: &Node) -> Option<String> {
+/// (K03, K05: a warning, the build goes on), as a pdlang `binop-argument` warning.
+pub(crate) fn binop_arg_warning(n: &Node) -> Option<super::Warning> {
     if n.kind != NodeKind::Object {
         return None;
     }
     let op = binop_of(&n.name)?;
     binop_bf5_arg(n, op).map(|s| {
-        format!(
-            "pdlang: warning: {}",
+        super::Warning::new(
+            super::warn::BINOP_ARGUMENT,
+            Some(n.index),
             cerr(
                 n,
                 &format!(
                     "\"{}\" cannot be resolved to a number. Defaulting to zero.",
                     s
-                )
-            )
+                ),
+            ),
         )
     })
 }

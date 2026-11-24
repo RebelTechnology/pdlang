@@ -223,8 +223,9 @@ fn a_loaded_built_in_class_warns_and_wins() {
     let d = dir_with("builtin", &[("atanh.desc", &mine)]);
     let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &["atanh"]).expect("loads");
     let file = std::path::Path::new(&d).join("atanh.desc");
+    assert_eq!(w[0].name, "ext-descriptor-override");
     assert_eq!(
-        w,
+        w.iter().map(|w| w.line()).collect::<Vec<_>>(),
         vec![format!(
             "pdlang: warning: the descriptor '{}' replaces the built-in descriptor of the class 'atanh' \
              (externals/descriptors/atanh.desc)",

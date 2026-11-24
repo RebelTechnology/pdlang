@@ -17,6 +17,7 @@ use super::{
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, SampleGraph, SegRole, TabSig};
+use pdlang_control::control::warn::{self, Warning};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -129,7 +130,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
 /// Cycle 94 (B102): the `warning:` lines for receives that have an in-patch sender (so hvcc delivers host messages to them) but
 /// that the plan does not make host receivers: ONE line per distinct cause, naming up to three receives and the count of the
 /// rest (an OWL patch can have dozens of internal `$0` buses). `what` says what the module does with a host message to them.
-/// stderr only: the emitted module is unaffected.
+/// `host-unreachable-receive` warnings, about the first receive named: the emitted module is unaffected.
 fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)], what: &str) {
     let mut causes: Vec<&String> = Vec::new();
     for (_, _, c) in items {
@@ -152,14 +153,21 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
         } else {
             String::new()
         };
-        eprintln!(
-            "pdlang: warning: control: {}{}: receive{} with an in-patch sender, which hvcc also delivers host messages to; {}: {}",
-            named.join(", "),
-            more,
-            if group.len() > 1 { "s" } else { "" },
-            what,
-            cause
-        );
+        let first = group
+            .first()
+            .and_then(|(i, _, _)| pdlang_control::control::recv_label(patch, *i).1.parse().ok());
+        warn::emit(Warning::new(
+            warn::HOST_UNREACHABLE_RECEIVE,
+            first,
+            format!(
+                "control: {}{}: receive{} with an in-patch sender, which hvcc also delivers host messages to; {}: {}",
+                named.join(", "),
+                more,
+                if group.len() > 1 { "s" } else { "" },
+                what,
+                cause
+            ),
+        ));
     }
 }
 
@@ -261,13 +269,13 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
 /// lowers a parsed patch (`build_graph_module`) or reports on its run-time queue (`queue_diag`,
 /// `queue_refusal_census`) takes the patch through this list, in this order. `checks` runs between
 /// `lower_hv_init` and the first message-edge drop (the graph walk passes [`graph_checks`]; the queue reports
-/// pass none); `warn` gets each stderr warning text at the point it is found (the graph walk prints it, the
+/// pass none); `warn` gets each warning at the point it is found (the graph walk reports it, [`warn::emit`], the
 /// queue reports drop it). An `Err` is the first refusal of `lower_switches`, `lower_hv_init`, `checks` or
 /// `expand_hv_tabosc`.
 pub(super) fn front_end_passes(
     patch: &Patch,
     checks: &dyn Fn(&Patch) -> Result<(), String>,
-    warn: &mut dyn FnMut(&str),
+    warn: &mut dyn FnMut(Warning),
 ) -> Result<Patch, String> {
     // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
     // reading is not proven is left as it was, so its refusal is unchanged).
@@ -290,15 +298,15 @@ pub(super) fn front_end_passes(
     let cyc = pdlang_control::control::drop_cyclone_bitwise_messages(&hvi);
     // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
-    let (cyc, plain_warns) = pdlang_control::control::drop_plain_inlet_messages(&cyc);
-    for w in &plain_warns {
+    let (cyc, plain_warns) = pdlang_control::control::drop_plain_inlet_messages_named(&cyc);
+    for w in plain_warns {
         warn(w);
     }
     // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
     // set by insert_binop_vars below).
     // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
-    for w in pdlang_control::control::binop_arg_warnings(&cyc) {
-        warn(&w);
+    for w in pdlang_control::control::binop_arg_warnings_named(&cyc) {
+        warn(w);
     }
     // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = pdlang_control::control::insert_cyclone_cmp_vars(&cyc);
@@ -376,8 +384,8 @@ fn build_graph_module<'ctx>(
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
     // Cycle 158 (w2-passes, O5): the front-end rewrites (`front_end_passes`) with the graph walk's three
-    // let / box checks and its two stderr warnings at the points they always had.
-    let desugared = front_end_passes(patch, &graph_checks, &mut |w| eprintln!("{}", w))?;
+    // let / box checks and its two warnings at the points they always had.
+    let desugared = front_end_passes(patch, &graph_checks, &mut warn::emit)?;
     let patch = &desugared;
     let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr)?;
     // The control crate's class table does not know the test-only identity unit: it is checked as the signal class
@@ -756,17 +764,12 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
         super::eval::tabsig::pd_tabosc(patch, n, &pre_mtabs)?;
     }
     let ctl_plan = ControlPlan::build(patch)?;
-    // Cycle 52 (D102): one warning per receive name with no in-patch sender, on stderr (the
-    // emitted module is unaffected).
+    // Cycle 52 (D102): one warning per receive name with no in-patch sender (the emitted module is unaffected).
     if let Some(c) = &ctl_plan {
-        for w in &c.warnings {
-            eprintln!("{}", w);
-        }
+        c.warnings.iter().cloned().for_each(warn::emit);
         // One warning per delay box whose pool is the static capacity `delay-pool-cap` (pd modes).
         if let Some(q) = &c.queue {
-            for w in q.capped_warnings() {
-                eprintln!("{}", w);
-            }
+            q.capped_warnings().into_iter().for_each(warn::emit);
         }
         // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
         // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
@@ -795,12 +798,16 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
             if let Some(q) = &c.queue {
                 for (i, name) in &q.plain_host {
                     let (cls, at) = pdlang_control::control::recv_label(patch, *i);
-                    eprintln!(
-                        "pdlang: warning: control: `{}` (node {}): receive `{}` has no in-patch sender; the render ABI \
-                         (`pdlang_render`) has no host message input (the ctx ABI delivers it through `pdlang_send_message`), \
-                         so it never fires there",
-                        cls, at, name
-                    );
+                    warn::emit(Warning::new(
+                        warn::UNSENT_RECEIVE,
+                        at.parse().ok(),
+                        format!(
+                            "control: `{}` (node {}): receive `{}` has no in-patch sender; the render ABI \
+                             (`pdlang_render`) has no host message input (the ctx ABI delivers it through \
+                             `pdlang_send_message`), so it never fires there",
+                            cls, at, name
+                        ),
+                    ));
                 }
             }
         }

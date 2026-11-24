@@ -86,7 +86,7 @@ fn bf5_symbol_arg_is_zero_with_a_warning() {
             .expect("has control");
         assert_eq!(prints(&p), prints(&zero), "`{} foo` != `{} 0`", op, op);
         assert_eq!(
-            p.warnings,
+            p.warnings.iter().map(Warning::line).collect::<Vec<_>>(),
             vec![format!(
                 "pdlang: warning: control: `{}` (node 0): \"foo\" cannot be resolved to a number. \
                  Defaulting to zero.",
@@ -235,8 +235,9 @@ fn batch7_bf5_bf7() {
         assert_eq!(out(&one(obj)), vec![format!("o0: {}", want)], "{}", obj);
     }
     let p = plan(&one("<< foo")).unwrap().unwrap();
+    assert_eq!(p.warnings[0].name, "binop-argument");
     assert_eq!(
-        p.warnings,
+        p.warnings.iter().map(Warning::line).collect::<Vec<_>>(),
         vec![
             "pdlang: warning: control: `<<` (node 0): \"foo\" cannot be resolved to a number. \
              Defaulting to zero."

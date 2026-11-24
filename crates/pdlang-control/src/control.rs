@@ -48,6 +48,8 @@
 use crate::pdparse::{Arg, Edge, Node, NodeKind, Patch};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+pub mod warn;
+pub use warn::Warning;
 mod ops;
 #[cfg(test)]
 pub(crate) use ops::is_pd_acoustic;
@@ -99,8 +101,9 @@ mod expand;
 use expand::*;
 mod desugar;
 pub use desugar::{
-    binop_arg_warnings, check_cyclone_bitwise_lets, check_pow_lets, cyclone_prefixed_external,
-    desugar_gui, drop_cyclone_bitwise_messages, drop_plain_inlet_messages, else_knob_as_knob,
+    binop_arg_warnings, binop_arg_warnings_named, check_cyclone_bitwise_lets, check_pow_lets,
+    cyclone_prefixed_external, desugar_gui, drop_cyclone_bitwise_messages,
+    drop_plain_inlet_messages, drop_plain_inlet_messages_named, else_knob_as_knob,
     expand_clip_controls, expand_clip_main_controls, expand_lop_controls, insert_binop_vars,
     insert_cyclone_cmp_vars,
 };
@@ -494,10 +497,10 @@ pub struct ControlPlan {
     /// `line`), docs/DESIGN-control-timed.md section 6 step 2. `None` on every patch
     /// an earlier path lowers (their plan, IR and bytes are unchanged).
     pub queue: Option<QueuePlan>,
-    /// Cycle 52 (D102): one clang-style `pdlang: warning:` line per receive name with no
-    /// in-patch sender (lowered as never firing). Printed on stderr by the lowering; never part
-    /// of the emitted module.
-    pub warnings: Vec<String>,
+    /// One warning per receive name with no in-patch sender (lowered as never firing, `unsent-receive`), after one
+    /// per signal binop whose argument is not a number (`binop-argument`). Reported by the lowering; never part of
+    /// the emitted module.
+    pub warnings: Vec<Warning>,
     /// Cycle 94 (B102): the connected plain receives that HAVE an in-patch sender in a plan WITHOUT host input (the static or
     /// timed schedule: the run-time queue refused the patch): (first receive node of the name, name, the queue's cause). hvcc
     /// delivers a host message to such a receive; this plan exports no `pdlang_send_message`. One `warning:` per entry on the
@@ -853,3 +856,6 @@ mod pdtablelist_cycle122_tests;
 /// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
 mod simvalue_cycle285_tests;
+/// Every warning's name, the `collect` / `emit` sink, and the extra words of a send / receive.
+#[cfg(test)]
+mod named_warnings_tests;
