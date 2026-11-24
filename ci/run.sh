@@ -120,7 +120,9 @@
 #                     # (the cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
 #                     # classes' descriptors (externals_pd_setups); the driver drops the console posts those setup calls
 #                     # make (cyclone's deprecation errors of Clip~, Pow~, maximum~, minimum~), so the trace compared is
-#                     # the patch's own
+#                     # the patch's own. Then its sub-leg extpath (extpath_run): Pd's `loop~` p301 rows compiled from the
+#                     # descriptor harness/testdata/extpath-cycle287/descriptors/loop~.desc loaded with --ext-path, the
+#                     # same bars against harness/testdata/extpath-cycle287/extpath-<mode>.txt
 #   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
 #                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 56 lowered classes). Each patch of
 #                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered

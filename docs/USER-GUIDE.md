@@ -353,6 +353,45 @@ What a host must know:
   newlib, so a render may differ between targets by what those libraries' results differ by. The patches of the gate avoid
   such classes and `osc~`'s cosine table.
 
+### Your own external
+
+A class with no built-in descriptor can be compiled from its own: describe its C once, compile the patch with
+`--ext-path=<dir>` naming the folder of descriptors, and link the external's C beside the object. Pd's `loop~`
+(`externals/src/pd/loop~.c`, which pdlang does not build in) is the example:
+
+```sh
+python3 harness/ext_descgen.py --class 'loop~' --setup loop_tilde_setup --src 'externals/src/pd/loop~.c' > mydesc/loop~.desc
+```
+
+The generator runs the C under the shim (in the build container, with `SCRATCH_DIR` set) and refuses a class that calls
+what the shim does not provide (files, the GUI, threads), naming the symbol. The descriptor is a text file of the lets, the
+methods, the object size and the heap; the file is named `<class>.desc`. Then compile with the folder and read the header:
+
+```sh gate
+pdlang -c --ext-path=harness/testdata/extpath-cycle287/descriptors -emit-header harness/testdata/extpath-cycle287/probes/p301a_float_window/p301a_float_window.pd -o "$OUT/loop.o"
+grep -E 'loop' "$OUT/loop.h"
+```
+
+```text gate-expect
+ *   loop~  (setup symbol loop_tilde_setup; loaded from --ext-path, library byo loop~.c  sha256 6b753a2be9e01f77f178f2e2826620ce1f40691adb718179db08879c13b6e0bf  licence unknown)
+void loop_tilde_setup(void);
+```
+
+and link the external's C, compiled with `-DPD` (as Pd compiles its externals) against the shim's `m_pd.h`, after the object
+and before `libpdlang_ext.a` (which holds the shim):
+
+```sh
+cc -O2 -DPD -I externals/include -c 'externals/src/pd/loop~.c' -o loop.o
+cc -O2 -o host main.c patch.o loop.o <outdir>/libpdlang_ext.a -lm
+```
+
+The folders are searched in order, before the built-in descriptors; a descriptor for a built-in class replaces it with a
+`pdlang: warning:` naming both. A folder that does not exist, a descriptor that fails validation (the error names the file,
+the class and the key) and a class the descriptor describes as one pdlang cannot build are errors; a class with no
+descriptor anywhere keeps its `unsupported object class` error, with a note naming the folders searched. `-fcompat=hvcc`
+reads no descriptor. The rows of the `extpath` leg (`harness/testdata/extpath-cycle287`) render such a `loop~` patch as libpd
+does. A message that calls a method of a class with signal outlets (`loop~`'s `set` and `bang`) is not lowered yet.
+
 ## Maths from the host (`-fmath=host`)
 
 By default an object computes its transcendental maths with libm (or LLVM's inline expansion of it). With `-fmath=host` it
