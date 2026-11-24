@@ -752,6 +752,75 @@ hvcc mode keeps every refusal.
   sub-patch (the control layer's hvcc-order text, not lifted for this class in a sub-patch with signal lets); `e_vocoder-help` the
   unknown classes `soundoutput` / `soundinput` (abstractions the corpus lacks).
 
+*BT5b4c (J09.bandlimited: control boxes nothing fires, a `block~` canvas with no `outlet~`, a `tabwrite~` Pd runs before its
+readers).* Three lifts of libpd / pdlang mode that together compile and render the corpus patch `J09.bandlimited`; hvcc mode
+keeps every refusal. The patch builds a band-limited sawtooth: a root `phasor~ -> ... -> tabread4~ $0-transition`, the table
+written by `pd transition-table` (a `loadbang -> bng` chain starts the `tabwrite~` and phases a `phasor~`), and two graph
+sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas ending in `tabsend~ $0-fft` with a
+`floatatom -> tabread $0-fft -> floatatom` cluster beside it).
+- **The dead-source rule** (`lower/unit/dead.rs`, run first in `front_end_passes`). A compiled patch has no GUI, so a `bng`,
+  `tgl`, `floatatom` or `symbolatom` with no receive name, no init flag and nothing wired into it never sends, and a message
+  box with nothing wired into it never fires. A box of a reactive class (`f`, `float`, `i`, `t`, `sel`, `route`, `spigot`,
+  `moses`, `+ - * /`, `pack`, `unpack`, `tabread`, `bng`, `tgl`, and the atoms and message boxes) whose every source is dead is
+  dead; the fixpoint starts from the roots and stops at any class not listed (`loadbang`, `metro`, `r`, `inlet`, a signal object
+  with a control outlet: all live), so a doubtful box is live. A named receive, an init flag or any wire from a live box makes
+  a box live. Nothing is taken out of a patch for being dead except in three places:
+  1. **A dead box inside a reblocking `block~` canvas that has a wire** is removed with its wires, so `region::check` no longer
+     reads its edge as "a float or message into `X` inside the reblocked canvas". A box a live source reaches (a `loadbang`, an atom
+     with a receive name) keeps that refusal and its text; an unwired dead box is left as it was.
+  2. **A `tabwrite~` whose control wires all come from dead boxes** (and at least one does; its other wires are plain signal
+     sources) is removed with its wires: nothing starts it, so it writes nothing and is not a second writer of its table
+     (`tabw_writer`'s "has 2 writers" counts only the started ones; J09's alternate writer is started by `bng` boxes nothing
+     fires). A second writer a live source can bang keeps the refusal. The dead boxes it leaves behind (the `bng` pair and a
+     `msg` into an unreachable `phasor~`) compile as they do in any patch. Nothing in docs/DESIGN-compat.md differs from libpd.
+  3. **A reblocking canvas with no `outlet~`** whose objects are all classes a region takes, with at least one `tabsend~`, and
+     whose `tabsend~` tables no other box of the patch names (a symbol argument or a message token), has no effect anywhere:
+     the ring machinery has no output side to build, so the canvas is dropped (its boxes and wires) before the check. A table
+     another box names (a reader, a `tabreceive~`, a `tabread` a live source fires) keeps the refusal "without an `outlet~`
+     is not built", as does a canvas with neither an `outlet~` nor a `tabsend~`. A dead `tabread` inside the canvas is removed
+     by rule 1 first and does not count (J09's `$0-fft` reader); one outside it names the table and keeps the refusal.
+- **The order measured (BT5b3's method, `tabread~` / `tabread4~` readers).** Pd sorts from the last created object. A reader
+  chain created BEFORE the writer's boxes (root writer) or before its sub-patch box (a `pd w` whose box comes later, as in
+  J09: `pd transition-table` is created after the root's `tabread4~`) runs after the writer, so the reader sees the whole tick's
+  writes, tick 0 included: `p290a` .. `p290j` (root and sub-patch writers, 200, 256 and 1000 points, `tabread~`, `tabread4~`, a
+  `metro`, a `start` / `stop`, a host bang, two readers) match libpd at `inf` dB in both pd modes, line-exact.
+- **The early writer** (`tabsig::tabw_early`, `TabW::early`). When every reader of a table (`tabread~` / `tabread4~` boxes the
+  DSP order, `delay::pd_dsp_order_tab`, places) is sorted after its one message-driven writer, the writer's input tree and its
+  `tabw_sample` run in segment 0 of a cut tick (`unit::build_plan`'s `early` roots; `emit_tick_loop` gives segment 0 those
+  writers and the last segment the others), and `tabw_sample` commits the tick's staged stores at the segment's last sample, so
+  the readers, evaluated in the last segment, see every store of the tick. A patch with such a writer and no unit is a cut tick
+  of two segments; `bgm_units` builds it, so it is a ctx-ABI patch whose host calls are whole ticks (a call of another length
+  writes nothing, as for every cut tick: BT6). Refused with the order text (`tabw_writer`, B112 (a)): readers on both sides of
+  the writer, a reader of another class (`tabosc4~`, `tabplay~`, `tabreceive~`) after it, a writer of a patch that also holds a
+  block unit (`bgm_units`: a segment 0 beside the units' levels is not built), and a writer whose own input reads a reader of
+  an early writer's table (it would be evaluated in segment 0, before the stores).
+- **Probes** (`harness/testdata/bandlimited-cycle284/`, prefix `p290`, `vanobj-pd`): the early writer in `p290a` .. `p290j`; the
+  dropped canvas in `p290k` (J09's `pd g { pd fft }` shape, the unfired atoms and `tabread` beside it); the unfired cluster in a
+  live `block~ 256` canvas in `p290l` (atoms and a `tabread`) and `p290m` (a `bng -> msg -> bng` chain); `p290e` adds the writer
+  nothing starts. Unit tests: `unit/dead_tests.rs` (the dead set, the three removals, what a live source keeps refused) and
+  `eval/tabreceive_cycle239_tests.rs` (the early writer's render, readers on both sides, a block unit beside it).
+- **A defect found on the way.** `insert_binop_vars` numbered the `sig~` it puts in front of a control-fed binop inlet one past the
+  highest index of the whole patch, which in a patch with sub-patches is another canvas's range: J09's `* 0.4 -> /~` var then
+  sorted as a box of `pd graph` and the order model found a loop through it. In libpd / pdlang mode with sub-patches the var of a
+  root-canvas binop is numbered in the root canvas; the vars of a sub-patch's binops keep their numbering (the sub-patch tree's
+  snapshot order model, `hv_snap_order`, refuses Fascination_III and IV once they move).
+- **Measured.** J09 over plibpd's 94 x 512 frames: **153.91 dB** in libpd and pdlang mode (audible, not `inf`). The residue is
+  not the cut tick. Measured on variants (a `*~ 1` in place of `cos~`, the table read at integer points): the writer's `phasor~ 24`
+  takes the phase message `-0.0005`, and the recorded second sample is `1.0` in pdlang where Pd's is `0.0` (the phase wraps),
+  3.75 dB on those points; `cos~` hides it, because `cos~ 1.0` equals `cos~ 0.0`, and leaves the 153.91 dB. The cause is read from
+  the code, not isolated: `phasor_phase_bits` (`control/msg.rs`, called by `sim.rs` and `qsim.rs`) wraps the message in `f32`
+  (`p += 1.0`), where Pd keeps the double (`phasor_ft1`: `x_phase = f`, rounded to the `2^-32` grid), about 100 units apart, so
+  the sum with the first step lands just below 1.0 and rounds to `1.0f`. `p290d` / `p290e` use the exact phase `-0.25` and match
+  at `inf`. A phase message computed in the double for `phasor~` in the pd modes (the fraction of the float times `2^32`,
+  rounded to nearest even, in the static schedule of `sim.rs` and the queue of `qsim.rs`) makes J09 `inf` dB in both modes,
+  measured on a build with that change, with `quick`, `plibpd-gate` and `vanobj-pd` green.
+- **The next blockers** (first refusal of each corpus patch after this change, libpd and pdlang mode; `harness/blockers.py`):
+  `I02.Hann.window` `block~` (node 1048586): reblocks `tabwrite~` (node 1048583), a writer inside a region (a window-length store:
+  Pd's `tabwrite~` records `N` samples a run of its canvas), then `pdcontrol` (node 5242881) of `set-dsp-tgl.pd`;
+  `sprayloops` `block~` (node 2097156) reblocks `lop~` (node 2097157) in `pd resonator1/pd delayline`, then the static loadbang's
+  `int` / `random` / `metro` objects; `clickstrings1` `block~` (node 13631492) reblocks `lop~` (node 13631493) in
+  `pd resonator-a/pd reson-a` (the same shape in `resonator-b` and `-c`). The `lop~` in a `block~ 1` canvas is the next lift.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.

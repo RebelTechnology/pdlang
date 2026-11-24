@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 283
+Last updated: cycle 284
 
 ## Legend
 
@@ -457,13 +457,16 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
-| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first, a float `set`, two-atom `set`, many names | refused |
+| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first beside an earlier reader, a float `set`, many names | refused |
 | `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |
 | `tabread~` `tabread4~` as Pd's arrayvec_set: a run-time `set $k` re-targets the reader; an id no table binds posts no such array once, then reads 0 | PASS |
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` as Pd's tabwrite_tilde_set: a constant `set NAME` re-targets the writer among the patch's tables, from the next block | PASS |
 | `tabwrite~` as Pd's arrayvec_set: a run-time `set $k` re-targets and stops the writer; an id no table binds posts no such array once | PASS |
-| `tabwrite~` in libpd / pdlang mode: writer before a reader, a float `set`, two writers, a control `tabread`, a float in | refused |
+| `tabwrite~` as Pd's d_array.c, run before all its `tabread~` / `tabread4~` readers: the whole tick's writes are read in the same tick | PASS |
+| `tabwrite~` no source can start (`bng` boxes nothing fires) is not a writer of its table: a second, live writer is still refused | PASS |
+| `tabwrite~` in libpd / pdlang mode: readers on both sides or of another class after it, a float `set`, two started writers, a float in | refused |
+| `tabwrite~` run before its readers beside a block unit or a `block~` canvas, or whose input reads a reader of its table | refused |
 | `tabwrite~` `tabread~` `tabread4~` in a plain signal sub-patch, read before written: the sub-patch sorts as one box of its parent | PASS |
 | `tabosc4~` as Pd's d_osc.c: the UNITBIT32 phase, its tick-end wrap, libpd.a's 4-point order, 2^k + 3 point tables, a float or signal | PASS |
 | `tabosc4~` phase inlet as Pd's tabosc4_tilde_ft1: a float sets the phase at the next tick start, the last one wins, any value | PASS |
@@ -487,6 +490,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
 | `tabsend~` in libpd / pdlang mode: two names, no such table, a second writer, a reader but `tabreceive~`, a message into it, a sub-patch | refused |
 | `tabsend~` in a `block~ N` canvas read in another canvas, or a receiver before its sender beside a transform (measured orders: DESIGN-block-unit) | refused |
+| A `block~ N` canvas with no `outlet~` whose `tabsend~` tables nothing names elsewhere: no effect, dropped; control boxes no source can fire | PASS |
+| A `block~ N` canvas with no `outlet~` over a table read elsewhere, or a message into it from a live source (`loadbang`, a named receive) | refused |
 | pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |
 | A timed-plan patch (`snapshot~` / `threshold~`): each `del` / `metro` / `pipe` event at the start of the tick holding its time | PASS |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |

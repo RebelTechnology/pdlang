@@ -59,6 +59,9 @@ pub(in crate::lower) struct TabW {
     /// after it in hvcc's signal order (the writer is emitted before the sample's outputs), `Some(false)` when they run
     /// before it (emitted after them); `None` for a libpd / pdlang-mode writer (`tabw_sample`).
     pub(in crate::lower) hv: Option<bool>,
+    /// libpd / pdlang mode: Pd runs this writer before every reader of its table ([`tabw_early`]), so the tick's input
+    /// and stores run in the first segment of the cut tick, ahead of the segment the readers are evaluated in.
+    pub(in crate::lower) early: bool,
     /// Cycle 170 (w1-tabwset): the other tables a `set` into the writer's inlet 0 can re-target it at
     /// (`pdlang_control::control::pd_tab_set_names_rt` order, the writer's own table excluded: a constant `set NAME`
     /// names one, a run-time `set $k` every declared table). Each has its own `PdTab` run-time
@@ -1060,6 +1063,49 @@ pub(in crate::lower) fn tabw_alts(
     Ok(out)
 }
 
+/// libpd / pdlang mode: does Pd run the writer `w` before every one of its `readers` (`tabread~` / `tabread4~` boxes,
+/// by `ord`, [`delay::pd_dsp_order_tab`])? Then the readers see the whole tick's writes (docs/DESIGN-block-unit.md
+/// BT5b4c), which the cut tick gives by running the writer's input and stores in its own first segment
+/// (`unit::build_plan`). A reader of another class, a reader the order does not place and a mix of readers before and
+/// after the writer are not this case: they keep the refusal of [`tabw_writer`].
+fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[usize], ord: &[usize]) -> bool {
+    let pos = |n: usize| ord.iter().position(|x| *x == n);
+    let Some(wp) = pos(w.index) else {
+        return false;
+    };
+    patch.compat.follows_pd()
+        && !readers.is_empty()
+        && readers.iter().all(|r| {
+            matches!(patch.node(*r), Some(n) if matches!(n.name.as_str(), "tabread~" | "tabread4~"))
+                && matches!(pos(*r), Some(rp) if rp > wp)
+        })
+}
+
+/// libpd / pdlang mode: is the writer `w` one Pd runs before all the readers of its table (see
+/// [`tabw_early_readers`])?
+pub(in crate::lower) fn tabw_early(patch: &Patch, w: &pdparse::Node) -> bool {
+    let Some(name) = table_name(w) else {
+        return false;
+    };
+    let readers: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && matches!(
+                    n.name.as_str(),
+                    "tabread~" | "tabread4~" | "tabosc4~" | "tabplay~" | "tabreceive~"
+                )
+                && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+        })
+        .map(|n| n.index)
+        .collect();
+    match crate::lower::delay::pd_dsp_order_tab(patch) {
+        Some(ord) => tabw_early_readers(patch, w, &readers, &ord),
+        None => false,
+    }
+}
+
 /// Cycle 147 (w2-tabwrite): the message-driven `tabwrite~` that writes the table `name`, checked (one writer, top
 /// level, one inlet, its readers before it in Pd's DSP order), or `None` when no message-driven writer names it (a
 /// writer that takes no message never records: the table stays as loaded).
@@ -1157,7 +1203,10 @@ fn tabw_writer(
         };
         let pos = |n: usize| ord.iter().position(|x| *x == n);
         let wp = pos(w.index);
-        for r in &readers {
+        // Every reader after the writer (`tabw_early`): the writer runs first in the tick and the reader sees the whole
+        // tick's writes, which the writer's own segment of the cut tick provides.
+        let early = tabw_early_readers(patch, w, &readers, &ord);
+        for r in readers.iter().filter(|_| !early) {
             match (pos(*r), wp) {
                 (Some(rp), Some(wp)) if rp < wp => {}
                 (Some(_), Some(_)) => {

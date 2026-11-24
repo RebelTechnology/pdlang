@@ -1018,9 +1018,26 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             n.args = vec![Arg::Num(0.0)];
         }
     }
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    // libpd / pdlang mode with sub-patches: a node's index names its canvas (`SUB_BASE` per canvas), so the var of a
+    // root-canvas binop takes the next free root index, not one past the highest index of the whole patch (that is the
+    // last sub-patch's range, which would put the var, and so its binop's signal input, in that sub-patch's sort). The
+    // vars of a sub-patch's binops keep the numbering the models of the sub-patch tree (`hv_snap_order`) are written
+    // against.
+    let per_canvas = patch.compat.follows_pd() && !patch.canvases.is_empty();
     let mut dead: Vec<usize> = Vec::new();
-    for (next, (binop, inlet, k, clear)) in (first..).zip(todo) {
+    for (binop, inlet, k, clear) in todo {
+        let next = if per_canvas && binop < crate::pdparse::SUB_BASE {
+            p.nodes
+                .iter()
+                .filter(|n| n.index < crate::pdparse::SUB_BASE)
+                .map(|n| n.index + 1)
+                .max()
+                .unwrap_or(0)
+        } else {
+            first += 1;
+            first - 1
+        };
         p.nodes.push(Node {
             index: next,
             kind: NodeKind::Object,

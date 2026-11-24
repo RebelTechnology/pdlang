@@ -475,11 +475,13 @@ fn a_tabwrite_in_a_sub_patch_runs_at_its_boxs_place_in_the_parents_order() {
     }
 }
 
-/// The writer runs before the reader (its sub-patch box, or its boxes, created after the reader's): the reader would
-/// see the whole tick's writes, which the per-sample body cannot produce. Refused for a writer in the root or in a
-/// sub-patch; the sub-patch text names the measured order of a sub-patch box.
+/// The writer runs before its `tabread~` reader (its sub-patch box, or its boxes, created after the reader's): the reader
+/// sees the whole tick's writes, so tick 0 already reads the ramp the writer records and every later tick reads the
+/// same one. The writer's input and stores are the first segment of the cut tick, whichever of the two is in a
+/// sub-patch. (A cut tick runs whole 64-sample ticks, as every patch with a block unit does: a host call of another
+/// length writes nothing.)
 #[test]
-fn a_writer_sorted_before_its_reader_is_refused_in_a_sub_patch_too() {
+fn a_writer_sorted_before_its_tabread_reader_lowers_in_the_root_and_in_a_sub_patch() {
     for mode in MODES {
         for (sub_writer, sub_reader) in [(false, false), (true, false), (false, true)] {
             let shape = TabW {
@@ -487,15 +489,59 @@ fn a_writer_sorted_before_its_reader_is_refused_in_a_sub_patch_too() {
                 sub_reader,
                 writer_created_first: false,
             };
-            let e = refusal(&shape.text(), mode);
-            assert!(
-                e.contains("`tabwrite~`")
-                    && e.contains("Pd runs the writer before its reader")
-                    && e.contains("backlog B112 (a)")
-                    && e.contains("in a sub-patch, which Pd sorts as one box") == sub_writer,
-                "{mode:?} sub_writer {sub_writer} sub_reader {sub_reader}: {e}"
+            let want: Vec<f32> = (0..512).map(|j| (j % 64) as f32 / 64.0).collect();
+            let got = run(&shape.text(), mode, 48000.0, None, 64, 512);
+            assert_bits(
+                &got,
+                &want,
+                &format!("{mode:?} sub_writer {sub_writer} sub_reader {sub_reader}"),
             );
         }
+    }
+}
+
+/// A block unit beside a writer sorted before its readers: a segment 0 that holds the writer's stores is not built next
+/// to the units' levels, and the refusal names the writer and the cause.
+#[test]
+fn an_early_writer_beside_a_block_unit_is_refused() {
+    let shape = TabW {
+        sub_writer: false,
+        sub_reader: false,
+        writer_created_first: false,
+    };
+    let base = shape.text();
+    let tab = array("tt", 64);
+    // `osc~ 100 -> rfft~ -> dac~`: nodes 7 and 8 follow the reader's four and the writer's three
+    let (head, rest) = base.split_once(&tab).expect("the table declaration");
+    let text = format!(
+        "{head}#X obj 0 0 osc~ 100;\n#X obj 0 0 rfft~;\n{tab}{rest}#X connect 7 0 8 0;\n#X connect 8 0 3 0;\n"
+    );
+    for mode in MODES {
+        let e = refusal(&text, mode);
+        assert!(
+            e.contains("rfft~") && e.contains("a table writer that Pd runs before its readers"),
+            "{mode:?}: {e}"
+        );
+    }
+}
+
+/// A mix of readers before and after the writer keeps the refusal that names the order: the reader created after the
+/// writer's boxes is sorted before it, the one created before them after it.
+#[test]
+fn readers_on_both_sides_of_the_writer_keep_the_refusal() {
+    let text = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n#X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n\
+         #X obj 0 0 loadbang;\n#X obj 0 0 {RAMP};\n#X obj 0 0 tabwrite~ tt;\n#X obj 0 0 {RAMP};\n#X obj 0 0 *~ 64;\n\
+         #X obj 0 0 tabread~ tt;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 4 0 6 0;\n#X connect 5 0 6 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 9 0 10 0;\n",
+        array("tt", 64)
+    );
+    for mode in MODES {
+        let e = refusal(&text, mode);
+        assert!(
+            e.contains("`tabwrite~`") && e.contains("Pd runs the writer before its reader"),
+            "{mode:?}: {e}"
+        );
     }
 }
 

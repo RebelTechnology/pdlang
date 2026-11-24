@@ -279,6 +279,9 @@ pub(super) fn front_end_passes(
     // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
     let ek = pdlang_control::control::else_knob_as_knob(patch);
     // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
+    // libpd / pdlang mode: the control boxes nothing can fire (and what only they keep alive) are taken out first
+    // (`unit/dead.rs`).
+    let ek = super::unit::dead::prune(&ek);
     let ek = super::switch::lower_switches(&ek)?;
     let hvi = pdlang_control::control::lower_hv_init(&ek)?;
     checks(&hvi)?;
@@ -1602,6 +1605,7 @@ fn bgm_tabs(
                 data,
                 input,
                 hv: None,
+                early: tabsig::tabw_early(patch, n),
                 alts,
             });
         }
@@ -1690,6 +1694,7 @@ fn bgm_tabs(
                 data,
                 input,
                 hv: Some(early),
+                early: false,
                 alts: Vec::new(),
             });
         }
@@ -3952,10 +3957,41 @@ fn bgm_units<'ctx>(
     sigs: &mut BgmSigs,
     del_rt: &mut DelayRt<'ctx>,
 ) -> Result<(), String> {
-    if sigs.unit_nodes.is_empty() {
+    // The `tabwrite~` boxes Pd runs before every reader of their table: their inputs and stores are segment 0 of a cut
+    // tick (`unit::build_plan`), also in a patch with no unit.
+    let early: Vec<(usize, &Signal)> = sigs
+        .tab_ws
+        .iter()
+        .filter(|t| t.early)
+        .map(|t| (t.node, &t.input))
+        .collect();
+    if sigs.unit_nodes.is_empty() && early.is_empty() {
         return Ok(());
     }
+    // A reader of an early writer's table is evaluated in the last segment, after the writer's stores. A reader that
+    // an early writer's own input reads would be evaluated in segment 0, before them.
+    for (w, _) in &early {
+        let Some(name) = patch.node(*w).and_then(|n| n.args.first()) else {
+            continue;
+        };
+        let reader = patch.nodes.iter().find(|r| {
+            r.kind == pdparse::NodeKind::Object
+                && matches!(r.name.as_str(), "tabread~" | "tabread4~")
+                && r.args.first() == Some(name)
+                && early.iter().any(|(_, s)| s.find(r.index).is_some())
+        });
+        if let Some(r) = reader {
+            return Err(format!(
+                "`tabwrite~` (node {}): the signal it records reads the table (reader node {}) of an early writer, which a \
+                 cut tick would evaluate before the writer's stores",
+                w, r.index
+            ));
+        }
+    }
     let mut unsupported: Vec<&str> = Vec::new();
+    if !early.is_empty() && !sigs.unit_nodes.is_empty() {
+        unsupported.push("a table writer that Pd runs before its readers");
+    }
     if matches!(abi, StateAbi::Render) {
         unsupported.push("the render ABI (use the ctx ABI)");
     }
@@ -4047,7 +4083,7 @@ fn bgm_units<'ctx>(
         .chain(sigs.sig_r.iter())
         .chain(del_rt.inputs.iter().flatten())
         .chain(sigs.blk_inputs.iter())
-        .chain(sigs.tab_ws.iter().map(|t| &t.input))
+        .chain(sigs.tab_ws.iter().filter(|t| !t.early).map(|t| &t.input))
         .collect();
     super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes)?;
     let plan = super::unit::build_plan(
@@ -4055,6 +4091,7 @@ fn bgm_units<'ctx>(
         &sigs.unit_nodes,
         std::mem::take(&mut sigs.unit_inputs),
         &sinks,
+        &early,
         &unsupported,
     )?;
     super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
