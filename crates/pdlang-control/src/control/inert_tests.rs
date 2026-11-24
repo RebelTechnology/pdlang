@@ -108,6 +108,12 @@ fn hvcc_mode_drops_the_classes_only_hvcc_refuses() {
 #[test]
 fn an_unnamed_old_dial_is_dropped_in_the_pd_modes() {
     for mode in PD_MODES {
+        // ELSE's popmenu (not lowered in the pd modes) with no names: dropped
+        assert_dropped(
+            "#X obj 200 10 else/popmenu 128 16 12 #ffffff #000000 0 empty empty;",
+            "else/popmenu",
+            mode,
+        );
         assert_dropped(
             "#X obj 200 10 hdl 15 1 0 8 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0;",
             "hdl",
@@ -189,6 +195,10 @@ fn a_named_or_connected_or_containing_box_keeps_its_result() {
             (
                 "#X obj 200 10 bng 15 250 50 0 snd empty empty 17 7 0 10 #fcfcfc #000000 #000000;",
                 "named bng",
+            ),
+            (
+                "#X obj 200 10 else/popmenu 128 16 12 #ffffff #000000 0 pm_r pm_s;",
+                "named else/popmenu",
             ),
         ] {
             assert_kept(&beside(extra, "", mode), what);

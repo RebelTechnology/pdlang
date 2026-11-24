@@ -635,15 +635,19 @@ const NAMED_BY_ARGUMENTS: &[&str] = &[
     "file",
 ];
 
-/// Does an IEM GUI box name no send or receive? Each name is a creation argument at a place of its own per class
-/// (src/g_all_guis.c `iemgui_new_getnames`; `empty` is no name there). A box of another class: `true`.
-fn iem_names_empty(n: &Node) -> bool {
-    let at: &[usize] = match n.name.as_str() {
+/// Does a GUI box name no send or receive? Each name is a creation argument at a place of its own per class: an IEM
+/// GUI's (src/g_all_guis.c `iemgui_new_getnames`; `empty` is no name there), ELSE's `knob` / `popmenu` (hvcc's
+/// libs/else, `desugar::GUI_NAME_ARGS`; with or without the `else/` prefix). A box of another class: `true`.
+fn gui_names_empty(n: &Node) -> bool {
+    let class = n.name.strip_prefix("else/").unwrap_or(&n.name);
+    let at: &[usize] = match class {
         "bng" | "hradio" | "vradio" | "hdl" | "vdl" => &[4, 5],
         "tgl" | "toggle" => &[2, 3],
         "nbx" | "my_numbox" | "hsl" | "vsl" | "hslider" | "vslider" => &[6, 7],
         "vu" => &[2],
         "cnv" | "my_canvas" => &[3, 4],
+        "knob" => &[5, 6],
+        "popmenu" => &[6, 7],
         _ => return true,
     };
     at.iter().all(|&i| match n.args.get(i) {
@@ -687,7 +691,7 @@ pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
                 || NEVER_DROPPED.contains(&c)
                 || (matches!(c, "block~" | "switch~") && patch.compat.follows_pd())
                 || (NAMED_BY_ARGUMENTS.contains(&c) && !n.args.is_empty())
-                || !iem_names_empty(n)
+                || !gui_names_empty(n)
             {
                 return None;
             }
