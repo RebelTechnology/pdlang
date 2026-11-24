@@ -13,8 +13,6 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 /// The lowering's text for a connected `slop~` in hvcc mode, as before `slop~` was lowered in the pd modes.
 const HVCC_CONNECTED: &str = "node 4 inlet 0 is driven by `slop~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)";
 
-/// The same for an unconnected `slop~` (a class check of the whole patch) and an unconnected `log~`.
-
 fn request(text: &str, mode: CompatMode, precision: Precision, math_host: bool) -> Request<'_> {
     Request {
         path: "pslopsig_test.pd",
