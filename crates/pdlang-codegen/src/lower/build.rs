@@ -279,6 +279,9 @@ pub(super) fn front_end_passes(
     // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
     let ek = pdlang_control::control::else_knob_as_knob(patch);
     // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
+    // libpd / pdlang mode: the control boxes nothing can fire (and what only they keep alive) are taken out first
+    // (`unit/dead.rs`).
+    let ek = super::unit::dead::prune(&ek);
     let ek = super::switch::lower_switches(&ek)?;
     let hvi = pdlang_control::control::lower_hv_init(&ek)?;
     checks(&hvi)?;

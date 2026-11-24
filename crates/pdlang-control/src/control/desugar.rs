@@ -1018,9 +1018,25 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             n.args = vec![Arg::Num(0.0)];
         }
     }
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    // libpd / pdlang mode with sub-patches: a node's index names its canvas (`SUB_BASE` per canvas), so the var takes the
+    // next free index of its binop's canvas, not one past the highest index of the whole patch (that is another
+    // canvas's range, which would put the var, and so its binop's signal input, in the wrong canvas's sort).
+    let per_canvas = patch.compat.follows_pd() && !patch.canvases.is_empty();
     let mut dead: Vec<usize> = Vec::new();
-    for (next, (binop, inlet, k, clear)) in (first..).zip(todo) {
+    for (binop, inlet, k, clear) in todo {
+        let next = if per_canvas {
+            let base = binop / crate::pdparse::SUB_BASE * crate::pdparse::SUB_BASE;
+            p.nodes
+                .iter()
+                .filter(|n| n.index >= base && n.index < base + crate::pdparse::SUB_BASE)
+                .map(|n| n.index + 1)
+                .max()
+                .unwrap_or(base)
+        } else {
+            first += 1;
+            first - 1
+        };
         p.nodes.push(Node {
             index: next,
             kind: NodeKind::Object,

@@ -22,6 +22,7 @@
 //!
 //! A patch without a unit has the single segment [`SegRole::Only`], which `emit_block_loop` lowers as it always did.
 
+pub(in crate::lower) mod dead;
 pub(in crate::lower) mod ext;
 mod fft;
 mod framp;
