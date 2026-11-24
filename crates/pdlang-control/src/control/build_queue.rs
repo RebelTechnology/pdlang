@@ -2940,14 +2940,39 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
 /// d_delay.c `sigdelread_float`): the queue stores a float's delay and a pending flag in its two cells
 /// (`QueuePlan::delr_cells`) and the signal side re-seeks the reader at the next 64-sample tick start
 /// (lower/delay.rs `pd_delread_apply`). hvcc mode: never (its abstraction re-seeks from the table head and re-arms
-/// two `__delay` timers: params.rs `DELREAD_TIME_REFUSAL`).
+/// two `__delay` timers: params.rs `DELREAD_TIME_REFUSAL`). A message box wired to inlet 0 whose constant message
+/// is no float (a symbol, `set ...`, a bang, which Pd answers with a console error) makes it no target: the patch
+/// keeps the static schedule's refusal of a message into a signal-only object.
 pub fn q_delread_target(p: &Patch, n: &Node) -> bool {
+    let ins = || {
+        p.edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+    };
     p.compat.follows_pd()
         && n.kind == NodeKind::Object
         && n.name == "delread~"
-        && p.edges
-            .iter()
-            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+        && ins().next().is_some()
+        && ins().all(|e| p.node(e.src_node).map(delread_msg_ok).unwrap_or(true))
+}
+
+/// A box a queue-driven `delread~` may take messages from: anything but a message box with a constant part that is
+/// no float (a number, `float` / `list` then a number, or a `$k` are taken).
+fn delread_msg_ok(s: &Node) -> bool {
+    if s.kind != NodeKind::Placeholder || s.name != "msg" {
+        return true;
+    }
+    let Ok(sp) = super::split_msg(s) else {
+        return true;
+    };
+    sp.local.iter().all(|part| {
+        let atom_ok = |t: &str| t.starts_with('$') || t.parse::<f32>().is_ok();
+        match part.first().map(String::as_str) {
+            None | Some("bang") => false,
+            Some("float") | Some("list") => part.get(1).map(|t| atom_ok(t)).unwrap_or(false),
+            Some(t) => atom_ok(t),
+        }
+    })
 }
 
 /// Why a message into a queue-driven `delread~` is not lowered: Pd's `delread~` has a float method only (a symbol or

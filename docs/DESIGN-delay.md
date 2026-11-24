@@ -239,8 +239,10 @@ unchanged.
 edge ... into the signal-only object `delread~`"), a host receive (this plan's "has an incoming edge ...: runtime
 delay-time messages are not supported"), a `metro` chain (the static `metro` text; `dev queue-diag` lists the coupling with
 `DELREAD_TIME_REFUSAL` and the queue's "is not lowered by the run-time control queue"): hvcc's libs/pd/delread~.pd
-re-seeks from the table head and re-arms two `__delay` timers, which is not modelled. In the pd modes: a symbol or a
-message whose first atom is not a float (`PD_DELREAD_MSG_REFUSAL`), and a line below one tick (a reader inside a `block~ 32`
+re-seeks from the table head and re-arms two `__delay` timers, which is not modelled. In the pd modes: a message box
+wired to the reader whose constant message is no float (a symbol, `set ...`, a bang, which Pd answers with a console
+error pdlang does not post) keeps the static schedule's signal-only text (`q_delread_target`); a symbol that reaches the
+reader at run time (`PD_DELREAD_MSG_REFUSAL`; a host bang is a no-op, as in Pd but without its post); a line below one tick (a reader inside a `block~ 32`
 canvas, or outside one whose line is written inside it: the canvas's own refusals, as for a creation delay), and a reader
 of a name no `delwrite~` writes (this plan's "runtime delay-time messages" text; Pd outputs zeros and posts an error).
 Not measured: a reader of a line a `vd~` also reads.

@@ -134,30 +134,42 @@ fn a_host_float_stores_the_delay_and_a_bang_changes_nothing() {
         let h = hv_hash_str("tm");
         let ev: Vec<HostEvent> = vec![
             Err(512),
-            Ok((h, 0.0, vec![25.0])),
-            Err(512),
             Ok((h, 0.0, vec![])),
+            Err(512),
+            Ok((h, 0.0, vec![25.0])),
             Err(512),
         ];
         let (ms, _) = q.run_host_cell(SR, &ev, c);
         let (fl, _) = q.run_host_cell(SR, &ev, f);
-        assert_eq!((ms[511], fl[511]), (0.0, 0.0), "{mode:?}");
-        assert_eq!((ms[512], fl[512]), (25.0, 1.0), "{mode:?}");
+        assert_eq!((ms[1023], fl[1023]), (0.0, 0.0), "the bang, {mode:?}");
+        assert_eq!((ms[1024], fl[1024]), (25.0, 1.0), "the float, {mode:?}");
         assert_eq!(ms[1535], 25.0, "{mode:?}");
-        let q = queue(&lb_msg("", "bang"), mode);
-        let (_, f) = delr(&q);
-        assert_eq!(q.run_cell(SR, 64, f).0[0], 0.0, "{mode:?}");
     }
 }
 
-/// A symbol (or a message whose first atom is not a float) into the reader is refused, naming Pd's float method.
+/// A message box whose constant message is no float makes the reader no queue target: the static schedule's
+/// signal-only text stays (the corpus probes f82_rd14's `symbol x`, f82_rd13's `bang`, which Pd answers with "no
+/// method for 'bang'"). A symbol that reaches the reader at run time (through `[t a]`) is refused by the queue,
+/// naming Pd's float method.
 #[test]
 fn a_symbol_message_is_refused() {
     for mode in PD_MODES {
-        for msg in ["foo", "symbol foo", "set d"] {
-            let e = ControlPlan::build(&patch(&lb_msg("", msg), mode)).unwrap_err();
-            assert!(e.contains(PD_DELREAD_MSG_REFUSAL), "{msg} {mode:?}: {e}");
+        for msg in ["foo", "symbol foo", "set d", "list foo", "bang", "float"] {
+            let p = patch(&lb_msg("", msg), mode);
+            assert!(!q_delread_target(&p, p.node(2).unwrap()), "{msg}");
+            let e = ControlPlan::build(&p).unwrap_err();
+            assert!(
+                e.contains("message edge from `msg` (node 5) into the signal-only object `delread~` (node 2) inlet 0"),
+                "{msg} {mode:?}: {e}"
+            );
         }
+        let rt = line_with(
+            "",
+            "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 t a;\n#X connect 4 0 5 0;\n\
+             #X connect 5 0 6 0;\n#X connect 6 0 2 0;\n",
+        );
+        let e = ControlPlan::build(&patch(&rt, mode)).unwrap_err();
+        assert!(e.contains(PD_DELREAD_MSG_REFUSAL), "{mode:?}: {e}");
     }
 }
 
