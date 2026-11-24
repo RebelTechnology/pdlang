@@ -2583,12 +2583,24 @@ pub(super) fn expand_values(
 /// The value-object classes the static schedule also models when their output reaches a signal object: a
 /// deterministic value class, whose message output the schedule's simulation computes at the loadbang instant and
 /// whose effect on the signal graph is the same constant a control binop gives. Every other value class keeps its
-/// refusal there (`observable_values`).
-pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &["f", "float", "i", "int"];
+/// refusal there (`observable_values`). The messages each class takes there are checked by the simulation
+/// (`Sim::lifted_input_refusal`).
+pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
+    "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses",
+];
 
-/// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]?
+/// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
+/// symbol case (and Pd's no-argument default case 0, which hvcc refuses) keeps its refusal.
 fn is_signal_lifted_value(n: &Node) -> bool {
-    n.kind == NodeKind::Object && SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str())
+    if n.kind != NodeKind::Object || !SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str()) {
+        return false;
+    }
+    match n.name.as_str() {
+        "sel" | "select" | "route" => {
+            !n.args.is_empty() && n.args.iter().all(|a| matches!(a, Arg::Num(_)))
+        }
+        _ => true,
+    }
 }
 
 /// The value objects (and inputs-fed `bng`s) of `patch` whose output

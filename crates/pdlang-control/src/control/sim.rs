@@ -51,7 +51,8 @@ pub(super) struct Sim<'a> {
     /// Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, each control binop's left operand `x_f1` (Pd's
     /// `binop1_float` stores it; a bang reuses it). Empty in hvcc mode.
     pub(super) pd_binop_f1: HashMap<usize, f32>,
-    /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`).
+    /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`); in the pd modes also, under its
+    /// `__switchcase`'s node, the case a lifted one-case `sel` / `route`'s right inlet stored (`pd_set_case`).
     pub(super) var_val: HashMap<usize, f32>,
     /// Cycle 43: each `__if`'s `k` (`cIf_init(&o, k != 0)`).
     pub(super) if_k: HashMap<usize, bool>,
@@ -80,7 +81,8 @@ pub(super) struct Sim<'a> {
     /// node it came from (named in its diagnostics).
     pub(super) syn_origin: HashMap<usize, (usize, String)>,
     /// The user's value objects of a `SIGNAL_LIFTED_VALUE_CLASSES` class that reach a signal object
-    /// (`observable_values`): their expansions model a bang and a single float only, with Pd's `int` zero.
+    /// (`observable_values`): their expansions model the messages `lifted_input_refusal` admits, with Pd's `int`
+    /// zero and, in the pd modes, Pd's `sel` / `route` float compare and one-case right inlet.
     pub(super) lifted: HashSet<usize>,
     /// Messages delivered so far (a fan-out blow-up guard).
     pub(super) sends: usize,
@@ -447,6 +449,91 @@ impl<'a> Sim<'a> {
         self.syn_origin
             .get(&node)
             .is_some_and(|(org, _)| self.lifted.contains(org))
+    }
+
+    /// The refusal of a message into synthetic node `node` (its inlet `inlet`) of a lifted value object that the
+    /// static schedule does not model, by the user's class: what is refused is where Pd and hvcc differ or where Pd
+    /// has no method (a console error), and no row measures it.
+    /// - `f` / `float` / `i` / `int`: a bang or one float (Pd reads a list's first atom, hvcc the whole message).
+    /// - `sel` / `select` / `moses`: one float (Pd has no bang, list or symbol method for a float case).
+    /// - `spigot`: a bang or one float, and one float into its right inlet (Pd's float inlet).
+    /// - `route`: a bang or floats (Pd and hvcc match the first atom and send the rest; a symbol takes Pd's
+    ///   `outlet_anything`).
+    fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
+        let (org, class) = self.syn_origin.get(&node)?;
+        if !self.lifted.contains(org) {
+            return None;
+        }
+        let float = matches!(msg, [MAtom::F(_)]);
+        let bang = matches!(msg, [MAtom::Bang]);
+        let what = match class.as_str() {
+            "sel" | "select" | "moses" if !float => "a bang, a list or a symbol",
+            "spigot" if inlet == 1 && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
+                "a bang, a list or a symbol into the right inlet of"
+            }
+            "spigot" if !(float || bang) => "a list or a symbol",
+            "route"
+                if !(bang || (!msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_))))) =>
+            {
+                "a symbol, or a list holding one,"
+            }
+            "f" | "float" | "i" | "int" if !(float || bang) => {
+                return Some(
+                    "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static \
+                     loadbang schedule"
+                        .to_string(),
+                )
+            }
+            _ => return None,
+        };
+        Some(format!(
+            "{} into `{}` is not modelled by the static loadbang schedule",
+            what, class
+        ))
+    }
+
+    /// Pd's right inlet of a one-case `sel` / `select` / `route` (`floatinlet_new` on its case, x_connective.c
+    /// `select_new` / `route_new`) in the pd modes: a float replaces the case its `__switchcase` matches (kept in
+    /// `var_val` under the switchcase's node). hvcc's has no effect (its template's `__unused_inlet`).
+    fn pd_set_case(&mut self, n: &Node, node: usize, msg: &[MAtom]) -> Result<(), String> {
+        let (org, class) = match self.syn_origin.get(&node) {
+            Some(o) => o.clone(),
+            None => return Ok(()),
+        };
+        let sw = self
+            .syn_origin
+            .iter()
+            .filter(|(i, (o, _))| *o == org && **i != node)
+            .map(|(i, _)| *i)
+            .find(|i| self.node(*i).is_ok_and(|x| x.name.starts_with(HV_SWITCH)));
+        let sw = match sw {
+            Some(sw) => sw,
+            None => return Ok(()),
+        };
+        if self.node(sw)?.args.len() != 1 {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`{}` with several cases has no right inlet in Pd: a message into it is not modelled by the \
+                     static loadbang schedule",
+                    class
+                ),
+            ));
+        }
+        match msg {
+            [MAtom::F(x)] => {
+                self.var_val.insert(sw, *x);
+                Ok(())
+            }
+            _ => Err(cerr(
+                n,
+                &format!(
+                    "a bang, a list or a symbol into the right inlet of `{}` is not modelled by the static \
+                     loadbang schedule",
+                    class
+                ),
+            )),
+        }
     }
 
     /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?
@@ -1121,6 +1208,23 @@ impl<'a> Sim<'a> {
                 Some(a) => a,
                 None => return Ok(true),
             };
+            // A lifted `sel` / `select` / `route` (float cases only) in the pd modes: Pd compares a float with `==`
+            // (`sel1_float`, `sel2_float`, `route_list`), so 0 matches -0 where hvcc's hash (the bits) does not; a
+            // one-case box matches the float its right inlet stored (`pd_set_case`).
+            if let (MAtom::F(x), true) = (
+                first,
+                self.patch.compat.follows_pd() && self.in_lifted(node),
+            ) {
+                let hit = match self.var_val.get(&node) {
+                    Some(c) => (*c == *x).then_some(0),
+                    None => n.args.iter().position(|a| match a {
+                        Arg::Num(v) => *v as f32 == *x,
+                        Arg::Sym(_) => false,
+                    }),
+                };
+                self.emit(node, hit.unwrap_or(k), msg, cur, ops, depth)?;
+                return Ok(true);
+            }
             let idx = if atom_hash(first) == hv_hash_str("symbol") {
                 1
             } else {
@@ -1249,6 +1353,9 @@ impl<'a> Sim<'a> {
             }
             Ok(true)
         } else if nm == HV_UNUSED_INLET {
+            if self.patch.compat.follows_pd() && self.in_lifted(node) {
+                self.pd_set_case(n, node, msg)?;
+            }
             Ok(true)
         } else if nm == HV_CAST_B {
             // HV_CAST_BANG (HvControlCast.c:22-26): any message -> a bang.
@@ -1358,13 +1465,8 @@ impl<'a> Sim<'a> {
                 ),
             ));
         }
-        // A lifted value object takes a bang or one float: a list or a symbol into it is where Pd (its first atom
-        // only) and hvcc (the whole message) differ, and no row measures it.
-        if self.in_lifted(node) && !matches!(msg, [MAtom::Bang] | [MAtom::F(_)]) {
-            return Err(cerr(
-                n,
-                "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static loadbang schedule",
-            ));
+        if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
+            return Err(cerr(n, &why));
         }
         if self.prim(n, inlet, msg, cur, ops, depth)? {
             return Ok(());
