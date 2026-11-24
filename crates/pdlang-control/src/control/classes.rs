@@ -682,7 +682,7 @@ fn atom_names_empty(body: &[String]) -> bool {
     !body.is_empty() && [5, 6].iter().all(|&i| body.get(i).is_none_or(|s| s == "-"))
 }
 
-/// The [`warn::DROPPED_BOX`] warning a box [`check_lowered_classes_env`] refuses is dropped with instead, when it
+/// The [`warn::DROPPED_BOX`] warning a box [`check_lowered_classes_env`] would refuse is dropped with instead, when it
 /// has no connection in or out, no name another object can bind to (a send / receive / value / table / array /
 /// delay line / bus / canvas / template name, an IEM GUI's or atom box's send or receive name), is a leaf (not a
 /// sub-patch, an abstraction or `clone`) and its class has no effect without input (`block~` / `switch~` reblock
@@ -959,22 +959,22 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 
 /// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
 ///
-/// A box this check refuses is dropped instead, with a [`warn::DROPPED_BOX`] warning, when it has no connection, no
-/// name and no effect without input ([`dropped_box`]).
+/// A box this check would refuse never reaches it when it has no connection, no name and no effect without input:
+/// the front end's last pass dropped it (`desugar::drop_inert_boxes`, [`dropped_box`]).
 pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
     for n in &patch.nodes {
-        if let Err(e) = check_node_class(patch, n, adc_ok, env_ok) {
-            match dropped_box(patch, n) {
-                Some(w) => warn::emit(w),
-                None => return Err(e),
-            }
-        }
+        check_node_class(patch, n, adc_ok, env_ok)?;
     }
     Ok(())
 }
 
 /// One node of [`check_lowered_classes_env`]: its refusal, if the check refuses it.
-fn check_node_class(patch: &Patch, n: &Node, adc_ok: bool, env_ok: bool) -> Result<(), String> {
+pub(crate) fn check_node_class(
+    patch: &Patch,
+    n: &Node,
+    adc_ok: bool,
+    env_ok: bool,
+) -> Result<(), String> {
     let touched = |i: usize| {
         patch
             .edges

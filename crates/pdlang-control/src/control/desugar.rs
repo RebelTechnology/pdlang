@@ -1579,7 +1579,37 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///
 /// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
+///
+/// Last, every mode: the boxes [`drop_inert_boxes`] drops.
 pub fn desugar_gui(patch: &Patch) -> Patch {
+    drop_inert_boxes(desugar_gui_rewrites(patch))
+}
+
+/// Drop every box the class check (`classes::check_node_class`) would refuse that has no connection, no name and no
+/// effect without input (`classes::dropped_box`), each with its [`super::warn::DROPPED_BOX`] warning
+/// ([`super::warn::emit`]): the box becomes a comment (a `#X text` placeholder), so every node keeps its index and no
+/// later stage sees it. A patch with no such box is returned as it is.
+pub(crate) fn drop_inert_boxes(mut patch: Patch) -> Patch {
+    let drops: Vec<(usize, Warning)> = patch
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| super::classes::check_node_class(&patch, n, true, false).is_err())
+        .filter_map(|(i, n)| super::classes::dropped_box(&patch, n).map(|w| (i, w)))
+        .collect();
+    for (i, w) in drops {
+        let n = &mut patch.nodes[i];
+        n.kind = NodeKind::Placeholder;
+        n.name = "text".to_string();
+        n.args.clear();
+        n.body.clear();
+        super::warn::emit(w);
+    }
+    patch
+}
+
+/// [`desugar_gui`]'s rewrites.
+fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     // libpd / pdlang mode: a `samplerate~` not yet renamed (the lowering's first rewrite, `pd_class_aliases`, does it
     // for every driver path) is a control object, whatever its name ends in.
     let renamed;
