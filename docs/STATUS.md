@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 286
+Last updated: cycle 287
 
 ## Legend
 
@@ -422,6 +422,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
 | A float on a signal inlet of `fft~` `ifft~` `rfft~` `rifft~` `framp~` is a constant signal (libpd / pdlang) | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
+| A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
+| `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
+| `tabreceive~` `tabread~` `tabread4~` `tabosc4~` beside a delay line in a sub-patch, no `tabwrite~` / `tabsend~` (libpd / pdlang) | PASS |
+| A delay read whose Pd order depends on more sub-patch box outlet orders than 720 (libpd / pdlang) | refused |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
 | `osc~` in pdlang mode: 1-word only for a constant \|f\| >= max_sr/512 with an empty left inlet, else Pd's step (K6) | PASS |
 | `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings (cycle 129: `fma-fuse` removed; hvcc fuses) | PASS |

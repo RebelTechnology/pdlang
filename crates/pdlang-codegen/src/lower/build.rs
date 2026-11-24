@@ -762,6 +762,12 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
         for w in &c.warnings {
             eprintln!("{}", w);
         }
+        // One warning per delay box whose pool is the static capacity `delay-pool-cap` (pd modes).
+        if let Some(q) = &c.queue {
+            for w in q.capped_warnings() {
+                eprintln!("{}", w);
+            }
+        }
         // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
         // (`pdlang_send_message`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
         // now true of the render ABI only). Stderr only: the emitted bytes are the same with or without it.

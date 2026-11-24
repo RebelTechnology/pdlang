@@ -936,8 +936,9 @@ pub struct LoadInfo {
     pub hvcc_refusals: Vec<String>,
 }
 
-/// Classes whose `$` args are NOT resolved (the pre-S6 refusal stays): a signal delay-line name
-/// (corpus-errors row `herr33_h4_dollar`; what hvcc names the table then is not measured).
+/// Classes whose `$` args are NOT resolved in the ROOT file in hvcc mode (the pre-S6 refusal stays): a signal
+/// delay-line name (corpus-errors row `herr33_h4_dollar`; what hvcc names the table then is not measured). libpd /
+/// pdlang mode resolves them like any arg.
 /// Cycle 49 (B56 first half): `print` LEFT this list -- its label is resolved like any arg, as
 /// hvcc does (measured, ctlstrict-cycle48/logs/labels_hvcc.log: `print a\$1` -> `a0`,
 /// `print a\$0` -> `a1001` at the root).
@@ -2213,8 +2214,11 @@ impl Expander {
             };
             // Cycle 66 (B74 (b)): inside an inlined ABSTRACTION file a delay-line name is resolved like
             // any arg (hvcc's rule, fm1-cycle65 [D6]): its `$0-x` names one table per instance, which
-            // the delay plan needs. The ROOT file keeps the hold (its rows stay byte-identical).
+            // the delay plan needs. The ROOT file keeps the hold in hvcc mode (its rows stay byte-identical); in
+            // libpd / pdlang mode the root's `$0` in a delay-line name is resolved like any other atom (Pd's `$0`
+            // is the canvas's, src/g_canvas.c `canvas_realizedollar`).
             let held = is_root
+                && !self.builtin_first
                 && sel == Some("obj")
                 && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
             // Cycle 65 (B-OP5 step 1): `#X coords` (graph-on-parent) in any canvas of an inlined

@@ -622,8 +622,23 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
     // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
     // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
+    //
+    // The capped delay pool (pd modes, `delay-pool-cap`) is the last resort: the plan is first built with every delay's
+    // pool proven, as above, so no patch that built without a capped pool gets one (its receivers, pools and code are
+    // unchanged); only a patch both of those builds refuse is built again with the cap, the same two ways, and then
+    // reports that build's refusal (the cap took the first build's delay, so its refusal is the next one).
+    let r = build_queue_hosts(patch, false);
+    match r {
+        Err(_) if patch.compat.follows_pd() => build_queue_hosts(patch, true),
+        r => r,
+    }
+}
+
+/// [`build_queue`]'s two builds (with the receives that have an in-patch sender as host receivers, else without them),
+/// with the capped delay pool allowed (`cap`) or not.
+fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, String> {
     let mut sent: Vec<(usize, String)> = Vec::new();
-    match build_queue_with(patch, true, &mut sent) {
+    match build_queue_with(patch, true, &mut sent, cap) {
         Ok(mut q) => {
             q.no_host_input = split_sent_host(&sent)
                 .1
@@ -633,7 +648,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             Ok(q)
         }
         Err(e) if !sent.is_empty() => {
-            let mut q = build_queue_with(patch, false, &mut Vec::new())?;
+            let mut q = build_queue_with(patch, false, &mut Vec::new(), cap)?;
             q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
             Ok(q)
         }
@@ -698,6 +713,9 @@ struct BqCtx {
     mkfn: MkSim,
     /// The line shapes of the pd-mode texts written at run time ([`bq_text_shapes`]), probe or final.
     txt: super::symvals::text::TxSim,
+    /// Pd modes: a delay no rule bounds may take the capped pool ([`bq_delay_bounds`]); [`build_queue`] sets it only
+    /// after the builds without it refuse.
+    cap: bool,
 }
 
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
@@ -707,6 +725,7 @@ fn build_queue_with(
     patch: &Patch,
     sent_host: bool,
     sent: &mut Vec<(usize, String)>,
+    cap: bool,
 ) -> Result<QueuePlan, String> {
     // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
     // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
@@ -738,6 +757,7 @@ fn build_queue_with(
         mtab_init,
         mkfn: MkSim::default(),
         txt: super::symvals::text::TxSim::default(),
+        cap,
     };
     bq_text_shapes(patch, &mut c)?;
     let syms = bq_mkfn_domains(patch, &mut c, &params)?;
@@ -1072,6 +1092,7 @@ fn bq_delays(
                 bound: 0,
                 slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
+                capped: None,
             });
         }
     }
@@ -2212,7 +2233,7 @@ fn bq_finish(
         }
     }
     let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
-    let sr_floor = bq_delay_bounds(
+    let (sr_floor, capped) = bq_delay_bounds(
         patch,
         &sim,
         &targets,
@@ -2220,7 +2241,17 @@ fn bq_finish(
         &ext,
         &params,
         &c.pd_pipe,
+        c.cap,
     )?;
+    // Each capped delay's "posted" flag: a cell after every other, 0 at creation.
+    for d in capped {
+        let class = patch
+            .node(delays[d].origin)
+            .map(|n| n.name.clone())
+            .unwrap_or_default();
+        delays[d].capped = Some((sim.cells.len() as u32, class));
+        sim.cells.push(0.0);
+    }
     let params = bq_recv_in_params(c, params);
     bq_plan(
         patch,
@@ -2313,7 +2344,9 @@ fn bq_ext_cells(
 }
 
 /// The pending bound of every delay (a fixed point over every body, with the timing rules where the count cannot
-/// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs.
+/// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs and the capped
+/// delays (pd modes: a pool of PD_DELAY_SLOTS_MAX that drops when full), in delay order.
+#[allow(clippy::too_many_arguments)]
 fn bq_delay_bounds(
     patch: &Patch,
     sim: &QSim,
@@ -2322,7 +2355,8 @@ fn bq_delay_bounds(
     ext: &HashSet<u32>,
     params: &[HostParam],
     pd_pipe: &HashSet<u32>,
-) -> Result<Option<f64>, String> {
+    cap: bool,
+) -> Result<(Option<f64>, Vec<usize>), String> {
     let nd = delays.len();
     // A `QStmt::Loop` (a run-time-counted synchronous loop) is accepted by the pending-slot fixed point below only
     // when its body enqueues nothing (bounds.rs `bounds_loop_refusal`, which names the rule), and by the timing rules
@@ -2367,6 +2401,11 @@ fn bq_delay_bounds(
         None
     };
     let mut wide: HashSet<usize> = HashSet::new();
+    // In pd modes a delay no rule bounds by the cap (no bound, or one above it) keeps a pool of PD_DELAY_SLOTS_MAX
+    // slots that drops a schedule when full (`delay-pool-cap`, docs/DESIGN-compat.md): its count is that cap by
+    // construction. A flushed delay is not capped (a flush dispatches every pending message, which the drop would
+    // change), nor one the walk cannot follow (`u32::MAX`).
+    let mut capped: Vec<usize> = Vec::new();
     let slots_refusal = if pd_mode {
         QUEUE_PD_SLOTS_REFUSAL
     } else {
@@ -2383,12 +2422,20 @@ fn bq_delay_bounds(
         for (d, b) in &timed {
             bound[*d] = *b;
         }
+        for d in &capped {
+            bound[*d] = PD_DELAY_SLOTS_MAX;
+        }
         for _ in 0..iters {
             let mut hi = bound.clone();
             for (ti, t) in targets.iter().enumerate() {
                 let mut st = if ti == 0 { vec![0; nd] } else { bound.clone() };
                 if let Some(d) = t.delay {
                     st[d as usize] = st[d as usize].saturating_sub(1);
+                }
+                // A capped delay's own count is the cap whatever the walk adds (it is not flushed, so no other
+                // delay's count reads it).
+                for d in &capped {
+                    st[*d] = 0;
                 }
                 let cap = if pd_mode { PEND_WALK_CAP_PD } else { 64 };
                 if pend_walk_cap(targets, &t.body, &mut st, &mut hi, 0, cap).is_err() {
@@ -2401,8 +2448,13 @@ fn bq_delay_bounds(
                     hi[*d] = *b;
                 }
             }
+            for d in &capped {
+                if hi[*d] != u32::MAX {
+                    hi[*d] = PD_DELAY_SLOTS_MAX;
+                }
+            }
             let lim = |d: usize| -> u32 {
-                if pd_mode && (timed.contains_key(&d) || wide.contains(&d)) {
+                if pd_mode && (timed.contains_key(&d) || wide.contains(&d) || capped.contains(&d)) {
                     PD_DELAY_SLOTS_MAX
                 } else {
                     HV_DELAY_SLOTS as u32
@@ -2435,6 +2487,11 @@ fn bq_delay_bounds(
                         continue;
                     }
                 }
+                if cap && pd_mode && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d)
+                {
+                    capped.push(d);
+                    continue 'proof;
+                }
                 let n = patch.node(delays[d].origin).expect("delay origin");
                 return Err(cerr(n, slots_refusal));
             }
@@ -2464,7 +2521,8 @@ fn bq_delay_bounds(
             return Err(cerr(n, slots_refusal));
         }
     }
-    Ok(sr_floor)
+    capped.sort_unstable();
+    Ok((sr_floor, capped))
 }
 
 /// The timing rules tried, in order, for a delay `d` the count cannot bound: the constant-period self-rearming

@@ -1409,8 +1409,29 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         let ok = b.build_and(ok1, ok2, "ok").unwrap();
                         let bgo = llctx.append_basic_block(self.f, "sched");
                         let bm = llctx.append_basic_block(self.f, "sched.end");
-                        // A full queue / delay is excluded at compile time (QDelay::bound).
-                        b.build_conditional_branch(ok, bgo, bm).unwrap();
+                        // A full queue / delay is excluded at compile time (QDelay::bound), except a capped pool
+                        // (`delay-pool-cap`, pd modes): there the schedule is dropped and the box's first drop posts.
+                        let dl = &self.q.delays[d];
+                        if let Some((cell, _)) = &dl.capped {
+                            let bdrop = llctx.append_basic_block(self.f, "sched.drop");
+                            b.build_conditional_branch(ok, bgo, bdrop).unwrap();
+                            b.position_at_end(bdrop);
+                            // A local id no dispatch body uses: the posted cell's value.
+                            let k = u32::MAX;
+                            let drop = [
+                                pdlang_control::control::QStmt::Let(
+                                    k,
+                                    pdlang_control::control::QE::Load(*cell),
+                                ),
+                                dl.cap_drop_post(pdlang_control::control::QV::L(k))
+                                    .expect("capped"),
+                            ];
+                            let mut ld = loc.clone();
+                            self.stmts(&drop, &mut ld);
+                            b.build_unconditional_branch(bm).unwrap();
+                        } else {
+                            b.build_conditional_branch(ok, bgo, bm).unwrap();
+                        }
                         b.position_at_end(bgo);
                         let kk = if plist {
                             // Cycle 106 (rule X): the child's Pd time `cur + 14112 * (double) ms`.

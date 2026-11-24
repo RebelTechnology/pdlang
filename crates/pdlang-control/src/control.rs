@@ -282,6 +282,9 @@ pub(crate) use pipebound::{delay_slot_count, PD_DELAY_SLOTS_MAX, PEND_WALK_CAP_P
 pub(crate) mod build_queue;
 #[cfg(test)]
 mod pipebound_cycle125_tests;
+// The pd-mode capped delay pool (`delay-pool-cap`): a delay no rule bounds keeps PD_DELAY_SLOTS_MAX and drops.
+#[cfg(test)]
+mod sprayloops_cycle287_tests;
 pub use build_queue::q_tabsel_target;
 pub use build_queue::{
     build_queue, pd_ctl_edge, q_hv_tabw_target, q_tabosc_target, q_tabplay_target, q_tabw_target,
