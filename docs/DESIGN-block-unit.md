@@ -801,8 +801,9 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   `eval/tabreceive_cycle239_tests.rs` (the early writer's render, readers on both sides, a block unit beside it).
 - **A defect found on the way.** `insert_binop_vars` numbered the `sig~` it puts in front of a control-fed binop inlet one past the
   highest index of the whole patch, which in a patch with sub-patches is another canvas's range: J09's `* 0.4 -> /~` var then
-  sorted as a box of `pd graph` and the order model found a loop through it. In libpd / pdlang mode with sub-patches the var is
-  numbered in its binop's canvas.
+  sorted as a box of `pd graph` and the order model found a loop through it. In libpd / pdlang mode with sub-patches the var of a
+  root-canvas binop is numbered in the root canvas; the vars of a sub-patch's binops keep their numbering (the sub-patch tree's
+  snapshot order model, `hv_snap_order`, refuses Fascination_III and IV once they move).
 - **Measured.** J09 over plibpd's 94 x 512 frames: **153.91 dB** in libpd and pdlang mode (audible, not `inf`). The residue is
   not the cut tick. Measured on variants (a `*~ 1` in place of `cos~`, the table read at integer points): the writer's `phasor~ 24`
   takes the phase message `-0.0005`, and the recorded second sample is `1.0` in pdlang where Pd's is `0.0` (the phase wraps),
