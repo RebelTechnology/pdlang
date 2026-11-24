@@ -594,7 +594,8 @@ fn a_float_or_message_into_a_transform_in_a_region_is_refused() {
         let t = text(
             "#X obj 10 10 sig~ 1;\n",
             "#X obj 10 10 inlet~;\n#X obj 10 40 rfft~;\n#X msg 60 10 1;\n#X obj 10 70 outlet~;\n\
-             #X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n",
+             #X obj 100 10 block~ 256;\n#X obj 100 40 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n\
+             #X connect 1 0 3 0;\n#X connect 5 0 2 0;\n",
             "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         );
         let e = refusal(&t, mode);
@@ -692,7 +693,8 @@ fn a_float_into_a_region_clip_is_refused() {
     let t = text(
         "#X obj 10 10 sig~ 1;\n",
         "#X obj 10 10 inlet~;\n#X obj 10 40 clip~ -0.5 0.5;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 128;\n\
-         #X msg 100 40 0.25;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 1 1;\n",
+         #X msg 100 40 0.25;\n#X obj 100 70 loadbang;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 1 1;\n\
+         #X connect 5 0 4 0;\n",
         "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
     );
     for mode in MODES {

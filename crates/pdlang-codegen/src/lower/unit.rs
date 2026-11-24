@@ -790,6 +790,8 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
 }
 
 #[cfg(test)]
+mod dead_tests;
+#[cfg(test)]
 mod fft_tests;
 #[cfg(test)]
 mod region_tests;

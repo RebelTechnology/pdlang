@@ -190,6 +190,10 @@ fn effectless_region(p: &Patch, b: &Node) -> Option<Vec<usize>> {
             return None;
         }
     }
+    // A canvas with no `tabsend~` either: nothing is dropped, so its refusal stands.
+    if written.is_empty() {
+        return None;
+    }
     Some(inside.iter().map(|n| n.index).collect())
 }
 

@@ -295,16 +295,20 @@ fn writable_or_unsized_tables_are_refused() {
             "{extra}: {got}"
         );
     }
-    // Cycle 147 (w2-tabwrite): a `tabwrite~` that takes no message never records (Pd: MAX_PHASE), so its table reads
-    // as loaded; a message-driven one that Pd runs before the reader is refused with that cause.
+    // A `tabwrite~` that takes no message never records (Pd: MAX_PHASE), so its table reads as loaded.
     assert_eq!(
         reader_table(&reader_with(&decl, "#X obj 0 0 tabwrite~ t;\n")).unwrap(),
         TAB.to_vec()
     );
-    let wf = e("#X obj 0 0 loadbang;\n#X obj 0 0 tabwrite~ t;\n#X connect 4 0 5 0;\n");
-    assert!(
-        wf.contains(TABW_REFUSAL) && wf.contains("Pd runs the writer before its reader (node 1)"),
-        "{wf}"
+    // A message-driven writer Pd runs before its `tabread~` reader resolves: the reader sees the whole tick's writes,
+    // which the writer's own segment of the cut tick gives (`tabw_early`).
+    assert_eq!(
+        reader_table(&reader_with(
+            &decl,
+            "#X obj 0 0 loadbang;\n#X obj 0 0 tabwrite~ t;\n#X connect 4 0 5 0;\n"
+        ))
+        .unwrap(),
+        TAB.to_vec()
     );
     // A message into the reader: a float keeps the refusal; a constant `set` (cycle 169, w1-sigset) is lowered when it
     // names a table of the patch, and refused naming the box when it names none.
