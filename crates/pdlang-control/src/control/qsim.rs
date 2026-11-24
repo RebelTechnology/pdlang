@@ -1,5 +1,9 @@
 //! Run-time queue path: the evaluator `QSim` that builds the dispatch program.
 
+use super::host::{
+    QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_NEST_REFUSAL, QUEUE_LOOP_REFUSAL,
+    QUEUE_TARGETS_REFUSAL,
+};
 use super::symvals::{pd_pack_has_sym_slot, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL};
 use super::{
     binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
@@ -28,8 +32,7 @@ use super::{
     PD_VALUE_SYMBOL_REFUSAL, PD_VCOMMON, PL_GOT, PL_GRAIN, PL_IN1, PL_SET, PL_TARGET, QE,
     QUEUE_BINOP_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_OSC_PHASE_REFUSAL, QUEUE_OSC_PHASE_WRAP_REFUSAL,
     QUEUE_PERIOD_REFUSAL, QUEUE_PHASOR_PHASE_REFUSAL, QUEUE_PHASOR_PHASE_WRAP_REFUSAL,
-    QUEUE_REMOTE_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL,
-    TRIGGER_S_REFUSAL,
+    QUEUE_REMOTE_REFUSAL, QUEUE_VALUE_REFUSAL, QV, RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
 
@@ -254,13 +257,14 @@ pub(super) struct QSim<'a> {
     /// `build_queue.rs`'s `loops_on`, which a unit test can force off), but [`QSim::send_loop`] forms a loop only for
     /// the WIDENED counting-loop shape (poly's count, which the simulator folds to constants so it cannot unroll);
     /// every finite, exactly-unrollable control recursion (the vanilla `until`) keeps its unrolled program unchanged.
-    /// When a unit test forces it off, the real `poly` / `pc223*` loops refuse again with [`QUEUE_SIZE_REFUSAL`].
+    /// When a unit test forces it off, the real `poly` / `pc223*` loops refuse again (`qloop_real_tests.rs`).
     pub(super) allow_loops: bool,
     /// The send keys active on the current send path (the loop-header candidates), innermost last. A send whose key
     /// is already here is a synchronous recursion (poly.pd's `pd count` through the `spigot`). When `allow_loops` is
     /// set and the recursion is in tail position, the header frame wraps its body in a [`QStmt::Loop`] and the
     /// re-entry emits a [`QStmt::Recur`] ([`QSim::send_loop`], which also widens a recursion whose count was folded
-    /// to constants); otherwise the recursion keeps refusing with [`QUEUE_SIZE_REFUSAL`].
+    /// to constants); otherwise the recursion keeps refusing ([`QUEUE_LOOP_REFUSAL`], [`QUEUE_LOOP_NEST_REFUSAL`], or
+    /// [`QUEUE_DEPTH_REFUSAL`] when it unrolls past [`MAX_DEPTH`]).
     pub(super) active: Vec<ActiveKey>,
     /// Each C external box ([`super::ext_q::is_pd_ext_box`], libpd / pdlang mode) -> its instance number in
     /// [`super::QueuePlan::exts`] (box order).
@@ -397,6 +401,16 @@ pub(super) struct QMemo {
     busy: Vec<bool>,
 }
 
+impl QMemo {
+    /// The node whose send proc `p` is (the box a size diagnostic names).
+    pub(super) fn proc_node(&self, p: usize) -> Option<usize> {
+        self.keys
+            .iter()
+            .find(|(_, q)| **q as usize == p)
+            .map(|((node, _, _), _)| *node)
+    }
+}
+
 /// Cycle 73 (w1-fm9, B-OP5 step 9): a `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
 /// run-time queue: the read-only table lowering does not re-target a table at run time.
 pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
@@ -427,7 +441,7 @@ pub(crate) const VSNAP_MSG_REFUSAL: &str = "`vsnapshot~` takes `bang` (and a flo
 /// loop cannot reproduce. The sound rule, through nested `If` arms (the `spigot`'s then / else): a `Recur` is
 /// tail-ok only as the LAST statement of a sequence, or inside an `If` that is itself the last statement of a
 /// sequence (then each arm is checked the same way). A body with no `Recur` is trivially tail-ok (it falls out of
-/// the loop). Used to decide whether to emit a loop or keep refusing with [`QUEUE_SIZE_REFUSAL`]
+/// the loop). Used to decide whether to emit a loop or refuse with [`QUEUE_LOOP_NEST_REFUSAL`]
 /// ([`QSim::try_loop_body`]); a non-tail recursion keeps refusing.
 pub(super) fn body_tail_recur_ok(body: &[QStmt]) -> bool {
     for (i, s) in body.iter().enumerate() {
@@ -503,10 +517,27 @@ impl<'a> QSim<'a> {
             .ok_or_else(|| format!("control: edge endpoint node {} not found", i))
     }
 
+    /// A diagnostic at the user's box `idx`, as [`cerr`] writes one: a node of the expanded patch (with the user
+    /// object a library node belongs to, as `send_plain_err` adds it), else the user object a library expansion
+    /// replaced (a delay's [`QDelay`] origin), else no box.
+    pub(super) fn box_err(&self, idx: usize, what: &str) -> String {
+        if let Ok(n) = self.node(idx) {
+            return match self.origin.get(&idx) {
+                Some((org, on)) => format!("{} (inside `{}`, node {})", cerr(n, what), on, org),
+                None => cerr(n, what),
+            };
+        }
+        match self.origin.values().find(|(o, _)| *o == idx) {
+            Some((o, name)) => format!("control: `{}` (node {}): {}", name, o, what),
+            None => format!("control: {}", what),
+        }
+    }
+
     pub(super) fn push(&mut self, out: &mut Vec<QStmt>, s: QStmt) -> Result<(), String> {
         self.nstmt += 1;
         if self.nstmt > self.stmt_max {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            // `send_inner` names the box this statement was lowered for.
+            return Err(format!("control: {}", QUEUE_FLAT_STMTS_REFUSAL));
         }
         out.push(s);
         Ok(())
@@ -921,7 +952,10 @@ impl<'a> QSim<'a> {
         }
         let t = self.targets.len() as u32;
         if self.targets.len() >= MAX_QUEUE_TARGETS {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            return Err(match self.delays.get(delay as usize) {
+                Some(d) => self.box_err(d.origin, QUEUE_TARGETS_REFUSAL),
+                None => format!("control: {}", QUEUE_TARGETS_REFUSAL),
+            });
         }
         self.targets.push(QTarget {
             delay: Some(delay),
@@ -1001,7 +1035,7 @@ impl<'a> QSim<'a> {
                             a.flat = true;
                         }
                     }
-                    return Err(cerr(self.node(node)?, QUEUE_SIZE_REFUSAL));
+                    return Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL));
                 }
                 p
             }
@@ -1124,7 +1158,7 @@ impl<'a> QSim<'a> {
     /// attempt) keeps unrolling into its plain body instead. A header candidate pushes its key, runs `send_inner`
     /// into a fresh body, pops it; if that body recurred to THIS key, the recursion must be tail-position sound
     /// ([`body_tail_recur_ok`]) -- then the widened body is wrapped in a [`QStmt::Loop`] whose carried locals are the
-    /// run-time float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_SIZE_REFUSAL`]. A
+    /// run-time float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_LOOP_NEST_REFUSAL`]. A
     /// body that did not recur is appended unchanged (no loop).
     ///
     /// The widened body is generated flat (pass 1's memo is set aside for it): a `Loop` stays inline inside the proc
@@ -1221,8 +1255,8 @@ impl<'a> QSim<'a> {
         }
         if at.outer_recurs || !body_tail_recur_ok(&body) {
             // A recursion to an outer header from inside this loop (its `Recur` would jump to this header), or a
-            // non-tail recursion, cannot be a bounded loop: refuse exactly as the size refusal reads.
-            return Ok(Some(Err(cerr(self.node(node)?, QUEUE_SIZE_REFUSAL))));
+            // non-tail recursion, cannot be a bounded loop.
+            return Ok(Some(Err(cerr(self.node(node)?, QUEUE_LOOP_NEST_REFUSAL))));
         }
         // The carried locals are the run-time float parameters of the key's message (the count), in order.
         let carried_locals: Vec<u32> = wmsg
@@ -1334,8 +1368,62 @@ impl<'a> QSim<'a> {
     /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family
     /// once, in the order the single function tested its arms, and calls the family function that holds those arms
     /// unchanged (docs/ARCHITECTURE.md 1.3). A family function re-tests its own arms in file order and ends in
-    /// `unreachable!`; `send_sig_source` is called from three places, as its arms were.
+    /// `unreachable!`; `send_sig_source` is called from three places, as its arms were. The flat-statement refusal
+    /// ([`QSim::push`], which knows no box) is named here, at the innermost box being lowered when it tripped.
     fn send_inner(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let r = self.send_dispatch(node, inlet, msg, out, depth);
+        match r {
+            Err(e)
+                if e.len() == "control: ".len() + QUEUE_FLAT_STMTS_REFUSAL.len()
+                    && e.ends_with(QUEUE_FLAT_STMTS_REFUSAL) =>
+            {
+                Err(cerr(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL))
+            }
+            r => r,
+        }
+    }
+
+    /// [`QUEUE_DEPTH_REFUSAL`] at `n`. When the send path ([`QSim::active`], the loop path's header candidates: every
+    /// send on a real build) enters one box more than once, the text also names the box entered most often (the
+    /// first on the path among equals; a library box's user object, as `send_plain_err` names it) and the count: the
+    /// synchronous message loop the simulator kept unrolling.
+    fn depth_refusal(&self, n: &Node) -> String {
+        let mut count: HashMap<usize, usize> = HashMap::new();
+        for a in &self.active {
+            *count.entry(a.node).or_default() += 1;
+        }
+        let mut best: Option<(usize, usize)> = None;
+        for a in &self.active {
+            let k = count[&a.node];
+            if k > 1 && best.is_none_or(|(_, bk)| k > bk) {
+                best = Some((a.node, k));
+            }
+        }
+        let named = best.and_then(|(node, k)| match self.origin.get(&node) {
+            Some((org, on)) => Some((*org, on.clone(), k)),
+            None => self.node(node).ok().map(|m| (m.index, m.name.clone(), k)),
+        });
+        let what = match named {
+            Some((idx, name, k)) => format!(
+                "{}: a synchronous message loop through `{}` (node {}), entered {} times, that the queue cannot bound",
+                QUEUE_DEPTH_REFUSAL, name, idx, k
+            ),
+            None => format!(
+                "{}: a very long chain of boxes, or a synchronous message loop the queue cannot bound",
+                QUEUE_DEPTH_REFUSAL
+            ),
+        };
+        cerr(n, &what)
+    }
+
+    fn send_dispatch(
         &mut self,
         node: usize,
         inlet: usize,
@@ -1345,7 +1433,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let n = self.node(node)?;
         if depth > MAX_DEPTH {
-            return Err(cerr(n, QUEUE_SIZE_REFUSAL));
+            return Err(self.depth_refusal(n));
         }
         if msg.is_empty() {
             return Err(cerr(n, "an empty message (internal)"));

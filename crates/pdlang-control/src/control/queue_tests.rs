@@ -165,7 +165,7 @@ fn share74_flat_over_old_bound_lowers_shared() {
 #[test]
 fn share74_flat_bound_still_refused() {
     let e = qerr(&doubling_chain(21));
-    assert!(e.contains(QUEUE_SIZE_REFUSAL), "{}", e);
+    assert!(e.contains(super::host::QUEUE_FLAT_STMTS_REFUSAL), "{}", e);
 }
 fn fmt_line(e: &(u32, String, Vec<TVal>), sr: f64) -> String {
     let (ts, l, v) = e;

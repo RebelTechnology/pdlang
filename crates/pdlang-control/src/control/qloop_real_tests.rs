@@ -121,7 +121,7 @@ const ALL: [&str; 9] = [
 fn every_probe_is_refused_with_the_switch_off_and_builds_a_loop_by_default() {
     for n in ALL {
         let e = queue(n, Some(false)).expect_err(n);
-        assert!(e.contains(QUEUE_SIZE_REFUSAL), "{}: {}", n, e);
+        assert!(e.contains(super::host::QUEUE_DEPTH_REFUSAL), "{}: {}", n, e);
         let q = queue(n, None).unwrap_or_else(|e| panic!("{}: {}", n, e));
         assert!(has_loop(&q), "{}: no loop in the plan", n);
     }

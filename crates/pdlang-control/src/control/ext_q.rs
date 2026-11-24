@@ -40,9 +40,10 @@
 //!   posts `no method for ...`, which pdlang does not.
 
 use super::ext::{ext_class, is_ext_control, is_ext_mixed, ExtClass, Let};
+use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
-    EXT_INLET_METHOD, MAX_QUEUE_TARGETS, QUEUE_SIZE_REFUSAL, QV,
+    EXT_INLET_METHOD, MAX_QUEUE_TARGETS, QV,
 };
 use std::cell::RefCell;
 
@@ -545,7 +546,7 @@ impl<'a> QSim<'a> {
                 .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
             for clock in 0..cls.clocks {
                 if self.targets.len() >= MAX_QUEUE_TARGETS {
-                    return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+                    return Err(cerr(n, QUEUE_TARGETS_REFUSAL));
                 }
                 self.nloc = 0;
                 let mut body = Vec::new();
