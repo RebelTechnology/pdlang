@@ -1423,6 +1423,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         tabw_cell: HashMap::new(),
         tabp_cell: HashMap::new(),
         tabo_cell: HashMap::new(),
+        delr_cell: HashMap::new(),
         tabsel_cell: HashMap::new(),
         tabsel_names: HashMap::new(),
         arr_cell: HashMap::new(),
@@ -1534,6 +1535,15 @@ fn bq_table_cells(sim: &mut QSim) {
             let c = sim.cells.len() as u32;
             sim.cells.extend([0.0f32, 0.0]);
             sim.tabo_cell.insert(n.index, c);
+        }
+    }
+    // Each queue-driven pd-mode `delread~`'s two cells (the delay in ms, a pending flag), 0: none pending, so the
+    // reader keeps the delay of its creation argument, which the signal side sets at init.
+    for n in &p.nodes {
+        if q_delread_target(p, n) {
+            let c = sim.cells.len() as u32;
+            sim.cells.extend([0.0f32, 0.0]);
+            sim.delr_cell.insert(n.index, c);
         }
     }
     // Cycle 169 (w1-sigset): each `set`-re-targeted pd-mode `tabread~` / `tabread4~`'s one selector cell, 0: its own
@@ -2570,6 +2580,8 @@ fn bq_plan(
         .map(|(n, c)| (*n, *c))
         .collect();
     tabo_cells.sort_unstable();
+    let mut delr_cells: Vec<(usize, u32)> = sim.delr_cell.iter().map(|(n, c)| (*n, *c)).collect();
+    delr_cells.sort_unstable();
     let mtabs = sim.mtabs.clone();
     // Cycle 210 (w1-tabset-narrow): the narrowed candidate list per `set`-re-targeted signal table object, in node
     // order, the single source of truth codegen's reader / writer `alts` read instead of recomputing the id range.
@@ -2610,6 +2622,7 @@ fn bq_plan(
         tabw_cells,
         tabp_cells,
         tabo_cells,
+        delr_cells,
         tabsel_names,
         tabp_dones: sim.tabpd_plan,
         bangs: sim.bangs_plan,
@@ -2922,6 +2935,26 @@ pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
             .iter()
             .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && pd_ctl_edge(p, e))
 }
+
+/// A libpd / pdlang-mode `delread~` with at least one control edge into its delay-time inlet 0 (Pd's float method,
+/// d_delay.c `sigdelread_float`): the queue stores a float's delay and a pending flag in its two cells
+/// (`QueuePlan::delr_cells`) and the signal side re-seeks the reader at the next 64-sample tick start
+/// (lower/delay.rs `pd_delread_apply`). hvcc mode: never (its abstraction re-seeks from the table head and re-arms
+/// two `__delay` timers: params.rs `DELREAD_TIME_REFUSAL`).
+pub fn q_delread_target(p: &Patch, n: &Node) -> bool {
+    p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "delread~"
+        && p.edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && pd_ctl_edge(p, e))
+}
+
+/// Why a message into a queue-driven `delread~` is not lowered: Pd's `delread~` has a float method only (a symbol or
+/// a message whose first atom is not a float posts an error in Pd).
+pub const PD_DELREAD_MSG_REFUSAL: &str =
+    "a message other than a float into `delread~`'s delay-time inlet is not supported in libpd / pdlang mode \
+     (Pd's delread~ has a float method only)";
 
 /// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset), D5 step 3d: a libpd / pdlang-mode signal table object that a
 /// constant `set NAME` re-targets — a `tabread~` / `tabread4~` reader or a `tabwrite~` writer — i.e. a `set` message

@@ -293,6 +293,7 @@ pub(crate) use build_queue::{
     HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SIZE, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL,
     PD_TABW_SET_REFUSAL,
 };
+pub use build_queue::{q_delread_target, PD_DELREAD_MSG_REFUSAL};
 pub(in crate::control) use build_queue::{qsize, queue_tabread, queue_tabwrite};
 mod hvinit;
 pub use hvinit::lower_hv_init;

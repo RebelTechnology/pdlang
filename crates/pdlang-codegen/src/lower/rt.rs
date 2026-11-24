@@ -606,6 +606,9 @@ pub(super) struct DelayRt<'ctx> {
     /// Per used reader (first-encounter order): (read head `r`, table index,
     /// read-before-write, delread~ node index).
     pub(super) readers: Vec<(PointerValue<'ctx>, usize, bool, usize)>,
+    /// Per used reader (`readers` order): `Some` for a pd-mode reader the run-time queue drives
+    /// (`PdRead::queued`), whose head [`super::delay::pd_delread_apply`] re-seeks at a tick start.
+    pub(super) pd_qrd: Vec<Option<super::delay::PdRead>>,
     /// Per used table: the resolved signal feeding its `delwrite~` (`None` for
     /// a bare vd~ table, cycle 33: never written).
     pub(super) inputs: Vec<Option<Signal>>,
@@ -628,7 +631,8 @@ pub(super) struct DelayRt<'ctx> {
     /// Per used table (empty without a pd-mode vd~): the block length its objects run at, 64 or `N` of a canvas
     /// below one tick (`DelayTable::bs`).
     pub(super) pd_bs: Vec<u32>,
-    /// Cycle 117: Pd's `x_sr` = `(t_float) (sr * 0.001)` (double product), with a pd-mode vd~.
+    /// Cycle 117: Pd's `x_sr` = `(t_float) (sr * 0.001)` (double product), with a pd-mode vd~ or a queue-driven
+    /// pd-mode delread~.
     pub(super) pd_srv: Option<FloatValue<'ctx>>,
     /// Cycle 117: the sample's index in Pd's 64-sample tick (0 at the first sample), with a pd-mode vd~.
     pub(super) pd_tick: Option<PointerValue<'ctx>>,

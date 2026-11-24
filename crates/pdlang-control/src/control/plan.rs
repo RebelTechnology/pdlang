@@ -18,16 +18,16 @@ use super::{
     param_coupling_ok_c67, param_signal_refusal_with, parse_msg_body_opts, parse_msg_tokens,
     pd_array_shape_refusal, pd_ctl_edge, pd_ctl_outlet, pd_tgl_nonzero, pd_value_shape_refusal,
     pipe_arg_ms, plain_host_recvs_all, print_label, print_only_nodes, q_bang_node, q_biquad_target,
-    q_bp_target, q_hv_tabw_target, q_line_target, q_lop_target, q_osc_phase_target,
-    q_phasor_target, q_print_class, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target,
-    q_tabsel_target, q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells,
-    random_seed_map, raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
-    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs,
-    tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok, trigger_casts, trigger_casts_s,
-    trigger_s_to_print, unop_of, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge,
-    HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl,
-    Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES, GUI_GEN_TAG,
-    HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL,
+    q_bp_target, q_delread_target, q_hv_tabw_target, q_line_target, q_lop_target,
+    q_osc_phase_target, q_phasor_target, q_print_class, q_sig_target, q_snap_node, q_tabosc_target,
+    q_tabplay_target, q_tabsel_target, q_tabw_target, q_vcf_target, q_vsnap_class,
+    queue_plan_with_signal_cells, random_seed_map, raw_reaches_signal, reaches_signal, recv_bound,
+    recv_label, refused_reason_m, snapshot_signal_order, split_msg, static_ls_artifact,
+    symhash_rewrite, table_defs, tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok,
+    trigger_casts, trigger_casts_s, trigger_s_to_print, unop_of, uses_control_tables, Arg,
+    ControlPlan, CtlOp, Dispatch, Edge, HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind,
+    Patch, PdTicks, PhasorMode, SigCtl, Sim, TState, TableDef, ThrPlan, C52_NEW, CTL_STACK_BYTES,
+    GUI_GEN_TAG, HOST_RECV_SIGNAL_REFUSAL, HVCC_REJECTS, HV_CAST_B, HV_TABREAD_REFUSAL,
     LIB_LOADBANG_TIE_REFUSAL, LOADBANG_1000_REFUSAL, MAX_DEPTH, MAX_DISPATCHES,
     MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
@@ -223,11 +223,13 @@ impl ControlPlan {
         // runs at run time): the static schedule has no `tabwrite~` target.
         // Cycle 149 (w1-tabplay): a message-driven `tabplay~` too.
         // Cycle 151 (w1-taboscphase): and a `tabosc4~` whose phase inlet takes messages.
+        // And a `delread~` whose delay-time inlet takes messages (its delay and pending flag live in queue cells).
         if patch.compat.follows_pd()
             && patch.nodes.iter().any(|n| {
                 q_tabw_target(patch, n)
                     || q_tabplay_target(patch, n)
                     || q_tabosc_target(patch, n)
+                    || q_delread_target(patch, n)
                     || q_tabsel_target(patch, n)
             })
         {
@@ -2413,6 +2415,7 @@ fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
             || (q_tabplay_target(patch, d) && e.dst_inlet == 0)
             || (q_tabosc_target(patch, d) && e.dst_inlet == 1)
             || (q_tabsel_target(patch, d) && e.dst_inlet == 0)
+            || (q_delread_target(patch, d) && e.dst_inlet == 0)
             // a message into a C external's main inlet is a call of its method (ext_q.rs, `avg~`'s `bang`)
             || super::ext_q::is_ext_call_inlet(d, e.dst_inlet)
             || q_sig_target(patch, d)

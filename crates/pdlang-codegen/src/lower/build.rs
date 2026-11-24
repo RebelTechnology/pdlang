@@ -3599,6 +3599,7 @@ fn bgm_delay_lines<'ctx>(
             let p = st.alloc(&builder, i32t.into(), &format!("delr{}_r", k));
             builder.build_store(p, r0s[k]).unwrap();
             del_rt.readers.push((p, ti, rd.read_first, rd.node));
+            del_rt.pd_qrd.push(rd.pd.filter(|p| p.queued));
         }
         // Buffers: cap + 1 words each, zeroed.
         for (ti, cap) in del_caps.iter().enumerate() {
@@ -3637,6 +3638,15 @@ fn bgm_delay_lines<'ctx>(
             one,
             del_rt,
         );
+        // A queue-driven pd-mode delread~ turns its delay into samples at a tick start with Pd's `x_sr`.
+        if del_rt.pd_srv.is_none() && del_rt.pd_qrd.iter().any(Option::is_some) {
+            del_rt.pd_srv = Some(super::delay::pd_srms_ir(
+                &builder,
+                f32t,
+                srf,
+                ["pdq_sr64", "pdq_srms64", "pdq_srv"],
+            ));
+        }
         del_rt.inputs = del_inputs;
         del_rt.plan_tables = del_tables.clone();
     }

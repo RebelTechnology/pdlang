@@ -634,6 +634,38 @@ pub(super) fn emit_block_loop<'ctx>(
                         );
                     }
                 }
+                // A delay the queue left for a pd-mode `delread~` re-seeks its head at the next tick start, before
+                // the sample's delay-line reads and writes (delay.rs `pd_delread_apply`).
+                if !q.delr_words.is_empty() {
+                    let lo = builder
+                        .build_and(now_v, i32t.const_int(63, false), "delq.lo")
+                        .unwrap();
+                    let tick0 = builder
+                        .build_int_compare(IntPredicate::EQ, lo, i32t.const_zero(), "delq.tick0")
+                        .unwrap();
+                    for (k, rd) in dl.pd_qrd.iter().enumerate() {
+                        let (Some(rd), Some(srms)) = (rd, dl.pd_srv) else {
+                            continue;
+                        };
+                        let (rp, ti, _, node) = dl.readers[k];
+                        let Some((_, w)) = q.delr_words.iter().find(|(n, _)| *n == node) else {
+                            continue;
+                        };
+                        let (wp, _, size) = dl.tables[ti];
+                        super::delay::pd_delread_apply(
+                            module,
+                            builder,
+                            srms,
+                            *rd,
+                            qwc(builder, q.base, *w, &format!("delq{}_c", k)),
+                            rp,
+                            wp,
+                            size,
+                            tick0,
+                            &format!("delq{}", k),
+                        );
+                    }
+                }
                 // Cycle 150 (w1-tabplaydone): each done-connected tabplay~'s phase before this sample's step.
                 for (k, (_, slot, _)) in g.sig_tabpd.iter().enumerate() {
                     tabpd_ph0.push(super::eval::tabsig::tabplay_phase(
@@ -2430,6 +2462,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             tabw_words: q.tabw_words.clone(),
             tabp_words: q.tabp_words.clone(),
             tabo_words: q.tabo_words.clone(),
+            delr_words: q.delr_words.clone(),
             mtab_words: q.mtab_words.clone(),
             // A moved run-time table's points from its block's base (loaded from its pointer word above).
             mtab_blocks: q
@@ -2555,6 +2588,7 @@ pub(super) fn emit_ctx_process<'ctx>(
         vds: dl.vds.clone(),
         plan_tables: dl.plan_tables.clone(),
         pd_vd: dl.pd_vd.clone(),
+        pd_qrd: dl.pd_qrd.clone(),
         pd_lim: pd_lim_slots
             .iter()
             .enumerate()

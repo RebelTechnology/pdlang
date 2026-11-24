@@ -566,6 +566,8 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) tabp_words: Vec<(usize, usize)>,
     /// Cycle 151 (w1-taboscphase): per queue-driven pd-mode tabosc4~: (node, word of its phase cell; then the flag).
     pub(super) tabo_words: Vec<(usize, usize)>,
+    /// Per queue-driven pd-mode delread~: (node, word of its delay cell; then the flag).
+    pub(super) delr_words: Vec<(usize, usize)>,
     /// Cycle 160 (w1-mtabsig, B88): per table a control object writes at run time (`QueuePlan::mtabs` order): (name,
     /// word of its first point, points). A pd-mode `tabread~` / `tabread4~` over it reads these words; a table that
     /// is its own block ([`MtBlock`], word 0 here) is read from `mtab_blocks`.
@@ -1171,6 +1173,11 @@ pub(super) fn build_queue_init<'ctx>(
             .collect(),
         tabo_words: q
             .tabo_cells
+            .iter()
+            .map(|(n, c)| (*n, lay.cw(*c as usize)))
+            .collect(),
+        delr_words: q
+            .delr_cells
             .iter()
             .map(|(n, c)| (*n, lay.cw(*c as usize)))
             .collect(),

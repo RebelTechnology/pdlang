@@ -5,6 +5,7 @@ use super::{
     arg_f32, build_fp_binop_intrinsic, hv_delay_seq, sendrecv_class, unary_f32, Builder, DelOp,
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
+use inkwell::values::PointerValue;
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (cycle 32, ctx ABI Option A, Plan D62): native and wasm32. thumbv7em (OWL)
@@ -52,7 +53,16 @@ pub(super) struct PdRead {
     /// Pd's DSP chain runs the table's `delwrite~` before this reader (`zerodel` 0, minimum delay 0);
     /// false: after it (`zerodel` 64, minimum delay 64). `pd_writer_first`.
     pub(super) writer_first: bool,
+    /// The run-time queue drives the delay-time inlet ([`pdlang_control::control::q_delread_target`]): a float
+    /// re-seeks the reader at the next tick start ([`pd_delread_apply`]).
+    pub(super) queued: bool,
 }
+
+/// Why a queue-driven pd-mode `delread~` on a line whose objects run below one 64-sample tick is not lowered: the
+/// tick-start re-seek ([`pd_delread_apply`]) and its clamp assume Pd's 64-sample block.
+pub(super) const PD_DELREAD_QUEUE_BLOCK_REFUSAL: &str =
+    "a delay-time message into a delread~ whose delay line runs in a `block~` below 64 samples is not supported \
+     in libpd / pdlang mode (the tick-start re-seek models Pd's 64-sample block)";
 
 /// One `delread~ <name> <ms>` (cycle 32).
 #[derive(Debug, Clone)]
@@ -1048,9 +1058,8 @@ pub(super) fn pd_head_ir<'ctx>(
     size: IntValue<'ctx>,
     k: usize,
 ) -> IntValue<'ctx> {
-    let b = builder;
     let srms = pd_srms_ir(
-        b,
+        builder,
         f32t,
         srf,
         [
@@ -1059,13 +1068,36 @@ pub(super) fn pd_head_ir<'ctx>(
             &format!("pdelr{}_srms", k),
         ],
     );
-    let y = b
-        .build_float_mul(
-            srms,
-            f32t.const_float(rd.ms as f64),
-            &format!("pdelr{}_y", k),
-        )
-        .unwrap();
+    let ms = f32t.const_float(rd.ms as f64);
+    pd_head_ms_ir(
+        module,
+        builder,
+        f32t,
+        i32t,
+        srms,
+        ms,
+        rd.writer_first,
+        size,
+        &format!("pdelr{}", k),
+    )
+}
+
+/// [`pd_head_ir`]'s offset `r0` for a delay `ms` (a constant at init, or a queue cell at a tick start,
+/// [`pd_delread_apply`]): `srms` is Pd's `x_sr`, `nm` the prefix of the instruction names.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_head_ms_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    srms: FloatValue<'ctx>,
+    ms: FloatValue<'ctx>,
+    writer_first: bool,
+    size: IntValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let b = builder;
+    let y = b.build_float_mul(srms, ms, &format!("{}_y", nm)).unwrap();
     let y0 = build_fp_binop_intrinsic(
         module,
         b,
@@ -1073,7 +1105,7 @@ pub(super) fn pd_head_ir<'ctx>(
         "llvm.maxnum.f32",
         y,
         f32t.const_float(0.0),
-        &format!("pdelr{}_y0", k),
+        &format!("{}_y0", nm),
     );
     let yc = build_fp_binop_intrinsic(
         module,
@@ -1082,67 +1114,143 @@ pub(super) fn pd_head_ir<'ctx>(
         "llvm.minnum.f32",
         y0,
         f32t.const_float(DELAY_MAX_CAP as f64),
-        &format!("pdelr{}_yc", k),
+        &format!("{}_yc", nm),
     );
     let t = unary_f32(module, b, f32t, "llvm.trunc.f32", yc);
-    let fr = b.build_float_sub(yc, t, &format!("pdelr{}_fr", k)).unwrap();
+    let fr = b.build_float_sub(yc, t, &format!("{}_fr", nm)).unwrap();
     let up = b
         .build_float_compare(
             inkwell::FloatPredicate::OGE,
             fr,
             f32t.const_float(0.5),
-            &format!("pdelr{}_up", k),
+            &format!("{}_up", nm),
         )
         .unwrap();
     let ti = b
-        .build_float_to_unsigned_int(t, i32t, &format!("pdelr{}_ti", k))
+        .build_float_to_unsigned_int(t, i32t, &format!("{}_ti", nm))
         .unwrap();
     let upi = b
-        .build_int_z_extend(up, i32t, &format!("pdelr{}_upi", k))
+        .build_int_z_extend(up, i32t, &format!("{}_upi", nm))
         .unwrap();
-    let r = b.build_int_add(ti, upi, &format!("pdelr{}_r", k)).unwrap();
+    let r = b.build_int_add(ti, upi, &format!("{}_r", nm)).unwrap();
     let cn = b
         .build_int_sub(
             size,
             i32t.const_int(PD_RING_EXTRA as u64, false),
-            &format!("pdelr{}_cn", k),
+            &format!("{}_cn", nm),
         )
         .unwrap();
-    let (lo, hi) = if rd.writer_first {
+    let (lo, hi) = if writer_first {
         (
             i32t.const_zero(),
-            b.build_int_sub(cn, i32t.const_int(64, false), &format!("pdelr{}_hi", k))
+            b.build_int_sub(cn, i32t.const_int(64, false), &format!("{}_hi", nm))
                 .unwrap(),
         )
     } else {
         (i32t.const_int(64, false), cn)
     };
     let ge = b
-        .build_int_compare(IntPredicate::UGE, r, lo, &format!("pdelr{}_ge", k))
+        .build_int_compare(IntPredicate::UGE, r, lo, &format!("{}_ge", nm))
         .unwrap();
     let d1 = b
-        .build_select(ge, r, lo, &format!("pdelr{}_d1", k))
+        .build_select(ge, r, lo, &format!("{}_d1", nm))
         .unwrap()
         .into_int_value();
     let le = b
-        .build_int_compare(IntPredicate::ULE, d1, hi, &format!("pdelr{}_le", k))
+        .build_int_compare(IntPredicate::ULE, d1, hi, &format!("{}_le", nm))
         .unwrap();
     let d = b
-        .build_select(le, d1, hi, &format!("pdelr{}_d", k))
+        .build_select(le, d1, hi, &format!("{}_d", nm))
         .unwrap()
         .into_int_value();
     let z = b
-        .build_int_compare(
-            IntPredicate::EQ,
-            d,
-            i32t.const_zero(),
-            &format!("pdelr{}_z", k),
-        )
+        .build_int_compare(IntPredicate::EQ, d, i32t.const_zero(), &format!("{}_z", nm))
         .unwrap();
-    let sd = b.build_int_sub(size, d, &format!("pdelr{}_sd", k)).unwrap();
-    b.build_select(z, i32t.const_zero(), sd, &format!("pdelr{}_r0", k))
+    let sd = b.build_int_sub(size, d, &format!("{}_sd", nm)).unwrap();
+    b.build_select(z, i32t.const_zero(), sd, &format!("{}_r0", nm))
         .unwrap()
         .into_int_value()
+}
+
+/// libpd / pdlang mode: at a 64-sample tick start (`tick0`), a delay the queue left for a queue-driven `delread~`
+/// (its cells at `cells`: the ms, the pending flag; `QueuePlan::delr_cells`) becomes the reader's delay, as Pd's
+/// perform routine reads the `delsamps` that `sigdelread_float` computed (d_delay.c:236-249, 251-270): the head
+/// moves to `w + r0` (mod `size`), `r0` = [`pd_head_ms_ir`]'s offset for the delay, `w` the table's write head (the
+/// heads advance together, so at a sample start the reader lags the writer by `D` exactly as the init head does),
+/// and the flag is cleared. A flag set mid-tick (a pdlang-mode host message at its own sample) waits for the next
+/// tick start. Branch-free: the head and the flag keep their values when nothing is due.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_delread_apply<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    srms: FloatValue<'ctx>,
+    rd: PdRead,
+    cells: PointerValue<'ctx>,
+    rp: PointerValue<'ctx>,
+    wp: PointerValue<'ctx>,
+    size: IntValue<'ctx>,
+    tick0: IntValue<'ctx>,
+    nm: &str,
+) {
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let b = builder;
+    // SAFETY: the plan gives every queue-driven reader two cells.
+    let fp = unsafe {
+        b.build_in_bounds_gep(
+            f32t,
+            cells,
+            &[i32t.const_int(1, false)],
+            &format!("{}_fp", nm),
+        )
+    }
+    .unwrap();
+    let flag = b
+        .build_load(f32t, fp, &format!("{}_flag", nm))
+        .unwrap()
+        .into_float_value();
+    let ms = b
+        .build_load(f32t, cells, &format!("{}_ms", nm))
+        .unwrap()
+        .into_float_value();
+    let pend = b
+        .build_float_compare(
+            inkwell::FloatPredicate::ONE,
+            flag,
+            f32t.const_zero(),
+            &format!("{}_pend", nm),
+        )
+        .unwrap();
+    let set = b.build_and(tick0, pend, &format!("{}_set", nm)).unwrap();
+    let r0 = pd_head_ms_ir(module, b, f32t, i32t, srms, ms, rd.writer_first, size, nm);
+    let w = b
+        .build_load(i32t, wp, &format!("{}_w", nm))
+        .unwrap()
+        .into_int_value();
+    let s = b.build_int_add(w, r0, &format!("{}_wr", nm)).unwrap();
+    let ov = b
+        .build_int_compare(IntPredicate::UGE, s, size, &format!("{}_ov", nm))
+        .unwrap();
+    let sm = b.build_int_sub(s, size, &format!("{}_wrm", nm)).unwrap();
+    let rn = b
+        .build_select(ov, sm, s, &format!("{}_rn", nm))
+        .unwrap()
+        .into_int_value();
+    let r = b
+        .build_load(i32t, rp, &format!("{}_rold", nm))
+        .unwrap()
+        .into_int_value();
+    let r1 = b
+        .build_select(set, rn, r, &format!("{}_r1", nm))
+        .unwrap()
+        .into_int_value();
+    b.build_store(rp, r1).unwrap();
+    let f1 = b
+        .build_select(set, f32t.const_zero(), flag, &format!("{}_f1", nm))
+        .unwrap()
+        .into_float_value();
+    b.build_store(fp, f1).unwrap();
 }
 
 /// Cycle 117 (w1-pdvd, D2): one output sample of a pd-mode `vd~` / `delread4~`, Pd 0.56-5's `sigvd_perform`
@@ -1668,7 +1776,8 @@ impl DelayPlan {
             } else {
                 delay_args(n)?
             };
-            Self::build_delread_edges(patch, n)?;
+            let queued = pd_table && pdlang_control::control::q_delread_target(patch, n);
+            Self::build_delread_edges(patch, n, queued)?;
             let table = plan
                 .tables
                 .iter()
@@ -1679,6 +1788,12 @@ impl DelayPlan {
                         n.index, name
                     )
                 })?;
+            if queued && plan.tables[table].bs != 64 {
+                return Err(format!(
+                    "delread~ (node {}): {}",
+                    n.index, PD_DELREAD_QUEUE_BLOCK_REFUSAL
+                ));
+            }
             let wms = plan.tables[table].wms;
             // Cycle 105: pd mode clamps a delay longer than the line to the line (d_delay.c:246-247).
             if rms > wms && !pd_table {
@@ -1692,6 +1807,7 @@ impl DelayPlan {
                 Some(PdRead {
                     ms: rms,
                     writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
+                    queued,
                 })
             } else {
                 None
@@ -1707,10 +1823,18 @@ impl DelayPlan {
         Ok(())
     }
 
-    /// `build_delreads`' edge refusals, called where they stood.
-    fn build_delread_edges(patch: &Patch, n: &pdparse::Node) -> Result<(), String> {
+    /// `build_delreads`' edge refusals, called where they stood. `queued`: a pd-mode reader the run-time queue
+    /// drives, whose control edges into inlet 0 are its delay-time messages.
+    fn build_delread_edges(patch: &Patch, n: &pdparse::Node, queued: bool) -> Result<(), String> {
         for e in patch.edges.iter() {
             if e.dst_node == n.index && delread_dropped_signal_edge(patch, e) {
+                continue;
+            }
+            if queued
+                && e.dst_node == n.index
+                && e.dst_inlet == 0
+                && pdlang_control::control::pd_ctl_edge(patch, e)
+            {
                 continue;
             }
             if e.dst_node == n.index {
