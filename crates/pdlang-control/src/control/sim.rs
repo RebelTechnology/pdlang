@@ -483,10 +483,10 @@ impl<'a> Sim<'a> {
                 "a symbol, or a list holding one, into"
             }
             "mtof" | "ftom" | "dbtopow" | "dbtorms" | "powtodb" | "rmstodb" if !float => {
-                "a bang, a list or a symbol"
+                "a bang, a list or a symbol into"
             }
             "clip" | "swap" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
-            "clip" | "swap" | "change" if !(float || bang) => "a list or a symbol",
+            "clip" | "swap" | "change" if !(float || bang) => "a list or a symbol into",
             "f" | "float" | "i" | "int" if !(float || bang) => {
                 return Some(
                     "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static \

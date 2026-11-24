@@ -58,7 +58,10 @@ fn sig_values(plan: &ControlPlan) -> Vec<f32> {
 fn the_lifted_classes_are_one_named_constant() {
     assert_eq!(
         SIGNAL_LIFTED_VALUE_CLASSES,
-        ["f", "float", "i", "int", "sel", "select", "route", "spigot", "moses"]
+        [
+            "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof",
+            "ftom", "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap"
+        ]
     );
 }
 
@@ -277,8 +280,8 @@ fn f_and_int_reached_from_a_del_dispatch_give_the_del_refusal() {
 
 #[test]
 fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
-    // f -> change -> sig~: `change` is not lifted, and `f` reports as it did
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 f;\n#X obj 0 0 change;\n#X obj 0 0 sig~;\n\
+    // f -> unpack -> sig~: `unpack` is not lifted, and `f` reports as it did
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 f;\n#X obj 0 0 unpack 0 0;\n#X obj 0 0 sig~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in MODES {
         let p = pt(body, mode);
@@ -288,15 +291,15 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
             .unwrap_err()
             .contains(&format!("`f` (node 2): {}", NOT_MODELLED)));
     }
-    // change -> f -> sig~: the first refusal is `change`'s
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 change;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\
+    // unpack -> f -> sig~: the first refusal is `unpack`'s
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 unpack 0 0;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in MODES {
         let p = pt(body, mode);
         assert_eq!(lifted(&p), base(&p));
         assert!(lifted(&p)
             .unwrap_err()
-            .contains(&format!("`change` (node 2): {}", NOT_MODELLED)));
+            .contains(&format!("`unpack` (node 2): {}", NOT_MODELLED)));
     }
 }
 
@@ -319,13 +322,6 @@ fn every_other_value_class_reaching_a_signal_object_keeps_its_text() {
     for (class, name) in [
         ("pack 1 2", "pack"),
         ("unpack 1 2", "unpack"),
-        ("change", "change"),
-        ("swap 1", "swap"),
-        ("clip 0 1", "clip"),
-        ("mtof", "mtof"),
-        ("ftom", "ftom"),
-        ("dbtorms", "dbtorms"),
-        ("rmstodb", "rmstodb"),
         ("list append 1", "list"),
         ("value x", "value"),
         ("v x", "v"),
