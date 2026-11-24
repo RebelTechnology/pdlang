@@ -3,8 +3,12 @@
 use super::{
     bng_names_empty, cerr, expr_box_in, float_obj_value, is_expr_obj, is_null_object,
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
-    tgl_names_empty, Arg, Edge, Node, NodeKind, Patch, PD_VCOMMON,
+    tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
+
+#[cfg(test)]
+#[path = "inert_tests.rs"]
+mod inert_tests;
 
 /// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
@@ -583,6 +587,147 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
 /// a comment, WARNING_USELESS_OBJECT).
 const NEUTRAL_UNCONNECTED: &[&str] = &["declare", "cnv", "block~"];
 
+/// Classes [`dropped_box`] never drops, whatever their arguments: a box that defines a name with or without one (Pd
+/// makes up a `table`'s, an `array define`'s and a `text define`'s), a canvas or template name, a container of other
+/// boxes (`clone`), a sub-patch let (part of its box's interface), the audio I/O, a box that acts without input
+/// (`netreceive` opens its port).
+const NEVER_DROPPED: &[&str] = &[
+    "table",
+    "array",
+    "text",
+    "scalar",
+    "clone",
+    "pd",
+    "namecanvas",
+    "declare",
+    "struct",
+    "inlet",
+    "inlet~",
+    "outlet",
+    "outlet~",
+    "adc~",
+    "dac~",
+    "netreceive",
+];
+
+/// Classes whose creation arguments name a send, a receive, a value, a table or array, a delay line, a bus or a
+/// template: [`dropped_box`] drops one only when it has no argument.
+const NAMED_BY_ARGUMENTS: &[&str] = &[
+    "s",
+    "send",
+    "r",
+    "receive",
+    "s~",
+    "send~",
+    "r~",
+    "receive~",
+    "throw~",
+    "catch~",
+    "v",
+    "value",
+    "delwrite~",
+    "delread~",
+    "delread4~",
+    "vd~",
+    "tabread",
+    "tabread4",
+    "tabwrite",
+    "tabread~",
+    "tabread4~",
+    "tabwrite~",
+    "tabplay~",
+    "tabosc4~",
+    "tabsend~",
+    "tabreceive~",
+    "pointer",
+    "get",
+    "set",
+    "getsize",
+    "setsize",
+    "element",
+    "append",
+    "plot",
+    "drawpolygon",
+    "filledpolygon",
+    "drawcurve",
+    "filledcurve",
+    "drawnumber",
+    "drawsymbol",
+    "drawtext",
+];
+
+/// Does an IEM GUI box name no send or receive? Each name is a creation argument at a place of its own per class
+/// (src/g_all_guis.c `iemgui_new_getnames`; `empty` is no name there). A box of another class: `true`.
+fn iem_names_empty(n: &Node) -> bool {
+    let at: &[usize] = match n.name.as_str() {
+        "bng" | "hradio" | "vradio" | "hdl" | "vdl" => &[4, 5],
+        "tgl" | "toggle" => &[2, 3],
+        "nbx" | "my_numbox" | "hsl" | "vsl" | "hslider" | "vslider" => &[6, 7],
+        "vu" => &[2],
+        "cnv" | "my_canvas" => &[3, 4],
+        _ => return true,
+    };
+    at.iter().all(|&i| match n.args.get(i) {
+        None => true,
+        Some(Arg::Sym(s)) => s == "empty",
+        Some(Arg::Num(_)) => false,
+    })
+}
+
+/// Does an atom box's record (`#X floatatom` / `symbolatom` / `listbox`: its atoms after the position, `n.body`)
+/// name no receive or send? They are its 6th and 7th atoms, `-` for none (src/g_text.c `gatom_new`,
+/// `gatom_unescapit`); a missing one is none too. An empty body (a record whose atoms the front end did not keep):
+/// unknown, so `false`.
+fn atom_names_empty(body: &[String]) -> bool {
+    !body.is_empty() && [5, 6].iter().all(|&i| body.get(i).is_none_or(|s| s == "-"))
+}
+
+/// The [`warn::DROPPED_BOX`] warning a box [`check_lowered_classes_env`] refuses is dropped with instead, when it
+/// has no connection in or out, no name another object can bind to (a send / receive / value / table / array /
+/// delay line / bus / canvas / template name, an IEM GUI's or atom box's send or receive name), is a leaf (not a
+/// sub-patch, an abstraction or `clone`) and its class has no effect without input (`block~` / `switch~` reblock
+/// their canvas in the pd modes). `None`: the refusal stands.
+pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
+    if patch
+        .edges
+        .iter()
+        .any(|e| e.src_node == n.index || e.dst_node == n.index)
+    {
+        return None;
+    }
+    let c = n.name.as_str();
+    let what = match n.kind {
+        NodeKind::Placeholder => {
+            if !matches!(c, "floatatom" | "symbolatom" | "listbox") || !atom_names_empty(&n.body) {
+                return None;
+            }
+            format!("`#X {}` record", c)
+        }
+        NodeKind::Object => {
+            if c.is_empty()
+                || NEVER_DROPPED.contains(&c)
+                || (matches!(c, "block~" | "switch~") && patch.compat.follows_pd())
+                || (NAMED_BY_ARGUMENTS.contains(&c) && !n.args.is_empty())
+                || !iem_names_empty(n)
+            {
+                return None;
+            }
+            format!("`{}` box", c)
+        }
+    };
+    Some(Warning::new(
+        warn::DROPPED_BOX,
+        Some(n.index),
+        cerr(
+            n,
+            &format!(
+                "an unconnected, unnamed {} has no effect without input: dropped",
+                what
+            ),
+        ),
+    ))
+}
+
 /// hvcc's class names at the pinned checkout (6fa166d): the files of `libs/pd` (117),
 /// `libs/heavy` (3), `libs/heavy_converted` (1), `libs/else` (2) and `libs/cyclone`
 /// (20; also spelled `else/…` / `cyclone/…` through `libs/<sub>/`), `__PD_CLASSES`
@@ -813,25 +958,41 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 }
 
 /// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
+///
+/// A box this check refuses is dropped instead, with a [`warn::DROPPED_BOX`] warning, when it has no connection, no
+/// name and no effect without input ([`dropped_box`]).
 pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
+    for n in &patch.nodes {
+        if let Err(e) = check_node_class(patch, n, adc_ok, env_ok) {
+            match dropped_box(patch, n) {
+                Some(w) => warn::emit(w),
+                None => return Err(e),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One node of [`check_lowered_classes_env`]: its refusal, if the check refuses it.
+fn check_node_class(patch: &Patch, n: &Node, adc_ok: bool, env_ok: bool) -> Result<(), String> {
     let touched = |i: usize| {
         patch
             .edges
             .iter()
             .any(|e| e.src_node == i || e.dst_node == i)
     };
-    for n in &patch.nodes {
+    {
         if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
-            continue;
+            return Ok(());
         }
         if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
-            continue;
+            return Ok(());
         }
         // Cycle 136 (w1-ctlexpr): a control `expr` is lowered when its box parses and type-checks (hvcc's C build
         // fails otherwise), connected or not. Cycle 140: checked in the patch's mode (hvcc's or Pd's rules).
         if is_expr_obj(n) {
             expr_box_in(n, patch.compat.follows_pd())?;
-            continue;
+            return Ok(());
         }
         // Cycle 137 (w2-sigexpr, D4 step 2): an `expr~` is lowered in hvcc mode when its box parses and hvcc's
         // expr~ build accepts it, connected or not. Cycle 141 (w1-pdsigexpr, D4 step 4b): libpd / pdlang mode lower
@@ -842,13 +1003,13 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             } else {
                 crate::expr::boxes::sig_expr_box(n)?;
             }
-            continue;
+            return Ok(());
         }
         // Cycle 142 (w1-pdfexpr, D4 step 5): libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
         // `sigexpr::pd_fexpr_box` accepts it; hvcc mode keeps the class refused (hvcc has no fexpr~).
         if n.kind == NodeKind::Object && n.name == "fexpr~" && patch.compat.follows_pd() {
             crate::expr::boxes::pd_fexpr_box(n)?;
-            continue;
+            return Ok(());
         }
         // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode lower `tabread~` / `tabread4~` over a read-only
         // table; lower checks the table where the walk reaches the reader (eval/tabsig.rs `pd_table`). An unreached
@@ -871,11 +1032,11 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             )
             && patch.compat.follows_pd()
         {
-            continue;
+            return Ok(());
         }
         // hvcc mode lowers `tabplay~` as vanilla Pd's class (a vanilla row of docs/DESIGN-compat.md).
         if n.kind == NodeKind::Object && n.name == "tabplay~" {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode lower the vanilla signal `log~` (lower's `Signal::LogBin`); hvcc has no `log~`, so hvcc
         // mode keeps the class refused. Likewise the signal `slop~` (lower's `FilterKind::PdSlop`; its `set` message is
@@ -889,27 +1050,27 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             ) || super::ext::is_ext_unit(&n.name))
             && patch.compat.follows_pd()
         {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode lower the control externals (a descriptor with no signal let) on the run-time queue
         // (ext_q.rs refuses each shape it does not build by name); hvcc mode refuses them.
         if super::ext_q::is_pd_ext_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode lower the vanilla `vu` meter on the run-time queue (vu.rs); hvcc has no `vu`, so hvcc mode
         // keeps the class refused.
         if super::vu::is_pd_vu_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode lower the vanilla `bag` on the run-time queue (bag.rs), which refuses each shape it does
         // not build by name; hvcc has no `bag`, so hvcc mode keeps the class refused.
         if super::bag::is_pd_bag_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode lower the vanilla `poly` on the run-time queue (poly.rs), which refuses each shape it does
         // not build by name; hvcc mode never gets here with a `poly` (the loader expands hvcc's poly.pd).
         if super::poly::is_pd_poly_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
         // and its table where the walk reaches it (eval/tabsig.rs `hv_table`). And `tabosc4~`: lower's front end checks
@@ -917,38 +1078,38 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         if n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabosc4~")
         {
-            continue;
+            return Ok(());
         }
         // Cycle 165 (w1-hvtabwrite, D7 step 3): and `tabwrite~` (the queue drives a message-driven one, lower checks
         // the writer and its table, eval/tabsig.rs `hv_tabw_table`).
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
-            continue;
+            return Ok(());
         }
         // hvcc mode lowers `samplerate~` (libs/pd/samplerate~.pd) on the run-time queue, which expands it from
         // the verbatim abstraction (plan.rs `hv_samplerate_entry`). libpd / pdlang mode lower Pd's own
         // (samplerate.rs): the box arrives renamed by `lower_pd_samplerate`, refused here when it holds a rate
         // factor it does not build; a `samplerate~` that was not renamed keeps the refusal below.
         if n.kind == NodeKind::Object && n.name == "samplerate~" && !patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         if super::samplerate::is_pd_samplerate_box(n) && patch.compat.follows_pd() {
             if let Some(why) = super::samplerate::refusal(n) {
                 return Err(super::samplerate::err(n, &why));
             }
-            continue;
+            return Ok(());
         }
         // And `bang~`. hvcc mode: libs/pd/bang~.pd (`[loadbang]` and `[r __hv_bang~]` into its outlet), which the
         // queue expands the same way and bangs once per process() call (plan.rs `hv_bang_entry`). libpd / pdlang
         // mode: Pd's own per-tick clock kernel on the run-time queue (`QueuePlan::bangs`), which refuses each shape
         // it does not build by name (build_queue.rs `bq_bang_cells`).
         if n.kind == NodeKind::Object && n.name == "bang~" {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode: `vsnapshot~` on the run-time queue (`QSnap::vsnap`), when a signal and a message reach
         // its one inlet; hvcc rejects the class, so hvcc mode keeps it refused below.
         if super::q_vsnap_class(patch, n) {
             if super::q_snap_node(patch, n) {
-                continue;
+                return Ok(());
             }
             return Err(cerr(n, VSNAP_SHAPE_REFUSAL));
         }
@@ -960,30 +1121,30 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                 return Err(cerr(n, PRINT_SHAPE_REFUSAL));
             }
             super::q_print_label(n).map_err(|why| cerr(n, &why))?;
-            continue;
+            return Ok(());
         }
         // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))
             && patch.compat.follows_pd()
         {
-            continue;
+            return Ok(());
         }
         // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode lower the reading `array` subcommands on the run-time
         // queue, which refuses each shape it does not build by name (`pd_array_spec`); hvcc mode keeps the class
         // refused.
         if is_pd_array_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // libpd / pdlang mode lower read-only `text` on the run-time queue, which refuses each shape it does not
         // build by name (symvals/text.rs `pd_text_shape_refusal`); hvcc mode keeps the class refused.
         if super::symvals::text::is_pd_text_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // And `makefilename` over finite input sets (symvals/makefilename.rs refuses each input it does not build
         // by name); hvcc mode keeps the class refused.
         if super::symvals::makefilename::is_pd_mkfn_box(n) && patch.compat.follows_pd() {
-            continue;
+            return Ok(());
         }
         // Cycle 158 (w1-mtab, D5 / B88): and a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
         // refuse a box naming no table of the patch, an `array define` table included). Cycle 162: `tabread4` too.
@@ -991,13 +1152,13 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
             && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
             && patch.compat.follows_pd()
         {
-            continue;
+            return Ok(());
         }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.
             NodeKind::Placeholder if matches!(n.name.as_str(), "msg" | "text" | "restore") => {
-                continue
+                return Ok(())
             }
             NodeKind::Placeholder => {
                 let hv = match n.name.as_str() {
@@ -1008,9 +1169,9 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                 };
                 format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
             }
-            NodeKind::Object if is_null_object(patch, n) => continue,
+            NodeKind::Object if is_null_object(patch, n) => return Ok(()),
             // Cycle 62 (S5): a kept sub-patch signal let (check_sig_subpatch refused its other uses).
-            NodeKind::Object if crate::pdparse::is_sig_let(&n.name) => continue,
+            NodeKind::Object if crate::pdparse::is_sig_let(&n.name) => return Ok(()),
             NodeKind::Object => {
                 let c = n.name.as_str();
                 let gui_named =
@@ -1026,18 +1187,18 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                         || (!patch.compat.follows_pd() && c == super::prims::HV_SYMATOM)
                         || float_obj_value(n).is_some())
                 {
-                    continue;
+                    return Ok(());
                 }
                 // Cycle 50: a `tabread` / `tabwrite` of a declared table is lowered; one that
                 // names no table keeps this check's text (hvcc rejects it too: "Cannot find
                 // table named").
                 if is_table_obj(n) && table_resolves(n, &table_defs(patch).unwrap_or_default()) {
-                    continue;
+                    return Ok(());
                 }
                 if !touched(n.index)
                     && (NEUTRAL_UNCONNECTED.contains(&c) || (c == "table" && !n.args.is_empty()))
                 {
-                    continue;
+                    return Ok(());
                 }
                 if matches!(c, "hdl" | "vdl") && patch.compat.follows_pd() {
                     super::desugar::HDL_VDL_REFUSAL.to_string()
@@ -1075,7 +1236,6 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
                 }
             }
         };
-        return Err(cerr(n, &why));
+        Err(cerr(n, &why))
     }
-    Ok(())
 }
