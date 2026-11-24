@@ -1,7 +1,8 @@
 //! C externals as block units (docs/DESIGN-externals.md sections 2.4 and 2.5): the signal seam.
 //!
-//! A class in [`LOWERED`] with a descriptor (`externals/descriptors/<class>.desc`, read through
-//! `pdlang_control::control::ext_class`) is a unit like `fft~`: the cut, the levels, the taps and the signal-loop check
+//! A class whose descriptor has a signal let ([`lowered_class`]; `externals/descriptors/<class>.desc` or one loaded
+//! from `--ext-path`, read through `pdlang_control::control::ext_class`) is a unit like `fft~`: the cut, the levels,
+//! the taps and the signal-loop check
 //! are `unit.rs`'s. Its body is not emitted IR but the external's own `perform` routine, run by the shim
 //! (`externals/shim/pdshim.c`) over the unit's `unit<K>_in<E>` / `unit<K>_out<P>` vectors. The module only calls the
 //! shim's host entries and the external's `setup` function, none of them defined in it: the host links
@@ -38,26 +39,32 @@ use crate::lower::{
 use inkwell::module::Linkage;
 use inkwell::values::{BasicMetadataValueEnum, FloatValue, FunctionValue};
 use inkwell::AddressSpace;
-use pdlang_control::control::{
-    ext_boxes, ext_class, ExtClass, Let, QExtClock, PD_LOWERED_CONTROL_EXTERNALS,
-    PD_LOWERED_MIXED_EXTERNALS,
-};
+use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
-/// The externals the lowering builds a unit for: the unit's inlets and outlets are the descriptor's signal inlets and
-/// outlets in order, and there is no clock or outlet emission from `perform`. All have only signal lets but those of
-/// [`PD_LOWERED_MIXED_EXTERNALS`] (`avg~`: a control outlet the run-time queue's `ExtCall` drives). The control layer's
-/// class check reads the same list. A message method of the class is not callable here ([`ext_unit_inlets`]) but for
-/// the `bang` of a mixed class.
+/// The built-in classes the lowering builds a unit for (the tests' list; the lowering itself asks the descriptor,
+/// [`lowered_class`]).
+#[cfg(test)]
 const LOWERED: [&str; 35] = pdlang_control::control::PD_LOWERED_EXTERNALS;
+#[cfg(test)]
+use pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS;
+
+/// Is `name` a mixed class: a unit the run-time queue's `ExtCall` also calls (`avg~`: a control outlet)?
+fn is_mixed(name: &str) -> bool {
+    ext_class(name).is_some_and(ExtClass::is_mixed)
+}
 
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
-/// lowering builds the class.
+/// lowering builds the class as a unit: a descriptor (built in, or loaded from `--ext-path`) with a signal let
+/// ([`ExtClass::is_unit`]). The unit's inlets and outlets are the descriptor's signal inlets and outlets in order, and
+/// there is no outlet emission from `perform`. All have only signal lets but the mixed ones (`avg~`: a control outlet
+/// the run-time queue's `ExtCall` drives). A message method of the class is not callable here ([`ext_unit_inlets`]) but
+/// for the `bang` of a mixed class.
 pub(in crate::lower) fn lowered_class(patch: &Patch, name: &str) -> Option<&'static ExtClass> {
-    if !patch.compat.follows_pd() || !LOWERED.contains(&name) {
+    if !patch.compat.follows_pd() {
         return None;
     }
-    ext_class(name)
+    ext_class(name).filter(|c| c.is_unit())
 }
 
 /// What a message from `src` (its outlet `outlet`) provably is when it is not a float, for the refusal text; `None`
@@ -101,7 +108,7 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     let Some(dst) = patch.node(e.dst_node) else {
         return false;
     };
-    if e.dst_inlet != 0 || !PD_LOWERED_MIXED_EXTERNALS.contains(&dst.name.as_str()) {
+    if e.dst_inlet != 0 || !is_mixed(&dst.name) {
         return false;
     }
     patch.node(e.src_node).is_some_and(|s| {
@@ -150,7 +157,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
         let float_method = cls.methods.iter().any(|m| m == "float");
         // a control outlet of a unit class is one only a method sends from (`mstosamps~`'s float method), which no
         // lowered path calls: an edge out of it would read the unit's signal outlets past its own
-        if !PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str()) {
+        if !cls.is_mixed() {
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.src_node == n.index
                     && matches!(cls.outlets.get(e.src_outlet), Some(Let::Control(_)))
@@ -327,7 +334,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     // instances, so a message that would grow one past its cap is dropped; a patch of signal units keeps the default.
     if boxes
         .iter()
-        .any(|e| PD_LOWERED_CONTROL_EXTERNALS.contains(&e.class.as_str()))
+        .any(|e| ext_class(&e.class).is_some_and(ExtClass::is_control))
     {
         let set_heap = host("pdlang_ext_set_heap", voidt.fn_type(&[i32t.into()], false));
         let heap = boxes.iter().fold(0u32, |n, e| n.saturating_add(e.heap));

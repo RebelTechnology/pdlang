@@ -860,12 +860,174 @@ fn table() -> &'static [ExtClass] {
     })
 }
 
-/// The descriptor of the external class `name`, if pdlang knows one.
+/// The descriptors loaded from `--ext-path` directories ([`ExtClass::load_ext_path`]), newest first. The registry is
+/// the process's, not a thread's: the control plan runs on a thread of its own (`ControlPlan::build`), and every stage
+/// of one compile must see the same classes. An entry is never removed, so the `&'static` a lookup returned stays
+/// valid; a compile loads before it lowers, and the command-line driver compiles one patch per process.
+static LOADED: std::sync::RwLock<Vec<&'static ExtClass>> = std::sync::RwLock::new(Vec::new());
+
+fn loaded() -> std::sync::RwLockReadGuard<'static, Vec<&'static ExtClass>> {
+    LOADED.read().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The descriptor of the external class `name`, if pdlang knows one: a loaded descriptor first, then the built-in one.
 pub fn ext_class(name: &str) -> Option<&'static ExtClass> {
+    if let Some(c) = loaded().iter().find(|c| c.name == name) {
+        return Some(c);
+    }
     table().iter().find(|c| c.name == name)
 }
 
-/// The names of the external classes, in table order.
+/// The names of the external classes: the built-in ones in table order, then each loaded class that is not built in.
 pub fn ext_class_names() -> Vec<&'static str> {
-    table().iter().map(|c| c.name.as_str()).collect()
+    let mut names: Vec<&'static str> = table().iter().map(|c| c.name.as_str()).collect();
+    for c in loaded().iter().rev() {
+        if !names.contains(&c.name.as_str()) {
+            names.push(c.name.as_str());
+        }
+    }
+    names
 }
+
+/// How the lowering builds a class, derived from its descriptor's lets (docs/DESIGN-externals.md, "The descriptor
+/// path"): a class with a signal let is a unit the shim runs each tick; one with no signal let is a control class the
+/// run-time queue calls; a unit is also a call target of the queue (mixed) when it has a clock, or when every outlet
+/// is a message one (at least one: `avg~`, `peakamp~`), since what it sends then reaches the patch only as messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtKind {
+    /// Signal lets only through the shim's `perform` (`bob~`, `loop~`).
+    Unit,
+    /// Control lets only, every message a [`super::QStmt::ExtCall`] (`choice`).
+    Control,
+    /// A unit whose outlets are messages (or which has a clock): a unit and a call target (`avg~`).
+    Mixed,
+}
+
+impl ExtClass {
+    /// The kind the lowering builds the class as, or why it cannot build it: an external that sends from `perform`, and
+    /// a unit with a clock and a signal outlet (whose outlets would be both signals and the clock's messages), are not
+    /// lowered.
+    pub fn kind(&self) -> Result<ExtKind, String> {
+        let sig_in = Self::signal_lets(&self.inlets) > 0;
+        let sig_out = Self::signal_lets(&self.outlets) > 0;
+        if self.emits_from_perform {
+            return Err(format!(
+                "the C external `{}` sends a message from its perform routine, which is not lowered",
+                self.name
+            ));
+        }
+        if !sig_in && !sig_out {
+            return Ok(ExtKind::Control);
+        }
+        if sig_out && self.clocks > 0 {
+            return Err(format!(
+                "the C external `{}` has a clock and a signal outlet, which is not lowered",
+                self.name
+            ));
+        }
+        let msg_out = self.outlets.iter().any(|l| *l != Let::Signal);
+        Ok(if self.clocks > 0 || (msg_out && !sig_out) {
+            ExtKind::Mixed
+        } else {
+            ExtKind::Unit
+        })
+    }
+
+    /// Load the descriptor `<dir>/<class>.desc` of each class of `names` from the first of `dirs` that has one, and
+    /// register it for every later lookup ([`ext_class`]) in this process. A dir that is not a directory, a descriptor
+    /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
+    /// error naming the file. A class name with a path separator, or one that starts with a dot, is not searched for. The
+    /// result is the warnings: one per loaded class that replaces a built-in descriptor.
+    pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<String>, String> {
+        for d in dirs {
+            if !std::path::Path::new(d).is_dir() {
+                return Err(format!(
+                    "the --ext-path directory '{}' does not exist or is not a directory",
+                    d
+                ));
+            }
+        }
+        let mut warnings = Vec::new();
+        let mut seen: Vec<&str> = Vec::new();
+        for &name in names {
+            if seen.contains(&name)
+                || name.is_empty()
+                || name.starts_with('.')
+                || name.contains(['/', '\\'])
+            {
+                continue;
+            }
+            seen.push(name);
+            let Some(path) = dirs
+                .iter()
+                .map(|d| std::path::Path::new(d).join(format!("{}.desc", name)))
+                .find(|p| p.is_file())
+            else {
+                continue;
+            };
+            let shown = path.display();
+            let text = std::fs::read_to_string(&path)
+                .map_err(|e| format!("cannot read the descriptor '{}': {}", shown, e))?;
+            let cls = parse_descriptor(&text).map_err(|e| format!("{}: {}", shown, e))?;
+            if cls.name != name {
+                return Err(format!(
+                    "{}: descriptor of `{}`: key `class`: the file is named for the class `{}`",
+                    shown, cls.name, name
+                ));
+            }
+            cls.kind().map_err(|e| format!("{}: {}", shown, e))?;
+            if table().iter().any(|c| c.name == name) {
+                warnings.push(format!(
+                    "pdlang: warning: the descriptor '{}' replaces the built-in descriptor of the class '{}' \
+                     (externals/descriptors/{}.desc)",
+                    shown, name, name
+                ));
+            }
+            let mut reg = LOADED.write().unwrap_or_else(|p| p.into_inner());
+            if !reg.iter().any(|c| **c == cls) {
+                reg.insert(0, Box::leak(Box::new(cls)));
+            }
+        }
+        Ok(warnings)
+    }
+
+    /// Is this one of the built-in descriptors (`externals/descriptors/`, built by `externals/build.sh`), not one
+    /// loaded from `--ext-path`?
+    pub fn is_built_in(&self) -> bool {
+        table().iter().any(|c| std::ptr::eq(c, self))
+    }
+
+    /// Does the lowering build the class as a unit ([`ExtKind::Unit`] or [`ExtKind::Mixed`])?
+    pub fn is_unit(&self) -> bool {
+        matches!(self.kind(), Ok(ExtKind::Unit | ExtKind::Mixed))
+    }
+
+    /// Is the class a control class the queue calls ([`ExtKind::Control`])?
+    pub fn is_control(&self) -> bool {
+        self.kind() == Ok(ExtKind::Control)
+    }
+
+    /// Is the class a unit the queue also calls ([`ExtKind::Mixed`])?
+    pub fn is_mixed(&self) -> bool {
+        self.kind() == Ok(ExtKind::Mixed)
+    }
+}
+
+/// Is `name` a class the lowering builds as a unit (a unit or a mixed class)?
+pub(crate) fn is_ext_unit(name: &str) -> bool {
+    ext_class(name).is_some_and(ExtClass::is_unit)
+}
+
+/// Is `name` a control class (no signal let) the lowering builds?
+pub(crate) fn is_ext_control(name: &str) -> bool {
+    ext_class(name).is_some_and(ExtClass::is_control)
+}
+
+/// Is `name` a mixed class, a unit the queue also calls?
+pub(crate) fn is_ext_mixed(name: &str) -> bool {
+    ext_class(name).is_some_and(ExtClass::is_mixed)
+}
+
+#[cfg(test)]
+#[path = "extpath_cycle287_tests.rs"]
+mod extpath_cycle287_tests;

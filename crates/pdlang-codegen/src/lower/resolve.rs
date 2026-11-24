@@ -119,7 +119,8 @@ fn resolve_fanin(
     if patch.compat.follows_pd()
         && patch.node(dst_node).is_some_and(|n| {
             n.kind == pdparse::NodeKind::Object
-                && pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str())
+                && pdlang_control::control::ext_class(&n.name)
+                    .is_some_and(pdlang_control::control::ExtClass::is_mixed)
         })
     {
         order.retain(|&i| {
@@ -941,7 +942,8 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
     let mixed_ext_src = |i: usize| {
         patch.compat.follows_pd()
             && patch.node(i).is_some_and(|n| {
-                pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str())
+                pdlang_control::control::ext_class(&n.name)
+                    .is_some_and(pdlang_control::control::ExtClass::is_mixed)
             })
     };
     if let Some(e) = patch.edges.iter().find(|e| {

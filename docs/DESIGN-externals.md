@@ -603,6 +603,56 @@ that fails to compile is named with its first error in `classes.txt` and the scr
   same helpers), so an integer pair would save no code size; it would save the calls per tick of a patch that has a clock
   class, which is a cycle count nobody has (D16). Revisit it when a pedal run of a `peakamp~` patch shows those calls.
 
+### 2.10 The descriptor path
+
+A user's own external reaches the compiler as a descriptor file, without a change to the compiler (D126): `pdlang -c
+--ext-path=<dir> patch.pd` (repeatable, also `--ext-path <dir>`; the render commands take it too, which `harness/plibpd.py
+--pdlang-arg=--ext-path=<dir>` passes).
+
+- **Search order.** After the load, `compile::build` (`crates/pdlang-codegen/src/compile.rs`, `with_ext_path`) hands the
+  class names of the loaded patch's boxes (abstractions and sub-patches inlined) to `ExtClass::load_ext_path`
+  (`crates/pdlang-control/src/control/ext.rs`): for each name, the first `<dir>/<class>.desc` in command-line order is read,
+  validated by the same `parse_descriptor` as the built-in ones and registered; `ext_class` then answers a loaded descriptor
+  before a built-in one, so a loaded descriptor of a built-in class replaces it, with one `pdlang: warning:` naming both
+  files (D125). This runs before the driver's class check (a loaded class is a known one) and the lowering. A name with a
+  path separator, or one that starts with a dot, is not searched for. libpd / pdlang mode only: hvcc mode loads nothing and
+  refuses the class as before.
+- **The registry is the process's.** The control plan runs on a thread of its own (`ControlPlan::build`, a larger stack), so
+  a thread-local table would not reach it; loaded descriptors go into one process-wide list that is never shrunk (the
+  `&'static ExtClass` a lookup returns stays valid). The command-line driver compiles one patch per process; unit tests load
+  classes under names no other test uses.
+- **The derived kinds.** Lowerability is read from the descriptor's lets (`ExtClass::kind`), not from a class list: a class
+  with a signal let is a unit (the signal seam, 2.5); one with no signal let is a control class (the queue calls it, 2.6);
+  a unit is also a call target (mixed) when it has a clock or when every outlet is a message one (at least one), so that
+  what it sends reaches the patch only as messages (`avg~`, `peakamp~`). A class that sends from `perform`, or that has a
+  clock and a signal outlet, is not lowered: its load is an error. Over the 56 built-in descriptors the derivation gives
+  exactly the lists `PD_LOWERED_EXTERNALS` / `PD_LOWERED_CONTROL_EXTERNALS` / `PD_LOWERED_MIXED_EXTERNALS` of `classes.rs`
+  (a unit test, `extpath_cycle287_tests.rs`); the lists stay for the harness, which reads them (`ext_census.py`,
+  `ext_signal_check.py`, `ci/run.sh` extlib), and the compiler's lowering no longer reads them (`classes.rs`, `ext_q.rs`,
+  `lower/unit/ext.rs`, `lower/resolve.rs`; `control/build_queue.rs` `pd_ctl_outlet` and `lower/delay.rs` `ctl_outlet` still
+  read `PD_LOWERED_MIXED_EXTERNALS`, which equals the derivation for every built-in class: a mixed class loaded from a
+  path is not treated as one there until they read `ExtClass::is_mixed` too).
+- **Errors.** A `<dir>` that is not a directory, in every mode (`the --ext-path directory '<dir>' does not exist or is not
+  a directory`: a mistyped folder that silently loses a class is worse than for `-I`); a descriptor that fails validation
+  (`<file>: ` and `parse_descriptor`'s text, which names the class and the key); a file named for another class (key
+  `class`); a class the lowering cannot build (`kind`'s reason). A class with no descriptor anywhere keeps the
+  `unsupported object class` error, with the note `no '<class>.desc' in the --ext-path directories (...)` (in hvcc mode the
+  note says that hvcc mode reads none).
+- **What a user links.** `-emit-header` names a loaded class's setup symbol and its descriptor's `library` line, says it is
+  not in `libpdlang_ext.a`, and declares its setup function apart from the library's. The user compiles the external's C
+  with `-DPD` (as Pd's `extra/makefile.subdir` does; Pd's `loop~.c` defines its class only under it, and
+  `harness/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it before `libpdlang_ext.a`, which
+  holds the shim (docs/USER-GUIDE.md, "Your own external").
+- **The test external.** Pd's `extra/loop~/loop~.c`, vendored unmodified as `externals/src/pd/loop~.c` (a PROVENANCE line)
+  but in neither `externals/descriptors/` nor `externals/build.sh`; its descriptor is
+  `harness/testdata/extpath-cycle287/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
+  loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` rows of
+  the `extpath` sub-leg of `externals-pd` (`ci/run.sh`) render it inf dB vs libpd with a line-exact trace in both pd modes.
+- **Not done.** A message that calls a method of a unit with signal outlets (`loop~`'s `set` and `bang`) is refused as for
+  every unit (only a float, the inlet's scalar, is lowered; 2.5): the mixed path treats every outlet of its class as a
+  message one, so it does not serve such a class. `dev queue-diag` does not take `--ext-path`. Moving the cyclone classes out
+  of the core descriptors is a later step.
+
 ## 3. Deviations and constraints
 
 **Deviation rows** (`docs/DESIGN-compat.md`; `PDLANG_DEVIATIONS`, `pdparse.rs:280`, gates those that are pdlang-mode only; one

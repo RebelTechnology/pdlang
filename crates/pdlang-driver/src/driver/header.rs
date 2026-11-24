@@ -367,27 +367,51 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
     let class_of = |setup: &str| {
         ext_class_names()
             .into_iter()
-            .find(|c| pdlang_control::control::ext_class(c).is_some_and(|d| d.setup == setup))
+            .filter_map(pdlang_control::control::ext_class)
+            .find(|d| d.setup == setup)
     };
+    // A class loaded from `--ext-path` is not in libpdlang_ext.a: the user links its own C.
+    let loaded = |setup: &str| class_of(setup).is_some_and(|d| !d.is_built_in());
     let mut h = String::from("/* C externals. The patch uses these classes:\n");
     for s in setups {
-        h.push_str(&format!(
-            " *   {}  (setup symbol {})\n",
-            class_of(s).unwrap_or("(a class without a descriptor)"),
-            s
-        ));
+        match class_of(s) {
+            Some(d) if !d.is_built_in() => h.push_str(&format!(
+                " *   {}  (setup symbol {}; loaded from --ext-path, library {})\n",
+                d.name, s, d.library
+            )),
+            d => h.push_str(&format!(
+                " *   {}  (setup symbol {})\n",
+                d.map_or("(a class without a descriptor)", |d| d.name.as_str()),
+                s
+            )),
+        }
     }
     h.push_str(&format!(
-        " * The object defines neither the shim's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the shim and the C of every class pdlang lowers (docs/USER-GUIDE.md, \"C externals\").\n * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n",
+        " * The object defines neither the shim's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the shim and the C of every class pdlang lowers (docs/USER-GUIDE.md, \"C externals\").\n",
         ext_build_target(triple)
     ));
+    if setups.iter().any(|s| loaded(s)) {
+        h.push_str(" * A class loaded from --ext-path is not in that library: compile its own C (the library named above) with -DPD and\n * -I externals/include, and link it too (docs/USER-GUIDE.md, \"Your own external\").\n");
+    }
+    h.push_str(" * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n");
     h.push_str("/* libpdlang_ext.a defines these: the object calls them. */\n\n");
     for e in imports {
         h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));
     }
-    if !setups.is_empty() {
+    let built_in: Vec<&String> = setups.iter().filter(|s| !loaded(s)).collect();
+    if !built_in.is_empty() {
         h.push_str("/* The setup functions of the classes above (libpdlang_ext.a). */\n\n");
-        for s in setups {
+        for s in built_in {
+            h.push_str(&format!("void {}(void);\n", s));
+        }
+        h.push('\n');
+    }
+    let own: Vec<&String> = setups.iter().filter(|s| loaded(s)).collect();
+    if !own.is_empty() {
+        h.push_str(
+            "/* The setup functions of the classes loaded from --ext-path (their own C). */\n\n",
+        );
+        for s in own {
             h.push_str(&format!("void {}(void);\n", s));
         }
         h.push('\n');

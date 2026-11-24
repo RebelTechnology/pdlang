@@ -1,0 +1,199 @@
+//! The descriptor path through the public driver: `--ext-path=<dir>` / `--ext-path <dir>` lowers a class from a loaded
+//! descriptor (`loop~`, Pd's own external, which has no built-in descriptor), `-emit-header` names its setup symbol and
+//! its descriptor's library line, and the errors: a directory that does not exist, a descriptor that fails validation, a
+//! class the directories have no descriptor for, hvcc mode. The loaded classes are the process's
+//! (`pdlang_control::control::ExtClass::load_ext_path`): no other test of this binary relies on `loop~` being refused,
+//! and the built-in class a test replaces (`atanh`) changes only in its `library` line.
+
+use super::*;
+
+/// `harness/testdata/extpath-cycle287/descriptors`, the dir holding `loop~.desc`.
+fn descriptors() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../harness/testdata/extpath-cycle287/descriptors")
+        .to_string_lossy()
+        .to_string()
+}
+
+const LOOP: &str =
+    "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 3;\n#X obj 30 70 loop~;\n#X obj 30 110 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n";
+
+#[test]
+fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_library() {
+    let d = Dir::new("extpath_loop");
+    d.write("l.pd", LOOP);
+    let dir = descriptors();
+    let joined = format!("--ext-path={}", dir);
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        for form in [vec![joined.as_str()], vec!["--ext-path", dir.as_str()]] {
+            let mut args = vec!["l.pd", "-o", "x.o", mode, "-emit-header=x.h"];
+            args.extend(form.iter().copied());
+            let (rc, out, err) = drive_in(&d, &args);
+            assert_eq!(
+                (rc, out.as_str(), err.as_str()),
+                (0, "", ""),
+                "{} {:?}",
+                mode,
+                form
+            );
+            let h = std::fs::read_to_string(d.p("x.h")).expect("a header");
+            assert!(h.contains("void loop_tilde_setup(void);"), "{}", h);
+            assert!(
+                h.contains(" *   loop~  (setup symbol loop_tilde_setup; loaded from --ext-path, library byo loop~.c  sha256 "),
+                "{}",
+                h
+            );
+            assert!(
+                h.contains("A class loaded from --ext-path is not in that library"),
+                "{}",
+                h
+            );
+            assert!(
+                h.contains("/* The setup functions of the classes loaded from --ext-path (their own C). */"),
+                "{}",
+                h
+            );
+            assert!(
+                !h.contains("The setup functions of the classes above (libpdlang_ext.a)"),
+                "{}",
+                h
+            );
+        }
+    }
+}
+
+#[test]
+fn hvcc_mode_still_refuses_a_loaded_class() {
+    let d = Dir::new("extpath_hvcc");
+    d.write("l.pd", LOOP);
+    let dir = descriptors();
+    let (rc, _, err) = drive_in(
+        &d,
+        &["l.pd", "-o", "x.o", "-fcompat=hvcc", "--ext-path", &dir],
+    );
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err.lines().next().unwrap(),
+        "l.pd:3:14: error: unsupported object class 'loop~': pdlang does not lower it yet"
+    );
+    assert!(err.contains("note: --ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"), "{}", err);
+    assert!(!d.files().contains(&"x.o".to_string()));
+}
+
+#[test]
+fn an_ext_path_dir_that_does_not_exist_is_an_error() {
+    let d = Dir::new("extpath_missing");
+    d.write("l.pd", HELLO);
+    for mode in ["-fcompat=pdlang", "-fcompat=hvcc"] {
+        let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", mode, "--ext-path=no_such_dir"]);
+        assert_eq!(rc, 1);
+        assert_eq!(
+            err,
+            "l.pd: error: the --ext-path directory 'no_such_dir' does not exist or is not a directory\n",
+            "{}",
+            mode
+        );
+        assert!(!d.files().contains(&"x.o".to_string()));
+    }
+    let (rc, _, err) = drive_in(&d, &["l.pd", "--ext-path"]);
+    assert_eq!(rc, 1);
+    assert!(
+        err.contains("argument to '--ext-path' is missing (expected 1 value)"),
+        "{}",
+        err
+    );
+}
+
+#[test]
+fn a_descriptor_that_fails_validation_is_an_error_naming_the_file_the_class_and_the_key() {
+    let d = Dir::new("extpath_invalid");
+    std::fs::create_dir_all(d.0.join("desc")).unwrap();
+    let text = std::fs::read_to_string(Path::new(&descriptors()).join("loop~.desc")).unwrap();
+    let bad = text
+        .replace("class              loop~", "class              p287bad~")
+        .replace("alloc_in_perform   no", "alloc_in_perform   maybe");
+    d.write("desc/p287bad~.desc", &bad);
+    d.write("l.pd", &LOOP.replace("loop~", "p287bad~"));
+    let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=desc"]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err,
+        "l.pd: error: desc/p287bad~.desc: descriptor of `p287bad~`: key `alloc_in_perform`: `maybe` is neither `yes` \
+         nor `no`\n"
+    );
+}
+
+#[test]
+fn a_class_with_no_descriptor_in_the_path_keeps_its_error_with_a_note() {
+    let d = Dir::new("extpath_absent");
+    std::fs::create_dir_all(d.0.join("empty")).unwrap();
+    d.write("l.pd", &LOOP.replace("loop~", "bonk~"));
+    let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=empty"]);
+    assert_eq!(rc, 1);
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[0],
+        "l.pd:3:14: error: unsupported object class 'bonk~': pdlang does not lower it yet"
+    );
+    assert!(
+        err.contains("note: no 'bonk~.desc' in the --ext-path directories (empty)"),
+        "{}",
+        err
+    );
+}
+
+#[test]
+fn a_loaded_built_in_class_warns_and_wins() {
+    let d = Dir::new("extpath_builtin");
+    std::fs::create_dir_all(d.0.join("mine")).unwrap();
+    let desc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors/atanh.desc");
+    let text = std::fs::read_to_string(desc).unwrap();
+    let lib = text.lines().find(|l| l.starts_with("library")).unwrap();
+    d.write(
+        "mine/atanh.desc",
+        &text.replace(lib, "library            my own atanh.c"),
+    );
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 60 0.5;\n#X obj 30 90 atanh;\n\
+               #X obj 30 120 print a;\n#X obj 130 30 osc~ 440;\n#X obj 130 80 dac~;\n#X connect 0 0 1 0;\n\
+               #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    d.write("a.pd", src);
+    let (rc, _, err) = drive_in(
+        &d,
+        &["a.pd", "-o", "x.o", "--ext-path=mine", "-emit-header=x.h"],
+    );
+    assert_eq!(rc, 0, "{}", err);
+    assert_eq!(
+        err,
+        "pdlang: warning: the descriptor 'mine/atanh.desc' replaces the built-in descriptor of the class 'atanh' \
+         (externals/descriptors/atanh.desc)\n"
+    );
+    let h = std::fs::read_to_string(d.p("x.h")).unwrap();
+    assert!(
+        h.contains(
+            "atanh  (setup symbol atanh_setup; loaded from --ext-path, library my own atanh.c)"
+        ),
+        "{}",
+        h
+    );
+}
+
+#[test]
+fn the_render_command_takes_ext_path_too() {
+    let d = Dir::new("extpath_render");
+    let pd = d.write("l.pd", LOOP);
+    let o = d.p("l.o");
+    let dir = descriptors();
+    let args = argv(&[
+        "pdlang",
+        "render-emit-ctx",
+        &pd,
+        &o,
+        "-fcompat=libpd",
+        &format!("--ext-path={}", dir),
+    ]);
+    assert_eq!(crate::run(&args), 0);
+    assert!(Path::new(&o).is_file());
+    let missing = argv(&["pdlang", "render-emit-ctx", &pd, &o, "--ext-path"]);
+    assert_eq!(crate::run(&missing), crate::EXIT_USAGE);
+}

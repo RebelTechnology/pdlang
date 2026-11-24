@@ -60,6 +60,9 @@ pub(crate) struct Options {
     pub(crate) compat: pdlang_front::pdparse::CompatMode,
     /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
     pub(crate) include: Vec<String>,
+    /// `--ext-path=<dir>` / `--ext-path <dir>`: the folders searched for C external descriptors
+    /// (`<class>.desc`), in command-line order, before the built-in ones.
+    pub(crate) ext_path: Vec<String>,
     /// `-ffast-math` / `-ffinite-math-only`, the last of them and their `-fno-*` forms winning: the
     /// flag that turned it on, `None` = off. Its one effect: in hvcc mode the maxnum / minnum
     /// calls get `nnan` (C4, `pdlang_codegen::compile::mark_minmax_nnan`).
@@ -144,6 +147,13 @@ OPTIONS:
                           also -I<dir>). They are searched after the patch's own folder and
                           its declare -path folders: in order (libpd, pdlang), or last
                           first as hvcc's -p (hvcc). A <dir> that does not exist is ignored.
+  --ext-path=<dir>        Add <dir> to the folders searched for C external descriptors
+                          (repeatable; also --ext-path <dir>): a box of a class the patch
+                          names is lowered from the first <dir>/<class>.desc found, in order,
+                          before the built-in descriptors; one that replaces a built-in one is
+                          warned about. libpd and pdlang mode (hvcc mode refuses externals).
+                          A <dir> that does not exist is an error. -emit-header names each
+                          class's setup symbol and its descriptor's library line, to link.
   --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F, hard float), or the
                           host triple (the default).
   -march=<cpu>            The CPU of the host target: an LLVM CPU name (x86-64, haswell, ...)
@@ -259,6 +269,7 @@ const KNOWN: &[&str] = &[
     "-fprecision=",
     "--symbol-prefix=",
     "--text-line-cap=",
+    "--ext-path=",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -504,6 +515,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         random_seeds: None,
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
         include: Vec::new(),
+        ext_path: Vec::new(),
         finite_math: None,
         math_host: false,
         precision_flag: None,
@@ -541,6 +553,14 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-o" => o.output = Some(sep_value("-o")?),
             "-MF" => o.depfile_path = Some(sep_value("-MF")?),
             "-I" => o.include.push(sep_value("-I")?),
+            "--ext-path" => o.ext_path.push(sep_value(a)?),
+            _ if a.starts_with("--ext-path=") => {
+                let v = &a["--ext-path=".len()..];
+                if v.is_empty() {
+                    return Err(err("argument to '--ext-path' is missing".to_string()));
+                }
+                o.ext_path.push(v.to_string());
+            }
             "-target" | "--target" => o.target = parse_target(&sep_value(a)?, host_triple)?,
             "--max-sample-rate" => o.max_sample_rate = Some(parse_hz(&sep_value(a)?)?),
             "--noise-seed" => o.noise_seeds = Some(parse_seeds(a, &sep_value(a)?)?),

@@ -57,7 +57,8 @@ pub fn main_entry() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [--text-line-cap=<n>] [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... [-march=<cpu>]\n\
+     [--max-sample-rate <hz>] [--text-line-cap=<n>] [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
+     [--ext-path=<dir>]... [-march=<cpu>]\n\
      \x20      pdlang --version\n\
      commands:\n\
      \x20 render-emit-mul        pdlang_render module, native object\n\
@@ -324,6 +325,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--ext-path=<dir>` / `--ext-path <dir>`, anywhere in the argv, as the public driver.
+    let (args, ext_path) = match split_ext_path(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     let args = &args[..];
     let pd = match args.get(2) {
         Some(p) => p.clone(),
@@ -382,7 +391,10 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         init_all_targets();
         Ok(())
     };
-    let module = match compile::build(&ctx, &req, dump) {
+    // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
+    #[allow(clippy::result_large_err)]
+    let built = compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump));
+    let module = match built {
         Ok((m, _)) => m,
         Err(Failure::Load(pdtree::LoadError::Parse(e))) => {
             eprintln!("PARSE FAILED: {}", e);
@@ -455,6 +467,32 @@ fn split_text_line_cap(args: &[String]) -> Result<(Vec<String>, usize), String> 
         }
     }
     Ok((out, cap))
+}
+
+/// Strip every `--ext-path=<dir>` / `--ext-path <dir>` from the argv; the dirs in order. One with no value is a usage
+/// error.
+fn split_ext_path(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut dirs = Vec::new();
+    let missing =
+        || "pdlang: error: argument to '--ext-path' is missing (expected 1 value)".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--ext-path" {
+            i += 1;
+            dirs.push(args.get(i).ok_or_else(missing)?.clone());
+        } else if let Some(d) = a.strip_prefix("--ext-path=") {
+            if d.is_empty() {
+                return Err(missing());
+            }
+            dirs.push(d.to_string());
+        } else {
+            rest.push(a.clone());
+        }
+        i += 1;
+    }
+    Ok((rest, dirs))
 }
 
 /// Strip `--max-sample-rate <hz>` / `--max-sample-rate=<hz>` from the argv;

@@ -508,7 +508,10 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             Err(refused)
         }
     };
-    let (module, info) = match compile::build(&ctx, &req, check) {
+    // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
+    #[allow(clippy::result_large_err)]
+    let built = compile::with_ext_path(&o.ext_path, || compile::build(&ctx, &req, check));
+    let (module, info) = match built {
         Ok(x) => x,
         Err(Failure::Load(e)) => {
             report(&load_failure(o, &tree, e), o.diag_json, err);
@@ -524,7 +527,22 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
                 tree: &tree,
                 flat: tree.root_is_flat() && info.instances == 0,
             };
-            report(&[diag::from_lowering(&e, &w)], o.diag_json, err);
+            let mut d = diag::from_lowering(&e, &w);
+            // A class with no descriptor: say where the descriptors were looked for.
+            if d.code == "unsupported-class" && !o.ext_path.is_empty() {
+                let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
+                d = d.note(if o.compat.follows_pd() {
+                    format!(
+                        "no '{}.desc' in the --ext-path directories ({})",
+                        cls,
+                        o.ext_path.join(", ")
+                    )
+                } else {
+                    "--ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
+                        .to_string()
+                });
+            }
+            report(&[d], o.diag_json, err);
             return EXIT_ERROR;
         }
         Err(Failure::Verify(e)) => {
