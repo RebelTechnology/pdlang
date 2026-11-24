@@ -26,6 +26,10 @@ use super::{
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 
+#[cfg(test)]
+#[path = "qsize_causes_tests.rs"]
+mod qsize_causes_tests;
+
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
 //
 // docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO

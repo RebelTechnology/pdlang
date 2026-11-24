@@ -1,8 +1,8 @@
 //! Host parameters (`@hv_param` / `@hv_event`), signal coupling of the queue path, `env~`, `random` seeds.
 
 use super::host::{
-    QUEUE_DEPTH_REFUSAL, QUEUE_EXPAND_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_NEST_REFUSAL,
-    QUEUE_LOOP_REFUSAL, QUEUE_TARGETS_REFUSAL,
+    QUEUE_DEPTH_REFUSAL, QUEUE_EXPAND_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
+    QUEUE_TARGETS_REFUSAL,
 };
 use super::{
     build_queue, bus_name, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
@@ -1703,7 +1703,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 33] = [
+const QUEUE_NEW: [&str; 32] = [
     // Cycle 73 (w1-fm9): a `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // Cycle 87 (B98).
@@ -1732,7 +1732,6 @@ const QUEUE_NEW: [&str; 33] = [
     super::QUEUE_SIZE_REFUSAL,
     QUEUE_TARGETS_REFUSAL,
     QUEUE_LOOP_REFUSAL,
-    QUEUE_LOOP_NEST_REFUSAL,
     QUEUE_DEPTH_REFUSAL,
     QUEUE_EXPAND_REFUSAL,
     QUEUE_VALUE_REFUSAL,

@@ -1,8 +1,7 @@
 //! Run-time queue path: the evaluator `QSim` that builds the dispatch program.
 
 use super::host::{
-    QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_NEST_REFUSAL, QUEUE_LOOP_REFUSAL,
-    QUEUE_TARGETS_REFUSAL,
+    QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL, QUEUE_TARGETS_REFUSAL,
 };
 use super::symvals::{pd_pack_has_sym_slot, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL};
 use super::{
@@ -263,8 +262,8 @@ pub(super) struct QSim<'a> {
     /// is already here is a synchronous recursion (poly.pd's `pd count` through the `spigot`). When `allow_loops` is
     /// set and the recursion is in tail position, the header frame wraps its body in a [`QStmt::Loop`] and the
     /// re-entry emits a [`QStmt::Recur`] ([`QSim::send_loop`], which also widens a recursion whose count was folded
-    /// to constants); otherwise the recursion keeps refusing ([`QUEUE_LOOP_REFUSAL`], [`QUEUE_LOOP_NEST_REFUSAL`], or
-    /// [`QUEUE_DEPTH_REFUSAL`] when it unrolls past [`MAX_DEPTH`]).
+    /// to constants); otherwise the recursion keeps refusing ([`QUEUE_LOOP_REFUSAL`], or [`QUEUE_DEPTH_REFUSAL`] when
+    /// it unrolls past [`MAX_DEPTH`]).
     pub(super) active: Vec<ActiveKey>,
     /// Each C external box ([`super::ext_q::is_pd_ext_box`], libpd / pdlang mode) -> its instance number in
     /// [`super::QueuePlan::exts`] (box order).
@@ -441,7 +440,7 @@ pub(crate) const VSNAP_MSG_REFUSAL: &str = "`vsnapshot~` takes `bang` (and a flo
 /// loop cannot reproduce. The sound rule, through nested `If` arms (the `spigot`'s then / else): a `Recur` is
 /// tail-ok only as the LAST statement of a sequence, or inside an `If` that is itself the last statement of a
 /// sequence (then each arm is checked the same way). A body with no `Recur` is trivially tail-ok (it falls out of
-/// the loop). Used to decide whether to emit a loop or refuse with [`QUEUE_LOOP_NEST_REFUSAL`]
+/// the loop). Used to decide whether to emit a loop or refuse with [`QUEUE_LOOP_REFUSAL`]
 /// ([`QSim::try_loop_body`]); a non-tail recursion keeps refusing.
 pub(super) fn body_tail_recur_ok(body: &[QStmt]) -> bool {
     for (i, s) in body.iter().enumerate() {
@@ -1158,7 +1157,7 @@ impl<'a> QSim<'a> {
     /// attempt) keeps unrolling into its plain body instead. A header candidate pushes its key, runs `send_inner`
     /// into a fresh body, pops it; if that body recurred to THIS key, the recursion must be tail-position sound
     /// ([`body_tail_recur_ok`]) -- then the widened body is wrapped in a [`QStmt::Loop`] whose carried locals are the
-    /// run-time float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_LOOP_NEST_REFUSAL`]. A
+    /// run-time float parameters of the key's message; a non-tail recursion refuses with [`QUEUE_LOOP_REFUSAL`]. A
     /// body that did not recur is appended unchanged (no loop).
     ///
     /// The widened body is generated flat (pass 1's memo is set aside for it): a `Loop` stays inline inside the proc
@@ -1256,7 +1255,7 @@ impl<'a> QSim<'a> {
         if at.outer_recurs || !body_tail_recur_ok(&body) {
             // A recursion to an outer header from inside this loop (its `Recur` would jump to this header), or a
             // non-tail recursion, cannot be a bounded loop.
-            return Ok(Some(Err(cerr(self.node(node)?, QUEUE_LOOP_NEST_REFUSAL))));
+            return Ok(Some(Err(cerr(self.node(node)?, QUEUE_LOOP_REFUSAL))));
         }
         // The carried locals are the run-time float parameters of the key's message (the count), in order.
         let carried_locals: Vec<u32> = wmsg

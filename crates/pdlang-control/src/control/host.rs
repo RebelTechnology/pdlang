@@ -57,14 +57,12 @@ pub(crate) const QUEUE_STMTS_REFUSAL: &str =
 pub(crate) const QUEUE_TARGETS_REFUSAL: &str =
     "the run-time control queue would need more than 256 dispatch targets (one per delay and message shape, host \
      receiver and float count, env~ / snapshot~ / threshold~ / tabplay~ / bang~ outlet and external clock)";
-/// A synchronous message loop through the named box that the queue cannot emit as a bounded tail loop (a message
-/// that re-enters a box it is still being dispatched through, outside a loop the queue forms).
+/// A synchronous message loop through the named box that the queue cannot emit as a bounded tail loop: its body
+/// recurses other than as its last step, or to an enclosing loop's header, or (with the loop path off) re-enters a
+/// send still being built.
 pub(crate) const QUEUE_LOOP_REFUSAL: &str =
-    "a synchronous message loop through this box on the run-time control queue that is not a bounded tail loop";
-/// A loop the queue forms whose body recurses to an outer loop's header, or recurses other than as its last step.
-pub(crate) const QUEUE_LOOP_NEST_REFUSAL: &str =
-    "a synchronous message loop through this box on the run-time control queue that re-enters an enclosing loop or \
-     not as its last step (only a bounded tail loop is lowered)";
+    "a synchronous message loop through this box on the run-time control queue that is not a bounded tail loop (it \
+     re-enters this box before its last step, or re-enters an enclosing loop)";
 /// One message's chain of boxes nested past `MAX_DEPTH`; the site (`QSim::depth_refusal`) appends the synchronous
 /// message loop it found on the chain, or "a very long chain of boxes, or ..." when no box repeats.
 pub(crate) const QUEUE_DEPTH_REFUSAL: &str =
