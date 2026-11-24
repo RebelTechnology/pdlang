@@ -8,7 +8,6 @@
 //!
 //! The renders against libpd: the p299 / p300 / p301 rows of harness/testdata/delreadtime-cycle286.
 
-use super::*;
 use crate::lower::*;
 use inkwell::context::Context;
 use inkwell::targets::{InitializationConfig, Target};
@@ -86,6 +85,16 @@ fn render(p: &Patch, n: usize) -> (Vec<f32>, Vec<(u32, String, String)>) {
     let mut out = vec![0.0f32; 2 * n];
     unsafe { proc_.call(cp, out.as_mut_ptr(), n as i32) };
     (out[..n].to_vec(), SEEN.with(|s| s.borrow().clone()))
+}
+
+/// The error a build of `p` refuses with.
+fn refusal(p: &Patch) -> String {
+    let ctx = Context::create();
+    let r = build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|_| ());
+    match r {
+        Ok(()) => panic!("builds; a refusal was expected"),
+        Err(e) => e,
+    }
 }
 
 /// loadbang -> metro 1 -> pipe 100 -> print p, beside a tone (101 messages would be pending: the pool keeps 64).
@@ -166,15 +175,7 @@ fn root_dollar_zero_delay_name_is_resolved_in_pd_modes() {
             render(&p, 1024);
         }
     }
-    let ctx = Context::create();
-    let e = build_ctx_module_from_graph_seeded(
-        &ctx,
-        "t",
-        &loaded(&root_line("\\$0x"), CompatMode::Hvcc),
-        None,
-    )
-    .err()
-    .expect("hvcc mode refuses");
+    let e = refusal(&loaded(&root_line("\\$0x"), CompatMode::Hvcc));
     assert!(
         e.contains("delwrite~ (node 1) table name `\\$0x` contains `$`: dollar-argument names are not supported"),
         "{}",
@@ -207,16 +208,55 @@ fn order_free_table_reader_beside_a_sub_patch_delay_line() {
     for mode in PD_MODES {
         let (out, _) = render(&loaded(&free, mode), 1024);
         assert!(out.iter().any(|v| *v != 0.0), "{:?}: audible", mode);
-        let ctx = Context::create();
-        let e = build_ctx_module_from_graph_seeded(&ctx, "t", &loaded(&written, mode), None)
-            .err()
-            .expect("refused");
+        let e = refusal(&loaded(&written, mode));
         assert!(e.contains(ORDER_TEXT), "{:?}: {}", mode, e);
     }
-    let ctx = Context::create();
-    let e = build_ctx_module_from_graph_seeded(&ctx, "t", &loaded(&free, CompatMode::Hvcc), None)
-        .err()
-        .expect("hvcc mode refuses");
+    let e = refusal(&loaded(&free, CompatMode::Hvcc));
     assert!(e.contains(ORDER_TEXT), "{}", e);
     assert!(e.contains("tabreceive~ (node"), "{}", e);
+}
+
+/// sprayloops' next blocker, kept with its text: a delay read whose Pd order depends on the outlet order of more
+/// sub-patch boxes than the model enumerates (4 boxes of 3 signal outlets: 6^4 orders > 720). The flattened patch
+/// does not keep a box's outlet ranks (docs/DESIGN-delay.md section 11 sketches the fix).
+#[test]
+fn too_many_box_outlet_orders_keeps_its_text() {
+    let mut t = String::from(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 delwrite~ d 100;\n\
+         #X obj 10 70 delread~ d 10;\n#X obj 10 100 dac~;\n",
+    );
+    for k in 0..4 {
+        t.push_str(&format!(
+            "#N canvas 0 0 450 300 s{k} 0;\n#X obj 10 10 osc~ {};\n#X obj 10 40 outlet~;\n#X obj 60 40 outlet~;\n\
+             #X obj 110 40 outlet~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n\
+             #X restore {} 130 pd s{k};\n",
+            k + 1,
+            10 + 60 * k
+        ));
+    }
+    // the boxes are nodes 4..=7; each outlet into the reader's `dac~` and the writer's input
+    let mut c = String::from("#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
+    for k in 0..4 {
+        for o in 0..3 {
+            c.push_str(&format!(
+                "#X connect {} {o} {} 0;\n",
+                4 + k,
+                if o == 1 { 1 } else { 3 }
+            ));
+        }
+    }
+    t.push_str(&c);
+    for mode in PD_MODES {
+        let e = refusal(&loaded(&t, mode));
+        assert!(
+            e.contains(
+                "delread~ (node 2): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which \
+                 depends here on the order of the signal outlets of 4 sub-patch boxes; too many orders to check \
+                 (B105, cycle 117)"
+            ),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
 }
