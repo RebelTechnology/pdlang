@@ -2121,10 +2121,13 @@ pd_leg_check () {
     }' "$3"
 }
 
-# pd_leg_run LEG PROBES BASELINES BAR BIN: the rows of every folder of PROBES (a space-separated list of dirs) through
-# harness/plibpd.py in libpd and pdlang mode, each judged by pd_leg_check against BASELINES/LEG-<mode>.txt and BAR.
+# pd_leg_run LEG PROBES BASELINES BAR BIN [PDLANG-ARG]: the rows of every folder of PROBES (a space-separated list of
+# dirs) through harness/plibpd.py in libpd and pdlang mode, each judged by pd_leg_check against BASELINES/LEG-<mode>.txt
+# and BAR. PDLANG-ARG, when given, is one more argument of every pdlang compile (plibpd.py's --pdlang-arg).
 pd_leg_run () {
   local leg="$1" probes="$2" baselines="$3" bar="$4" bin="$5" t0 rc mode w rows d f r n p pn prefixes
+  local -a extra=()
+  [ -n "${6:-}" ] && extra=("--pdlang-arg=$6")
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   for mode in libpd pdlang; do
@@ -2147,7 +2150,7 @@ pd_leg_run () {
       [ "$pn" -ge 8 ] || fail "$leg: $pn $p probes in $probes, want at least 8"
     done
     say "$leg ($mode): harness/plibpd.py ($n ${prefixes// / / } probes, each >= $bar dB vs libpd with a line-exact trace)"
-    python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 \
+    python3 "$HARNESS/plibpd.py" --mode "$mode" --bin "$bin" --rows "$rows" --work "$w/work" --jobs 8 "${extra[@]}" \
       > "$w/plibpd.log" 2>&1
     rc=$?
     grep -E "^(${prefixes// /|})|^plibpd \(" "$w/plibpd.log"
@@ -2394,6 +2397,25 @@ externals_pd_run () {  # $1 = pdlang binary
   [ -n "$setups" ] || setups=$(externals_pd_setups)
   say "externals-pd: PDLANG_EXT_SETUPS=${setups:-(none)}"
   PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
+  extpath_run "$1"
+}
+
+# extpath: GATED, a sub-leg of externals-pd (so of `full`): a class with no built-in descriptor, compiled from a
+# descriptor loaded with `--ext-path` (docs/DESIGN-externals.md, "The descriptor path"). The p301 rows of
+# $EXTPATH_PROBES use Pd's `loop~` (externals/src/pd/loop~.c, which no built-in descriptor and no externals/build.sh
+# class names); every compile gets `--ext-path=$EXTPATH_DESCRIPTORS`, which holds the descriptor harness/ext_descgen.py
+# writes for it, and plibpd.py links the real loop~.c (ext_link_objects, -DPD as Pd builds it). The image's libpd
+# defines `loop~` itself, so the oracle driver links nothing more (no PDLANG_EXT_SETUPS). Each row must be audible,
+# >= $EXTERNALS_PD_BAR dB vs libpd, not below the dB its list in $EXTPATH_BASELINES (extpath-<mode>.txt) holds, with a
+# line-exact trace, in libpd and pdlang mode. The rows: harness/testdata/extpath-cycle287/gen_probes.py.
+EXTPATH_DIR="$HARNESS/testdata/extpath-cycle287"
+EXTPATH_PROBES="${EXTPATH_PROBES:-$EXTPATH_DIR/probes}"
+EXTPATH_BASELINES="${EXTPATH_BASELINES:-$EXTPATH_DIR}"
+EXTPATH_DESCRIPTORS="${EXTPATH_DESCRIPTORS:-$EXTPATH_DIR/descriptors}"
+
+extpath_run () {  # $1 = pdlang binary
+  PDLANG_EXT_SETUPS="" pd_leg_run extpath "$EXTPATH_PROBES" "$EXTPATH_BASELINES" "$EXTERNALS_PD_BAR" "$1" \
+    "--ext-path=$EXTPATH_DESCRIPTORS"
 }
 
 externals_pd () {

@@ -534,11 +534,16 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
                     .nth(1)
                     .unwrap_or_default()
                     .to_string();
-                d = d.note(format!(
-                    "no '{}.desc' in the --ext-path directories ({})",
-                    cls,
-                    o.ext_path.join(", ")
-                ));
+                d = d.note(if o.compat.follows_pd() {
+                    format!(
+                        "no '{}.desc' in the --ext-path directories ({})",
+                        cls,
+                        o.ext_path.join(", ")
+                    )
+                } else {
+                    "--ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
+                        .to_string()
+                });
             }
             report(&[d], o.diag_json, err);
             return EXIT_ERROR;
