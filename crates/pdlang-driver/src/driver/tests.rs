@@ -29,6 +29,21 @@ fn drive(a: &[&str]) -> (u8, String, String) {
     )
 }
 
+/// The diagnostics of `err`, one string each: a `warning:` / `error:` line with its `note:` lines joined on (a
+/// long message continues in them), the echoed source line and caret skipped.
+fn joined(err: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for l in err.lines() {
+        if l.contains(": warning: ") || l.contains(": error: ") {
+            out.push(l.to_string());
+        } else if let (Some((_, rest)), Some(last)) = (l.split_once(": note: "), out.last_mut()) {
+            last.push(' ');
+            last.push_str(rest);
+        }
+    }
+    out
+}
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -1149,20 +1164,24 @@ fn a_bad_connection_is_dropped_with_a_warning_in_the_pd_modes() {
         let a: Vec<String> = with("c06_bad.pd", "bad.o");
         let (rc, out, err) = drive_in(&d, &a.iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!((rc, out.as_str()), (0, ""), "{:?}: {}", mode, err);
-        let lines: Vec<&str> = err.lines().collect();
         assert_eq!(
-            lines,
+            joined(&err),
             vec![
-                "pdlang: warning: c06_bad.pd:5:1: `#X connect 0 0 6 0`: destination object 6 does not exist (the \
-                 patch has 2 object(s)); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
-                "pdlang: warning: c06_bad.pd:6:1: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has \
-                 1); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
-                "pdlang: warning: c06_bad.pd:7:1: `#X connect 0 0 1 5`: [dac~] (object 1) has no inlet 5 (it has \
-                 2); the connection is dropped, as vanilla Pd drops it (\"connection failed\")",
+                "c06_bad.pd:5:1: warning: `#X connect 0 0 6 0`: destination object 6 does not exist (the \
+                 patch has 2 object(s)); the connection is dropped, as vanilla Pd drops it (\"connection failed\") \
+                 [-Wdropped-connection]",
+                "c06_bad.pd:6:1: warning: `#X connect 0 3 1 1`: [osc~] (object 0) has no outlet 3 (it has \
+                 1); the connection is dropped, as vanilla Pd drops it (\"connection failed\") [-Wdropped-connection]",
+                "c06_bad.pd:7:1: warning: `#X connect 0 0 1 5`: [dac~] (object 1) has no inlet 5 (it has \
+                 2); the connection is dropped, as vanilla Pd drops it (\"connection failed\") [-Wdropped-connection]",
             ],
             "{:?}",
             mode
         );
+        // Each is at its record, echoed with a caret; no line is over the limit.
+        let lines: Vec<&str> = err.lines().collect();
+        assert_eq!(&lines[1..3], &["#X connect 0 0 6 0;", "^"], "{}", err);
+        assert!(lines.iter().all(|l| l.len() <= diag::MAX_LINE), "{}", err);
         let g = with("c06_good.pd", "good.o");
         let (rc, _, err) = drive_in(&d, &g.iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!((rc, err.as_str()), (0, ""));
@@ -1191,10 +1210,11 @@ fn a_repeated_connection_is_dropped_with_a_warning_in_the_pd_modes() {
         let (rc, out, err) = run("c07_two.pd", "two.o", mode);
         assert_eq!((rc, out.as_str()), (0, ""), "{:?}: {}", mode, err);
         assert_eq!(
-            err.lines().collect::<Vec<_>>(),
+            joined(&err),
             vec![
-                "pdlang: warning: c07_two.pd:5:1: `#X connect 0 0 1 0` repeats the connection made at line 4 (\"io \
-                 pair already connected\"); the repeat is dropped, as vanilla Pd drops it (\"connection failed\")"
+                "c07_two.pd:5:1: warning: `#X connect 0 0 1 0` repeats the connection made at line 4 (\"io \
+                 pair already connected\"); the repeat is dropped, as vanilla Pd drops it (\"connection failed\") \
+                 [-Wrepeated-connection]"
             ],
             "{:?}",
             mode
@@ -1652,7 +1672,8 @@ fn fast_math_is_unused_in_the_pd_modes() {
                 err.lines().collect::<Vec<_>>(),
                 vec![
                     format!(
-                        "pdlang: warning: argument unused during compilation: '{}'",
+                        "pdlang: warning: argument unused during compilation: '{}' \
+                         [-Wunused-command-line-argument]",
                         flag
                     ),
                     format!(
@@ -2554,4 +2575,306 @@ fn a_cyclone_prefixed_name_that_is_not_lowered_keeps_its_text() {
             );
         }
     }
+}
+
+/// Three producers of a named warning: the load (a connection to a missing box), the front-end passes (a signal
+/// binop's argument) and the run-time queue (a host-fed `pipe`), each with its mode, file, the clang form of its
+/// warning (joined over its note lines) and its name.
+const W_BINOP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 -~ foo;\n\
+                       #X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+const W_DROP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n\
+                      #X connect 0 0 1 0;\n#X connect 0 0 6 0;\n";
+const W_CAP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r x;\n#X obj 30 60 pipe 500;\n#X obj 30 90 print p;\n\
+                     #X obj 200 30 osc~ 440;\n#X obj 200 80 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                     #X connect 3 0 4 0;\n";
+
+fn warning_cases() -> Vec<(
+    &'static str,
+    &'static str,
+    &'static str,
+    String,
+    &'static str,
+)> {
+    vec![
+        (
+            "-fcompat=hvcc",
+            "w_binop.pd",
+            W_BINOP,
+            "w_binop.pd:3:14: warning: `-~` (object 1): \"foo\" cannot be resolved to a number. Defaulting to zero."
+                .to_string(),
+            "binop-argument",
+        ),
+        (
+            "-fcompat=libpd",
+            "w_drop.pd",
+            W_DROP,
+            "w_drop.pd:5:1: warning: `#X connect 0 0 6 0`: destination object 6 does not exist (the patch has 2 \
+             object(s)); the connection is dropped, as vanilla Pd drops it (\"connection failed\")"
+                .to_string(),
+            "dropped-connection",
+        ),
+        (
+            "-fcompat=pdlang",
+            "w_cap.pd",
+            W_CAP,
+            "w_cap.pd:3:14: warning: `pipe` (object 1): no rule bounds its pending messages, so it keeps at most 64 \
+             (a schedule into a full pool is dropped and posts `pipe: pending capacity 64 full: message dropped` once)"
+                .to_string(),
+            "delay-pool-cap",
+        ),
+    ]
+}
+
+/// Each named warning prints as clang prints one: `file:line:col: warning: <text> [-W<name>]`, the source line and
+/// a caret; the compile succeeds and writes its object.
+#[test]
+fn a_named_warning_prints_in_clang_form_with_its_flag() {
+    let d = Dir::new("namedwarn");
+    for (mode, file, text, want, name) in warning_cases() {
+        d.write(file, text);
+        let (rc, out, err) = drive_in(&d, &[mode, file, "-o", "w.o"]);
+        assert_eq!((rc, out.as_str()), (0, ""), "{}: {}", file, err);
+        assert_eq!(
+            joined(&err),
+            vec![format!("{} [-W{}]", want, name)],
+            "{}",
+            file
+        );
+        let lines: Vec<&str> = err.lines().collect();
+        assert_eq!(lines[2].trim(), "^", "{}: {}", file, err);
+        assert!(lines.iter().all(|l| l.len() <= diag::MAX_LINE), "{}", err);
+        assert!(d.0.join("w.o").exists(), "{}", file);
+        std::fs::remove_file(d.0.join("w.o")).unwrap();
+    }
+}
+
+/// `-fdiagnostics-format=json`: a warning is an object with `"severity":"warning"` and its name as `"code"`, before
+/// the error of a failed compile, in one array.
+#[test]
+fn a_named_warning_in_json_has_its_severity_and_code() {
+    let d = Dir::new("namedwarnjson");
+    for (mode, file, text, want, name) in warning_cases() {
+        d.write(file, text);
+        let (rc, _, err) = drive_in(&d, &[mode, file, "-o", "w.o", "-fdiagnostics-format=json"]);
+        assert_eq!(rc, 0, "{}: {}", file, err);
+        let (pos, msg) = want.split_once(": warning: ").unwrap();
+        let mut p = pos.split(':').skip(1);
+        let (line, col) = (p.next().unwrap(), p.next().unwrap());
+        assert_eq!(
+            err,
+            format!(
+                "[{{\"file\":\"{}\",\"line\":{},\"column\":{},\"severity\":\"warning\",\"code\":\"{}\",\"message\":{},\
+                 \"notes\":[]}}]\n",
+                file,
+                line,
+                col,
+                name,
+                format!("{:?}", msg).replace("\\'", "'")
+            ),
+            "{}",
+            file
+        );
+    }
+    // A warning and an error: the warning first.
+    let bad = format!("{}#X obj 30 120 oscc~;\n", W_DROP);
+    d.write("w_both.pd", &bad);
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "-fcompat=libpd",
+            "w_both.pd",
+            "-o",
+            "w.o",
+            "-fdiagnostics-format=json",
+        ],
+    );
+    assert_eq!(rc, 1);
+    let w = err.find("\"severity\":\"warning\"").expect("a warning");
+    let e = err.find("\"severity\":\"error\"").expect("an error");
+    assert!(
+        w < e && err.starts_with('[') && err.lines().count() == 1,
+        "{}",
+        err
+    );
+}
+
+/// `-Wno-<name>` silences the warning; another name's `-Wno-` does not; the last flag for a name wins.
+#[test]
+fn wno_name_silences_its_warning_and_the_last_flag_wins() {
+    let d = Dir::new("namedwarnno");
+    for (mode, file, text, _, name) in warning_cases() {
+        d.write(file, text);
+        let off = format!("-Wno-{}", name);
+        let on = format!("-W{}", name);
+        let (rc, _, err) = drive_in(&d, &[mode, file, "-o", "w.o", &off]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", file);
+        assert!(d.0.join("w.o").exists());
+        let (rc, _, err) = drive_in(&d, &[mode, file, "-o", "w.o", &off, &on]);
+        assert_eq!(rc, 0);
+        assert!(err.contains(&format!("[-W{}]", name)), "{}: {}", file, err);
+        let (rc, _, err) = drive_in(&d, &[mode, file, "-o", "w.o", "-Wno-unsent-receive"]);
+        assert_eq!(rc, 0);
+        assert!(err.contains(&format!("[-W{}]", name)), "{}: {}", file, err);
+        // `-Werror=<name>` then `-Wno-<name>`: off.
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, file, "-o", "w.o", &format!("-Werror={}", name), &off],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", file);
+    }
+}
+
+/// `-Werror` and `-Werror=<name>` make the warning an error, `error: <text> [-Werror,-W<name>]`: the compile fails
+/// with exit 1 and writes no output file. `-Wno-error=<name>` after `-Werror` keeps it a warning; `-Werror=` of
+/// another name leaves it one.
+#[test]
+fn werror_fails_the_compile_and_wno_error_keeps_a_warning() {
+    let d = Dir::new("namedwerror");
+    for (mode, file, text, want, name) in warning_cases() {
+        d.write(file, text);
+        let as_error = format!(
+            "{} [-Werror,-W{}]",
+            want.replace(": warning: ", ": error: "),
+            name
+        );
+        for flags in [
+            vec!["-Werror".to_string()],
+            vec![format!("-Werror={}", name)],
+            vec!["-Wno-error".to_string(), format!("-Werror={}", name)],
+        ] {
+            let mut a = vec![mode, file, "-o", "e.o", "-MD", "-emit-header"];
+            a.extend(flags.iter().map(String::as_str));
+            let (rc, _, err) = drive_in(&d, &a);
+            assert_eq!(rc, EXIT_ERROR, "{} {:?}: {}", file, flags, err);
+            assert_eq!(joined(&err), vec![as_error.clone()], "{} {:?}", file, flags);
+            assert!(
+                !d.files().iter().any(|f| f.starts_with("e.")),
+                "{} {:?}: no output: {:?}",
+                file,
+                flags,
+                d.files()
+            );
+        }
+        for flags in [
+            vec!["-Werror".to_string(), format!("-Wno-error={}", name)],
+            vec![format!("-Wno-error={}", name), "-Werror".to_string()],
+            vec!["-Werror=unsent-receive".to_string()],
+            vec!["-Werror".to_string(), "-Wno-error".to_string()],
+        ] {
+            let mut a = vec![mode, file, "-o", "k.o"];
+            a.extend(flags.iter().map(String::as_str));
+            let (rc, _, err) = drive_in(&d, &a);
+            assert_eq!(rc, 0, "{} {:?}: {}", file, flags, err);
+            assert_eq!(
+                joined(&err),
+                vec![format!("{} [-W{}]", want, name)],
+                "{} {:?}",
+                file,
+                flags
+            );
+            assert!(d.0.join("k.o").exists());
+        }
+    }
+}
+
+/// A `-W` option that names no warning is clang's `unknown-warning-option` warning (an error under `-Werror`,
+/// silenced by `-Wno-unknown-warning-option`); the compile goes on. `-Wall` / `-Wextra` are accepted.
+#[test]
+fn an_unknown_warning_option_is_warned_about() {
+    let d = Dir::new("unknownwarn");
+    d.write("hello.pd", HELLO);
+    for bad in ["-Wbogus", "-Wno-bogus", "-Werror=bogus", "-Wno-error=bogus"] {
+        let (rc, _, err) = drive_in(&d, &["hello.pd", "-o", "h.o", bad]);
+        assert_eq!(rc, 0, "{}", bad);
+        assert_eq!(
+            err,
+            format!(
+                "pdlang: warning: unknown warning option '{}' [-Wunknown-warning-option]\n",
+                bad
+            )
+        );
+        let (rc, _, err) = drive_in(&d, &["hello.pd", "-o", "h2.o", bad, "-Werror"]);
+        assert_eq!(rc, EXIT_ERROR, "{}", bad);
+        assert_eq!(
+            err,
+            format!(
+                "pdlang: error: unknown warning option '{}' [-Werror,-Wunknown-warning-option]\n",
+                bad
+            )
+        );
+        assert!(!d.0.join("h2.o").exists());
+        let (rc, _, err) = drive_in(
+            &d,
+            &["hello.pd", "-o", "h.o", bad, "-Wno-unknown-warning-option"],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", bad);
+    }
+    let (rc, _, err) = drive_in(
+        &d,
+        &["hello.pd", "-o", "h.o", "-Wall", "-Wextra", "-Werror"],
+    );
+    assert_eq!((rc, err.as_str()), (0, ""));
+}
+
+/// The pd modes' unused `-ffast-math` is the `unused-command-line-argument` warning: `-Wno-` silences it with its
+/// note, `-Werror` fails the compile.
+#[test]
+fn the_unused_fast_math_warning_is_named() {
+    let d = Dir::new("unusedarg");
+    d.write("hello.pd", HELLO);
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "hello.pd",
+            "-o",
+            "h.o",
+            "-ffast-math",
+            "-Wno-unused-command-line-argument",
+        ],
+    );
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let (rc, _, err) = drive_in(&d, &["hello.pd", "-o", "h2.o", "-ffast-math", "-Werror"]);
+    assert_eq!(rc, EXIT_ERROR);
+    assert_eq!(
+        err.lines().collect::<Vec<_>>(),
+        vec![
+            "pdlang: error: argument unused during compilation: '-ffast-math' \
+             [-Werror,-Wunused-command-line-argument]",
+            "pdlang: note: '-ffast-math' has an effect only with '-fcompat=hvcc'",
+        ]
+    );
+    assert!(!d.0.join("h2.o").exists());
+}
+
+/// The `-W` options as the parser reads them (clang's rules): every warning on by default; a name's own last flag
+/// wins; its own error setting beats `-Werror`.
+#[test]
+fn warn_options_resolve_as_clang_does() {
+    let lv = |a: &[&str], name: &str| {
+        let mut args: Vec<&str> = a.to_vec();
+        args.push("x.pd");
+        match opts::parse(&argv(&args), "x86_64-unknown-linux-gnu").unwrap() {
+            Parsed::Compile(o) => o.warn.level(name),
+            p => panic!("{:?}", p),
+        }
+    };
+    use opts::WarnLevel::{Error, Ignored, Warning};
+    let n = "delay-pool-cap";
+    assert_eq!(lv(&[], n), Warning);
+    assert_eq!(lv(&["-Wno-delay-pool-cap"], n), Ignored);
+    assert_eq!(lv(&["-Wno-delay-pool-cap", "-Wdelay-pool-cap"], n), Warning);
+    assert_eq!(lv(&["-Werror"], n), Error);
+    assert_eq!(lv(&["-Werror", "-Wno-delay-pool-cap"], n), Ignored);
+    assert_eq!(lv(&["-Werror=delay-pool-cap"], n), Error);
+    assert_eq!(
+        lv(&["-Wno-delay-pool-cap", "-Werror=delay-pool-cap"], n),
+        Error
+    );
+    assert_eq!(
+        lv(&["-Werror=delay-pool-cap", "-Wno-error=delay-pool-cap"], n),
+        Warning
+    );
+    assert_eq!(lv(&["-Wno-error=delay-pool-cap", "-Werror"], n), Warning);
+    assert_eq!(lv(&["-Werror=unsent-receive"], n), Warning);
+    assert_eq!(lv(&["-Wno-delay-pool-cap", "-Wall"], n), Warning);
 }

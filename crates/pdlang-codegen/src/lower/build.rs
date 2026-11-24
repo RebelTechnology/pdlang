@@ -17,8 +17,8 @@ use super::{
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, SampleGraph, SegRole, TabSig};
-use pdlang_control::control::warn::{self, Warning};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
+use pdlang_control::control::warn::{self, Warning};
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
 /// THE PARSED GRAPH — the single lowering pass that replaces the two cycle-10
@@ -153,9 +153,12 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
         } else {
             String::new()
         };
-        let first = group
-            .first()
-            .and_then(|(i, _, _)| pdlang_control::control::recv_label(patch, *i).1.parse().ok());
+        let first = group.first().and_then(|(i, _, _)| {
+            pdlang_control::control::recv_label(patch, *i)
+                .1
+                .parse()
+                .ok()
+        });
         warn::emit(Warning::new(
             warn::HOST_UNREACHABLE_RECEIVE,
             first,

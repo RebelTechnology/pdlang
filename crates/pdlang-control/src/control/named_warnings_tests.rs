@@ -69,18 +69,20 @@ fn plan(text: &str, mode: CompatMode) -> ControlPlan {
         .expect("has control")
 }
 
+/// A receive nothing sends to, in a patch the run-time queue does not take (a `;` remote send): `unsent-receive`.
 #[test]
 fn an_unsent_receive_names_its_box() {
-    let text = "#N canvas 0 50 450 300 12;\n#X obj 10 10 loadbang;\n#X obj 10 40 print a;\n\
-                #X obj 90 10 r nobody;\n#X obj 90 40 print b;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    let text = "#N canvas 0 50 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 0 1 \\; bar 2;\n#X obj 0 0 print a;\n\
+                #X obj 0 0 r foo;\n#X obj 0 0 print f;\n#X obj 0 0 r bar;\n#X obj 0 0 print b;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n";
     let p = plan(text, CompatMode::Hvcc);
     assert_eq!(p.warnings.len(), 1, "{:?}", p.warnings);
     assert_eq!(p.warnings[0].name, warn::UNSENT_RECEIVE);
-    assert_eq!(p.warnings[0].node, Some(2));
+    assert_eq!(p.warnings[0].node, Some(3));
     assert!(
-        p.warnings[0]
-            .line()
-            .starts_with("pdlang: warning: control: `r` (node 2): receive `nobody` has no in-patch sender"),
+        p.warnings[0].line().starts_with(
+            "pdlang: warning: control: `r` (node 3): receive `foo` has no in-patch sender"
+        ),
         "{}",
         p.warnings[0].line()
     );

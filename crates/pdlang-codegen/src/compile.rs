@@ -18,9 +18,9 @@ use crate::{emit_arm_object_opt, emit_native_object_cpu, emit_object_for_triple_
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
+use pdlang_control::control::warn::{self, Warning};
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
-use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
 

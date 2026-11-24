@@ -38,8 +38,13 @@ pub(crate) struct Diagnostic {
     pub(crate) notes: Vec<Note>,
     /// The source line at `pos`, echoed with a caret.
     pub(crate) source_line: Option<String>,
-    /// A stable machine name (`unknown-class`, `unterminated-record`, ...).
+    /// A stable machine name (`unknown-class`, `unterminated-record`, ...; a warning's name).
     pub(crate) code: &'static str,
+    /// `error` or `warning`.
+    pub(crate) severity: &'static str,
+    /// The warning option shown after the message, clang's `[-W<name>]` (`[-Werror,-W<name>]` for a warning
+    /// turned into an error); `None` for an error.
+    pub(crate) flag: Option<String>,
 }
 
 impl Diagnostic {
@@ -51,6 +56,8 @@ impl Diagnostic {
             notes: Vec::new(),
             source_line: None,
             code,
+            severity: "error",
+            flag: None,
         }
     }
 
@@ -116,10 +123,20 @@ fn echo(text: &str) -> String {
 /// The diagnostic as clang prints it: every line at most [`MAX_LINE`] characters.
 pub(crate) fn render_text(d: &Diagnostic) -> Vec<String> {
     let mut lines = Vec::new();
-    let head = prefix(&d.file, d.pos, "error");
+    let head = prefix(&d.file, d.pos, d.severity);
     let note_head = prefix(&d.file, d.pos, "note");
-    let room = MAX_LINE.saturating_sub(head.len()).max(40);
-    let mut parts = chunks(&d.message, room).into_iter();
+    // The flag (` [-W<name>]`) ends the last line: every line keeps room for it.
+    let flag = d
+        .flag
+        .as_ref()
+        .map(|f| format!(" [{}]", f))
+        .unwrap_or_default();
+    let room = MAX_LINE.saturating_sub(head.len() + flag.len()).max(40);
+    let mut parts = chunks(&d.message, room);
+    if let Some(last) = parts.last_mut() {
+        last.push_str(&flag);
+    }
+    let mut parts = parts.into_iter();
     lines.push(format!("{}{}", head, parts.next().unwrap_or_default()));
     let more: Vec<String> = parts.collect();
     if let (Some(src), Some((_, col))) = (&d.source_line, d.pos) {
@@ -194,7 +211,7 @@ pub(crate) fn render_json(ds: &[Diagnostic]) -> String {
                 json_str(&d.file),
                 line,
                 col,
-                json_str("error"),
+                json_str(d.severity),
                 json_str(d.code),
                 json_str(&d.message),
                 notes.join(",")
@@ -358,6 +375,66 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     for extra in msg.lines().skip(1) {
         if !extra.trim().is_empty() {
             d = d.note(extra.trim());
+        }
+    }
+    d
+}
+
+/// `<file>:<line>:<col>: <rest>` at the start of a load warning's text.
+fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
+    let (head, rest) = text.split_once(": ")?;
+    let mut it = head.rsplitn(3, ':');
+    let col = it.next()?.parse().ok()?;
+    let line = it.next()?.parse().ok()?;
+    let file = it.next().filter(|f| !f.is_empty())?;
+    Some((file, line, col, rest))
+}
+
+/// A compile warning as a diagnostic: `error` severity when `as_error` (`-Werror`). The flag is clang's
+/// `[-W<name>]` / `[-Werror,-W<name>]`, the code the warning's name. A load warning (`<file>:<l>:<c>: ...`) is at
+/// that place of that file (its line echoed); a lowering warning loses its `control: ` stage prefix, as an error
+/// does, and is at its box where the box is placed unambiguously (a flat root canvas whose object with the
+/// warning's node number is of the class the text names first), with `node N` read `object N`.
+pub(crate) fn from_warning(
+    w: &pdlang_control::control::Warning,
+    at: &Where,
+    as_error: bool,
+) -> Diagnostic {
+    let mut d = Diagnostic::error(at.file, w.name, w.text.as_str());
+    d.severity = if as_error { "error" } else { "warning" };
+    d.flag = Some(if as_error {
+        format!("-Werror,-W{}", w.name)
+    } else {
+        format!("-W{}", w.name)
+    });
+    if let Some((file, line, col, rest)) = split_file_pos(&w.text) {
+        d.file = file.to_string();
+        d.message = rest.to_string();
+        d.pos = Some((line, col));
+        d.source_line = if file == at.file {
+            at.tree.source_line(line).map(str::to_string)
+        } else {
+            std::fs::read_to_string(file).ok().and_then(|s| {
+                s.split('\n')
+                    .nth((line as usize).saturating_sub(1))
+                    .map(|l| l.trim_end_matches('\r').to_string())
+            })
+        };
+        return d;
+    }
+    let msg = w.text.strip_prefix("control: ").unwrap_or(&w.text);
+    d.message = msg.to_string();
+    if let (true, Some(n)) = (at.flat, w.node) {
+        let named = captures(msg, "`", "`");
+        if let Some(it) = at.tree.root_item(n) {
+            if let (Some(cls), pdlang_front::pdtree::ItemKind::Obj { class: Some(t), .. }) =
+                (named, &it.kind)
+            {
+                if t.text == cls {
+                    d.message = objects_for_nodes(msg);
+                    d = d.at(at.tree, t.start.line, t.start.col);
+                }
+            }
         }
     }
     d

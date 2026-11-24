@@ -851,11 +851,11 @@ mod pdqticks_cycle106_tests;
 #[cfg(test)]
 mod pdpipe_cycle108_tests;
 // Cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name writes it in libpd / pdlang mode.
+/// Every warning's name, the `collect` / `emit` sink, and the extra words of a send / receive.
+#[cfg(test)]
+mod named_warnings_tests;
 #[cfg(test)]
 mod pdtablelist_cycle122_tests;
 /// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
 mod simvalue_cycle285_tests;
-/// Every warning's name, the `collect` / `emit` sink, and the extra words of a send / receive.
-#[cfg(test)]
-mod named_warnings_tests;
