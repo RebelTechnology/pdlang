@@ -446,7 +446,7 @@ impl<'a> Sim<'a> {
     fn in_lifted(&self, node: usize) -> bool {
         self.syn_origin
             .get(&node)
-            .map_or(false, |(org, _)| self.lifted.contains(org))
+            .is_some_and(|(org, _)| self.lifted.contains(org))
     }
 
     /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?

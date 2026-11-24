@@ -844,3 +844,6 @@ mod pdpipe_cycle108_tests;
 // Cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name writes it in libpd / pdlang mode.
 #[cfg(test)]
 mod pdtablelist_cycle122_tests;
+/// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
+#[cfg(test)]
+mod simvalue_cycle285_tests;

@@ -702,7 +702,7 @@ impl ControlPlan {
 
     /// [`Self::build_mode`]; `lift` also models the `SIGNAL_LIFTED_VALUE_CLASSES` objects that reach a signal
     /// object (`observable_values`).
-    fn build_mode_lift(
+    pub(super) fn build_mode_lift(
         patch: &Patch,
         timed: bool,
         lift: bool,
