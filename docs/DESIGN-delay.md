@@ -320,7 +320,19 @@ raw in the ROOT file (`pdtree.rs` `DOLLAR_HELD`; an abstraction's are resolved),
 `$`. In the pd modes the root's `$0` is now resolved like any other atom (Pd's `$0` is the canvas's, `canvas_realizedollar`);
 hvcc mode keeps the hold and its text (`corpus-errors` rows `herr32_e_dollar`, `herr33_h4_dollar`, hvcc mode only).
 Measured: the p300 rows (each reader class, a reader and a writer in an abstraction fed the root's `$0-d` as `$1`, the
-root's line beside an abstraction's own `$0-d` line, two lines, `d$0x`, a message-set delay), inf dB and line-exact.
+root's line beside an abstraction's own `$0-d` line, two lines, `d$0x`, a message-set delay, a root `$1-d` with no root
+argument), inf dB and line-exact. The root's other `$N` resolve by the same rule as every root atom (`0` past the
+arguments), so the hvcc-only rows' shapes now build in the pd modes (irdiff `lifted`: `harness/forms/probes/f82_dw08.pd`,
+`judge-probes-cycle33/herr/h4_dollar.pd`).
+
+**The irdiffs** (`--sel 'pipe|delwrite~|delread~|vd~'`, base 71ad976f): hvcc `differing-outside-new=0`; libpd and pdlang
+`--allow-lift` each `new-rows=28 differing-new=68 lifted=32 differing-outside-new=0`. The 32 lifted comparisons are 8
+patches x 4 kinds, the same in both pd modes: the two `$` names above (base: `delwrite~ (object 1) table name ... contains
+`$``), and six probes whose `pipe` no rule bounds, now capped with one warning each (base: `pipe` (object 8 / 13 / 17):
+the queue's 64-message text, or `metro` (object 2): "needs hvcc's run-time message queue ..." with the queue's pipe text):
+`fm11-cycle75/probes/n75_tempo_pipe_ten_periods.pd`, `p75c_runtime_tempo_pipe_metro.pd`,
+`fm13-cycle77/probes/n77_pipe_feeder_no_clear.pd`, `p77b_timer_del_pipe.pd`,
+`judge-probes-cycle77/probes/j77a_timer_pipe_delay.pd`, `nj77_ts0_timer_zero_del_burst.pd`.
 
 **What stays refused: step 4, the next blocker.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of the
 lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`), but the
