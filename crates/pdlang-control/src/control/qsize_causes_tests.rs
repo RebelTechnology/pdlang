@@ -1,0 +1,332 @@
+//! The run-time control queue's size and loop refusals, one per cause: each small patch below trips one cause, in
+//! hvcc mode and in a pd mode, and the refusal names the box and the cause's limit (`host.rs`).
+
+use crate::control::host::{
+    QUEUE_DEPTH_REFUSAL, QUEUE_EXPAND_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
+    QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL,
+};
+use crate::control::queue_libs::MAX_EXPAND_ROUNDS;
+use crate::control::sim::MAX_DEPTH;
+use crate::control::*;
+use crate::pdparse::{hvcc_mode, parse_patch, CompatMode};
+
+const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
+
+/// `objs` (`#X` lines without the `#X ` and `;`) and `(src, outlet, dst, inlet)` connections as a patch file.
+fn patch(objs: &[String], conns: &[(usize, usize, usize, usize)]) -> String {
+    let mut s = String::from("#N canvas 0 0 400 300 10;\n");
+    for o in objs {
+        s += &format!("#X {};\n", o);
+    }
+    for (a, o, b, i) in conns {
+        s += &format!("#X connect {} {} {} {};\n", a, o, b, i);
+    }
+    s
+}
+
+/// The run-time queue's refusal of `pd` in mode `m` (the class check and `build_queue` as `pdlang dev queue-diag`
+/// runs them, on a thread with the build's stack), the loop path at its real default.
+fn refusal(pd: &str, m: CompatMode) -> String {
+    refusal_loops(pd, m, None)
+}
+
+/// [`refusal`] with the loop path override `loops` ([`LOOPS_TEST`]: `Some(false)` = forced off).
+fn refusal_loops(pd: &str, m: CompatMode, loops: Option<bool>) -> String {
+    let mut p = parse_patch(pd).expect("parses");
+    p.compat = m;
+    if m == CompatMode::Hvcc {
+        p = hvcc_mode(p);
+    }
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(CTL_STACK_BYTES)
+            .spawn_scoped(s, || {
+                super::LOOPS_TEST.with(|c| c.set(loops));
+                check_lowered_classes_env(&p, true, true).and_then(|_| build_queue(&p))
+            })
+            .expect("spawns")
+            .join()
+            .expect("joins")
+    })
+    .expect_err("refused")
+}
+
+fn objs(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn every_text_names_the_route_and_its_limit() {
+    for (t, n) in [
+        (QUEUE_FLAT_STMTS_REFUSAL, MAX_QUEUE_FLAT_STMTS),
+        (QUEUE_STMTS_REFUSAL, MAX_QUEUE_STMTS),
+        (QUEUE_TARGETS_REFUSAL, MAX_QUEUE_TARGETS),
+        (QUEUE_DEPTH_REFUSAL, MAX_DEPTH),
+        (QUEUE_EXPAND_REFUSAL, MAX_EXPAND_ROUNDS),
+    ] {
+        assert!(t.contains("run-time control queue"), "{}", t);
+        assert!(
+            t.contains(&format!("more than {} ", n)),
+            "{} lacks {}",
+            t,
+            n
+        );
+    }
+    let t = QUEUE_LOOP_REFUSAL;
+    assert!(
+        t.contains("run-time control queue")
+            && t.contains("synchronous message loop")
+            && t.contains("not a bounded tail loop"),
+        "{}",
+        t
+    );
+    // No two causes share a text, and none still reads as the single size refusal.
+    let all = [
+        QUEUE_FLAT_STMTS_REFUSAL,
+        QUEUE_STMTS_REFUSAL,
+        QUEUE_TARGETS_REFUSAL,
+        QUEUE_LOOP_REFUSAL,
+        QUEUE_DEPTH_REFUSAL,
+        QUEUE_EXPAND_REFUSAL,
+    ];
+    for (i, a) in all.iter().enumerate() {
+        assert!(!a.contains("too large"), "{}", a);
+        for b in &all[i + 1..] {
+            assert!(!a.contains(b) && !b.contains(a), "{} / {}", a, b);
+        }
+    }
+}
+
+/// loadbang -> metro -> a `levels`-deep doubling chain of `t b b` -> one print: 2^levels prints flat.
+fn doubling_chain(levels: usize) -> String {
+    let mut o = objs(&["obj 10 10 loadbang", "obj 10 40 metro 1000"]);
+    o.extend((0..levels).map(|i| format!("obj 10 {} t b b", 70 + 30 * i)));
+    o.push("obj 10 900 print D".into());
+    let mut c = vec![(0, 0, 1, 0), (1, 0, 2, 0)];
+    for i in 0..levels {
+        let next = if i + 1 < levels { i + 3 } else { levels + 2 };
+        c.push((i + 2, 1, next, 0));
+        c.push((i + 2, 0, next, 0));
+    }
+    patch(&o, &c)
+}
+
+/// The size causes are mode-independent, and their patches are large (a debug build takes seconds per mode): each
+/// runs in hvcc mode only; queue_tests.rs's `share74_flat_bound_still_refused` runs the flat bound in pdlang mode.
+#[test]
+fn the_fully_expanded_program_past_its_limit_names_the_box_being_lowered() {
+    // 2^20 = 1048576 prints flat, past MAX_QUEUE_FLAT_STMTS.
+    let e = refusal(&doubling_chain(20), CompatMode::Hvcc);
+    assert!(e.contains(QUEUE_FLAT_STMTS_REFUSAL), "{}", e);
+    assert!(e.starts_with("control: `"), "{}", e);
+}
+
+#[test]
+fn the_emitted_program_past_its_limit_names_its_largest_body_and_counts() {
+    // metro -> [t b b] -> two 250-outlet triggers, both into each of 250 210-outlet triggers -> one print: each
+    // second-level trigger is a body shared by two callers, together over MAX_QUEUE_STMTS.
+    let (k, w) = (250, 210);
+    let bs = |n: usize| vec!["b"; n].join(" ");
+    let mut o = objs(&[
+        "obj 10 10 loadbang",
+        "obj 10 40 metro 100",
+        "obj 10 60 t b b",
+    ]);
+    o.push(format!("obj 10 70 t {}", bs(k)));
+    o.push(format!("obj 10 80 t {}", bs(k)));
+    o.push("obj 10 90 print S".into());
+    o.extend((0..k).map(|i| format!("obj 10 {} t {}", 100 + i, bs(w))));
+    let mut c = vec![(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0), (2, 1, 4, 0)];
+    c.extend((0..k).map(|i| (3, i, 6 + i, 0)));
+    c.extend((0..k).map(|i| (4, i, 6 + i, 0)));
+    c.extend((0..k).flat_map(|i| (0..w).map(move |j| (6 + i, j, 5, 0))));
+    let e = refusal(&patch(&o, &c), CompatMode::Hvcc);
+    assert!(e.contains(QUEUE_STMTS_REFUSAL), "{}", e);
+    assert!(
+        e.contains("after sharing repeated bodies; the largest is a body shared by its callers"),
+        "{}",
+        e
+    );
+    assert!(e.contains("(inside `metro`, node 1)"), "{}", e);
+}
+
+#[test]
+fn a_dispatch_target_past_its_limit_names_the_delay_that_needs_it() {
+    // loadbang -> 257 `del` boxes -> one print: one target per delay.
+    let mut o = objs(&["obj 10 10 loadbang", "obj 10 40 print D"]);
+    o.extend((0..257).map(|i| format!("obj 10 {} del {}", 70 + i, 10 + i)));
+    let mut c: Vec<_> = (0..257).map(|i| (0, 0, 2 + i, 0)).collect();
+    c.extend((0..257).map(|i| (2 + i, 0, 1, 0)));
+    let pd = patch(&o, &c);
+    for m in MODES {
+        let e = refusal(&pd, m);
+        assert!(
+            e.contains(&format!(
+                "`del` (node {}): {}",
+                1 + MAX_QUEUE_TARGETS,
+                QUEUE_TARGETS_REFUSAL
+            )),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn an_unbounded_feedback_loop_is_a_loop_refusal_at_its_box() {
+    // metro -> f -> + 1 -> back into f's left inlet: Pd recurses until its stack overflows.
+    let pd = patch(
+        &objs(&[
+            "obj 10 10 loadbang",
+            "obj 10 40 metro 100",
+            "obj 10 70 f",
+            "obj 10 100 + 1",
+            "obj 10 130 print F",
+        ]),
+        &[
+            (0, 0, 1, 0),
+            (1, 0, 2, 0),
+            (2, 0, 3, 0),
+            (3, 0, 2, 0),
+            (2, 0, 4, 0),
+        ],
+    );
+    for m in MODES {
+        let e = refusal(&pd, m);
+        assert!(
+            e.contains(&format!("`+` (node 3): {}", QUEUE_LOOP_REFUSAL)),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+/// metro -> T0 [t b b]: right -> [0( -> F's right inlet (the count restarts at a constant); left -> T1 [t b b];
+/// T1 right -> F (bang) x [+ 1]; F -> [moses 2] left -> [t b] -> T1 again (a bang, the same message); T1 left ->
+/// print, after the recursion. Pd runs T1 twice per tick.
+fn bang_loop() -> String {
+    patch(
+        &objs(&[
+            "obj 10 10 loadbang",
+            "obj 10 40 metro 100",
+            "obj 10 70 t b b",
+            "msg 100 70 0",
+            "obj 10 100 t b b",
+            "obj 10 130 f",
+            "obj 10 160 + 1",
+            "obj 10 190 moses 2",
+            "obj 10 220 t b",
+            "obj 10 250 print L",
+        ]),
+        &[
+            (0, 0, 1, 0),
+            (1, 0, 2, 0),
+            (2, 1, 3, 0),
+            (3, 0, 5, 1),
+            (2, 0, 4, 0),
+            (4, 1, 5, 0),
+            (5, 0, 6, 0),
+            (6, 0, 5, 1),
+            (5, 0, 7, 0),
+            (7, 0, 8, 0),
+            (8, 0, 4, 0),
+            (4, 0, 9, 0),
+        ],
+    )
+}
+
+#[test]
+fn a_loop_that_recurses_before_its_last_step_is_a_loop_refusal_at_its_header() {
+    // The loop path tries a loop at T1; the print after the recursion makes it a non-tail one. With the loop path
+    // off, the counter (a cell the simulator reads as a run-time value) never ends the unrolling: the depth cause.
+    for m in MODES {
+        let e = refusal(&bang_loop(), m);
+        assert!(
+            e.contains(&format!("`t` (node 4): {}", QUEUE_LOOP_REFUSAL)),
+            "{:?}: {}",
+            m,
+            e
+        );
+        let e = refusal_loops(&bang_loop(), m, Some(false));
+        assert!(e.contains(QUEUE_DEPTH_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+#[test]
+fn a_chain_past_the_depth_limit_is_a_depth_refusal_with_no_loop_named() {
+    // metro -> 300 distinct `t b` in a row -> print.
+    let mut o = objs(&["obj 10 10 loadbang", "obj 10 40 metro 100"]);
+    o.extend((0..300).map(|i| format!("obj 10 {} t b", 70 + i)));
+    o.push("obj 10 9 print C".into());
+    let mut c = vec![(0, 0, 1, 0), (1, 0, 2, 0)];
+    c.extend((0..300).map(|i| (2 + i, 0, 3 + i, 0)));
+    let pd = patch(&o, &c);
+    for m in MODES {
+        let e = refusal(&pd, m);
+        assert!(
+            e.contains(&format!(
+                "`t` (node {}): {}: a very long chain of boxes",
+                if m == CompatMode::Hvcc { 254 } else { 255 },
+                QUEUE_DEPTH_REFUSAL
+            )),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn a_loop_the_queue_cannot_bound_is_a_depth_refusal_naming_the_box_it_reenters() {
+    // metro -> random 10 -> f -> sel 5: a 5 draws again (Pd ends the loop at the first other draw).
+    let pd = patch(
+        &objs(&[
+            "obj 10 10 loadbang",
+            "obj 10 40 metro 100",
+            "obj 10 70 random 10",
+            "obj 10 100 f",
+            "obj 10 130 sel 5",
+            "obj 10 160 print R",
+        ]),
+        &[
+            (0, 0, 1, 0),
+            (1, 0, 2, 0),
+            (2, 0, 3, 0),
+            (3, 0, 4, 0),
+            (4, 0, 2, 0),
+            (4, 1, 5, 0),
+        ],
+    );
+    for m in MODES {
+        let e = refusal(&pd, m);
+        assert!(e.contains(QUEUE_DEPTH_REFUSAL), "{:?}: {}", m, e);
+        assert!(
+            e.contains("a synchronous message loop through `random` (node 2), entered "),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
+#[test]
+fn an_expansion_past_its_limit_names_the_box_it_stopped_at() {
+    let mut o = objs(&[
+        "obj 10 10 loadbang",
+        "obj 10 40 metro 100",
+        "obj 10 70 print V",
+    ]);
+    o.extend((0..=MAX_EXPAND_ROUNDS).map(|i| format!("obj 10 {} f", 100 + i)));
+    let e = refusal(&patch(&o, &[(0, 0, 1, 0), (1, 0, 2, 0)]), CompatMode::Hvcc);
+    assert!(
+        e.contains(&format!(
+            "`f` (node {}): {}",
+            2 + MAX_EXPAND_ROUNDS,
+            QUEUE_EXPAND_REFUSAL
+        )),
+        "{}",
+        e
+    );
+}

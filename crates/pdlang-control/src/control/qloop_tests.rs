@@ -7,7 +7,7 @@
 //! - loop counts N = 0, 1, 8 give `C: 0` .. `C: N-1` ascending (the counting loop's output);
 //! - a `Recur` nested in an `If` then-arm is accepted ([`body_tail_recur_ok`]);
 //! - a NON-tail recursion (a statement after the recursive send on its path) is refused with
-//!   [`QUEUE_SIZE_REFUSAL`];
+//!   [`super::host::QUEUE_LOOP_REFUSAL`];
 //! - each flat-body analysis of work point 3 (t4, timed, range, pipebound, rule_t) refuses a plan body holding a
 //!   `Loop` with its own named message (test-only: no real plan reaches them with a loop), and the pending-slot
 //!   bound (bounds) refuses, by name, a loop whose body enqueues a delivery and accepts one that does not.
@@ -138,10 +138,14 @@ fn a_non_tail_recursion_is_refused() {
     ];
     assert!(!body_tail_recur_ok(&if_not_last));
 
-    // The refusal the queue raises for such a loop is the unchanged size refusal.
-    assert_eq!(
-        QUEUE_SIZE_REFUSAL,
-        "the run-time control queue dispatch program is too large (or a synchronous message loop)"
+    // The refusal the queue raises for such a loop names it as a loop, not a size.
+    let t = super::host::QUEUE_LOOP_REFUSAL;
+    assert!(
+        t.contains("run-time control queue")
+            && t.contains("synchronous message loop")
+            && t.contains("before its last step"),
+        "{}",
+        t
     );
 }
 

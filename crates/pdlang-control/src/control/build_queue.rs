@@ -1,5 +1,6 @@
 //! Shared dispatch bodies and `build_queue`, the run-time queue path's entry point.
 
+use super::host::{QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL};
 use super::symvals::makefilename::{
     is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
 };
@@ -21,9 +22,13 @@ use super::{
     HOST_MAX_FLOATS, HOST_NODES, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
     MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_DELAY_SLOTS_MAX, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL,
     PEND_WALK_CAP_PD, QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_SIZE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
-    SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL,
+    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
+
+#[cfg(test)]
+#[path = "qsize_causes_tests.rs"]
+mod qsize_causes_tests;
 
 // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
 //
@@ -246,6 +251,68 @@ pub(super) fn qsize(b: &[QStmt]) -> usize {
             _ => 1,
         })
         .sum()
+}
+
+/// [`QUEUE_STMTS_REFUSAL`] for a program of `total` statements whose target `k` has `sizes[k]` and whose shared body
+/// `j` (of the node `procs[j].0`) has `procs[j].1` (empty for a program with no shared body). It names the box of
+/// the largest body (a target's delay object, else the target's kind; a shared body's node), its size, the count and
+/// the limit.
+fn stmts_refusal(
+    sim: &QSim,
+    sizes: &[usize],
+    procs: &[(Option<usize>, usize)],
+    total: usize,
+) -> String {
+    let (k, big) = sizes
+        .iter()
+        .copied()
+        .enumerate()
+        .max_by_key(|(k, n)| (*n, std::cmp::Reverse(*k)))
+        .unwrap_or((0, 0));
+    let pbig = procs
+        .iter()
+        .copied()
+        .enumerate()
+        .max_by_key(|(j, (_, n))| (*n, std::cmp::Reverse(*j)));
+    let counted = if procs.is_empty() {
+        format!("{}", total)
+    } else {
+        format!("{} after sharing repeated bodies", total)
+    };
+    if let Some((_, (node, n))) = pbig.filter(|(_, (_, n))| *n > big) {
+        let what = format!(
+            "{} ({}; the largest is a body shared by its callers, {} statements, at this box)",
+            QUEUE_STMTS_REFUSAL, counted, n
+        );
+        return match node {
+            Some(node) => sim.box_err(node, &what),
+            None => format!("control: {}", what),
+        };
+    }
+    let what = format!(
+        "{} ({}; the largest dispatch target has {}",
+        QUEUE_STMTS_REFUSAL, counted, big
+    );
+    let t = sim.targets.get(k);
+    let origin = t
+        .and_then(|t| t.delay)
+        .and_then(|d| sim.delays.get(d as usize));
+    match (origin, t) {
+        (Some(d), _) => sim.box_err(d.origin, &format!("{}, this box's timer)", what)),
+        (None, Some(t)) if t.host.is_some() => {
+            format!("control: {}, a host receiver's)", what)
+        }
+        (None, Some(t)) if t.env.is_some() => format!("control: {}, an `env~` outlet's)", what),
+        _ => format!("control: {})", what),
+    }
+}
+
+/// [`QUEUE_TARGETS_REFUSAL`] at the box whose dispatch target would pass `MAX_QUEUE_TARGETS`.
+pub(super) fn targets_refusal(n: Option<&Node>) -> String {
+    match n {
+        Some(n) => cerr(n, QUEUE_TARGETS_REFUSAL),
+        None => format!("control: {}", QUEUE_TARGETS_REFUSAL),
+    }
 }
 
 fn count_calls(b: &[QStmt], sites: &mut [u32]) {
@@ -529,7 +596,8 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
     if !outlined.iter().any(|x| *x) {
         // No shared body: the flat program, bounded exactly as before cycle 74.
         if s0.nstmt > MAX_QUEUE_STMTS {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            let sizes: Vec<usize> = s0.targets.iter().map(|t| qsize(&t.body)).collect();
+            return Err(stmts_refusal(s0, &sizes, &[], s0.nstmt));
         }
         // the check below still runs: every call inlined must give the flat body
         let mut fin = vec![None; np];
@@ -602,7 +670,14 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
     let size: usize = sb.iter().map(|(b, _)| qsize(b)).sum::<usize>()
         + out_procs.iter().map(|q| qsize(&q.body)).sum::<usize>();
     if size > MAX_QUEUE_STMTS {
-        return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+        let sizes: Vec<usize> = sb.iter().map(|(b, _)| qsize(b)).collect();
+        let memo = s1.memo.as_ref().expect("memo");
+        let psizes: Vec<(Option<usize>, usize)> = ids
+            .iter()
+            .zip(&out_procs)
+            .map(|(p, q)| (memo.proc_node(*p), qsize(&q.body)))
+            .collect();
+        return Err(stmts_refusal(s1, &sizes, &psizes, size));
     }
     Ok(SharedPlan {
         sbodies: sb.into_iter().map(Some).collect(),
@@ -1845,7 +1920,10 @@ fn bq_host_targets(
         let k0 = if host_events.contains(name) { 0 } else { 1 };
         for k in k0..=HOST_MAX_FLOATS {
             if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+                return Err(format!(
+                    "control: host receiver `{}`: {}",
+                    name, QUEUE_TARGETS_REFUSAL
+                ));
             }
             sim.nloc = 0;
             let mut body = Vec::new();
@@ -1905,7 +1983,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
                 env_args(n)?
             };
             if sim.targets.len() >= MAX_QUEUE_TARGETS {
-                return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+                return Err(targets_refusal(Some(n)));
             }
             sim.nloc = 0;
             let mut body = Vec::new();
@@ -1942,7 +2020,7 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
     let mut snaps: Vec<QSnap> = Vec::new();
     for node in snapshot_signal_order(p, snap_nodes) {
         if sim.targets.len() >= MAX_QUEUE_TARGETS {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            return Err(targets_refusal(p.node(node)));
         }
         sim.nloc = 0;
         let mut body = Vec::new();
@@ -1994,7 +2072,7 @@ fn bq_thr_targets(sim: &mut QSim, thr_nodes: &[&Node]) -> Result<(), String> {
     let mut thrs: Vec<crate::control::QThr> = Vec::new();
     for node in snapshot_signal_order(p, thr_nodes) {
         if sim.targets.len() >= MAX_QUEUE_TARGETS {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            return Err(targets_refusal(p.node(node)));
         }
         let cell = *sim.thr_cell.get(&node).expect("threshold~ cell");
         sim.nloc = 0;
@@ -2031,7 +2109,7 @@ fn bq_tabpd_targets(sim: &mut QSim, tabpd_nodes: &[(usize, u32)]) -> Result<(), 
     let mut tabpd: Vec<crate::control::QTabDone> = Vec::new();
     for &(node, cell) in tabpd_nodes {
         if sim.targets.len() >= MAX_QUEUE_TARGETS {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            return Err(targets_refusal(sim.p.node(node)));
         }
         sim.nloc = 0;
         let mut body = Vec::new();
@@ -2071,7 +2149,7 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
             continue;
         }
         if sim.targets.len() >= MAX_QUEUE_TARGETS {
-            return Err(format!("control: {}", QUEUE_SIZE_REFUSAL));
+            return Err(targets_refusal(Some(node)));
         }
         sim.nloc = 0;
         let mut body = Vec::new();

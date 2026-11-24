@@ -41,9 +41,38 @@ pub(crate) const QUEUE_PERIOD_REFUSAL: &str =
 /// Cycle 46: host-fed receivers.
 pub(crate) const QUEUE_HOST_REFUSAL: &str =
     "host / runtime input is outside the run-time control queue (cycle 46)";
-/// Cycle 46: the generated dispatch program is too large / a synchronous loop.
-pub(crate) const QUEUE_SIZE_REFUSAL: &str =
-    "the run-time control queue dispatch program is too large (or a synchronous message loop)";
+// The run-time control queue's size and loop refusals, one per cause. Each keeps "run-time control queue" so a reader
+// can tell the route, and names its limit with the number (`qsize_causes_tests.rs` checks each number against the
+// constant it reads: `MAX_QUEUE_FLAT_STMTS`, `MAX_QUEUE_STMTS`, `MAX_QUEUE_TARGETS` in params.rs, `MAX_DEPTH` in
+// sim.rs, `MAX_EXPAND_ROUNDS` in queue_libs.rs).
+/// The fully expanded (flat) dispatch program, which the analyses walk, grows past `MAX_QUEUE_FLAT_STMTS` while the
+/// queue lowers the box the error names.
+pub(crate) const QUEUE_FLAT_STMTS_REFUSAL: &str =
+    "the run-time control queue's fully expanded dispatch program would need more than 1000000 statements here";
+/// The emitted program (every dispatch body plus every shared body) is over `MAX_QUEUE_STMTS`; the site appends
+/// the count and the largest dispatch target.
+pub(crate) const QUEUE_STMTS_REFUSAL: &str =
+    "the run-time control queue's dispatch program would need more than 50000 statements";
+/// A new dispatch target past `MAX_QUEUE_TARGETS`, at the box (or host receiver) that needs it.
+pub(crate) const QUEUE_TARGETS_REFUSAL: &str =
+    "the run-time control queue would need more than 256 dispatch targets (one per delay and message shape, host \
+     receiver and float count, env~ / snapshot~ / threshold~ / tabplay~ / bang~ outlet and external clock)";
+/// A synchronous message loop through the named box that the queue cannot emit as a bounded tail loop: its body
+/// recurses other than as its last step, or to an enclosing loop's header, or (with the loop path off) re-enters a
+/// send still being built.
+pub(crate) const QUEUE_LOOP_REFUSAL: &str =
+    "a synchronous message loop through this box on the run-time control queue that is not a bounded tail loop (it \
+     re-enters this box before its last step, or re-enters an enclosing loop)";
+/// One message's chain of boxes nested past `MAX_DEPTH`; the site (`QSim::depth_refusal`) appends the synchronous
+/// message loop it found on the chain, or "a very long chain of boxes, or ..." when no box repeats.
+pub(crate) const QUEUE_DEPTH_REFUSAL: &str =
+    "the run-time control queue's message chain is nested more than 256 boxes deep here";
+/// The name `control.rs` still re-exports, an alias of [`QUEUE_STMTS_REFUSAL`]; no refusal is raised with it (each
+/// cause above has its own text), only `params.rs`'s list of queue refusals reads it.
+pub(crate) const QUEUE_SIZE_REFUSAL: &str = QUEUE_STMTS_REFUSAL;
+/// The library / value-object expansion of the queue path did not finish within `MAX_EXPAND_ROUNDS`.
+pub(crate) const QUEUE_EXPAND_REFUSAL: &str =
+    "the run-time control queue expands more than 10000 library and value boxes (a self-expanding abstraction?)";
 /// Cycle 46: a symbol into `__var` / an abstraction arg pdlang does not verify.
 pub(crate) const QUEUE_VALUE_REFUSAL: &str =
     "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";

@@ -1,5 +1,6 @@
 //! Run-time queue path: libs/pd abstraction templates and the queue expansion.
 
+use super::host::QUEUE_EXPAND_REFUSAL;
 use super::pd_symbol_tmpl;
 use super::{
     bng_names_empty, cerr, expansion_mode, is_midi_in_obj, is_value_obj, midi_lib,
@@ -7,8 +8,11 @@ use super::{
     queue_tabread, queue_tabwrite, table_defs, tgl_names_empty, uses_control_tables, Arg, Edge,
     HashMap, Node, NodeKind, Patch, SynOrigin, TObj, Tmpl, LIB_BANG, LIB_DEL, LIB_DELAY, LIB_LINE,
     LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
-    QUEUE_SIZE_REFUSAL,
 };
+
+/// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
+/// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
+pub(crate) const MAX_EXPAND_ROUNDS: usize = 10_000;
 
 // ---- the queue path: libs/pd abstractions -----------------------------------------
 
@@ -312,8 +316,8 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             None => return Ok((p, meta, origin)),
         };
         rounds += 1;
-        if rounds > 10_000 {
-            return Err(cerr(&x, QUEUE_SIZE_REFUSAL));
+        if rounds > MAX_EXPAND_ROUNDS {
+            return Err(cerr(&x, QUEUE_EXPAND_REFUSAL));
         }
         // Cycle 117 (w2-pdmetro, D2): a pd-mode `metro` is Pd's (`pdmetro.rs`); a symbol period keeps hvcc's text.
         let pd_metro = (x.name == "metro" && p.compat.follows_pd())
