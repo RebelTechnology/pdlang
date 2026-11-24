@@ -236,9 +236,21 @@ fn lowers_in_pd_modes_and_is_refused_in_hvcc_mode() {
         let e = refusal_with(&text, CompatMode::Hvcc, precision, host);
         assert_eq!(e, HVCC_REFUSAL, "{precision:?} {host}");
     }
-    // An unconnected `log~` is refused in hvcc mode as before, and accepted (it computes nothing) in the pd modes.
+    // An unconnected `log~` is dropped in hvcc mode with a `dropped-box` warning, and accepted (it computes nothing) in
+    // the pd modes.
     let lone = "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~ 2;\n#X obj 0 0 sig~ 0;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n";
-    assert!(refusal(lone, CompatMode::Hvcc).contains("class `log~`"));
+    let ctx = Context::create();
+    let (r, w) = pdlang_control::control::warn::collect(|| {
+        build(
+            &ctx,
+            &request(lone, CompatMode::Hvcc, Precision::Double, false),
+            |_, _| -> Result<(), ()> { Ok(()) },
+        )
+        .is_ok()
+    });
+    assert!(r, "hvcc mode drops the lone `log~`");
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].name, pdlang_control::control::warn::DROPPED_BOX);
     for mode in PD_MODES {
         let ctx = Context::create();
         assert!(build(

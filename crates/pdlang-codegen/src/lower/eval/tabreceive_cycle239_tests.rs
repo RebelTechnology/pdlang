@@ -261,7 +261,12 @@ fn each_unlowered_shape_is_refused_naming_tabreceive() {
         // (A `tabsend~` is lowered over the table: tabsend_cycle240_tests.rs holds its shapes, the second writer's.)
         (
             "a soundfiler may load it",
-            shape("tt", "#X obj 0 0 soundfiler;\n", ""),
+            // (Its outlet connected: an unconnected one is dropped, it has no effect without input.)
+            shape(
+                "tt",
+                "#X obj 0 0 soundfiler;\n#X obj 0 0 print n;\n",
+                "#X connect 2 0 3 0;\n",
+            ),
             "`soundfiler` may load it",
         ),
         (
