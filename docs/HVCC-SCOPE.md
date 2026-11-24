@@ -158,13 +158,16 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    `poly 64 1`, `poly` and `poly 3` with fewer arguments, two boxes, one inside an abstraction used twice, one fed from
    host parameters and an event) are gated against hvcc's own traces in `paramvec`; the libpd and pdlang modes refuse
    the box as before. A host-fed `poly` whose patch also sends `clear` from a host event is refused by the run-time
-   queue as too large ("dispatch program is too large", inside `tabwrite`); with `stop` only, or load-driven, it
-   builds. The notes that follow
+   queue ("the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message
+   loop through `f` (node 7340037), entered 48 times, that the queue cannot bound (inside `tabwrite`, node 6291467)":
+   poly.pd's `Clear` counting loop is unrolled, `docs/DESIGN-control-runtime.md` section 86); with `stop` only, or
+   load-driven, it builds. The notes that follow
    are the measurements that led there. The counting loop is measured, not lowered
    (`harness/testdata/polycount-cycle223/`): fed at load with no signal consumer it already passes (the static
    schedule simulates the finite recursion, `pc223a`-`d`); fed from a host parameter, or into a `sig~`
-   (`pc223e`-`i`), the queue refuses it ("the run-time control queue dispatch program is too large (or a
-   synchronous message loop)", on `<` and on the `spigot`'s `@hv __if`) in every mode, pd modes included. The
+   (`pc223e`-`i`), the queue refused it in every mode, pd modes included, on `<` and on the `spigot`'s `@hv __if`;
+   with the loop path forced off it still does, with the depth cause ("the run-time control queue's message chain is
+   nested more than 256 boxes deep here", `qloop_real_tests.rs`). The
    queue's simulator (`QSim::send_inner`, `MAX_DEPTH`) unrolls a send chain symbolically and its memoised pass
    treats a send that reaches its own key as an internal error, so the loop needs a recursive procedure call
    or a loop statement in `QStmt` plus a change in the simulator (`qsim.rs`) and the statement set (`queue.rs`). hvcc runs the loop as plain C recursion (`cIf_<spigot>_sendMessage` -> right outlet to the
@@ -198,7 +201,7 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    and `QStmt::Recur(vals)` in `queue.rs` with the reference-machine semantics (a `Recur` rebinds the carried-float
    locals and jumps to the loop header, a `Recur`-less path falls out), the simulator's active-key cycle detection
    and tail-position proof (`qsim.rs` `send_loop` / `body_tail_recur_ok`, gated off by `QSim::allow_loops` so every
-   real patch keeps its `QUEUE_SIZE_REFUSAL`), the flat-body analyses' loop handling (the `build_queue.rs` structural
+   real patch keeps its loop / depth refusal), the flat-body analyses' loop handling (the `build_queue.rs` structural
    transforms reason over a loop; `bounds.rs` / `t4.rs` / `timed.rs` / `range.rs` / `pipebound.rs` / `rule_t.rs`
    refuse a loop with a message naming each, since their fixed points assume a finite body), and the codegen error
    (no IR: `queue_gen.rs` / `queue_init.rs`). Proven by `control/qloop_tests.rs` on hand-built plans (N = 0, 1, 8
@@ -274,9 +277,12 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
      control path (front-end territory, outside w1-poly-splice's owned files) plus a same-instance `$0` match. Size:
      comparable to shape B (cycles 229-230).
    - **Shape D — the voice-scan spigot loop** (1 `@hv __if` refusal): the per-voice scan fans a `spigot`-gated message
-     loop across the N voices into a dispatch program that exceeds `MAX_QUEUE_STMTS` (50_000, `params.rs`), reported
-     as "the run-time control queue dispatch program is too large (or a synchronous message loop)" on the `spigot`'s
-     `@hv __if` (node 8388663). This is NOT the counting-loop shape the A3 loop path folds (that path is gated to the
+     loop across the N voices, reported then with the single size-or-loop text on the `spigot`'s `@hv __if` (node
+     8388663). With the causes split, the poly probes that still meet it (`harness/testdata/poly-cycle273/probes/`
+     `p275g_clear`, hvcc mode) read "the run-time control queue's message chain is nested more than 256 boxes deep
+     here: a synchronous message loop through `f` (node 5242885), entered 46 times, that the queue cannot bound
+     (inside `spigot`, node 4194314)": an unrolled loop, not `MAX_QUEUE_STMTS` (`docs/DESIGN-control-runtime.md`
+     section 86). This is NOT the counting-loop shape the A3 loop path folds (that path is gated to the
      WIDENED `pd count` shape only, `qsim.rs` `send_loop`, `qloop_real_tests.rs`); poly's voice scan is a different
      synchronous spigot fan-out that inlines and blows past the cap. Folding it needs a new loop / outline recognition
      (a spigot-gated fan-out across a bounded voice count). Size: comparable to shape A (cycles 223-228). The two

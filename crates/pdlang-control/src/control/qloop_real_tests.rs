@@ -5,7 +5,8 @@
 //! - On every real build the loop path is on but gated to the WIDENED poly counting-loop shape
 //!   ([`super::qsim::QSim::send_loop`]), so every `pc223*` probe that reaches the queue builds a queue plan holding
 //!   a [`QStmt::Loop`]. A unit test can force the path OFF ([`super::build_queue::LOOPS_TEST`] = `Some(false)`), and
-//!   then the queue refuses every such probe with [`QUEUE_SIZE_REFUSAL`], as `pdlang dev queue-diag` reports with
+//!   then the queue refuses every such probe with [`super::host::QUEUE_DEPTH_REFUSAL`] (the loop unrolled past
+//!   `MAX_DEPTH`), as `pdlang dev queue-diag` reports with
 //!   the switch off.
 //! - The `*_print` probes' reference-machine trace is their hvcc golden (`*.golden.txt`): `C: 0` .. `C: N-1`
 //!   ascending per count. The `sig~` probes end with the last count in the `sig~` cell.

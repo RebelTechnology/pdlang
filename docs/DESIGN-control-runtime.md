@@ -1721,7 +1721,7 @@ census). All three rules are on the run-time queue only; every static / timed pa
    unfused and 1 ulp off at phase 0.6: hvcc's generated C fuses the polynomial's two `+~` into `__hv_fma_f` = `fmaf` on
    native (HvUtils.h:262; emcc unfused); corrected from the hvcc-only check before any pdlang run.
 5. **Honest limits / next.** FascinationMachine is still 0 of 5 (`census_step4b.txt`): I stops at the queue-size limit
-   (`dispatch program is too large`), II at the `pipe` 8-slot bound, III at `vcf~` (also V: 2 of 5, 5 boxes), IV at
+   (then one text for every size and loop cause; section 86 splits them), II at the `pipe` 8-slot bound, III at `vcf~` (also V: 2 of 5, 5 boxes), IV at
    `tonic`'s arrays, V at `s~` in a signal sub-patch (behind it `vcf~` and `@hv __random`). A run-time phase VALUE (a
    parameter straight into the phase inlet), a lop~ / hip~ whose cutoff is driven only on a non-parameter queue route,
    and `phasor~`'s phase inlet are not lowered.
@@ -3771,8 +3771,11 @@ to A or B:
   are reached once the writes resolve.
 
 - **Shape D — the voice-scan spigot loop.** The per-voice scan fans a `spigot`-gated message loop across the N voices.
-  The queue expands it into a dispatch program that exceeds `MAX_QUEUE_STMTS` (50_000, `params.rs`), refused as "the
-  run-time control queue dispatch program is too large (or a synchronous message loop)" on the `spigot`'s `@hv __if`.
+  It was refused with the single size-or-loop text of then on the `spigot`'s `@hv __if`. With the causes split
+  (section 86) the poly probes that still meet it (`harness/testdata/poly-cycle273/probes/` `p275g_clear`,
+  `p275m_fanout`, `p275n_makenote`, hvcc mode) show it is the depth cause, not `MAX_QUEUE_STMTS`: "the run-time control
+  queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `f` (node
+  5242885), entered 46 times, that the queue cannot bound (inside `spigot`, node 4194314)".
   This is NOT the counting-loop shape the A3 loop path folds: `qsim.rs` `send_loop` is gated to the WIDENED `pd count`
   shape only (`qloop_real_tests.rs`), where the count folds to constants and widens into a `QStmt::Loop`. poly's voice
   scan is a different synchronous spigot fan-out that does not match that shape, so it inlines and blows past the cap.
@@ -4044,8 +4047,8 @@ canvas. The cells and the expansion are unchanged.
 
 **poly.pd.** With the predicate lifted, `queue-diag --all -fcompat=hvcc` of poly.pd spliced into test-poly.pd as the
 user abstraction `polyx` lists nothing (`queue: OK`, 4892 flat statements, 573 shared, 20 procs; also with `polyx 64
-1`). On the base the same command lists the twelve `tabwrite` refusals and then shape D's `@hv __if` "dispatch program
-too large" on the `spigot` (node 8388663); that last refusal is listed only after `--all` removed the twelve refused
+1`). On the base the same command lists the twelve `tabwrite` refusals and then shape D's `@hv __if` size-or-loop
+refusal on the `spigot` (node 8388663); that last refusal is listed only after `--all` removed the twelve refused
 `tabwrite` boxes, and it does not reproduce once they lower, so shape D is not a limit of the queue as it stands.
 The spliced abstraction also prints hvcc's trace on test-poly.pd (11 lines): pdlang native and wasm vs hvcc native and
 emcc, line for line (`param_vectors --traces`).
@@ -4123,7 +4126,7 @@ message sees state half updated. The program of a send is generated once and sha
 follow a path that depends on how far an output has got. The walk keeps the set of polys whose outputs it is inside;
 any message that reaches one of them (a float, a list, `stop`, `clear`, `steal`, a velocity into the right inlet) is
 refused by `PD_POLY_REENTER_REFUSAL`. A float of the same shape into the same inlet is caught first by the queue's own
-synchronous-loop check (`QUEUE_SIZE_REFUSAL`, naming the poly); the unit tests accept either text for that case and pin
+synchronous-loop check (the loop or depth cause of section 86, naming the poly); the unit tests accept either text for that case and pin
 the by-name one for every other path.
 
 **Refused**, each naming `poly` and pinned in `control/poly_tests.rs`: a voice count past 16 (`PD_POLY_CAP_REFUSAL`); a
@@ -4279,5 +4282,89 @@ inlet, the right-inlet refusals (host float, host message box, delayed message, 
 unchanged `list append` / `list split` and hvcc-mode texts and the other `__list` types' queue refusal. p279h also
 measures that a host-fed `route all`, `t a a a` and `route 0 1 2` lower and run (design of `clone`, `docs/DESIGN-clone.md`
 3.1).
+
+## 86. The run-time control queue's size and loop refusals, by cause (G6)
+
+**The causes.** The queue used to raise one text for every size or loop limit ("the run-time control queue dispatch
+program is too large (or a synchronous message loop)"). Each cause now has its own text (`host.rs`), raised at the box
+that tripped it, with its limit's number (`qsize_causes_tests.rs` checks each number against the constant):
+
+| Cause | Constant (limit) | Raised in | Text (after `control: `box` (node N): `) |
+|---|---|---|---|
+| fully expanded program | `QUEUE_FLAT_STMTS_REFUSAL` (`MAX_QUEUE_FLAT_STMTS` 1 000 000) | `QSim::push`, named by `send_plain_err` at the innermost box | the run-time control queue's fully expanded dispatch program would need more than 1000000 statements here |
+| emitted program | `QUEUE_STMTS_REFUSAL` (`MAX_QUEUE_STMTS` 50 000) | `share_plan` (flat and shared) | ... would need more than 50000 statements (N [after sharing repeated bodies]; the largest ...): names the largest dispatch target's delay box, or the box of the largest shared body |
+| dispatch targets | `QUEUE_TARGETS_REFUSAL` (`MAX_QUEUE_TARGETS` 256) | `QSim::target` (delays), the host / `env~` / `snapshot~` / `threshold~` / `tabplay~` / `bang~` target builders, `ext_q.rs` (external clocks) | the run-time control queue would need more than 256 dispatch targets (one per delay and message shape, host receiver and float count, env~ / snapshot~ / threshold~ / tabplay~ / bang~ outlet and external clock); a host receiver reads `host receiver `NAME`: ...` |
+| a loop that is not a bounded tail loop | `QUEUE_LOOP_REFUSAL` | `QSim::send_loop` (a recursion before the last step, or into an enclosing loop's header); the memoised pass meeting a send still being built | a synchronous message loop through this box on the run-time control queue that is not a bounded tail loop (it re-enters this box before its last step, or re-enters an enclosing loop) |
+| nesting depth | `QUEUE_DEPTH_REFUSAL` (`MAX_DEPTH` 256, `sim.rs`) | `QSim::send_inner` (`depth_refusal`) | the run-time control queue's message chain is nested more than 256 boxes deep here: a synchronous message loop through `X` (node N), entered K times, that the queue cannot bound -- or, when no box repeats on the chain: a very long chain of boxes, or a synchronous message loop the queue cannot bound |
+| library expansion | `QUEUE_EXPAND_REFUSAL` (`MAX_EXPAND_ROUNDS` 10 000, `queue_libs.rs`) | `expand_queue` | the run-time control queue expands more than 10000 library and value boxes (a self-expanding abstraction?) |
+
+`depth_refusal` reads the send path from `QSim::active` (every send on a real build is a loop-header candidate) and names
+the box entered most often, as the user's object (`SynOrigin`). The memoised pass's own re-entry check (`send_inner`'s
+busy key) is reached only once the flat pass ended the same recursion, which a run-time counter never lets it do
+(`qsize_causes_tests.rs`, `a_loop_that_recurses_before_its_last_step_...`, measures the depth cause with the loop path
+off), so it shares the loop text. `dev queue-diag` prints the new texts unchanged.
+
+**The three PatchLibrary reproducers** (release builds, `dev queue-diag -fcompat=<mode>`; the `_Lich_Polysequencer` copy
+has line 1453 `s time x2` edited to `s time`). Every one of the nine (patch, mode) refusals is the DEPTH cause: no
+size limit is near (the flat program at the trip holds 495 to 76 168 statements of 1 000 000; at most a few dozen
+targets of 256). The program does not grow wide; a synchronous message loop is unrolled, one copy of its body per
+nesting level, until the chain is 256 boxes deep. Raising the size caps cannot help, and raising `MAX_DEPTH` only
+unrolls further (each header candidate on the path re-runs its attempt as the chain deepens: 257 to 1028 failed
+attempts per compile here), which is the minutes-long compile seen with the caps raised x10.
+
+| Patch, mode | Refused at | Loop (entered, flat statements at the trip) | base / branch wall s |
+|---|---|---|---|
+| `PolySequer` (edited) libpd, pdlang | `>` inside `i` (84) | `until` (83), 37 times, 76 168 | 1.17 / 1.18 |
+| same, hvcc | `@hv __floor` inside `random` (70) | `until` (67), 36 times, 9 431 | 0.55 / 0.55 |
+| `ChiptuneGroovebox_v2` libpd, pdlang | `+` (6291465) | `f` (6291458), 43 times, 31 094 | 0.44 / 0.45 |
+| same, hvcc | `+` (6291465) | `f` (6291458), 29 times, 14 929 | 0.11 / 0.11 |
+| `laserdave-karl` libpd, pdlang | `@hv __var` inside `f` (1048590) | `f` (1048590), 79 times, 660 | 0.014 / 0.014 |
+| same, hvcc | `@hv __switchcase` inside `sel` (1048619) | `f` (1048590), 20 times, 495 | 0.015 / 0.015 |
+
+Wall seconds are the minimum of 5 interleaved runs per binary; the branch adds no time. In Pd every one of these loops
+ends after a few rounds. The queue's loop path (`QSim::send_loop`) can turn a synchronous loop whose count is a run-time
+value into a `QStmt::Loop` (poly's counting loop), but only through a WIDENING retry after rolling the simulator back,
+and `loop_rollback` refuses when the first, unrolled attempt allocated anything. Instrumenting the attempts (a counter
+per header, printed at the trip; the patch and traces are in the loop repo's evidence for this section) shows why each
+loop stays unrolled:
+
+- **`PolySequer`** (three copies of one shape): `[t b b]` sends `0` into an `[i]` counter, then `8` into `[until]`;
+  `until` bangs `[i]` x `[+ 1]` -> `[t b f]` -> `[random 2]` -> `tabwrite stepSeq_0N` at index i. The count is a constant,
+  but `until.pd`'s counter `[f 0]` is read as a run-time cell, so every counter value is a run-time value, the loop's
+  end test never folds and the recursion unrolls. The widening is refused: the first attempt allocated `random`'s seed cell and the table of the `tabwrite`
+  (`rand_cells` 2 / 1, `mtabs` 1 / 0 in libpd mode; 1 / 0 and 1 / 0 in hvcc mode). poly.pd's `Clear` loop is the same
+  shape: a host-fed `poly` with a host-event `clear` stops at the depth cause inside `tabwrite`, its loop through `f`
+  entered 48 times, the rollback blocked by the three voice tables (`mtabs` 3 / 0).
+- **`ChiptuneGroovebox_v2`**: `[f]` -> `[select 0 25 ... 225]`; outlet 225 -> `[t b b]` -> `[random 199]` -> the
+  number box -> `[f]` again. `random 199` never draws 225, so Pd runs the loop at most once; the simulator has no range
+  for the draw, keeps both arms of the `select` and unrolls. The widening is refused by `random`'s seed cell
+  (`rand_cells` 30 / 29).
+- **`laserdave-karl`**, pd modes: `[f 0]` -> `[sel $arg]` -> `[0(` -> `[f 0]`, with `sel`'s right inlet set at run
+  time by `[random 17]` -> `[+ 2]` (2..18): `0` never matches. Here the rollback succeeds, but the re-entry message is
+  the constant `0`, not the widened header's run-time float, so the widened attempt forms no `Recur` and unrolls again.
+  hvcc mode trips first on a longer loop through `metro`'s immediate output and `change` (`targets` 26 / 25, `todo`
+  4 / 3, `rand_cells` 3 / 2 block the rollback).
+
+The minimal form of the first shape is also wrong today in a way that hides behind it: a metro-driven `[3(` ->
+`[until]` -> `[print]` fails with "internal: the shared run-time queue dispatch program differs from the flat one" (base
+and branch), and with a `[random 2]` in the body it is the depth cause, entered 40 times.
+
+**What a fix takes** (measured only where stated; none of it raises a limit):
+
+1. A constant-count `until` (`PolySequer`, poly's `Clear`): fold `until.pd`'s counter so the loop unrolls exactly
+   (8 rounds), which needs the simulator to read a cell no box ever writes as its creation value and a cell written with
+   a constant earlier in the same dispatch as that constant (sound within one synchronous dispatch; an `If` arm that
+   writes it makes it unknown after the `If`). Not measured. The alternative, keeping per-box allocations across the
+   rollback, was measured: with `random` / table allocations kept, `PolySequer` fails the pass-0 / pass-1 self-check
+   (the internal error above), so it first needs the `until` loop's flat and shared passes to agree.
+2. A loop bounded by a value range (`ChiptuneGroovebox_v2`, `laserdave-karl` pd modes): a range per run-time float
+   (`random N` gives 0..N-1, `+ k` shifts it) and per cell (the union of its writers' ranges), so that a `select` /
+   `sel` / `moses` arm that cannot match is dropped. With the range the Chiptune loop has no re-entry; Karl needs the
+   cell form. Not measured.
+3. Any loop the simulator cannot bound (`laserdave-karl` hvcc mode, through `change` state): emit it as run-time
+   recursion or a guarded loop, as hvcc's C does and as Pd does with its stack-overflow check, instead of unrolling it.
+   This replaces the depth refusal for such loops, so it is the change that clears all three patches in every mode.
+   A bounded tail `QStmt::Loop` cannot hold the Chiptune loop: with the allocations kept across the rollback (the
+   experiment of point 1) its refusal becomes the loop cause, a recursion before the last step.
 
 
