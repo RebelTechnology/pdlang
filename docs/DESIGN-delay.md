@@ -334,17 +334,13 @@ the queue's 64-message text, or `metro` (object 2): "needs hvcc's run-time messa
 `fm13-cycle77/probes/n77_pipe_feeder_no_clear.pd`, `p77b_timer_del_pipe.pd`,
 `judge-probes-cycle77/probes/j77a_timer_pipe_delay.pd`, `nj77_ts0_timer_zero_del_burst.pd`.
 
-**What stays refused: step 4, the next blocker.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of the
-lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`), but the
-S5 flattening keeps no outlet rank of a box, so every order of a box's outlet groups is tried and must agree; sprayloops'
-`delread~` (node 3) sees 5 such boxes, more than the 720 orders the model enumerates (unit test
-`lower/delay/sprayloops_cycle287_tests.rs` `too_many_box_outlet_orders_keeps_its_text`). Fix sketch: the flattening
-already ranks each sub-canvas's `outlet` / `outlet~` boxes by x with Pd's tie rule (`pdtree.rs`, the `lets` closure
-beside `canvas_resortoutlets`); record each signal `outlet~` node's rank in a new `Patch` map (a `pdparse.rs` field,
-filled in `pdtree.rs` as `canvases` is), and let `pd_writer_first` sort a box's groups by that rank instead of enumerating
-them, keeping the enumeration only where a rank is missing. Then step 5: `pd ifft`'s `rifft~` and `tabreceive~` in a
-`block~ 512 4` region, and the `block~ 1` canvas whose `vd~` takes three control `inlet`s (docs/DESIGN-block-unit.md
-section 6: a live control object in a region is refused by name).
+**Step 4, the box outlet ranks: done in section 12.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of
+the lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`);
+the S5 flattening now keeps each signal `outlet~`'s outlet number (`Patch::outlet_ranks`), so a box's outlets are walked
+in that order instead of every order being tried (sprayloops' `delread~` node 3 saw 5 boxes, more than the 720 orders
+the old enumeration took). Then step 5: `pd ifft`'s `rifft~` and `tabreceive~` in a `block~ 512 4` region, and the
+`block~ 1` canvas whose `vd~` takes three control `inlet`s (docs/DESIGN-block-unit.md section 6: a live control object
+in a region is refused by name).
 
 **The corpus patches at the end** (release build, both pd modes the same). sprayloops, `dev queue-diag --all`:
 
@@ -359,4 +355,63 @@ and its public compile: the two capped-pool warnings (nodes 94, 100), then
 
 clickstrings1's first public-compile error (unchanged): `` `tabreceive~` (node 2097177): inside a signal sub-patch: hvcc
 runs a sub-graph at its own place in its parent's signal order (HeavyGraph.order_signal_objects), which pdlang does not
-model for this order-dependent class (B-OP3 S5)``.
+model for this order-dependent class (B-OP3 S5)``. Section 12 moves both patches on.
+
+## 12. Pd's DSP order in the pd modes, not hvcc's per-graph schedule; a sub-patch box's outlet ranks
+
+**The rule.** In libpd / pdlang mode the reference is Pd, so a check that asks whether pdlang can prove hvcc's per-graph
+signal schedule (B-OP3 S5: hvcc runs a sub-graph at its own place in its parent's signal order) does not apply there. Each
+shape takes Pd's own DSP sort (d_ugen.c `ugen_done_graph` / `ugen_doit`), which pdlang already models per canvas
+(`pd_dsp_order`, `pd_dsp_order_tab`, `pd_writer_first`); where Pd's order is still not known, the pd-mode refusal says
+so and names no hvcc schedule. hvcc mode does not move: every refusal below keeps its text there.
+
+| Refusal (hvcc mode, text unchanged) | libpd / pdlang mode now |
+|---|---|
+| `hv_order.rs` `hv_snap_order`: two run-time-queue `snapshot~`s in a nested patch whose hvcc order is not proven | `pd_snap_order`: the plan order, as for a flat patch (a Pd `snapshot~` outputs when banged); 2+ `print~` in Pd's DSP order |
+| `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas, an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
+| `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object | lowered; the delay reads take `pd_writer_first`. A signal table WRITER (`tabwrite~` / `tabsend~`) beside it stays refused: "their relative order in Pd's DSP sort is not modelled" |
+| `delay.rs` `pd_writer_first`: "too many orders to check" (> 720 box outlet orders) | a box's outlets are walked in outlet order (below); the enumeration is kept only for a box whose ranks are missing |
+| `classes.rs` `check_sig_subpatch`: an order-dependent class inside a signal sub-patch | passes for `throw~` / `catch~` (`pd_reads`), `tabreceive~` (`tabsend_runs_first`), and `tabosc4~` / `tabplay~` when no signal table writer is in the patch; a `tabsend~` outside a reblocked canvas, and a `tabosc4~` / `tabplay~` beside a signal table writer, keep a pd-mode refusal naming Pd's sort |
+
+**The outlet rank.** Pd walks a box's signal outlets in outlet order (`ugen_doit`), its outlets numbered by x with the
+later of equal x first in the pd modes (`canvas_resortoutlets`, the `lets` closure in `pdtree.rs`). The S5 flattening now
+records each kept signal `outlet~`'s outlet number in `Patch::outlet_ranks` (filled with `canvases`, nested canvases
+included), and `pd_dsp_order_nested` / `pd_writer_first` sort a box's outlet groups by it (`rank_box_groups`). A
+control `outlet` counts in the numbering, as in Pd.
+
+**The control desugaring's vars.** The `sig~` that `control::desugar` puts in front of a binop's message-fed signal inlet
+takes the next index of the whole patch, i.e. the LAST sub-canvas's range, for a binop inside a sub-patch: the DSP-order
+models saw it as an object of that canvas, so its box looked like a box of many connected outlets (FmDronePoly: 7 groups,
+5040 orders). `pd_moved_vars` places such a `sig~` (no signal connection in, every connection out into one other canvas,
+none into a kept let) in its binop's canvas. The same fix at the source would be `desugar.rs` taking the next free index
+of the binop's own canvas in the pd modes, as it does for the root (not done here: that file is not this change's).
+
+**Measured** (release build; the loop's `.10km/evidence/cycle288-worker1-eewurg7l/`):
+- probes `harness/testdata/delreadtime-cycle286/probes/` p304 (10 rows, refusals 1-3 and 5) and p305 (9 rows, box
+  outlet ranks: writer on outlet 0 / 1, ties in x, nested boxes, three outlets, five boxes of three, a control outlet,
+  three throws of one catch): `ci/gate.sh vanobj-pd` PASS, every row inf dB and line-exact vs libpd in both pd modes.
+  Every row was refused in both pd modes before this change (p304 with the hvcc texts above, p305 with "pdlang does not
+  know their order", "too many orders" or the catch~'s undecided read); the p304 rows stay refused in hvcc mode.
+- `fmpd-gate` PASS in both pd modes, FascinationMachineIV@1s 146.53 dB -> inf; `plibpd-gate` PASS, 0 fell.
+- unit tests `lower/delay/pdorder_cycle288_tests.rs`: each lifted shape builds in both pd modes and keeps its hvcc text.
+
+**The patches** (`harness/plibpd.py`, 94 x 512 frames, both pd modes):
+
+| patch | libpd | pdlang |
+|---|---|---|
+| FmDronePoly/Fmdronepoly.pd | inf dB, trace line-exact | 171.13 dB |
+| Quad_LFO/lfo-lich.pd | inf dB, 502 trace lines line-exact | inf dB |
+| quadsine/quadsine.pd | inf dB (trace: Pd's 2 console posts only) | 154.05 dB |
+| EggBeater/grindy-lich.pd | inf dB | inf dB |
+
+sprayloops (the FFT corpus) now passes every delay-order check and stops at a blocker outside this change: `block~ (node
+4194316) is a block unit, and a patch with a block unit does not build a signal -> control object yet` (`pd ifft`, `block~
+512 4`, beside the `env~` couplings `dev queue-diag --all` lists). clickstrings1 now passes its `tabreceive~` and stops at
+`` `tabsend~` (node 2097190): inside a signal sub-patch, under -fcompat=libpd or pdlang: its place in Pd's DSP sort against
+the patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class`` (a `tabsend~` in a plain
+sub-patch; lifting it also moves `lower/eval/tabsend_cycle240_tests.rs`).
+
+**Other "order not modelled" refusals reachable in the pd modes, not treated here:** the run-time queue's `snapshot~`
+beside an `env~` (`control/build_queue.rs`, `QUEUE_SNAP_ENV_REFUSAL`, hvcc wording), `hv_dac_order` (3+ connections adding
+into one output channel, called from `lower/build.rs` in every mode), and the cross-canvas name rules of
+`sub_graph_reads` that `pd_reads` now overrides (no pd-mode text left).
