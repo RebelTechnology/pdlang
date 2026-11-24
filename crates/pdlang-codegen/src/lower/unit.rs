@@ -796,4 +796,6 @@ mod fft_tests;
 #[cfg(test)]
 mod region_tests;
 #[cfg(test)]
+mod subtick_tests;
+#[cfg(test)]
 mod unit_tests;

@@ -169,9 +169,17 @@ fn assert_named(e: &str, cause: &str) {
 #[test]
 fn a_block_size_that_is_no_multiple_of_64_is_refused() {
     for mode in MODES {
-        for n in ["block~ 32", "block~ 100", "block~ 96", "block~ 63"] {
+        // `block~ 32` is a canvas below one tick, which lowers; these are neither a multiple of 64 nor a power of two below it
+        for n in [
+            "block~ 100",
+            "block~ 96",
+            "block~ 63",
+            "block~ 3",
+            "block~ 32 2",
+        ] {
             assert_named(&refusal(&step(n, "0.5"), mode), "multiple of 64");
         }
+        lower(&step("block~ 32", "0.5"), mode).expect("block~ 32 lowers");
     }
 }
 
@@ -583,7 +591,11 @@ fn a_transform_in_a_block_below_a_tick_is_refused_by_the_block() {
                 "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
             );
             let e = refusal(&t, mode);
-            assert!(e.contains("`block~ 32` is not built"), "{}", e);
+            assert!(
+                e.contains("`block~ 32`") && e.contains("reads the block length"),
+                "{}",
+                e
+            );
         }
     }
 }

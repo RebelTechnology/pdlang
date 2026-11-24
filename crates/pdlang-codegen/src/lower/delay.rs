@@ -1812,6 +1812,15 @@ impl DelayPlan {
             } else {
                 None
             };
+            // A canvas below one tick: only the order the shape has (the `vd~` in its writer's own input chain, Pd sorts
+            // it first) is measured against libpd (`docs/DESIGN-block-unit.md` "BT5b4d").
+            if pd.is_some_and(|p| p.writer_first) && plan.tables[table].bs != 64 {
+                return Err(format!(
+                    "{} (node {}): in a canvas below one tick (`block~ {}`) Pd runs its delwrite~ `{}` first: that order is not \
+                     built (a vd~ sorted before its writer, as one that feeds it, is)",
+                    n.name, n.index, plan.tables[table].bs, plan.tables[table].name
+                ));
+            }
             plan.vds.push(VdReader {
                 node: n.index,
                 table,

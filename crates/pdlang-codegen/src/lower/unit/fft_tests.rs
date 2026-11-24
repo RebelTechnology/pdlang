@@ -307,6 +307,7 @@ fn what_a_cut_tick_cannot_carry_is_refused_by_name() {
             e
         );
         // in a canvas whose block is not 64
+        // (these `block~` boxes sit in the root canvas, the toplevel whose tick length they would set)
         for blk in ["block~ 128", "block~ 32"] {
             let e = refusal(&in_sub(blk), mode);
             assert!(
