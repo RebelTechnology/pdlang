@@ -631,6 +631,8 @@ const NAMED_BY_ARGUMENTS: &[&str] = &[
     "delread~",
     "delread4~",
     "vd~",
+    // `file define NAME` names a buffer the other `file` boxes reach.
+    "file",
 ];
 
 /// Does an IEM GUI box name no send or receive? Each name is a creation argument at a place of its own per class
