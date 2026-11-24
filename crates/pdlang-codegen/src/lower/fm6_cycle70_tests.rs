@@ -40,17 +40,38 @@ fn hv_outlets_recorded() {
 /// via `+ 1`) puts sig~ 3's snapshot~ first -- the cycle-66 delay model refuses that shape (its `+ 1` leaf).
 #[test]
 fn snap_order_follows_outlet_leaves() {
-    let p = parse(P70A);
+    let hv = |pd: &str| {
+        let mut p = parse(pd);
+        p.compat = pdparse::CompatMode::Hvcc;
+        p
+    };
+    let p = hv(P70A);
     assert_eq!(HvGraphs::snap(&p).before(B + 4, B + 3), Ok(true));
     assert_eq!(hv_snap_order(&p, &[B + 3, B + 4]), Ok(vec![1, 0]));
-    let p = parse(P70B);
+    let p = hv(P70B);
     let (x, y) = (2 * B + 2, 3 * B + 2);
     assert_eq!(HvGraphs::snap(&p).before(y, x), Ok(true));
     assert_eq!(hv_snap_order(&p, &[x, y]), Ok(vec![1, 0]));
-    let p = parse(P70C);
+    let p = hv(P70C);
     assert_eq!(HvGraphs::snap(&p).before(B + 3, B + 4), Ok(true));
     assert_eq!(hv_snap_order(&p, &[B + 4, B + 3]), Ok(vec![1, 0]));
     assert!(HvGraphs::delay(&p).before(B + 3, B + 4).is_err());
+}
+
+/// In libpd / pdlang mode hvcc's per-graph order does not apply: the snapshot~s keep the plan order, as in a flat
+/// patch (a Pd `snapshot~` outputs when its control inlet is banged).
+#[test]
+fn pd_modes_keep_the_plan_order_of_nested_snapshots() {
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        let mut p = parse(P70A);
+        p.compat = mode;
+        assert_eq!(
+            hv_snap_order(&p, &[B + 3, B + 4]),
+            Ok(vec![0, 1]),
+            "{:?}",
+            mode
+        );
+    }
 }
 
 /// The delay-line model keeps its cycle-66 texts byte for byte (HvWhat, B26).

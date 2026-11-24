@@ -339,14 +339,17 @@ fn order_model_across_canvases_and_refusals() {
         bits(&pd_ref(&x, &vec![1.0; x.len()], 48000.0, 20.0, false))
     );
     // a box with two signal outlets, one into the writer, one into the vd~'s delay: the order depends on the
-    // walk order of the box's outlets, which the flattened patch does not carry
+    // walk order of the box's outlets, outlet order (`Patch::outlet_ranks`): outlet 0 (x 20) feeds the writer
     let s = "#N canvas 0 0 900 700 10;\n#N canvas 0 0 600 400 two 0;\n\
              #X obj 20 20 osc~ 220;\n#X obj 20 60 outlet~;\n#X obj 120 20 sig~ 3;\n#X obj 120 60 outlet~;\n\
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X restore 20 20 pd two;\n\
              #X obj 20 60 delwrite~ a 20;\n#X obj 120 60 vd~ a;\n#X obj 120 100 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 2 0 3 0;\n";
-    let p = tree(s, CompatMode::Libpd);
+    let mut p = tree(s, CompatMode::Libpd);
     let (w, r) = (node_named(&p, "delwrite~", 0), node_named(&p, "vd~", 0));
+    assert_eq!(pd_writer_first(&p, w, r), Ok(true));
+    // without the ranks every order is tried, and these two disagree
+    p.outlet_ranks.clear();
     let e = pd_writer_first(&p, w, r).expect_err("ambiguous");
     assert!(e.contains("outlets") && e.contains("B105"), "{}", e);
 }

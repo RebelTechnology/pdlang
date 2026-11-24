@@ -650,6 +650,9 @@ pub(super) struct VarReach {
 /// [S4]). A pair the model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
 pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
     use std::collections::BTreeSet;
+    if patch.compat.follows_pd() {
+        return pd_snap_order(patch, nodes);
+    }
     let hg = HvGraphs::snap(patch);
     let n = nodes.len();
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -689,6 +692,42 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
         ));
     }
     Ok(order)
+}
+
+/// [`hv_snap_order`] in libpd / pdlang mode, where the reference is Pd and hvcc's per-graph order does not apply: the
+/// plan order, as for a flat patch (a Pd `snapshot~` / `vsnapshot~` outputs when its control inlet is banged, so the
+/// control order decides), except that 2+ `print~`, which post from their DSP routine, take their call slots in Pd's
+/// DSP sort order (`delay::pd_dsp_order_tab`); refused when that order is not modelled.
+fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
+    let mut ord: Vec<usize> = (0..nodes.len()).collect();
+    let prints: Vec<usize> = (0..nodes.len())
+        .filter(|k| {
+            patch
+                .node(nodes[*k])
+                .is_some_and(|n| n.kind == pdparse::NodeKind::Object && n.name == "print~")
+        })
+        .collect();
+    if prints.len() >= 2 {
+        let Some(dsp) = super::delay::pd_dsp_order_tab(patch) else {
+            return Err(format!(
+                "print~ (node {}): under -fcompat=libpd or pdlang the blocks of {} `print~` are posted in Pd's DSP \
+                 sort order, which pdlang does not model for this patch",
+                nodes[prints[0]],
+                prints.len()
+            ));
+        };
+        let pos = |k: usize| {
+            dsp.iter()
+                .position(|n| *n == nodes[k])
+                .unwrap_or(usize::MAX)
+        };
+        let mut sorted = prints.clone();
+        sorted.sort_by_key(|k| pos(*k));
+        for (slot, k) in prints.iter().zip(sorted) {
+            ord[*slot] = k;
+        }
+    }
+    Ok(ord)
 }
 
 /// Cycle 84 (B92): hvcc's order of the `__add~f` objects that add into ONE output buffer, one per connected

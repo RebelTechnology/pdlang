@@ -158,6 +158,11 @@ pub struct Patch {
     /// hvcc keeps every sub-canvas as ONE graph object of its parent at that ordinal and orders each
     /// graph's signal objects separately (quotes fm2-cycle66 [O1]-[O6]); `lower` reads this tree.
     pub canvases: std::collections::BTreeMap<usize, (usize, usize)>,
+    /// Filled with `canvases` by the S5 flattening: per kept signal `outlet~` node of a flattened sub-canvas, its
+    /// outlet number on the sub-patch box (the box's `outlet` / `outlet~` boxes ranked by x, with Pd's tie rule in the
+    /// pd modes, `canvas_resortoutlets` src/g_graph.c). Pd's DSP sort walks a box's outlets in that order
+    /// (d_ugen.c `ugen_doit`); `lower::delay`'s DSP-order models read it.
+    pub outlet_ranks: std::collections::BTreeMap<usize, usize>,
     /// Cycle 70 (w1-fm6, B-OP5 step 6): filled ONLY by the Compat::Hvcc sub-patch flattening, S5 or historical (empty
     /// for a flat patch): per CONTROL `outlet` of a flattened sub-canvas -- dropped from `nodes` by the splice, its index still
     /// `canvas base + ordinal` -- the nodes connected into it inside its canvas (connection order). hvcc keeps every

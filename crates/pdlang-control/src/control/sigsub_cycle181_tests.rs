@@ -54,11 +54,13 @@ fn s5_messages_order_classes_and_root_lets_refused() {
     // a signal send inside the sub-patch keeps the S5 order-class refusal.
     assert!(check_sig_subpatch(&hv(d)).is_ok());
     // Cycle 71 (B-OP5 step 7): `s~` / `r~` pass this check too (lower orders them per graph or refuses);
-    // `throw~` keeps the S5 order-class refusal.
+    // `throw~` keeps the S5 order-class refusal in hvcc mode.
     let s = d.replace("delwrite~ dl 10", "s~ dl");
     assert!(check_sig_subpatch(&hv(&s)).is_ok());
     let t = d.replace("delwrite~ dl 10", "throw~ dl");
-    let e = check_sig_subpatch(&hv(&t)).unwrap_err();
+    let mut pt = hv(&t);
+    pt.compat = crate::pdparse::CompatMode::Hvcc;
+    let e = check_sig_subpatch(&pt).unwrap_err();
     assert!(e.contains("order-dependent class"), "{}", e);
     // A ROOT-canvas outlet~ in a flattened (S5) file keeps hvcc's top-level text.
     let r = "#N canvas 0 0 400 300 10;\n#N canvas 0 0 300 200 g 0;\n#X obj 10 10 osc~ 3;\n\
@@ -82,9 +84,10 @@ fn s5_messages_order_classes_and_root_lets_refused() {
     assert!(e.contains(SIGSUB_INNER_INLET_REFUSAL), "{}", e);
 }
 
-/// libpd / pdlang mode: `tabwrite~`, `tabread~` and `tabread4~` in a signal sub-patch pass the order-class check (the
-/// lowering orders them in Pd's nested DSP sort and names every shape it cannot), a `tabreceive~` too when no `tabsend~`
-/// is in the patch; `tabosc4~`, `tabplay~` and `throw~` keep the refusal. hvcc mode keeps every one of them refused.
+/// libpd / pdlang mode: `tabwrite~`, `tabread~`, `tabread4~` and `tabreceive~` in a signal sub-patch pass the
+/// order-class check (the lowering orders them in Pd's nested DSP sort and names every shape it cannot), and so do
+/// `throw~` and, with no signal table writer in the patch, `tabosc4~` / `tabplay~`. hvcc mode keeps every one of them
+/// refused.
 #[test]
 fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
     use crate::pdparse::CompatMode;
@@ -115,18 +118,40 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
             "{obj}: {e}"
         );
     }
-    for obj in ["tabosc4~ t", "tabplay~ t", "throw~ t"] {
-        let text = shape(obj);
-        for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
-            let e = check_sig_subpatch(&with_mode(&text, mode)).unwrap_err();
-            assert!(e.contains("order-dependent class"), "{obj} {mode:?}: {e}");
-        }
-    }
-    // A `tabsend~` anywhere keeps the `tabreceive~` refusal in the sub-patch.
+    // `tabosc4~`, `tabplay~` and `throw~` pass too in the pd modes (Pd's sort; no signal table writer here), and a
+    // `tabreceive~` beside a `tabsend~` (the lowering places it by Pd's sort); hvcc mode keeps them refused.
     let sender = shape("tabreceive~ t").replace(
         "#X obj 10 90 dac~;",
         "#X obj 10 90 dac~;\n#X obj 90 90 tabsend~ t;",
     );
-    let e = check_sig_subpatch(&with_mode(&sender, CompatMode::Libpd)).unwrap_err();
-    assert!(e.contains("order-dependent class"), "{e}");
+    for text in [
+        shape("tabosc4~ t"),
+        shape("tabplay~ t"),
+        shape("throw~ t"),
+        sender,
+    ] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            assert!(
+                check_sig_subpatch(&with_mode(&text, mode)).is_ok(),
+                "{mode:?}: {text}"
+            );
+        }
+        let e = check_sig_subpatch(&with_mode(&text, CompatMode::Hvcc)).unwrap_err();
+        assert!(e.contains("order-dependent class"), "{e}");
+    }
+    // With a signal table writer in the patch a `tabosc4~` / `tabplay~` keeps a refusal in the pd modes, naming Pd's
+    // sort; a `tabsend~` in a sub-patch with no reblocking `block~` keeps it too.
+    let written = shape("tabosc4~ t").replace(
+        "#X obj 10 90 dac~;",
+        "#X obj 10 90 dac~;\n#X obj 90 90 tabwrite~ t;",
+    );
+    for text in [written, shape("tabsend~ t")] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let e = check_sig_subpatch(&with_mode(&text, mode)).unwrap_err();
+            assert!(
+                e.contains("under -fcompat=libpd or pdlang: its place in Pd's DSP sort"),
+                "{mode:?}: {e}"
+            );
+        }
+    }
 }

@@ -105,10 +105,19 @@ impl SendRecvPlan {
         }
         // Cycle 71 (w1-fm7, B-OP5 step 7): an s~ / r~ inside a signal sub-patch takes hvcc's per-graph order
         // (`sub_graph_reads`); every other patch keeps the historical rules below unchanged.
+        // In libpd / pdlang mode the reference is Pd, not hvcc's per-graph order: `pd_reads` decides every read with a
+        // connected writer by Pd's DSP sort, so a shape the hvcc model refuses takes the rules below instead (each read
+        // it cannot place is that read's own error), and `pd_reads` then replaces them.
         if objs.iter().any(|(ni, _, _)| ni / pdparse::SUB_BASE != 0) {
-            Self::sub_graph_reads(patch, &mut plan, &objs)?;
-            Self::pd_reads(patch, &mut plan, &objs);
-            return Ok(plan);
+            let saved = plan.reads.clone();
+            match Self::sub_graph_reads(patch, &mut plan, &objs) {
+                Ok(()) => {
+                    Self::pd_reads(patch, &mut plan, &objs);
+                    return Ok(plan);
+                }
+                Err(e) if !patch.compat.follows_pd() => return Err(e),
+                Err(_) => plan.reads = saved,
+            }
         }
         // Cycle 96 (w2-delsr, B15, quotes96 VS05-VS15): a patch with delay lines AND signal sends / receives at its root is
         // lowered. In hvcc's root dict the kept graphs (every `delwrite~` / `delread~` / `vd~` instance) come first, then

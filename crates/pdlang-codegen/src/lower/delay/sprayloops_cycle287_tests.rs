@@ -4,7 +4,8 @@
 //!   box's first drop, exactly as the queue's reference run does;
 //! * a `$0` delay-line name in the ROOT file is resolved in libpd / pdlang mode (hvcc mode keeps its refusal);
 //! * a signal table reader beside a delay line inside a sub-patch is order-free when no signal object writes a
-//!   table (every other shape keeps the per-graph order refusal).
+//!   table (with a signal table writer the pd modes refuse with Pd's order not modelled, hvcc mode with its per-graph
+//!   order refusal).
 //!
 //! The renders against libpd: the p299 / p300 / p301 rows of harness/testdata/delreadtime-cycle286.
 
@@ -200,7 +201,8 @@ const ORDER_TEXT: &str = "a patch with a delay line inside a signal sub-patch AN
                           not modelled (B-OP3 S5, cycle 66)";
 
 /// A table reader beside a sub-patch delay line builds in the pd modes when no signal object writes a table; with a
-/// `tabsend~` (or in hvcc mode) the per-graph order refusal stays, text unchanged.
+/// `tabsend~` the pd modes refuse with Pd's order not modelled, and hvcc mode keeps the per-graph order refusal, text
+/// unchanged.
 #[test]
 fn order_free_table_reader_beside_a_sub_patch_delay_line() {
     let free = sub_line_beside("");
@@ -209,18 +211,27 @@ fn order_free_table_reader_beside_a_sub_patch_delay_line() {
         let (out, _) = render(&loaded(&free, mode), 1024);
         assert!(out.iter().any(|v| *v != 0.0), "{:?}: audible", mode);
         let e = refusal(&loaded(&written, mode));
-        assert!(e.contains(ORDER_TEXT), "{:?}: {}", mode, e);
+        assert!(
+            e.contains(
+                "tabsend~ (node 5): under -fcompat=libpd or pdlang, a patch with a delay line inside a signal \
+                 sub-patch AND a signal object that writes a table is not lowered: their relative order in Pd's \
+                 DSP sort is not modelled"
+            ),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
     let e = refusal(&loaded(&free, CompatMode::Hvcc));
     assert!(e.contains(ORDER_TEXT), "{}", e);
     assert!(e.contains("tabreceive~ (node"), "{}", e);
 }
 
-/// sprayloops' next blocker, kept with its text: a delay read whose Pd order depends on the outlet order of more
-/// sub-patch boxes than the model enumerates (4 boxes of 3 signal outlets: 6^4 orders > 720). The flattened patch
-/// does not keep a box's outlet ranks (docs/DESIGN-delay.md section 11 sketches the fix).
+/// A delay read beside 4 sub-patch boxes of 3 connected signal outlets (6^4 outlet orders, more than pdlang tries one
+/// by one) builds in the pd modes: the flattened patch keeps each box's outlet ranks, so Pd's sort walks them in outlet
+/// order (docs/DESIGN-delay.md section 12). The reader, a source, sorts before its writer.
 #[test]
-fn too_many_box_outlet_orders_keeps_its_text() {
+fn many_box_outlets_follow_their_ranks() {
     let mut t = String::from(
         "#N canvas 0 0 450 300 10;\n#X obj 10 10 osc~ 440;\n#X obj 10 40 delwrite~ d 100;\n\
          #X obj 10 70 delread~ d 10;\n#X obj 10 100 dac~;\n",
@@ -247,16 +258,14 @@ fn too_many_box_outlet_orders_keeps_its_text() {
     }
     t.push_str(&c);
     for mode in PD_MODES {
-        let e = refusal(&loaded(&t, mode));
-        assert!(
-            e.contains(
-                "delread~ (node 2): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which \
-                 depends here on the order of the signal outlets of 4 sub-patch boxes; too many orders to check \
-                 (B105, cycle 117)"
-            ),
-            "{:?}: {}",
-            mode,
-            e
+        let p = loaded(&t, mode);
+        assert_eq!(
+            crate::lower::delay::pd_writer_first(&p, 1, 2),
+            Ok(false),
+            "{:?}",
+            mode
         );
+        let (out, _) = render(&p, 1024);
+        assert!(out.iter().any(|v| *v != 0.0), "{:?}: audible", mode);
     }
 }

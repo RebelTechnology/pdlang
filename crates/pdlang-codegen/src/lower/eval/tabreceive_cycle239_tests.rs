@@ -323,8 +323,7 @@ fn each_unlowered_shape_is_refused_naming_tabreceive() {
 
 /// A `tabreceive~` in a signal sub-patch (one with an `outlet~`) over a table nothing writes lowers: it copies the
 /// table once a tick wherever its sub-patch sits in the parent's DSP order, so the output is the root form's. A patch
-/// that also holds a `tabsend~` keeps the refusal (the order of a sender and a receiver across canvases is not
-/// modelled).
+/// that also holds a `tabsend~` lowers too: the receiver is placed against its sender by Pd's nested DSP sort.
 #[test]
 fn a_tabreceive_over_a_read_only_table_in_a_signal_sub_patch_lowers() {
     let sub = format!(
@@ -351,12 +350,20 @@ fn a_tabreceive_over_a_read_only_table_in_a_signal_sub_patch_lowers() {
          {}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
         array("tt", 64)
     );
+    // Pd sorts the `tabsend~` (created after the box) first in both forms: the receiver copies this tick's points
+    let root_sender = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 osc~ 100;\n\
+         #X obj 0 0 tabsend~ tt;\n{}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+        array("tt", 64)
+    );
     for mode in MODES {
-        let e = refusal(&with_sender, mode);
-        assert!(
-            e.contains("`tabreceive~`") && e.contains("inside a signal sub-patch"),
-            "{mode:?}: {e}"
+        let got = run(&with_sender, mode, 48000.0, None, 64, 256);
+        assert_bits(
+            &got,
+            &run(&root_sender, mode, 48000.0, None, 64, 256),
+            &format!("{mode:?} with a sender"),
         );
+        assert!(got.iter().any(|v| *v != 0.0), "{mode:?}: audible");
     }
 }
 
@@ -545,24 +552,38 @@ fn readers_on_both_sides_of_the_writer_keep_the_refusal() {
     }
 }
 
-/// A `tabwrite~` and its reader whose order is not modelled are still refused, and the classes the lowering does not
-/// order stay refused in a signal sub-patch: `tabosc4~` and `tabplay~` read a table in a sub-patch with an `outlet~`,
-/// `throw~` / `catch~` keep the order-class text.
+/// In a signal sub-patch (one with an `outlet~`) over a table no signal object writes, the order-class refusal does not
+/// apply in the pd modes: a `tabosc4~` and a `tabplay~` that nothing bangs lower (their table changes only between
+/// ticks, so their place in the sort does not matter), and so does a `throw~` (its `catch~`, if any, reads it by Pd's
+/// sort); a `catch~` with a connection in is refused as at the root.
 #[test]
-fn the_classes_the_lowering_does_not_order_stay_refused_in_a_signal_sub_patch() {
+fn table_readers_and_throws_in_a_signal_sub_patch() {
     for mode in MODES {
-        for obj in ["tabosc4~ tt", "tabplay~ tt", "throw~ x", "catch~ x"] {
+        for (obj, refused) in [
+            ("tabosc4~ tt", None),
+            ("tabplay~ tt", None),
+            ("throw~ x", None),
+            (
+                "catch~ x",
+                Some("catch~ (node 1048577) has an incoming edge"),
+            ),
+        ] {
             let text = format!(
                 "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 sig~ 100;\n#X obj 0 0 {obj};\n#X obj 0 0 outlet~;\n\
                  #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n",
                 array("tt", 64)
             );
-            let e = refusal(&text, mode);
-            let class = obj.split(' ').next().unwrap();
-            assert!(
-                e.contains(&format!("`{class}`")) && e.contains("inside a signal sub-patch"),
-                "{mode:?} {obj}: {e}"
-            );
+            match refused {
+                Some(why) => {
+                    let e = refusal(&text, mode);
+                    assert!(e.contains(why), "{mode:?} {obj}: {e}");
+                }
+                None => {
+                    let ctx = Context::create();
+                    let r = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(&text, mode), None);
+                    assert!(r.is_ok(), "{mode:?} {obj}: {:?}", r.err());
+                }
+            }
         }
     }
 }
