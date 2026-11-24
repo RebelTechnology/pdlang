@@ -434,6 +434,11 @@ fn build_graph_module_inner<'ctx>(
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let mut noises_order: Vec<usize> = Vec::new();
+    // The control plans see the test-only identity unit as the signal class it stands in for (the control crate's
+    // class table does not know it).
+    #[cfg(test)]
+    let srp = bgm_plans(&super::unit::as_known_class(patch), abi)?;
+    #[cfg(not(test))]
     let srp = bgm_plans(patch, abi)?;
     bgm_tabsends(patch, &srp)?;
     let has_print = bgm_plan_prints(&srp.ctl);
@@ -4078,10 +4083,9 @@ fn bgm_units<'ctx>(
         .iter()
         .enumerate()
         .any(|(k, s)| s.is_some() && !vsnaps.get(k).copied().unwrap_or(false));
-    if some(&sigs.sig_snap)
-        || sigs.sig_thr.is_some()
-        || (!pd_queue && (some(&sigs.sig_env) || qsnap_plain || some(&sigs.sig_qthr)))
-    {
+    if some(&sigs.sig_snap) || sigs.sig_thr.is_some() {
+        unsupported.push("a `snapshot~` / `threshold~` of the static control schedule");
+    } else if !pd_queue && (some(&sigs.sig_env) || qsnap_plain || some(&sigs.sig_qthr)) {
         unsupported.push("a signal -> control object");
     }
     // A `bang~` clock is queued at the tick's last sample, which a cut tick has in its last segment only.
