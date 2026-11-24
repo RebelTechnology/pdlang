@@ -706,6 +706,52 @@ first stopper of a corpus patch of the FFT reblocking work (J09.bandlimited, I03
   table; all inf dB with a line-exact trace in both pd modes. I03.resynthesis keeps a refusal: its `tabreceive~` objects are in a
   `block~ 512` region and its `tabwrite~` in a sub-patch.
 
+*BT5b4b (a region's `tabreceive~` over a written table; a `tabwrite~` in a patch with a unit; a table filled at load).* Three lifts
+of libpd / pdlang mode that together compile and render the corpus patch `I03.resynthesis` (`pd fft-analysis` is a `block~ 512 4`
+region reading a Hann table a `tabwrite~` of the sub-patch `pd Hann-window` writes and a gain table `[const 1(` fills at load);
+hvcc mode keeps every refusal.
+- **The order Pd gives, measured.** A `block~ 128` region (inlet~ from `sig~ 1`, `tabreceive~ tt` times it, `outlet~`) over a 512-point table
+  of zeros, a `tabwrite~ tt` fed by `phasor~ 10` (point `p` holds `p / 4800`) started by `loadbang -> delay 128` at sample 6144,
+  tick 96, a tick the region runs in (period 2) long after its input window is full of ones, so a run's output is `table[s]` and
+  names the points it copied (`order/gen_order.py`, `decode_order.py` in the cycle's evidence; four rows, libpd 48 kHz, 94 x 512
+  frames). With the carrier created AFTER the writer's boxes (Pd walks the newest source first, so the region's chain runs
+  first) ticks 96 and 97 are silent (the run at tick 96 copied the unwritten table) and the run at tick 98 shows the first 128
+  points; with the carrier created BEFORE them the writer runs first and tick 96 already holds the first 64 points. The writer in
+  the root (`rf_root` / `wf_root`) and in a `pd w` sub-patch (`rf_sub` / `wf_sub`) give the same two outputs. So a region copies the
+  table as it stood at the START of the tick it runs in, exactly as a 64-sample receiver does (BT5b4a), and in I03 the region
+  (reached from `noise~`, created after `pd Hann-window`) runs before the writer: the first run (tick 0) copies the zeros of the
+  unwritten table, the run at tick `2k` the points the writer stored in ticks `0 .. 2k - 1`.
+- **Region receiver over a written table.** A region runs between the first and the last segment of a tick (`unit::emit_tick_loop`), the
+  writer's stores are staged per sample and committed at the tick's last sample of the last segment, so the receiver's read of the writer's
+  slot at the window's sample index (`Signal::TabRead` at `TABRECV_TICK_KEY`, the shape BT5b4a built for a canvas of 64) is Pd's copy
+  with no new state. `pd_tabrecv` drops its two refusals (a canvas of another block length; a writer or receiver in a sub-patch):
+  `tabw_writer`'s order check (`pd_dsp_order_tab`, which sorts each canvas on its own and puts a sub-patch's chain at its box) is the
+  condition, and `region::holds_tabrecv` seeds the window index for the `TabRead` form too, in the single loop and in the cut loop of a
+  region with a transform (I03's).
+- **A `tabwrite~` in a patch with a unit.** `bgm_units` no longer refuses a non-empty `tab_ws`: each writer's input is a sink of the patch's
+  last segment (`build_plan` sinks) and `emit_tick_loop` hands `SampleGraph::tab_ws` to that segment only (it was every segment's), so
+  the writer's `tabw_sample` runs once per sample, after the units. A `tabsend~` outside a region, a previous-block ring
+  (`blk_sends`) and a done-connected `tabplay~` keep the refusal.
+- **A table filled at load.** `[loadbang] -> [const V( -> [s NAME]` (Pd's array method `const`, `garray_const`: every point `V`, 0 with no
+  argument) runs before the first tick, so `tabsig::loadfill_of` takes the table as `V` throughout: `writer_of_fill` passes such a send
+  over (the pd modes' readers and writers only; the hvcc readers keep the refusal), and `table_of_skip` fills the data it returns. Every
+  `s` box naming the table must be one of these, with a `const` message fed by `loadbang` alone and one value; any other message,
+  source or value keeps the refusal that names the `s` box.
+- **Measured.** I03 over plibpd's 94 x 512 frames: libpd mode `inf` dB, pdlang mode 139.20 dB (the `fft-float` kernels of BT5a, as the
+  `p283` rows); the rows `p288a` .. `p288n` (a receiver in `block~ 512`, `512 4`, `256 2`, a 1000-point table cut at 512, the Hann shape of
+  I03, a `metro`, two receivers, a `start` / `stop`, a plain sub-patch receiver, a sub-patch writer, a host bang, two regions, a region
+  beside a root receiver, a writer two sub-patches deep) and `p289a` .. `p289k` (the fills) are `inf` dB, line-exact, in both modes
+  (`harness/testdata/hannreblock-cycle283/`, `vanobj-pd`).
+- **Refused by name.** The writer sorted before the region's receiver (the whole tick's writes, B112 (a)); a table shorter than the
+  region's block (Pd zero-pads the copy); a `set` re-targeting the writer or the receiver; a `tabwrite~` in a region (its refusal is the
+  block~ one, as before); a fill whose message is not `const`, has a second source or two values.
+- **The next blockers** (first refusal of each corpus patch after this change, libpd and pdlang mode; `first.sh` in the evidence):
+  `J09.bandlimited` `block~` (node 7340039): a float or message into `tabread` (node 7340043) inside the reblocked canvas (unchanged);
+  `I02.Hann.window` `block~` (node 1048586): reblocks `tabwrite~` (node 1048583), a writer inside a region (needs a window-length
+  store: Pd's `tabwrite~` records `N` samples a run of its canvas); `I04.noisegate` `tabreceive~` (node 1048592) inside a signal
+  sub-patch (the control layer's hvcc-order text, not lifted for this class in a sub-patch with signal lets); `e_vocoder-help` the
+  unknown classes `soundoutput` / `soundinput` (abstractions the corpus lacks).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.

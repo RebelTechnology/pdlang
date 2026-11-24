@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 282
+Last updated: cycle 283
 
 ## Legend
 
@@ -477,9 +477,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabreceive~` as Pd's d_array.c over a read-only table: the first min(points, 64) each tick, zeros after, no argument zeros, split ticks | PASS |
 | `tabreceive~` over a read-only table in a `block~ N` canvas: the first min(points, N) each window, zeros after, a plain canvas beside it reads 64 | PASS |
 | `tabreceive~` over a read-only table in a signal sub-patch of a patch with no `tabsend~`: the first min(points, 64) each tick | PASS |
-| `tabreceive~` over a table one top-level message-driven `tabwrite~` writes after it in Pd's DSP order: the table as at the tick's start | PASS |
+| `tabreceive~` over a table one message-driven `tabwrite~` writes after it in Pd's DSP order (root or sub-patch): the table as at the tick's start | PASS |
+| `tabreceive~` in a `block~ N` canvas or a plain sub-patch over a `tabwrite~`-written table: the first min(points, N) as at the tick's start | PASS |
+| `tabreceive~` and its readers over a table `loadbang -> [const V( -> [s NAME]` fills at load: every point V from the first tick | PASS |
+| `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
 | `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
-| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its canvas, a `tabwrite~` or a control `tabwrite` writes | refused |
+| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its canvas or a control `tabwrite` writes, or a table shorter than N | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
 | `tabsend~` in libpd / pdlang mode: two names, no such table, a second writer, a reader but `tabreceive~`, a message into it, a sub-patch | refused |
