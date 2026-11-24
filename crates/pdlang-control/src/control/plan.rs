@@ -664,7 +664,9 @@ impl ControlPlan {
                     }
                     return Err(e);
                 }
-                match Self::build_mode_lift(patch, true, lift) {
+                // The lifted classes are modelled on the loadbang schedule only: a patch with a timing class keeps
+                // them refused (no row measures the timed path with one).
+                match Self::build_mode_lift(patch, true, false) {
                     Ok(p) => Ok(p),
                     // Cycle 46: the run-time queue for what needs it. Its own refusals
                     // keep the cycle-45 text as the prefix (no corpus-errors row moves,

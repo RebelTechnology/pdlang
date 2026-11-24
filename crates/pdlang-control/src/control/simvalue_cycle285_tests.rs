@@ -346,3 +346,23 @@ fn every_other_value_class_reaching_a_signal_object_keeps_its_text() {
         assert_eq!(lifted(&p), base(&p), "{}", class);
     }
 }
+
+#[test]
+fn a_patch_with_a_timing_class_keeps_the_classes_refused() {
+    // a `del` elsewhere makes the patch a timed one: the loadbang schedule's lift does not apply
+    for mode in MODES {
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n#X obj 0 0 del 10;\n\
+             #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 0 0 4 0;\n#X connect 4 0 5 0;\n",
+            mode,
+        );
+        let e = ControlPlan::build(&p).unwrap_err();
+        assert!(
+            e.contains(&format!("`f` (node 2): {}", NOT_MODELLED)),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
