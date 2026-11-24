@@ -500,6 +500,31 @@ fn a_writer_sorted_before_its_tabread_reader_lowers_in_the_root_and_in_a_sub_pat
     }
 }
 
+/// A block unit beside a writer sorted before its readers: a segment 0 that holds the writer's stores is not built next
+/// to the units' levels, and the refusal names the writer and the cause.
+#[test]
+fn an_early_writer_beside_a_block_unit_is_refused() {
+    let shape = TabW {
+        sub_writer: false,
+        sub_reader: false,
+        writer_created_first: false,
+    };
+    let base = shape.text();
+    let tab = array("tt", 64);
+    // `osc~ 100 -> rfft~ -> dac~`: nodes 7 and 8 follow the reader's four and the writer's three
+    let (head, rest) = base.split_once(&tab).expect("the table declaration");
+    let text = format!(
+        "{head}#X obj 0 0 osc~ 100;\n#X obj 0 0 rfft~;\n{tab}{rest}#X connect 7 0 8 0;\n#X connect 8 0 3 0;\n"
+    );
+    for mode in MODES {
+        let e = refusal(&text, mode);
+        assert!(
+            e.contains("rfft~") && e.contains("a table writer that Pd runs before its readers"),
+            "{mode:?}: {e}"
+        );
+    }
+}
+
 /// A mix of readers before and after the writer keeps the refusal that names the order: the reader created after the
 /// writer's boxes is sorted before it, the one created before them after it.
 #[test]
