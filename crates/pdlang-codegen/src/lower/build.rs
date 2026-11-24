@@ -1863,7 +1863,7 @@ fn bgm_fma(
             let cap = match tb.bare {
                 Some(n) => n as u64,
                 // Cycle 105 (B105 step 4): a pd-mode table holds Pd's c_n + 1 samples (delay.rs `pd_cap_at`).
-                None if tb.pd => pd_cap_at(max_sr, tb.wms),
+                None if tb.pd => pd_cap_at(max_sr, tb.wms, tb.bs),
                 None => delay_size_at(max_sr, tb.wms),
             };
             if cap > DELAY_MAX_CAP as u64 {
@@ -3489,6 +3489,7 @@ fn bgm_delay_lines<'ctx>(
                     srf,
                     tb.wms,
                     del_caps[ti],
+                    tb.bs,
                     ti,
                 ));
                 continue;
@@ -3697,12 +3698,15 @@ fn bgm_vd_tables<'ctx>(
                 .iter()
                 .any(|vi| dp.vds[*vi].table == *t && dp.vds[*vi].pd.is_some());
             if any_pd {
+                let bs = dp.tables[*t].bs;
+                del_rt.pd_bs.push(bs);
                 del_rt.pd_lim.push(if has_pd_vd {
-                    // limit = c_n - n = (S - 1) - 64 (sigvd_perform's `nsamps - n`, n = 64)
+                    // limit = c_n - n = (S - 1) - bs (sigvd_perform's `nsamps - n`, n = the block length, 64 outside a
+                    // canvas below one tick)
                     let l = builder
                         .build_int_sub(
                             sizes[ti].0,
-                            i32t.const_int(65, false),
+                            i32t.const_int(u64::from(bs) + 1, false),
                             &format!("del{}_pdlim", ti),
                         )
                         .unwrap();

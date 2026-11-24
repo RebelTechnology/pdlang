@@ -250,7 +250,7 @@ overlap` and `S = N / 64` the ring slots are `t mod S`, a run is due at `t mod (
 arithmetic for phase 0, the case `block_prolog` has at the start of DSP (`u_phase` 0), which the `p280` rows match.
 
 What the region task refuses by name, each mirroring a Pd rule: `N` not a multiple of 64 with an `inlet~` or `outlet~`
-(`src/d_ugen.c:1217-1246`: "invalid reblocking ... canvas was not scheduled"); `N < 64`; an overlap not a power of two
+(`src/d_ugen.c:1217-1246`: "invalid reblocking ... canvas was not scheduled"); `N < 64` that is not a power of two with overlap 1 (that one is no region: BT5b4d); an overlap not a power of two
 (`:193-197`); resampling (upsample / downsample argument; the resampler of `g_io.c:289-298`, `:651-662` is not built); an
 offset argument; two `block~` / `switch~` in one canvas (`:1101-1111`, existing refusal `switch.rs:45`); a `set` message
 reachable at run time; a root-canvas `block~ N` (the toplevel is always reblocked and sets the tick length of the whole
@@ -498,7 +498,7 @@ inner `phasor~` plus a scaled input, `p280f` `block~ 512 2`, `p280g` `512 4`, `p
 `p280j` two `inlet~` and two `outlet~`, `p280k` the tap beside the direct `osc~`, `p280l` a plain sub-patch inside the
 region, `p280m` the region as an abstraction (the pd modes flatten an abstraction as a sub-patch). A region needs
 `n % 64 == 0` like every unit patch. Refused, each text naming the `block~` and the cause (unit tests in `unit/region_tests.rs`
-per pd mode): the root canvas, a size that is not a multiple of 64 or is below 64 (32, 100), an overlap other than 1, 2, 4
+per pd mode): the root canvas, a size that is not a multiple of 64 and not a power of two below 64 (100, 96, 63; the power of two is BT5b4d's), an overlap other than 1, 2, 4
 (3, 8), a hop below 64 (`128 4`), resampling, an offset, a `set` or any message into the `block~`, two `block~` / `switch~` in
 one canvas, a reblocked canvas inside another (stage C is not built), a float or message into an object of the canvas, a canvas
 without an `outlet~`, any signal class outside the set (naming it), an `osc~` / `phasor~` in a canvas with an overlap above 1
@@ -546,7 +546,7 @@ mode under `fft-float`). A canvas without a transform keeps BT4's single loop, b
   `noise~` read by the transform and directly 192.56 / 136.74, `p283j` the region beside the direct `osc~` and an outer 64-point
   pair 197.78 / 136.83, `p283k` `block~ 512 2` with `fft~ -> ifft~` 332.34 / 138.44. No row needs binary64 in pdlang mode.
 - **Refused by name** (unit tests per pd mode in `unit/region_tests.rs`): a transform in a canvas whose `N` is not a power of two
-  (`block~ 192`, `384`: Pd's own error and zero output), below 64 (`block~ 32`, the block's own refusal), `tabread4~`, `tabsend~`,
+  (`block~ 192`, `384`: Pd's own error and zero output), below 64 (`block~ 32`: a canvas below one tick refuses a class that reads the block length, BT5b4d), `tabread4~`, `tabsend~`,
   `expr~` and the other classes outside the set, a float or message into a transform in the canvas (the existing rule
   and text), and, as before, a reblocking `switch~`, a reblocked canvas inside another, an `osc~` / `phasor~` at overlap above 1.
 
@@ -820,6 +820,73 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   `sprayloops` `block~` (node 2097156) reblocks `lop~` (node 2097157) in `pd resonator1/pd delayline`, then the static loadbang's
   `int` / `random` / `metro` objects; `clickstrings1` `block~` (node 13631492) reblocks `lop~` (node 13631493) in
   `pd resonator-a/pd reson-a` (the same shape in `resonator-b` and `-c`). The `lop~` in a `block~ 1` canvas is the next lift.
+
+*BT5b4d (a `block~ N` below 64: the feedback-delay canvas of `sprayloops` and `clickstrings1`; the order and the lag, measured).*
+One lift of libpd / pdlang mode; hvcc mode keeps every refusal. The canvas is `inlet~ -> +~ -> delwrite~ d`, a control `inlet`
+into `vd~ d`, `vd~ -> outlet~` and `vd~ -> lop~ -> *~ -> +~` (right), control `inlets` into `lop~`'s cutoff and `*~`'s left inlet,
+all under `block~ 1` (a power of two below 64, overlap 1, no resampling, no offset). `src/d_ugen.c:1131-1162` gives it
+`frequency = 64 / N` runs a tick and `reblock`; `src/d_delay.c` makes the vector size of a delay line the first object's in the
+DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * sr / 1000) + N` (`sigdelwrite_update`), a `vd~`'s
+`zerodel` (`N` for a `vd~` sorted before its writer, else 0), its `limit = c_n - N` and `fn = N - 1 - i`.
+- **Measured against libpd** (`plibpd`, 48 kHz, 94 x 512 frames; patches `measure.py` in the cycle's evidence, outputs `m_read2.txt`).
+  (1) *Latency*: `phasor~ 100 -> pd c(inlet~ -> outlet~, block~ N) -> dac~` equals the direct ramp **bit for bit** (max difference 0)
+  for N = 1, 2, 4, 8, 16, 32 and 64: the canvas adds no delay, unlike `block~ N >= 128` (`N - 64`, 2.4). The 64 runs of a tick sit
+  between the parent's objects before and after the canvas, so every message (a control `inlet`) lands before the first run: a
+  message takes effect at the tick start. (2) *`vd~` lag*: a `phasor~ 0.5` ramp (1/96000 a frame) into `delwrite~ d 100`, a delay
+  fed by a float at block starts, the lag read as `(ramp - vd~) * 96000`:
+
+  | delay (samples) | `vd~` sorted after its writer, any N | `vd~` sorted before its writer: N = 1 / 8 / 32 / 64 |
+  |---|---|---|
+  | 0 | 1 | 2 / 9 / 33 / 65 |
+  | 1 | 1 | 2 / 9 / 33 / 65 |
+  | 3 | 3 | 3 / 9 / 33 / 65 |
+  | 4.8 | 4.8 | 4.8 / 9 / 33 / 65 |
+  | 24 | 24 | 24 / 24 / 33 / 65 |
+  | 64 | 64 | 64 / 64 / 64 / 65 |
+  | 96, 960, 4752 | the delay | the delay |
+  | 7200 (past the 100 ms line, `c_n = 4800 + N`) | 4800 (`c_n - N`) | 4801 / 4808 / 4832 / 4864 (`c_n`) |
+
+  (N = 2, 4, 16 follow the same rule: `m_read2.txt`.) So the lag is `clamp(delay, 1, c_n - N)` for a writer first and
+  `clamp(delay, N + 1, c_n)` for a reader first: `pd_vd_ir`'s `zerodel` / `fn` / `limit` with 64 replaced by `N`. The two probes of
+  the order: with the `vd~` created before the `inlet~` that feeds the writer and no signal into it, Pd sorts it after the
+  writer; created after, before it. The corpus canvas (a `vd~` that feeds its own writer) is a reader first, as `pd_writer_first`
+  models it. (3) `lop~` is a per-sample filter of the cutoff cell and `+~`,
+  `*~`, `sig~` are per-sample: none reads the block length, so their state advances 64 samples a tick in either case.
+- **What is built.** `block~ N` of that shape (`region::sub_tick_n`) is no region unit: there is no ring, no latency and nothing
+  to cut, so the canvas lowers as a plain sub-patch (the `lop~`, `*~`, `+~`, `vd~` and `delwrite~` of every other canvas, their
+  control inlets as `insert_binop_vars` / `pd_filter_scalar_inlets` make them), and only the delay lines differ: `DelayTable::bs`
+  is the canvas's `N` (64 elsewhere), carried into `pd_size_ir` (`c_n = ceil4 + N`, the ring `S = c_n + 2`), the capacity
+  (`pd_cap_at`), the `vd~` limit (`S - 1 - N`) and `pd_vd_ir` (`zerodel = N`, `fn = N - 1 - (tick mod N)`). A plain canvas keeps
+  `bs` 64 and its IR byte for byte. The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
+  max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`).
+- **The control side** (a patch, not in this task's files: `control-vd-float.patch` in the cycle's evidence). Pd's `vd~` has a
+  main signal inlet, so a float into it is the delay (a constant signal); the control layer dropped every message into
+  `vd~` / `delread4~` in every mode (hvcc's behaviour: the plain `[inlet~]` of its abstraction), so a canvas with the corpus's
+  `inlet -> vd~` had a zero delay. In libpd / pdlang mode the message now reaches `insert_binop_vars` as it does for the
+  transforms: a message-driven `sig~` feeds the inlet. hvcc mode drops it as before. Without the patch the `p293` / `p294` rows
+  whose delay comes from a control `inlet` render a zero delay (lag N + 1) against libpd's.
+- **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
+  reads the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`, a transform, `dac~`: "reads the block length"); a signal
+  object in a sub-patch of the canvas; two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas (its block
+  to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a `delread~` in the canvas (its
+  minimum lag is modelled for `vd~` only); a delay line named also outside the canvas (Pd takes the larger block among its
+  boxes); a `vd~` with no `delwrite~` of the canvas; a `vd~` Pd sorts after its writer (`DelayPlan::build_vds`: the writer-first
+  order of a non-feedback `vd~` measures 54..93 dB against libpd, at N = 64 as well, and is not built); a block that is not a
+  power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`, `3`, `32 2`: "multiple of 64").
+  A patch that also holds a block unit refuses the `vd~` as before ("a patch with a block unit does not build `vd~` yet").
+- **Measured** (`vanobj-pd`, both pd modes, **inf dB and line-exact**, the cycle's `vanobj-pd.summary.txt`): `p293` 11 rows (`n1` ..
+  `n32` of the corpus shape, a delay below the minimum lag, at it, past the line, a `noise~` source, a negative gain) and `p294` 8
+  rows (no `lop~`, the outlet from the `lop~`, the delay changed by host floats every 8 blocks, cutoff and gain changed, a 20 ms
+  line under a 50 ms delay, two canvases of N = 1 and 2 in series, a plain canvas of N = 64 beside, a delay from a signal chain).
+  Every delay of these rows is a whole number of samples: in pdlang mode a fractional delay runs `vd-float`'s binary32
+  interpolation (the same shape with a flanger's `osc~`-modulated delay renders 168 dB), which `vanobj-pd`'s bar of `inf` leaves to
+  `blockunit-pd`.
+- **The first refusal after this change** (`ci/container.sh run python3 harness/blockers.py sprayloops.pd clickstrings1.pd -I ...
+  --mode pdlang --bin <pdlang> --max 8`): `sprayloops.pd` `int` (node 4), `random` (node 12), `pack` (node 16): "value
+  computation is not modelled by the static loadbang" (the value classes of the `sim-value-fi` task); none of the 60 rows
+  of a longer run names `lop~`, `vd~`, `delwrite~` or `block~ 1`. `clickstrings1.pd` `tabreceive~` (node 2097177), `tabsend~`
+  (nodes 2097190, 2097191) "inside a signal sub-patch: hvcc runs a ..." in `pd pddocpvoc`, then `delread~` (nodes 31, 32, 33,
+  67) "a patch with a message-driven `tabwrite~` is lowered ...", then a `block~` (node 2097174, the `pddocpvoc` canvas's).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

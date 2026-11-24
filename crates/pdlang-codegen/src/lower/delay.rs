@@ -37,6 +37,10 @@ pub(super) struct DelayTable {
     /// Cycle 105 (B105 step 4): `-fcompat=libpd` and no `vd~` / `delread4~` reads this table: Pd's buffer
     /// (`pd_cn_at` + `PD_RING_EXTRA` samples, `pd_size_ir`) instead of hvcc's. Always false in hvcc mode.
     pub(super) pd: bool,
+    /// The block length Pd runs this table's objects at (`sigdelwrite_check`: the vector size of the first object of its
+    /// chain, which sets the line's length `c_n`, a `vd~`'s minimum lag and its limit): 64, or `N` for a table in the
+    /// canvas of a `block~ N` below one tick (`unit/region.rs` `sub_tick_of_canvas`).
+    pub(super) bs: u32,
 }
 
 /// Cycle 105 (B105 step 4): what a `delread~` on a pd-mode table (`DelayTable::pd`) needs at init.
@@ -915,17 +919,22 @@ fn doit(
 /// (`SAMPBLK`), plus the block size 64.
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_cn_at(sr: f32, wms: f32) -> u64 {
+    pd_cn_bs(sr, wms, 64)
+}
+
+/// [`pd_cn_at`] for a line whose objects run at block length `bs` (the line's `x_vecsize`, `d_delay.c:44`).
+pub(super) fn pd_cn_bs(sr: f32, wms: f32, bs: u32) -> u64 {
     let n = ((wms * sr * 0.001f32) as i64).max(1);
     let n = n + ((-n) & 3);
-    (n + 64) as u64
+    (n + i64::from(bs)) as u64
 }
 
 /// pd mode's table capacity at the compile-time max sample rate: `c_n + 2` samples (`PD_RING_EXTRA`), so a delay of
 /// the full `c_n` (a reader Pd runs before its writer) fits the per-sample ring, and so does a vd~'s 4-point window
 /// one sample short of it after this sample's write (cycle 132, cause A: `x[t - c_n - 1]`).
-#[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
-pub(super) fn pd_cap_at(sr: u32, wms: f32) -> u64 {
-    pd_cn_at(sr as f32, wms) + PD_RING_EXTRA as u64
+/// `bs` is the block length of the line's objects (64, or `N` in a canvas below one tick).
+pub(super) fn pd_cap_at(sr: u32, wms: f32, bs: u32) -> u64 {
+    pd_cn_bs(sr as f32, wms, bs) + PD_RING_EXTRA as u64
 }
 
 /// Cycle 132 (w4-pdvdband): a pd-mode ring holds `S = c_n + PD_RING_EXTRA` samples (`pd_cap_at`, `pd_size_ir`).
@@ -962,6 +971,7 @@ pub(super) fn pd_size_ir<'ctx>(
     srf: FloatValue<'ctx>,
     wms: f32,
     cap: u32,
+    bs: u32,
     ti: usize,
 ) -> (IntValue<'ctx>, FloatValue<'ctx>) {
     let b = builder;
@@ -1003,7 +1013,7 @@ pub(super) fn pd_size_ir<'ctx>(
     let s = b
         .build_int_add(
             n4,
-            i32t.const_int(64 + PD_RING_EXTRA as u64, false),
+            i32t.const_int(u64::from(bs) + PD_RING_EXTRA as u64, false),
             &format!("pdel{}_s", ti),
         )
         .unwrap();
@@ -1162,7 +1172,8 @@ pub(super) fn pd_vd_ir<'ctx>(
     let p = v.pd.expect("a pd-mode vd~");
     let b = builder;
     let nm = |s: &str| format!("pdvd{}_{}", k, s);
-    let zerodel: u64 = if p.mode.writer_first { 0 } else { 64 };
+    let bs = u64::from(p.bs);
+    let zerodel: u64 = if p.mode.writer_first { 0 } else { bs };
     let f64t = f32t.get_context().f64_type();
     let x = b.build_float_mul(p.srv, din, &nm("x")).unwrap();
     let d0 = b
@@ -1192,8 +1203,15 @@ pub(super) fn pd_vd_ir<'ctx>(
         .build_select(big, limit, d1, &nm("d2"))
         .unwrap()
         .into_float_value();
+    // `fn = n - 1 - i`, `i` the sample's index in its block: the tick index modulo the block length
+    let tick = if bs == 64 {
+        p.tick
+    } else {
+        b.build_and(p.tick, i32t.const_int(bs - 1, false), &nm("tickb"))
+            .unwrap()
+    };
     let fni = b
-        .build_int_sub(i32t.const_int(63, false), p.tick, &nm("fni"))
+        .build_int_sub(i32t.const_int(bs - 1, false), tick, &nm("fni"))
         .unwrap();
     let fnf = b.build_signed_int_to_float(fni, f32t, &nm("fnf")).unwrap();
     let d3 = b.build_float_add(d2, fnf, &nm("d3")).unwrap();
@@ -1575,12 +1593,19 @@ impl DelayPlan {
                             ins
                         ));
                     }
+                    let bs = if patch.compat.follows_pd() {
+                        super::unit::region::sub_tick_of_canvas(patch, n.index / pdparse::SUB_BASE)
+                            .map_or(64, |b| b as u32)
+                    } else {
+                        64
+                    };
                     plan.tables.push(DelayTable {
                         writer: n.index,
                         name,
                         wms,
                         bare: None,
                         pd: false,
+                        bs,
                     });
                 }
                 _ => {}
@@ -1787,6 +1812,15 @@ impl DelayPlan {
             } else {
                 None
             };
+            // A canvas below one tick: only the order the shape has (the `vd~` in its writer's own input chain, Pd sorts
+            // it first) is measured against libpd (`docs/DESIGN-block-unit.md` "BT5b4d").
+            if pd.is_some_and(|p| p.writer_first) && plan.tables[table].bs != 64 {
+                return Err(format!(
+                    "{} (node {}): in a canvas below one tick (`block~ {}`) Pd runs its delwrite~ `{}` first: that order is not \
+                     built (a vd~ sorted before its writer, as one that feeds it, is)",
+                    n.name, n.index, plan.tables[table].bs, plan.tables[table].name
+                ));
+            }
             plan.vds.push(VdReader {
                 node: n.index,
                 table,
@@ -1844,6 +1878,7 @@ impl DelayPlan {
                             wms: 0.0,
                             bare: Some(size),
                             pd: false,
+                            bs: 64,
                         });
                         plan.tables.len() - 1
                     }

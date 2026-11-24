@@ -2560,6 +2560,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             .enumerate()
             .map(|(i, sl)| sl.map(|s| load_f(s, &format!("del{}_pdlim.v", i))))
             .collect(),
+        pd_bs: dl.pd_bs.clone(),
         pd_srv: pd_srv_slot.map(|sl| load_f(sl, "pdvd_srv.v")),
         pd_tick: dl.pd_tick.map(remap),
         blk_bufs: dl.blk_bufs.iter().map(|p| remap(*p)).collect(),
