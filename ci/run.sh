@@ -2704,7 +2704,8 @@ cyclone_ext () {
   "$BIN" -c -fcompat=pdlang -march=x86-64 "$EXTLIB_PROBES/$b.pd" -o "$w/$b.core.o" || fail "cyclone-ext: $b: compile failed"
   "$BIN" -c -fcompat=pdlang -march=x86-64 "--ext-path=$c/descriptors" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.ext.o" 2> "$w/$b.ext.err" \
     || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: compile with --ext-path failed"; }
-  grep -q "the descriptor '$c/descriptors/avg~.desc' replaces the built-in descriptor" "$w/$b.ext.err" \
+  # the driver wraps the warning's text over `note:` lines: its name and the class are each on one
+  grep -q -- '\[-Wext-descriptor-override\]' "$w/$b.ext.err" && grep -q "descriptor of the class 'avg~'" "$w/$b.ext.err" \
     || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: the compile did not read the repo's avg~ descriptor"; }
   gcc -O2 -o "$w/$b.core" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.core.o" "$w/core/libpdlang_ext.a" -lm \
     || fail "cyclone-ext: $b: link with externals/build.sh's library failed"
