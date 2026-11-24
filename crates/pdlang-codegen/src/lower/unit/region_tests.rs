@@ -1164,6 +1164,121 @@ fn an_expr_with_a_control_inlet_is_still_refused_in_a_region() {
     }
 }
 
+/// A `block~ 128` region reading the table `tt` (`len` points of `tab_points`) beside a `tabwrite~ tt` fed by `phasor~ 750`
+/// (one ramp per tick: sample `j` holds `j / 64`) that `loadbang -> delay 128` starts at sample 6144, tick 96, a tick the
+/// region runs in. `writer_first` creates the carrier (`sig~ 1`) BEFORE the writer's boxes, so Pd sorts the writer first;
+/// else after them, so the region's chain runs first. Nodes: 0 `loadbang`, 1 `delay`, then the writer's `phasor~` and
+/// `tabwrite~` and the carrier in their creation order, the region, `dac~`.
+fn written_region(writer_first: bool, len: usize) -> String {
+    let pts: Vec<String> = tab_points(len).iter().map(|v| v.to_string()).collect();
+    let (boxes, ph, tw, sig) = if writer_first {
+        (
+            "#X obj 10 10 loadbang;\n#X obj 10 20 delay 128;\n#X obj 10 30 sig~ 1;\n#X obj 10 40 phasor~ 750;\n\
+             #X obj 10 50 tabwrite~ tt;\n",
+            3,
+            4,
+            2,
+        )
+    } else {
+        (
+            "#X obj 10 10 loadbang;\n#X obj 10 20 delay 128;\n#X obj 10 30 phasor~ 750;\n#X obj 10 40 tabwrite~ tt;\n\
+             #X obj 10 50 sig~ 1;\n",
+            2,
+            3,
+            4,
+        )
+    };
+    text(
+        boxes,
+        "#X obj 10 10 inlet~;\n#X obj 10 40 tabreceive~ tt;\n#X obj 10 70 *~;\n#X obj 10 100 outlet~;\n\
+         #X obj 100 10 block~ 128;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n",
+        &format!(
+            "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 {tw} 0;\n#X connect {ph} 0 {tw} 0;\n\
+             #X connect {sig} 0 5 0;\n#X connect 5 0 6 0;\n#X connect 5 0 6 1;\n#N canvas 0 0 1 1 (subpatch) 0;\n\
+             #X array tt {len} float 1;\n#A 0 {};\n#X restore 0 0 graph;\n",
+            pts.join(" ")
+        ),
+    )
+}
+
+/// A region's `tabreceive~` over a table a `tabwrite~` writes copies the table as it stood at the START of the tick the
+/// region runs in, when Pd sorts the region before the writer: the writer's stores are committed after the tick's region
+/// run. Measured against libpd (`block~ 128`, the writer started at tick 96: nothing written is seen at tick 96, the
+/// first 128 points at tick 98; the carrier created before the writer shows the first 64 points already at tick 96,
+/// `harness/testdata/hannreblock-cycle283/`, docs/DESIGN-block-unit.md BT5b4b). The region's input is a step of ones, so
+/// the output of the run at tick `t` is `1 * table[s]` at frame `64 t + s` (the `N - 64` frames of delay put the window's
+/// own first samples at its input's start).
+#[test]
+fn a_region_tabreceive_over_a_written_table_sees_the_table_as_the_tick_started() {
+    let len = 200usize;
+    let pts = tab_points(len);
+    for mode in MODES {
+        let frames = 64 * 104;
+        let (l, r) = render(&written_region(false, len), mode, frames);
+        for (g, v) in l.iter().enumerate() {
+            let (t, s) = (2 * (g / 128), g % 128);
+            let table = if t >= 98 {
+                (s % 64) as f32 / 64.0
+            } else {
+                pts[s]
+            };
+            let x = if g >= 64 { 1.0f32 } else { 0.0 };
+            assert_eq!(
+                v.to_bits(),
+                (x * table).to_bits(),
+                "{:?} frame {} (run tick {}, window sample {}): {} vs {}",
+                mode,
+                g,
+                t,
+                s,
+                v,
+                x * table
+            );
+        }
+        assert_eq!(l, r);
+    }
+}
+
+#[test]
+fn a_region_receiver_sorted_after_its_writer_or_over_a_short_table_is_refused_by_name() {
+    for mode in MODES {
+        let e = refusal(&written_region(true, 200), mode);
+        assert!(
+            e.contains("`tabwrite~`") && e.contains("Pd runs the writer before its reader"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let e = refusal(&written_region(false, 100), mode);
+        assert!(
+            e.contains("`tabreceive~` (node") && e.contains("a table shorter than the block"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
+}
+
+/// The same table read through a transform region (the cut loop of `region::emit_cut`, not the single loop): the window's
+/// index seeds the receiver's read in every segment, and the writer is a sink of the patch's last segment.
+#[test]
+fn a_region_with_a_transform_reads_a_written_table_too() {
+    let t = text(
+        "#X obj 10 10 loadbang;\n#X obj 10 20 phasor~ 750;\n#X obj 10 30 tabwrite~ tt;\n#X obj 10 40 sig~ 1;\n",
+        "#X obj 10 10 inlet~;\n#X obj 10 40 tabreceive~ tt;\n#X obj 10 70 *~;\n#X obj 10 100 rfft~;\n\
+         #X obj 10 130 rifft~;\n#X obj 10 160 outlet~;\n#X obj 100 10 block~ 128;\n#X connect 0 0 2 0;\n\
+         #X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 4 1;\n#X connect 4 0 5 0;\n",
+        "#X obj 10 130 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n\
+         #N canvas 0 0 1 1 (subpatch) 0;\n#X array tt 200 float 0;\n#X restore 0 0 graph;\n",
+    );
+    for mode in MODES {
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let (l, r) = render(&t, mode, 64 * 40);
+        assert!(l.iter().any(|v| *v != 0.0), "{:?}: silent", mode);
+        assert_eq!(l, r);
+    }
+}
+
 #[test]
 fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
     // `tabwrite~` and `tabread4~` (a writer, an interpolating reader) are still outside the set, named as before.

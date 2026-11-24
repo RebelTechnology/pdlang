@@ -3972,11 +3972,10 @@ fn bgm_units<'ctx>(
             && n.name == "tabsend~"
             && !matches!(super::eval::tabsig::tabrecv_block(patch, n), Ok(b) if b > 64)
     });
-    if tabsend
-        || !sigs.blk_sends.is_empty()
-        || !sigs.tab_ws.is_empty()
-        || !sigs.sig_tabpd.is_empty()
-    {
+    // A message-driven `tabwrite~` is a sink of the last segment: it stages the tick's stores there and commits them
+    // at the tick's last sample, after the units ran, so a reader the units' loops evaluate sees the table as it stood
+    // at the tick's start (Pd's order for a reader sorted before its writer, which `tabw_writer` checks).
+    if tabsend || !sigs.blk_sends.is_empty() || !sigs.sig_tabpd.is_empty() {
         unsupported.push("table writers or `tabreceive~`");
     }
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
@@ -4048,6 +4047,7 @@ fn bgm_units<'ctx>(
         .chain(sigs.sig_r.iter())
         .chain(del_rt.inputs.iter().flatten())
         .chain(sigs.blk_inputs.iter())
+        .chain(sigs.tab_ws.iter().map(|t| &t.input))
         .collect();
     super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes)?;
     let plan = super::unit::build_plan(

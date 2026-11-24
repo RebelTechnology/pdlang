@@ -685,6 +685,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             sig_r: if last { g.sig_r } else { &no_sig },
             var_inputs: if last { g.var_inputs } else { &[] },
             blk_inputs: if last { g.blk_inputs } else { &[] },
+            tab_ws: if last { g.tab_ws } else { &[] },
             unit_feeds: &sp.feeds,
             tap_stores: &sp.tap_stores,
             tap_seeds: &sp.tap_seeds,
