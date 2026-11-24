@@ -133,6 +133,8 @@ compile come before any error, in the order they were raised, each once; `-W<nam
 | `dropped-connection` | libpd / pdlang mode: a `#X connect` to a box, outlet or inlet that does not exist is dropped, as Pd drops it | the `#X connect` record |
 | `repeated-connection` | libpd / pdlang mode: a `#X connect` that repeats an earlier one of its canvas is dropped, as Pd drops it | the repeating record |
 | `extra-arguments` | libpd / pdlang mode: the words after the name of an `s` / `send` / `r` / `receive` / `r~` / `receive~` / `throw~` are ignored, as Pd ignores them (a numeric word, a receiver priority, stays an error, and a box with a host annotation `@hv_param` / `@hv_event` / `@raw` / `@owl` keeps its meaning) | the send / receive |
+| `dropped-box` | a box with no connection in or out, no name another object binds to (a send / receive / value / table / array / delay line / bus / canvas name, an IEM GUI's or atom box's send or receive name), not a container (sub-patch, abstraction, `clone`) and no effect without input, of a class pdlang does not lower (`openpanel`, `key`, `env~`, a `#X listbox` record), is dropped, in every mode; `block~` / `switch~` reblock their canvas in the pd modes and are never dropped there | the box |
+| `dropped-unknown-class` | the same for a box of a class neither hvcc nor vanilla Pd knows (a typo, a missing abstraction; Pd posts `... couldn't create` and goes on): dropped, with the `did you mean` note; a connected one is the error `unknown object class 'X'`, and `-Werror=dropped-unknown-class` makes an unconnected one that error again | the box |
 | `unsent-receive` | a receive nothing in the patch sends to never fires (it is not a host receiver in this patch) | the receive |
 | `host-unreachable-receive` | a receive with a sender in the patch, which hvcc also delivers host messages to, cannot be sent to by the host in this module | the first receive named |
 | `binop-argument` | an operator's argument is not a number (`[-~ foo]`, `[+ foo]`): it defaults to zero, as in hvcc | the operator |
@@ -152,7 +154,7 @@ Positioned (`file:line:col`) today:
 
 * a record that is cut off or cannot be parsed (the record's start);
 * an object class that is neither in hvcc's surface nor in vanilla Pd: `unknown object class 'X'`, checked before lowering, with a
-  "did you mean" note for a near miss;
+  "did you mean" note for a near miss (a box of one with no connection is the `dropped-unknown-class` warning instead);
 * a signal outlet connected to an inlet that takes messages only;
 * a class that is known but that pdlang does not lower yet (for example `loop~`): `unsupported object class 'loop~': pdlang does not
   lower it yet`;
