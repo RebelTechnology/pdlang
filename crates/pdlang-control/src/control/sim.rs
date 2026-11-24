@@ -459,6 +459,11 @@ impl<'a> Sim<'a> {
     /// - `spigot`: a bang or one float, and one float into its right inlet (Pd's float inlet).
     /// - `route`: a bang or floats (Pd and hvcc match the first atom and send the rest; a symbol takes Pd's
     ///   `outlet_anything`).
+    /// - `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb`: one float (Pd's only method).
+    /// - `clip` / `swap`: a bang or one float, and one float into a right inlet (Pd's float inlets; Pd spreads a
+    ///   list over `clip`'s inlets, hvcc does not).
+    /// - `change`: a bang or one float (a `set` message box is refused before: the static schedule's message boxes
+    ///   hold no symbol that reaches a signal object).
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
@@ -477,6 +482,11 @@ impl<'a> Sim<'a> {
             {
                 "a symbol, or a list holding one, into"
             }
+            "mtof" | "ftom" | "dbtopow" | "dbtorms" | "powtodb" | "rmstodb" if !float => {
+                "a bang, a list or a symbol"
+            }
+            "clip" | "swap" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
+            "clip" | "swap" | "change" if !(float || bang) => "a list or a symbol",
             "f" | "float" | "i" | "int" if !(float || bang) => {
                 return Some(
                     "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static \
@@ -1955,3 +1965,9 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
 #[cfg(test)]
 #[path = "simflow_cycle286_tests.rs"]
 mod simflow_cycle286_tests;
+
+/// `clip`, the six acoustics classes, `change` and `swap` whose output reaches a signal object, on the static
+/// loadbang schedule.
+#[cfg(test)]
+#[path = "simscalar_cycle287_tests.rs"]
+mod simscalar_cycle287_tests;
