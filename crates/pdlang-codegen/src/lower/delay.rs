@@ -58,12 +58,6 @@ pub(super) struct PdRead {
     pub(super) queued: bool,
 }
 
-/// Why a queue-driven pd-mode `delread~` on a line whose objects run below one 64-sample tick is not lowered: the
-/// tick-start re-seek ([`pd_delread_apply`]) and its clamp assume Pd's 64-sample block.
-pub(super) const PD_DELREAD_QUEUE_BLOCK_REFUSAL: &str =
-    "a delay-time message into a delread~ whose delay line runs in a `block~` below 64 samples is not supported \
-     in libpd / pdlang mode (the tick-start re-seek models Pd's 64-sample block)";
-
 /// One `delread~ <name> <ms>` (cycle 32).
 #[derive(Debug, Clone)]
 pub(super) struct DelayReader {
@@ -1788,12 +1782,6 @@ impl DelayPlan {
                         n.index, name
                     )
                 })?;
-            if queued && plan.tables[table].bs != 64 {
-                return Err(format!(
-                    "delread~ (node {}): {}",
-                    n.index, PD_DELREAD_QUEUE_BLOCK_REFUSAL
-                ));
-            }
             let wms = plan.tables[table].wms;
             // Cycle 105: pd mode clamps a delay longer than the line to the line (d_delay.c:246-247).
             if rms > wms && !pd_table {
@@ -2257,6 +2245,9 @@ mod pdvdband_cycle132_tests;
 
 #[cfg(test)]
 mod pdvdfloat_cycle139_tests;
+// A control message into a pd-mode delread~'s delay-time inlet (the run-time queue).
+#[cfg(test)]
+mod delreadq_cycle286_tests;
 #[cfg(test)]
 mod precision_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.

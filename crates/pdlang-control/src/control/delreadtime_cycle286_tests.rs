@@ -1,0 +1,209 @@
+//! A control message into `delread~`'s delay-time inlet in libpd / pdlang mode (Pd 0.56-5 d_delay.c
+//! `sigdelread_float`): every route (a loadbang message, a host receive, a `metro` chain) goes to the run-time queue,
+//! which keeps the reader's delay and a pending flag in two cells (`QueuePlan::delr_cells`); the signal side re-seeks
+//! the reader at the next tick start (lower/delay.rs `pd_delread_apply`). hvcc mode keeps its three refusals. The
+//! renders against libpd: the p297 / p298 rows of harness/testdata/delreadtime-cycle286.
+
+use super::*;
+use crate::pdparse::{parse_patch, CompatMode};
+
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+const SR: f64 = 48000.0;
+
+fn patch(pd: &str, compat: CompatMode) -> Patch {
+    let mut p = parse_patch(pd).expect("parses");
+    p.compat = compat;
+    p
+}
+
+fn queue(pd: &str, compat: CompatMode) -> QueuePlan {
+    ControlPlan::build(&patch(pd, compat))
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a run-time queue plan")
+}
+
+/// `phasor~ 50` into `delwrite~ d 100`, `delread~ d<rd>` (node 2) to `dac~` (node 3), then `ctl` (boxes from node 4,
+/// its `#X connect` lines numbered from there).
+fn line_with(rd: &str, ctl: &str) -> String {
+    format!(
+        "#N canvas 0 0 900 700 10;\n#X obj 0 0 phasor~ 50;\n#X obj 0 0 delwrite~ d 100;\n#X obj 0 0 delread~ d{rd};\n\
+         #X obj 0 0 dac~;\n{ctl}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
+    )
+}
+
+/// A loadbang (node 4) into a message box `msg` (node 5) into the reader.
+fn lb_msg(rd: &str, msg: &str) -> String {
+    line_with(
+        rd,
+        &format!(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 {msg};\n#X connect 4 0 5 0;\n#X connect 5 0 2 0;\n"
+        ),
+    )
+}
+
+/// `[r tm]` (node 4) into the reader.
+fn host_rx() -> String {
+    line_with(" 10", "#X obj 0 0 r tm;\n#X connect 4 0 2 0;\n")
+}
+
+/// loadbang -> metro 100 -> [f] x [+ 1] x [mod 4] counter -> [* 10] (node 9) -> the reader.
+fn metro_chain() -> String {
+    line_with(
+        "",
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 100;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 4;\n\
+         #X obj 0 0 * 10;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n\
+         #X connect 8 0 6 1;\n#X connect 6 0 9 0;\n#X connect 9 0 2 0;\n",
+    )
+}
+
+/// The reader's two cells: (delay, flag) cell indices.
+fn delr(q: &QueuePlan) -> (u32, u32) {
+    assert_eq!(q.delr_cells.len(), 1, "one queue-driven delread~");
+    assert_eq!(q.delr_cells[0].0, 2, "the reader is node 2");
+    let c = q.delr_cells[0].1;
+    (c, c + 1)
+}
+
+/// Every route takes the queue in both pd modes, the reader a target with its two cells, 0 at init.
+#[test]
+fn every_route_goes_to_the_queue_in_the_pd_modes() {
+    for mode in PD_MODES {
+        for (what, text) in [
+            ("loadbang", lb_msg("", "12.5")),
+            ("host", host_rx()),
+            ("metro", metro_chain()),
+        ] {
+            let p = patch(&text, mode);
+            assert!(q_delread_target(&p, p.node(2).unwrap()), "{what} {mode:?}");
+            let q = queue(&text, mode);
+            let (c, f) = delr(&q);
+            assert_eq!(
+                (q.cells[c as usize], q.cells[f as usize]),
+                (0.0, 0.0),
+                "{what} {mode:?}"
+            );
+            assert!(q.tabo_cells.is_empty() && q.tabw_cells.is_empty(), "{what}");
+        }
+    }
+}
+
+/// A loadbang float stores the delay and sets the flag at the first tick; a list's first float, `float 40` and
+/// `list 7 9` are that float (m_obj.c `obj_list`: delread~ has no other inlet).
+#[test]
+fn a_float_stores_the_delay_and_the_pending_flag() {
+    for mode in PD_MODES {
+        for (msg, want) in [
+            ("12.5", 12.5f32),
+            ("20 7", 20.0),
+            ("float 40", 40.0),
+            ("list 7 9", 7.0),
+            ("-5", -5.0),
+        ] {
+            let q = queue(&lb_msg(" 3", msg), mode);
+            let (c, f) = delr(&q);
+            let (ms, _) = q.run_cell(SR, 64, c);
+            let (fl, _) = q.run_cell(SR, 64, f);
+            assert_eq!(ms[0], want, "{msg} {mode:?}");
+            assert_eq!(fl[0], 1.0, "{msg} {mode:?}");
+        }
+    }
+}
+
+/// The metro chain stores 0, 10, 20, 30 ms at 0, 100, 200, 300 ms (4800 samples apart at 48 kHz).
+#[test]
+fn the_metro_route_stores_each_delay_at_its_tick() {
+    for mode in PD_MODES {
+        let q = queue(&metro_chain(), mode);
+        let (c, _) = delr(&q);
+        let (ms, _) = q.run_cell(SR, 4 * 4800 + 64, c);
+        for (k, want) in [0.0f32, 10.0, 20.0, 30.0].iter().enumerate() {
+            assert_eq!(ms[k * 4800 + 63], *want, "tick {k} {mode:?}");
+        }
+        assert_eq!(ms[4800 - 1], 0.0, "{mode:?}");
+    }
+}
+
+/// A host float into `[r tm]` stores the delay; a host bang changes nothing (Pd posts "no method for 'bang'").
+#[test]
+fn a_host_float_stores_the_delay_and_a_bang_changes_nothing() {
+    for mode in PD_MODES {
+        let q = queue(&host_rx(), mode);
+        let (c, f) = delr(&q);
+        let h = hv_hash_str("tm");
+        let ev: Vec<HostEvent> = vec![
+            Err(512),
+            Ok((h, 0.0, vec![25.0])),
+            Err(512),
+            Ok((h, 0.0, vec![])),
+            Err(512),
+        ];
+        let (ms, _) = q.run_host_cell(SR, &ev, c);
+        let (fl, _) = q.run_host_cell(SR, &ev, f);
+        assert_eq!((ms[511], fl[511]), (0.0, 0.0), "{mode:?}");
+        assert_eq!((ms[512], fl[512]), (25.0, 1.0), "{mode:?}");
+        assert_eq!(ms[1535], 25.0, "{mode:?}");
+        let q = queue(&lb_msg("", "bang"), mode);
+        let (_, f) = delr(&q);
+        assert_eq!(q.run_cell(SR, 64, f).0[0], 0.0, "{mode:?}");
+    }
+}
+
+/// A symbol (or a message whose first atom is not a float) into the reader is refused, naming Pd's float method.
+#[test]
+fn a_symbol_message_is_refused() {
+    for mode in PD_MODES {
+        for msg in ["foo", "symbol foo", "set d"] {
+            let e = ControlPlan::build(&patch(&lb_msg("", msg), mode)).unwrap_err();
+            assert!(e.contains(PD_DELREAD_MSG_REFUSAL), "{msg} {mode:?}: {e}");
+        }
+    }
+}
+
+/// hvcc mode keeps its three refusals: the static schedule's signal-only text (a loadbang message), the queue
+/// census's coupling and object rows (a metro chain), and no queue target at all.
+#[test]
+fn hvcc_mode_keeps_its_refusals() {
+    let lb = patch(&lb_msg(" 10", "12.5"), CompatMode::Hvcc);
+    assert!(!q_delread_target(&lb, lb.node(2).unwrap()));
+    let e = ControlPlan::build(&lb).unwrap_err();
+    assert!(
+        e.contains("message edge from `msg` (node 5) into the signal-only object `delread~` (node 2) inlet 0"),
+        "{e}"
+    );
+    let mt = patch(&metro_chain(), CompatMode::Hvcc);
+    let rows = queue_census(&mt);
+    assert!(
+        rows.iter().any(|r| r
+            == &format!(
+                "coupling: a control edge into a signal object the queue does not drive: `*` (node 9) outlet 0 -> \
+                 `delread~` (node 2) inlet 0{}",
+                super::params::DELREAD_TIME_REFUSAL
+            )),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(|r| r
+            == "refusal: control: `delread~` (node 2): is not lowered by the run-time control queue (cycle 46)"),
+        "{rows:?}"
+    );
+    let h = patch(&host_rx(), CompatMode::Hvcc);
+    assert!(!q_delread_target(&h, h.node(2).unwrap()));
+}
+
+/// In the pd modes the queue census of the metro chain has no `delread~` row.
+#[test]
+fn the_pd_mode_census_has_no_delread_row() {
+    for mode in PD_MODES {
+        let rows = queue_census(&patch(&metro_chain(), mode));
+        assert!(
+            !rows.iter().any(|r| r.contains("delread~")),
+            "{mode:?}: {rows:?}"
+        );
+        assert_eq!(
+            rows.last().map(String::as_str),
+            Some("queue: OK after the removals above")
+        );
+    }
+}

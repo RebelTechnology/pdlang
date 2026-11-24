@@ -367,6 +367,8 @@ pub(in crate::control) use range::range_switch_from;
 pub(in crate::control) use rule_t::{fold_points, restart_walk};
 #[cfg(test)]
 pub(in crate::control) use timed::{decide_le, dominated, le_constraint, R_FLOOR, SIGCTL_NEW};
+#[cfg(test)]
+mod delreadtime_cycle286_tests;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
