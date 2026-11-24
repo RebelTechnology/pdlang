@@ -1068,12 +1068,7 @@ pub(in crate::lower) fn tabw_alts(
 /// BT5b4c), which the cut tick gives by running the writer's input and stores in its own first segment
 /// (`unit::build_plan`). A reader of another class, a reader the order does not place and a mix of readers before and
 /// after the writer are not this case: they keep the refusal of [`tabw_writer`].
-fn tabw_early_readers(
-    patch: &Patch,
-    w: &pdparse::Node,
-    readers: &[usize],
-    ord: &[usize],
-) -> bool {
+fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[usize], ord: &[usize]) -> bool {
     let pos = |n: usize| ord.iter().position(|x| *x == n);
     let Some(wp) = pos(w.index) else {
         return false;

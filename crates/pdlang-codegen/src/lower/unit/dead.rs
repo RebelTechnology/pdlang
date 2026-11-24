@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 /// The classes that send only when a message reaches them: a box of one whose sources are all dead is dead (it must have
 /// a source: a bare one is not a root, `loadbang`-like or not).
 const REACTIVE: &[&str] = &[
-    "f", "float", "i", "int", "t", "trigger", "sel", "select", "route", "spigot", "moses", "+", "-", "*", "/", "pack",
-    "unpack", "tabread", "bng", "tgl",
+    "f", "float", "i", "int", "t", "trigger", "sel", "select", "route", "spigot", "moses", "+",
+    "-", "*", "/", "pack", "unpack", "tabread", "bng", "tgl",
 ];
 
 /// Is `a` (a GUI's name atom) no name at all?
@@ -83,7 +83,10 @@ pub(in crate::lower) fn dead_nodes(p: &Patch) -> HashSet<usize> {
             let Some(srcs) = incoming.get(&n.index) else {
                 continue;
             };
-            if srcs.iter().all(|s| dead.contains(s) && by_index.contains_key(s)) {
+            if srcs
+                .iter()
+                .all(|s| dead.contains(s) && by_index.contains_key(s))
+            {
                 dead.insert(n.index);
                 grew = true;
             }
@@ -212,7 +215,10 @@ pub(in crate::lower) fn prune(p: &Patch) -> Patch {
             continue;
         }
         for n in &p.nodes {
-            if dead.contains(&n.index) && strictly_within(p, canvas_of(n.index), c) && touched(n.index) {
+            if dead.contains(&n.index)
+                && strictly_within(p, canvas_of(n.index), c)
+                && touched(n.index)
+            {
                 drop.insert(n.index);
             }
         }
