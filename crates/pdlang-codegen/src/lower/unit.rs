@@ -29,6 +29,7 @@ mod framp;
 pub(in crate::lower) mod region;
 
 use super::abi::{emit_block_loop, SampleGraph, SegRole};
+use super::eval::TabW;
 use super::{
     entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
     IntValue, Module, OscInstance, Patch, PointerValue, Signal, StateAlloc, CTX_SLOT_BYTES,
@@ -279,13 +280,16 @@ fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
 }
 
 /// The cut of a patch whose resolved trees reach the units `nodes` (inputs `inputs`, one tree per signal inlet),
-/// with `sinks` the roots of the last segment. `unsupported` names what the patch holds that a cut tick does not
-/// carry yet: the first is the refusal's cause.
+/// with `sinks` the roots of the last segment and `early` the `(writer node, input)` of each `tabwrite~` Pd runs before
+/// all its table's readers: those inputs are the roots of segment 0, where the writer's stores run, so the readers of
+/// the last segment see the whole tick's writes (`nodes` may then be empty: a cut tick of two segments and no unit).
+/// `unsupported` names what the patch holds that a cut tick does not carry yet: the first is the refusal's cause.
 pub(in crate::lower) fn build_plan(
     patch: &Patch,
     nodes: &[usize],
     inputs: Vec<Vec<Signal>>,
     sinks: &[&Signal],
+    early: &[(usize, &Signal)],
     unsupported: &[&str],
 ) -> Result<UnitPlan, String> {
     let label = |node: usize| {
@@ -295,13 +299,22 @@ pub(in crate::lower) fn build_plan(
             .unwrap_or_else(|| "block unit".to_string())
     };
     if let Some(what) = unsupported.first() {
-        let first = nodes[0];
-        return Err(format!(
-            "{} (node {}) is a block unit, and a patch with a block unit does not build {} yet",
-            label(first),
-            first,
-            what
-        ));
+        return Err(match (nodes.first(), early.first()) {
+            (Some(first), _) => format!(
+                "{} (node {}) is a block unit, and a patch with a block unit does not build {} yet",
+                label(*first),
+                first,
+                what
+            ),
+            (None, Some((w, _))) => format!(
+                "{} (node {}) runs before the readers of its table in Pd's DSP order, which is built as a cut tick, and \
+                 a cut tick does not build {} yet",
+                label(*w),
+                w,
+                what
+            ),
+            (None, None) => format!("a cut tick does not build {} yet", what),
+        });
     }
     // `framp~` zeroes a bin on a threshold of its inputs, so a binary32 spectrum moves bins across it: a patch that holds
     // one keeps Pd's binary64 transforms in pdlang mode.
@@ -397,7 +410,8 @@ pub(in crate::lower) fn build_plan(
         }
     }
     let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
-    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks)?;
+    let early_sinks: Vec<&Signal> = early.iter().map(|(_, s)| *s).collect();
+    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, &early_sinks)?;
     // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
     // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
     // stays the resolver's, which keeps every patch without an external as it was.)
@@ -429,6 +443,7 @@ fn segment(
     units: &mut [UnitInst],
     inputs: &[&[Signal]],
     sinks: &[&Signal],
+    early: &[&Signal],
 ) -> Result<(Vec<SegPlan>, usize), String> {
     let label = |node: usize| {
         patch
@@ -501,6 +516,13 @@ fn segment(
                     w.visit(sig, s);
                 }
             }
+            // The inputs of the writers Pd runs before their readers: evaluated and stored in segment 0 (`nseg` is at
+            // least 2, so segment 0 is never the last).
+            if s == 0 {
+                for sig in early {
+                    w.visit(sig, 0);
+                }
+            }
         }
     }
     for (i, u) in units.iter().enumerate() {
@@ -541,7 +563,7 @@ fn inner_plan(
     }
     let ins: Vec<&[Signal]> = members.iter().map(|m| m.2).collect();
     let sinks: Vec<&Signal> = trees.iter().collect();
-    let (segs, n_taps) = segment(patch, &mut units, &ins, &sinks)?;
+    let (segs, n_taps) = segment(patch, &mut units, &ins, &sinks, &[])?;
     let scratch_words = units
         .iter()
         .map(|u| {
@@ -674,6 +696,10 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
         .unwrap();
     let no_sig: Option<Signal> = None;
     let nseg = plan.segs.len();
+    // The writers Pd runs before all their table's readers store in segment 0, which commits the tick's writes at its
+    // last sample; every other writer is a sink of the last segment.
+    let (early_ws, late_ws): (Vec<TabW>, Vec<TabW>) =
+        g.tab_ws.iter().cloned().partition(|t| t.early);
     for (s, sp) in plan.segs.iter().enumerate() {
         let last = s + 1 == nseg;
         let gs = SampleGraph {
@@ -686,7 +712,13 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             sig_r: if last { g.sig_r } else { &no_sig },
             var_inputs: if last { g.var_inputs } else { &[] },
             blk_inputs: if last { g.blk_inputs } else { &[] },
-            tab_ws: if last { g.tab_ws } else { &[] },
+            tab_ws: if last {
+                &late_ws
+            } else if s == 0 {
+                &early_ws
+            } else {
+                &[]
+            },
             unit_feeds: &sp.feeds,
             tap_stores: &sp.tap_stores,
             tap_seeds: &sp.tap_seeds,
