@@ -70,30 +70,23 @@ pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 /// reader in the sub-patch, in both creation orders (`docs/DESIGN-block-unit.md`, "BT5b3 Design").
 /// - `tabwrite~`, `tabread~`, `tabread4~`: the lowering (`lower::eval::tabsig`, `tabw_writer`) checks the order of a
 ///   table's one writer against its readers in that sorted chain and names every shape it cannot produce.
-/// - `tabreceive~` copies its table once a block, placed by its canvas's block length (`pd_tabrecv`): its order matters
-///   only when a `tabsend~` writes a table, so a patch holding one keeps the refusal, except for a `tabreceive~` and a
-///   `tabsend~` in the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`):
-///   the lowering orders those by the canvas's own DSP sort and names every other shape of a table a `tabsend~`
-///   writes (`pd_tabrecv`, `pd_tabsend`).
-///
-/// `tabosc4~`, `tabplay~`, `throw~` and `catch~` keep the refusal.
+/// - `tabreceive~` / `tabsend~`: the lowering places a `tabreceive~` against the `tabsend~` of its table by Pd's DSP
+///   sort (`tabsend_runs_first`) and names every shape it cannot order (`pd_tabrecv`, `pd_tabsend`).
+/// - `throw~` / `catch~`: a `catch~` reads its throws' current or previous block by Pd's DSP sort
+///   (`lower::SendRecvPlan::pd_reads`), or that read names why the sort cannot decide it.
+/// - `tabosc4~` / `tabplay~` read a table that, with no `tabwrite~` / `tabsend~` in the patch, only changes on the
+///   control side between DSP ticks, so where they run in the sort cannot change what they read. With a signal table
+///   writer in the patch they keep the refusal.
 fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
-    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
-    let c = canvas(n.index);
-    let reblocked = patch.nodes.iter().any(|b| {
-        b.kind == NodeKind::Object
-            && b.name == "block~"
-            && canvas(b.index) == c
-            && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0)
-    });
+    let sig_table_writer = patch
+        .nodes
+        .iter()
+        .any(|m| m.kind == NodeKind::Object && matches!(m.name.as_str(), "tabwrite~" | "tabsend~"));
     patch.compat.follows_pd()
-        && (matches!(n.name.as_str(), "tabwrite~" | "tabread~" | "tabread4~")
-            || (matches!(n.name.as_str(), "tabreceive~" | "tabsend~") && reblocked)
-            || (n.name == "tabreceive~"
-                && !patch
-                    .nodes
-                    .iter()
-                    .any(|m| m.kind == NodeKind::Object && m.name == "tabsend~")))
+        && (matches!(
+            n.name.as_str(),
+            "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "tabsend~" | "throw~" | "catch~"
+        ) || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
 }
 
 /// The Pd spelling of an S5 kept let (for diagnostics).
@@ -184,6 +177,13 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             && !SIGSUB_SENDRECV_CLASSES.contains(&n.name.as_str())
             && !pd_ordered_tab_class(patch, n)
     }) {
+        if patch.compat.follows_pd() {
+            return Err(cerr(
+                n,
+                "inside a signal sub-patch, under -fcompat=libpd or pdlang, beside a `tabwrite~` / `tabsend~`: its \
+                 table read's place in Pd's DSP sort against the table's writer is not modelled",
+            ));
+        }
         return Err(cerr(
             n,
             "inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal \

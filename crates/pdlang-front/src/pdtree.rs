@@ -2907,6 +2907,13 @@ mod legacy {
                 );
                 out.canvases
                     .extend(cp.canvases.iter().map(|(k, v)| (*k, *v)));
+                for (rank, &o) in outlets.iter().enumerate() {
+                    if is_sig(o) {
+                        out.outlet_ranks.insert(o, rank);
+                    }
+                }
+                out.outlet_ranks
+                    .extend(cp.outlet_ranks.iter().map(|(k, v)| (*k, *v)));
                 // Cycle 70: the same tree for the snapshot~ order model (both flattenings fill hv_tree).
                 out.hv_tree.insert(
                     cbase / pdparse::SUB_BASE,

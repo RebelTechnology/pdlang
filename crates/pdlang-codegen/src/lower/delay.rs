@@ -321,9 +321,9 @@ pub(super) fn delread_args_pd(n: &pdparse::Node) -> Result<(String, f32), String
 /// Cycle 105 (B105 step 4) modelled the root of a flat patch; cycle 117 (w1-pdvd, D2) any canvas tree (the S5
 /// flattening's `Patch::canvases`): reader and writer in one canvas at any depth, and in different canvases through
 /// the sort of their lowest common canvas (the objects of it that hold them). Refused with their cause: an unknown
-/// canvas tree, a signal edge from a class pdlang does not know as signal-only, a DSP loop, and an order that depends
-/// on the walk order of a child box's outlets (pdlang's flattened patch has no outlet ranks of a box: every order of
-/// them is tried, and the answer must be the same). An `inlet~` the parent does not feed is dropped by the S5
+/// canvas tree, a signal edge from a class pdlang does not know as signal-only, and a DSP loop. A child box's outlets
+/// are walked in outlet order (`Patch::outlet_ranks`); only for a box whose outlet numbers are not known is every
+/// order of them tried, and the answer must be the same. An `inlet~` the parent does not feed is dropped by the S5
 /// flattening with its inner connections, while Pd keeps it as a source: inside such a sub-canvas the model can
 /// differ from Pd (not measured).
 pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Result<bool, String> {
@@ -333,7 +333,8 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
         "" => "delread~",
         s => s,
     };
-    let canvas = |i: usize| i / pdparse::SUB_BASE;
+    let moved = pd_moved_vars(patch);
+    let canvas = |i: usize| moved.get(&i).copied().unwrap_or(i / pdparse::SUB_BASE);
     // The canvas path of a node up to the root; reader and writer are ordered by the sort of their lowest common
     // canvas `c` (each canvas's chain is contiguous in its parent's), comparing the objects of `c` that hold them.
     let path = |i: usize| -> Option<Vec<usize>> {
@@ -442,10 +443,21 @@ pub(super) fn pd_writer_first(patch: &Patch, writer: usize, reader: usize) -> Re
     for v in groups.values_mut() {
         v.sort_unstable();
     }
+    // A box whose outlets all have their outlet number is walked in that order; the others take every order.
+    for v in groups.values_mut() {
+        if v.len() > 1 && v.iter().any(|x| x.0 == usize::MAX) {
+            let _ = rank_box_groups(&patch.outlet_ranks, v);
+        }
+    }
     let boxes: Vec<usize> = {
         let mut b: Vec<usize> = groups
             .iter()
-            .filter(|(_, g)| g.len() > 1 && g.iter().any(|x| x.0 == usize::MAX))
+            .filter(|(_, g)| {
+                g.len() > 1
+                    && g.iter().any(|x| x.0 == usize::MAX)
+                    && g.iter()
+                        .any(|x| x.0 != usize::MAX || !patch.outlet_ranks.contains_key(&x.1))
+            })
             .map(|(a, _)| *a)
             .collect();
         b.sort_unstable();
@@ -773,14 +785,16 @@ fn pd_dsp_order_with(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
 /// chain is added there (`canvas_dsp` -> `canvas_dodsp` from the box's `dsp` method); inside it an `inlet~` is a
 /// source. Measured: probes `harness/testdata/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
 /// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
-/// has 2+ signal outlets with connections (pdlang's flattened patch has no outlet ranks of a box). An `inlet~` the
+/// has 2+ connected signal outlets whose outlet numbers are not known (a box's outlets are walked in outlet order,
+/// `Patch::outlet_ranks`, which the S5 flattening fills). An `inlet~` the
 /// parent does not feed is dropped by the S5 flattening (Pd keeps it as a source): not modelled.
 fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
     use std::collections::HashMap;
     let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
     let is_let = |i: usize| pdparse::is_sig_let(name_of(i));
     let is_dsp = |i: usize| name_of(i).ends_with('~') || is_let(i);
-    let canvas = |i: usize| i / pdparse::SUB_BASE;
+    let moved = pd_moved_vars(patch);
+    let canvas = |i: usize| moved.get(&i).copied().unwrap_or(i / pdparse::SUB_BASE);
     let known = |k: usize| k == 0 || patch.canvases.contains_key(&k);
     // Cycle 152 (w1-taboscwritten): the inserted `sig~ 0` of a message-driven `tabosc4~` is no Pd object (flat sort).
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
@@ -842,9 +856,9 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         sig_edges: &[&pdparse::Edge],
         box_of: &HashMap<usize, usize>,
         rep: &dyn Fn(usize, usize) -> Option<usize>,
+        (ranks, canvas): (&std::collections::BTreeMap<usize, usize>, &dyn Fn(usize) -> usize),
         out: &mut Vec<usize>,
     ) -> Option<()> {
-        let canvas = |i: usize| i / pdparse::SUB_BASE;
         let mut edges: Vec<(usize, (usize, usize), usize)> = Vec::new();
         for e in sig_edges {
             let (a, b) = match (rep(c, e.src_node), rep(c, e.dst_node)) {
@@ -867,9 +881,11 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         }
         for (a, v) in groups.iter_mut() {
             if box_of.contains_key(a) && v.len() > 1 {
-                return None; // the walk order of a box's signal outlets is not known
+                // a box's signal outlets are walked in outlet order; unknown without their ranks
+                rank_box_groups(ranks, v)?;
+            } else {
+                v.sort_unstable();
             }
-            v.sort_unstable();
         }
         let mut objs: Vec<usize> = dsp_objs
             .iter()
@@ -882,15 +898,73 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
         objs.reverse();
         for x in pd_canvas_sort(&objs, &edges, &groups) {
             match box_of.get(&x) {
-                Some(&k) => chain(k, dsp_objs, sig_edges, box_of, rep, out)?,
+                Some(&k) => chain(k, dsp_objs, sig_edges, box_of, rep, (ranks, canvas), out)?,
                 None => out.push(x),
             }
         }
         Some(())
     }
     let mut order = Vec::new();
-    chain(0, &dsp_objs, &sig_edges, &box_of, &rep, &mut order)?;
+    chain(
+        0,
+        &dsp_objs,
+        &sig_edges,
+        &box_of,
+        &rep,
+        (&patch.outlet_ranks, &canvas),
+        &mut order,
+    )?;
     Some(order)
+}
+
+/// The `sig~` nodes the control desugaring puts in front of a binop's signal inlet fed by messages (Pd's scalar
+/// inlet), whose index lies in another canvas's range than their binop's (a sub-patch binop's var takes the next index
+/// of the whole patch, the last sub-canvas's range): per such node, the canvas of the binop it feeds, so the DSP-order
+/// models place it beside its binop. A node is one when it is a `sig~` with no signal connection in whose every
+/// connection out goes into one other canvas.
+fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
+    let mut out = std::collections::HashMap::new();
+    if patch.canvases.is_empty() {
+        return out;
+    }
+    let cv = |i: usize| i / pdparse::SUB_BASE;
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    for n in patch.nodes.iter().filter(|n| n.name == "sig~") {
+        let sig_in = patch.edges.iter().any(|e| {
+            e.dst_node == n.index && {
+                let s = name_of(e.src_node);
+                s.ends_with('~') || pdparse::is_sig_let(s)
+            }
+        });
+        let dsts: std::collections::BTreeSet<usize> = patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == n.index)
+            .map(|e| cv(e.dst_node))
+            .collect();
+        match dsts.iter().next() {
+            Some(&k) if !sig_in && dsts.len() == 1 && k != cv(n.index) => {
+                out.insert(n.index, k);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A sub-patch box's outlet groups `(usize::MAX, outlet~ node)` put in Pd's walk order: the box's outlet number
+/// (`Patch::outlet_ranks`; d_ugen.c `ugen_doit` walks a box's signal outlets in outlet order). `None`, `v` unchanged,
+/// when a group's rank is not known.
+fn rank_box_groups(
+    ranks: &std::collections::BTreeMap<usize, usize>,
+    v: &mut [(usize, usize)],
+) -> Option<()> {
+    let rank = |g: &(usize, usize)| (g.0 == usize::MAX).then(|| ranks.get(&g.1).copied())?;
+    if v.iter().any(|g| rank(g).is_none()) {
+        return None;
+    }
+    v.sort_by_key(|g| rank(g).expect("ranked"));
+    Some(())
 }
 
 /// `ugen_doit`: schedule `x`, then walk its outlets in order, each outlet's connections newest first, recursing into
@@ -1598,6 +1672,25 @@ impl DelayPlan {
                                 .contains(&n.name.as_str())
                         }))
             }) {
+                // In libpd / pdlang mode the reference is Pd: the delay reads take Pd's DSP sort against their
+                // writers (`pd_writer_first`), the signal sends / receives theirs (`SendRecvPlan::pd_reads`) and the
+                // table readers theirs (eval/tabsig.rs), so hvcc's per-graph schedule does not apply. Only a signal
+                // object that writes a table stays refused: its order against the delay lines is not modelled.
+                if patch.compat.follows_pd() {
+                    if let Some(w) = patch
+                        .nodes
+                        .iter()
+                        .find(|n| PD_SIG_TABLE_WRITERS.contains(&n.name.as_str()))
+                    {
+                        return Err(format!(
+                            "{} (node {}): under -fcompat=libpd or pdlang, a patch with a delay line inside a signal \
+                             sub-patch AND a signal object that writes a table is not lowered: their relative order \
+                             in Pd's DSP sort is not modelled",
+                            w.name, w.index
+                        ));
+                    }
+                    return Ok(hv_mode);
+                }
                 return Err(format!(
                     "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
                      send / receive / throw / catch / table object is not lowered: their relative order \
