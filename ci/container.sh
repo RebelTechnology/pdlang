@@ -20,15 +20,17 @@
 #     `-fmath=host` OWL map, harness/inexact/build_owl_hostmath.sh; skipped with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
-# These five inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE
-# below), which the harness assumes; the env vars say where they are on the host and have no default:
+#   * the cyclone externals library $PDLANG_CYCLONE_SRC (read-only; a checkout of the pdlang-cyclone repo, which
+#     `ci/run.sh cyclone-ext` checks against ci/cyclone.pin and runs; skipped with a note when unset or absent)
+# These six inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE,
+# C_CYCLONE below), which the harness assumes; the env vars say where they are on the host and have no default:
 # PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
-# PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC is not mounted (with the note above).
+# PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC / PDLANG_CYCLONE_SRC is not mounted (with the note above).
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c32), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
-# PDLANG_OWLPROG_SRC,
+# PDLANG_OWLPROG_SRC, PDLANG_CYCLONE_SRC,
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
@@ -50,13 +52,14 @@ ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c32}"
 # Inside the container the inputs are always at these paths, which the harness assumes (and the image's
 # HVCC_SRC build arg bakes in); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
-# PDLANG_OWLPROG_SRC and PDLANG_REFCACHE_DIR say where they are.
+# PDLANG_OWLPROG_SRC, PDLANG_REFCACHE_DIR and PDLANG_CYCLONE_SRC say where they are.
 WS=/work/crew/workspace
 C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
 C_FM="$WS/owl-patch-repos/FascinationMachine"
 C_PLIB="$WS/owl-patch-repos/PatchLibrary"
 C_OWLPROG="$WS/OwlProgram"
 C_REFCACHE="$WS/pdlang-cache/hvcc-refs"
+C_CYCLONE="$WS/pdlang-cyclone"
 : "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
 case "${1:-}" in
@@ -69,6 +72,7 @@ esac
 FM_SRC="${PDLANG_FM_SRC:-}"
 PLIB_SRC="${PDLANG_PLIB_SRC:-}"
 OWLPROG_SRC="${PDLANG_OWLPROG_SRC:-}"
+CYCLONE_SRC="${PDLANG_CYCLONE_SRC:-}"
 # The persistent cargo build cache (PDLANG_CARGO_CACHE, an absolute host path; the loop sets it for its
 # Curator's gates): when set, it is mounted read-write at the same path, the cargo home is
 # $PDLANG_CARGO_CACHE/cargo_home and `run`'s default target dir is $PDLANG_CARGO_CACHE/target (see
@@ -124,7 +128,7 @@ run () {
   # probes, baselines, bars and extra options are those `ci/run.sh` reads as `${NAME:-default}`. A forwarded path
   # must lie in the worktree or in $SCRATCH_DIR, the only host mounts that exist in the container: the evidence
   # dir is not mounted, and a host-only input (PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC,
-  # PDLANG_REFCACHE_DIR) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec,
+  # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec,
   # ctlexpr-pd, sigexpr-pd and fexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO \
@@ -187,6 +191,16 @@ run () {
   else
     echo "ci/container.sh: note: OwlProgram checkout PDLANG_OWLPROG_SRC=${OWLPROG_SRC:-(unset)} absent, not mounted" >&2
   fi
+  # The cyclone externals library, READ-ONLY (its Makefile writes only under its O= directory, in scratch);
+  # skipped with a note when PDLANG_CYCLONE_SRC is unset or absent (`ci/run.sh cyclone-ext` then stops naming it).
+  # No other leg reads it.
+  local cyclone=()
+  if [ -n "$CYCLONE_SRC" ] && [ -d "$CYCLONE_SRC" ]; then
+    cyclone=(-v "$CYCLONE_SRC:$C_CYCLONE:ro")
+    envs+=(-e "PDLANG_CYCLONE_SRC=$C_CYCLONE")
+  else
+    echo "ci/container.sh: note: cyclone externals library PDLANG_CYCLONE_SRC=${CYCLONE_SRC:-(unset)} absent, not mounted" >&2
+  fi
   local cache=()
   [ -n "$CARGO_CACHE" ] && cache=(-v "$CARGO_CACHE:$CARGO_CACHE")
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
@@ -199,6 +213,7 @@ run () {
              ${fm[@]+"${fm[@]}"}
              ${plib[@]+"${plib[@]}"}
              ${owlprog[@]+"${owlprog[@]}"}
+             ${cyclone[@]+"${cyclone[@]}"}
              ${rc[@]+"${rc[@]}"}
              ${cache[@]+"${cache[@]}"}
              -v "$SCRATCH_DIR:$SCRATCH_DIR"
