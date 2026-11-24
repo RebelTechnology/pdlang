@@ -2,7 +2,7 @@
 
 use super::host::{
     QUEUE_DEPTH_REFUSAL, QUEUE_EXPAND_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
-    QUEUE_TARGETS_REFUSAL,
+    QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL,
 };
 use super::{
     build_queue, bus_name, c_float_literal, cerr, check_lowered_classes_env, expr_connected_in,
@@ -1728,8 +1728,7 @@ const QUEUE_NEW: [&str; 32] = [
     QUEUE_PERIOD_REFUSAL,
     QUEUE_HOST_REFUSAL,
     QUEUE_FLAT_STMTS_REFUSAL,
-    // QUEUE_STMTS_REFUSAL, by the alias `control.rs` re-exports.
-    super::QUEUE_SIZE_REFUSAL,
+    QUEUE_STMTS_REFUSAL,
     QUEUE_TARGETS_REFUSAL,
     QUEUE_LOOP_REFUSAL,
     QUEUE_DEPTH_REFUSAL,

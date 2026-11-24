@@ -67,9 +67,6 @@ pub(crate) const QUEUE_LOOP_REFUSAL: &str =
 /// message loop it found on the chain, or "a very long chain of boxes, or ..." when no box repeats.
 pub(crate) const QUEUE_DEPTH_REFUSAL: &str =
     "the run-time control queue's message chain is nested more than 256 boxes deep here";
-/// The name `control.rs` still re-exports, an alias of [`QUEUE_STMTS_REFUSAL`]; no refusal is raised with it (each
-/// cause above has its own text), only `params.rs`'s list of queue refusals reads it.
-pub(crate) const QUEUE_SIZE_REFUSAL: &str = QUEUE_STMTS_REFUSAL;
 /// The library / value-object expansion of the queue path did not finish within `MAX_EXPAND_ROUNDS`.
 pub(crate) const QUEUE_EXPAND_REFUSAL: &str =
     "the run-time control queue expands more than 10000 library and value boxes (a self-expanding abstraction?)";
