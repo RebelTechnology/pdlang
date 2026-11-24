@@ -256,7 +256,7 @@ Not measured: a reader of a line a `vd~` also reads.
     queue: OK after the removals above
 
 (the two `env~` rows are the static route's coupling check; the queue lowers `env~`). Its next blocker, the first error
-of a compile in both pd modes, is `pipe` (node 94)'s pending-message bound. clickstrings1:
+of a compile in both pd modes, was `pipe` (node 94)'s pending-message bound (lifted: section 11). clickstrings1:
 
     coupling: a signal -> control edge: `env~` (node 86) outlet 0 -> `dbtorms` (node 81) inlet 0
     coupling: ... `metro` (node 111) outlet 0 -> `tabwrite~` (node 112) inlet 0
@@ -271,3 +271,76 @@ of a compile in both pd modes, is `pipe` (node 94)'s pending-message bound. clic
 
 Its next blocker is a check before any route: a `tabreceive~` (node 2097177) inside a signal sub-patch, whose place in
 the parent's signal order is not modelled.
+
+## 11. On the way to sprayloops: the capped pool, root `$0` delay-line names, order-free table readers (pd modes)
+
+The FFT-corpus patch `sprayloops.pd` holds `metro`, so only the run-time queue can take it. Its refusals, found one after
+another by replacing each refused box in a scratch copy, were: (1) its two `pipe`s (nodes 94, 100), fed by `env~` (node
+88) through `> 75`, `change`, `moses 0.1`, `t b`, `random 3` and `route 0 1`, with no bound any timing rule proves;
+(2) three `tabreceive~ $0-hann` in `pd ifft`, beside delay lines inside signal sub-patches; (3) its 16 root delay-line
+names written with `$0`; (4) a `delread~` whose Pd order depends on the outlet order of 5 sub-patch boxes; (5) `pd ifft`
+(a `block~ 512 4` region holding `rifft~` and `tabreceive~`) and `pd resonator1/pd delayline` (a `block~ 1` canvas holding
+`vd~`, `lop~` and three control `inlet`s). Steps 1-3 are lifted in libpd / pdlang mode; hvcc mode keeps every refusal
+and its text (the hvcc-mode compile and `dev queue-diag` of sprayloops and clickstrings1 are byte-identical to the base's).
+
+**1. The capped pool** (`delay-pool-cap`, docs/DESIGN-compat.md "Static capacities"). Pd's `pipe` keeps any number of
+pending messages (`src/x_time.c` `pipe_list`: one hang per message). No compile-time bound exists for an `env~`-driven
+feeder: `env~`'s period in ms shrinks as the sample rate grows, and no rule (I, T, T4) reads a signal-driven period. In the
+pd modes a delay no rule bounds by `PD_DELAY_SLOTS_MAX` (64) -- no bound, or one above it -- now keeps a pool of 64 slots
+(`control/build_queue.rs` `bq_delay_bounds`: the fixed point counts it as 64 by construction, `QDelay::capped` holds its
+posted-flag cell and class). A schedule into a full pool is dropped and the box's first drop posts `error: pipe: pending
+capacity 64 full: message dropped` (the compiled queue, `lower/queue_gen.rs` `QStmt::Sched`, and the reference run,
+`control/queue.rs`, alike); a delivered message frees its slot. The compile prints one warning per capped box:
+
+    pdlang: warning: control: `pipe` (node 94): no rule bounds its pending messages, so it keeps at most 64 (a schedule
+    into a full pool is dropped and posts `pipe: pending capacity 64 full: message dropped` once)
+
+A delay a rule bounds keeps its proven pool and no warning. Still refused, with their texts: a flushed delay no rule
+bounds (a flush dispatches every pending message, so a drop would change what it sends:
+`QUEUE_PD_SLOTS_REFUSAL`, or `PD_PIPE_FLUSH_REFUSAL` for a `pipe`), a delay the counting walk cannot follow, and every
+hvcc-mode shape (`QUEUE_SLOTS_REFUSAL`, hvcc's 8 slots). Measured: the p299 rows (an `env~`-fed pipe, its floats, a host
+receive, a host-set delay, a provable pipe beside a capped one, two capped pipes behind one `env~`, sprayloops' own chain,
+host `clear`s), each under the cap: inf dB and line-exact vs libpd in both pd modes.
+
+**2. Order-free table readers.** A delay-line object inside a signal sub-patch takes the per-graph order model
+(`DelayPlan::build_hv_mode`), which does not place the signal send / receive / table classes (`HV_SEQ_OTHER_ORDER`). In
+the pd modes a `tabreceive~`, `tabread~`, `tabread4~` or `tabosc4~` there is now admitted when the patch has no
+`tabwrite~` and no `tabsend~`: inside a DSP tick only the control side writes a table, between ticks, so where the reader
+runs against the delay lines cannot change what it reads (Pd's `tabreceive_perform` copies the array at its place in the
+DSP chain, `src/d_array.c`). Still refused with the cycle-66 text: the same patch with a signal table writer, every send /
+receive / throw / catch there, and hvcc mode. Measured: the p301 rows (each reader beside an abstraction's delay line,
+`tabreceive~` inside it, two lines, a reader indexed by the delay read), inf dB and line-exact in both pd modes.
+
+**3. Root `$0` delay-line names.** The front end held the `$` arguments of `delwrite~` / `delread~` / `delread4~` / `vd~`
+raw in the ROOT file (`pdtree.rs` `DOLLAR_HELD`; an abstraction's are resolved), so `delay.rs` `delay_args` refused the
+`$`. In the pd modes the root's `$0` is now resolved like any other atom (Pd's `$0` is the canvas's, `canvas_realizedollar`);
+hvcc mode keeps the hold and its text (`corpus-errors` rows `herr32_e_dollar`, `herr33_h4_dollar`, hvcc mode only).
+Measured: the p300 rows (each reader class, a reader and a writer in an abstraction fed the root's `$0-d` as `$1`, the
+root's line beside an abstraction's own `$0-d` line, two lines, `d$0x`, a message-set delay), inf dB and line-exact.
+
+**What stays refused: step 4, the next blocker.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of the
+lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`), but the
+S5 flattening keeps no outlet rank of a box, so every order of a box's outlet groups is tried and must agree; sprayloops'
+`delread~` (node 3) sees 5 such boxes, more than the 720 orders the model enumerates (unit test
+`lower/delay/sprayloops_cycle287_tests.rs` `too_many_box_outlet_orders_keeps_its_text`). Fix sketch: the flattening
+already ranks each sub-canvas's `outlet` / `outlet~` boxes by x with Pd's tie rule (`pdtree.rs`, the `lets` closure
+beside `canvas_resortoutlets`); record each signal `outlet~` node's rank in a new `Patch` map (a `pdparse.rs` field,
+filled in `pdtree.rs` as `canvases` is), and let `pd_writer_first` sort a box's groups by that rank instead of enumerating
+them, keeping the enumeration only where a rank is missing. Then step 5: `pd ifft`'s `rifft~` and `tabreceive~` in a
+`block~ 512 4` region, and the `block~ 1` canvas whose `vd~` takes three control `inlet`s (docs/DESIGN-block-unit.md
+section 6: a live control object in a region is refused by name).
+
+**The corpus patches at the end** (release build, both pd modes the same). sprayloops, `dev queue-diag --all`:
+
+    coupling: a signal -> control edge: `env~` (node 88) outlet 0 -> `>` (node 99) inlet 0
+    coupling: a signal -> control edge: `env~` (node 88) outlet 0 -> `mtof` (node 111) inlet 0
+    queue: OK after the removals above
+
+and its public compile: the two capped-pool warnings (nodes 94, 100), then
+
+    sprayloops.pd: error: delread~ (node 3): under -fcompat=libpd or pdlang its delay follows Pd's DSP sort order, which
+    depends here on the order of the signal outlets of 5 sub-patch boxes; too many orders to check (B105, cycle 117)
+
+clickstrings1's first public-compile error (unchanged): `` `tabreceive~` (node 2097177): inside a signal sub-patch: hvcc
+runs a sub-graph at its own place in its parent's signal order (HeavyGraph.order_signal_objects), which pdlang does not
+model for this order-dependent class (B-OP3 S5)``.
