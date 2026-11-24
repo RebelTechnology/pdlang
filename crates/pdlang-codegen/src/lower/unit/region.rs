@@ -147,9 +147,48 @@ fn err(n: &pdparse::Node, what: &str) -> String {
     format!("control: `{}` (node {}): {}", n.name, n.index, what)
 }
 
-/// A `block~` whose arguments reblock its canvas (the ones [`args_ok`] does not take).
+/// A `block~` whose arguments reblock its canvas into a region unit (the ones [`args_ok`] does not take, except a block
+/// size below one tick, [`sub_tick_n`]: that canvas has no ring and no latency, so it is no unit).
 pub(in crate::lower) fn is_region_block(n: &pdparse::Node) -> bool {
-    n.kind == NodeKind::Object && n.name == "block~" && !args_ok(n)
+    n.kind == NodeKind::Object && n.name == "block~" && !args_ok(n) && sub_tick_n(n).is_none()
+}
+
+/// The block size `N` of a `block~ N` that runs its canvas `64 / N` times a tick: a power of two below 64, overlap 1,
+/// no resampling, no offset. Pd hands such a canvas the parent's 64 samples in pieces of `N` with no delay (`inlet~`
+/// and `outlet~` of a canvas whose block is a divisor of the parent's pass the samples straight through, measured at 1,
+/// 2, 4, 8, 16 and 32 in `docs/DESIGN-block-unit.md` "BT5b4d"), so the canvas lowers as a plain sub-patch whose
+/// delay lines see the smaller block ([`sub_tick_of_canvas`]).
+pub(in crate::lower) fn sub_tick_n(n: &pdparse::Node) -> Option<usize> {
+    if n.kind != NodeKind::Object || n.name != "block~" || n.args.is_empty() || n.args.len() > 4 {
+        return None;
+    }
+    let mut v = [0f64; 4];
+    for (i, a) in n.args.iter().enumerate() {
+        match a {
+            Arg::Num(x) => v[i] = *x,
+            Arg::Sym(_) => return None,
+        }
+    }
+    let size = v[0];
+    if size.fract() != 0.0 || !(1.0..64.0).contains(&size) || !(size as u64).is_power_of_two() {
+        return None;
+    }
+    if !(v[1] == 0.0 || v[1] == 1.0) || !(v[2] == 0.0 || v[2] == 1.0) || v[3] != 0.0 {
+        return None;
+    }
+    Some(size as usize)
+}
+
+/// The block size of canvas `c` when its `block~` runs it below one tick ([`sub_tick_n`]).
+pub(in crate::lower) fn sub_tick_of_canvas(patch: &Patch, c: usize) -> Option<usize> {
+    if c == 0 {
+        return None;
+    }
+    patch
+        .nodes
+        .iter()
+        .filter(|b| canvas_of(b.index) == c)
+        .find_map(sub_tick_n)
 }
 
 /// The block length and ticks per run of the region `b` makes, or the refusal of its arguments.
@@ -182,7 +221,8 @@ fn params(b: &pdparse::Node) -> Result<(usize, usize), String> {
             b,
             &format!(
                 "`block~ {}` is not built: a reblocked canvas is lowered only at a block size that is a multiple of 64 and at \
-                 least 64 (Pd refuses a canvas whose size is not a multiple or divisor of the parent's: \"invalid reblocking\")",
+                 least 64, or a power of two below 64 with an overlap of 1, no resampling and no offset (Pd refuses a canvas \
+                 whose size is not a multiple or divisor of the parent's: \"invalid reblocking\")",
                 n
             ),
         ));
@@ -330,6 +370,9 @@ pub(in crate::lower) fn class_of(patch: &Patch, node: &pdparse::Node) -> Option<
 /// lowers. A root-canvas `block~` is refused whenever its canvas holds a signal object (the toplevel sets the tick
 /// length of the whole patch).
 pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String> {
+    if sub_tick_n(b).is_some() {
+        return check_sub_tick(p, b);
+    }
     let c = canvas_of(b.index);
     // A canvas that holds no signal object (control objects and `samplerate~` only) runs no signal at the other block
     // size: its `block~` is not a region and keeps the rules of `samplerate~`.
@@ -486,6 +529,188 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
             b,
             "a reblocking `block~` canvas without an `outlet~` is not built (its output is nothing to deliver)",
         ));
+    }
+    Ok(())
+}
+
+/// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the per-sample classes of a
+/// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, and the delay line `delwrite~` / `vd~` (`delread4~`), whose lag
+/// depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every class whose Pd code reads the block length
+/// (a transform, `line~`, `tabreceive~` / `tabsend~`, `env~`, a `delread~`) is refused by name.
+pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
+    SWITCH_SIGNAL_OK.contains(&name) || matches!(name, "lop~" | "vd~" | "delread4~" | "delwrite~")
+}
+
+/// Is `name` a delay-line class: its box names the table in its first argument.
+fn is_delay_class(name: &str) -> bool {
+    matches!(name, "delwrite~" | "delread~" | "vd~" | "delread4~")
+}
+
+fn delay_table_name(n: &pdparse::Node) -> Option<&str> {
+    match n.args.first() {
+        Some(Arg::Sym(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// libpd / pdlang mode: the refusal, if any, of the `block~ N` box `b` whose block is below one tick ([`sub_tick_n`]);
+/// `Ok` when its canvas lowers as a plain sub-patch. A canvas that holds no signal object runs nothing at the other
+/// block size and is `Ok` too.
+pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(), String> {
+    let c = canvas_of(b.index);
+    let signal: Vec<&pdparse::Node> = p
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && is_signal(n)
+                && !matches!(n.name.as_str(), "block~" | "switch~" | "samplerate~")
+                && within(p, canvas_of(n.index), c)
+        })
+        .collect();
+    if c == 0 {
+        return match signal.iter().min_by_key(|n| n.index) {
+            Some(s) => Err(err(
+                b,
+                &format!(
+                    "{} `{}` (node {})",
+                    BLOCK_REBLOCK_REFUSAL,
+                    s.name.strip_prefix("@let ").unwrap_or(&s.name),
+                    s.index
+                ),
+            )),
+            None => Ok(()),
+        };
+    }
+    if signal.is_empty() {
+        return Ok(());
+    }
+    if let Some(s) = signal
+        .iter()
+        .filter(|n| {
+            !(sub_tick_signal_ok(&n.name)
+                || n.name == pdparse::SIG_LET_IN
+                || n.name == pdparse::SIG_LET_OUT)
+        })
+        .min_by_key(|n| n.index)
+    {
+        return Err(err(
+            b,
+            &format!(
+                "a canvas below one tick (`block~ {}`) holds `{}` (node {}), whose Pd code reads the block length: not built",
+                sub_tick_n(b).unwrap_or(0),
+                s.name.strip_prefix("@let ").unwrap_or(&s.name),
+                s.index
+            ),
+        ));
+    }
+    if let Some(s) = signal
+        .iter()
+        .filter(|n| canvas_of(n.index) != c)
+        .min_by_key(|n| n.index)
+    {
+        return Err(err(
+            b,
+            &format!(
+                "`{}` (node {}) is in a sub-patch of a canvas below one tick (`block~ {}`): the sub-patch's block length is not \
+                 built",
+                s.name.strip_prefix("@let ").unwrap_or(&s.name),
+                s.index,
+                sub_tick_n(b).unwrap_or(0)
+            ),
+        ));
+    }
+    if p.nodes.iter().any(|n| {
+        n.kind == NodeKind::Object
+            && n.index != b.index
+            && matches!(n.name.as_str(), "block~" | "switch~")
+            && canvas_of(n.index) == c
+    }) {
+        return Err(err(b, SWITCH_TWO_REFUSAL));
+    }
+    // An owner canvas with a `block~` / `switch~` of its own gives this one a block length of its own to divide.
+    let mut k = c;
+    let mut hops = 0;
+    while k != 0 {
+        match p.canvases.get(&k) {
+            Some((parent, _)) if *parent != k && hops < 64 => {
+                k = *parent;
+                hops += 1;
+            }
+            _ => {
+                return Err(err(
+                    b,
+                    "the owner canvas of this canvas below one tick is not recorded, so its block length is not known: not built",
+                ))
+            }
+        }
+        if p.nodes.iter().any(|n| {
+            n.kind == NodeKind::Object
+                && matches!(n.name.as_str(), "block~" | "switch~")
+                && canvas_of(n.index) == k
+        }) {
+            return Err(err(
+                b,
+                "a canvas below one tick inside a canvas with its own `block~` / `switch~` is not built",
+            ));
+        }
+    }
+    for e in &p.edges {
+        if e.dst_node == b.index {
+            return Err(err(b, "a message into a `block~` is not built"));
+        }
+    }
+    // Pd gives every box of one table name the largest vector size among them (`sigdelwrite_check`), and the table's
+    // length and every reader's lag follow it: a table is lowered at this canvas's block only when no box outside the
+    // canvas names it, and every `vd~` has its `delwrite~` here.
+    for d in signal.iter().filter(|n| is_delay_class(&n.name)) {
+        if d.name == "delread~" {
+            return Err(err(
+                b,
+                &format!(
+                    "`delread~` (node {}) in a canvas below one tick (`block~ {}`) is not built (its minimum lag follows the block \
+                     size, which is modelled for `vd~` only)",
+                    d.index,
+                    sub_tick_n(b).unwrap_or(0)
+                ),
+            ));
+        }
+        let name = delay_table_name(d);
+        if let Some(o) = p.nodes.iter().find(|o| {
+            o.kind == NodeKind::Object
+                && is_delay_class(&o.name)
+                && delay_table_name(o) == name
+                && canvas_of(o.index) != c
+        }) {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) in this canvas below one tick (`block~ {}`) and `{}` (node {}) outside it name one delay line: \
+                     Pd sizes the line and its reads by the largest block among them, which is not built",
+                    d.name,
+                    d.index,
+                    sub_tick_n(b).unwrap_or(0),
+                    o.name,
+                    o.index
+                ),
+            ));
+        }
+        if matches!(d.name.as_str(), "vd~" | "delread4~")
+            && !signal
+                .iter()
+                .any(|w| w.name == "delwrite~" && delay_table_name(w) == name)
+        {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) in a canvas below one tick (`block~ {}`) reads a delay line no `delwrite~` of the canvas writes: \
+                     not built",
+                    d.name,
+                    d.index,
+                    sub_tick_n(b).unwrap_or(0)
+                ),
+            ));
+        }
     }
     Ok(())
 }

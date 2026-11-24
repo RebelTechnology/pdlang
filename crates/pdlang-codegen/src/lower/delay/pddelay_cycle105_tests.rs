@@ -121,7 +121,7 @@ fn pd_mode_extra_state_per_line() {
         for wms in [
             0.01f32, 1.0, 2.5, 7.31, 10.0, 19.99, 20.0, 33.3, 58.6435, 100.0, 1000.0,
         ] {
-            let extra = pd_cap_at(sr, wms) as i64 - delay_size_at(sr, wms) as i64;
+            let extra = pd_cap_at(sr, wms, 64) as i64 - delay_size_at(sr, wms) as i64;
             assert!(
                 (65..=69).contains(&extra),
                 "sr {} ms {}: {}",

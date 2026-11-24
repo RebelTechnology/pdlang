@@ -625,6 +625,9 @@ pub(super) struct DelayRt<'ctx> {
     /// Cycle 117: per used table (empty without a pd-mode vd~), `Some(limit)` = `(float) (c_n - 64)` when a pd-mode
     /// vd~ reads it (`c_n` = the ring size - 1, `pd_size_ir`).
     pub(super) pd_lim: Vec<Option<FloatValue<'ctx>>>,
+    /// Per used table (empty without a pd-mode vd~): the block length its objects run at, 64 or `N` of a canvas
+    /// below one tick (`DelayTable::bs`).
+    pub(super) pd_bs: Vec<u32>,
     /// Cycle 117: Pd's `x_sr` = `(t_float) (sr * 0.001)` (double product), with a pd-mode vd~.
     pub(super) pd_srv: Option<FloatValue<'ctx>>,
     /// Cycle 117: the sample's index in Pd's 64-sample tick (0 at the first sample), with a pd-mode vd~.
@@ -668,6 +671,9 @@ pub(super) struct PdVdInst<'ctx> {
     /// This sample's index in the tick (0..=63).
     pub(super) tick: IntValue<'ctx>,
     pub(super) mode: PdVd,
+    /// The block length the vd~ runs at: 64, or the `N` of a canvas below one tick (its sample index in the block is
+    /// `tick mod N`).
+    pub(super) bs: u32,
 }
 
 impl<'ctx> DelayRt<'ctx> {
@@ -693,6 +699,7 @@ impl<'ctx> DelayRt<'ctx> {
                             limit,
                             tick: tick.expect("pd vd~ tick"),
                             mode: *mode,
+                            bs: self.pd_bs.get(*ti).copied().unwrap_or(64),
                         }),
                     };
                 }
