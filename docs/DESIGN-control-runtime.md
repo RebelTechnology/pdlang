@@ -406,15 +406,16 @@ control object and a `print` is among them, or it has no input at all (inert; hv
 fed one reaching no print, keeps its pre-cycle-43 diagnostic verbatim ("value computation is not modelled by the static loadbang
 schedule", or "a loadbang / bng with an input"), so `herr35_h02_value_f` / `herr35_qe1_float_obj` keep passing and no signal patch
 moves (compare-bin 2388/0). Signal-parity of value objects driving `line~` / `osc~` is not verified for the classes that stay
-refused; it is measured for nine, which are lifted:
+refused; it is measured for eighteen, which are lifted:
 
-- **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`** (the one constant
+- **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
+  `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`** (the one constant
   `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a symbol case or with no argument stays refused
   with its old text). One of them whose output
   reaches a signal object (`sig~`, `osc~`, a `*~` / binop right inlet) is lowered on the static schedule in all
   three modes: the chain is folded at the loadbang instant like a control binop's, and the signal object takes the constants. A
   patch with a timing class (`del`, `metro`, ...) keeps the classes refused: the timed path is not lifted. A lifted object is
-  lowered only while everything it reaches is lowered too (an `f` that reaches `change` stays refused with its own old text, and a
+  lowered only while everything it reaches is lowered too (an `f` that reaches `unpack` stays refused with its own old text, and a
   patch the schedule still refuses reports the refusal it gave before: the build runs once without the lift and, only if every
   route refused, once with it). A patch an earlier route builds keeps that route: an `f` into `line~` or `phasor~` is the run-time
   queue's (`c63_queue_entry`), not the static schedule's.
@@ -434,9 +435,24 @@ refused; it is measured for nine, which are lifted:
   patch keeps its old text): a bang, a list or a symbol into `sel` / `select` / `moses` (Pd has no method for them), a list or a
   symbol into `spigot`, a symbol into `route`, a non-float into a right inlet, and in the pd modes a message into the right inlet of
   a `sel` / `route` with several cases (Pd's has none). Unit tests: `simflow_cycle286_tests.rs`.
-- **Still refused when they reach a signal object:** `pack`, `unpack`, `change`, `swap`, `clip`, `mtof`, `ftom`, `dbtopow`,
-  `dbtorms`, `powtodb`, `rmstodb`, `list`, `value` / `v`, `until`, `random`, `makefilename` (unit test
-  `every_other_value_class_reaching_a_signal_object_keeps_its_text`).
+  `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap` (probes p302 / p303): the schedule
+  computes each value at compile time, in the pd modes as Pd's x_acoustics.c does (double, the image's glibc `exp` / `log`, then a
+  float: `ops::pd_acoustic`, the same primitive the run-time queue runs; `mtof` gives 0 at or below -1500 and clamps above 1499,
+  `ftom` gives -1500 at or below 0, `dbtorms` / `dbtopow` give 0 at or below 0 and clamp at 485 / 870, `rmstodb` / `powtodb` give 0
+  at or below 0 and for a negative result) and in hvcc mode as hvcc's libs/pd abstractions do (float `pow` / `log2` / `log10`, no
+  `mtof` clamp: `mtof 1600` is inf there; `mtof 0.5` is one ulp apart from Pd's). `clip` in the pd modes is Pd's `clip_float` (`f <
+  lo ? lo : f > hi ? hi : f`: 5 into `clip 2 1` gives 1; hvcc's `min hi` then `max lo` gives 2) and a bang clips the stored float
+  again (a bang into hvcc's `min` sends nothing); its right inlets store lo / hi. `change` drops a float equal to the stored one
+  (the creation argument first) and a bang outputs the stored one; `swap` sends its left input out of the right outlet, then its
+  stored right input (the creation argument first) out of the left one, and a bang repeats both. Refused with their own text in the
+  static build (the patch keeps its old text; `dbtopow` / `powtodb` keep "is not a supported control target"): a bang, a list or a
+  symbol into an acoustics class (Pd has only a float method), a list or a symbol into `clip` / `swap` / `change` (Pd spreads a list
+  over `clip`'s inlets, hvcc does not), a non-float into a right inlet of `clip` / `swap`; a `set` message box into `change` is
+  refused before, by the schedule's message parse (its symbol reaches a signal object). Unit tests: `simscalar_cycle287_tests.rs`.
+- **Still refused when they reach a signal object:** `pack`, `unpack`, `list`, `value` / `v`, `until`, `line`, `random`,
+  `makefilename` (unit tests `every_other_value_class_reaching_a_signal_object_keeps_its_text`,
+  `the_classes_not_lifted_keep_their_text`; measured on the base of this lift, `random 10` into a signal object builds in all
+  three modes and `value` / `v` / `makefilename` in the pd modes, on other routes than this rule).
 
 **Refused (13 NEW diagnostics, `harness/testdata/ctlvalue-cycle43/corpus-errors-ctl43.txt`).** Reached from a `del` dispatch; a symbol
 into `f` (hvcc stores a hash) or `pack` (a hash, or `msg_getSymbol(m, 1)` past the end); a lone `symbol` atom into a switchcase
@@ -502,8 +518,8 @@ right-inlet message closes `spigot 1`, which is how test-until stops at 10 of 10
 bang into the left inlet is dropped by `t f b` (no count) — hvcc's until is not Pd's unbounded loop. The loop is synchronous
 recursion, so a long count hits pdlang's `MAX_DEPTH` (256) refusal (not measured against hvcc's C stack).
 
-**Scope rule.** As section 11 (the lift of `f` / `float` / `i` / `int`, `sel` / `select` / `route`, `spigot` and `moses` there does
-not extend to these): `list` and `until` are value
+**Scope rule.** As section 11 (the lift of `SIGNAL_LIFTED_VALUE_CLASSES` there does not extend to these): `list` and `until` are
+value
 objects lowered only when their output is OBSERVED through `print` (no signal reachable); otherwise the pre-cycle-44 text "value computation is not modelled by the static loadbang schedule" stands
 (unit test `list_not_observed_through_print_keeps_old_refusal`). `__list` relays symbols for the print-only analysis; `list length`
 outputs only a float and is a symbol sink.
