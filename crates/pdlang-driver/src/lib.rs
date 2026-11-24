@@ -391,7 +391,10 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         init_all_targets();
         Ok(())
     };
-    let module = match compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump)) {
+    // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
+    #[allow(clippy::result_large_err)]
+    let built = compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump));
+    let module = match built {
         Ok((m, _)) => m,
         Err(Failure::Load(pdtree::LoadError::Parse(e))) => {
             eprintln!("PARSE FAILED: {}", e);
@@ -471,7 +474,8 @@ fn split_text_line_cap(args: &[String]) -> Result<(Vec<String>, usize), String> 
 fn split_ext_path(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
     let mut rest = Vec::with_capacity(args.len());
     let mut dirs = Vec::new();
-    let missing = || "pdlang: error: argument to '--ext-path' is missing (expected 1 value)".to_string();
+    let missing =
+        || "pdlang: error: argument to '--ext-path' is missing (expected 1 value)".to_string();
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];

@@ -408,7 +408,9 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
     }
     let own: Vec<&String> = setups.iter().filter(|s| loaded(s)).collect();
     if !own.is_empty() {
-        h.push_str("/* The setup functions of the classes loaded from --ext-path (their own C). */\n\n");
+        h.push_str(
+            "/* The setup functions of the classes loaded from --ext-path (their own C). */\n\n",
+        );
         for s in own {
             h.push_str(&format!("void {}(void);\n", s));
         }

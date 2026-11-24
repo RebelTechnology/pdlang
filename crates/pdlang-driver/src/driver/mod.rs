@@ -508,6 +508,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             Err(refused)
         }
     };
+    // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
+    #[allow(clippy::result_large_err)]
     let built = compile::with_ext_path(&o.ext_path, || compile::build(&ctx, &req, check));
     let (module, info) = match built {
         Ok(x) => x,
@@ -528,12 +530,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             let mut d = diag::from_lowering(&e, &w);
             // A class with no descriptor: say where the descriptors were looked for.
             if d.code == "unsupported-class" && !o.ext_path.is_empty() {
-                let cls = d
-                    .message
-                    .split('\'')
-                    .nth(1)
-                    .unwrap_or_default()
-                    .to_string();
+                let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
                 d = d.note(if o.compat.follows_pd() {
                     format!(
                         "no '{}.desc' in the --ext-path directories ({})",

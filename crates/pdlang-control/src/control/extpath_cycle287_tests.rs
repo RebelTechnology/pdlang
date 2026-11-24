@@ -5,13 +5,14 @@
 
 use super::*;
 use crate::control::{
-    check_lowered_classes, is_lowered_external, PD_LOWERED_CONTROL_EXTERNALS,
-    PD_LOWERED_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
+    check_lowered_classes, is_lowered_external, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_EXTERNALS,
+    PD_LOWERED_MIXED_EXTERNALS,
 };
 use crate::pdparse::CompatMode;
 
 /// The descriptor `harness/ext_descgen.py` writes for Pd's `extra/loop~/loop~.c`.
-const LOOP_DESC: &str = include_str!("../../../../harness/testdata/extpath-cycle287/descriptors/loop~.desc");
+const LOOP_DESC: &str =
+    include_str!("../../../../harness/testdata/extpath-cycle287/descriptors/loop~.desc");
 
 /// A fresh directory under the system's temp dir, holding `files` (name, text).
 fn dir_with(tag: &str, files: &[(&str, &str)]) -> String {
@@ -26,7 +27,10 @@ fn dir_with(tag: &str, files: &[(&str, &str)]) -> String {
 
 /// `loop~`'s descriptor under another class name.
 fn loop_as(name: &str) -> String {
-    LOOP_DESC.replace("class              loop~", &format!("class              {}", name))
+    LOOP_DESC.replace(
+        "class              loop~",
+        &format!("class              {}", name),
+    )
 }
 
 #[test]
@@ -64,12 +68,16 @@ fn kinds_follow_the_lets_clock_and_perform() {
     let base = parse_descriptor(LOOP_DESC).expect("loop~ validates");
     assert_eq!(base.kind(), Ok(ExtKind::Unit));
     // every outlet a message: mixed
-    let msg_out = parse_descriptor(&LOOP_DESC.replace("outlets            s s", "outlets            c:float"))
-        .expect("validates");
+    let msg_out = parse_descriptor(
+        &LOOP_DESC.replace("outlets            s s", "outlets            c:float"),
+    )
+    .expect("validates");
     assert_eq!(msg_out.kind(), Ok(ExtKind::Mixed));
     // a message outlet beside a signal one stays a unit (`mstosamps~`)
-    let both_out = parse_descriptor(&LOOP_DESC.replace("outlets            s s", "outlets            s c:float"))
-        .expect("validates");
+    let both_out = parse_descriptor(
+        &LOOP_DESC.replace("outlets            s s", "outlets            s c:float"),
+    )
+    .expect("validates");
     assert_eq!(both_out.kind(), Ok(ExtKind::Unit));
     // no signal let: control
     let ctl = parse_descriptor(
@@ -80,20 +88,29 @@ fn kinds_follow_the_lets_clock_and_perform() {
     .expect("validates");
     assert_eq!(ctl.kind(), Ok(ExtKind::Control));
     // a clock and a signal outlet: not lowered
-    let clocked = parse_descriptor(&LOOP_DESC.replace("clocks             0", "clocks             1"))
-        .expect("validates");
-    assert!(clocked.kind().unwrap_err().contains("has a clock and a signal outlet"));
+    let clocked =
+        parse_descriptor(&LOOP_DESC.replace("clocks             0", "clocks             1"))
+            .expect("validates");
+    assert!(clocked
+        .kind()
+        .unwrap_err()
+        .contains("has a clock and a signal outlet"));
     // sends from perform: not lowered
-    let emits = parse_descriptor(&LOOP_DESC.replace("emits_from_perform no", "emits_from_perform yes"))
-        .expect("validates");
-    assert!(emits.kind().unwrap_err().contains("sends a message from its perform routine"));
+    let emits =
+        parse_descriptor(&LOOP_DESC.replace("emits_from_perform no", "emits_from_perform yes"))
+            .expect("validates");
+    assert!(emits
+        .kind()
+        .unwrap_err()
+        .contains("sends a message from its perform routine"));
 }
 
 #[test]
 fn a_loaded_descriptor_is_a_lowered_unit_class() {
     let d = dir_with("lowers", &[("p287lowers~.desc", &loop_as("p287lowers~"))]);
     assert!(ext_class("p287lowers~").is_none());
-    let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287lowers~", "osc~"]).expect("loads");
+    let w =
+        ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287lowers~", "osc~"]).expect("loads");
     assert!(w.is_empty(), "{:?}", w);
     let c = ext_class("p287lowers~").expect("registered");
     assert_eq!(c.setup, "loop_tilde_setup");
@@ -134,7 +151,10 @@ fn a_dir_that_does_not_exist_is_an_error() {
     let e = ExtClass::load_ext_path(std::slice::from_ref(&m), &["osc~"]).expect_err("refused");
     assert_eq!(
         e,
-        format!("the --ext-path directory '{}' does not exist or is not a directory", m)
+        format!(
+            "the --ext-path directory '{}' does not exist or is not a directory",
+            m
+        )
     );
 }
 
@@ -146,25 +166,41 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
     let file = std::path::Path::new(&d).join("p287bad~.desc");
     assert_eq!(
         e,
-        format!("{}: descriptor of `p287bad~`: key `size`: is 0", file.display())
+        format!(
+            "{}: descriptor of `p287bad~`: key `size`: is 0",
+            file.display()
+        )
     );
     assert!(ext_class("p287bad~").is_none());
     // a file named for another class
     let d = dir_with("misnamed", &[("p287named~.desc", &loop_as("p287other~"))]);
-    let e = ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287named~"]).expect_err("refused");
-    assert!(e.contains("key `class`: the file is named for the class `p287named~`"), "{}", e);
+    let e =
+        ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287named~"]).expect_err("refused");
+    assert!(
+        e.contains("key `class`: the file is named for the class `p287named~`"),
+        "{}",
+        e
+    );
     // a class the lowering cannot build
     let clocked = loop_as("p287clock~").replace("clocks             0", "clocks             2");
     let d = dir_with("clocked", &[("p287clock~.desc", &clocked)]);
-    let e = ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287clock~"]).expect_err("refused");
-    assert!(e.contains("p287clock~.desc: the C external `p287clock~` has a clock"), "{}", e);
+    let e =
+        ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287clock~"]).expect_err("refused");
+    assert!(
+        e.contains("p287clock~.desc: the C external `p287clock~` has a clock"),
+        "{}",
+        e
+    );
 }
 
 #[test]
 fn a_class_with_no_descriptor_in_the_path_is_not_loaded() {
     let d = dir_with("absent", &[]);
-    let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287absent~", "../p287absent~", ".hidden"])
-        .expect("nothing to load");
+    let w = ExtClass::load_ext_path(
+        std::slice::from_ref(&d),
+        &["p287absent~", "../p287absent~", ".hidden"],
+    )
+    .expect("nothing to load");
     assert!(w.is_empty());
     assert!(ext_class("p287absent~").is_none());
     assert!(!is_lowered_external("p287absent~"));
@@ -174,7 +210,10 @@ fn a_class_with_no_descriptor_in_the_path_is_not_loaded() {
 fn a_loaded_built_in_class_warns_and_wins() {
     let built_in = ext_class("atanh").expect("built in");
     assert!(built_in.is_built_in());
-    let i = table().iter().position(|c| c.name == "atanh").expect("built in");
+    let i = table()
+        .iter()
+        .position(|c| c.name == "atanh")
+        .expect("built in");
     let text = DESCRIPTORS[i];
     let lib = text
         .lines()
@@ -197,5 +236,8 @@ fn a_loaded_built_in_class_warns_and_wins() {
     assert!(!c.is_built_in());
     assert!(c.is_control());
     // the names keep their built-in order: one entry for the class
-    assert_eq!(ext_class_names().iter().filter(|n| **n == "atanh").count(), 1);
+    assert_eq!(
+        ext_class_names().iter().filter(|n| **n == "atanh").count(),
+        1
+    );
 }
