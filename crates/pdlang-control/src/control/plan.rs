@@ -87,7 +87,7 @@ impl ControlPlan {
                         // Cycle 81 (B78 BF-5): hvcc's warning for each non-number binop arg
                         // (lowered with k = 0), first, in node order.
                         p.map(|mut p| {
-                            let mut w: Vec<String> =
+                            let mut w: Vec<super::Warning> =
                                 patch.nodes.iter().filter_map(binop_arg_warning).collect();
                             w.append(&mut p.warnings);
                             p.warnings = w;
@@ -1784,11 +1784,15 @@ impl ControlPlan {
                     // takes the patch). This plan keeps the receive inert only where the queue does not take it: the receive
                     // has no outgoing connection (hvcc removes it), or an object that can send to a run-time-chosen name keeps
                     // "no sender" unproven, or the queue refuses the patch for another reason (`pdlang dev queue-diag` lists it).
-                    format!(
-                        "pdlang: warning: control: `{}` (node {}): receive `{}` has no in-patch \
-                         sender and is not lowered as a host receiver in this patch (the run-time \
-                         control queue does not take it), so it never fires",
-                        cls, at, name
+                    super::Warning::new(
+                        super::warn::UNSENT_RECEIVE,
+                        at.parse().ok(),
+                        format!(
+                            "control: `{}` (node {}): receive `{}` has no in-patch \
+                             sender and is not lowered as a host receiver in this patch (the run-time \
+                             control queue does not take it), so it never fires",
+                            cls, at, name
+                        ),
                     )
                 })
                 .collect(),

@@ -22,10 +22,11 @@ use inkwell::targets::{
     CodeModel, FileType, RelocMode, Target as LlvmTarget, TargetMachine, TargetTriple,
 };
 use inkwell::OptimizationLevel;
-use opts::{Action, Options, Parsed, Target};
+use opts::{Action, Options, Parsed, Target, WarnLevel};
 use pdlang_codegen::compile::{self, Failure};
 use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
+use pdlang_control::control::warn::{self, Warning};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -432,19 +433,29 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             }
         );
     }
+    // A warning turned into an error (`-Werror`) fails the compile; it goes on, so every diagnostic is printed.
+    let mut promoted = false;
+    for u in &o.warn.unknown {
+        promoted |= command_line_warning(
+            o,
+            err,
+            warn::UNKNOWN_WARNING_OPTION,
+            &format!("unknown warning option '{}'", u),
+            None,
+        );
+    }
     // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on
     // IEEE semantics); elsewhere the flag is reported unused, in clang's words.
     if let (Some(flag), false) = (&o.finite_math, o.compat.follows_hvcc()) {
-        for l in render_plain(
-            "warning",
-            &format!("argument unused during compilation: '{}'", flag),
-        ) {
-            let _ = writeln!(err, "{}", l);
-        }
-        let _ = writeln!(
+        promoted |= command_line_warning(
+            o,
             err,
-            "pdlang: note: '{}' has an effect only with '-fcompat=hvcc'",
-            flag
+            warn::UNUSED_COMMAND_LINE_ARGUMENT,
+            &format!("argument unused during compilation: '{}'", flag),
+            Some(&format!(
+                "'{}' has an effect only with '-fcompat=hvcc'",
+                flag
+            )),
         );
     }
     if o.input == "-" {
@@ -488,12 +499,18 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         text_line_cap: o.text_line_cap,
     };
     let ctx = Context::create();
+    // The load's warnings (a dropped `#X connect`) and whether the lowering's node numbers are the root canvas's
+    // ordinals, as the check saw them.
+    let mut load_warnings: Vec<Warning> = Vec::new();
+    let mut instances = 0;
     // Between the load and the build: unknown classes and signals into control inlets.
     let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
-        // Cycle 166 (B57): the load's warnings (a dropped `#X connect`), before anything is refused.
-        for w in &info.warnings {
-            let _ = writeln!(err, "{}", w);
-        }
+        load_warnings = info
+            .warnings
+            .iter()
+            .map(|l| Warning::from_load_line(l))
+            .collect();
+        instances = info.instances;
         let user = user_classes(info);
         let ext = if o.compat.follows_pd() {
             pdlang_control::control::ext_class_names()
@@ -510,23 +527,35 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     };
     // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
     #[allow(clippy::result_large_err)]
-    let built = compile::with_ext_path(&o.ext_path, || compile::build(&ctx, &req, check));
+    let (built, lowering_warnings) =
+        compile::with_ext_path(&o.ext_path, || compile::build_warned(&ctx, &req, check));
+    let w = Where {
+        file: &o.input,
+        tree: &tree,
+        flat: tree.root_is_flat() && instances == 0,
+    };
+    // Every warning first, in the order it was raised, then the error if there is one: one report.
+    let mut ds: Vec<Diagnostic> = Vec::new();
+    for x in load_warnings.iter().chain(&lowering_warnings) {
+        let level = o.warn.level(x.name);
+        if level != WarnLevel::Ignored {
+            promoted |= level == WarnLevel::Error;
+            ds.push(diag::from_warning(x, &w, level == WarnLevel::Error));
+        }
+    }
     let (module, info) = match built {
         Ok(x) => x,
         Err(Failure::Load(e)) => {
-            report(&load_failure(o, &tree, e), o.diag_json, err);
-            return EXIT_ERROR;
-        }
-        Err(Failure::Check(ds)) => {
+            ds.extend(load_failure(o, &tree, e));
             report(&ds, o.diag_json, err);
             return EXIT_ERROR;
         }
-        Err(Failure::Lower(e, info)) => {
-            let w = Where {
-                file: &o.input,
-                tree: &tree,
-                flat: tree.root_is_flat() && info.instances == 0,
-            };
+        Err(Failure::Check(refused)) => {
+            ds.extend(refused);
+            report(&ds, o.diag_json, err);
+            return EXIT_ERROR;
+        }
+        Err(Failure::Lower(e, _)) => {
             let mut d = diag::from_lowering(&e, &w);
             // A class with no descriptor: say where the descriptors were looked for.
             if d.code == "unsupported-class" && !o.ext_path.is_empty() {
@@ -542,7 +571,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
                         .to_string()
                 });
             }
-            report(&[d], o.diag_json, err);
+            ds.push(d);
+            report(&ds, o.diag_json, err);
             return EXIT_ERROR;
         }
         Err(Failure::Verify(e)) => {
@@ -554,28 +584,63 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             for l in e.lines().take(8) {
                 d = d.note(l.trim());
             }
-            report(&[d], o.diag_json, err);
+            ds.push(d);
+            report(&ds, o.diag_json, err);
             return EXIT_ERROR;
         }
     };
+    // A warning turned into an error: no output.
+    if promoted {
+        report(&ds, o.diag_json, err);
+        return EXIT_ERROR;
+    }
 
     let dest = paths(o);
     let mut staged: Vec<Staged> = Vec::new();
-    match emit_all(o, &module, &dest, &info, &mut staged, out) {
+    let rc = match emit_all(o, &module, &dest, &info, &mut staged, out) {
         Ok(()) => match commit(&staged) {
             Ok(()) => 0,
             Err(e) => {
                 discard(&staged);
-                report(&[Diagnostic::error(&o.input, "write", e)], o.diag_json, err);
+                ds.push(Diagnostic::error(&o.input, "write", e));
                 EXIT_ERROR
             }
         },
         Err(e) => {
             discard(&staged);
-            report(&[Diagnostic::error(&o.input, "emit", e)], o.diag_json, err);
+            ds.push(Diagnostic::error(&o.input, "emit", e));
             EXIT_ERROR
         }
+    };
+    if !ds.is_empty() {
+        report(&ds, o.diag_json, err);
     }
+    rc
+}
+
+/// Print a command-line warning `message` (with its `note`) as clang does, `pdlang: warning: <message> [-W<name>]`,
+/// unless `-Wno-<name>`; as `pdlang: error: <message> [-Werror,-W<name>]` under `-Werror` / `-Werror=<name>`.
+/// Returns whether it was turned into an error.
+fn command_line_warning(
+    o: &Options,
+    err: &mut dyn Write,
+    name: &str,
+    message: &str,
+    note: Option<&str>,
+) -> bool {
+    let level = o.warn.level(name);
+    let (word, flag) = match level {
+        WarnLevel::Ignored => return false,
+        WarnLevel::Warning => ("warning", format!("-W{}", name)),
+        WarnLevel::Error => ("error", format!("-Werror,-W{}", name)),
+    };
+    for l in render_plain(word, &format!("{} [{}]", message, flag)) {
+        let _ = writeln!(err, "{}", l);
+    }
+    if let Some(n) = note {
+        let _ = writeln!(err, "pdlang: note: {}", n);
+    }
+    level == WarnLevel::Error
 }
 
 /// Refuse, before anything is generated, what would fail or clobber later with a worse message: two

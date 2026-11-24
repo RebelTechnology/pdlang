@@ -18,6 +18,7 @@ use crate::{emit_arm_object_opt, emit_native_object_cpu, emit_object_for_triple_
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
+use pdlang_control::control::warn::{self, Warning};
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
@@ -227,7 +228,7 @@ pub enum Failure<E> {
 }
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
-/// `req.abi` in `ctx` and verify it. Prints nothing.
+/// `req.abi` in `ctx` and verify it. Prints nothing but the lowering's warnings ([`build_warned`] keeps them).
 // Cycle 166 (B57): `LoadInfo` grew by its two message lists; the error is returned once per compile.
 #[allow(clippy::result_large_err)]
 pub fn build<'ctx, E>(
@@ -256,7 +257,12 @@ pub fn build<'ctx, E>(
         };
         let warnings = pdlang_control::control::ExtClass::load_ext_path(&ext_path, &names)
             .map_err(|e| Failure::Load(LoadError::Refused(vec![e])))?;
-        info.warnings.extend(warnings);
+        // Inside `build_warned` they are kept with the lowering's; otherwise they join the load's lines.
+        if warn::collecting() {
+            warnings.into_iter().for_each(warn::emit);
+        } else {
+            info.warnings.extend(warnings.iter().map(|w| w.line()));
+        }
     }
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
@@ -297,6 +303,20 @@ pub fn build<'ctx, E>(
         return Err(Failure::Load(LoadError::Refused(info.hvcc_refusals)));
     }
     Ok((module, info))
+}
+
+/// [`build`] returning the warnings of the descriptor load and the lowering (`--ext-path` overrides, the control
+/// plan's, the front-end passes', the queue's), in the order they were raised and each once, instead of printing
+/// them; on a failure too (those raised before it). The load's own warnings stay in [`LoadInfo::warnings`] (the
+/// `check` sees them first). [`build`] alone prints the lowering's warnings on standard error as
+/// `pdlang: warning: ...` lines, as the `render-emit-*` and `dev` commands show them.
+#[allow(clippy::result_large_err, clippy::type_complexity)]
+pub fn build_warned<'ctx, E>(
+    ctx: &'ctx Context,
+    req: &Request,
+    check: impl FnOnce(&Patch, &LoadInfo) -> Result<(), E>,
+) -> (Result<(Module<'ctx>, LoadInfo), Failure<E>>, Vec<Warning>) {
+    warn::collect(|| build(ctx, req, check))
 }
 
 /// Emit `module` to an object file at `out` for `target` at mid-end level `opt`; returns the

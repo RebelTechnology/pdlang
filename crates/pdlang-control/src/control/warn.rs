@@ -1,0 +1,184 @@
+//! Compile-time warnings: each has a stable name (the `-W<name>` the public driver takes), the box it is about
+//! when there is one, and its text.
+//!
+//! A producer makes a [`Warning`] and either returns it (a plan's `warnings`, a front-end pass's list) or hands it
+//! to [`emit`]. Inside [`collect`] (the public driver's compile, `pdlang_codegen::compile::build_warned`) an
+//! emitted warning is kept, once, in the order it was raised, for the driver to render through its diagnostic
+//! system; outside one (the `render-emit-*` and `dev` commands, the unit tests) it is printed on standard error as
+//! the `pdlang: warning: <text>` line it always was.
+
+use std::cell::RefCell;
+
+/// The prefix of a warning's standard-error line outside [`collect`].
+pub const LINE_PREFIX: &str = "pdlang: warning: ";
+
+/// A `#X connect` naming a box, outlet or inlet that does not exist, dropped (pd modes).
+pub const DROPPED_CONNECTION: &str = "dropped-connection";
+/// A `#X connect` repeating an earlier one of its canvas, dropped (pd modes).
+pub const REPEATED_CONNECTION: &str = "repeated-connection";
+/// A receive nothing in the patch sends to, lowered as never firing.
+pub const UNSENT_RECEIVE: &str = "unsent-receive";
+/// A receive with an in-patch sender that the compiled module gives the host no way to send to.
+pub const HOST_UNREACHABLE_RECEIVE: &str = "host-unreachable-receive";
+/// A signal binop's first argument that is not a number (it defaults to zero).
+pub const BINOP_ARGUMENT: &str = "binop-argument";
+/// A control message into a signal inlet that ignores it.
+pub const IGNORED_SIGNAL_MESSAGE: &str = "ignored-signal-message";
+/// A delay box whose pending messages no rule bounds: the queue keeps a fixed number.
+pub const DELAY_POOL_CAP: &str = "delay-pool-cap";
+/// An `--ext-path` descriptor replacing a built-in one.
+pub const EXT_DESCRIPTOR_OVERRIDE: &str = "ext-descriptor-override";
+/// A command-line argument that has no effect on the compile (clang's name).
+pub const UNUSED_COMMAND_LINE_ARGUMENT: &str = "unused-command-line-argument";
+/// A `-W` option naming no warning (clang's name).
+pub const UNKNOWN_WARNING_OPTION: &str = "unknown-warning-option";
+/// Words after a send / receive name that mean nothing to it, dropped (pd modes).
+pub const EXTRA_ARGUMENTS: &str = "extra-arguments";
+
+/// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
+pub const NAMES: &[(&str, &str)] = &[
+    (
+        DROPPED_CONNECTION,
+        "a connection to a missing box, outlet or inlet is dropped, as Pd drops it",
+    ),
+    (
+        REPEATED_CONNECTION,
+        "a connection that repeats an earlier one is dropped, as Pd drops it",
+    ),
+    (
+        UNSENT_RECEIVE,
+        "a receive nothing in the patch sends to never fires",
+    ),
+    (
+        HOST_UNREACHABLE_RECEIVE,
+        "a receive with a sender in the patch cannot be sent to by the host",
+    ),
+    (
+        BINOP_ARGUMENT,
+        "a signal operator's argument is not a number and defaults to zero",
+    ),
+    (
+        IGNORED_SIGNAL_MESSAGE,
+        "a control message into a signal inlet is ignored",
+    ),
+    (
+        DELAY_POOL_CAP,
+        "a delay keeps a fixed number of pending messages",
+    ),
+    (
+        EXT_DESCRIPTOR_OVERRIDE,
+        "an --ext-path descriptor replaces a built-in one",
+    ),
+    (
+        UNUSED_COMMAND_LINE_ARGUMENT,
+        "a command-line argument has no effect",
+    ),
+    (UNKNOWN_WARNING_OPTION, "a -W option names no warning"),
+    (
+        EXTRA_ARGUMENTS,
+        "words after a send / receive name are ignored",
+    ),
+];
+
+/// Is `name` a warning name?
+pub fn is_name(name: &str) -> bool {
+    NAMES.iter().any(|(n, _)| *n == name)
+}
+
+/// One compile-time warning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    /// Its stable name ([`NAMES`]).
+    pub name: &'static str,
+    /// The lowering's node of the box it is about, if one.
+    pub node: Option<usize>,
+    /// The text after `warning: `, as it always read (a lowering text keeps its `control: ` stage prefix).
+    pub text: String,
+}
+
+impl Warning {
+    pub fn new(name: &'static str, node: Option<usize>, text: impl Into<String>) -> Warning {
+        debug_assert!(is_name(name), "unnamed warning {}", name);
+        Warning {
+            name,
+            node,
+            text: text.into(),
+        }
+    }
+
+    /// The warning as the `render-emit-*` / `dev` commands print it: `pdlang: warning: <text>`.
+    pub fn line(&self) -> String {
+        format!("{}{}", LINE_PREFIX, self.text)
+    }
+
+    /// A load warning line of the front end (`pdtree`'s `LoadInfo.warnings`: `pdlang: warning: <file>:<l>:<c>:
+    /// ...`, a dropped bad or repeated `#X connect`) with its name. A line of another form keeps its text, named
+    /// [`DROPPED_CONNECTION`] (the loader warns about connections only).
+    pub fn from_load_line(line: &str) -> Warning {
+        let text = line.strip_prefix(LINE_PREFIX).unwrap_or(line);
+        let name = if text.contains("the repeat is dropped") {
+            REPEATED_CONNECTION
+        } else {
+            DROPPED_CONNECTION
+        };
+        Warning::new(name, None, text)
+    }
+}
+
+/// A warning reads as its text (`w.contains(..)`, `w.starts_with(..)`).
+impl std::ops::Deref for Warning {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl std::fmt::Display for Warning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.line())
+    }
+}
+
+thread_local! {
+    /// The warnings of the [`collect`] running on this thread; `None` outside one.
+    static SINK: RefCell<Option<Vec<Warning>>> = const { RefCell::new(None) };
+}
+
+/// Is a [`collect`] running on this thread?
+pub fn collecting() -> bool {
+    SINK.with(|s| s.borrow().is_some())
+}
+
+/// Report `w`: kept by the running [`collect`] (once: a repeat of a kept warning is dropped), else printed on
+/// standard error as [`Warning::line`].
+pub fn emit(w: Warning) {
+    let kept = SINK.with(|s| match s.borrow_mut().as_mut() {
+        Some(v) => {
+            if !v.contains(&w) {
+                v.push(w.clone());
+            }
+            true
+        }
+        None => false,
+    });
+    if !kept {
+        eprintln!("{}", w.line());
+    }
+}
+
+/// Run `f` keeping every warning [`emit`]ted on this thread meanwhile, in order and each once, instead of printing
+/// it; returns them with `f`'s result. Nests (an inner one keeps its own; the outer one's are restored after it, on a
+/// panic too).
+pub fn collect<R>(f: impl FnOnce() -> R) -> (R, Vec<Warning>) {
+    struct Restore(Option<Vec<Warning>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SINK.with(|s| *s.borrow_mut() = self.0.take());
+        }
+    }
+    let restore = Restore(SINK.with(|s| s.replace(Some(Vec::new()))));
+    let r = f();
+    let got = SINK.with(|s| s.borrow_mut().take()).unwrap_or_default();
+    drop(restore);
+    (r, got)
+}

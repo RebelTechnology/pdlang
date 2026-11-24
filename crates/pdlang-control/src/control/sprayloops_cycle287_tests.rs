@@ -41,6 +41,11 @@ const ENV_PIPES: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#X obj
                          #X obj 10 130 print a;\n#X obj 90 130 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                          #X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 5 0;\n#X connect 4 0 6 0;\n";
 
+/// The warnings as the lines the `render-emit-*` commands print.
+fn lines(w: &[Warning]) -> Vec<String> {
+    w.iter().map(Warning::line).collect()
+}
+
 fn warning(node: usize) -> String {
     format!(
         "pdlang: warning: control: `pipe` (node {}): no rule bounds its pending messages, so it keeps at most 64 \
@@ -87,7 +92,7 @@ fn unbounded_pipes_are_capped_in_pd_modes() {
                 assert_eq!(q.cells[*cell as usize], 0.0, "posted starts at 0");
             }
             let want: Vec<String> = nodes.iter().map(|n| warning(*n)).collect();
-            assert_eq!(q.capped_warnings(), want, "{:?}", mode);
+            assert_eq!(lines(&q.capped_warnings()), want, "{:?}", mode);
         }
     }
 }
@@ -119,7 +124,9 @@ fn a_provable_pipe_beside_a_capped_one_keeps_its_bound() {
             .find(|d| d.init_ms == 50.0)
             .expect("pipe 50");
         assert!(p50.capped.is_some(), "{:?}", mode);
-        assert_eq!(q.capped_warnings(), vec![warning(5)], "{:?}", mode);
+        assert_eq!(lines(&q.capped_warnings()), vec![warning(5)], "{:?}", mode);
+        assert_eq!(q.capped_warnings()[0].name, "delay-pool-cap");
+        assert_eq!(q.capped_warnings()[0].node, Some(5));
     }
 }
 

@@ -937,8 +937,8 @@ impl ExtClass {
     /// register it for every later lookup ([`ext_class`]) in this process. A dir that is not a directory, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
     /// error naming the file. A class name with a path separator, or one that starts with a dot, is not searched for. The
-    /// result is the warnings: one per loaded class that replaces a built-in descriptor.
-    pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<String>, String> {
+    /// result is the warnings: one `ext-descriptor-override` per loaded class that replaces a built-in descriptor.
+    pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, String> {
         for d in dirs {
             if !std::path::Path::new(d).is_dir() {
                 return Err(format!(
@@ -977,10 +977,14 @@ impl ExtClass {
             }
             cls.kind().map_err(|e| format!("{}: {}", shown, e))?;
             if table().iter().any(|c| c.name == name) {
-                warnings.push(format!(
-                    "pdlang: warning: the descriptor '{}' replaces the built-in descriptor of the class '{}' \
-                     (externals/descriptors/{}.desc)",
-                    shown, name, name
+                warnings.push(super::Warning::new(
+                    super::warn::EXT_DESCRIPTOR_OVERRIDE,
+                    None,
+                    format!(
+                        "the descriptor '{}' replaces the built-in descriptor of the class '{}' \
+                         (externals/descriptors/{}.desc)",
+                        shown, name, name
+                    ),
                 ));
             }
             let mut reg = LOADED.write().unwrap_or_else(|p| p.into_inner());

@@ -609,20 +609,24 @@ pub(crate) fn delay_pool_cap_post(class: &str) -> Vec<String> {
 
 impl QueuePlan {
     /// One compile warning per capped delay box (`QDelay::capped`), in delay order: the box, its node and the cap.
-    pub fn capped_warnings(&self) -> Vec<String> {
+    pub fn capped_warnings(&self) -> Vec<super::Warning> {
         self.delays
             .iter()
             .filter_map(|d| d.capped.as_ref().map(|(_, cls)| (d, cls)))
             .map(|(d, cls)| {
-                format!(
-                    "pdlang: warning: control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
-                     at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} full: \
-                     message dropped` once)",
-                    cls,
-                    d.origin,
-                    super::PD_DELAY_SLOTS_MAX,
-                    cls,
-                    super::PD_DELAY_SLOTS_MAX
+                super::Warning::new(
+                    super::warn::DELAY_POOL_CAP,
+                    Some(d.origin),
+                    format!(
+                        "control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
+                         at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} \
+                         full: message dropped` once)",
+                        cls,
+                        d.origin,
+                        super::PD_DELAY_SLOTS_MAX,
+                        cls,
+                        super::PD_DELAY_SLOTS_MAX
+                    ),
                 )
             })
             .collect()

@@ -165,9 +165,20 @@ fn a_loaded_built_in_class_warns_and_wins() {
     assert_eq!(rc, 0, "{}", err);
     assert_eq!(
         err,
-        "pdlang: warning: the descriptor 'mine/atanh.desc' replaces the built-in descriptor of the class 'atanh' \
-         (externals/descriptors/atanh.desc)\n"
+        "a.pd: warning: the descriptor 'mine/atanh.desc' replaces the built-in descriptor of the class 'atanh' \
+         (externals/descriptors/atanh.desc) [-Wext-descriptor-override]\n"
     );
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "a.pd",
+            "-o",
+            "y.o",
+            "--ext-path=mine",
+            "-Wno-ext-descriptor-override",
+        ],
+    );
+    assert_eq!((rc, err.as_str()), (0, ""));
     let h = std::fs::read_to_string(d.p("x.h")).unwrap();
     assert!(
         h.contains(

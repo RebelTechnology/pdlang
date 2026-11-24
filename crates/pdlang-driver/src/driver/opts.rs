@@ -82,6 +82,102 @@ pub(crate) struct Options {
     /// (`pdlang_host_print` / `pdlang_host_print_str` / `pdlang_host_send`) and `-fmath=host`'s imports are never
     /// prefixed.
     pub(crate) sym_prefix: String,
+    /// `-W<name>`, `-Wno-<name>`, `-Werror[=<name>]`, `-Wno-error[=<name>]`: what each warning is.
+    pub(crate) warn: WarnOptions,
+}
+
+/// What a warning is in this compile ([`WarnOptions::level`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WarnLevel {
+    /// `-Wno-<name>`: not printed.
+    Ignored,
+    Warning,
+    /// `-Werror` / `-Werror=<name>`: printed as an error; the compile fails.
+    Error,
+}
+
+/// The warning options of the command line, as clang reads them: every warning is on and not an error by
+/// default; for one name the last of its `-W<name>` / `-Wno-<name>` / `-Werror=<name>` (which also turns it on) /
+/// `-Wno-error=<name>` wins, and a name's own error setting beats `-Werror` / `-Wno-error` (the last of them).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct WarnOptions {
+    /// `-Werror` (true) / `-Wno-error` (false), the last one.
+    pub(crate) werror: bool,
+    /// Per name: on / off, and error / not an error, as the name's own flags last set them.
+    pub(crate) by_name: Vec<(&'static str, Option<bool>, Option<bool>)>,
+    /// The `-W` options that name no warning, in command-line order (each one an `unknown-warning-option`).
+    pub(crate) unknown: Vec<String>,
+}
+
+impl WarnOptions {
+    fn entry(&mut self, name: &'static str) -> &mut (&'static str, Option<bool>, Option<bool>) {
+        if let Some(i) = self.by_name.iter().position(|e| e.0 == name) {
+            return &mut self.by_name[i];
+        }
+        self.by_name.push((name, None, None));
+        self.by_name.last_mut().expect("pushed")
+    }
+
+    /// Read one `-W...` argument (`arg` starts with `-W`).
+    fn take(&mut self, arg: &str) {
+        let named = |s: &str| {
+            pdlang_control::control::warn::NAMES
+                .iter()
+                .map(|(n, _)| *n)
+                .find(|n| *n == s)
+        };
+        let body = &arg[2..];
+        match body {
+            "error" => self.werror = true,
+            "no-error" => self.werror = false,
+            // clang's groups: every warning here is in them, and on by default.
+            "all" | "extra" | "everything" => {
+                for (n, _) in pdlang_control::control::warn::NAMES {
+                    self.entry(n).1 = Some(true);
+                }
+            }
+            _ => {
+                let (on, err, name) = if let Some(n) = body.strip_prefix("error=") {
+                    (Some(true), Some(true), n)
+                } else if let Some(n) = body.strip_prefix("no-error=") {
+                    (None, Some(false), n)
+                } else if let Some(n) = body.strip_prefix("no-") {
+                    (Some(false), None, n)
+                } else {
+                    (Some(true), None, body)
+                };
+                match named(name) {
+                    Some(n) => {
+                        let e = self.entry(n);
+                        if on.is_some() {
+                            e.1 = on;
+                        }
+                        if err.is_some() {
+                            e.2 = err;
+                        }
+                    }
+                    None => self.unknown.push(arg.to_string()),
+                }
+            }
+        }
+    }
+
+    /// What the warning `name` is in this compile.
+    pub(crate) fn level(&self, name: &str) -> WarnLevel {
+        let (on, err) = self
+            .by_name
+            .iter()
+            .find(|e| e.0 == name)
+            .map(|e| (e.1, e.2))
+            .unwrap_or((None, None));
+        if on == Some(false) {
+            WarnLevel::Ignored
+        } else if err.unwrap_or(self.werror) {
+            WarnLevel::Error
+        } else {
+            WarnLevel::Warning
+        }
+    }
 }
 
 impl Options {
@@ -170,6 +266,11 @@ OPTIONS:
   -fdiagnostics-format=<clang|json>
                           Diagnostics as 'file:line:col: error: message' (the default) or
                           as one line of JSON on standard error.
+  -W<name>, -Wno-<name>   Turn the warning <name> on (the default for every warning) or off.
+                          Each warning names itself as [-W<name>]; docs/CLI.md lists them.
+  -Werror, -Werror=<name> Make every warning, or <name>, an error: the compile fails and
+                          writes nothing. -Wno-error=<name> keeps <name> a warning, -Wno-error
+                          undoes -Werror. For one name the last of its flags wins.
   -fcompat=<hvcc|libpd|pdlang>
                           Which reference to follow where vanilla Pd and hvcc differ: pdlang
                           (the default: libpd mode with faster kernels that stay virtually
@@ -220,9 +321,9 @@ OPTIONS:
   -h, --help              Print this help and exit.
 
 EXIT STATUS: 0 on success, 1 on any error. A compile prints nothing on success, apart from
-'pdlang: warning:' lines for a few constructs (a receive nothing sends to; in the pd modes a
-connection to a missing box, outlet or inlet, dropped as Pd does), and a failed
-compile leaves no output file.
+its warnings (a receive nothing sends to; in the pd modes a connection to a missing box,
+outlet or inlet, dropped as Pd does; ...), each 'file:line:col: warning: ... [-W<name>]',
+and a failed compile leaves no output file.
 ";
 
 /// The note under an unknown `--sample-rate` / `--block-size`.
@@ -520,6 +621,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         math_host: false,
         precision_flag: None,
         sym_prefix: String::new(),
+        warn: WarnOptions::default(),
     };
     let mut inputs: Vec<String> = Vec::new();
     // `-march=<cpu>`, the last one; checked against the target after every option is read.
@@ -618,6 +720,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
                 // clang's joined form: `-Idir`.
                 o.include.push(a[2..].to_string());
             }
+            _ if a.starts_with("-W") => o.warn.take(a),
             _ if a.starts_with('-') && a.len() > 1 => {
                 let mut e = err(format!("unknown argument: '{}'", a));
                 if let Some(s) = suggestion(a) {
