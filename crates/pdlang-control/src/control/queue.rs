@@ -562,6 +562,71 @@ pub struct QDelay {
     pub slots: u32,
     /// Some dispatch flushes it.
     pub(crate) flushed: bool,
+    /// In libpd / pdlang mode, a delay no rule bounds by [`super::PD_DELAY_SLOTS_MAX`] gets a pool of that many
+    /// slots (the static capacity `delay-pool-cap`, docs/DESIGN-compat.md): a schedule into a full pool is
+    /// dropped, and the first drop of the box posts [`delay_pool_cap_post`]. `Some((cell, class))` holds the box's
+    /// "posted" flag cell (0 at creation) and its class (`pipe`); `None` for every proven pool (and always in hvcc
+    /// mode).
+    pub capped: Option<(u32, String)>,
+}
+
+impl QDelay {
+    /// The statements of a dropped schedule on a capped delay: the box's first drop posts, every later one is
+    /// silent (`If(posted == 0, [Print error, Store(posted, 1)], [])`, on the posted cell's loaded value `v`).
+    pub fn cap_drop_post(&self, v: QV) -> Option<QStmt> {
+        let (cell, class) = self.capped.as_ref()?;
+        let atoms = delay_pool_cap_post(class)
+            .into_iter()
+            .map(QAtom::Sym)
+            .collect();
+        Some(QStmt::If(
+            QCond::BitsEq(v, 0.0f32.to_bits()),
+            vec![
+                QStmt::Print {
+                    label: "error".to_string(),
+                    atoms,
+                },
+                QStmt::Store(*cell, QV::K(1.0)),
+            ],
+            Vec::new(),
+        ))
+    }
+}
+
+/// The console post of the first dropped schedule of a capped delay (`class` its box's class, e.g. `pipe`): the
+/// atoms of an `error` print, `<class>: pending capacity 64 full: message dropped`.
+pub(crate) fn delay_pool_cap_post(class: &str) -> Vec<String> {
+    vec![
+        format!("{}:", class),
+        "pending".to_string(),
+        "capacity".to_string(),
+        super::PD_DELAY_SLOTS_MAX.to_string(),
+        "full:".to_string(),
+        "message".to_string(),
+        "dropped".to_string(),
+    ]
+}
+
+impl QueuePlan {
+    /// One compile warning per capped delay box (`QDelay::capped`), in delay order: the box, its node and the cap.
+    pub fn capped_warnings(&self) -> Vec<String> {
+        self.delays
+            .iter()
+            .filter_map(|d| d.capped.as_ref().map(|(_, cls)| (d, cls)))
+            .map(|(d, cls)| {
+                format!(
+                    "pdlang: warning: control: `{}` (node {}): no rule bounds its pending messages, so it keeps \
+                     at most {} (a schedule into a full pool is dropped and posts `{}: pending capacity {} full: \
+                     message dropped` once)",
+                    cls,
+                    d.origin,
+                    super::PD_DELAY_SLOTS_MAX,
+                    cls,
+                    super::PD_DELAY_SLOTS_MAX
+                )
+            })
+            .collect()
+    }
 }
 
 /// Cycle 46 (task 46.1, B19 step 9): hvcc's message queue AT RUN TIME
@@ -2130,8 +2195,29 @@ impl<'a> QMachine<'a> {
                     let d = *delay as usize;
                     let si = self.slots[d].iter().position(|s| *s < 0);
                     let k = self.tgt.iter().position(|x| *x < 0);
+                    let p = self.p;
                     let (si, k) = match (si, k) {
                         (Some(si), Some(k)) => (si, k),
+                        // A capped pool (`delay-pool-cap`) drops the schedule; the box's first drop posts.
+                        (None, _) if p.delays[d].capped.is_some() => {
+                            let (c, class) = p.delays[d].capped.as_ref().expect("capped");
+                            if self.cells[*c as usize].to_bits() == 0 {
+                                let v = delay_pool_cap_post(class)
+                                    .into_iter()
+                                    .map(TVal::S)
+                                    .collect();
+                                let pts = if self.sc.is_some() {
+                                    sclock_sample(self.pcur as i64, self.us)
+                                } else if p.pd {
+                                    super::pd_print_ts(self.pcur, self.sr)
+                                } else {
+                                    ts
+                                };
+                                self.prints.push((pts, "error".to_string(), v));
+                                self.cells[*c as usize] = 1.0;
+                            }
+                            continue;
+                        }
                         // Proven unreachable at compile time (QDelay::bound, capacity).
                         _ => panic!(
                             "queue capacity / delay slots exceeded (compile-time bound broken)"

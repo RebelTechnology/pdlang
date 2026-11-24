@@ -7,6 +7,12 @@ use super::{
 };
 use inkwell::values::PointerValue;
 
+/// The signal table readers whose place in the per-graph order of a delay line inside a sub-patch is free in libpd /
+/// pdlang mode when the patch has none of [`PD_SIG_TABLE_WRITERS`] (`DelayPlan::build_hv_mode`).
+const PD_SIG_TABLE_READERS: &[&str] = &["tabreceive~", "tabread~", "tabread4~", "tabosc4~"];
+/// The signal objects that write a table during a DSP tick.
+const PD_SIG_TABLE_WRITERS: &[&str] = &["tabwrite~", "tabsend~"];
+
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (cycle 32, ctx ABI Option A, Plan D62): native and wasm32. thumbv7em (OWL)
 /// uses `DEFAULT_MAX_SR_ARM`. Only patches with `delwrite~` are affected.
@@ -1572,8 +1578,17 @@ impl DelayPlan {
             if root_vars {
                 Self::build_hv_root_vars(patch)?;
             }
+            // In libpd / pdlang mode a signal table READER is order-free when no signal object writes a table
+            // (no `tabwrite~` / `tabsend~` in the patch): within a DSP tick its table only changes on the control
+            // side, between ticks, so where it runs against the delay lines cannot change what it reads.
+            let pd_free_readers = patch.compat.follows_pd()
+                && !patch
+                    .nodes
+                    .iter()
+                    .any(|n| PD_SIG_TABLE_WRITERS.contains(&n.name.as_str()));
             if let Some(o) = patch.nodes.iter().find(|n| {
                 HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
+                    && !(pd_free_readers && PD_SIG_TABLE_READERS.contains(&n.name.as_str()))
                     && !((sr_all_sub || root_vars)
                         && (if root_vars {
                             sendrecv_class(&n.name).is_some()

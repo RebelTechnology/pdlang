@@ -1072,6 +1072,7 @@ fn bq_delays(
                 bound: 0,
                 slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
+                capped: None,
             });
         }
     }
@@ -2212,7 +2213,7 @@ fn bq_finish(
         }
     }
     let ext = bq_ext_cells(patch, &sim, &sig_cells, &osc_cells, &snaps);
-    let sr_floor = bq_delay_bounds(
+    let (sr_floor, capped) = bq_delay_bounds(
         patch,
         &sim,
         &targets,
@@ -2221,6 +2222,15 @@ fn bq_finish(
         &params,
         &c.pd_pipe,
     )?;
+    // Each capped delay's "posted" flag: a cell after every other, 0 at creation.
+    for d in capped {
+        let class = patch
+            .node(delays[d].origin)
+            .map(|n| n.name.clone())
+            .unwrap_or_default();
+        delays[d].capped = Some((sim.cells.len() as u32, class));
+        sim.cells.push(0.0);
+    }
     let params = bq_recv_in_params(c, params);
     bq_plan(
         patch,
@@ -2313,7 +2323,8 @@ fn bq_ext_cells(
 }
 
 /// The pending bound of every delay (a fixed point over every body, with the timing rules where the count cannot
-/// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs.
+/// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs and the capped
+/// delays (pd modes: a pool of PD_DELAY_SLOTS_MAX that drops when full), in delay order.
 fn bq_delay_bounds(
     patch: &Patch,
     sim: &QSim,
@@ -2322,7 +2333,7 @@ fn bq_delay_bounds(
     ext: &HashSet<u32>,
     params: &[HostParam],
     pd_pipe: &HashSet<u32>,
-) -> Result<Option<f64>, String> {
+) -> Result<(Option<f64>, Vec<usize>), String> {
     let nd = delays.len();
     // A `QStmt::Loop` (a run-time-counted synchronous loop) is accepted by the pending-slot fixed point below only
     // when its body enqueues nothing (bounds.rs `bounds_loop_refusal`, which names the rule), and by the timing rules
@@ -2367,6 +2378,11 @@ fn bq_delay_bounds(
         None
     };
     let mut wide: HashSet<usize> = HashSet::new();
+    // In pd modes a delay no rule bounds by the cap (no bound, or one above it) keeps a pool of PD_DELAY_SLOTS_MAX
+    // slots that drops a schedule when full (`delay-pool-cap`, docs/DESIGN-compat.md): its count is that cap by
+    // construction. A flushed delay is not capped (a flush dispatches every pending message, which the drop would
+    // change), nor one the walk cannot follow (`u32::MAX`).
+    let mut capped: Vec<usize> = Vec::new();
     let slots_refusal = if pd_mode {
         QUEUE_PD_SLOTS_REFUSAL
     } else {
@@ -2383,12 +2399,20 @@ fn bq_delay_bounds(
         for (d, b) in &timed {
             bound[*d] = *b;
         }
+        for d in &capped {
+            bound[*d] = PD_DELAY_SLOTS_MAX;
+        }
         for _ in 0..iters {
             let mut hi = bound.clone();
             for (ti, t) in targets.iter().enumerate() {
                 let mut st = if ti == 0 { vec![0; nd] } else { bound.clone() };
                 if let Some(d) = t.delay {
                     st[d as usize] = st[d as usize].saturating_sub(1);
+                }
+                // A capped delay's own count is the cap whatever the walk adds (it is not flushed, so no other
+                // delay's count reads it).
+                for d in &capped {
+                    st[*d] = 0;
                 }
                 let cap = if pd_mode { PEND_WALK_CAP_PD } else { 64 };
                 if pend_walk_cap(targets, &t.body, &mut st, &mut hi, 0, cap).is_err() {
@@ -2401,8 +2425,13 @@ fn bq_delay_bounds(
                     hi[*d] = *b;
                 }
             }
+            for d in &capped {
+                if hi[*d] != u32::MAX {
+                    hi[*d] = PD_DELAY_SLOTS_MAX;
+                }
+            }
             let lim = |d: usize| -> u32 {
-                if pd_mode && (timed.contains_key(&d) || wide.contains(&d)) {
+                if pd_mode && (timed.contains_key(&d) || wide.contains(&d) || capped.contains(&d)) {
                     PD_DELAY_SLOTS_MAX
                 } else {
                     HV_DELAY_SLOTS as u32
@@ -2435,6 +2464,10 @@ fn bq_delay_bounds(
                         continue;
                     }
                 }
+                if pd_mode && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d) {
+                    capped.push(d);
+                    continue 'proof;
+                }
                 let n = patch.node(delays[d].origin).expect("delay origin");
                 return Err(cerr(n, slots_refusal));
             }
@@ -2464,7 +2497,8 @@ fn bq_delay_bounds(
             return Err(cerr(n, slots_refusal));
         }
     }
-    Ok(sr_floor)
+    capped.sort_unstable();
+    Ok((sr_floor, capped))
 }
 
 /// The timing rules tried, in order, for a delay `d` the count cannot bound: the constant-period self-rearming
