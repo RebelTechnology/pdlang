@@ -48,6 +48,8 @@ struct BmcPre {
     defs: Vec<TableDef>,
     sigctl: bool,
     init_bound0: usize,
+    /// The user's value objects `observable_values` kept only because they reach a signal object.
+    lifted: HashSet<usize>,
 }
 
 impl ControlPlan {
@@ -133,7 +135,16 @@ impl ControlPlan {
         }
     }
 
+    /// The plan of every route. A patch no route takes is built once more with the static schedule modelling the
+    /// `SIGNAL_LIFTED_VALUE_CLASSES` objects that reach a signal object: what builds that way is lifted, and every
+    /// patch that still fails reports the refusal of the first build, so no refusal's text moves and no patch a route
+    /// took before takes another.
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+        Self::build_on_stack_lift(patch, false)
+            .or_else(|e| Self::build_on_stack_lift(patch, true).map_err(|_| e))
+    }
+
+    fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
         // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver. This rewrite into a marked
         // loadbang node (hvinit::lower_hv_init) is load-bearing here, NOT a no-op: `ControlPlan::build`
         // is also called on a raw parsed patch (control::tests, driver::diag), which has not been
@@ -496,7 +507,7 @@ impl ControlPlan {
                     // patch whose host receivers all HAVE a sender keeps its refusal text exactly (B26), and a plan it still gets
                     // from the static family has no host input: the receives are named in `no_host_input`.
                     let unsent = hostless.iter().any(|(_, _, sent)| !*sent);
-                    return match Self::build_static_family(patch) {
+                    return match Self::build_static_family(patch, lift) {
                         Err(e)
                             if unsent && !e.contains(&cause) && !e.contains(QUEUE_REFUSES_IT) =>
                         {
@@ -515,12 +526,12 @@ impl ControlPlan {
                 }
             }
         }
-        Self::build_static_family(patch)
+        Self::build_static_family(patch, lift)
     }
 
     /// The paths a patch takes when it has no MIDI, host-parameter or host-receiver entry (cycle 93: the rest of
     /// `build_on_stack`, moved here unchanged so that the host-receiver entry can fall back to it).
-    fn build_static_family(patch: &Patch) -> Result<Option<ControlPlan>, String> {
+    fn build_static_family(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
         // hvcc mode: `samplerate~` is hvcc's control abstraction libs/pd/samplerate~.pd (`[samplerate(` ->
         // `[pd @hv_obj system]`, the run-time `(float) sr`), and only the run-time queue builds `system`: its
         // expansion (`queue_libs::expand_queue`, the verbatim `LIB_SAMPLERATE`) replaces the box before any edge is
@@ -561,7 +572,7 @@ impl ControlPlan {
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
         // timed path refuses with one of its NEW diagnostics (B26: no row moves).
-        match Self::build_mode(patch, false) {
+        match Self::build_mode_lift(patch, false, lift) {
             Ok(p) => Ok(p),
             Err(e) => {
                 if !timed_eligible(patch) {
@@ -653,7 +664,7 @@ impl ControlPlan {
                     }
                     return Err(e);
                 }
-                match Self::build_mode(patch, true) {
+                match Self::build_mode_lift(patch, true, lift) {
                     Ok(p) => Ok(p),
                     // Cycle 46: the run-time queue for what needs it. Its own refusals
                     // keep the cycle-45 text as the prefix (no corpus-errors row moves,
@@ -684,9 +695,20 @@ impl ControlPlan {
     /// refused anyway after such a receive was accepted, the receive's pre-cycle-52 refusal is
     /// reported instead (no corpus-errors row moves, B26), unless the refusal is one of the
     /// cycle-52 diagnostics ([`C52_NEW`]).
+    #[cfg(test)]
     pub(super) fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, String> {
+        Self::build_mode_lift(patch, timed, false)
+    }
+
+    /// [`Self::build_mode`]; `lift` also models the `SIGNAL_LIFTED_VALUE_CLASSES` objects that reach a signal
+    /// object (`observable_values`).
+    fn build_mode_lift(
+        patch: &Patch,
+        timed: bool,
+        lift: bool,
+    ) -> Result<Option<ControlPlan>, String> {
         let mut hl = HostLess::default();
-        match Self::build_mode_core(patch, timed, &mut hl) {
+        match Self::build_mode_core(patch, timed, &mut hl, lift) {
             Ok(p) => Ok(p),
             Err(e) if C52_NEW.iter().any(|t| e.contains(t)) => Err(e),
             // A `list store` may feed the receive (its `send`): the real cause is reported.
@@ -699,10 +721,11 @@ impl ControlPlan {
         patch: &Patch,
         timed: bool,
         hl: &mut HostLess,
+        lift: bool,
     ) -> Result<Option<ControlPlan>, String> {
         // Cycle 171 (w1-modecore, M8 O7): a dispatcher over the phase functions below. The prescan
         // works on the original `patch` and returns the expanded patch; every later phase reads it.
-        let pre = match Self::bmc_prescan(patch, timed, hl)? {
+        let pre = match Self::bmc_prescan(patch, timed, hl, lift)? {
             Some(pre) => pre,
             None => return Ok(None),
         };
@@ -714,6 +737,7 @@ impl ControlPlan {
             defs,
             sigctl,
             init_bound0,
+            lifted,
         } = pre;
         let patch = &exp;
         let (out, phasor_mode) = Self::bmc_edges(patch, timed, sigctl)?;
@@ -739,6 +763,7 @@ impl ControlPlan {
             phasor_mode,
             print_only,
             syn_origin,
+            lifted,
             sigctl_plan,
             defs,
             loadbangs,
@@ -758,6 +783,7 @@ impl ControlPlan {
         patch: &Patch,
         timed: bool,
         hl: &mut HostLess,
+        lift: bool,
     ) -> Result<Option<BmcPre>, String> {
         let phasor_has_edge = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
         let engaged = patch.nodes.iter().any(|n| {
@@ -790,10 +816,11 @@ impl ControlPlan {
         // Cycle 53: on the timed path a patch with a signal -> control object lowers the messages
         // into `sig~` / `snapshot~` / `threshold~` (timed_eligible admitted only those couplings).
         let sigctl = timed && has_sigctl(patch);
-        let observable = observable_values(
+        let (observable, lifted) = observable_values(
             aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch),
             &defs,
             sigctl,
+            lift,
         );
         // Refused classes anywhere in a control patch (section 5). Cycle 41: an
         // `r` / `receive` whose name has an internal sender is an internal control
@@ -832,6 +859,7 @@ impl ControlPlan {
             defs,
             sigctl,
             init_bound0,
+            lifted,
         }))
     }
 
@@ -1646,6 +1674,7 @@ impl ControlPlan {
         phasor_mode: HashMap<usize, PhasorMode>,
         print_only: HashSet<usize>,
         syn_origin: HashMap<usize, (usize, String)>,
+        lifted: HashSet<usize>,
         sigctl_plan: Option<SigCtl>,
         defs: Vec<TableDef>,
         loadbangs: Vec<&Node>,
@@ -1670,6 +1699,7 @@ impl ControlPlan {
             list_active: HashSet::new(),
             list_fed,
             syn_origin,
+            lifted,
             sends: 0,
             print_only,
             phasor_mode: phasor_mode.clone(),

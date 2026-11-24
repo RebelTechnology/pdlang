@@ -79,6 +79,9 @@ pub(super) struct Sim<'a> {
     /// Cycle 43: per synthetic node of the value-object expansion, the user's
     /// node it came from (named in its diagnostics).
     pub(super) syn_origin: HashMap<usize, (usize, String)>,
+    /// The user's value objects of a `SIGNAL_LIFTED_VALUE_CLASSES` class that reach a signal object
+    /// (`observable_values`): their expansions model a bang and a single float only, with Pd's `int` zero.
+    pub(super) lifted: HashSet<usize>,
     /// Messages delivered so far (a fan-out blow-up guard).
     pub(super) sends: usize,
     /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
@@ -343,7 +346,15 @@ impl<'a> Sim<'a> {
         } else {
             f0
         };
-        let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+        let mut r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
+        // Pd's `int` is a C `(int)` cast, which has no negative zero: the truncation toward zero of a fraction
+        // between -1 and 0 is +0. The expansion's `ceil` gives -0 (hvcc's own result, kept in hvcc mode).
+        if matches!(op, UnOp::Floor | UnOp::Ceil)
+            && self.patch.compat.follows_pd()
+            && self.in_lifted(n.index)
+        {
+            r += 0.0;
+        }
         self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
     }
 
@@ -429,6 +440,13 @@ impl<'a> Sim<'a> {
             }
             (r, _) => r,
         }
+    }
+
+    /// Is `node` a synthetic node of a lifted value object's expansion?
+    fn in_lifted(&self, node: usize) -> bool {
+        self.syn_origin
+            .get(&node)
+            .map_or(false, |(org, _)| self.lifted.contains(org))
     }
 
     /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?
@@ -1338,6 +1356,14 @@ impl<'a> Sim<'a> {
                      supported",
                     MAX_SENDS
                 ),
+            ));
+        }
+        // A lifted value object takes a bang or one float: a list or a symbol into it is where Pd (its first atom
+        // only) and hvcc (the whole message) differ, and no row measures it.
+        if self.in_lifted(node) && !matches!(msg, [MAtom::Bang] | [MAtom::F(_)]) {
+            return Err(cerr(
+                n,
+                "a list or a symbol into `f` / `float` / `i` / `int` is not modelled by the static loadbang schedule",
             ));
         }
         if self.prim(n, inlet, msg, cur, ops, depth)? {

@@ -2569,14 +2569,33 @@ pub(super) fn expand_values(
     }
 }
 
-/// Cycle 43: the value objects (and inputs-fed `bng`s) of `patch` whose output
+/// The value-object classes the static schedule also models when their output reaches a signal object: a
+/// deterministic value class, whose message output the schedule's simulation computes at the loadbang instant and
+/// whose effect on the signal graph is the same constant a control binop gives. Every other value class keeps its
+/// refusal there (`observable_values`).
+pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &["f", "float", "i", "int"];
+
+/// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]?
+fn is_signal_lifted_value(n: &Node) -> bool {
+    n.kind == NodeKind::Object && SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str())
+}
+
+/// The value objects (and inputs-fed `bng`s) of `patch` whose output
 /// is OBSERVED only through `print`: every node reachable from it (edges of any
 /// outlet, control buses) is a control object, and a `print` is among them —
 /// or the node has no input at all (inert; hvcc removes it). Every other value
 /// object (one that can reach a signal object, or a fed one whose output reaches
-/// no print) keeps its pre-cycle-43 refusal, text unchanged (B26): parity of a
-/// value object driving a signal is not verified by any vector this cycle.
-pub(super) fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) -> HashSet<usize> {
+/// no print) keeps its refusal, text unchanged (B26), except a
+/// [`SIGNAL_LIFTED_VALUE_CLASSES`] object when `lift` is set: it is kept when it
+/// reaches a signal object and every value object it reaches is itself kept (a
+/// lifted object that reaches a refused one would only move the refusal's text).
+/// Returns every kept node and, of them, the lifted ones.
+pub(super) fn observable_values(
+    patch: &Patch,
+    defs: &[TableDef],
+    sigctl: bool,
+    lift: bool,
+) -> (HashSet<usize>, HashSet<usize>) {
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {
@@ -2601,17 +2620,24 @@ pub(super) fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) 
         }
         v
     };
-    let mut ok = HashSet::new();
-    for n in &patch.nodes {
-        let fed = patch.edges.iter().any(|e| e.dst_node == n.index);
-        // Cycle 50: a `tabread` / `tabwrite` of a declared table is a value object here; a
-        // `tabwrite` is observed through its table (its outlet never sends: cTabwrite).
-        let tab = is_table_obj(n) && table_resolves(n, defs);
-        if !(is_value_obj(n)
-            || tab
+    let is_fed = |n: &Node| patch.edges.iter().any(|e| e.dst_node == n.index);
+    // The nodes this function judges: a value object, a declared table's reader / writer, a fed `bng` / `tgl`.
+    // Cycle 50: a `tabread` / `tabwrite` of a declared table is a value object here.
+    let judged = |n: &Node| {
+        let fed = is_fed(n);
+        is_value_obj(n)
+            || (is_table_obj(n) && table_resolves(n, defs))
             || (n.kind == NodeKind::Object && n.name == "bng" && fed)
-            || (n.name == "tgl" && is_fed_gui_lib(n, fed)))
-        {
+            || (n.name == "tgl" && is_fed_gui_lib(n, fed))
+    };
+    let mut ok = HashSet::new();
+    // The lifted-class objects that reach a signal object, with every node each one reaches.
+    let mut lifted: HashMap<usize, HashSet<usize>> = HashMap::new();
+    for n in &patch.nodes {
+        let fed = is_fed(n);
+        // A `tabwrite` is observed through its table (its outlet never sends: cTabwrite).
+        let tab = is_table_obj(n) && table_resolves(n, defs);
+        if !judged(n) {
             continue;
         }
         if tab && n.name == "tabwrite" {
@@ -2645,9 +2671,34 @@ pub(super) fn observable_values(patch: &Patch, defs: &[TableDef], sigctl: bool) 
         }
         if !sig && (print || !fed) {
             ok.insert(n.index);
+        } else if lift && sig && is_signal_lifted_value(n) {
+            lifted.insert(n.index, seen);
         }
     }
-    ok
+    // A lifted object stays only while everything judged downstream of it is kept: drop the ones that reach a
+    // refused object until none changes.
+    loop {
+        let drop: Vec<usize> = lifted
+            .iter()
+            .filter(|(_, reach)| {
+                reach.iter().any(|x| {
+                    !ok.contains(x)
+                        && !lifted.contains_key(x)
+                        && patch.node(*x).map(judged).unwrap_or(false)
+                })
+            })
+            .map(|(i, _)| *i)
+            .collect();
+        if drop.is_empty() {
+            break;
+        }
+        for i in drop {
+            lifted.remove(&i);
+        }
+    }
+    let lifted: HashSet<usize> = lifted.keys().copied().collect();
+    ok.extend(lifted.iter().copied());
+    (ok, lifted)
 }
 
 #[cfg(test)]
