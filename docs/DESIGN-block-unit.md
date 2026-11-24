@@ -811,7 +811,9 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   the code, not isolated: `phasor_phase_bits` (`control/msg.rs`, called by `sim.rs` and `qsim.rs`) wraps the message in `f32`
   (`p += 1.0`), where Pd keeps the double (`phasor_ft1`: `x_phase = f`, rounded to the `2^-32` grid), about 100 units apart, so
   the sum with the first step lands just below 1.0 and rounds to `1.0f`. `p290d` / `p290e` use the exact phase `-0.25` and match
-  at `inf`. A pd-mode phase message computed in the double is the fix; it is a change to `sim.rs` and `qsim.rs`.
+  at `inf`. A phase message computed in the double for `phasor~` in the pd modes (the fraction of the float times `2^32`,
+  rounded to nearest even, in the static schedule of `sim.rs` and the queue of `qsim.rs`) makes J09 `inf` dB in both modes,
+  measured on a build with that change, with `quick`, `plibpd-gate` and `vanobj-pd` green.
 - **The next blockers** (first refusal of each corpus patch after this change, libpd and pdlang mode; `harness/blockers.py`):
   `I02.Hann.window` `block~` (node 1048586): reblocks `tabwrite~` (node 1048583), a writer inside a region (a window-length store:
   Pd's `tabwrite~` records `N` samples a run of its canvas), then `pdcontrol` (node 5242881) of `set-dsp-tgl.pd`;
