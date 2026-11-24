@@ -467,15 +467,15 @@ impl<'a> Sim<'a> {
         let float = matches!(msg, [MAtom::F(_)]);
         let bang = matches!(msg, [MAtom::Bang]);
         let what = match class.as_str() {
-            "sel" | "select" | "moses" if !float => "a bang, a list or a symbol",
+            "sel" | "select" | "moses" if !float => "a bang, a list or a symbol into",
             "spigot" if inlet == 1 && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
                 "a bang, a list or a symbol into the right inlet of"
             }
-            "spigot" if !(float || bang) => "a list or a symbol",
+            "spigot" if !(float || bang) => "a list or a symbol into",
             "route"
                 if !(bang || (!msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_))))) =>
             {
-                "a symbol, or a list holding one,"
+                "a symbol, or a list holding one, into"
             }
             "f" | "float" | "i" | "int" if !(float || bang) => {
                 return Some(
@@ -487,7 +487,7 @@ impl<'a> Sim<'a> {
             _ => return None,
         };
         Some(format!(
-            "{} into `{}` is not modelled by the static loadbang schedule",
+            "{} `{}` is not modelled by the static loadbang schedule",
             what, class
         ))
     }
@@ -1465,8 +1465,15 @@ impl<'a> Sim<'a> {
                 ),
             ));
         }
-        if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
-            return Err(cerr(n, &why));
+        if self.in_lifted(node) {
+            // A lifted class reached from a `del` dispatch: a scheduled instant the loadbang schedule cannot fold (the
+            // primitives' own refusal, given here for every node of the expansion, its binops and triggers too).
+            if cur.is_some() {
+                return Err(cerr(n, VALUE_DEL_REFUSAL));
+            }
+            if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
+                return Err(cerr(n, &why));
+            }
         }
         if self.prim(n, inlet, msg, cur, ops, depth)? {
             return Ok(());
@@ -1943,3 +1950,8 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
         },
     }
 }
+
+/// `sel` / `select` / `route` / `spigot` / `moses` whose output reaches a signal object, on the static loadbang schedule.
+#[cfg(test)]
+#[path = "simflow_cycle286_tests.rs"]
+mod simflow_cycle286_tests;

@@ -56,7 +56,10 @@ fn sig_values(plan: &ControlPlan) -> Vec<f32> {
 
 #[test]
 fn the_lifted_classes_are_one_named_constant() {
-    assert_eq!(SIGNAL_LIFTED_VALUE_CLASSES, ["f", "float", "i", "int"]);
+    assert_eq!(
+        SIGNAL_LIFTED_VALUE_CLASSES,
+        ["f", "float", "i", "int", "sel", "select", "route", "spigot", "moses"]
+    );
 }
 
 #[test]
@@ -274,8 +277,8 @@ fn f_and_int_reached_from_a_del_dispatch_give_the_del_refusal() {
 
 #[test]
 fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
-    // f -> sel -> sig~: `sel` is not lifted, and `f` reports as it did
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 f;\n#X obj 0 0 sel 1;\n#X obj 0 0 sig~;\n\
+    // f -> change -> sig~: `change` is not lifted, and `f` reports as it did
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 f;\n#X obj 0 0 change;\n#X obj 0 0 sig~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in MODES {
         let p = pt(body, mode);
@@ -285,15 +288,15 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
             .unwrap_err()
             .contains(&format!("`f` (node 2): {}", NOT_MODELLED)));
     }
-    // sel -> f -> sig~: the first refusal is `sel`'s
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 sel 1;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\
+    // change -> f -> sig~: the first refusal is `change`'s
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 change;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in MODES {
         let p = pt(body, mode);
         assert_eq!(lifted(&p), base(&p));
         assert!(lifted(&p)
             .unwrap_err()
-            .contains(&format!("`sel` (node 2): {}", NOT_MODELLED)));
+            .contains(&format!("`change` (node 2): {}", NOT_MODELLED)));
     }
 }
 
@@ -314,11 +317,6 @@ fn a_class_observed_through_print_builds_as_before() {
 fn every_other_value_class_reaching_a_signal_object_keeps_its_text() {
     // hvcc mode: no pd-mode rewrite takes a class before the control layer reads it
     for (class, name) in [
-        ("sel 1", "sel"),
-        ("select 1", "select"),
-        ("route 1", "route"),
-        ("spigot", "spigot"),
-        ("moses 5", "moses"),
         ("pack 1 2", "pack"),
         ("unpack 1 2", "unpack"),
         ("change", "change"),
