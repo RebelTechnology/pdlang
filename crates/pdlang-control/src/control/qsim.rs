@@ -1108,8 +1108,18 @@ impl<'a> QSim<'a> {
     }
 
     /// Cycle 225: the diagnostic rewrite shared by [`QSim::send_plain`] and its loop path -- only a diagnostic
-    /// raised BY this synthetic node names the user's object.
+    /// raised BY this synthetic node names the user's object. The flat-statement refusal ([`QSim::push`], which
+    /// knows no box) is named here first, at the innermost box being lowered when it tripped.
     fn send_plain_err(&self, node: usize, r: Result<(), String>) -> Result<(), String> {
+        let r = match r {
+            Err(e)
+                if e.len() == "control: ".len() + QUEUE_FLAT_STMTS_REFUSAL.len()
+                    && e.ends_with(QUEUE_FLAT_STMTS_REFUSAL) =>
+            {
+                Err(cerr(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL))
+            }
+            r => r,
+        };
         match (r, self.origin.get(&node).cloned()) {
             (Err(e), Some((org, on))) => {
                 let n = self.node(node)?;
@@ -1364,31 +1374,6 @@ impl<'a> QSim<'a> {
         true
     }
 
-    /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family
-    /// once, in the order the single function tested its arms, and calls the family function that holds those arms
-    /// unchanged (docs/ARCHITECTURE.md 1.3). A family function re-tests its own arms in file order and ends in
-    /// `unreachable!`; `send_sig_source` is called from three places, as its arms were. The flat-statement refusal
-    /// ([`QSim::push`], which knows no box) is named here, at the innermost box being lowered when it tripped.
-    fn send_inner(
-        &mut self,
-        node: usize,
-        inlet: usize,
-        msg: &[QAtom],
-        out: &mut Vec<QStmt>,
-        depth: usize,
-    ) -> Result<(), String> {
-        let r = self.send_dispatch(node, inlet, msg, out, depth);
-        match r {
-            Err(e)
-                if e.len() == "control: ".len() + QUEUE_FLAT_STMTS_REFUSAL.len()
-                    && e.ends_with(QUEUE_FLAT_STMTS_REFUSAL) =>
-            {
-                Err(cerr(self.node(node)?, QUEUE_FLAT_STMTS_REFUSAL))
-            }
-            r => r,
-        }
-    }
-
     /// [`QUEUE_DEPTH_REFUSAL`] at `n`. When the send path ([`QSim::active`], the loop path's header candidates: every
     /// send on a real build) enters one box more than once, the text also names the box entered most often (the
     /// first on the path among equals; a library box's user object, as `send_plain_err` names it) and the count: the
@@ -1422,7 +1407,11 @@ impl<'a> QSim<'a> {
         cerr(n, &what)
     }
 
-    fn send_dispatch(
+    /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family
+    /// once, in the order the single function tested its arms, and calls the family function that holds those arms
+    /// unchanged (docs/ARCHITECTURE.md 1.3). A family function re-tests its own arms in file order and ends in
+    /// `unreachable!`; `send_sig_source` is called from three places, as its arms were.
+    fn send_inner(
         &mut self,
         node: usize,
         inlet: usize,
