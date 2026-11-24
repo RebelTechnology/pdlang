@@ -222,8 +222,9 @@ In order, each leg failing the tier:
   per armed tick, line-exact with libpd's, and a table class inside a plain signal sub-patch in the `p286` rows:
   `tabwrite~`, `tabread~`, `tabread4~`, `tabreceive~`, the reader run before the writer; and in the `p287` rows a float into
   the main inlet of `clip~` and a `tabreceive~` over a table a `tabwrite~` writes; in the `p288` rows the receiver in a
-  reblocked `block~` canvas or a plain sub-patch and the writer in a sub-patch, and in the `p289` rows a table filled at
-  load by `[loadbang] -> [const V( -> [s NAME]`) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
+  reblocked `block~` canvas or a plain sub-patch and the writer in a sub-patch, in the `p289` rows a table filled at
+  load by `[loadbang] -> [const V( -> [s NAME]`, and in the `p290` rows a `tabwrite~` Pd runs before the readers of its
+  table, a `block~` canvas with no `outlet~` and control boxes no source can fire) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
   needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
 - **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) and
