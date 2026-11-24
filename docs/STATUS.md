@@ -177,9 +177,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `unpack` | list unpack | full | trace | trace |
 | `list` | list ops | subset | trace | trace |
 | `until` | loop | static | trace | trace |
-| `route` `select`/`sel` | routing | full | trace | trace |
-| `moses` | routing | static | trace | trace |
-| `spigot` | gating | full | trace | trace |
+| `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
+| `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
+| `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `change` `swap` | gating | static | trace | trace |
 | `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | static | trace | trace |
 | `random` | random | subset | trace | trace |

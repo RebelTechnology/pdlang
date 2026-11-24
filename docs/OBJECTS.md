@@ -192,9 +192,9 @@ Message-rate objects. Names in one row are variants of one object.
 | `unpack` | list unpack | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `list` | list ops | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `until` | loop | `static` | prints and sends exactly what hvcc does (native and wasm) |
-| `route` `select`/`sel` | routing | `full` | prints and sends exactly what hvcc does (native and wasm) |
-| `moses` | routing | `static` | prints and sends exactly what hvcc does (native and wasm) |
-| `spigot` | gating | `full` | prints and sends exactly what hvcc does (native and wasm) |
+| `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
+| `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `static` | prints and sends exactly what hvcc does (native and wasm) |
+| `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `change` `swap` | gating | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb` | unit conversion | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `random` | random | `subset` | prints and sends exactly what hvcc does (native and wasm) |
