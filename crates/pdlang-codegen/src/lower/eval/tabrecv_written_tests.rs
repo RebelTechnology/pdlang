@@ -101,19 +101,6 @@ fn each_shape_not_lowered_is_refused_naming_its_cause() {
          #X obj 0 0 phasor~ 750;\n#X obj 0 0 tabwrite~ tt;\n{}#X connect 0 0 1 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n",
         array("tt", 64)
     );
-    let sub_writer = format!(
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 w 0;\n#X obj 0 0 inlet;\n#X obj 0 0 phasor~ 750;\n\
-         #X obj 0 0 tabwrite~ tt;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd w;\n\
-         #X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
-        array("tt", 64)
-    );
-    let region_reader = format!(
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 750;\n#X obj 0 0 tabwrite~ tt;\n\
-         #N canvas 0 0 1 1 r 0;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 outlet~;\n#X obj 0 0 block~ 128;\n\
-         #X connect 0 0 1 0;\n#X restore 0 0 pd r;\n#X obj 0 0 dac~;\n{}#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n\
-         #X connect 3 0 4 0;\n",
-        array("tt", 200)
-    );
     // `tabwrite~ other` re-targeted at `tt` by a `set tt`: the table the receiver copies is written through a `set`.
     let set_writer = written(64, "#X msg 0 0 set tt;\n", "#X connect 5 0 2 0;\n").replace(
         "#X obj 0 0 tabwrite~ tt;\n",
@@ -164,16 +151,6 @@ fn each_shape_not_lowered_is_refused_naming_its_cause() {
             written(16, "", ""),
             "a table shorter than the block",
         ),
-        (
-            "the writer in a sub-patch",
-            sub_writer,
-            "one of them is in a sub-patch",
-        ),
-        (
-            "the receiver in a block~ region",
-            region_reader,
-            "in a canvas of 128 samples",
-        ),
     ];
     let mut bad = Vec::new();
     for mode in MODES {
@@ -192,4 +169,139 @@ fn each_shape_not_lowered_is_refused_naming_its_cause() {
 fn hvcc_mode_keeps_the_refusal() {
     let e = refusal(&written(64, "", ""), pdparse::CompatMode::Hvcc);
     assert!(e.contains("tabreceive~"), "{e}");
+    let e = refusal(&filled("1", 64, ""), pdparse::CompatMode::Hvcc);
+    assert!(e.contains("tabreceive~"), "{e}");
+}
+
+/// The writer in a plain sub-patch (a control `inlet` for the bang, its own `phasor~`), created before the receiver of the
+/// root: Pd sorts the sub-patch box at its `#N canvas` line, so the receiver (created later) runs first and copies the
+/// table as it stood at the tick's start, as with a writer in the root (docs/DESIGN-block-unit.md BT5b3 Design).
+#[test]
+fn a_writer_in_a_sub_patch_is_read_by_a_receiver_sorted_before_it() {
+    for n in [64usize, 200] {
+        let sub_writer = format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#N canvas 0 0 1 1 w 0;\n#X obj 0 0 inlet;\n#X obj 0 0 phasor~ 750;\n\
+             #X obj 0 0 tabwrite~ tt;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X restore 0 0 pd w;\n\
+             #X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n{}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+            array("tt", n)
+        );
+        let w: Vec<f32> = (0..384).map(|j| want(n, j)).collect();
+        for mode in MODES {
+            for part in [64usize, 384] {
+                assert_bits(
+                    &run(&sub_writer, mode, 48000.0, None, part, 384),
+                    &w,
+                    &format!("{mode:?} n {n} part {part}"),
+                );
+            }
+        }
+    }
+}
+
+/// The receiver in a plain 64-sample sub-patch (an `outlet~`), the writer in the root created before the sub-patch box.
+#[test]
+fn a_receiver_in_a_sub_patch_copies_the_table_as_it_stood_at_the_tick_start() {
+    let n = 200;
+    let sub_reader = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 phasor~ 750;\n#X obj 0 0 tabwrite~ tt;\n\
+         #N canvas 0 0 1 1 r 0;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n\
+         #X restore 0 0 pd r;\n#X obj 0 0 dac~;\n{}#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+        array("tt", n)
+    );
+    let w: Vec<f32> = (0..384).map(|j| want(n, j)).collect();
+    for mode in MODES {
+        assert_bits(
+            &run(&sub_reader, mode, 48000.0, None, 64, 384),
+            &w,
+            &format!("{mode:?}"),
+        );
+    }
+}
+
+/// A table filled at load: `loadbang -> [const V( -> [s tt]` (nodes 0-2; V is the box's text, empty for a bare `const`),
+/// `tabreceive~ tt` (node 3) into `dac~` (node 4), then `extra` boxes from node 5 and `edges`, the table `tt` of `n` points
+/// last. Pd's array method `const` sets every point to V (0 with no argument) before the first tick.
+fn filled(v: &str, n: usize, extra: &str) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 const {v};\n#X obj 0 0 s tt;\n#X obj 0 0 tabreceive~ tt;\n\
+         #X obj 0 0 dac~;\n{extra}{}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+        array("tt", n)
+    )
+}
+
+#[test]
+fn a_const_sent_at_load_fills_the_table_for_every_reader() {
+    for mode in MODES {
+        for (v, f) in [("1", 1.0f32), ("0.5", 0.5), ("-0.25", -0.25), ("", 0.0)] {
+            for n in [16usize, 64, 200] {
+                let w: Vec<f32> = (0..256).map(|j| if j % 64 < n { f } else { 0.0 }).collect();
+                for part in [64usize, 37] {
+                    assert_bits(
+                        &run(&filled(v, n, ""), mode, 48000.0, None, part, 256),
+                        &w,
+                        &format!("{mode:?} const {v:?} n {n} part {part}"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Two sends fed by one message, and two `loadbang -> const` chains of one value, are one fill; anything else sent to the
+/// table keeps the refusal that names the `s` box.
+#[test]
+fn only_a_const_from_loadbang_alone_is_a_fill() {
+    for mode in MODES {
+        let two_sends = filled("0.75", 64, "#X obj 0 0 s tt;\n#X connect 1 0 5 0;\n");
+        let w: Vec<f32> = (0..128).map(|_| 0.75).collect();
+        assert_bits(
+            &run(&two_sends, mode, 48000.0, None, 64, 128),
+            &w,
+            &format!("{mode:?} two sends"),
+        );
+        let two_chains = filled(
+            "0.75",
+            64,
+            "#X obj 0 0 loadbang;\n#X msg 0 0 const 0.75;\n#X connect 5 0 6 0;\n#X connect 6 0 2 0;\n",
+        );
+        assert_bits(
+            &run(&two_chains, mode, 48000.0, None, 64, 128),
+            &w,
+            &format!("{mode:?} two chains"),
+        );
+    }
+    let cases = [
+        (
+            "two values",
+            filled(
+                "1",
+                64,
+                "#X obj 0 0 loadbang;\n#X msg 0 0 const 2;\n#X connect 5 0 6 0;\n#X connect 6 0 2 0;\n",
+            ),
+        ),
+        (
+            "a second source of the message",
+            filled("1", 64, "#X obj 0 0 r host;\n#X connect 5 0 1 0;\n"),
+        ),
+        (
+            "a message that is not const",
+            filled("1", 64, "#X msg 0 0 1;\n#X connect 0 0 5 0;\n#X connect 5 0 2 0;\n"),
+        ),
+        (
+            "a const from a metro",
+            filled("1", 64, "#X obj 0 0 metro 100;\n#X connect 5 0 1 0;\n").replace(
+                "#X connect 0 0 1 0;\n",
+                "",
+            ),
+        ),
+    ];
+    for mode in MODES {
+        for (what, text) in &cases {
+            let e = refusal(text, mode);
+            assert!(
+                e.contains("`s` sends a message to it") || e.contains("sends a message to it"),
+                "{mode:?} {what}: {e}"
+            );
+        }
+    }
 }
