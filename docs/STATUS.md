@@ -256,7 +256,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~` as libs/pd vcf~.pd: a `q` below 1e-05 passes the input through (L = x, R = 0) | PASS |
 | A host-parameter `q` into `vcf~` on the run-time queue runs vcf~.pd's moses chain at its sample | PASS |
 | `vd~` / `delread4~` ignore creation arguments after the delay-line name | PASS |
-| A message into a plain `[inlet~]` of `samphold~` `vd~` `delread4~` `vcf~` is dropped; an unconnected one reads 0 | PASS |
+| A message into a plain `[inlet~]` of `samphold~` `vcf~` (and `vd~` `delread4~` in hvcc mode) is dropped; an unconnected one reads 0 | PASS |
 | A user `[r __hv_<midi>]` with no MIDI input object receives the host's MIDI input | PASS |
 | A `bang \; __hv_<midi> ...` remote send reaches the MIDI receivers on the run-time queue | PASS |
 | MIDI input objects ignore creation arguments past the highest `$k` their abstraction reads | PASS |
@@ -503,7 +503,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `block~ N [overlap]` in libpd / pdlang mode over `osc~` `phasor~` `noise~` `sig~`, binops, `sqrt~` `clip~` `expr~`, FFT family, `framp~`: N-64 delay | PASS |
-| `block~` in pd modes: root, N not 64k, overlap 3, hop < 64, resampling, offset, `set`, nested, `tabwrite~` `tabread4~`, FFT at N not 2^k | refused |
+| `block~ N` below one tick (N = 1 .. 32, 2^k, overlap 1): `lop~` `vd~` `delwrite~` and the `switch~` classes, no latency, delay lines of block N | PASS |
+| A `vd~` / `delread4~` sorted after its `delwrite~`, a `delread~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
+| A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
+| `block~` in pd modes: root, N not 64k or 2^k<64, overlap 3, hop<64, resampling, offset, `set`, nested, `tabwrite~` `tabread4~`, FFT at N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (`clip~ 0.25`, one argument) | refused |
 | `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |

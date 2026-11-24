@@ -121,3 +121,35 @@ fn snapshot_messages_are_messages() {
     assert_eq!(q.edges.len(), p.edges.len());
     assert!(w.is_empty());
 }
+
+/// libpd / pdlang mode: a float into the main signal inlet of `vd~` / `delread4~` is Pd's scalar of that inlet, so it is
+/// kept and `insert_binop_vars` gives the inlet a message-driven `sig~`; hvcc mode drops it, as before.
+#[test]
+fn a_float_into_vd_is_kept_in_the_pd_modes() {
+    use crate::pdparse::CompatMode;
+    for o in ["vd~ d", "delread4~ d"] {
+        let (q, w) = drop_plain_inlet_messages(&pp(&body(o, 0)));
+        assert_eq!(w.len(), 1, "hvcc warns: {}", o);
+        assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let mut p = pp(&body(o, 0));
+            p.compat = mode;
+            let (q, w) = drop_plain_inlet_messages(&p);
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, o, w);
+            let r = insert_binop_vars(&q);
+            let var = r
+                .nodes
+                .iter()
+                .find(|n| n.name == "sig~")
+                .expect("a message-driven sig~");
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == var.index && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 4 && e.dst_node == var.index));
+        }
+    }
+}

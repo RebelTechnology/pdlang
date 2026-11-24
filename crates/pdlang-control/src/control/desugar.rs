@@ -687,10 +687,21 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<String>) {
             .map(|n| !is_signal_obj(n) || ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
+    // libpd / pdlang mode: a float into `vd~` / `delread4~` sets the scalar of its main signal inlet (Pd's
+    // `CLASS_MAINSIGNALIN`), which `insert_binop_vars` turns into a message-driven `sig~`; only hvcc ignores it. An inlet
+    // that also has a signal connection ignores the float in Pd (as for the raw filters), so that one stays a drop.
+    let pd_scalar = |d: &Node, inlet: usize| {
+        patch.compat.follows_pd()
+            && matches!(d.name.as_str(), "vd~" | "delread4~")
+            && !patch
+                .edges
+                .iter()
+                .any(|f| f.dst_node == d.index && f.dst_inlet == inlet && !ctl_src(f.src_node))
+    };
     let into_plain = |e: &Edge| {
         patch
             .node(e.dst_node)
-            .map(|d| e.dst_inlet < plain_signal_inlets(d))
+            .map(|d| e.dst_inlet < plain_signal_inlets(d) && !pd_scalar(d, e.dst_inlet))
             .unwrap_or(false)
             && ctl_src(e.src_node)
     };
@@ -961,7 +972,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let unit = patch.compat.follows_pd()
             && matches!(
                 n.name.as_str(),
-                "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~"
+                "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~" | "vd~" | "delread4~"
             );
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
