@@ -370,6 +370,10 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
 /// whose constructor gives a signal inlet a scalar from a creation argument (`maximum~ 5`) records it in its
 /// descriptor's `inlet_scalars`, which the lowering reads. A class with a clock (`peakamp~`) has its clock run by the
 /// run-time queue ([`super::QExtClock`]).
+///
+/// The compiler does not read this list or the two below: it derives each class's kind from its descriptor's lets
+/// ([`super::ext::ExtKind`]), built in or loaded from `--ext-path`. The lists are that derivation over the built-in
+/// descriptors (a unit test holds them equal), kept for the harness and `docs/EXTERNALS.md`, which read them.
 pub const PD_LOWERED_EXTERNALS: [&str; 35] = [
     "lrshift~",
     "bob~",
@@ -441,8 +445,11 @@ pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 21] = [
 pub const PD_LOWERED_MIXED_EXTERNALS: [&str; 2] = ["avg~", "peakamp~"];
 
 /// Is `class` a C external the lowering builds, a unit or a control class or both: one that has an instance in the shim?
+/// That is a class with a descriptor, built in or loaded from `--ext-path`, whose kind the lowering builds
+/// ([`super::ext::ExtKind`], derived from the lets; for the built-in classes the lists above are that derivation,
+/// which a unit test checks, and the harness reads them).
 pub fn is_lowered_external(class: &str) -> bool {
-    PD_LOWERED_EXTERNALS.contains(&class) || PD_LOWERED_CONTROL_EXTERNALS.contains(&class)
+    super::ext::is_ext_unit(class) || super::ext::is_ext_control(class)
 }
 
 /// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
@@ -862,17 +869,17 @@ pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> R
         // mode keeps the class refused. Likewise the signal `slop~` (lower's `FilterKind::PdSlop`; its `set` message is
         // refused by lower's front end). And the FFT family `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~`, block
         // units (lower/unit.rs); hvcc has no FFT class, so hvcc mode keeps them refused. And the C externals the
-        // lowering builds as units ([`PD_LOWERED_EXTERNALS`]), which hvcc mode refuses too.
+        // lowering builds as units (a descriptor with a signal let, [`super::ext::ExtKind`]), which hvcc mode refuses too.
         if n.kind == NodeKind::Object
             && (matches!(
                 n.name.as_str(),
                 "log~" | "slop~" | "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~"
-            ) || PD_LOWERED_EXTERNALS.contains(&n.name.as_str()))
+            ) || super::ext::is_ext_unit(&n.name))
             && patch.compat.follows_pd()
         {
             continue;
         }
-        // libpd / pdlang mode lower the control externals ([`PD_LOWERED_CONTROL_EXTERNALS`]) on the run-time queue
+        // libpd / pdlang mode lower the control externals (a descriptor with no signal let) on the run-time queue
         // (ext_q.rs refuses each shape it does not build by name); hvcc mode refuses them.
         if super::ext_q::is_pd_ext_box(n) && patch.compat.follows_pd() {
             continue;

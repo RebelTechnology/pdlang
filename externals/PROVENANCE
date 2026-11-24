@@ -3,6 +3,7 @@
 externals/include/m_pd.h | src/m_pd.h | f009fd8d | 9c44369dcee604c929757d34765053fd8742a54815dade596c0485d0ea2685f3 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
 externals/src/pd/lrshift~.c | extra/lrshift~/lrshift~.c | f009fd8d | 4e654d5537cb3bb94079d73b9119930baec42e55425fa795a9f4d4e00a3c2cb0 | Standard Improved BSD (externals/licenses/PD-LICENSE.txt)
 externals/src/pd/bob~.c | extra/bob~/bob~.c | f009fd8d | c613a6feb27c2961e34a5dfa03ab726eb9295c45c30f0564f933ad43a7ee1c98 | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
+externals/src/pd/loop~.c | extra/loop~/loop~.c | f009fd8d | 6b753a2be9e01f77f178f2e2826620ce1f40691adb718179db08879c13b6e0bf | BSD (notice in the file; externals/licenses/PD-LICENSE.txt)
 externals/src/pd/choice.c | extra/choice/choice.c | f009fd8d | dac0da0f3c48ade4a4113efe1298120b2011674b4d2cbca225ae19f96b1b87cf | Miller Puckette's permission notice (in the file)
 externals/licenses/PD-LICENSE.txt | LICENSE.txt | f009fd8d | a552fb28d0392201422eea6811ef8a744da754adfa732da1779167ce01b19489 | Standard Improved BSD
 externals/src/cyclone/avg.c | cyclone_objects/binaries/audio/avg.c | 9bc7fd1 | a5417066f8a762083f0f6082c5535c423573db2667d4e839f178ac413af2d625 | Standard Improved BSD (externals/licenses/CYCLONE-LICENSE.txt)

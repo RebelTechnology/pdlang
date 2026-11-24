@@ -152,6 +152,28 @@ pub(crate) fn with_lowering_sym_prefix<R>(prefix: &str, f: impl FnOnce() -> R) -
     f()
 }
 
+thread_local! {
+    /// The `--ext-path` directories of the compiles on this thread ([`with_ext_path`]).
+    static EXT_PATH: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `f` (a [`build`] call) with the `--ext-path` directories `dirs`, in search order, then restore the previous
+/// ones (on a panic too). [`build`] loads from them the descriptor `<dir>/<class>.desc` of each class the loaded patch
+/// names (`pdlang_control::control::ExtClass::load_ext_path`; libpd / pdlang mode) before its `check` runs, and a load's
+/// warnings join the [`LoadInfo`]'s. A directory that does not exist, or a descriptor that fails validation, is a
+/// [`Failure::Load`]. Empty (the default outside one): the built-in descriptors only. A setting of the compile, not a
+/// field of [`Request`], as `--text-line-cap` is.
+pub fn with_ext_path<R>(dirs: &[String], f: impl FnOnce() -> R) -> R {
+    struct Restore(Vec<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            EXT_PATH.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(EXT_PATH.with(|p| p.replace(dirs.to_vec())));
+    f()
+}
+
 /// The intrinsics that `finite_math_only` marks `nnan`.
 const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
 
@@ -215,9 +237,27 @@ pub fn build<'ctx, E>(
 ) -> Result<(Module<'ctx>, LoadInfo), Failure<E>> {
     // Cycle 145 (B105 'Load order'): the class lookup of the mode (pd modes: Pd's built-in first;
     // hvcc mode: hvcc's abstraction first). Cycle 165 (B132): plus the `-I` dirs.
-    let (mut patch, info) =
+    let (mut patch, mut info) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
             .map_err(Failure::Load)?;
+    // `--ext-path`: the descriptors of the classes the loaded patch names, before the check (a loaded class is a known
+    // one) and the lowering. hvcc mode reads no descriptor, but a directory that does not exist is an error there too.
+    let ext_path = EXT_PATH.with(|p| p.borrow().clone());
+    if !ext_path.is_empty() {
+        let names: Vec<&str> = if req.compat.follows_pd() {
+            patch
+                .nodes
+                .iter()
+                .filter(|n| n.kind == pdlang_front::pdparse::NodeKind::Object)
+                .map(|n| n.name.as_str())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let warnings = pdlang_control::control::ExtClass::load_ext_path(&ext_path, &names)
+            .map_err(|e| Failure::Load(LoadError::Refused(vec![e])))?;
+        info.warnings.extend(warnings);
+    }
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
     patch.precision = req.precision;

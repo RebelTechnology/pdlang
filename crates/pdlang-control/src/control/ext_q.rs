@@ -1,6 +1,7 @@
 //! C externals on the run-time control queue, libpd / pdlang mode (docs/DESIGN-externals.md 1.2 and 2.6).
 //!
-//! A message into a control inlet of a box of a class in [`PD_LOWERED_CONTROL_EXTERNALS`] is a [`QStmt::ExtCall`]: the
+//! A message into a control inlet of a box of a control class (a descriptor with no signal let, [`ExtClass::kind`]) is a
+//! [`QStmt::ExtCall`]: the
 //! compiled patch calls the class's method through the shim, and what the external sends out of an outlet while it runs
 //! (`outlet_float`, `outlet_list`) runs the outlet's downstream at once, depth first, as Pd's `outlet_float` does
 //! (`src/m_obj.c:601-610`). The downstream of each connected outlet is generated here as an arm of the statement, so
@@ -38,11 +39,10 @@
 //! * a message with no method for it (a bang into a class with no bang, list or anything method) changes nothing: Pd
 //!   posts `no method for ...`, which pdlang does not.
 
-use super::ext::{ext_class, ExtClass, Let};
+use super::ext::{ext_class, is_ext_control, is_ext_mixed, ExtClass, Let};
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
-    EXT_INLET_METHOD, MAX_QUEUE_TARGETS, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_MIXED_EXTERNALS,
-    QUEUE_SIZE_REFUSAL, QV,
+    EXT_INLET_METHOD, MAX_QUEUE_TARGETS, QUEUE_SIZE_REFUSAL, QV,
 };
 use std::cell::RefCell;
 
@@ -96,12 +96,9 @@ thread_local! {
     static BUSY: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Is `n` a box of a C external the queue can call: a control class ([`PD_LOWERED_CONTROL_EXTERNALS`]) or a mixed one
-/// ([`PD_LOWERED_MIXED_EXTERNALS`], a unit too)?
+/// Is `n` a box of a C external the queue can call: a control class or a mixed one (a unit too; [`ExtClass::kind`])?
 pub(crate) fn is_pd_ext_box(n: &Node) -> bool {
-    n.kind == NodeKind::Object
-        && (PD_LOWERED_CONTROL_EXTERNALS.contains(&n.name.as_str())
-            || PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str()))
+    n.kind == NodeKind::Object && (is_ext_control(&n.name) || is_ext_mixed(&n.name))
 }
 
 /// Is `n` a box the queue must exist for in `p`: a control class, a mixed one a message edge reaches (a source that is
@@ -110,7 +107,7 @@ pub(crate) fn is_pd_ext_box(n: &Node) -> bool {
 /// listens to is a unit alone.
 pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
     is_pd_ext_box(n)
-        && (PD_LOWERED_CONTROL_EXTERNALS.contains(&n.name.as_str())
+        && (is_ext_control(&n.name)
             || p.edges.iter().any(|e| {
                 e.dst_node == n.index
                     && p.node(e.src_node)
@@ -423,7 +420,7 @@ impl<'a> QSim<'a> {
         // A mixed class's methods hang on its main signal inlet (`avg~`: `bang` into the signal inlet); a float there is
         // the unit's constant signal, which the lowering routes around the box, so only the messages the class has a
         // method for reach it.
-        let mixed = PD_LOWERED_MIXED_EXTERNALS.contains(&n.name.as_str());
+        let mixed = cls.is_mixed();
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
         let forward = forwarded_selector(cls, inlet);
         // A `floatinlet_new` inlet takes the float into the object: a write through the shim, no method and no outlet.
