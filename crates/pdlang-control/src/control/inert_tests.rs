@@ -97,6 +97,8 @@ fn hvcc_mode_drops_the_classes_only_hvcc_refuses() {
     let vu = "#X obj 200 10 vu 15 120 empty empty -1 -8 0 10 -66577 -1 1 0;";
     assert_dropped(vu, "vu", CompatMode::Hvcc);
     assert_dropped("#X obj 200 10 switch~ 64;", "switch~", CompatMode::Hvcc);
+    // A table reader binds no name (hvcc knows `tabread`, pdlang's hvcc mode does not lower it).
+    assert_dropped("#X obj 200 10 tabread tt;", "tabread", CompatMode::Hvcc);
     for mode in PD_MODES {
         assert_kept(&beside(vu, "", mode), "vu");
         assert_kept(&beside("#X obj 200 10 switch~ 64;", "", mode), "switch~");
@@ -178,6 +180,8 @@ fn a_named_or_connected_or_containing_box_keeps_its_result() {
             ("#X obj 200 10 catch~ bus;", "catch~ NAME"),
             ("#X obj 200 10 r~ bus;", "r~ NAME"),
             ("#X obj 200 10 namecanvas c;", "namecanvas"),
+            // It writes its (silent) input into its table every block.
+            ("#X obj 200 10 tabsend~ tt;", "tabsend~"),
             (
                 "#X obj 200 10 hradio 15 1 0 8 empty rcv empty 0 -8 0 10 #fcfcfc #000000 #000000 0;",
                 "named hradio",

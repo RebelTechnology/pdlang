@@ -590,8 +590,9 @@ const NEUTRAL_UNCONNECTED: &[&str] = &["declare", "cnv", "block~"];
 /// Classes [`dropped_box`] never drops, whatever their arguments: a box that defines a name with or without one (Pd
 /// makes up a `table`'s, an `array define`'s and a `text define`'s), a canvas or template name, a container of other
 /// boxes (`clone`), a sub-patch let (part of its box's interface), the audio I/O, a box that acts without input
-/// (`netreceive` opens its port).
+/// (`netreceive` opens its port, `tabsend~` writes its silent input into its table every block).
 const NEVER_DROPPED: &[&str] = &[
+    "tabsend~",
     "table",
     "array",
     "text",
@@ -610,8 +611,9 @@ const NEVER_DROPPED: &[&str] = &[
     "netreceive",
 ];
 
-/// Classes whose creation arguments name a send, a receive, a value, a table or array, a delay line, a bus or a
-/// template: [`dropped_box`] drops one only when it has no argument.
+/// Classes whose creation arguments name a send, a receive, a value, a delay line or a bus: [`dropped_box`] drops one
+/// only when it has no argument. (A box that only reads or writes a table by name, `tabread tt`, binds no name: it is
+/// dropped like any other.)
 const NAMED_BY_ARGUMENTS: &[&str] = &[
     "s",
     "send",
@@ -629,31 +631,6 @@ const NAMED_BY_ARGUMENTS: &[&str] = &[
     "delread~",
     "delread4~",
     "vd~",
-    "tabread",
-    "tabread4",
-    "tabwrite",
-    "tabread~",
-    "tabread4~",
-    "tabwrite~",
-    "tabplay~",
-    "tabosc4~",
-    "tabsend~",
-    "tabreceive~",
-    "pointer",
-    "get",
-    "set",
-    "getsize",
-    "setsize",
-    "element",
-    "append",
-    "plot",
-    "drawpolygon",
-    "filledpolygon",
-    "drawcurve",
-    "filledcurve",
-    "drawnumber",
-    "drawsymbol",
-    "drawtext",
 ];
 
 /// Does an IEM GUI box name no send or receive? Each name is a creation argument at a place of its own per class
