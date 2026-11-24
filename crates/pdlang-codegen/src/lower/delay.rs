@@ -2263,8 +2263,11 @@ mod pdvdfloat_cycle139_tests;
 // A control message into a pd-mode delread~'s delay-time inlet (the run-time queue).
 #[cfg(test)]
 mod delreadq_cycle286_tests;
+// The capped delay pool, root `$0` delay-line names and order-free table readers (pd modes).
 #[cfg(test)]
 mod precision_tests;
+#[cfg(test)]
+mod sprayloops_cycle287_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;

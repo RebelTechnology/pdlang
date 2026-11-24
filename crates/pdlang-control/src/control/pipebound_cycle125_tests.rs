@@ -102,9 +102,10 @@ fn phase_split_bounds_fm2_shape() {
     }
 }
 
-/// No finite bound within the cap: pd modes refuse with their own text, hvcc mode keeps hvcc's.
+/// No finite bound within the cap: hvcc mode keeps hvcc's refusal; pd modes give the delay the capped pool
+/// (`delay-pool-cap`, sprayloops_cycle287_tests.rs) and never the hvcc text.
 #[test]
-fn no_bound_is_refused_with_the_pd_text() {
+fn no_bound_is_capped_in_pd_modes() {
     // a pipe delay that grows without bound (a counter of the 1 ms metro's ticks) behind that metro
     let host = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\
                 #X obj 10 70 pipe 5;\n#X obj 10 100 print p;\n#X obj 90 70 f;\n#X obj 130 70 + 1;\n\
@@ -116,9 +117,13 @@ fn no_bound_is_refused_with_the_pd_text() {
         let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc refuses");
         assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let e = build(&pd, mode).expect_err("pd modes refuse");
-            assert!(e.contains(QUEUE_PD_SLOTS_REFUSAL), "{:?}: {}", mode, e);
-            assert!(!e.contains(QUEUE_SLOTS_REFUSAL), "{:?}: {}", mode, e);
+            let q = build(&pd, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+            let d = q
+                .delays
+                .iter()
+                .find(|d| d.capped.is_some())
+                .expect("the capped pipe");
+            assert_eq!(d.slots, PD_DELAY_SLOTS_MAX, "{:?}", mode);
         }
     }
 }
