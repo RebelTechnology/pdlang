@@ -148,9 +148,9 @@ fn table_oscillator_inside_a_sub_patch_beside_a_table_writer_stays_refused() {
         let e = build(&loaded(t, mode)).expect_err("refused");
         assert!(
             e.contains(
-                "control: `tabosc4~` (node 1048577): inside a signal sub-patch, under -fcompat=libpd or pdlang, beside \
-                 a `tabwrite~` / `tabsend~`: its table read's place in Pd's DSP sort against the table's writer is \
-                 not modelled"
+                "control: `tabosc4~` (node 1048577): inside a signal sub-patch, under -fcompat=libpd or pdlang: its \
+                 place in Pd's DSP sort against the patch's signal table writers (`tabwrite~` / `tabsend~`) is not \
+                 modelled for this class"
             ),
             "{:?}: {}",
             mode,

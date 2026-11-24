@@ -924,7 +924,8 @@ fn pd_dsp_order_nested(patch: &Patch, tab: bool) -> Option<Vec<usize>> {
 /// inlet), whose index lies in another canvas's range than their binop's (a sub-patch binop's var takes the next index
 /// of the whole patch, the last sub-canvas's range): per such node, the canvas of the binop it feeds, so the DSP-order
 /// models place it beside its binop. A node is one when it is a `sig~` with no signal connection in whose every
-/// connection out goes into one other canvas.
+/// connection out goes into one other canvas, none into a kept signal let (a user's `sig~` reaches another canvas only
+/// through a sub-patch's `inlet~`).
 fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
     let mut out = std::collections::HashMap::new();
     if patch.canvases.is_empty() {
@@ -939,12 +940,19 @@ fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
                 s.ends_with('~') || pdparse::is_sig_let(s)
             }
         });
-        let dsts: std::collections::BTreeSet<usize> = patch
+        let outs: Vec<&pdparse::Edge> = patch
             .edges
             .iter()
             .filter(|e| e.src_node == n.index)
-            .map(|e| cv(e.dst_node))
             .collect();
+        // a connection into a sub-patch box reaches the child's kept `inlet~` let: that is no var
+        if outs
+            .iter()
+            .any(|e| pdparse::is_sig_let(name_of(e.dst_node)))
+        {
+            continue;
+        }
+        let dsts: std::collections::BTreeSet<usize> = outs.iter().map(|e| cv(e.dst_node)).collect();
         match dsts.iter().next() {
             Some(&k) if !sig_in && dsts.len() == 1 && k != cv(n.index) => {
                 out.insert(n.index, k);
