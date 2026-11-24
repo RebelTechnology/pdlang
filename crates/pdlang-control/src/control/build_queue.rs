@@ -2346,6 +2346,7 @@ fn bq_ext_cells(
 /// The pending bound of every delay (a fixed point over every body, with the timing rules where the count cannot
 /// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs and the capped
 /// delays (pd modes: a pool of PD_DELAY_SLOTS_MAX that drops when full), in delay order.
+#[allow(clippy::too_many_arguments)]
 fn bq_delay_bounds(
     patch: &Patch,
     sim: &QSim,
