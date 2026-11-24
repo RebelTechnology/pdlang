@@ -622,8 +622,23 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // is admitted per patch (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in file order); the others are
     // left out the same way (named, answered 0). Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
     // internal `$0` buses admitted (harness/testdata/hostall-cycle94/).
+    //
+    // The capped delay pool (pd modes, `delay-pool-cap`) is the last resort: the plan is first built with every delay's
+    // pool proven, as above, so no patch that built without a capped pool gets one (its receivers, pools and code are
+    // unchanged); only a patch both of those builds refuse is built again with the cap, the same two ways, and then
+    // reports that build's refusal (the cap took the first build's delay, so its refusal is the next one).
+    let r = build_queue_hosts(patch, false);
+    match r {
+        Err(_) if patch.compat.follows_pd() => build_queue_hosts(patch, true),
+        r => r,
+    }
+}
+
+/// [`build_queue`]'s two builds (with the receives that have an in-patch sender as host receivers, else without them),
+/// with the capped delay pool allowed (`cap`) or not.
+fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, String> {
     let mut sent: Vec<(usize, String)> = Vec::new();
-    match build_queue_with(patch, true, &mut sent) {
+    match build_queue_with(patch, true, &mut sent, cap) {
         Ok(mut q) => {
             q.no_host_input = split_sent_host(&sent)
                 .1
@@ -633,7 +648,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
             Ok(q)
         }
         Err(e) if !sent.is_empty() => {
-            let mut q = build_queue_with(patch, false, &mut Vec::new())?;
+            let mut q = build_queue_with(patch, false, &mut Vec::new(), cap)?;
             q.no_host_input = sent.into_iter().map(|(i, nm)| (i, nm, e.clone())).collect();
             Ok(q)
         }
@@ -698,6 +713,9 @@ struct BqCtx {
     mkfn: MkSim,
     /// The line shapes of the pd-mode texts written at run time ([`bq_text_shapes`]), probe or final.
     txt: super::symvals::text::TxSim,
+    /// Pd modes: a delay no rule bounds may take the capped pool ([`bq_delay_bounds`]); [`build_queue`] sets it only
+    /// after the builds without it refuse.
+    cap: bool,
 }
 
 /// [`build_queue`] with the host receivers that have an in-patch sender (`sent_host`) or without them; `sent` collects the
@@ -707,6 +725,7 @@ fn build_queue_with(
     patch: &Patch,
     sent_host: bool,
     sent: &mut Vec<(usize, String)>,
+    cap: bool,
 ) -> Result<QueuePlan, String> {
     // Cycle 87 (B39, MIDI half): a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
     // (quotes midirecv-cycle87 RV19-RV21); every other `;` shape is unchanged.
@@ -738,6 +757,7 @@ fn build_queue_with(
         mtab_init,
         mkfn: MkSim::default(),
         txt: super::symvals::text::TxSim::default(),
+        cap,
     };
     bq_text_shapes(patch, &mut c)?;
     let syms = bq_mkfn_domains(patch, &mut c, &params)?;
@@ -2221,6 +2241,7 @@ fn bq_finish(
         &ext,
         &params,
         &c.pd_pipe,
+        c.cap,
     )?;
     // Each capped delay's "posted" flag: a cell after every other, 0 at creation.
     for d in capped {
@@ -2333,6 +2354,7 @@ fn bq_delay_bounds(
     ext: &HashSet<u32>,
     params: &[HostParam],
     pd_pipe: &HashSet<u32>,
+    cap: bool,
 ) -> Result<(Option<f64>, Vec<usize>), String> {
     let nd = delays.len();
     // A `QStmt::Loop` (a run-time-counted synchronous loop) is accepted by the pending-slot fixed point below only
@@ -2464,7 +2486,8 @@ fn bq_delay_bounds(
                         continue;
                     }
                 }
-                if pd_mode && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d) {
+                if cap && pd_mode && hi[d] != u32::MAX && !delays[d].flushed && !capped.contains(&d)
+                {
                     capped.push(d);
                     continue 'proof;
                 }
