@@ -392,6 +392,15 @@ descriptor anywhere keeps its `unsupported object class` error, with a note nami
 reads no descriptor. The rows of the `extpath` leg (`harness/testdata/extpath-cycle287`) render such a `loop~` patch as libpd
 does. A message that calls a method of a class with signal outlets (`loop~`'s `set` and `bang`) is not lowered yet.
 
+A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
+manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
+PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --shim-only` builds the shim alone
+(`libpdlang_shim.a`); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` links the library before the shim:
+
+```sh
+cc -O2 -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_shim.a -lm
+```
+
 ## Maths from the host (`-fmath=host`)
 
 By default an object computes its transcendental maths with libm (or LLVM's inline expansion of it). With `-fmath=host` it
