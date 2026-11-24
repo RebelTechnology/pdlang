@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 285
+Last updated: cycle 286
 
 ## Legend
 
@@ -95,7 +95,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~` | voltage-controlled band-pass filter | subset | inf | inf |
 | `biquad~` | 2-pole 2-zero filter | subset | inf | inf |
 | `samphold~` | sample and hold | full | inf | inf |
-| `delwrite~` `delread~` | fixed delay | subset | inf | inf |
+| `delwrite~` `delread~` | delay line, the delay a creation argument (or a message in libpd / pdlang mode) | subset | inf | inf |
 | `vd~` `delread4~` | variable delay | full | inf | inf |
 | `s~` `r~` | signal bus | subset | inf | inf |
 | `throw~` `catch~` | summing bus | subset | inf | inf |

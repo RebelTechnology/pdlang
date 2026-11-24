@@ -226,7 +226,9 @@ In order, each leg failing the tier:
   load by `[loadbang] -> [const V( -> [s NAME]`, and in the `p290` rows a `tabwrite~` Pd runs before the readers of its
   table, a `block~` canvas with no `outlet~` and control boxes no source can fire; in the `p291` / `p292` rows `f` / `float` /
   `i` / `int` fed from `loadbang` that reach `sig~`, `osc~`, a `*~` right inlet or `line~` on the static loadbang schedule:
-  bang, float, right inlet, creation argument, truncation, counters) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
+  bang, float, right inlet, creation argument, truncation, counters; in the `p297` / `p298` rows a float into `delread~`'s
+  delay-time inlet from a loadbang message, a host receive or a `metro` chain, and Pd's delay rule: delay 0 in both sort
+  orders, a negative delay, one past the line, the half-sample rounding, a reader in an abstraction, two readers of a line) on the probe dirs listed in `ci/run.sh` (`VANOBJ_PD_PROBES`), at least 8
   rows per prefix (the prefixes are every leading `p<digits>` of the probe files, so a new probe dir
   needs no list edit): every row audible, `inf` dB vs libpd and line-exact.
 - **blockunit-pd**: the block units `fft~`, `ifft~`, `rfft~`, `rifft~` and `framp~` (`crates/pdlang-codegen/src/lower/unit.rs`) and

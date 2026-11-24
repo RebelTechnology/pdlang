@@ -1149,7 +1149,10 @@ fn param_edge_ok_c67(patch: &Patch, s: &Node, d: &Node) -> bool {
         return true;
     }
     is_signal_obj(s) == is_signal_obj(d)
-        || (!is_signal_obj(s) && (q_sig_target(patch, d) || q_snap_node(patch, d)))
+        || (!is_signal_obj(s)
+            && (q_sig_target(patch, d)
+                || q_snap_node(patch, d)
+                || super::q_delread_target(patch, d)))
 }
 
 fn param_coupling_with(patch: &Patch, tgt: fn(&Patch, &Node) -> bool) -> bool {

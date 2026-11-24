@@ -167,6 +167,8 @@ pub(super) struct QSim<'a> {
     pub(super) tabp_cell: HashMap<usize, u32>,
     /// Cycle 151 (w1-taboscphase): a queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
     pub(super) tabo_cell: HashMap<usize, u32>,
+    /// A queue-driven pd-mode `delread~` -> its first cell (delay in ms, pending flag).
+    pub(super) delr_cell: HashMap<usize, u32>,
     /// Cycle 169 (w1-sigset): per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
     /// selector cell (0 its own table, `k + 1` candidate `k`).
     pub(super) tabsel_cell: HashMap<usize, u32>,
@@ -1461,6 +1463,9 @@ impl<'a> QSim<'a> {
         if self.tabsel_cell.contains_key(&node) {
             return self.send_sig_tabsel(node, n, inlet, msg, out);
         }
+        if let Some(c) = self.delr_cell.get(&node).cloned() {
+            return self.send_sig_delread(c, n, inlet, msg, out);
+        }
         if self.tabp_cell.contains_key(&node)
             || self.tabo_cell.contains_key(&node)
             || self.tabw_cell.contains_key(&node)
@@ -2475,6 +2480,39 @@ impl<'a> QSim<'a> {
             };
         }
         unreachable!("send_sig_table: no tabplay~ / tabosc4~ / tabwrite~ cell")
+    }
+
+    /// libpd / pdlang mode: a message into a queue-driven `delread~`'s delay-time inlet 0 (its cells `c`: the delay
+    /// in ms, the pending flag). A float is Pd's `sigdelread_float` (`x_deltime = f`): it stores the delay and sets
+    /// the flag; the signal side computes `delsamps` and re-seeks the reader at the next tick start, where Pd's perform
+    /// routine first reads it (the last float before it wins). A list whose first atom is a float is that float
+    /// (m_obj.c `obj_list`: `delread~` has no other inlet, so the rest is dropped), as are `float` / `list` messages.
+    /// A bang changes nothing (Pd posts an error); a symbol or anything else is refused.
+    fn send_sig_delread(
+        &mut self,
+        c: u32,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        if inlet != 0 {
+            return Err(cerr(
+                n,
+                &format!("delread~ inlet {} is not driven by the queue", inlet),
+            ));
+        }
+        let f = match msg {
+            // m_class.c `pd_defaultbang`: Pd posts "no method for 'bang'" and keeps the delay (a host receive may
+            // send one); the queue changes nothing.
+            [QAtom::Bang] => return Ok(()),
+            [QAtom::Sym(s)] if s == "bang" => return Ok(()),
+            [QAtom::F(v), ..] => v.clone(),
+            [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" || s == "list" => v.clone(),
+            _ => return Err(cerr(n, super::build_queue::PD_DELREAD_MSG_REFUSAL)),
+        };
+        self.push(out, QStmt::Store(c, f))?;
+        self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
     }
 
     /// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset), D5 step 3d, libpd / pdlang mode: a message into a

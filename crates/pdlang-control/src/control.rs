@@ -293,6 +293,7 @@ pub(crate) use build_queue::{
     HV_TABW_IN_STOP, HV_TABW_MSPS, HV_TABW_SIZE, PD_TABW_FLOAT_REFUSAL, PD_TABW_MSG_REFUSAL,
     PD_TABW_SET_REFUSAL,
 };
+pub use build_queue::{q_delread_target, PD_DELREAD_MSG_REFUSAL};
 pub(in crate::control) use build_queue::{qsize, queue_tabread, queue_tabwrite};
 mod hvinit;
 pub use hvinit::lower_hv_init;
@@ -366,6 +367,8 @@ pub(in crate::control) use range::range_switch_from;
 pub(in crate::control) use rule_t::{fold_points, restart_walk};
 #[cfg(test)]
 pub(in crate::control) use timed::{decide_le, dominated, le_constraint, R_FLOOR, SIGCTL_NEW};
+#[cfg(test)]
+mod delreadtime_cycle286_tests;
 /// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
