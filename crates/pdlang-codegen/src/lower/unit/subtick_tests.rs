@@ -304,18 +304,19 @@ fn a_vd_without_a_writer_in_the_canvas_is_refused() {
 
 #[test]
 fn a_vd_sorted_after_its_writer_is_refused() {
-    // Pd sorts from the newest box: a `vd~` created before the `inlet~` that feeds the writer runs after the writer.
+    // Pd sorts from the newest box: the `sig~` and the `vd~` it feeds are older than the `inlet~` that feeds the writer,
+    // so the writer is reached first.
     for mode in MODES {
         let t = text(
             RAMP_TOP,
-            "#X obj 100 70 vd~ d;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 8;\n\
-             #X obj 100 40 sig~ 3;\n#X obj 10 70 delwrite~ d 100;\n#X connect 1 0 5 0;\n#X connect 4 0 0 0;\n\
-             #X connect 0 0 2 0;\n",
+            "#X obj 100 40 sig~ 3;\n#X obj 100 70 vd~ d;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n\
+             #X obj 100 10 block~ 8;\n#X obj 10 70 delwrite~ d 100;\n#X connect 2 0 5 0;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 3 0;\n",
             RAMP_OUT,
         );
         let e = refusal(&t, mode);
         assert!(
-            e.contains("`vd~` (node 1048576)") && e.contains("Pd runs its delwrite~ `d` first"),
+            e.contains("vd~ (node 1048577)") && e.contains("Pd runs its delwrite~ `d` first"),
             "{}",
             e
         );
