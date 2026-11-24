@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Summarise a ci/run.sh (or probe) log in a few dozen lines.
 
-    python3 ci/logsum.py <log or log.gz> [--max N]
+    python3 ci/logsum.py <log or log.gz> [--max N] [--drop-empty-results]
     python3 ci/logsum.py --self-test        (ci/run.sh quick runs it)
+
+`--drop-empty-results` (ci/test.sh's option; the gates keep every crate's result) drops each
+`test result: ... 0 passed ...` line when another `test result:` line of the log passed at least one
+test, so a filtered `cargo test` shows the one crate that ran; a log whose every result is `0 passed`
+keeps its first, so a run of no test stays visible.
 
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), a report-only pdref run's band counts, the gated
@@ -56,7 +61,26 @@ def lines_of(path):
         return f.read().splitlines()
 
 
-def summarise(lines, cap=60):
+EMPTY_RESULT = re.compile(r"^test result: \S+\. 0 passed;")
+ANY_RESULT = re.compile(r"^test result: \S+\. (\d+) passed;")
+
+
+def drop_empty_results(uniq):
+    """Drop the `test result: ... 0 passed ...` lines when another result line passed a test; a log whose
+    every result is `0 passed` keeps its first, so a run of no test stays visible."""
+    counts = [int(m.group(1)) for m in map(ANY_RESULT.match, uniq) if m]
+    keep_first = not any(counts)  # every result empty: one stays
+    kept = []
+    for x in uniq:
+        if EMPTY_RESULT.match(x):
+            if not keep_first:
+                continue
+            keep_first = False
+        kept.append(x)
+    return kept
+
+
+def summarise(lines, cap=60, drop_empty=False):
     out, i = [], 0
     while i < len(lines):
         ln = lines[i]
@@ -78,6 +102,8 @@ def summarise(lines, cap=60):
         if x not in seen:
             seen.add(x)
             uniq.append(x)
+    if drop_empty:
+        uniq = drop_empty_results(uniq)
     rest = [k for k, x in enumerate(uniq) if not TOTAL.match(x)]
     if len(rest) > cap:  # cut the middle of the other lines; every total line stays, in log order
         cut = set(rest[cap // 2:len(rest) - cap // 2])
@@ -140,6 +166,10 @@ def self_test():
     long_log = ([f"leg a{n:02d}: PASS" for n in range(50)] + totals[:5] + [f"leg b{n:02d}: PASS" for n in range(10)]
                 + totals[5:] + [f"leg c{n:02d}: PASS" for n in range(40)])
     long_out = summarise(long_log)
+    # a filtered `cargo test`: one crate runs the match, the other test targets report `0 passed`
+    empty_results = [f"test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; {n} filtered out; "
+                     "finished in 0.00s" for n in range(10, 16)]
+    passing = "test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.31s"
     checks = [
         ("a log longer than the cap keeps every per-leg total line, in log order, and cuts the rest's middle",
          long_out if [x for x in long_out if x in totals] == totals else ["(totals out of order)"],
@@ -179,6 +209,14 @@ def self_test():
          ["(no verdict lines found", "the log's last 15 non-empty line(s)", "line 17", "line 30",
           "docker: Error response from daemon: " + "x" * 164],
          ["line 16", "x" * 165]),
+        ("--drop-empty-results: six results of which one passes give that one line",
+         summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
+         [passing], ["0 passed"]),
+        ("--drop-empty-results: a log whose every result is `0 passed` keeps one",
+         summarise(empty_results, drop_empty=True), [empty_results[0]], [empty_results[1]]),
+        ("without --drop-empty-results every result line stays",
+         summarise(empty_results[:2] + [passing] + empty_results[2:5]),
+         [passing] + empty_results[:5], []),
     ]
     bad = 0
     for name, out, want, unwanted in checks:
@@ -197,7 +235,7 @@ def main(argv):
         sys.exit(self_test())
     cap = int(argv[argv.index("--max") + 1]) if "--max" in argv else 60
     lines = lines_of(argv[0])
-    print("\n".join(summarise(lines, cap)))
+    print("\n".join(summarise(lines, cap, "--drop-empty-results" in argv)))
     print(f"({len(lines)} log lines in {argv[0]})")
 
 

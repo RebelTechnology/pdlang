@@ -23,7 +23,7 @@ mkdir -p "$SCRATCH_DIR/logs"
 log="$SCRATCH_DIR/logs/test-$(date -u +%Y%m%dT%H%M%S)-$(basename "$(cd "$here/.." && pwd)")-$$.log"
 bash "$here/container.sh" run bash -c 'cargo test "$@"' cargo-test "$@" > "$log" 2>&1
 rc=$?
-python3 "$here/logsum.py" "$log" --max 40
+python3 "$here/logsum.py" "$log" --max 40 --drop-empty-results
 if [ $rc -eq 0 ] && [ $# -gt 0 ] && ! grep -qE "test result: .* [1-9][0-9]* passed" "$log"; then
   # a run of 0 tests is not a pass
   echo "error: no test matched '$*' (0 run): check the filter"
