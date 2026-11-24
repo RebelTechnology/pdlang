@@ -1959,6 +1959,11 @@ tabsig_hv () {
 #         value, `[f]` / `[+ 1]` and `[i]` / `[+ 1]` counters, two messages into one box, `f` into `i`, one value to a
 #         signal object and two prints, a control binop between them, a negative zero through `i`, one `f` into two
 #         signal objects
+#   p295  `sel` / `select`, `route`, `spigot` and `moses` fed from `loadbang` that reach a signal object on the static
+#         loadbang schedule: `sig~`, an `osc~` inlet, a `*~` right inlet; matching and rejected floats, the thresholds
+#   p296  the same classes' semantics there: a right inlet that sets the case, opens the gate or moves the threshold,
+#         several cases, `sel 0` and -0, a fan-out of two classes, a list into a two-case `route`, a bang `route`
+#         rejects, a chain through `f`, `moses`, `sel` and `spigot`
 #   p297  a float into `delread~`'s delay-time inlet on every route: a loadbang message (a float, a list, `float 40`,
 #         over a creation delay), a host receive (straight, through `* 2`, two floats in one block), a `metro` counter,
 #         a `del`, a metro and a host receive into one reader

@@ -4574,7 +4574,14 @@ mod tests {
     /// because their `~` boxes are all in the root canvas and every sub-canvas is control-only. Measured by the driver on
     /// hvcc's `tests/pd` (293), `libs/` (142) and the three corpora: one file. `test-02-fire.pd` is refused by the lowering
     /// both before and after (`moses`: value computation), so it cannot be run against hvcc (docs/DESIGN-parser.md §2.18).
-    const D3N_CARRIERS: &[&str] = &["tests/pd/speed/test-02-fire.pd"];
+    /// The three `polycount-cycle223` probes (libs/pd/poly.pd's control-only `pd count` beside a root `sig~`) are swept
+    /// against hvcc as rows of `harness/corpus.txt`.
+    const D3N_CARRIERS: &[&str] = &[
+        "harness/testdata/polycount-cycle223/probes/pc223e_n8_sig.pd",
+        "harness/testdata/polycount-cycle223/probes/pc223f_twice_sig.pd",
+        "harness/testdata/polycount-cycle223/probes/pc223g_n8_both.pd",
+        "tests/pd/speed/test-02-fire.pd",
+    ];
 
     /// Are all the `~` object boxes of `f` in its ROOT canvas (and at least one is there)?
     fn tilde_only_in_root(f: &PdFile) -> bool {

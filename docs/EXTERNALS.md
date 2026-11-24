@@ -11,7 +11,7 @@ A later change makes the driver print the diagnostic when a patch names a refuse
 ## Source and licence
 
 - Library: cyclone, `pd-cyclone` at commit `9bc7fd1`; Pd 0.56-5's `m_pd.h` (`sh harness/pd_src.sh` prints its source path).
-- Licence: one for the whole library, `pd-cyclone/LICENSE.txt` (standard improved BSD; each file keeps its copyright notice).
+- Licence: the library's `pd-cyclone/LICENSE.txt` (standard improved BSD; each file keeps its copyright notice), except for a file whose header names another: `control/listfunnel.c`, from maxlib, is GPL-2.0-or-later (each file's licence is its `externals/PROVENANCE` line).
 - This repository vendors the cyclone source of the described classes only (`externals/src/cyclone/`, one line per file in `externals/PROVENANCE`): for every other class the table holds class names, source paths and symbol names only.
 
 ## Selection rule
