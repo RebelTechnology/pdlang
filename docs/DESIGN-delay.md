@@ -394,6 +394,12 @@ of the binop's own canvas in the pd modes, as it does for the root (not done her
   know their order", "too many orders" or the catch~'s undecided read); the p304 rows stay refused in hvcc mode.
 - `fmpd-gate` PASS in both pd modes, FascinationMachineIV@1s 146.53 dB -> inf; `plibpd-gate` PASS, 0 fell.
 - unit tests `lower/delay/pdorder_cycle288_tests.rs`: each lifted shape builds in both pd modes and keeps its hvcc text.
+- irdiffs vs the base (release builds, the default rows and the delay / send / table / `snapshot~` / `outlet~` selector):
+  hvcc mode identical outside the new probe rows. In both pd modes 2 rows are lifted (`delsr-cycle96` ds24,
+  `fm7-cycle71` e71b; inf dB vs libpd) and 12 rows that compiled before move: FascinationMachine I-V (inf dB vs libpd,
+  IV up from 146.53 dB; for I / II / V the box outlet ranks together with the desugared-var placement move them), the six
+  cycle-70 nested `snapshot~` probes (the plan order; driven by a `metro` they stay line-exact vs libpd before and after)
+  and `bandlimited-cycle284` p294g (inf dB before and after).
 
 **The patches** (`harness/plibpd.py`, 94 x 512 frames, both pd modes):
 
