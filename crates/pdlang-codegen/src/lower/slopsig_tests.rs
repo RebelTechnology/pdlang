@@ -14,8 +14,6 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const HVCC_CONNECTED: &str = "node 4 inlet 0 is driven by `slop~`, expected osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/r~ (osc~/phasor~/sig~/*~/+~/-~//~/max~/min~/clip~/wrap~/lop~/hip~/noise~/bp~/abs~/exp~/q8_sqrt~/sqrt~/rsqrt~/q8_rsqrt~/cos~/rpole~/rzero~/rzero_rev~/biquad~/cpole~/czero~/czero_rev~/s~/r~/dac~ scope)";
 
 /// The same for an unconnected `slop~` (a class check of the whole patch) and an unconnected `log~`.
-const HVCC_UNCONNECTED_SLOP: &str = "control: `slop~` (node 0): class `slop~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"slop~\")";
-const HVCC_UNCONNECTED_LOG: &str = "control: `log~` (node 0): class `log~` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"log~\")";
 
 fn request(text: &str, mode: CompatMode, precision: Precision, math_host: bool) -> Request<'_> {
     Request {
@@ -329,8 +327,8 @@ impl Lcg {
     }
 }
 
-/// libpd and pdlang mode lower `slop~`; hvcc mode refuses it with the text it had before (a connected `slop~`, an
-/// unconnected one, an unconnected `log~`), with or without the flags.
+/// libpd and pdlang mode lower `slop~`; hvcc mode refuses a connected one with the text it had before and drops an
+/// unconnected one (and an unconnected `log~`) with a warning.
 #[test]
 fn lowers_in_pd_modes_and_hvcc_refusal_is_unchanged() {
     let connected = "#N canvas 0 0 1 1 10;\n#X obj 0 0 phasor~ 3;\n#X obj 0 0 *~ 100;\n#X obj 0 0 -~ 50;\n#X obj 0 0 slop~ 1 2 3 4 5;\n\
@@ -345,8 +343,18 @@ fn lowers_in_pd_modes_and_hvcc_refusal_is_unchanged() {
         assert!(builds(lone_log, mode), "{mode:?}");
     }
     assert_eq!(refusal(connected, CompatMode::Hvcc), HVCC_CONNECTED);
-    assert_eq!(refusal(lone_slop, CompatMode::Hvcc), HVCC_UNCONNECTED_SLOP);
-    assert_eq!(refusal(lone_log, CompatMode::Hvcc), HVCC_UNCONNECTED_LOG);
+    // An unconnected one has no effect without input: hvcc mode drops it with a `dropped-box` warning.
+    for (lone, class) in [(lone_slop, "slop~"), (lone_log, "log~")] {
+        let (ok, w) = pdlang_control::control::warn::collect(|| builds(lone, CompatMode::Hvcc));
+        assert!(ok, "{class}");
+        assert_eq!(w.len(), 1, "{class}: {w:?}");
+        assert_eq!(w[0].name, pdlang_control::control::warn::DROPPED_BOX);
+        assert!(
+            w[0].starts_with(&format!("control: `{class}` (node 0): ")),
+            "{}",
+            w[0]
+        );
+    }
 }
 
 /// The IR of one `slop~`: one `x_coef` division in double at init, the clamps as `fcmp olt` / `ogt` selects, two ordered

@@ -539,19 +539,19 @@ fn it_is_a_queue_entry_in_both_pd_modes_and_never_a_timed_plan() {
 }
 
 #[test]
-fn a_print_tilde_with_nothing_connected_is_refused_by_name() {
+fn a_print_tilde_with_nothing_connected_is_dropped_with_a_warning() {
+    // It has no outlet, so with nothing into it it has no connection at all: the box is dropped (`dropped-box`) and the
+    // rest of the patch builds as it would without it.
     for mode in MODES {
         let t = format!(
             "{}#X obj 10 10 phasor~ 100;\n#X obj 10 50 print~ A;\n#X obj 10 90 dac~;\n#X connect 0 0 2 0;\n",
             HEAD
         );
-        let e = refusal(&t, mode);
-        assert!(
-            e.contains("`print~` is lowered only with a connection into its one inlet"),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        let (ok, w) = pdlang_control::control::warn::collect(|| builds(&t, mode));
+        assert!(ok, "{:?}", mode);
+        assert_eq!(w.len(), 1, "{:?}: {:?}", mode, w);
+        assert_eq!(w[0].name, pdlang_control::control::warn::DROPPED_BOX);
+        assert!(w[0].starts_with("control: `print~` (node 1): "), "{}", w[0]);
     }
 }
 

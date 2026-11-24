@@ -656,7 +656,8 @@ fn an_unknown_class_is_refused_with_file_line_col_before_lowering() {
 #[test]
 fn every_unknown_class_is_reported_and_known_ones_are_not() {
     let d = Dir::new("unknown2");
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 oscc~ 440;\n#X obj 30 60 frobnicate;\n#X obj 30 80 tabread4~ t;\n#X obj 30 100 expr~ $v1;\n#X obj 30 120 snapshot~;\n#X obj 30 140 dac~;\n";
+    // Each unknown box has a connection (an unconnected one is dropped with a warning instead).
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 oscc~ 440;\n#X obj 30 60 frobnicate;\n#X obj 30 80 tabread4~ t;\n#X obj 30 100 expr~ $v1;\n#X obj 30 120 snapshot~;\n#X obj 30 140 dac~;\n#X connect 0 0 5 0;\n#X connect 1 0 5 1;\n";
     let pd = d.write("p.pd", src);
     let (rc, _, err) = drive(&[&pd, "-o", &d.p("p.o")]);
     assert_eq!(rc, 1);
@@ -2675,8 +2676,8 @@ fn a_named_warning_in_json_has_its_severity_and_code() {
             file
         );
     }
-    // A warning and an error: the warning first.
-    let bad = format!("{}#X obj 30 120 oscc~;\n", W_DROP);
+    // A warning and an error (a connected unknown class): the warning first.
+    let bad = format!("{}#X obj 30 120 oscc~;\n#X connect 2 0 1 1;\n", W_DROP);
     d.write("w_both.pd", &bad);
     let (rc, _, err) = drive_in(
         &d,
@@ -2924,4 +2925,119 @@ fn an_extra_word_on_a_send_is_warned_about_and_dropped_in_the_pd_modes() {
         err
     );
     assert!(!err.contains("warning"), "{}", err);
+}
+
+/// An audible `osc~` -> `dac~` beside one more box, `extra` (object 2, line 4, its class at column 14).
+fn beside_a_tone(extra: &str) -> String {
+    format!(
+        "#N canvas 0 50 450 300 12;\n#X obj 10 10 osc~ 440;\n#X obj 10 60 dac~;\n#X obj 30 30 {};\n\
+         #X connect 0 0 1 0;\n",
+        extra
+    )
+}
+
+const MODES3: [&str; 3] = ["-fcompat=hvcc", "-fcompat=libpd", "-fcompat=pdlang"];
+
+/// An unconnected box of an unknown class (a typo, a missing abstraction) is dropped in every mode with a
+/// `dropped-unknown-class` warning that keeps the did-you-mean note; `-Werror=dropped-unknown-class` makes it an error
+/// again, `-Wno-dropped-unknown-class` silences it, and the lowering's `dropped-box` for the same box is not printed.
+#[test]
+fn an_unconnected_unknown_class_is_dropped_with_its_own_warning() {
+    let d = Dir::new("dropunknown");
+    d.write("u.pd", &beside_a_tone("oscc~ 440"));
+    for mode in MODES3 {
+        let (rc, _, err) = drive_in(&d, &[mode, "u.pd", "-o", "u.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(d.0.join("u.o").exists(), "{}", mode);
+        std::fs::remove_file(d.0.join("u.o")).unwrap();
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            vec![
+                "u.pd:4:14: warning: unknown object class 'oscc~': the box has no connection and is dropped \
+                 [-Wdropped-unknown-class]",
+                "#X obj 30 30 oscc~ 440;",
+                "             ^",
+                "u.pd:4:14: note: did you mean 'osc~'?",
+                "u.pd:4:14: note: object 2 at canvas position (30, 30)",
+            ],
+            "{}",
+            mode
+        );
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "u.pd", "-o", "u.o", "-Werror=dropped-unknown-class"],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            err.starts_with(
+                "u.pd:4:14: error: unknown object class 'oscc~': the box has no connection and is dropped \
+                 [-Werror,-Wdropped-unknown-class]"
+            ),
+            "{}: {}",
+            mode,
+            err
+        );
+        assert!(err.contains("note: did you mean 'osc~'?"), "{}", err);
+        assert!(!d.0.join("u.o").exists(), "{}", mode);
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "u.pd", "-o", "u.o", "-Wno-dropped-unknown-class"],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        // `-Werror=dropped-box` does not reach it: the driver's warning names the box, the lowering's is left out.
+        let (rc, _, err) = drive_in(&d, &[mode, "u.pd", "-o", "u.o", "-Werror=dropped-box"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(!err.contains("dropped-box"), "{}", err);
+    }
+    // Connected, it is the error it was.
+    d.write(
+        "c.pd",
+        &format!("{}#X connect 2 0 1 1;\n", beside_a_tone("oscc~ 440")),
+    );
+    let (rc, _, err) = drive_in(&d, &["c.pd", "-o", "c.o"]);
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(
+        err.starts_with("c.pd:4:14: error: unknown object class 'oscc~'\n"),
+        "{}",
+        err
+    );
+}
+
+/// An unconnected, unnamed box of a class pdlang does not lower and that has no effect without input is dropped in
+/// every mode with a `dropped-box` warning at the box; `-Werror` / `-Werror=dropped-box` make it a refusal that names
+/// the box, `-Wno-dropped-box` silences it.
+#[test]
+fn an_unconnected_inert_box_is_dropped_with_a_warning() {
+    let d = Dir::new("dropbox");
+    d.write("o.pd", &beside_a_tone("openpanel"));
+    for mode in MODES3 {
+        let (rc, _, err) = drive_in(&d, &[mode, "o.pd", "-o", "o.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            err.lines().collect::<Vec<_>>(),
+            vec![
+                "o.pd:4:14: warning: `openpanel` (object 2): an unconnected, unnamed `openpanel` box has no effect \
+                 without input: dropped [-Wdropped-box]",
+                "#X obj 30 30 openpanel;",
+                "             ^",
+            ],
+            "{}",
+            mode
+        );
+        for flag in ["-Werror", "-Werror=dropped-box"] {
+            let (rc, _, err) = drive_in(&d, &[mode, "o.pd", "-o", "e.o", flag]);
+            assert_eq!(rc, EXIT_ERROR, "{} {}", mode, flag);
+            assert!(
+                err.starts_with("o.pd:4:14: error: `openpanel` (object 2): ")
+                    && err.contains("[-Werror,-Wdropped-box]"),
+                "{} {}: {}",
+                mode,
+                flag,
+                err
+            );
+            assert!(!d.0.join("e.o").exists());
+        }
+        let (rc, _, err) = drive_in(&d, &[mode, "o.pd", "-o", "o.o", "-Wno-dropped-box"]);
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+    }
 }
