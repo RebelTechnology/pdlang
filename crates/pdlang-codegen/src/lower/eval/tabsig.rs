@@ -1314,11 +1314,10 @@ fn table_of_skip(
                     .any(|a| matches!(a, Arg::Sym(s) if *s == name))
         })
         .map(|n| n.index);
-    let writes = writer_of_skip(
+    let writes = pd_writer_of_skip(
         patch,
         &name,
         &skip.into_iter().chain(sent_by).collect::<Vec<_>>(),
-        false,
     );
     if let Some((n, why)) = writes {
         // A `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` over a table a `tabsend~` writes would see all 64 new points
@@ -1431,7 +1430,7 @@ fn table_of_skip(
         }
         found.push(vec![0.0; n as usize]);
     }
-    let data = match found.len() {
+    let mut data = match found.len() {
         1 => found.pop().unwrap_or_default(),
         0 => {
             return Err(refuse(
@@ -1453,6 +1452,10 @@ fn table_of_skip(
             ))
         }
     };
+    // A `const` fill sent at load (`loadfill_of`) is the table's content from the first tick.
+    if let Some(v) = loadfill_of(patch, &name) {
+        data.iter_mut().for_each(|p| *p = v);
+    }
     // The control layer folds a control `tabread` of a table at compile time with hvcc's table (prims.rs
     // `table_defs`); where that is not Pd's table both cannot be right at once.
     let ctl_reads = patch.nodes.iter().any(|n| {
@@ -1496,6 +1499,71 @@ fn writer_of(patch: &Patch, name: &str, skip: Option<usize>, ctl: bool) -> Optio
 /// [`writer_of`] that passes over every node of `skip` (a `tabsend~` the caller checks itself, besides the `tabwrite~`).
 /// A `tabsend~` with no argument writes nothing (Pd's empty array name), so it is no writer of any table.
 fn writer_of_skip(patch: &Patch, name: &str, skip: &[usize], ctl: bool) -> Option<(usize, String)> {
+    writer_of_fill(patch, name, skip, ctl, false)
+}
+
+/// The pd modes' [`writer_of_skip`]: a `[loadbang] -> [const V( -> [s NAME]` fill ([`loadfill_of`]) is no run-time
+/// writer, the table is `V` throughout from the first tick.
+fn pd_writer_of_skip(patch: &Patch, name: &str, skip: &[usize]) -> Option<(usize, String)> {
+    writer_of_fill(patch, name, skip, false, true)
+}
+
+/// The value the table `name` holds from the first tick when the only messages sent to it are Pd's array method
+/// `const` (`g_array.c` `garray_const`: every point set to the argument, 0 with none) from a `[msg( ` box fed by
+/// `[loadbang]` alone through `[s NAME]` / `[send NAME]` boxes, which all send the same value. `loadbang` runs before the
+/// first DSP tick, so no reader sees the loaded points. `None` when no such send names the table or one of them is
+/// anything else (a message that is not `const`, a second source, a placeholder for another sender).
+pub(in crate::lower) fn loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
+    let mut value: Option<f32> = None;
+    for n in patch.nodes.iter().filter(|n| {
+        n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "s" | "send")
+            && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+    }) {
+        let mut fed = false;
+        for e in patch.edges.iter().filter(|e| e.dst_node == n.index) {
+            let m = patch.node(e.src_node)?;
+            let v = match m.body.as_slice() {
+                [c] if c == "const" => 0.0,
+                [c, a] if c == "const" => pd_atom_f32(a)?,
+                _ => return None,
+            };
+            if e.dst_inlet != 0
+                || m.kind != NodeKind::Placeholder
+                || m.name != "msg"
+                || value.is_some_and(|w| w.to_bits() != v.to_bits())
+            {
+                return None;
+            }
+            let mut starts = false;
+            for f in patch.edges.iter().filter(|f| f.dst_node == m.index) {
+                let l = patch.node(f.src_node)?;
+                if l.kind != NodeKind::Object || l.name != "loadbang" || f.dst_inlet != 0 {
+                    return None;
+                }
+                starts = true;
+            }
+            if !starts {
+                return None;
+            }
+            value = Some(v);
+            fed = true;
+        }
+        if !fed {
+            return None;
+        }
+    }
+    value
+}
+
+fn writer_of_fill(
+    patch: &Patch,
+    name: &str,
+    skip: &[usize],
+    ctl: bool,
+    fills: bool,
+) -> Option<(usize, String)> {
+    let fill = fills && loadfill_of(patch, name).is_some();
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
     // Cycle 169 (w1-sigset): a message box of `set NAME` messages wired only to signal readers' inlet 0
     // (`pd_sigset_box`) re-targets those readers and writes no table.
@@ -1548,6 +1616,9 @@ fn writer_of_skip(patch: &Patch, name: &str, skip: &[usize], ctl: bool) -> Optio
             }
             NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
                 if matches!(n.args.first(), Some(Arg::Sym(s)) if s == name) {
+                    if fill {
+                        continue;
+                    }
                     return Some((n.index, format!("`{}` sends a message to it", n.name)));
                 }
                 if n.args.is_empty()
@@ -4092,14 +4163,13 @@ pub(in crate::lower) fn pd_tabrecv(
         })
         .map(|n| n.index)
         .collect();
-    if let Some((n, why)) = writer_of_skip(
+    if let Some((n, why)) = pd_writer_of_skip(
         patch,
         &name,
         &sender
             .into_iter()
             .chain(tabwrites.iter().copied())
             .collect::<Vec<_>>(),
-        false,
     ) {
         let also = match sender {
             Some(s) => format!(
@@ -4149,27 +4219,9 @@ pub(in crate::lower) fn pd_tabrecv(
                 ),
             ));
         }
-        if block != 64 {
-            return Err(refuse(
-                src,
-                &format!(
-                    "table `{}` is written by `tabwrite~` (node {}) and copied by a `tabreceive~` in a canvas of {} samples \
-                     (a `block~` region): Pd's receiver there copies the first {} points of the table once a run of the \
-                     region, which the writer's 64-sample ticks do not stage; not lowered",
-                    name, w, block, block
-                ),
-            ));
-        }
-        if w >= pdparse::SUB_BASE || src.index >= pdparse::SUB_BASE {
-            return Err(refuse(
-                src,
-                &format!(
-                    "table `{}` is written by `tabwrite~` (node {}) and copied by a `tabreceive~` where one of them is in a \
-                     sub-patch: only a `tabwrite~` and a `tabreceive~` of the top-level canvas are lowered together",
-                    name, w
-                ),
-            ));
-        }
+        // The writer's staged stores are committed at the end of each tick, after the tick's region runs (a reblocked
+        // canvas runs between the first segment and the last, `lower/unit.rs`), so a copy of the first `block` points
+        // at a run of the region's canvas is the table as it stood at the tick's start, as in a canvas of 64.
         if data.len() < block {
             return Err(refuse(
                 src,

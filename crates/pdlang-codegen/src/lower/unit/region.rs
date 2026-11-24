@@ -606,7 +606,10 @@ pub(in crate::lower) struct Body {
 
 /// Does `sig` or a tree under it hold a `tabreceive~`?
 fn holds_tabrecv(sig: &Signal) -> bool {
-    matches!(sig, Signal::TabRecv(..)) || sig.kids().into_iter().any(holds_tabrecv)
+    // A receiver over a written table is the writer's slot read at the sample's index (`resolve.rs`).
+    matches!(sig, Signal::TabRecv(..))
+        || matches!(sig, Signal::TabRead(_, _, x, _) if x.node_index() == TABRECV_TICK_KEY)
+        || sig.kids().into_iter().any(holds_tabrecv)
 }
 
 impl Body {
