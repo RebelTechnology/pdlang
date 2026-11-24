@@ -203,3 +203,25 @@ fn hvcc_slots_text_is_unchanged() {
          `delay` keep any number; the queue gives each delay a fixed pool sized to a proven bound)"
     );
 }
+
+/// The cap is the last resort: a receive with an in-patch sender (`s x` at load) into a pipe is a host receiver only
+/// if the plan with it builds; with it the pipe is unbounded, without it the pipe holds one message. The plan keeps the
+/// receive out (as before the cap, `no_host_input` with the pipe's refusal as the cause) and caps nothing.
+#[test]
+fn a_plan_without_host_receivers_wins_over_a_capped_pool() {
+    let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X msg 10 40 5;\n#X obj 10 70 s x;\n\
+              #X obj 120 10 r x;\n#X obj 120 40 pipe 500;\n#X obj 120 70 print p;\n#X connect 0 0 1 0;\n\
+              #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    for mode in PD_MODES {
+        let q = build(pd, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert!(q.delays.iter().all(|d| d.capped.is_none()), "{:?}", mode);
+        assert!(q.capped_warnings().is_empty(), "{:?}", mode);
+        assert_eq!(q.no_host_input.len(), 1, "{:?}", mode);
+        assert_eq!(q.no_host_input[0].1, "x", "{:?}", mode);
+        assert!(
+            q.no_host_input[0].2.contains(QUEUE_PD_SLOTS_REFUSAL),
+            "{:?}",
+            mode
+        );
+    }
+}

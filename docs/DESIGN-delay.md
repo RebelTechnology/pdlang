@@ -295,7 +295,11 @@ capacity 64 full: message dropped` (the compiled queue, `lower/queue_gen.rs` `QS
     pdlang: warning: control: `pipe` (node 94): no rule bounds its pending messages, so it keeps at most 64 (a schedule
     into a full pool is dropped and posts `pipe: pending capacity 64 full: message dropped` once)
 
-A delay a rule bounds keeps its proven pool and no warning. Still refused, with their texts: a flushed delay no rule
+A delay a rule bounds keeps its proven pool and no warning. The cap is the last resort (`build_queue`): the queue is
+first built as before, with the receives that have an in-patch sender as host receivers and then without them (the
+cycle-94 fallback); only when both refuse is it built again, the same two ways, with the cap allowed. So no patch that
+built before changes (FascinationMachine II keeps its plan without those host receivers rather than capping two
+`pipe`s; unit test `a_plan_without_host_receivers_wins_over_a_capped_pool`). Still refused, with their texts: a flushed delay no rule
 bounds (a flush dispatches every pending message, so a drop would change what it sends:
 `QUEUE_PD_SLOTS_REFUSAL`, or `PD_PIPE_FLUSH_REFUSAL` for a `pipe`), a delay the counting walk cannot follow, and every
 hvcc-mode shape (`QUEUE_SLOTS_REFUSAL`, hvcc's 8 slots). Measured: the p299 rows (an `env~`-fed pipe, its floats, a host
