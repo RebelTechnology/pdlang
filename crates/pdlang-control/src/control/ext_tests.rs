@@ -651,6 +651,7 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
 }
 
 /// Every committed descriptor, read from the repository at test time (not the embedded ones): (class, text), by file name.
+/// Parsed only, never registered: a check of the files `externals/build.sh` builds, which leaves with the cyclone ones.
 fn committed_descriptors() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
@@ -668,14 +669,9 @@ fn committed_descriptors() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The committed descriptor of `class` with its `sends` line replaced (removed when `line` is empty).
+/// The descriptor of `class` ([`text_of`]) with its `sends` line replaced (removed when `line` is empty).
 fn with_sends(class: &str, line: &str) -> Result<ExtClass, String> {
-    let text = committed_descriptors()
-        .into_iter()
-        .find(|(c, _)| c == class)
-        .expect("a committed class")
-        .1;
-    parse_descriptor(&with_line(&text, "sends", line))
+    parse_descriptor(&with_line(&text_of(class), "sends", line))
 }
 
 /// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
@@ -738,27 +734,21 @@ fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends()
 
 #[test]
 fn the_sends_of_a_class_are_per_method_and_per_outlet() {
-    let sends = |class: &str| {
-        committed_descriptors()
-            .iter()
-            .find(|(c, _)| c == class)
-            .map(|(_, t)| parse_descriptor(t).unwrap().sends.unwrap())
-            .unwrap()
-    };
+    let sends = |class: &str| parse_descriptor(&text_of(class)).unwrap().sends.unwrap();
     let m = |selector: &str, outlets: &[(usize, SendCount)]| MethodSends {
         selector: selector.to_string(),
         outlets: outlets.to_vec(),
     };
     let one = SendCount::Bounded(1);
     assert_eq!(
-        sends("poltocar"),
+        sends("pfxcpol"),
         vec![
             m("bang", &[(0, one), (1, one)]),
             m("float", &[(0, one), (1, one)])
         ]
     );
     assert_eq!(
-        sends("peak"),
+        sends("pfxpeak"),
         vec![
             m("bang", &[(0, one)]),
             m("float", &[(0, one), (1, one), (2, one)]),
@@ -766,14 +756,14 @@ fn the_sends_of_a_class_are_per_method_and_per_outlet() {
         ]
     );
     assert_eq!(
-        sends("xnoteout"),
+        sends("pfxcnote"),
         vec![
             m("bang", &[(0, SendCount::Bounded(3))]),
             m("float", &[(0, SendCount::Bounded(3))])
         ]
     );
     assert_eq!(
-        sends("flush"),
+        sends("pfxcflush"),
         vec![
             m(
                 "bang",
@@ -784,36 +774,28 @@ fn the_sends_of_a_class_are_per_method_and_per_outlet() {
         ]
     );
     // a method that sends nothing is listed, as `none`
-    assert_eq!(sends("accum")[2], m("ft1", &[]));
-    assert_eq!(sends("flush")[0].total(), None);
-    assert_eq!(sends("peak")[1].total(), Some(3));
+    assert_eq!(sends("pfxaccum")[2], m("ft1", &[]));
+    assert_eq!(sends("pfxcflush")[0].total(), None);
+    assert_eq!(sends("pfxpeak")[1].total(), Some(3));
 }
 
 #[test]
 fn a_bad_sends_line_is_refused_naming_the_entry() {
     let err =
-        |line: &str| with_sends("maximum", &format!("sends              {}", line)).unwrap_err();
+        |line: &str| with_sends("pfxmaximum", &format!("sends              {}", line)).unwrap_err();
     let ok = "bang=0:1,1:1 float=0:1,1:1 list=0:1,1:1";
-    assert!(with_sends("maximum", &format!("sends              {}", ok)).is_ok());
+    assert!(with_sends("pfxmaximum", &format!("sends              {}", ok)).is_ok());
     // a selector that is not a method
     assert_eq!(
         err(&format!("{} foo=0:1", ok)),
-        "descriptor of `maximum`: key `sends`: `foo=0:1`: `foo` is not one of the methods of the class"
+        "descriptor of `pfxmaximum`: key `sends`: `foo=0:1`: `foo` is not one of the methods of the class"
     );
     // an outlet past the lets, and one that is a signal outlet
     assert_eq!(
         err("bang=2:1 float=0:1 list=0:1"),
-        "descriptor of `maximum`: key `sends`: `bang=2:1`: outlet 2 is past the 2 outlets of the class"
+        "descriptor of `pfxmaximum`: key `sends`: `bang=2:1`: outlet 2 is past the 2 outlets of the class"
     );
-    let signal = with_line(
-        &committed_descriptors()
-            .into_iter()
-            .find(|(c, _)| c == "lrshift~")
-            .unwrap()
-            .1,
-        "methods",
-        "methods            bang",
-    );
+    let signal = with_line(&text_of("lrshift~"), "methods", "methods            bang");
     assert_eq!(
         parse_descriptor(&format!("{}sends              bang=0:1\n", signal)).unwrap_err(),
         "descriptor of `lrshift~`: key `sends`: `bang=0:1`: outlet 0 is a signal outlet"
@@ -821,7 +803,7 @@ fn a_bad_sends_line_is_refused_naming_the_entry() {
     // a zero count, and a count that is not a positive integer or `unbounded`
     assert_eq!(
         err("bang=0:0 float=0:1 list=0:1"),
-        "descriptor of `maximum`: key `sends`: `bang=0:0`: the count of outlet 0 is 0 (a method that sends nothing from an outlet has no entry for it)"
+        "descriptor of `pfxmaximum`: key `sends`: `bang=0:0`: the count of outlet 0 is 0 (a method that sends nothing from an outlet has no entry for it)"
     );
     for bad in [
         "bang",
@@ -847,52 +829,45 @@ fn a_bad_sends_line_is_refused_naming_the_entry() {
     // a method listed twice, an outlet listed twice for one method, a method left out
     assert_eq!(
         err(&format!("{} bang=0:1", ok)),
-        "descriptor of `maximum`: key `sends`: method `bang` is listed twice"
+        "descriptor of `pfxmaximum`: key `sends`: method `bang` is listed twice"
     );
     assert_eq!(
         err("bang=0:1,0:2 float=0:1 list=0:1"),
-        "descriptor of `maximum`: key `sends`: `bang=0:1,0:2`: outlet 0 is listed twice for `bang`"
+        "descriptor of `pfxmaximum`: key `sends`: `bang=0:1,0:2`: outlet 0 is listed twice for `bang`"
     );
     assert_eq!(
         err("bang=0:1 float=0:1"),
-        "descriptor of `maximum`: key `sends`: method `list` has no entry"
+        "descriptor of `pfxmaximum`: key `sends`: method `list` has no entry"
     );
     assert_eq!(
         err("(none)"),
-        "descriptor of `maximum`: key `sends`: method `bang` has no entry"
+        "descriptor of `pfxmaximum`: key `sends`: method `bang` has no entry"
     );
     assert_eq!(
         err(""),
-        "descriptor of `maximum`: key `sends`: has no value"
+        "descriptor of `pfxmaximum`: key `sends`: has no value"
     );
     // the key may be written once
-    let twice = format!(
-        "{}sends              bang=none\n",
-        committed_descriptors()
-            .into_iter()
-            .find(|(c, _)| c == "maximum")
-            .unwrap()
-            .1
-    );
+    let twice = format!("{}sends              bang=none\n", text_of("pfxmaximum"));
     assert_eq!(
         parse_descriptor(&twice).unwrap_err(),
-        "descriptor of `maximum`: key `sends`: repeated"
+        "descriptor of `pfxmaximum`: key `sends`: repeated"
     );
 }
 
 #[test]
 fn a_class_without_a_sends_line_has_no_bound_and_unbounded_counts_have_none_either() {
-    let c = with_sends("maximum", "").unwrap();
+    let c = with_sends("pfxmaximum", "").unwrap();
     assert_eq!(c.sends, None);
     assert_eq!(c.messages_per_call(), None);
     let c = with_sends(
-        "maximum",
+        "pfxmaximum",
         "sends              bang=0:unbounded float=none list=1:2",
     )
     .unwrap();
     assert_eq!(c.messages_per_call(), None);
     let c = with_sends(
-        "maximum",
+        "pfxmaximum",
         "sends              bang=none float=none list=1:2,0:1",
     )
     .unwrap();

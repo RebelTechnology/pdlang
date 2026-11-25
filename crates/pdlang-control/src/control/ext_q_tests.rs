@@ -1720,10 +1720,9 @@ fn pfxscale_is_refused_by_name_in_hvcc_mode() {
 fn a_method_of_unlowered_methods_is_refused_by_class_name_only() {
     load_fixtures();
     let text = std::fs::read_to_string(format!("{}/pfxscale.desc", FIXTURES)).expect("pfxscale");
-    let named_scale = super::super::ext::parse_descriptor(&text.replace(
-        "class              pfxscale",
-        "class              scale",
-    ))
+    let named_scale = super::super::ext::parse_descriptor(
+        &text.replace("class              pfxscale", "class              scale"),
+    )
     .expect("validates");
     let classic = [QAtom::Sym("classic".to_string()), QAtom::F(QV::K(1.0))];
     assert_eq!(
