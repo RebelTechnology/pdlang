@@ -539,7 +539,9 @@ impl<'a> Sim<'a> {
     ///   inlets).
     /// - `list` (append, prepend, split, trim, length): a bang (Pd's empty list), floats, or a `list` selector and
     ///   floats into its left inlet, and the same into `append` / `prepend`'s right inlet; one float into `split`'s
-    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures.
+    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures. In hvcc
+    ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
+    ///   where Pd's empty list splits at 0 / counts 0.
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
@@ -548,12 +550,18 @@ impl<'a> Sim<'a> {
         let float = matches!(msg, [MAtom::F(_)]);
         let bang = matches!(msg, [MAtom::Bang]);
         let floats = !msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_)));
-        let split = class == "list"
-            && self
-                .node(node)
-                .is_ok_and(|x| matches!(x.args.first(), Some(Arg::Sym(t)) if t == "split"));
+        let ty = |t: &str| {
+            class == "list"
+                && self
+                    .node(node)
+                    .is_ok_and(|x| matches!(x.args.first(), Some(Arg::Sym(s)) if s == t))
+        };
+        let split = ty("split");
         let what = match class.as_str() {
             "list" if inlet >= 1 && split && !float => "a bang, a list or a symbol into the right inlet of",
+            "list" if inlet == 0 && bang && !self.patch.compat.follows_pd() && (split || ty("length")) => {
+                "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
+            }
             "list" if pd_list_floats(msg).is_none() => "a symbol, or a list holding one, into",
             "unpack" if !floats => "a bang or a symbol, or a list holding one, into",
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
