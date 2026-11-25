@@ -654,6 +654,15 @@ sextra.pd:4:14: error: `s` (object 2): the word `x2` after the name `freq` is ig
              ^
 ```
 
+Three more warnings name a box that has no effect in the compiled patch. `dropped-box`: a box with no connection, no name and
+no effect without input, of a class pdlang does not lower (an `openpanel`, a `key`, a `#X listbox` record), is left out.
+`dropped-unknown-class`: the same for a box of a class neither hvcc nor vanilla Pd knows (a typo, a missing abstraction); it keeps
+the `did you mean` note. `host-symbol-receive`: a `symbolatom` or `listbox` with no incoming connection whose receive name
+nothing in the patch sends to never outputs, because the host sends floats and bangs only. A number box, toggle, bang or
+slider whose receive name has no sender in the patch is not warned about: it is a host receiver, set by `pdlang_send_message`
+and listed by `pdlang_param_info`. Each obeys `-Wno-<name>` and `-Werror=<name>`; under `-Werror=dropped-box` or
+`-Werror=dropped-unknown-class` the box is the error it was.
+
 [CLI.md](CLI.md) has the full list of options and warnings, the exit codes (0 for success, 1 for any error) and what is
 positioned.
 

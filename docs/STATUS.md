@@ -510,11 +510,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a bang, a symbol into inlet 1, a message reaching the poly from its own output | refused |
 | `switch~` as Pd's d_ugen.c: off at load, a float at a tick start, off = zero `outlet~`s and no state advance; sub-patch, abstraction, root | PASS |
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
-| `block~ N [overlap]` in libpd / pdlang mode over `osc~` `phasor~` `noise~` `sig~`, binops, `sqrt~` `clip~` `expr~`, FFT family, `framp~`: N-64 delay | PASS |
+| `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFT family, `framp~`: N-64 delay | PASS |
+| A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
 | `block~ N` below one tick (N = 1 .. 32, 2^k, overlap 1): `lop~` `vd~` `delwrite~` and the `switch~` classes, no latency, delay lines of block N | PASS |
 | A `vd~` / `delread4~` sorted after its `delwrite~`, a `delread~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
-| `block~` in pd modes: root, N not 64k or 2^k<64, overlap 3, hop<64, resampling, offset, `set`, nested, `tabwrite~` `tabread4~`, FFT at N not 2^k | refused |
+| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~` `tabread4~`, FFT N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (`clip~ 0.25`, one argument) | refused |
 | `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |
