@@ -768,7 +768,8 @@ fn a_list_of_floats_into_a_one_inlet_float_method_class_goes_to_the_float_method
     };
     run(&q, &mut h, 64);
     assert_eq!(h.calls, vec![(0, 1, vec![0.5])]);
-    for class in ["pfxcrdiv"] {
+    {
+        let class = "pfxcrdiv";
         let e = refusal(&pt(&chain_of(class, "0.5 0.25"), CompatMode::Libpd));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
@@ -909,7 +910,8 @@ fn each_table_method_control_class_is_refused_by_name_in_hvcc_mode() {
 /// order the external sends, which the scripted external here makes 2, 1, 0 and the prints show.
 #[test]
 fn a_three_outlet_class_runs_the_arm_of_each_outlet_in_the_order_the_external_sends() {
-    for class in ["pfxpeak"] {
+    {
+        let class = "pfxpeak";
         let q = queue(&pt(&rig_of(class, class, "7", 0), CompatMode::Libpd)).expect("lowers");
         assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1, 2])], "{}", class);
         let (calls, out) = calls_and_prints(&q, |_, _| {
@@ -933,7 +935,8 @@ fn a_three_outlet_class_runs_the_arm_of_each_outlet_in_the_order_the_external_se
 /// changes nothing.
 #[test]
 fn a_float_into_a_forwarding_right_inlet_calls_ft1() {
-    for class in ["pfxpeak"] {
+    {
+        let class = "pfxpeak";
         for (msg, inlet) in [("4", 1), ("ft1 4", 0)] {
             let q =
                 queue(&pt(&rig_of(class, class, msg, inlet), CompatMode::Libpd)).expect("lowers");
@@ -986,7 +989,8 @@ fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
         "{}",
         e
     );
-    for class in ["pfxpeak"] {
+    {
+        let class = "pfxpeak";
         let e = refusal(&pt(&rig_of(class, class, "1 2", 0), CompatMode::Libpd));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),

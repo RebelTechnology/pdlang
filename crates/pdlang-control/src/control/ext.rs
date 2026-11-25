@@ -932,7 +932,7 @@ impl ExtClass {
             cls.kind().map_err(|e| format!("{}: {}", shown, e))?;
             // the built-in descriptor itself (a directory holding a copy of `externals/descriptors/`): the class stays
             // the built-in one, with no warning
-            if table().iter().any(|c| *c == cls) {
+            if table().contains(&cls) {
                 continue;
             }
             if table().iter().any(|c| c.name == name) {
