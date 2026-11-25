@@ -1579,10 +1579,15 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
 ///
+/// Then, libpd / pdlang mode: the chains that never send on a headless device and the display chains, where they hold
+/// a box pdlang refuses ([`neverfire::never_fires`]).
+///
 /// Last, every mode: the boxes [`drop_inert_boxes`] drops.
 pub fn desugar_gui(patch: &Patch) -> Patch {
-    drop_inert_boxes(desugar_gui_rewrites(patch))
+    drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)))
 }
+
+mod neverfire;
 
 /// Drop every box the class check (`classes::check_node_class`) would refuse that has no connection, no name and no
 /// effect without input (`classes::dropped_box`), each with its [`super::warn::DROPPED_BOX`] warning
@@ -2970,3 +2975,7 @@ mod prefix_tests;
 #[cfg(test)]
 #[path = "hostfed_gui_tests.rs"]
 mod hostfed_gui_tests;
+
+#[cfg(test)]
+#[path = "desugar/neverfire_tests.rs"]
+mod neverfire_tests;

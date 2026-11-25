@@ -1,0 +1,587 @@
+//! The chains that never send on a headless device and the display chains ([`neverfire::never_fires`], run by
+//! [`desugar_gui`]): libpd / pdlang mode drop one that holds a box pdlang refuses, with one `never-fires` /
+//! `display-chain` warning per chain; a chain with a live source, a box with a live input as well and every chain of a
+//! patch that compiles stay as they were; hvcc mode is untouched. The probes:
+//! `harness/testdata/simvalue-cycle285/probes/p312*` (vs libpd).
+
+use super::*;
+use crate::control::{check_lowered_classes, warn, ControlPlan};
+use crate::pdparse::CompatMode;
+
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// The audible part every patch here starts with: `osc~ 440` (node 0) -> `*~ 0.1` (node 1) -> both `dac~` (node 2)
+/// channels.
+const TONE: &str = "#X obj 20 20 osc~ 440;\n#X obj 20 50 *~ 0.1;\n#X obj 20 80 dac~;\n";
+const TONE_EDGES: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+
+fn pp(boxes: &str, edges: &str, mode: CompatMode) -> Patch {
+    let text = format!(
+        "#N canvas 0 0 450 300 12;\n{}{}{}{}",
+        TONE, boxes, TONE_EDGES, edges
+    );
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &text).expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// `desugar_gui` of the patch, with the warnings it raised.
+fn desugar(boxes: &str, edges: &str, mode: CompatMode) -> (Patch, Vec<Warning>) {
+    let p = pp(boxes, edges, mode);
+    warn::collect(|| desugar_gui(&p))
+}
+
+/// The `never-fires` / `display-chain` warnings of `w` as (name, node, text).
+fn chain_warnings(w: &[Warning]) -> Vec<(&'static str, Option<usize>, String)> {
+    w.iter()
+        .filter(|w| w.name == warn::NEVER_FIRES || w.name == warn::DISPLAY_CHAIN)
+        .map(|w| (w.name, w.node, w.text.clone()))
+        .collect()
+}
+
+fn is_comment(d: &Patch, i: usize) -> bool {
+    d.node(i)
+        .is_some_and(|n| n.kind == NodeKind::Placeholder && n.name == "text")
+}
+
+/// No connection touches node `i`.
+fn unwired(d: &Patch, i: usize) -> bool {
+    !d.edges.iter().any(|e| e.src_node == i || e.dst_node == i)
+}
+
+/// The tone's connections are all there.
+fn tone_kept(d: &Patch) {
+    for (s, so, t, ti) in [(0, 0, 1, 0), (1, 0, 2, 0), (1, 0, 2, 1)] {
+        assert!(
+            d.edges
+                .iter()
+                .any(|e| (e.src_node, e.src_outlet, e.dst_node, e.dst_inlet) == (s, so, t, ti)),
+            "{:?}",
+            d.edges
+        );
+    }
+}
+
+/// The patch compiles past the class check and the control schedule.
+fn lowers(d: &Patch) {
+    check_lowered_classes(d).expect("every class is lowered");
+    ControlPlan::build(d).expect("the control plan builds");
+}
+
+const HSL0: &str =
+    "#X obj 20 110 hsl 128 15 0 127 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1;\n";
+const HSL1: &str =
+    "#X obj 20 110 hsl 128 15 0 127 0 1 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 6350 1;\n";
+
+/// `hsl` (no names, init 0) -> `int` -> `floatatom` -> `makefilename` -> `listbox`: the five boxes are one chain that
+/// never sends, dropped with one warning at the `hsl`.
+#[test]
+fn an_unfed_gui_chain_into_a_listbox_is_dropped_with_one_warning() {
+    let boxes = format!(
+        "{}#X obj 20 140 int;\n#X floatatom 20 170 5 0 0 0 - - - 0;\n#X listbox 20 200 20 0 0 0 - - - 0;\n\
+         #X obj 20 230 makefilename %02x;\n",
+        HSL0
+    );
+    let edges =
+        "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 7 0;\n#X connect 7 0 6 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, edges, mode);
+        assert_eq!(
+            chain_warnings(&w),
+            vec![(
+                warn::NEVER_FIRES,
+                Some(3),
+                "control: `hsl` (node 3): a `hsl` with no receive name, no init value and nothing wired into it \
+                 never sends, nor does a box fed only by boxes that never send: the chain of 5 boxes is dropped"
+                    .to_string()
+            )],
+            "{:?}",
+            mode
+        );
+        for i in 3..=7 {
+            assert!(is_comment(&d, i) && unwired(&d, i), "{:?} node {}", mode, i);
+        }
+        assert_eq!(d.nodes.len(), 8, "{:?}: every node keeps its index", mode);
+        tone_kept(&d);
+        lowers(&d);
+    }
+}
+
+/// `[245(` (nothing wired in) -> `floatatom` -> `t f f` -> `makefilename` -> `listbox`: dropped at the message box.
+#[test]
+fn an_unfed_message_box_chain_is_dropped_at_the_message_box() {
+    let boxes = "#X msg 20 110 245;\n#X floatatom 20 140 5 0 0 0 - - - 0;\n#X obj 20 170 t f f;\n\
+                 #X obj 20 200 makefilename %02x;\n#X listbox 20 230 20 0 0 0 - - - 0;\n";
+    let edges =
+        "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        assert_eq!(
+            chain_warnings(&w),
+            vec![(
+                warn::NEVER_FIRES,
+                Some(3),
+                "control: `msg` (node 3): a message box nothing is wired into never sends, nor does a box fed only \
+                 by boxes that never send: the chain of 5 boxes is dropped"
+                    .to_string()
+            )],
+            "{:?}",
+            mode
+        );
+        assert!((3..=7).all(|i| is_comment(&d, i)), "{:?}", mode);
+        lowers(&d);
+    }
+}
+
+/// `bng` (unnamed, no init) -> `openpanel` -> `[read -resize $1 tt(`: one chain at the `bng`. `openpanel` never sends
+/// whatever reaches it. The unconnected `key` beside it (its `floatatom` is inert) keeps its `dropped-box` warning.
+#[test]
+fn openpanel_and_key_never_send() {
+    let boxes = "#X obj 20 110 bng 15 250 50 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000;\n\
+                 #X obj 20 140 openpanel;\n#X msg 20 170 read -resize \\$1 tt;\n#X obj 20 200 key;\n\
+                 #X floatatom 20 230 5 0 0 0 - - - 0;\n";
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        assert_eq!(
+            chain_warnings(&w),
+            vec![(
+                warn::NEVER_FIRES,
+                Some(3),
+                "control: `bng` (node 3): a `bng` with no receive name, no init value and nothing wired into it \
+                 never sends, nor does a box fed only by boxes that never send: the chain of 3 boxes is dropped"
+                    .to_string()
+            )],
+            "{:?}",
+            mode
+        );
+        assert!(
+            w.iter()
+                .any(|w| w.name == warn::DROPPED_BOX && w.node == Some(6)),
+            "{:?}: {:?}",
+            mode,
+            w
+        );
+        assert!((3..=7).all(|i| is_comment(&d, i)), "{:?}", mode);
+        lowers(&d);
+    }
+    // `openpanel` fed by a live `loadbang`, into a `print`: it never sends all the same.
+    let boxes = "#X obj 20 110 loadbang;\n#X obj 20 140 openpanel;\n#X obj 20 170 print P;\n";
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        assert_eq!(
+            chain_warnings(&w),
+            vec![(
+                warn::NEVER_FIRES,
+                Some(4),
+                "control: `openpanel` (node 4): `openpanel` never sends on a headless device (it waits for the GUI), \
+                 nor does a box fed only by boxes that never send: the chain of 2 boxes is dropped"
+                    .to_string()
+            )],
+            "{:?}",
+            mode
+        );
+        assert!(
+            !is_comment(&d, 3) && unwired(&d, 3),
+            "{:?}: the loadbang stays",
+            mode
+        );
+        assert!(is_comment(&d, 4) && is_comment(&d, 5), "{:?}", mode);
+    }
+}
+
+/// `*~ -> env~ -> floatatom`, the `env~` only displayed: a display chain, dropped at the `env~` (the `floatatom`, fed
+/// and wired to nothing, is inert already); the `*~` keeps its `dac~` connections.
+#[test]
+fn an_env_tilde_only_displayed_is_a_display_chain() {
+    let boxes = "#X obj 20 110 env~;\n#X floatatom 20 140 5 0 0 0 - - - 0;\n";
+    let edges = "#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        assert_eq!(
+            chain_warnings(&w),
+            vec![(
+                warn::DISPLAY_CHAIN,
+                Some(3),
+                "control: `env~` (node 3): pdlang does not lower this box and its output reaches only display boxes \
+                 (nothing audible, sent, written or printed): the box is dropped"
+                    .to_string()
+            )],
+            "{:?}",
+            mode
+        );
+        assert!(is_comment(&d, 3) && unwired(&d, 3), "{:?}", mode);
+        tone_kept(&d);
+        lowers(&d);
+    }
+    // `env~ -> makefilename -> listbox`: the chain of three.
+    let boxes = "#X obj 20 110 env~;\n#X obj 20 140 makefilename %02x;\n#X listbox 20 170 20 0 0 0 - - - 0;\n";
+    let edges = "#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{:?}: {:?}", mode, cw);
+        assert_eq!(
+            (cw[0].0, cw[0].1),
+            (warn::DISPLAY_CHAIN, Some(3)),
+            "{:?}",
+            mode
+        );
+        assert!(
+            cw[0].2.ends_with("the chain of 3 boxes is dropped"),
+            "{}",
+            cw[0].2
+        );
+        assert!((3..=5).all(|i| is_comment(&d, i)), "{:?}", mode);
+    }
+}
+
+/// In a patch the run-time queue takes (a `pipe`), the queue lowers an `env~` whose output reaches nothing: it stays,
+/// as it compiles today. A `listbox` after it is refused on the queue too, so that chain is dropped.
+#[test]
+fn an_env_tilde_display_beside_the_queue_stays() {
+    let queue = "#X obj 120 110 r tm;\n#X obj 120 140 pipe 200;\n#X obj 120 170 print P;\n";
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 1 0 6 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(&format!("{}#X obj 20 110 env~;\n", queue), edges, mode);
+        assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
+        assert_eq!(
+            d.node(6).map(|n| n.name.as_str()),
+            Some("env~"),
+            "{:?}",
+            mode
+        );
+        let (d, w) = desugar(
+            &format!(
+                "{}#X obj 20 110 env~;\n#X listbox 20 140 20 0 0 0 - - - 0;\n",
+                queue
+            ),
+            &format!("{}#X connect 6 0 7 0;\n", edges),
+            mode,
+        );
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{:?}: {:?}", mode, cw);
+        assert_eq!(
+            (cw[0].0, cw[0].1),
+            (warn::DISPLAY_CHAIN, Some(6)),
+            "{:?}",
+            mode
+        );
+        assert!(is_comment(&d, 6) && is_comment(&d, 7), "{:?}", mode);
+    }
+}
+
+/// An atom box a live box feeds, displaying what it gets, keeps its refusal: `[loadbang] -> [5( -> listbox`, and
+/// through `makefilename` too.
+#[test]
+fn a_live_fed_atom_box_keeps_its_refusal() {
+    for (boxes, edges, at) in [
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X listbox 20 170 20 0 0 0 - - - 0;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            5,
+        ),
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X obj 20 170 makefilename %02x;\n\
+             #X symbolatom 20 200 10 0 0 0 - - - 0;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            6,
+        ),
+    ] {
+        for mode in PD_MODES {
+            let (d, w) = desugar(boxes, edges, mode);
+            assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
+            assert!(!is_comment(&d, at), "{:?}", mode);
+        }
+    }
+}
+
+/// A chain whose output reaches a `print`, a send or a signal object is no display chain: it keeps its refusal.
+#[test]
+fn a_chain_into_a_print_send_or_signal_keeps_its_refusal() {
+    for (sink, inlet) in [("print E", 0), ("s level", 0), ("osc~", 0)] {
+        let boxes = format!("#X obj 20 110 env~;\n#X obj 20 140 {};\n", sink);
+        let edges = format!("#X connect 1 0 3 0;\n#X connect 3 0 4 {};\n", inlet);
+        for mode in PD_MODES {
+            let (d, w) = desugar(&boxes, &edges, mode);
+            assert!(
+                chain_warnings(&w).is_empty(),
+                "{:?} {}: {:?}",
+                mode,
+                sink,
+                w
+            );
+            assert_eq!(
+                d.node(3).map(|n| n.name.as_str()),
+                Some("env~"),
+                "{:?} {}",
+                mode,
+                sink
+            );
+        }
+    }
+}
+
+/// An `hsl` with its init flag set sends at load: its chain is live, so the `listbox` keeps its refusal.
+#[test]
+fn a_gui_with_init_set_is_kept() {
+    let boxes = format!(
+        "{}#X obj 20 140 int;\n#X listbox 20 170 20 0 0 0 - - - 0;\n#X obj 20 200 print L;\n",
+        HSL1
+    );
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, edges, mode);
+        assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
+        assert_eq!(
+            d.node(5).map(|n| n.name.as_str()),
+            Some("listbox"),
+            "{:?}",
+            mode
+        );
+        assert!(check_lowered_classes(&d)
+            .unwrap_err()
+            .contains("`listbox` (node 5): the `#X listbox` record is not lowered by pdlang"));
+    }
+    // The same `hsl` with its init flag clear: dropped.
+    let boxes = format!(
+        "{}#X obj 20 140 int;\n#X listbox 20 170 20 0 0 0 - - - 0;\n#X obj 20 200 print L;\n",
+        HSL0
+    );
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, edges, mode);
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{:?}: {:?}", mode, cw);
+        assert!(
+            cw[0].2.ends_with("the chain of 4 boxes is dropped"),
+            "{}",
+            cw[0].2
+        );
+        lowers(&d);
+    }
+}
+
+/// `key -> [+ 0]` never sends; `[loadbang] -> [330(` is live: the `[f]` they both feed stays, only its dead connection
+/// in dropped, and drives the `osc~`.
+#[test]
+fn a_box_with_a_live_input_stays_and_loses_its_dead_one() {
+    let boxes =
+        "#X obj 20 110 key;\n#X obj 20 140 + 0;\n#X obj 120 110 loadbang;\n#X msg 120 140 330;\n\
+                 #X obj 20 170 f;\n";
+    let edges =
+        "#X connect 3 0 4 0;\n#X connect 4 0 7 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n\
+                 #X connect 7 0 0 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        let cw = chain_warnings(&w);
+        assert_eq!(
+            cw,
+            vec![(
+                warn::NEVER_FIRES,
+                Some(3),
+                "control: `key` (node 3): `key` never sends on a headless device (it waits for the GUI), nor does a \
+                 box fed only by boxes that never send: the chain of 2 boxes is dropped"
+                    .to_string()
+            )],
+            "{:?}",
+            mode
+        );
+        assert!(is_comment(&d, 3) && is_comment(&d, 4), "{:?}", mode);
+        assert_eq!(d.node(7).map(|n| n.name.as_str()), Some("f"), "{:?}", mode);
+        let into_f: Vec<usize> = d
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == 7)
+            .map(|e| e.src_node)
+            .collect();
+        assert_eq!(into_f, vec![6], "{:?}", mode);
+        assert!(
+            d.edges.iter().any(|e| (e.src_node, e.dst_node) == (7, 0)),
+            "{:?}",
+            mode
+        );
+        lowers(&d);
+    }
+}
+
+/// A chain that never sends but holds no refused box compiles as before, with no warning: `[440( -> osc~` frequency.
+#[test]
+fn a_dead_chain_that_compiles_is_left_alone() {
+    let boxes = "#X msg 20 110 440;\n#X obj 20 140 t f;\n";
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 0 0;\n";
+    for mode in PD_MODES {
+        let p = pp(boxes, edges, mode);
+        let (d, w) = warn::collect(|| desugar_gui(&p));
+        assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
+        assert_eq!(d.nodes[3..], p.nodes[3..], "{:?}", mode);
+        assert_eq!(d.edges, p.edges, "{:?}", mode);
+    }
+}
+
+/// Pd's `extra/output~.pd` `pd color` sub-patch (src at f009fd8d, its records verbatim), inside a canvas with the
+/// tone: two chains (14 and 15 boxes) from an unnamed `hsl` each, dropped with one warning each.
+const PD_COLOR: &str = "#N canvas 409 35 766 452 color 0;
+#X obj 99 370 s \\$0-cnv;
+#X obj 430 400 s \\$0-hsl-set;
+#X obj 452 374 s \\$0-mute-set;
+#X obj 102 47 hsl 162 19 0 255 0 0 empty empty empty -2 -10 0 12 #fcfcfc #000000 #000000 0 1;
+#X floatatom 99 102 5 0 0 0 - - - 0;
+#X obj 99 71 int;
+#X msg 99 314 color \\$1 #000000 #000000;
+#X obj 271 134 makefilename %02x;
+#X obj 185 161 makefilename %02x;
+#X obj 99 198 makefilename %02x;
+#X msg 99 257 symbol #\\$1\\$2\\$3;
+#X obj 99 228 pack symbol symbol symbol;
+#X obj 99 127 t f f f;
+#X listbox 99 286 20 0 0 0 - - - 0;
+#X msg 176 91 245;
+#X msg 143 76 223;
+#X obj 433 63 hsl 162 19 0 255 0 0 empty empty empty -2 -10 0 12 #fcfcfc #000000 #000000 0 1;
+#X floatatom 430 118 5 0 0 0 - - - 0;
+#X obj 430 87 int;
+#X msg 430 330 color \\$1 #000000 #000000;
+#X obj 602 150 makefilename %02x;
+#X obj 516 177 makefilename %02x;
+#X obj 430 214 makefilename %02x;
+#X msg 430 273 symbol #\\$1\\$2\\$3;
+#X obj 430 244 pack symbol symbol symbol;
+#X obj 430 143 t f f f;
+#X listbox 430 302 20 0 0 0 - - - 0;
+#X msg 507 107 245;
+#X msg 474 92 223;
+#X connect 3 0 5 0;
+#X connect 4 0 12 0;
+#X connect 5 0 4 0;
+#X connect 6 0 0 0;
+#X connect 7 0 11 2;
+#X connect 8 0 11 1;
+#X connect 9 0 11 0;
+#X connect 10 0 13 0;
+#X connect 11 0 10 0;
+#X connect 12 0 9 0;
+#X connect 12 1 8 0;
+#X connect 12 2 7 0;
+#X connect 13 0 6 0;
+#X connect 14 0 4 0;
+#X connect 15 0 4 0;
+#X connect 16 0 18 0;
+#X connect 17 0 25 0;
+#X connect 18 0 17 0;
+#X connect 19 0 2 0;
+#X connect 19 0 1 0;
+#X connect 20 0 24 2;
+#X connect 21 0 24 1;
+#X connect 22 0 24 0;
+#X connect 23 0 26 0;
+#X connect 24 0 23 0;
+#X connect 25 0 22 0;
+#X connect 25 1 21 0;
+#X connect 25 2 20 0;
+#X connect 26 0 19 0;
+#X connect 27 0 17 0;
+#X connect 28 0 17 0;
+#X restore 251 113 pd color;
+";
+
+#[test]
+fn output_tilde_pd_color_is_two_dropped_chains() {
+    for mode in PD_MODES {
+        let (d, w) = desugar(PD_COLOR, "", mode);
+        // The sub-canvas's nodes are numbered from its base (the flattening's `SUB_BASE` per canvas).
+        let base = d
+            .nodes
+            .iter()
+            .filter(|n| n.index > 3)
+            .map(|n| n.index)
+            .min()
+            .expect("the sub-canvas's nodes");
+        let cw = chain_warnings(&w);
+        assert_eq!(
+            cw.iter().map(|(n, i, _)| (*n, *i)).collect::<Vec<_>>(),
+            vec![
+                (warn::NEVER_FIRES, Some(base + 3)),
+                (warn::NEVER_FIRES, Some(base + 16))
+            ],
+            "{:?}: {:?}",
+            mode,
+            cw
+        );
+        assert!(
+            cw[0].2.ends_with("the chain of 14 boxes is dropped"),
+            "{}",
+            cw[0].2
+        );
+        assert!(
+            cw[1].2.ends_with("the chain of 15 boxes is dropped"),
+            "{}",
+            cw[1].2
+        );
+        for i in base..base + 29 {
+            assert!(is_comment(&d, i) && unwired(&d, i), "{:?} node {}", mode, i);
+        }
+        tone_kept(&d);
+        lowers(&d);
+    }
+}
+
+/// The new names are warning names (the driver's `-W<name>` / `-Wno-<name>` / `-Werror=<name>` read `warn::NAMES`),
+/// and each warning here carries its name.
+#[test]
+fn the_new_warnings_are_named() {
+    for name in [warn::NEVER_FIRES, warn::DISPLAY_CHAIN] {
+        assert!(warn::is_name(name), "{}", name);
+    }
+    assert_eq!(warn::NEVER_FIRES, "never-fires");
+    assert_eq!(warn::DISPLAY_CHAIN, "display-chain");
+}
+
+/// hvcc mode is untouched: no chain is dropped, no warning is raised, and the refusals read as they did.
+#[test]
+fn hvcc_mode_keeps_every_chain_and_refusal() {
+    let hv = CompatMode::Hvcc;
+    let cases: [(&str, &str, &str); 3] = [
+        (
+            "#X obj 20 110 hsl 128 15 0 127 0 0 empty empty empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1;\n\
+             #X obj 20 140 int;\n#X floatatom 20 170 5 0 0 0 - - - 0;\n#X listbox 20 200 20 0 0 0 - - - 0;\n\
+             #X obj 20 230 makefilename %02x;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 7 0;\n#X connect 7 0 6 0;\n",
+            "control: `listbox` (node 6): the `#X listbox` record is not lowered by pdlang (an unconnected or \
+             unreachable box is not dropped silently); hvcc rejects it too (\"Don't know how to parse line\")",
+        ),
+        (
+            "#X msg 20 110 245;\n#X floatatom 20 140 5 0 0 0 - - - 0;\n#X obj 20 170 t f f;\n\
+             #X obj 20 200 makefilename %02x;\n#X listbox 20 230 20 0 0 0 - - - 0;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n",
+            "control: `f` (node 4): value computation is not modelled by the static loadbang schedule",
+        ),
+        (
+            "#X obj 20 110 bng 15 250 50 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000;\n\
+             #X obj 20 140 openpanel;\n#X msg 20 170 read -resize \\$1 tt;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            "control: `openpanel` (node 4): is not a supported control source (loadbang, msg, t, del, bng)",
+        ),
+    ];
+    for (boxes, edges, refusal) in cases {
+        let p = pp(boxes, edges, hv);
+        let (d, w) = warn::collect(|| desugar_gui(&p));
+        assert!(chain_warnings(&w).is_empty(), "{:?}", w);
+        let q = warn::collect(|| desugar_gui_rewrites(&p)).0;
+        assert_eq!(neverfire::never_fires(&p, q.clone()), q);
+        // The order the compile meets them in: the control schedule, then the class check.
+        let err = match ControlPlan::build(&d) {
+            Err(e) => e,
+            Ok(_) => check_lowered_classes(&d).expect_err("refused"),
+        };
+        assert!(err.starts_with(refusal), "{}", err);
+    }
+    // The display chain too.
+    let (d, w) = desugar(
+        "#X obj 20 110 env~;\n#X floatatom 20 140 5 0 0 0 - - - 0;\n",
+        "#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n",
+        hv,
+    );
+    assert!(chain_warnings(&w).is_empty(), "{:?}", w);
+    assert_eq!(d.node(3).map(|n| n.name.as_str()), Some("env~"));
+}
