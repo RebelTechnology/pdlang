@@ -73,6 +73,10 @@ pub(crate) const QUEUE_EXPAND_REFUSAL: &str =
 /// Cycle 46: a symbol into `__var` / an abstraction arg pdlang does not verify.
 pub(crate) const QUEUE_VALUE_REFUSAL: &str =
     "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";
+/// libpd / pdlang mode: a `set` into an `nbx` whose first atom is no float (Pd's `my_numbox_set` takes one `A_FLOAT`).
+pub(crate) const PD_NBX_SET_REFUSAL: &str =
+    "a `set` with no float into an `nbx`: Pd posts \"bad arguments for message 'set' to object 'nbx'\" and keeps the \
+     value, and pdlang prints no console post";
 // Cycle 83 (B91): cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
 // vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold, quotes83 L04 L05 L12-L20 L28).
 /// A pd-mode `list prepend`'s right inlet fed by anything but a constant message box that only a `loadbang` feeds.
