@@ -5,7 +5,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
-use pdlang_front::pdparse::{CompatMode, SUB_BASE};
+use pdlang_front::pdparse::{Arg, CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -372,6 +372,217 @@ fn the_square_root_classes_run_in_a_region() {
                 mode,
                 obj,
                 &l[64..68]
+            );
+        }
+    }
+}
+
+/// `top` with a message-driven `tabwrite~` after its boxes (`table tw`, `osc~ 3 -> tabwrite~ tw`, a `loadbang` into
+/// it), which puts the patch on the run-time queue; `top` unchanged for the static route.
+fn routed(top: &[&str], queue: bool) -> Vec<String> {
+    let mut v: Vec<String> = top.iter().map(|s| s.to_string()).collect();
+    if queue {
+        let k = top.iter().filter(|l| !l.starts_with("#X connect")).count();
+        v.extend([
+            "#X obj 0 0 table tw 64;".to_string(),
+            "#X obj 0 0 osc~ 3;".to_string(),
+            "#X obj 0 0 tabwrite~ tw;".to_string(),
+            "#X obj 0 0 loadbang;".to_string(),
+            format!("#X connect {} 0 {} 0;", k + 1, k + 2),
+            format!("#X connect {} 0 {} 0;", k + 3, k + 2),
+        ]);
+    }
+    v
+}
+
+fn refs(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
+}
+
+/// The static loadbang schedule's text for a number box (a `f` there) that reaches it.
+const ATOM_NOT_MODELLED: &str =
+    "`f` (node 2): value computation is not modelled by the static loadbang schedule";
+
+/// hvcc mode folds nothing and keeps its own refusal: on the queue the coupling text of the message into the `block~`,
+/// on the static route the message edge (or `static_text` when given: a box the schedule meets first).
+fn assert_hvcc_refuses(text: &str, queue: bool, static_text: Option<&str>) {
+    let p = parsed(text, CompatMode::Hvcc);
+    assert_eq!(super::loadfix::fold(&p), p, "hvcc queue={}", queue);
+    let e = refusal(text, CompatMode::Hvcc);
+    let want = if queue {
+        "is lowered on the run-time queue in hvcc mode, which does not lower this coupling between control and signal"
+    } else {
+        static_text.unwrap_or("a message edge into a signal-only object is not supported")
+    };
+    assert!(e.contains(want), "hvcc queue={}: {}", queue, e);
+}
+
+/// The `block~` of `text`'s sub-canvas after the fold in `mode`: its arguments and whether a connection still enters it.
+fn folded_block(text: &str, mode: CompatMode) -> (Vec<pdlang_front::pdparse::Arg>, bool) {
+    let q = super::loadfix::fold(&parsed(text, mode));
+    let b = SUB_BASE + 3;
+    let n = q.node(b).expect("block~");
+    assert_eq!(n.name, "block~");
+    (n.args.clone(), q.edges.iter().any(|e| e.dst_node == b))
+}
+
+#[test]
+fn a_number_box_on_the_way_passes_its_float_on() {
+    // `loadbang -> [256( -> floatatom -> s sz` into the region's `r sz -> [set $1 4( -> block~`: a number box with no
+    // receive or send name stores the float and sends it on (Pd's `gatom_float`), so the block~ is `block~ 256 4` (the
+    // root boxes stay). On the queue the patch builds as that copy; the static route then meets the number box itself,
+    // which its loadbang schedule does not model. hvcc mode folds nothing.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X connect 4 0 5 0;\n#X connect 5 0 3 0;\n",
+    );
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 256;",
+        "#X floatatom 0 0 5 0 0 0 - - - 0;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+    ];
+    for queue in [false, true] {
+        let set = patch(&refs(&routed(&top, queue)), &inner);
+        let lit = patch(
+            &refs(&routed(&top, queue)),
+            &gain("0.2", " 256 4", &FILL.repeat(2)),
+        );
+        for mode in MODES {
+            assert_eq!(
+                folded_block(&set, mode),
+                (vec![Arg::Num(256.0), Arg::Num(4.0)], false),
+                "{:?} queue={}",
+                mode,
+                queue
+            );
+            if queue {
+                assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?}", mode);
+            } else {
+                assert!(
+                    refusal(&set, mode).contains(ATOM_NOT_MODELLED),
+                    "{:?}",
+                    mode
+                );
+            }
+        }
+        assert_hvcc_refuses(&set, queue, Some(ATOM_NOT_MODELLED));
+    }
+}
+
+#[test]
+fn a_number_box_that_can_take_more_than_a_float_keeps_its_refusal() {
+    // A receive name makes the number box a host entry; a `set 7` into it at load stores without sending (`t a` would
+    // pass the `set` on). Either way the block~'s message stays, and the patch keeps its refusal naming the block~.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X connect 4 0 5 0;\n#X connect 5 0 3 0;\n",
+    );
+    let named = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 256;",
+        "#X floatatom 0 0 5 0 0 0 - nb - 0;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+    ];
+    let set7 = [
+        "#X obj 0 0 loadbang;",
+        "#X obj 0 0 t b b;",
+        "#X msg 0 0 256;",
+        "#X msg 0 0 set 7;",
+        "#X floatatom 0 0 5 0 0 0 - - - 0;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+        "#X connect 1 1 3 0;",
+        "#X connect 2 0 4 0;",
+        "#X connect 3 0 4 0;",
+        "#X connect 4 0 5 0;",
+    ];
+    for top in [&named[..], &set7[..]] {
+        for queue in [false, true] {
+            let t = patch(&refs(&routed(top, queue)), &inner);
+            for mode in MODES {
+                assert_eq!(folded_block(&t, mode), (Vec::new(), true), "{:?}", mode);
+                // The static route meets the number box first (its loadbang schedule's text); the queue the block~.
+                let e = refusal(&t, mode);
+                assert!(
+                    !queue || e.contains(&format!("`block~` (node {})", SUB_BASE + 3)),
+                    "{:?}: {}",
+                    mode,
+                    e
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn two_receives_of_one_name_that_reach_apart_are_both_folded() {
+    // The compressor's shape: `r sz -> [set $1 4( -> block~` and `r sz -> [/ 4096] -> *~ 0.9` inlet 1 in one region,
+    // `loadbang -> [1024( -> s sz` at the root. Each receive reaches its own sink, so the order Pd sends to them in
+    // does not matter: `block~ 1024 4` and `*~ 0.25`. Both routes; hvcc mode keeps its refusal.
+    let inner = gain(
+        "0.9",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X obj 0 0 r sz;\n#X obj 0 0 / 4096;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 1 1;\n",
+    );
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 1024;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+    ];
+    for queue in [false, true] {
+        let set = patch(&refs(&routed(&top, queue)), &inner);
+        let lit = patch(
+            &refs(&routed(&top, queue)),
+            &gain("0.25", " 1024 4", &FILL.repeat(4)),
+        );
+        for mode in MODES {
+            assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?} queue={}", mode, queue);
+        }
+        assert_hvcc_refuses(&set, queue, None);
+    }
+}
+
+#[test]
+fn two_receives_of_one_name_into_one_sink_keep_their_refusal() {
+    // `r sz -> [set $1 4(` and `r sz -> [set 512 2(`, both into the block~: which `set` comes last is Pd's binding
+    // order, not modelled, so the block~ keeps its message and the patch its refusal.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X obj 0 0 r sz;\n#X msg 0 0 set 512 2;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 3 0;\n",
+    );
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 1024;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+    ];
+    for queue in [false, true] {
+        let t = patch(&refs(&routed(&top, queue)), &inner);
+        for mode in MODES {
+            assert_eq!(folded_block(&t, mode), (Vec::new(), true), "{:?}", mode);
+            let e = refusal(&t, mode);
+            assert!(
+                e.contains(&format!("`block~` (node {})", SUB_BASE + 3)),
+                "{:?} queue={}: {}",
+                mode,
+                queue,
+                e
             );
         }
     }
