@@ -5,7 +5,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
-use pdlang_front::pdparse::{CompatMode, SUB_BASE};
+use pdlang_front::pdparse::{Arg, CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
@@ -373,6 +373,367 @@ fn the_square_root_classes_run_in_a_region() {
                 obj,
                 &l[64..68]
             );
+        }
+    }
+}
+
+/// `top` with a message-driven `tabwrite~` after its boxes (`table tw`, `osc~ 3 -> tabwrite~ tw`, a `loadbang` into
+/// it), which puts the patch on the run-time queue; `top` unchanged for the static route.
+fn routed(top: &[&str], queue: bool) -> Vec<String> {
+    let mut v: Vec<String> = top.iter().map(|s| s.to_string()).collect();
+    if queue {
+        let k = top.iter().filter(|l| !l.starts_with("#X connect")).count();
+        v.extend([
+            "#X obj 0 0 table tw 64;".to_string(),
+            "#X obj 0 0 osc~ 3;".to_string(),
+            "#X obj 0 0 tabwrite~ tw;".to_string(),
+            "#X obj 0 0 loadbang;".to_string(),
+            format!("#X connect {} 0 {} 0;", k + 1, k + 2),
+            format!("#X connect {} 0 {} 0;", k + 3, k + 2),
+        ]);
+    }
+    v
+}
+
+fn refs(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
+}
+
+/// The static loadbang schedule's text for a number box (a `f` there) that reaches it.
+const ATOM_NOT_MODELLED: &str =
+    "`f` (node 2): value computation is not modelled by the static loadbang schedule";
+
+/// hvcc mode folds nothing and keeps its own refusal: on the queue the coupling text of the message into the `block~`,
+/// on the static route the message edge (or `static_text` when given: a box the schedule meets first).
+fn assert_hvcc_refuses(text: &str, queue: bool, static_text: Option<&str>) {
+    let p = parsed(text, CompatMode::Hvcc);
+    assert_eq!(super::loadfix::fold(&p), p, "hvcc queue={}", queue);
+    let e = refusal(text, CompatMode::Hvcc);
+    let want = if queue {
+        "is lowered on the run-time queue in hvcc mode, which does not lower this coupling between control and signal"
+    } else {
+        static_text.unwrap_or("a message edge into a signal-only object is not supported")
+    };
+    assert!(e.contains(want), "hvcc queue={}: {}", queue, e);
+}
+
+/// The `block~` of `text`'s sub-canvas after the fold in `mode`: its arguments and whether a connection still enters it.
+fn folded_block(text: &str, mode: CompatMode) -> (Vec<pdlang_front::pdparse::Arg>, bool) {
+    let q = super::loadfix::fold(&parsed(text, mode));
+    let b = SUB_BASE + 3;
+    let n = q.node(b).expect("block~");
+    assert_eq!(n.name, "block~");
+    (n.args.clone(), q.edges.iter().any(|e| e.dst_node == b))
+}
+
+#[test]
+fn a_number_box_on_the_way_passes_its_float_on() {
+    // `loadbang -> [256( -> floatatom -> s sz` into the region's `r sz -> [set $1 4( -> block~`: a number box with no
+    // receive or send name stores the float and sends it on (Pd's `gatom_float`), so the block~ is `block~ 256 4` (the
+    // root boxes stay). On the queue the patch builds as that copy; the static route then meets the number box itself,
+    // which its loadbang schedule does not model. hvcc mode folds nothing.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X connect 4 0 5 0;\n#X connect 5 0 3 0;\n",
+    );
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 256;",
+        "#X floatatom 0 0 5 0 0 0 - - - 0;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+    ];
+    for queue in [false, true] {
+        let set = patch(&refs(&routed(&top, queue)), &inner);
+        let lit = patch(
+            &refs(&routed(&top, queue)),
+            &gain("0.2", " 256 4", &FILL.repeat(2)),
+        );
+        for mode in MODES {
+            assert_eq!(
+                folded_block(&set, mode),
+                (vec![Arg::Num(256.0), Arg::Num(4.0)], false),
+                "{:?} queue={}",
+                mode,
+                queue
+            );
+            if queue {
+                assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?}", mode);
+            } else {
+                assert!(
+                    refusal(&set, mode).contains(ATOM_NOT_MODELLED),
+                    "{:?}",
+                    mode
+                );
+            }
+        }
+        assert_hvcc_refuses(&set, queue, Some(ATOM_NOT_MODELLED));
+    }
+}
+
+#[test]
+fn a_number_box_that_can_take_more_than_a_float_keeps_its_refusal() {
+    // A receive name makes the number box a host entry; a `set 7` into it at load stores without sending (`t a` would
+    // pass the `set` on). Either way the block~'s message stays, and the patch keeps its refusal naming the block~.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X connect 4 0 5 0;\n#X connect 5 0 3 0;\n",
+    );
+    let named = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 256;",
+        "#X floatatom 0 0 5 0 0 0 - nb - 0;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+    ];
+    let set7 = [
+        "#X obj 0 0 loadbang;",
+        "#X obj 0 0 t b b;",
+        "#X msg 0 0 256;",
+        "#X msg 0 0 set 7;",
+        "#X floatatom 0 0 5 0 0 0 - - - 0;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+        "#X connect 1 1 3 0;",
+        "#X connect 2 0 4 0;",
+        "#X connect 3 0 4 0;",
+        "#X connect 4 0 5 0;",
+    ];
+    for top in [&named[..], &set7[..]] {
+        for queue in [false, true] {
+            let t = patch(&refs(&routed(top, queue)), &inner);
+            for mode in MODES {
+                assert_eq!(folded_block(&t, mode), (Vec::new(), true), "{:?}", mode);
+                // The static route meets the number box first (its loadbang schedule's text); the queue the block~.
+                let e = refusal(&t, mode);
+                assert!(
+                    !queue || e.contains(&format!("`block~` (node {})", SUB_BASE + 3)),
+                    "{:?}: {}",
+                    mode,
+                    e
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn two_receives_of_one_name_that_reach_apart_are_both_folded() {
+    // The compressor's shape: `r sz -> [set $1 4( -> block~` and `r sz -> [/ 4096] -> *~ 0.9` inlet 1 in one region,
+    // `loadbang -> [1024( -> s sz` at the root. Each receive reaches its own sink, so the order Pd sends to them in
+    // does not matter: `block~ 1024 4` and `*~ 0.25`. Both routes; hvcc mode keeps its refusal.
+    let inner = gain(
+        "0.9",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X obj 0 0 r sz;\n#X obj 0 0 / 4096;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 1 1;\n",
+    );
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 1024;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+    ];
+    for queue in [false, true] {
+        let set = patch(&refs(&routed(&top, queue)), &inner);
+        let lit = patch(
+            &refs(&routed(&top, queue)),
+            &gain("0.25", " 1024 4", &FILL.repeat(4)),
+        );
+        for mode in MODES {
+            assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?} queue={}", mode, queue);
+        }
+        assert_hvcc_refuses(&set, queue, None);
+    }
+}
+
+#[test]
+fn two_receives_of_one_name_into_one_sink_keep_their_refusal() {
+    // `r sz -> [set $1 4(` and `r sz -> [set 512 2(`, both into the block~: which `set` comes last is Pd's binding
+    // order, not modelled, so the block~ keeps its message and the patch its refusal.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X obj 0 0 r sz;\n#X msg 0 0 set 512 2;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 3 0;\n#X connect 6 0 7 0;\n#X connect 7 0 3 0;\n",
+    );
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 1024;",
+        "#X obj 0 0 s sz;",
+        "#X connect 0 0 1 0;",
+        "#X connect 1 0 2 0;",
+    ];
+    for queue in [false, true] {
+        let t = patch(&refs(&routed(&top, queue)), &inner);
+        for mode in MODES {
+            assert_eq!(folded_block(&t, mode), (Vec::new(), true), "{:?}", mode);
+            let e = refusal(&t, mode);
+            assert!(
+                e.contains(&format!("`block~` (node {})", SUB_BASE + 3)),
+                "{:?} queue={}: {}",
+                mode,
+                queue,
+                e
+            );
+        }
+    }
+}
+
+#[test]
+fn a_name_a_gui_receives_on_is_a_host_entry() {
+    // The phase vocoder's shape: `[; sz 1024(` at load into the region's `r sz -> [set $1 4( -> block~`, and a number box
+    // (or an `nbx`) whose receive name is `sz`: the host can send `sz` after load, so the block~ keeps its message.
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X connect 4 0 5 0;\n#X connect 5 0 3 0;\n",
+    );
+    for gui in [
+        "#X floatatom 0 0 5 0 0 0 - sz - 0;",
+        "#X obj 0 0 nbx 5 14 -1e+37 1e+37 0 0 empty sz empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+    ] {
+        let top = [
+            "#X obj 0 0 loadbang;",
+            "#X msg 0 0 \\; sz 1024;",
+            gui,
+            "#X connect 0 0 1 0;",
+        ];
+        for queue in [false, true] {
+            let t = patch(&refs(&routed(&top, queue)), &inner);
+            for mode in MODES {
+                assert_eq!(folded_block(&t, mode), (Vec::new(), true), "{:?} {}", mode, gui);
+            }
+        }
+    }
+}
+
+/// A root patch: the graph `#X array tbl SIZE` holding `vals` (node 0), the `top` boxes (nodes 1..) and their
+/// connections (numbered from 1), then `tabreceive~ tbl -> dac~`; with `queue`, a message-driven `tabwrite~` of its
+/// own table after them puts the patch on the run-time queue.
+fn table_patch(size: usize, vals: &str, top: &[&str], queue: bool) -> String {
+    let (conns, boxes): (Vec<&str>, Vec<&str>) =
+        top.iter().partition(|l| l.starts_with("#X connect"));
+    let mut s = format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array tbl {} float 1;\n#A 0 {};\n\
+         #X restore 0 0 graph;\n",
+        size, vals
+    );
+    for b in &boxes {
+        s.push_str(b);
+        s.push('\n');
+    }
+    let r = boxes.len() + 1;
+    s.push_str(&format!(
+        "#X obj 0 0 tabreceive~ tbl;\n#X obj 0 0 dac~;\n#X connect {r} 0 {d} 0;\n#X connect {r} 0 {d} 1;\n",
+        r = r,
+        d = r + 1
+    ));
+    if queue {
+        let k = r + 2;
+        s.push_str(&format!(
+            "#X obj 0 0 table tw 64;\n#X obj 0 0 osc~ 3;\n#X obj 0 0 tabwrite~ tw;\n#X obj 0 0 loadbang;\n\
+             #X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n",
+            k + 1,
+            k + 2,
+            k + 3,
+            k + 2
+        ));
+    }
+    for c in &conns {
+        s.push_str(c);
+        s.push('\n');
+    }
+    s
+}
+
+/// `loadbang -> [N( -> [resize $1( -> [s tbl]`, root nodes 1-4.
+fn resize_top(n: usize) -> Vec<String> {
+    vec![
+        "#X obj 0 0 loadbang;".into(),
+        format!("#X msg 0 0 {};", n),
+        "#X msg 0 0 resize \\$1;".into(),
+        "#X obj 0 0 s tbl;".into(),
+        "#X connect 1 0 2 0;".into(),
+        "#X connect 2 0 3 0;".into(),
+        "#X connect 3 0 4 0;".into(),
+    ]
+}
+
+#[test]
+fn a_load_time_resize_is_the_tables_size() {
+    // Pd resizes the array at load (`garray_resize_long`: the first points kept, the new ones zero) before the first
+    // DSP tick, so the patch is the copy with that size written in and no `s tbl` (nor the chain that only fed it):
+    // shrunk to 4, grown to 12, on both routes. hvcc mode folds nothing.
+    let vals = "1 2 3 4 5 6 7 8";
+    for (n, lit_vals) in [(4, "1 2 3 4"), (12, vals)] {
+        let top = resize_top(n);
+        let kept = ["#X text 0 0 dropped;"; 4];
+        for queue in [false, true] {
+            let set = table_patch(8, vals, &refs(&top), queue);
+            let lit = table_patch(n, lit_vals, &kept, queue);
+            for mode in MODES {
+                let q = super::loadfix::fold(&parsed(&set, mode));
+                assert_eq!(q.arrays[0].size, n.to_string(), "{:?}", mode);
+                assert!(
+                    !q.nodes.iter().any(|x| x.name == "s"),
+                    "{:?} queue={}",
+                    mode,
+                    queue
+                );
+                assert_eq!(
+                    ir(&set, mode),
+                    ir(&lit, mode),
+                    "{:?} {} queue={}",
+                    mode,
+                    n,
+                    queue
+                );
+            }
+            let h = parsed(&set, CompatMode::Hvcc);
+            assert_eq!(super::loadfix::fold(&h), h);
+        }
+    }
+}
+
+#[test]
+fn any_other_message_to_the_table_keeps_its_text() {
+    // A `resize` a host receive can fire after load, and a `const` beside the load-time `resize`: the table is still
+    // written at run time by `s`, and the reader says so.
+    let host = [
+        "#X obj 0 0 r pin;",
+        "#X msg 0 0 resize \\$1;",
+        "#X obj 0 0 s tbl;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+    ];
+    let both = [
+        "#X obj 0 0 loadbang;",
+        "#X obj 0 0 t b b;",
+        "#X msg 0 0 resize 4;",
+        "#X msg 0 0 const 1;",
+        "#X obj 0 0 s tbl;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+        "#X connect 2 1 4 0;",
+        "#X connect 3 0 5 0;",
+        "#X connect 4 0 5 0;",
+    ];
+    for top in [&host[..], &both[..]] {
+        let t = table_patch(8, "1 2 3 4 5 6 7 8", top, false);
+        for mode in MODES {
+            let p = parsed(&t, mode);
+            assert_eq!(super::loadfix::fold(&p).arrays[0].size, "8", "{:?}", mode);
+            let e = refusal(&t, mode);
+            assert!(e.contains("`s` sends a message to it"), "{:?}: {}", mode, e);
         }
     }
 }

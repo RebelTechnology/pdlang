@@ -1,7 +1,8 @@
 //! Run-time queue path: the evaluator `QSim` that builds the dispatch program.
 
 use super::host::{
-    QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL, QUEUE_TARGETS_REFUSAL,
+    PD_NBX_SET_REFUSAL, QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
+    QUEUE_TARGETS_REFUSAL,
 };
 use super::symvals::{pd_pack_has_sym_slot, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL};
 use super::{
@@ -1714,19 +1715,47 @@ impl<'a> QSim<'a> {
     /// generates for the box's names. A floatatom with neither name is not told apart from a plain `[f]` here, so a
     /// `set` into it keeps the plain `f`'s refusal (Pd's `float` class has no `set` method).
     fn is_pd_atom_box_var(&self, node: usize) -> bool {
+        self.is_pd_gui_var(node, "f", "floatatom")
+    }
+
+    /// libpd / pdlang mode: whether `node` is the value cell of a GUI of class `gui` that `desugar_gui` made a `class`
+    /// box (told apart by the `receive` / `send` box it generates for the GUI's names, which records the GUI's index).
+    fn is_pd_gui_var(&self, node: usize, class: &str, gui: &str) -> bool {
         if !self.p.compat.follows_pd() {
             return false;
         }
         let org = match self.origin.get(&node) {
-            Some((o, on)) if on == "f" => o.to_string(),
+            Some((o, on)) if on == class => o.to_string(),
             _ => return false,
         };
         self.p.nodes.iter().any(|m| {
             m.body.len() == 3
                 && m.body[0] == super::GUI_GEN_TAG
-                && m.body[1] == "floatatom"
+                && m.body[1] == gui
                 && m.body[2] == org
         })
+    }
+
+    /// libpd / pdlang mode: whether `node` is the value cell of an `nbx` (`desugar_gui`'s `float 0`) with a name.
+    fn is_pd_nbx_var(&self, node: usize) -> bool {
+        self.is_pd_gui_var(node, "float", "nbx")
+    }
+
+    /// `my_numbox_set` (src/g_numbox.c:489, its `set` method takes one `A_FLOAT`, :773) on a number box: the value
+    /// becomes the float and nothing is output (it is clipped only below compatibility 0.53; Pd 0.56 is 56); atoms after
+    /// the float are not read. A `set` with no atom or a symbol first is Pd's "bad arguments for message 'set' to object
+    /// 'nbx'" post with the value kept, which pdlang does not print: refused by name.
+    fn pd_nbx_set(
+        &mut self,
+        n: &Node,
+        c: u32,
+        args: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        match args.first() {
+            Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
+            _ => Err(cerr(n, PD_NBX_SET_REFUSAL)),
+        }
     }
 
     /// `gatom_set` (src/g_text.c) on a float atom box: the value becomes the first atom's `atom_getfloat` (0 for a
@@ -1777,6 +1806,12 @@ impl<'a> QSim<'a> {
                 && self.is_pd_atom_box_var(node)
             {
                 return self.pd_atom_box_set(n, c, &msg[1..], out);
+            }
+            if inlet == 0
+                && matches!(&msg[0], QAtom::Sym(s) if s == "set")
+                && self.is_pd_nbx_var(node)
+            {
+                return self.pd_nbx_set(n, c, &msg[1..], out);
             }
             match (&msg[0], inlet) {
                 (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
@@ -5269,3 +5304,7 @@ impl<'a> QSim<'a> {
 #[cfg(test)]
 #[path = "atomset_cycle292_tests.rs"]
 mod atomset_cycle292_tests;
+
+#[cfg(test)]
+#[path = "nbxset_cycle293_tests.rs"]
+mod nbxset_cycle293_tests;

@@ -1080,8 +1080,83 @@ the end of BT5b6 names. Lifted in libpd and pdlang mode; hvcc mode is not touche
   `float 0`, which the queue refuses a `set` into. Pd's `my_numbox_set` (src/g_numbox.c) stores the float without output
   (it clips only at a compatibility level below 0.53), the floatatom's rule. The `receive` / `send` boxes `desugar_gui`
   generates for an `nbx` already carry its index, so the lift is `is_pd_atom_box_var` taking an `nbx`'s `float` too; its
-  `set` is an `A_FLOAT` method (an empty `set` stores 0, unlike the floatatom's; a symbol is Pd's "bad arguments" post), to
-  be measured first.
+  `set` is an `A_FLOAT` method; measured in BT5b8: an empty `set` and a symbol are both Pd's "bad arguments" post, the value
+  kept.
+
+*BT5b8 (the FFT patches' load side: a number box and two receives on the way to a `block~`, a table resized at load, a `set`
+into an `nbx`).* Lifted in libpd and pdlang mode; hvcc mode is not touched (no text or IR change: `loadfix::fold` returns an
+hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins).
+- **A number box on the way** (`loadfix::is_plain_atom`). In I04-I06 the window size goes `[loadbang] -> [1024( -> [floatatom]
+  -> [pd hann-window]`. Pd's `gatom_float` (src/g_text.c:767) stores the float and sends it on unchanged (it clips only a
+  value dragged or typed in), so a floatatom with no receive name and no send name whose sources are load-only is load-only
+  too. In the load schedule it is a `t a`, and what reaches it is collected beside the sinks' messages: anything but single
+  floats (a bang outputs the stored value, a `set` stores without output) leaves the patch unfolded. On the static route the
+  patch then meets the number box itself (a `f` there), which the static loadbang schedule does not model ("value computation
+  is not modelled"); the run-time queue builds it.
+- **Two receives of one name** (`loadfix::load_messages`, `downstream`). I05's `[r window-size]` feeds both the `block~`'s
+  `set $1 4` and `[expr 2/(3*$f1)] -> *~ 0` (inlet 1) in one region. Pd sends to the receives of a name one after another, the
+  last bound first (`pd_bind` puts a new binding at the head of the list, `bindlist_float` walks it from the head,
+  src/m_pd.c). That order is not modelled: several kept receives of a name are taken only when what each one reaches
+  (connections and sends, stopping at a sink and at a signal object) shares no box with what another reaches. Two receives
+  into one sink keep the patch unfolded (a test pins it).
+- **A name a GUI receives on is a host entry** (`loadfix::gui_receives`). A receive is load-only only if no number box,
+  symbol box, list box or IEM GUI receives on its name: the host sets the GUI by that name (docs/DESIGN-control-runtime.md
+  section 20), and every receive of it can then fire after load. I07's window size comes from the floatatom whose receive name
+  is `window-size`, so I07's `block~` keeps its message and its refusal: a block size the host can change at run time.
+- **A table resized at load** (`loadfix::fold_resizes`). An `#X array` whose only senders are `s NAME` boxes fed by load-only
+  boxes alone (no `;` message names it) and whose messages at load are all `resize N` (the sends agreeing) takes the last N as
+  its size: Pd's `garray_resize_long` (src/g_array.c:1327: the float truncated, at least 1; the first points kept, the new
+  ones zero) runs before the first DSP tick. The `s` boxes are dropped, and the load-only boxes that fed only them. The table
+  is then no longer "written at run time: `s` sends a message to it" (`lower/eval/tabsig.rs`); every other message to a table
+  keeps that text (a `resize` a host receive can fire, a `const` beside the `resize`).
+- **A `set` into an `nbx`** (`QSim::pd_nbx_set`, `control/qsim.rs`). Pd's `my_numbox_set` (src/g_numbox.c:489, registered
+  with one `A_FLOAT` at :773) stores the float and outputs nothing; atoms after it are not read. An empty `set` and a symbol
+  first fail `pd_typedmess`'s `A_FLOAT` (src/m_class.c:1113): Pd posts "bad arguments for message 'set' to object 'nbx'" and
+  keeps the value. Measured on libpd (two scratch probes: `5`, `set 7`, `set`, a bang, `set 9 3`, a bang print 5, the post, 7,
+  9; `5`, `set foo`, a bang print 5, the post, 5). The queue takes a `set` into the `float 0` `desugar_gui` makes of an `nbx`
+  whose generated `receive` / `send` boxes carry its index; a `set` with no float is refused by name
+  (`PD_NBX_SET_REFUSAL`, pdlang prints no console post). An `nbx` with no name is not told apart from a plain `float` and keeps
+  the queue's value refusal.
+- **Probes** p315a-i (`harness/testdata/hannreblock-cycle283`): the number box into a block~'s `set` (queue), two receives
+  (static and queue), a table resized at load read by `tabreceive~` and written by `tabwrite~`, shrunk and grown, a `set` then
+  a bang into a named `nbx`, a metro counter `set`ting it between the bangs of a second metro, and the compressor's load side
+  (a number box into a sub-patch that resizes the Hann table and sets the region's `block~`). All 9 inf dB and line-exact vs
+  libpd in both pd modes; the base build refuses all 9.
+- **The corpus** (`harness/blockers.py`, `-I` a copy of Pd's `extra/`, each patch with `[loadbang] -> [level 1(` into its root
+  `output~`; libpd and pdlang mode give the same rows, before and after):
+
+  | patch | first refusal before | first refusal after | rows after |
+  |---|---|---|---|
+  | I04L `noisegate` | `tabsend~` (node 2097174) in `pd calculate-mask`, "its place in Pd's DSP sort ... is not modelled" | `bang~` (node 2097156): `block~` (node 1048608) "reblocks its canvas ... would reblock the signal object `bang~`" | 16 |
+  | I05L `compressor` | `block~` (node 1048603) "a patch with a message-driven `tabwrite~` ... does not lower this message" | `expr` (node 1048590): `block~` (node 1048603) "a float or message into `expr` ... inside the reblocked canvas is not built" | 7 |
+  | I06L `timbre.stamp` | `block~` (node 1048612), the same | `expr` (node 1048595), the same text | 10 |
+  | I07L `phase.vocoder` | `block~` (node 1048600), the same | the same `block~` (a host-set block size, above) | 7 |
+
+  The `block~` of I04L, I05L and I06L now takes its size at load. What stands before `soundfiler`, and why:
+  - I05L, I06L: `[r squelch] -> [expr 0.01*$f1*$f1] -> clip~` inlet 2 in the region. `squelch` is sent by a number box with a
+    receive name (I05: `squelch-set`; I06: none, but a plain `r squelch` is a host receiver, D102): a run-time control into a
+    region (BT5b5's live control in a region, not built).
+  - I04L: `pd calculate-mask`'s mask loop (`bang~` -> counter -> `f` / `+` / `<` / two number boxes, `r make-mask`,
+    `r mask-level`) is live control inside the region, the same; with it neutralised, its `tabsend~ $0-mask` keeps BT5b2's text
+    (a `tabsend~` in a plain sub-patch of a region against the patch's other table writers). Lifting that `tabsend~` does not move
+    I04L's first refusal, so it is left.
+  - I07L: the host-set `block~` (above), then `read-windows`' two `tabread4~` taking messages in the region (BT5b5).
+  After `soundfiler`:
+  - I05L, I06L: the Hann table is no longer written by a message, so the reader's rows name the real cause: Pd runs the Hann
+    writer (`pd hann-window`, a sub-patch created after the reader) before the region's `tabreceive~` in the DSP chain, so the
+    reader sees the whole tick's writes, which pdlang's per-sample body cannot produce (backlog B112 (a)). Before, the same rows
+    said "Pd's DSP order of this patch is not modelled"; which of the two folds (the `block~`'s `set`, the table's `resize`)
+    gave the order was not isolated. The `$0-sample` tables are resized when the recorder starts (`pd insample`'s record inlet
+    -> `samplerate~` -> `* 2` -> `[resize $1(`, at run time) and loaded by `soundfiler`: left with it.
+  - I04L, I07L: `bang~` beside output~'s `\; pd dsp 1` (in `pd set-gain`, fired by the volume at load: not a dead box). Pd's
+    `glob_dsp` (src/g_canvas.c:1530, `int newstate = atom_getfloat(argv)`) starts the computation only when it is off, and a
+    compiled patch's is on from its first block with nothing to turn it off, so a box that sends `pd` only `dsp N` with N's
+    integer part not 0 changes nothing. That lift is built and tested in a patch the Curator applies (it changes
+    `lower/build/bangtilde_tests.rs`, whose `dsp 1` case would then build); with it I04L's and I07L's `bang~` rows go.
+  - I07L: its Hann table is resized from the host-set window size, so it stays "written at run time".
+
+  **Next blocker.** `soundfiler` (docs/DESIGN-soundfiler.md) for every patch, and before it live control in a region (BT5b5):
+  I05L and I06L need only the squelch control, I04L the mask loop, I07L the host-set window size and the two `tabread4~`.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
