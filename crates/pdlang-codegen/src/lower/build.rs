@@ -295,6 +295,9 @@ pub(super) fn front_end_passes(
         warn(w);
     }
     let ek = pdlang_control::control::else_knob_as_knob(&plain);
+    // libpd / pdlang mode: a `set` into a sub-canvas's `block~` and a float into a region's signal binop that only load
+    // time sends are written in as their arguments, before any check reads them (`unit/loadfix.rs`).
+    let ek = super::unit::loadfix::fold(&ek);
     // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
     // libpd / pdlang mode: the control boxes nothing can fire (and what only they keep alive) are taken out first
     // (`unit/dead.rs`).

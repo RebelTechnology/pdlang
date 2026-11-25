@@ -930,6 +930,67 @@ root `env~`, then its four `vd~`; no further refusal). Still refused, by name: t
 (a patch with no timing class: its timed plan, which a cut tick does not carry); a `vd~` whose signal reaches a unit when Pd
 runs its writer first or it runs in a canvas below a tick; `vsnapshot~`, `print~`, `bang~` (section 8).
 
+*BT5b5 (what a reblocked canvas takes from load time: the phase vocoder's `block~` and gain; the square-root classes).* One lift
+of libpd / pdlang mode; hvcc mode is untouched (the pass returns its patch as it is). The FFT corpus's phase-vocoder canvas
+(`clickstrings1` and `euclidean_patterns1`'s `pd pvoclooprandom/pd pddocpvoc`, Pd's I07) has an argument-less `block~` fed
+`[loadbang] -> [2048( -> [set $1 4(`, and the same `[2048(` into `[expr 2/(3*$f1)] -> [*~]` (right inlet).
+- **Pd's rule.** `block_set` (`src/d_ugen.c:169-216`, the `set` method's four `A_DEFFLOAT` atoms at `:351`) stores the size,
+  overlap, up-sampling and offset with DSP suspended, and the chain is built with them when DSP starts, so a `set` that only load
+  time sends is the canvas's creation arguments. Measured once by render (libpd, `harness/plibpd.py`): libpd's output and trace of
+  `p309a` (`[256( -> [set $1 1(`), `p309d` (a root `[; p309sz 256(` into `r p309sz -> [set $1 4(`) and `p309e` (`set` to `2048 4`
+  beside the `expr` chain) are byte for byte those of the same canvas with `block~ 256 1`, `block~ 256 4` and `block~ 2048 4`
+  written as arguments. A float into an unconnected signal inlet is that inlet's scalar, and into an argument binop's right
+  inlet its scalar: constant for the run when only load time sends it.
+- **What is built** (`lower/unit/loadfix.rs`, the first pass of `front_end_passes` after the bus-word drop, so every check that
+  reads a `block~`'s arguments sees them, `classes.rs` `pd_ordered_tab_class` among them). A box is *load-only* when nothing but
+  load time fires it: a `loadbang`, or a message box, `t`, `f`, `i`, `expr`, `+ - * /`, `s` or `r` with at least one load-only
+  source and every source load-only or dead (`unit/dead.rs`: a box with no GUI to fire it never sends); an `r NAME` through its
+  `s NAME` boxes and `;` messages to NAME, when no live GUI or other box sends to NAME. (1) A sub-canvas `block~` whose every
+  message source is load-only takes the last of its load-time messages, when each is `set` with up to four floats, as its
+  arguments, and its message connections are dropped. (2) In a canvas that is then a region, inlet 1 of a `*~ +~ -~ /~ max~
+  min~` whose every source is load-only (no signal) takes the last load-time float: as the box's argument when it has one, else
+  as a `sig~ C` wired into that inlet. (3) The load-only boxes of such a canvas left with no connection out are dropped. The
+  messages are the static loadbang schedule's (`control/sim.rs`): `ControlPlan::build` runs on the load-only boxes upstream of
+  the sinks, each sink's connections into a `print` of its own, each kept bus wired from its senders to its one kept receive
+  (the static schedule sends a patch with a receive to the run-time queue); a plan with any dispatch, timed plan or queue folds
+  nothing. Two kept receives of one name (their order is Pd's binding order) and a `;` message whose outlet or second part
+  also reaches a sink are not modelled. The region set (`region_signal_ok`) also takes `rsqrt~`, `q8_rsqrt~` and `q8_sqrt~`,
+  per-sample and stateless as at the root (`docs/STATUS.md` rows 86-87).
+- **Kept refusals**, each with a unit test (`lower/unit/loadfix_tests.rs`, both pd modes): a `set` from a host receive (`r pin`)
+  or through a clock (`del`) keeps the text of a message into the `block~`; a `set` fed by a load-only chain and a host receive
+  at once is not folded; a host float into a region's `*~` keeps `region.rs`'s "a float or message into `*~` ... inside the
+  reblocked canvas"; read-windows' live control (`bang~ -> f -> + 1`) keeps the `block~`'s refusal; a load-time float into a
+  root binop and every hvcc-mode patch come out of the pass unchanged. The folded shapes build the IR of their literal copy
+  (`block~ N O`, `*~ C`, `sig~ C`; a comment box in place of each dropped box), so they render its bits.
+- **Measured** (`blockunit-pd`, `p309` 9 rows, `harness/testdata/blockunit-cycle280`): set at load with overlap 1 and 4, through
+  `s` / `r` and a `;` message, the `expr` float into an argument-less `*~`, floats into `*~ 0.9` and `+~` of a literal canvas, a
+  `tabsend~` / `tabreceive~` pair in a set-at-load canvas: inf dB in both pd modes; `rsqrt~` / `q8_rsqrt~` / `q8_sqrt~` 146.71 dB
+  in both (the same chain on the root canvas measures 146.70: libpd.a's -ffast-math kernels); the phase vocoder's load chain
+  around `rfft~ -> rifft~` 328.86 dB libpd, 139.46 dB pdlang (`fft-float`); every trace line-exact.
+- **The corpus** (`harness/blockers.py`, libpd and pdlang mode give the same rows; I04-I07 with `-I` a copy of Pd's `extra/`). The
+  first refusal, and for I04-I07, whose first rows are the `output~` abstraction's `inlet~`, the first row of the FFT canvas:
+
+  | patch | before | after |
+  |---|---|---|
+  | `clickstrings1` | `tabsend~` (node 2097190) "inside a signal sub-patch ... not modelled for this class" (`pd_ordered_tab_class` saw no size) | `block~` (node 2097174) reblocks `bang~` (node 3145732) in `pd read-windows` |
+  | `euclidean_patterns1` | `tabsend~` (node 48234535), the same | `block~` (node 48234518) reblocks `bang~` (node 49283076) in `pd read-windows` |
+  | I04 `noisegate` | row 4: `tabsend~` (node 2097174) in `pd calculate-mask`, the same text | unchanged: the `set` is fed through a `floatatom` (no load-only class) |
+  | I05 `compressor`, I06 `timbre.stamp` | row 4: `block~` "a patch with a message-driven `tabwrite~` ..." | unchanged: the size passes a `floatatom` on its way to `s window-size` |
+  | I07 `phase.vocoder` | row 4: `block~` (node 1048600), the same text | unchanged: the size comes from a `[; window-size 2048 ...(` inside `pd fft-analysis`, which the control plan refuses on every route ("a message box with `;` remote messages inside a sub-patch") |
+
+  No corpus patch renders yet. `clickstrings1`'s rows after the first: read-windows' `line~`, two `tabread4~`, its `+` (a
+  float into a region box), then the `loadbang` into the canvas's `[2048(` (kept: it also feeds read-windows), both `tabsend~`
+  again (with that `[2048(` neutralised the `block~` has no size), the queue's `block~` text, `env~`, a queue `until` loop.
+- **The next blocker: live control in a region** (read-windows: `bang~ -> f`, `+`, `/`, `*`, `pack -> [$1, $2 $3( -> line~ ->
+  tabread4~`). What Pd runs once per region period, measured (libpd, `bang~ -> f -> + 1 -> print` inside a canvas and on the
+  root): in `block~ 256 1` the inner `bang~` prints at 1.333, 6.667, 12.000 ms ... (188 lines in 94 x 512 frames: once every
+  4 ticks, after the tick in which the canvas ran, the first after tick 0), in `block~ 256 4` once a tick (751 lines, the root's
+  count): a `bang~` fires as a clock at the start of the tick after each run of its canvas, so its chain runs between two runs and
+  what it sends a `line~` of the canvas takes effect from the next run. A region with live control is then the region of 2.4 whose
+  control cells (a `line~`'s target and ramp, a `tabread4~`'s table) are written by the run-time queue at the tick after each
+  run, with the canvas's own time base for every `line~` (`N` samples a run at the canvas's rate, the parent's times the overlap,
+  `src/d_ugen.c` 1143). That needs the queue's per-period dispatch and a region `line~`; neither is built here.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.

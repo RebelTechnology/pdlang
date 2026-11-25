@@ -30,14 +30,22 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
 /// These are the classes of a `switch~` canvas ([`SWITCH_SIGNAL_OK`]), the per-sample classes without state that
-/// `eval_node` lowers (`sqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the sample's index in the window
-/// ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a `tabreceive~` of the same canvas
-/// reads them ([`tab_rings`]); the resolver checks the shapes of both (`tabsig::pd_tabrecv`, `pd_tabsend`).
+/// `eval_node` lowers (`sqrt~`, `q8_sqrt~`, `rsqrt~`, `q8_rsqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the
+/// sample's index in the window ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a
+/// `tabreceive~` of the same canvas reads them ([`tab_rings`]); the resolver checks the shapes of both
+/// (`tabsig::pd_tabrecv`, `pd_tabsend`).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
             name,
-            "sqrt~" | "clip~" | "tabreceive~" | "tabsend~" | "expr~"
+            "sqrt~"
+                | "q8_sqrt~"
+                | "rsqrt~"
+                | "q8_rsqrt~"
+                | "clip~"
+                | "tabreceive~"
+                | "tabsend~"
+                | "expr~"
         )
 }
 
