@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 291
+Last updated: cycle 292
 
 ## Legend
 
@@ -555,6 +555,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makefilename` `set` among the constant `set <format>` boxes connected to it (libpd / pdlang): a format cell, each message dispatched | PASS |
 | A run-time send name (libpd / pdlang): a nameless `s` right inlet, a `;` target `$k`, a nameless `v` name inlet, a switch over bound names | PASS |
 | A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
+| `floatatom` `set` (libpd / pdlang) as Pd's gatom_set: the first atom stored (a symbol is 0), no output; an empty `set` does nothing | PASS |
+| A `set` into a plain `f`, a `floatatom` with neither a receive nor a send name, or an `nbx` (libpd / pdlang) | refused |
+| A `set` message box no path of which reaches a table object leaves `tabwrite~` / `tabreceive~` tables as they are (libpd / pdlang) | PASS |
 
 ## Rollup
 
