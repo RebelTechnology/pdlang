@@ -3159,8 +3159,11 @@ mod legacy {
                                 kind: NodeKind::Placeholder,
                                 name: other.to_string(),
                                 args: Vec::new(),
-                                // Cycle 51: a GUI atom's atoms too (its send / receive names).
-                                body: if matches!(other, "msg" | "floatatom" | "symbolatom") {
+                                // A GUI atom's atoms too (its send / receive names), a list box's included.
+                                body: if matches!(
+                                    other,
+                                    "msg" | "floatatom" | "symbolatom" | "listbox"
+                                ) {
                                     toks.iter().skip(4).map(|t| (*t).to_string()).collect()
                                 } else {
                                     Vec::new()

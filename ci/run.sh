@@ -390,7 +390,8 @@ cli_hygiene () {
   [ $rc -eq 0 ] || fail "CLI: --version exit $rc"
   [ -z "$(ls -A "$d")" ] || fail "CLI: --version wrote a file"
   echo "pdlang --version: exit 0 ($out)"
-  printf '#N canvas 0 0 450 300 12;\n#X obj 30 30 oscc~ 440;\n' > "$d/bad.pd"
+  # (connected: an unconnected box of an unknown class is dropped with a warning)
+  printf '#N canvas 0 0 450 300 12;\n#X obj 30 30 oscc~ 440;\n#X obj 30 60 dac~;\n#X connect 0 0 1 0;\n' > "$d/bad.pd"
   out=$(cd "$d" && "$BIN" bad.pd 2>"$errf"); rc=$?
   [ $rc -eq 1 ] || fail "CLI: a patch with an unknown class exit $rc (want 1)"
   [ -z "$out" ] || fail "CLI: a refused patch printed on stdout: $out"
@@ -1998,6 +1999,9 @@ tabsig_hv () {
 #   p306  extra words after a send / receive name, which Pd never reads and the pd modes drop with an `extra-arguments`
 #         warning: `s` / `send` / `r` / `receive` on the static schedule and on the run-time queue (a `del`, a `metro`
 #         counter), beside an `@hv_param` receive, and the signal buses `throw~` / `r~` / `receive~`
+#   p308  an unconnected, unnamed box with no effect without input beside a tone (`openpanel`, `key`, `pdcontrol`, `env~`,
+#         `vu`, `hdl`, `nbx`, a Pd 0.56 `floatatom`, `print~`, `sigmund~`; beside the run-time queue too): the pd modes drop
+#         one pdlang does not lower with a `dropped-box` warning
 VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes $HARNESS/testdata/mkfn-cycle198/probes $HARNESS/testdata/text-cycle199/probes $HARNESS/testdata/text-cycle200/probes $HARNESS/testdata/guialias-cycle202/probes $HARNESS/testdata/tabname-cycle204/probes $HARNESS/testdata/arrname-cycle205/probes $HARNESS/testdata/textname-cycle206/probes $HARNESS/testdata/nametrap-cycle207/probes $HARNESS/testdata/tabsigname-cycle208/probes $HARNESS/testdata/tabwsetrt-cycle209/probes $HARNESS/testdata/tabwsetrt-narrow-cycle210/probes $HARNESS/testdata/text-cycle216/probes $HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
