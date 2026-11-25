@@ -63,6 +63,11 @@ pub(crate) struct Options {
     /// `--ext-path=<dir>` / `--ext-path <dir>`: the folders searched for C external descriptors
     /// (`<class>.desc`), in command-line order, before the built-in ones.
     pub(crate) ext_path: Vec<String>,
+    /// `-fembed-files` / `-fno-embed-files`, the last one (default off): embed every sound file a load-time
+    /// `soundfiler read` names (docs/DESIGN-soundfiler.md section 6).
+    pub(crate) embed_all: bool,
+    /// `--embed-file=<file>`, in command-line order: embed the reads that find this file.
+    pub(crate) embed_files: Vec<String>,
     /// `-ffast-math` / `-ffinite-math-only`, the last of them and their `-fno-*` forms winning: the
     /// flag that turned it on, `None` = off. Its one effect: in hvcc mode the maxnum / minnum
     /// calls get `nnan` (C4, `pdlang_codegen::compile::mark_minmax_nnan`).
@@ -296,6 +301,12 @@ OPTIONS:
                           exact. Time (the queue's, line's, delays') stays double. hvcc mode is
                           single precision already:
                           single changes nothing there and double is an error.
+  --embed-file=<file>     Embed this sound file in the object for every soundfiler read at load
+                          whose file name finds it (the patch's folder, then each -I folder;
+                          libpd and pdlang mode). Repeatable.
+  -fembed-files           Embed every sound file a soundfiler reads at load. -fno-embed-files
+                          turns it off (the last flag wins). Without either, soundfiler is not
+                          built.
   --max-sample-rate=<hz>  Compile-time capacity of every delwrite~ table (default 96000;
                           48000 for thumbv7em).
   --symbol-prefix=<id>    Prepend <id> to the names of the entry points the object defines
@@ -371,6 +382,9 @@ const KNOWN: &[&str] = &[
     "--symbol-prefix=",
     "--text-line-cap=",
     "--ext-path=",
+    "--embed-file=",
+    "-fembed-files",
+    "-fno-embed-files",
     "-ffast-math",
     "-fno-fast-math",
     "-ffinite-math-only",
@@ -558,6 +572,27 @@ fn precision_double_error(mode: &str) -> UsageError {
 
 /// The value of `--text-line-cap=<n>` as a number: an integer in 1..=1024. The error is the clause
 /// after `invalid value '<n>' in '--text-line-cap'` (shared with the render commands' own parser).
+/// The embedding options of `-fembed-files` (`all`) and the `--embed-file=<file>`s, `None` when neither is given;
+/// an `--embed-file` that is no file is the error `no such file: '<file>'`.
+pub(crate) fn embed_of(
+    all: bool,
+    files: &[String],
+) -> Result<Option<pdlang_codegen::compile::Embed>, String> {
+    if !all && files.is_empty() {
+        return Ok(None);
+    }
+    for f in files {
+        if !std::path::Path::new(f).is_file() {
+            return Err(format!("no such file: '{}'", f));
+        }
+    }
+    Ok(Some(pdlang_codegen::compile::Embed {
+        all,
+        files: files.iter().map(std::path::PathBuf::from).collect(),
+        decode: super::soundfile::decode,
+    }))
+}
+
 pub(crate) fn text_line_cap_value(value: &str) -> Result<usize, String> {
     let n: usize = value.trim().parse().map_err(|e| format!("{}", e))?;
     if n == 0 || n > pdlang_control::control::TEXT_LINE_CAP_MAX {
@@ -617,6 +652,8 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
         include: Vec::new(),
         ext_path: Vec::new(),
+        embed_all: false,
+        embed_files: Vec::new(),
         finite_math: None,
         math_host: false,
         precision_flag: None,
@@ -650,6 +687,15 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-MD" => o.depfile = true,
             "-ffast-math" | "-ffinite-math-only" => o.finite_math = Some(a.to_string()),
             "-fno-fast-math" | "-fno-finite-math-only" => o.finite_math = None,
+            "-fembed-files" => o.embed_all = true,
+            "-fno-embed-files" => o.embed_all = false,
+            _ if a.starts_with("--embed-file=") => {
+                let v = &a["--embed-file=".len()..];
+                if v.is_empty() {
+                    return Err(err("argument to '--embed-file' is missing".to_string()));
+                }
+                o.embed_files.push(v.to_string());
+            }
             "-emit-header" | "--emit-header" => o.emit_header = Some(None),
             "-O0" | "-O1" | "-O2" | "-O3" => o.opt_level = Some(a.as_bytes()[2] - b'0'),
             "-o" => o.output = Some(sep_value("-o")?),

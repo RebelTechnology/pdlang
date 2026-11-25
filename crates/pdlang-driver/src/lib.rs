@@ -333,6 +333,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--embed-file=<file>`, `-fembed-files` / `-fno-embed-files`, anywhere in the argv, as the public driver.
+    let (args, embed) = match split_embed(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     let args = &args[..];
     let pd = match args.get(2) {
         Some(p) => p.clone(),
@@ -393,7 +401,9 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     };
     // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
     #[allow(clippy::result_large_err)]
-    let built = compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump));
+    let built = compile::with_embed(embed, || {
+        compile::with_ext_path(&ext_path, || compile::build(&ctx, &req, dump))
+    });
     let module = match built {
         Ok((m, _)) => m,
         Err(Failure::Load(pdtree::LoadError::Parse(e))) => {
@@ -467,6 +477,28 @@ fn split_text_line_cap(args: &[String]) -> Result<(Vec<String>, usize), String> 
         }
     }
     Ok((out, cap))
+}
+
+/// Strip every `--embed-file=<file>`, `-fembed-files` and `-fno-embed-files` from the argv (the last of the two flags
+/// wins); the embedding options they give, `None` without any. A missing `--embed-file` is a usage error.
+#[allow(clippy::type_complexity)]
+fn split_embed(
+    args: &[String],
+) -> Result<(Vec<String>, Option<pdlang_codegen::compile::Embed>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let (mut all, mut files) = (false, Vec::new());
+    for a in args {
+        match a.as_str() {
+            "-fembed-files" => all = true,
+            "-fno-embed-files" => all = false,
+            _ => match a.strip_prefix("--embed-file=") {
+                Some(f) => files.push(f.to_string()),
+                None => rest.push(a.clone()),
+            },
+        }
+    }
+    let e = driver::opts::embed_of(all, &files).map_err(|why| format!("pdlang: error: {}", why))?;
+    Ok((rest, e))
 }
 
 /// Strip every `--ext-path=<dir>` / `--ext-path <dir>` from the argv; the dirs in order. One with no value is a usage

@@ -1440,6 +1440,25 @@ impl<'a> QSim<'a> {
         if n.name == HV_PACK && self.p.compat.follows_pd() && pd_pack_has_sym_slot(n) {
             return self.pd_pack_q(node, n, inlet, msg, out, depth);
         }
+        if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
+            // An embedded `soundfiler read` (soundfiler.rs): Pd's posts, then the info list, then the frames, all
+            // constants. Only the init target (the load cascade) sends one a message.
+            if !self.init_gen {
+                return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
+            }
+            for (label, words) in rd.posts {
+                let atoms = words.into_iter().map(QAtom::Sym).collect();
+                self.push(out, QStmt::Print { label, atoms })?;
+            }
+            let mut info: Vec<QAtom> = rd
+                .info
+                .iter()
+                .map(|v| QAtom::F(QV::K(*v as f32)))
+                .collect();
+            info.push(QAtom::Sym(rd.endian));
+            self.emit(node, 1, &info, out, depth)?;
+            return self.emit(node, 0, &[QAtom::F(QV::K(rd.frames as f32))], out, depth);
+        }
         if n.kind == NodeKind::Placeholder {
             return self.send_msg_box(node, n, msg, out, depth);
         }
