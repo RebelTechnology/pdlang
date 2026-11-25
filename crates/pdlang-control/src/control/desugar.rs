@@ -2822,14 +2822,21 @@ pub(super) fn expand_values(
 /// (`Sim::lifted_input_refusal`).
 pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
     "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof", "ftom",
-    "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack",
+    "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack", "list",
 ];
+
+/// The `list` sub-selectors [`SIGNAL_LIFTED_VALUE_CLASSES`]'s `list` covers (`list store`, `list fromsymbol` and
+/// `list tosymbol` keep their refusal).
+const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim", "length"];
 
 /// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
 /// symbol case (and Pd's no-argument default case 0, which hvcc refuses) keeps its refusal. A `pack` / `unpack`
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
-/// symbol or pointer slot keeps its refusal.
-fn is_signal_lifted_value(n: &Node) -> bool {
+/// symbol or pointer slot keeps its refusal. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
+/// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
+/// prepend` with float arguments, `list split` with one float argument and `[list <float>...]` (Pd's `list_new`:
+/// `list append` with those arguments).
+fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
     if n.kind != NodeKind::Object || !SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str()) {
         return false;
     }
@@ -2841,6 +2848,17 @@ fn is_signal_lifted_value(n: &Node) -> bool {
             Arg::Num(_) => true,
             Arg::Sym(s) => s == "f" || s == "float",
         }),
+        "list" => {
+            let nums = |a: &[Arg]| a.iter().all(|x| matches!(x, Arg::Num(_)));
+            match n.args.as_slice() {
+                [] => true,
+                [Arg::Sym(s)] => SIGNAL_LIFTED_LIST_TYPES.contains(&s.as_str()),
+                [Arg::Sym(s), rest @ ..] if s == "append" || s == "prepend" => pd && nums(rest),
+                [Arg::Sym(s), Arg::Num(_)] if s == "split" => pd,
+                [Arg::Num(_), ..] => pd && nums(&n.args),
+                _ => false,
+            }
+        }
         _ => true,
     }
 }
@@ -2936,7 +2954,7 @@ pub(super) fn observable_values(
         }
         if !sig && (print || !fed) {
             ok.insert(n.index);
-        } else if lift && sig && is_signal_lifted_value(n) {
+        } else if lift && sig && is_signal_lifted_value(n, patch.compat.follows_pd()) {
             lifted.insert(n.index, seen);
         }
     }

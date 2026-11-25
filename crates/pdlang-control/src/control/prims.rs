@@ -503,8 +503,8 @@ pub(super) fn sym_of(a: &MAtom) -> Option<&str> {
     }
 }
 
-/// A `__list` node's stored list at creation: `cList_init`'s lone bang, or (`list prepend` in the pd modes, Pd's
-/// `list_prepend_new`) the creation atoms after the type.
+/// A `__list` node's stored list at creation: `cList_init`'s lone bang, or (in the pd modes, Pd's
+/// `list_prepend_new` / `list_append_new`, and `list_split_new`'s split point) the creation atoms after the type.
 pub(super) fn list_initial(args: &[Arg]) -> Vec<MAtom> {
     let atoms: Vec<MAtom> = args
         .iter()
