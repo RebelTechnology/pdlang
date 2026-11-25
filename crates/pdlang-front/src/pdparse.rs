@@ -704,7 +704,7 @@ pub const SIG_LET_OUT: &str = "@let outlet~";
 /// Cycle 62: the `outlet~` of a sub-patch that holds NO signal object: hvcc leaves such a sub-graph
 /// out of the parent's signal order ([V14] `HeavyGraph.does_process_signal`), so its outlet buffers
 /// stay hvcc's ZERO buffer. Kept as its own class so the lowering refuses any use of it (never
-/// lowered as silence).
+/// lowered as silence). hvcc mode only: Pd runs such a sub-patch, so the pd modes keep a [`SIG_LET_OUT`].
 pub const SIG_LET_ZERO: &str = "@let outlet~ zero";
 
 /// Cycle 62: one of the S5 kept signal lets.
@@ -731,7 +731,8 @@ pub const SIG_LET_INNER_INLET: usize = 1;
 ///   the parent's connections into the `__graph` inlet, folded in the parent, and the child's
 ///   connections into the `__outlet`, folded in the child, as hvcc's `cascade_expansion` does [V10] —
 ///   and the let passes its value through [V12]. An edge into an `inlet~` object from inside its own
-///   canvas moves to [`SIG_LET_INNER_INLET`] (refused by the lowering).
+///   canvas moves to [`SIG_LET_INNER_INLET`] (refused by the lowering in hvcc mode; the pd modes read it as
+///   Pd does, [`pd_sig_let_messages`]).
 /// * An `inlet~` with NO parent connection: hvcc removes its inner connections
 ///   (`_remove_unused_inlet_connections`, [V7]); it is dropped with them. With `pd` (libpd / pdlang
 ///   mode) one that a box inside its own canvas feeds is kept: Pd's `inlet~` then carries the float

@@ -3470,9 +3470,10 @@ fn resolve_cyclone(
 /// Cycle 62 (B72 = B-OP3 S5): a kept sub-patch `inlet~` / `outlet~` is a buffer pass-through
 /// (hvcc's `__graph` let, quotes sigsub-cycle62 [V12]): its value is its OWN inlet list folded
 /// as hvcc's `cascade_expansion` does ([V10]; the parent's connections into a sub-patch inlet,
-/// the child's into an outlet), no arithmetic of its own. Every shape hvcc gives its zero
-/// buffer, and every message through a let, is refused before lowering
-/// (`control::check_sig_subpatch`). `resolve_edge`'s arm for outlet 0 of a let.
+/// the child's into an outlet), no arithmetic of its own. In hvcc mode every shape hvcc gives its
+/// zero buffer, and every message through a let, is refused before lowering
+/// (`control::check_sig_subpatch`); the pd modes' messages are rewritten by the front end
+/// (`pdparse::pd_sig_let_messages`). `resolve_edge`'s arm for outlet 0 of a let.
 fn resolve_sig_let(
     patch: &Patch,
     src: &pdparse::Node,
@@ -3518,8 +3519,8 @@ fn resolve_sig_let(
             return Ok(Signal::UnitOut(block, port));
         }
     }
-    // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (Pd's
-    // `voutlet` adds nothing to an output signal it zeroes each block).
+    // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (measured
+    // equal to libpd: probe p311h, harness/testdata/delreadtime-cycle286).
     if patch.compat.follows_pd()
         && n == pdparse::SIG_LET_OUT
         && !patch.edges.iter().any(|e| e.dst_node == src.index)

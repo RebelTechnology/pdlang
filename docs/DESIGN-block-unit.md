@@ -991,6 +991,50 @@ of libpd / pdlang mode; hvcc mode is untouched (the pass returns its patch as it
   run, with the canvas's own time base for every `line~` (`N` samples a run at the canvas's rate, the parent's times the overlap,
   `src/d_ugen.c` 1143). That needs the queue's per-period dispatch and a region `line~`; neither is built here.
 
+*BT5b6 (Pd's own `extra/output~.pd`: messages into a signal sub-patch's inlet, a straight and an empty `outlet~`).* Every Pd
+docs example I03-I07 and J09 ends in `output~`, and its three shapes were the first refusals of all six. Lifted in libpd and
+pdlang mode; hvcc mode keeps every S5 refusal (no text or IR change).
+- **Pd's rule** (src/m_obj.c `inlet_float`, `inlet_list`, `inlet_fwd`; src/g_io.c `vinlet_fwd`, `vinlet_newsig`; src/d_ugen.c
+  fills an unconnected signal inlet from its scalar each block). A float into a sub-patch's signal inlet (a one-float list too)
+  stores the inlet's scalar, the constant the inlet carries while no signal is connected to it; with a signal connected nothing
+  reads it. Any other message (a bang, a symbol, a list of two or more atoms, any selector) goes to the `inlet~` object's
+  `fwd` method, whose right outlet sends it on unchanged. The `inlet~` object's own inlet forwards to the canvas inlet, so a
+  message into it from inside its canvas is the same.
+- **Built** (`pdparse::pd_sig_let_messages`, run by the front end after the S5 flattening in the pd modes). Each kept `inlet~`'s
+  message sources are read at compile time: a message box by its words (`pdparse::msg_box_let_kind`), `loadbang`, `bng`,
+  `bang` and an all-bang `trigger` send no float, an `inlet~`'s right outlet never does, any other source may send both. A
+  float source becomes an edge into the let, and the let, when no signal reaches it, a `sig~ 0` (its scalar starts at 0, the
+  last float wins on the static schedule and on the run-time queue, the existing `sig~` cells); with a signal connected the
+  float edge goes. A source that sends no float is wired, in place, to every receiver of the right outlet, in file order, and
+  the outlet's edges go. A source that may send both into a let whose right outlet is connected is refused by name
+  (`SIGSUB_PD_MIXED_MESSAGE_REFUSAL`). The S5 splice keeps an `inlet~` its parent does not feed when a box inside feeds it
+  (output~'s right inlet: `[loadbang] -> [10000(`); a sub-patch with no signal object keeps a plain `outlet~` (Pd runs it);
+  an `outlet~` with nothing connected inside is the constant 0 (`resolve_sig_let`; measured equal to libpd, p311h).
+- **Probes** p311a-k (`harness/testdata/delreadtime-cycle286`): a float with and without a signal connected, a float into the
+  `inlet~` from inside at load, `level 0.5` / a bang / a symbol out of the right outlet into a `route` (behind a `metro`: the
+  static schedule does not lower `route`), a straight `inlet~ -> outlet~`, an empty `outlet~`, output~'s `pd switch` with a
+  float and with a signal in its right inlet, output~'s two-inlet front. All 11 are inf dB and line-exact vs libpd in both pd
+  modes. The release irdiffs vs the base lift one row besides them, `p86_sh07` (a float into a sub-patch inlet that a `sig~`
+  feeds: dropped, as Pd does), >= 90 dB and line-exact vs libpd in both modes.
+- **The corpus** (`harness/blockers.py`, `-I` a copy of Pd's `extra/`, each patch with `[loadbang] -> [level 1(` into its
+  root `output~`; libpd and pdlang mode give the same rows):
+
+  | patch | first refusal before | first refusal after |
+  |---|---|---|
+  | I03L `resynthesis` | `inlet~` (node 4194307) "a message through a signal sub-patch's `inlet~`" | `listbox` (node 8388621) in output~'s `pd color` |
+  | I05L `compressor` | `inlet~` (node 3145731), the same | `block~` (node 1048603) "a patch with a message-driven `tabwrite~` ..." |
+  | J09L `bandlimited` | `inlet~` (node 2097155), the same | `listbox` (node 6291469) in output~'s `pd color` |
+
+  The two `listbox` boxes are the display chain another lift drops. With them turned into comments, I03L and J09L stop at
+  the same next refusal: `@hv __var` (inside the `floatatom` of output~'s volume display) "a symbol stored by a value object
+  ... is not lowered by the run-time queue". Before this part the `level` message never reached `pd set-gain`; now it does,
+  and set-gain's `[set $1( -> [s $0-number-set]` into the `floatatom` (which only sets its display) is the run-time queue's
+  value-object refusal (`control/qsim.rs`). I03L goes to the queue because its Hann-window `tabwrite~` takes messages.
+  With the `floatatom` turned into a comment too (its receive takes only `set`, so it never sends: Pd-equivalent for the
+  audio), `dev queue-diag` says `queue: OK` and I03L stops at the FFT canvas itself: `*~` (node 1048580) "has no scalar arg
+  and no signal on inlet 1: `tabreceive~`" in `pd fft-analysis` (`block~ 512 4`), an overlapped region's `tabreceive~` into a
+  `*~`. No corpus patch renders yet.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
