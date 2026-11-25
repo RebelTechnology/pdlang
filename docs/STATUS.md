@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 293
+Last updated: cycle 294
 
 ## Legend
 
@@ -189,6 +189,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `array` (`define` `size` `set` `sum` `get` `max` `min` `quantile` `random`) | table declaration, reads and writes | subset | pd only | pd only |
 | `text` (`define` `d` `get` `size` `tolist` `search` `sequence` `set` `insert` `delete`) | text buffer | subset | pd only | pd only |
 | `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
+| `soundfiler` | `soundfiler read` at load, the file embedded at compile time (`--embed-file`, `-fembed-files`) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `poly` | MIDI voice allocator (hvcc mode: hvcc's libs/pd/poly.pd; libpd / pdlang mode: Pd's, at most 16 voices) | subset | trace | trace |
@@ -562,6 +563,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `nbx` `set` (libpd / pdlang, a named `nbx`) as Pd's my_numbox_set: the float stored, no output, atoms after it not read | PASS |
 | A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, or a `set` with no float into an `nbx` (libpd / pdlang) | refused |
 | A `set` message box no path of which reaches a table object leaves `tabwrite~` / `tabreceive~` tables as they are (libpd / pdlang) | PASS |
+| `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
+| `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
 
 ## Rollup
 
@@ -570,7 +573,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 89 of 90 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 140 of 143 listed |
+| Control objects whose Parser cell is not `none` | 141 of 144 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |

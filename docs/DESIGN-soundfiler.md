@@ -375,12 +375,51 @@ line-exact with libpd through `plibpd.py` (B4-B6 and B13-B14 as the section 5 re
 (5) a patch with no soundfiler is unchanged (irdiff both pd modes `differing-outside-new=0`);
 (6) hvcc mode unchanged.
 
+As built, step 1 differs from the plan above in three points. The search is the root file's folder, then each `-I`
+folder in order; a `soundfiler` inside an abstraction instance is refused by name ("embedding a read inside an
+abstraction is not built"), and `declare -path` and the abstraction folders come with step 2. The `-MD` entries of
+embedded files move to step 2 too. And the read's name comes from a small model of the load cascade
+(`control/soundfiler.rs`, `load_reads`: `loadbang`, message boxes with their `$N` and `;` parts, `trigger`, `route`,
+`pack`, `symbol`, `send` / `receive`), run on the loaded patch before the lowering, so a corpus chain resolves on
+either route. The compile then does Pd's read at compile time: each table the read writes becomes its `#X array`
+with the read's size and points (so every reader sees a table nothing writes), the `soundfiler` becomes a load-time
+source of constants (Pd's posts as `print` lines, the info list, the frames), and a message box whose only targets
+are embedded soundfilers sends a bang. Neither route needs a change of its own beyond that source. Two limits
+follow: a control reader that reads the table at load before the read sees the read's points (Pd's sees the old
+ones; not checked yet), and a table another object writes keeps that writer's refusal (no ctx block filled from the
+constant yet). A soundfiler that
+may get a message after load (a receive the host can send to, a timing object, a GUI box with a receive name) is
+refused by name.
+
+**Step 1 result.** The `psf_*` probes through `harness/plibpd.py --pdlang-arg=-fembed-files`, in libpd and pdlang
+mode alike: `traces 16 line-exact, 2 differ`, 4 refused (evidence
+`.10km/evidence/cycle294-worker1-zw8emizm/plibpd_{libpd,pdlang}.log`). Line-exact: every row of B1-B5, B7, B9-B13
+and `psf_play` (inf dB). The two that differ are Pd's posts pdlang does not make: `psf_difflen`'s `arrays have
+different lengths, resizing...` (B8; a console line with no label, which a `print` line cannot be) and
+`psf_resize_up`'s `verbose(2)` line (B18, not modelled, section 5). Refused by name: `psf_nosuchtable` (B6),
+`psf_usage` (B14), `psf_reread` (B16, a read at run time) and `psf_corpus_shape` (the static schedule's `symbol`
+with a symbol argument, a Sim gap; its queue form `psf_play`, the same chain into a `tabread4~`, renders). The audible probe
+`harness/testdata/soundfiler-embed/p317_play` is inf dB in both modes. I05L with `-fembed-files` and `-I` Pd's
+`extra/` (`blockers.py`, both pd modes, the same six rows): (1) `expr` (node 1048590) live control in the reblocked
+region; (2) `tabread4~` (node 2097156) over `1001-sample`, which `s 1001-sample` (node 11534359, the recorder's
+`resize`) sends a message to; (3)-(4) the Hann table's writer sorted before its reader (B112 (a)); (5) `tabwrite~`
+(node 11534358), the recorder; (6) `block~` (no `adc~` with a block unit). No `soundfiler` row: the read embeds
+`../sound/bell.aiff` (169735 frames, 678940 bytes). The first refusal after `expr` is the recorder's `resize`.
+The recorder chain (`samplerate~ -> [* 2] -> [resize $1( -> [s $0-sample]` and the `tabwrite~`, fed only by the
+root `bng` that nothing feeds) is not dropped by the `never-fires` pass: a chain is dropped only when it holds a box
+the class check refuses, and `tabwrite~`, `samplerate~` and `s` all pass it; `tabwrite~` and a send to a table name
+are not counted as reactive boxes either, so the fixpoint keeps them live. Step 2 (or a never-fires change) needs
+to count a table writer whose every control input is dead as dead, or make the writer checks of `control/prims.rs`
+and `lower/eval/tabsig.rs` skip it; step 3 then needs I04's and I06's two-table and I07's `; read-sample` reads,
+which the model already follows.
+
 **Step 2: host-loaded reads (seam, about 150).** Owned: the import and the `pdlang_load_result` in the ctx module
 (`lower/` host imports, `-emit-header`), the run-time table block and length word (`lower/rt.rs`, queue init),
 `tabread4~`'s length-word read, the dispatch targets of section 4 (`control/build_queue.rs`), the order refusal,
 `--max-soundfile-frames`, `examples/host-c/pdlang_soundfile.c` (new) and a stub, `harness/pdlang_param_shim.c` plus
 `harness/plibpd.py` (`PDLANG_FILE_DIR`, the link object), the rows `harness/testdata/soundfiler-pd/`, DESIGN-compat.md's
 `soundfile-cap` row, STATE-ABI.md's section. DoD:
+(0) from step 1: the `-MD` entries of embedded files, and the search's `declare -path` and abstraction folders;
 (1) the same rows without embedding, line-exact and inf dB with libpd (`psf_play`);
 (2) I05L renders on the host route at >= 90 dB with libpd, or its next refusal is named;
 (3) a module without a host read is byte-identical (no import);
