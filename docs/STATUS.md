@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 288
+Last updated: cycle 290
 
 ## Legend
 
@@ -192,10 +192,11 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
 | `poly` | MIDI voice allocator (hvcc mode: hvcc's libs/pd/poly.pd; libpd / pdlang mode: Pd's, at most 16 voices) | subset | trace | trace |
-| `tgl` | toggle | subset | trace | trace |
-| `bng` | bang GUI | subset | trace | trace |
-| `floatatom` | number box | subset | trace | trace |
-| `symbolatom` | symbol box | subset | trace | trace |
+| `tgl` | toggle; a receive name with no in-patch sender is host input | subset | trace | trace |
+| `bng` | bang GUI; a receive name with no in-patch sender is host input | subset | trace | trace |
+| `floatatom` | number box; a receive name with no in-patch sender is host input | subset | trace | trace |
+| `symbolatom` | symbol box; a receive name nothing sends to never fires (the host sends floats only) | subset | trace | trace |
+| `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only) | subset | pd only | pd only |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | subset | trace | trace |
 | `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
@@ -559,7 +560,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 89 of 90 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 139 of 142 listed |
+| Control objects whose Parser cell is not `none` | 140 of 143 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace) | 13 of 13 |
