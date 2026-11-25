@@ -370,9 +370,8 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
             .filter_map(pdlang_control::control::ext_class)
             .find(|d| d.setup == setup)
     };
-    // A class loaded from `--ext-path`: the user links its own C, unless `externals/build.sh` builds it into
-    // libpdlang_ext.a (the cyclone classes of `externals/descriptors/` until they leave the core), which the compiler
-    // cannot tell from the descriptor.
+    // A class loaded from `--ext-path`: libpdlang_ext.a holds the built-in classes only, so the user links the
+    // class's own C (its library's build, or the source compiled by hand).
     let loaded = |setup: &str| class_of(setup).is_some_and(|d| !d.is_built_in());
     let mut h = String::from("/* C externals. The patch uses these classes:\n");
     for s in setups {
@@ -389,11 +388,11 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
         }
     }
     h.push_str(&format!(
-        " * The object defines neither the shim's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the shim and the C of every class pdlang lowers (docs/USER-GUIDE.md, \"C externals\").\n",
+        " * The object defines neither the shim's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the shim and the C of the built-in classes (docs/USER-GUIDE.md, \"C externals\").\n",
         ext_build_target(triple)
     ));
     if setups.iter().any(|s| loaded(s)) {
-        h.push_str(" * A class loaded from --ext-path is in that library only when `sh externals/build.sh classes` lists it: otherwise\n * compile its own C (the library named above) with -DPD and -I externals/include, and link it too (docs/USER-GUIDE.md,\n * \"Your own external\").\n");
+        h.push_str(" * A class loaded from --ext-path is not in that library: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
     }
     h.push_str(" * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n");
     h.push_str("/* libpdlang_ext.a defines these: the object calls them. */\n\n");
@@ -411,7 +410,7 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
     let own: Vec<&String> = setups.iter().filter(|s| loaded(s)).collect();
     if !own.is_empty() {
         h.push_str(
-            "/* The setup functions of the classes loaded from --ext-path (their own C, or libpdlang_ext.a for a class\n   externals/build.sh builds). */\n\n",
+            "/* The setup functions of the classes loaded from --ext-path (their own C). */\n\n",
         );
         for s in own {
             h.push_str(&format!("void {}(void);\n", s));

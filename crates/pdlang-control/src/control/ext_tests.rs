@@ -651,7 +651,7 @@ fn a_bad_inlet_scalars_line_is_refused_naming_the_entry() {
 }
 
 /// Every committed descriptor, read from the repository at test time (not the embedded ones): (class, text), by file name.
-/// Parsed only, never registered: a check of the files `externals/build.sh` builds, which leaves with the cyclone ones.
+/// Parsed only, never registered: a check of the files `externals/build.sh` builds.
 fn committed_descriptors() -> Vec<(String, String)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
@@ -675,42 +675,13 @@ fn with_sends(class: &str, line: &str) -> Result<ExtClass, String> {
 }
 
 /// The most messages one call sends, per control class: what `harness/ext_descgen.py` measures (`None`: a count that depends
-/// on the state the object holds). `split` sends from one of its two outlets on each call, and its bound adds both.
-const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 28] = [
-    ("accum", Some(1)),
-    ("acos", Some(1)),
-    ("acosh", Some(1)),
-    ("asin", Some(1)),
-    ("asinh", Some(1)),
-    ("atanh", Some(1)),
-    ("cartopol", Some(2)),
-    ("choice", Some(1)),
-    ("cosh", Some(1)),
-    ("flush", None),
-    ("linedrive", Some(1)),
-    ("listfunnel", None),
-    ("maximum", Some(2)),
-    ("mean", Some(2)),
-    ("midiflush", None),
-    ("midiformat", Some(3)),
-    ("minimum", Some(2)),
-    ("peak", Some(3)),
-    ("poltocar", Some(2)),
-    ("rdiv", Some(1)),
-    ("rminus", Some(1)),
-    ("scale", Some(1)),
-    ("sinh", Some(1)),
-    ("split", Some(2)),
-    ("trough", Some(3)),
-    ("xbendout", Some(3)),
-    ("xbendout2", Some(3)),
-    ("xnoteout", Some(3)),
-];
+/// on the state the object holds).
+const CONTROL_MESSAGES_PER_CALL: [(&str, Option<u32>); 1] = [("choice", Some(1))];
 
 #[test]
 fn every_committed_descriptor_parses_and_the_control_classes_state_their_sends() {
     let all = committed_descriptors();
-    assert_eq!(all.len(), 68);
+    assert_eq!(all.len(), 3);
     let mut control = Vec::new();
     for (stem, text) in &all {
         let c = parse_descriptor(text).unwrap_or_else(|e| panic!("{}.desc: {}", stem, e));

@@ -2103,9 +2103,7 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         assert!(h.contains("libpdlang_ext.a"), "{}", h);
         assert!(h.contains(build), "{}", h);
         assert!(
-            h.contains(
-                "A class loaded from --ext-path is in that library only when `sh externals/build.sh classes` lists it"
-            ),
+            h.contains("A class loaded from --ext-path is not in that library: link its own C too"),
             "{}",
             h
         );
@@ -2116,8 +2114,8 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         );
         assert!(
             h.contains(
-                "/* The setup functions of the classes loaded from --ext-path (their own C, or libpdlang_ext.a for a \
-                 class\n   externals/build.sh builds). */\n\nvoid pfxavg_tilde_setup(void);\n"
+                "/* The setup functions of the classes loaded from --ext-path (their own C). */\n\nvoid \
+                 pfxavg_tilde_setup(void);\n"
             ),
             "{}",
             h

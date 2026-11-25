@@ -24,8 +24,7 @@
 //! * a message that is not a bang, a float, a list of floats or a message of a class method with float arguments (a
 //!   symbol, `anything`, a run-time symbol) is refused naming the class ([`PD_EXT_MSG_REFUSAL`]);
 //! * a list of two or more floats into a class that sends a list as long as the one it got (a `list` method and a
-//!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]), and so is a message of a method in
-//!   `UNLOWERED_METHODS` (`scale`'s `classic`, [`PD_EXT_METHOD_REFUSAL`]);
+//!   `c:list1` outlet: `scale`) is refused ([`PD_EXT_LONG_LIST_REFUSAL`]);
 //! * a feedback path from an outlet back into the same instance is refused ([`PD_EXT_REENTER_REFUSAL`]): Pd recurses
 //!   until its stack limit, a dispatch program cannot follow it;
 //! * a message into an inlet past the first is a method call only where the inlet forwards a selector (`peakamp~`'s
@@ -67,14 +66,6 @@ pub(crate) const PD_EXT_LONG_LIST_REFUSAL: &str =
     "a list of two or more floats into a C external that sends a list as long as the one it got \
      (`scale` scales every float of a list) is not lowered in libpd / pdlang mode: only a float, a bang and a list \
      of one float are";
-/// A message of a method of a class the queue does not call.
-pub(crate) const PD_EXT_METHOD_REFUSAL: &str =
-    "a message of a C external's method that is not lowered (`scale`'s `classic`, which switches \
-     it to another formula) is not lowered in libpd / pdlang mode";
-/// The methods of a described class the queue refuses to call, as (class, selector): the message is refused at build
-/// time with [`PD_EXT_METHOD_REFUSAL`]. `scale`'s `classic` selects a formula the descriptor's one-atom outlet and the
-/// rows against libpd do not cover.
-const UNLOWERED_METHODS: [(&str, &str); 1] = [("scale", "classic")];
 /// The most floats one call of a C external carries: the shim's call buffer holds this many (`pdlang_ext_call_f`), which is
 /// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
 /// externals/shim/pdshim.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
@@ -382,9 +373,6 @@ pub(crate) fn resolve_ext_msg(
                 "list" => list(fs),
                 "bang" if fs.is_empty() => bang(),
                 "float" if fs.len() == 1 => float(fs[0].clone()),
-                s if UNLOWERED_METHODS.contains(&(cls.name.as_str(), s)) => {
-                    Err(PD_EXT_METHOD_REFUSAL)
-                }
                 s => match method_index(cls, s) {
                     Some(m) if !SLOTS.contains(&s) => Ok(Some((m, fs))),
                     _ => Err(PD_EXT_MSG_REFUSAL),
