@@ -1741,9 +1741,7 @@ impl<'a> QSim<'a> {
         match args.first() {
             None => Ok(()),
             Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
-            Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => {
-                self.push(out, QStmt::Store(c, QV::K(0.0)))
-            }
+            Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => self.push(out, QStmt::Store(c, QV::K(0.0))),
             Some(QAtom::Bang) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
         }
     }
@@ -5267,3 +5265,7 @@ impl<'a> QSim<'a> {
         self.emit(node, 0, &[QAtom::F(v)], out, depth)
     }
 }
+
+#[cfg(test)]
+#[path = "atomset_cycle292_tests.rs"]
+mod atomset_cycle292_tests;

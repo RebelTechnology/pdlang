@@ -280,7 +280,7 @@ fn writable_or_unsized_tables_are_refused() {
         ("#X obj 0 0 s t;\n", "`s` sends a message to it"),
         ("#X obj 0 0 s;\n", "`s` names its receiver at run time"),
         (
-            "#X obj 0 0 tabwrite other;\n#X msg 0 0 set t2;\n",
+            "#X obj 0 0 tabwrite other;\n#X msg 0 0 set t2;\n#X connect 5 0 4 0;\n",
             "a `set` message box may point",
         ),
         (

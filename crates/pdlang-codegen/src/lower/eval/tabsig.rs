@@ -1608,10 +1608,11 @@ pub(in crate::lower) fn loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
 /// Vanilla control classes that output nothing of a `set` message (none has a `set` or `anything` method: Pd posts
 /// "no method for 'set'"; a `floatatom`, an `f` here, stores the value and outputs nothing, `gatom_set`).
 const SET_STOPPERS: &[&str] = &[
-    "f", "float", "int", "i", "+", "-", "*", "/", "pow", "max", "min", "==", "!=", ">", "<", ">=", "<=", "&&",
-    "||", "&", "|", "<<", ">>", "%", "mod", "div", "clip", "moses", "mtof", "ftom", "dbtorms", "rmstodb",
-    "powtodb", "dbtopow", "sqrt", "abs", "exp", "log", "wrap", "sin", "cos", "tan", "atan", "atan2", "line",
-    "line~", "vline~", "sig~", "metro", "del", "delay", "random", "change", "swap",
+    "f", "float", "int", "i", "+", "-", "*", "/", "pow", "max", "min", "==", "!=", ">", "<", ">=",
+    "<=", "&&", "||", "&", "|", "<<", ">>", "%", "mod", "div", "clip", "moses", "mtof", "ftom",
+    "dbtorms", "rmstodb", "powtodb", "dbtopow", "sqrt", "abs", "exp", "log", "wrap", "sin", "cos",
+    "tan", "atan", "atan2", "line", "line~", "vline~", "sig~", "metro", "del", "delay", "random",
+    "change", "swap",
 ];
 
 /// Whether the messages of the `set` message box `m` may reach a table object (a writer, or a reader a `set`
@@ -1660,7 +1661,7 @@ fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
             }
             if matches!(nm, "s" | "send") {
                 let name = match n.args.as_slice() {
-                    [Arg::Sym(s)] => s.as_str(),
+                    [Arg::Sym(s)] if !s.contains('$') => s.as_str(),
                     _ => return true,
                 };
                 if patch
@@ -4670,3 +4671,7 @@ mod tabsend_cycle240_tests;
 #[cfg(test)]
 #[path = "tabrecv_written_tests.rs"]
 mod tabrecv_written_tests;
+
+#[cfg(test)]
+#[path = "setreach_cycle292_tests.rs"]
+mod setreach_cycle292_tests;
