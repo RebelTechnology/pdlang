@@ -1,0 +1,514 @@
+//! What a reblocked canvas takes from load time, in libpd / pdlang mode (docs/DESIGN-block-unit.md, BT5b5).
+//!
+//! Pd stores a `set N O U F` into a `block~` with DSP suspended (`block_set`, `src/d_ugen.c:169-216` at f009fd8d, the
+//! method's four `A_DEFFLOAT` atoms, `:351`) and builds the chain with that size when DSP starts, so a `set` that only
+//! load time sends is the same as those creation arguments. A float that only load time sends into a signal object's
+//! scalar inlet is likewise that inlet's constant for the whole run. [`fold`] writes both into the patch before any
+//! check reads it:
+//!
+//! - a `block~` of a sub-canvas whose every message source is load-only ([`load_only`]) and whose messages at load (the
+//!   static loadbang schedule's, [`load_messages`]) are all `set` with up to four float atoms takes the last one's atoms
+//!   as its arguments, and its message connections are dropped;
+//! - in a canvas that is then a region ([`is_region_block`]), the inlet 1 of a vanilla signal binop ([`FOLD_BINOPS`])
+//!   whose every connection comes from a load-only box, no signal among them, and whose messages at load are all single
+//!   floats takes the last one: as the box's argument when it has one (its right inlet is then Pd's scalar), else as a
+//!   `sig~ C` wired into that signal inlet (Pd's scalar of an unconnected signal inlet);
+//! - a load-only box of such a canvas left with no connection out (and no send whose receivers stay) is dropped with
+//!   its connections, so the region check sees no control of it there.
+//!
+//! A box is load-only when nothing but load time fires it: a `loadbang`, or a box of [`LOAD_CLASSES`] with at least one
+//! source whose every source is load-only (for an `r NAME`, the `s NAME` boxes and `;` messages to NAME, of which the
+//! patch must have one). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
+//! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
+
+use super::dead::dead_nodes;
+use super::region::{canvas_of, is_region_block, strictly_within};
+use pdlang_control::control::{warn, ControlPlan, CtlOp, MAtom};
+use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// The control classes a load-only chain may pass through (besides `loadbang`, its root, and `msg`): each sends only
+/// when a message reaches it, and what it sends is a function of the messages it got.
+const LOAD_CLASSES: &[&str] = &[
+    "t", "trigger", "f", "float", "i", "int", "expr", "+", "-", "*", "/", "s", "send", "r",
+    "receive",
+];
+
+/// The signal binops whose inlet 1 takes a load-time float as its constant: Pd's scalar inlet when the box has an
+/// argument, else a signal inlet whose unconnected scalar the float sets (`src/d_arithmetic.c`).
+pub(in crate::lower) const FOLD_BINOPS: &[&str] = &["*~", "+~", "-~", "/~", "max~", "min~"];
+
+fn is_msg(n: &Node) -> bool {
+    n.kind == NodeKind::Placeholder && n.name == "msg"
+}
+
+fn is_send(n: &Node) -> bool {
+    n.kind == NodeKind::Object && matches!(n.name.as_str(), "s" | "send")
+}
+
+fn is_recv(n: &Node) -> bool {
+    n.kind == NodeKind::Object && matches!(n.name.as_str(), "r" | "receive")
+}
+
+/// The one plain name of an `s` / `r` box (`None`: no name, a number or more than one argument).
+fn bus(n: &Node) -> Option<&str> {
+    match n.args.as_slice() {
+        [Arg::Sym(s)] => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// The receiver names of a message box's `;` parts (Pd's `\;`: the first atom after each is the name).
+fn remote_names(n: &Node) -> Vec<String> {
+    let s = n.body.join(" ");
+    s.split("\\;")
+        .skip(1)
+        .filter_map(|part| part.split_whitespace().next().map(str::to_string))
+        .collect()
+}
+
+/// The boxes that send to a receive of name `nm`.
+fn senders<'a>(p: &'a Patch, nm: &str) -> Vec<&'a Node> {
+    p.nodes
+        .iter()
+        .filter(|n| {
+            (is_send(n) && bus(n) == Some(nm))
+                || (is_msg(n) && remote_names(n).iter().any(|r| r == nm))
+        })
+        .collect()
+}
+
+/// The boxes that receive what `n` sends by name (its `s` name, its `;` parts).
+fn receivers<'a>(p: &'a Patch, n: &Node) -> Vec<&'a Node> {
+    let names: Vec<String> = if is_send(n) {
+        bus(n).map(|s| vec![s.to_string()]).unwrap_or_default()
+    } else if is_msg(n) {
+        remote_names(n)
+    } else {
+        Vec::new()
+    };
+    p.nodes
+        .iter()
+        .filter(|r| is_recv(r) && bus(r).is_some_and(|b| names.iter().any(|x| x == b)))
+        .collect()
+}
+
+/// Can box `n`, which is no `s` / `r` / message box, send to the name `nm`? A floatatom, symbolatom or listbox by its
+/// send name; any other box (an IEM GUI, a sequencer) whenever one of its atoms is the name.
+fn other_sender(n: &Node, nm: &str) -> bool {
+    match n.kind {
+        NodeKind::Placeholder
+            if matches!(n.name.as_str(), "floatatom" | "symbolatom" | "listbox") =>
+        {
+            n.body.get(6).is_some_and(|t| t == nm)
+        }
+        NodeKind::Placeholder => false,
+        NodeKind::Object => {
+            !is_recv(n) && !is_send(n) && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == nm))
+        }
+    }
+}
+
+/// The boxes nothing but load time fires (the least fixpoint of the rule in the module text, so a loop is never one).
+/// A source that can never send ([`dead_nodes`]: no GUI fires a compiled patch's box) does not count against a box,
+/// but each box needs one load-only source.
+pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
+    let dead = dead_nodes(p);
+    let mut srcs: HashMap<usize, Vec<usize>> = HashMap::new();
+    for e in &p.edges {
+        srcs.entry(e.dst_node).or_default().push(e.src_node);
+    }
+    let mut set: HashSet<usize> = HashSet::new();
+    let fed = |v: &[usize], set: &HashSet<usize>| {
+        v.iter().any(|s| set.contains(s)) && v.iter().all(|s| set.contains(s) || dead.contains(s))
+    };
+    loop {
+        let mut grew = false;
+        for n in &p.nodes {
+            if set.contains(&n.index) {
+                continue;
+            }
+            let ok = if n.kind == NodeKind::Object && n.name == "loadbang" {
+                !srcs.contains_key(&n.index)
+            } else if is_recv(n) {
+                bus(n).is_some_and(|nm| {
+                    // An `s` that nothing live feeds never sends.
+                    let s: Vec<usize> = senders(p, nm)
+                        .iter()
+                        .filter(|x| {
+                            !is_send(x)
+                                || srcs
+                                    .get(&x.index)
+                                    .is_some_and(|v| v.iter().any(|s| !dead.contains(s)))
+                        })
+                        .map(|x| x.index)
+                        .collect();
+                    fed(&s, &set)
+                        && !p
+                            .nodes
+                            .iter()
+                            .any(|o| other_sender(o, nm) && !dead.contains(&o.index))
+                })
+            } else if is_msg(n)
+                || (n.kind == NodeKind::Object && LOAD_CLASSES.contains(&n.name.as_str()))
+            {
+                // A send's name inlet would change where it sends: such a box is no part of a fixed chain.
+                let named = !is_send(n) || bus(n).is_some();
+                let into_name = is_send(n)
+                    && p.edges
+                        .iter()
+                        .any(|e| e.dst_node == n.index && e.dst_inlet > 0);
+                named && !into_name && srcs.get(&n.index).is_some_and(|v| fed(v, &set))
+            } else {
+                false
+            };
+            if ok {
+                set.insert(n.index);
+                grew = true;
+            }
+        }
+        if !grew {
+            return set;
+        }
+    }
+}
+
+/// A sink of the load-time messages: a (box, inlet) whose messages [`load_messages`] collects.
+type Sink = (usize, usize);
+
+/// The messages each sink gets at load, in order, from the static loadbang schedule run on the load-only boxes that
+/// reach a sink (their connections, each sink's connections into a `print` of its own). `None` when that schedule
+/// does not build or schedules anything after load.
+fn load_messages(p: &Patch, live: &HashSet<usize>, sinks: &[Sink]) -> Option<Vec<Vec<Vec<MAtom>>>> {
+    // The load-only boxes upstream of a sink: through connections and from a receive to its senders.
+    let sink_set: HashSet<Sink> = sinks.iter().copied().collect();
+    let mut keep: HashSet<usize> = HashSet::new();
+    let mut stack: Vec<usize> = p
+        .edges
+        .iter()
+        .filter(|e| sink_set.contains(&(e.dst_node, e.dst_inlet)) && live.contains(&e.src_node))
+        .map(|e| e.src_node)
+        .collect();
+    while let Some(x) = stack.pop() {
+        // A source that never sends is left out: what it would send never comes.
+        if !live.contains(&x) || !keep.insert(x) {
+            continue;
+        }
+        for e in p.edges.iter().filter(|e| e.dst_node == x) {
+            stack.push(e.src_node);
+        }
+        if let Some(nm) = p.node(x).filter(|n| is_recv(n)).and_then(bus) {
+            stack.extend(senders(p, nm).iter().map(|s| s.index));
+        }
+    }
+    let base = p
+        .nodes
+        .iter()
+        .filter(|n| n.index < SUB_BASE)
+        .map(|n| n.index + 1)
+        .max()
+        .unwrap_or(0);
+    if base + sinks.len() >= SUB_BASE {
+        return None;
+    }
+    let label = |k: usize| format!("__pdlang_load_sink{}", k);
+    let mut q = p.clone();
+    q.nodes.retain(|n| keep.contains(&n.index));
+    q.edges
+        .retain(|e| keep.contains(&e.src_node) && keep.contains(&e.dst_node));
+    // The static schedule takes no receive (the plan sends a patch with one to the run-time queue): each kept bus is
+    // wired straight from its senders to its one kept receive, both made `t a` (Pd delivers a send at once). Two kept
+    // receives of one name (whose order Pd's binding decides) or a `;` message whose own outlet or second part also
+    // matters are not modelled.
+    let mut recv_of: HashMap<String, usize> = HashMap::new();
+    for n in q.nodes.iter().filter(|n| is_recv(n)) {
+        let nm = bus(n)?.to_string();
+        if recv_of.insert(nm, n.index).is_some() {
+            return None;
+        }
+    }
+    let mut wires: Vec<Edge> = Vec::new();
+    for n in q.nodes.iter_mut() {
+        let at = n.index;
+        let to = |r: usize| Edge {
+            src_node: at,
+            src_outlet: 0,
+            dst_node: r,
+            dst_inlet: 0,
+        };
+        if is_recv(n) {
+            n.name = "t".to_string();
+            n.args = vec![Arg::Sym("a".to_string())];
+        } else if is_send(n) {
+            if let Some(r) = bus(n).and_then(|nm| recv_of.get(nm)).copied() {
+                wires.push(to(r));
+            }
+            n.name = "t".to_string();
+            n.args = vec![Arg::Sym("a".to_string())];
+        } else if is_msg(n) && !remote_names(n).is_empty() {
+            let s = n.body.join(" ");
+            let parts: Vec<Vec<String>> = s
+                .split("\\;")
+                .skip(1)
+                .map(|part| {
+                    part.split_whitespace()
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+                .filter(|t| t.first().is_some_and(|nm| recv_of.contains_key(nm)))
+                .collect();
+            if parts.len() != 1
+                || p.edges
+                    .iter()
+                    .any(|e| e.src_node == n.index && keep.contains(&e.dst_node))
+            {
+                return None;
+            }
+            wires.push(to(recv_of[&parts[0][0]]));
+            n.body = parts[0][1..].to_vec();
+        }
+    }
+    q.edges.extend(wires);
+    for (k, s) in sinks.iter().enumerate() {
+        q.nodes.push(Node {
+            index: base + k,
+            kind: NodeKind::Object,
+            name: "print".to_string(),
+            // The control plan reads a `print`'s label from its raw tokens.
+            args: vec![Arg::Sym(label(k))],
+            body: vec![label(k)],
+        });
+        for e in p
+            .edges
+            .iter()
+            .filter(|e| (e.dst_node, e.dst_inlet) == *s && keep.contains(&e.src_node))
+        {
+            q.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: base + k,
+                dst_inlet: 0,
+            });
+        }
+    }
+    let (plan, _) = warn::collect(|| ControlPlan::build(&q));
+    let plan = plan.ok()??;
+    if !plan.dispatches.is_empty() || plan.timed.is_some() || plan.queue.is_some() {
+        return None;
+    }
+    let mut out = vec![Vec::new(); sinks.len()];
+    for op in &plan.root_ops {
+        if let CtlOp::Print { label: l, atoms } = op {
+            let k = (0..sinks.len()).find(|k| *l == label(*k))?;
+            out[k].push(atoms.clone());
+        }
+    }
+    Some(out)
+}
+
+/// The creation arguments a load-time `set` gives a `block~`: the last message's floats (up to Pd's four).
+fn set_args(msgs: &[Vec<MAtom>]) -> Option<Vec<Arg>> {
+    let mut args = None;
+    for m in msgs {
+        let (MAtom::Sym(head), rest) = m.split_first()? else {
+            return None;
+        };
+        if head != "set" || rest.len() > 4 {
+            return None;
+        }
+        let mut v = Vec::new();
+        for a in rest {
+            match a {
+                MAtom::F(x) if x.is_finite() => v.push(Arg::Num(*x as f64)),
+                _ => return None,
+            }
+        }
+        args = Some(v);
+    }
+    args
+}
+
+/// The constant a binop's inlet takes at load: the last single float.
+fn last_float(msgs: &[Vec<MAtom>]) -> Option<f32> {
+    let mut v = None;
+    for m in msgs {
+        match m.as_slice() {
+            [MAtom::F(x)] => v = Some(*x),
+            _ => return None,
+        }
+    }
+    v
+}
+
+fn is_signal(n: &Node) -> bool {
+    n.name.ends_with('~') || pdlang_front::pdparse::is_sig_let(&n.name)
+}
+
+/// libpd / pdlang mode: `p` with what its reblocked canvases take from load time written in (the module text).
+pub(in crate::lower) fn fold(p: &Patch) -> Patch {
+    let blocks: Vec<&Node> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "block~" && canvas_of(n.index) != 0)
+        .collect();
+    if !p.compat.follows_pd() || blocks.is_empty() {
+        return p.clone();
+    }
+    let live = load_only(p);
+    let dead = dead_nodes(p);
+    // Every connection into the inlet comes from a load-only box or one that never sends, one at least from the first.
+    let all_live = |d: usize, inlet: usize| {
+        let es: Vec<&Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == d && e.dst_inlet == inlet)
+            .collect();
+        es.iter().any(|e| live.contains(&e.src_node))
+            && es
+                .iter()
+                .all(|e| live.contains(&e.src_node) || dead.contains(&e.src_node))
+    };
+    // The block~ sinks: every message into the box is load-only (Pd's block~ has one inlet).
+    let block_sinks: Vec<Sink> = blocks
+        .iter()
+        .filter(|b| {
+            all_live(b.index, 0)
+                && !p
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == b.index && e.dst_inlet > 0)
+        })
+        .map(|b| (b.index, 0))
+        .collect();
+    // The binop sinks of every canvas with a block~ (whether it is a region is known after the block~ fold).
+    let binop_sinks: Vec<Sink> = p
+        .nodes
+        .iter()
+        .filter(|d| {
+            d.kind == NodeKind::Object
+                && FOLD_BINOPS.contains(&d.name.as_str())
+                && d.args.len() <= 1
+                && blocks
+                    .iter()
+                    .any(|b| strictly_within(p, canvas_of(d.index), canvas_of(b.index)))
+                && all_live(d.index, 1)
+                && !p.edges.iter().any(|e| {
+                    e.dst_node == d.index
+                        && e.dst_inlet == 1
+                        && p.node(e.src_node).is_some_and(is_signal)
+                })
+        })
+        .map(|d| (d.index, 1))
+        .collect();
+    if block_sinks.is_empty() && binop_sinks.is_empty() {
+        return p.clone();
+    }
+    let sinks: Vec<Sink> = block_sinks.iter().chain(&binop_sinks).copied().collect();
+    let Some(msgs) = load_messages(p, &live, &sinks) else {
+        return p.clone();
+    };
+    let mut q = p.clone();
+    let mut cut: HashSet<Sink> = HashSet::new();
+    for (k, s) in block_sinks.iter().enumerate() {
+        if let Some(args) = set_args(&msgs[k]) {
+            if let Some(b) = q.nodes.iter_mut().find(|n| n.index == s.0) {
+                b.args = args;
+                cut.insert(*s);
+            }
+        }
+    }
+    // The canvases that are regions once the block~ boxes have their load-time arguments.
+    let regions: Vec<usize> = q
+        .nodes
+        .iter()
+        .filter(|b| is_region_block(b) && canvas_of(b.index) != 0)
+        .map(|b| canvas_of(b.index))
+        .collect();
+    let in_region = |i: usize| regions.iter().any(|c| strictly_within(p, canvas_of(i), *c));
+    // A new `sig~` takes the next free ordinal of its canvas.
+    let mut next: BTreeMap<usize, usize> = BTreeMap::new();
+    for n in &p.nodes {
+        let e = next.entry(canvas_of(n.index)).or_insert(0);
+        *e = (*e).max(n.index % SUB_BASE + 1);
+    }
+    let mut added: Vec<(Node, Edge)> = Vec::new();
+    for (k, s) in binop_sinks.iter().enumerate() {
+        if !in_region(s.0) {
+            continue;
+        }
+        let Some(v) = last_float(&msgs[block_sinks.len() + k]) else {
+            continue;
+        };
+        let Some(d) = q.nodes.iter_mut().find(|n| n.index == s.0) else {
+            continue;
+        };
+        if d.args.is_empty() {
+            let c = canvas_of(s.0);
+            let ord = next.entry(c).or_insert(0);
+            if *ord + 1 >= SUB_BASE {
+                continue;
+            }
+            let at = c * SUB_BASE + *ord;
+            *ord += 1;
+            added.push((
+                Node {
+                    index: at,
+                    kind: NodeKind::Object,
+                    name: "sig~".to_string(),
+                    args: vec![Arg::Num(v as f64)],
+                    body: Vec::new(),
+                },
+                Edge {
+                    src_node: at,
+                    src_outlet: 0,
+                    dst_node: s.0,
+                    dst_inlet: 1,
+                },
+            ));
+        } else {
+            d.args = vec![Arg::Num(v as f64)];
+        }
+        cut.insert(*s);
+    }
+    if cut.is_empty() {
+        return p.clone();
+    }
+    q.edges
+        .retain(|e| !cut.contains(&(e.dst_node, e.dst_inlet)));
+    // The load-only boxes of a region canvas that had a sink folded, left with no effect: no connection out, no
+    // receiver that stays.
+    let folded: Vec<usize> = regions
+        .iter()
+        .copied()
+        .filter(|c| cut.iter().any(|s| strictly_within(p, canvas_of(s.0), *c)))
+        .collect();
+    let mut dropped: HashSet<usize> = HashSet::new();
+    loop {
+        let gone: Vec<usize> = q
+            .nodes
+            .iter()
+            .filter(|n| {
+                live.contains(&n.index)
+                    && folded
+                        .iter()
+                        .any(|c| strictly_within(p, canvas_of(n.index), *c))
+                    && !q.edges.iter().any(|e| e.src_node == n.index)
+                    && receivers(&q, n).iter().all(|r| dropped.contains(&r.index))
+            })
+            .map(|n| n.index)
+            .collect();
+        if gone.is_empty() {
+            break;
+        }
+        for i in gone {
+            dropped.insert(i);
+            q.edges.retain(|e| e.src_node != i && e.dst_node != i);
+            q.nodes.retain(|n| n.index != i);
+        }
+    }
+    for (n, e) in added {
+        q.nodes.push(n);
+        q.edges.push(e);
+    }
+    q
+}

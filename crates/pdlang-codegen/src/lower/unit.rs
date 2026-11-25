@@ -26,6 +26,7 @@ pub(in crate::lower) mod dead;
 pub(in crate::lower) mod ext;
 mod fft;
 mod framp;
+pub(in crate::lower) mod loadfix;
 pub(in crate::lower) mod region;
 
 use super::abi::{emit_block_loop, SampleGraph, SegRole};
@@ -871,6 +872,8 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
 mod dead_tests;
 #[cfg(test)]
 mod fft_tests;
+#[cfg(test)]
+mod loadfix_tests;
 #[cfg(test)]
 mod region_tests;
 #[cfg(test)]
