@@ -269,13 +269,15 @@ identical to it, byte for byte, on native and on wasm32.
 
 ## C externals
 
-A patch may use the 56 C externals pdlang lowers (Pd's own `lrshift~`, `bob~` and `choice`, and cyclone's `avg~`, `peakamp~`,
-`zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`, `triangle~`, `svf~`, `scale~`,
-`trapezoid~`, `change~`, `overdrive~`, `mstosamps~`, `sampstoms~` and the control
-classes `acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv`, `rminus`, `mean`, `accum`, `peak`, `trough`,
-`poltocar`, `cartopol`, `split`, `maximum`, `minimum`, `linedrive`, `scale` ...; the lists `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in
-`crates/pdlang-control/src/control/classes.rs`) in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc`
-refuses them as unknown classes. One patch holds at most 32 boxes of them, 32 distinct classes and 64 inlets (all but each
+A patch may use C externals in `-fcompat=libpd` and the default `-fcompat=pdlang`; `-fcompat=hvcc` refuses them as unknown
+classes. Three are built in, Pd's own `lrshift~`, `bob~` and `choice`; any other class lowers from its descriptor loaded with
+`--ext-path=<dir>` ([Your own external](#your-own-external)), and without one its box is an unknown class. Cyclone's 53
+classes (`avg~`, `peakamp~`, `zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`,
+`triangle~`, `svf~`, `scale~`, `trapezoid~`, `change~`, `overdrive~`, `mstosamps~`, `sampstoms~` and the control classes
+`acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv`, `rminus`, `mean`, `accum`, `peak`, `trough`, `poltocar`,
+`cartopol`, `split`, `maximum`, `minimum`, `linedrive`, `scale` ...; the lists `PD_LOWERED_EXTERNALS` and
+`PD_LOWERED_CONTROL_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`) take
+`--ext-path=<pdlang-cyclone>/descriptors`, or the copy this tree still keeps, `--ext-path=externals/descriptors`. One patch holds at most 32 boxes of them, 32 distinct classes and 64 inlets (all but each
 box's first) and 64 outlets: the compiler refuses a patch past one of these, naming the count. A float (or a list of one
 float) into a right inlet of `rdiv`, `rminus`, `poltocar`, `cartopol`, `maximum`, `minimum` or `split` writes the object's
 value, as in Pd, and any other message into that inlet is dropped; a list of two or more floats into one of the main inlets
@@ -294,7 +296,7 @@ it imports the small runtime that hosts the classes (`externals/shim/pdshim.c`, 
 
 ```sh
 sh externals/build.sh native|wasm32|arm <outdir>     # writes <outdir>/libpdlang_ext.a
-pdlang -c -emit-header patch.pd -o patch.o            # the header names the classes, their setup symbols and the library
+pdlang -c --ext-path=externals/descriptors -emit-header patch.pd -o patch.o   # the header names the classes, their setup symbols and the library
 ```
 
 `build.sh` reads `CC` (native), `WASI_SDK` and `ARM_GNU_BIN` like `examples/host-c/build.sh`, builds the shim and every class
@@ -386,7 +388,8 @@ cc -O2 -o host main.c patch.o loop.o <outdir>/libpdlang_ext.a -lm
 ```
 
 The folders are searched in order, before the built-in descriptors; a descriptor for a built-in class replaces it with an
-`ext-descriptor-override` warning naming both. A folder that does not exist, a descriptor that fails validation (the error names the file,
+`ext-descriptor-override` warning naming both, unless it is the built-in descriptor itself (as in `externals/descriptors/`),
+which leaves the class built in. A box `cyclone/<class>` finds the descriptor `<class>.desc`. A folder that does not exist, a descriptor that fails validation (the error names the file,
 the class and the key) and a class the descriptor describes as one pdlang cannot build are errors; a class with no
 descriptor anywhere keeps its `unsupported object class` error, with a note naming the folders searched. `-fcompat=hvcc`
 reads no descriptor. The rows of the `extpath` leg (`harness/testdata/extpath-cycle287`) render such a `loop~` patch as libpd
@@ -395,7 +398,8 @@ does. A message that calls a method of a class with signal outlets (`loop~`'s `s
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
 PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --shim-only` builds the shim alone
-(`libpdlang_shim.a`); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` links the library before the shim:
+(`libpdlang_shim.a`); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
+links the library before the shim:
 
 ```sh
 cc -O2 -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_shim.a -lm
