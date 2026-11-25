@@ -4,9 +4,8 @@ use super::prims::HV_SYMATOM;
 use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
-    plain_symbol, raw_reaches_signal, split_msg, table_resolves, tgl_names_empty, Arg, Edge,
-    HashMap, HashSet, Node, NodeKind, Patch, SynOrigin, TObj, TableDef, Warning, GUI_GEN_TAG,
-    MIDI_IN_RECEIVERS,
+    plain_symbol, split_msg, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node,
+    NodeKind, Patch, SynOrigin, TObj, TableDef, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1572,9 +1571,9 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
 /// record too short for pd2hv's index (an IndexError in hvcc); a connection to an inlet / from
 /// an outlet other than 0; send name == receive name; a receive name with no in-patch sender
-/// whose GUI has no outgoing connection, or (`bng`, `tgl`, `floatatom`; an IEM value GUI is kept since cycle 100) whose output can
-/// reach a signal object (cycle 52, D102: otherwise it is kept, and its generated `receive` never fires) or with a second receiver (the receiver order of the
-/// generated receives is not modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
+/// whose GUI has no outgoing connection (one with an outgoing connection is kept, whatever its output reaches: its
+/// generated `receive` is a host receiver), or with a second receiver (the receiver order of the generated receives is not
+/// modelled); a GUI with a send name whose outlet also feeds a message box with `;` / `,` parts
 /// (pd2hv adds remote sends before the GUI sends, augment_remote after).
 ///
 /// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
@@ -1620,13 +1619,124 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
         patch
     };
     let p = desugar_gui_hvcc(patch);
+    let unfed = unfed_symbol_atoms(&p);
+    for &i in &unfed {
+        if let Some(n) = p.node(i) {
+            super::warn::emit(host_symbol_receive_warning(n));
+        }
+    }
     if p.compat.follows_hvcc() {
         return symbolatom_hvcc(p);
     }
+    let p = drop_unfed_symbol_atoms(p, &unfed);
     super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
         patch,
         &lower_pd_sends(&p),
     )))
+}
+
+/// The `symbolatom` / `listbox` boxes whose receive name never fires: a plain name nothing in the patch sends to (no
+/// `s` / `send` with an input, no `;` part of a message box, no GUI's send name, and nothing that sends to a name
+/// chosen at run time), on a box with no incoming connection. The host cannot send there: its messages are floats
+/// and bangs (`pdlang_host_send`), and a symbol / list box takes a symbol / list. Such a box never outputs, so in the
+/// pd modes [`drop_unfed_symbol_atoms`] turns it into a comment; hvcc mode keeps it as pd2hv builds it, its names
+/// ignored ([`symbolatom_hvcc`]). Each gets a [`super::warn::HOST_SYMBOL_RECEIVE`] warning. A box with an incoming
+/// connection keeps its refusal: its in-patch behaviour is not lowered.
+fn unfed_symbol_atoms(p: &Patch) -> Vec<usize> {
+    let atoms: Vec<(usize, String)> = p
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Placeholder && matches!(n.name.as_str(), "symbolatom" | "listbox")
+        })
+        .filter(|n| !p.edges.iter().any(|e| e.dst_node == n.index))
+        .filter_map(|n| match gui_name(n.body.get(5).map(|s| s.as_str()), "-") {
+            Ok(Some(r)) => Some((n.index, r)),
+            _ => None,
+        })
+        .collect();
+    if atoms.is_empty() || super::host::runtime_named_sender(p) {
+        return Vec::new();
+    }
+    let mut senders: HashSet<String> = HashSet::new();
+    for n in &p.nodes {
+        if is_send_obj(n) {
+            if p.edges.iter().any(|e| e.dst_node == n.index) {
+                match super::qbus_name(n) {
+                    Ok(nm) => {
+                        senders.insert(nm);
+                    }
+                    Err(_) => return Vec::new(),
+                }
+            }
+        } else if is_seq_msg(n) {
+            match super::msg::split_msg_in(p.compat, n) {
+                Ok(sp) => senders.extend(sp.remote.into_iter().map(|(r, _)| r)),
+                Err(_) => return Vec::new(),
+            }
+        } else if n.kind == NodeKind::Placeholder
+            && matches!(n.name.as_str(), "floatatom" | "symbolatom" | "listbox")
+        {
+            match gui_name(n.body.get(6).map(|s| s.as_str()), "-") {
+                Ok(Some(s)) => {
+                    senders.insert(s);
+                }
+                Ok(None) => {}
+                Err(_) => return Vec::new(),
+            }
+        } else if n.kind == NodeKind::Object {
+            if let Some((_, si, _)) = GUI_NAME_ARGS.iter().find(|(k, _, _)| *k == n.name) {
+                match n.args.get(*si) {
+                    Some(Arg::Sym(s)) if s != "empty" => {
+                        senders.insert(s.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    atoms
+        .into_iter()
+        .filter(|(_, r)| !senders.contains(r))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The [`super::warn::HOST_SYMBOL_RECEIVE`] warning of one of [`unfed_symbol_atoms`]'s boxes.
+fn host_symbol_receive_warning(n: &Node) -> Warning {
+    let what = if n.name == "listbox" {
+        "list"
+    } else {
+        "symbol"
+    };
+    Warning::new(
+        super::warn::HOST_SYMBOL_RECEIVE,
+        Some(n.index),
+        cerr(
+            n,
+            &format!(
+                "the receive name `{}` of a {} box never fires: nothing in the patch sends to it and the host \
+                 sends floats and bangs only, so the box never outputs",
+                n.body.get(5).map(|s| s.as_str()).unwrap_or(""),
+                what
+            ),
+        ),
+    )
+}
+
+/// libpd / pdlang mode: each of [`unfed_symbol_atoms`]'s boxes (they never output) becomes a comment, its outgoing
+/// connections dropped; every node keeps its index.
+fn drop_unfed_symbol_atoms(mut p: Patch, unfed: &[usize]) -> Patch {
+    if unfed.is_empty() {
+        return p;
+    }
+    for n in p.nodes.iter_mut().filter(|n| unfed.contains(&n.index)) {
+        n.name = "text".to_string();
+        n.args.clear();
+        n.body.clear();
+    }
+    p.edges.retain(|e| !unfed.contains(&e.src_node));
+    p
 }
 
 /// hvcc mode: a `symbolatom` that survived the inert pass (it has a connection) is libs/pd/symbolatom.pd, a `__var`
@@ -2320,8 +2430,6 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         send: Option<String>,
         recv: Option<String>,
         inert: bool,
-        /// Cycle 100: an IEM value GUI whose library body is `inlet -> float 0 -> outlet` ([`GUI_FLOAT_LIBS`]).
-        float_lib: bool,
     }
     let has_in = |i: usize| patch.edges.iter().any(|e| e.dst_node == i);
     let has_out = |i: usize| patch.edges.iter().any(|e| e.src_node == i);
@@ -2360,7 +2468,6 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                         send: None,
                         recv: None,
                         inert: true,
-                        float_lib: false,
                     });
                 }
                 continue;
@@ -2396,7 +2503,6 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             send,
             recv,
             inert,
-            float_lib: n.kind == NodeKind::Object && GUI_FLOAT_LIBS.contains(&n.name.as_str()),
         });
     }
     // A receive name needs an in-patch sender (an `s` / `send` with an input, or another lowered
@@ -2424,20 +2530,19 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         cands.retain(|c| match &c.recv {
             None => true,
             Some(r) => {
-                // Cycle 52 (D102): a receive name with no in-patch sender is kept too when the
-                // GUI has an outgoing connection and its output cannot reach a signal object:
-                // its generated `receive` is then a host-less receive the control layer lowers
-                // as never firing (with a warning). An unconnected GUI keeps its refusal (B26).
-                // Cycle 100 (w2-qin, B-OP7: quadsine's `hsl ... \$0-a \$0-ra` sliders; quotes `harness/testdata/qin-cycle100/
-                // hvcc_quotes100b.txt` QI05-QI10): an IEM VALUE GUI (`hsl` `vsl` `nbx` `hradio` `vradio` `knob` `popmenu`, the library body
-                // `inlet -> float 0 -> outlet`) is kept whatever its output reaches. pd2hv adds the GUI's `receive` unconditionally
-                // (QI10); since cycle 93 a receive nothing sends to is a host receiver on the run-time queue (`plain_host_recvs_all`),
-                // so the old reason to keep the GUI as a refused `hsl` (the receive would never fire) no longer holds. On a path that
-                // is not the queue (the static schedule, the render ABI) the receive is a host-less one like a user `r NAME`, with
-                // its warning, or the patch keeps that path's refusal. `bng` and `tgl` keep the old test (their rows are cycle 35's
-                // `herr35_h15_bng_receive`).
-                (senders.contains(r)
-                    || (has_out(c.idx) && (c.float_lib || !raw_reaches_signal(patch, c.idx))))
+                // A receive name with no in-patch sender is kept too when the GUI's value leaves
+                // it (an outgoing connection or a send name), whatever its output reaches: every value GUI (an IEM GUI, `bng`,
+                // `tgl`, `floatatom`) is then a host receiver. pd2hv adds the GUI's `receive`
+                // unconditionally (quotes `harness/testdata/qin-cycle100/hvcc_quotes100b.txt`
+                // QI10), and a receive nothing sends to is a host receiver on the run-time queue
+                // (`plain_host_recvs_all`): the host value sets the GUI and outputs it as Pd
+                // does (`floatatom` stores and outputs it, src/g_text.c `gatom_float`; `tgl`
+                // outputs the float it is sent and toggles on a bang, src/g_toggle.c; `bng`
+                // bangs on anything, src/g_bang.c `bng_float`). On a path that is not the queue
+                // (the static schedule, the render ABI) the receive is a host-less one like a
+                // user `r NAME`, with its warning, or the patch keeps that path's refusal. A
+                // GUI whose value never leaves keeps its refusal (B26).
+                (senders.contains(r) || has_out(c.idx) || c.send.is_some())
                     && !plain_recv.contains(r)
                     && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
             }
@@ -2853,3 +2958,7 @@ mod guialias_tests;
 #[cfg(test)]
 #[path = "desugar_prefix_tests.rs"]
 mod prefix_tests;
+
+#[cfg(test)]
+#[path = "hostfed_gui_tests.rs"]
+mod hostfed_gui_tests;

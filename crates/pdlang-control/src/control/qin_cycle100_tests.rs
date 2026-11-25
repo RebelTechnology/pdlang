@@ -98,18 +98,18 @@ fn a_value_gui_with_both_names_is_lowered_with_a_send_and_a_receive() {
     assert_eq!(host_targets(&q, "rname"), 5);
 }
 
-/// Kept as they were (B26): a `bng` / `tgl` with a receive name whose output reaches a signal object (corpus-errors row
-/// `herr35_h15_bng_receive`), and two value GUIs that share one receive name (the receiver order of the generated receives is not modelled).
+/// Kept as they were (B26): two value GUIs that share one receive name (the receiver order of the generated receives is not
+/// modelled). A `bng` / `tgl` with a receive name whose output reaches a signal object is a host receiver like an IEM GUI
+/// (hostfed_gui_tests).
 #[test]
 fn the_cases_that_stay_refused_stay_kept() {
     let bng = "#N canvas 0 0 500 300 10;\n#X obj 10 10 bng 15 250 50 0 empty foo empty 17 7 0 10 -1 -1 -1;\n#X obj 10 60 sig~ 0.5;\n\
                #X obj 10 100 *~;\n#X obj 10 140 dac~;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let p = lowered(bng);
     assert!(
-        p.nodes.iter().any(|n| n.name == "bng"),
-        "bng stays as it was"
+        p.nodes.iter().any(|n| n.name == "receive"),
+        "the bng's receive is generated"
     );
-    assert!(!p.nodes.iter().any(|n| n.name == "receive"));
     let two = "#N canvas 0 0 500 300 10;\n#X obj 10 10 hsl 128 15 0 1 0 0 empty shared empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;\n\
                #X obj 10 40 hsl 128 15 0 1 0 0 empty shared empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;\n#X obj 10 80 sig~ 0.5;\n\
                #X obj 10 100 *~;\n#X obj 10 140 dac~;\n#X connect 0 0 3 1;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";

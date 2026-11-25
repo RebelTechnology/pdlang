@@ -441,6 +441,10 @@ pub(crate) fn from_warning(
 }
 
 #[cfg(test)]
+#[path = "hostfed_gui_tests.rs"]
+mod hostfed_gui_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
