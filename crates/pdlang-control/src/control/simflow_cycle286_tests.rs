@@ -334,10 +334,10 @@ fn a_symbol_case_or_no_case_is_not_lifted() {
 fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
     for mode in MODES {
         for class in ["sel 1", "route 1", "spigot 1", "moses 0"] {
-            // class -> list append -> sig~: `list` stays refused, and the class reports as it did
+            // class -> list store -> sig~: `list store` stays refused, and the class reports as it did
             let out = usize::from(class.starts_with("moses"));
             let body = format!(
-                "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 {};\n#X obj 0 0 list append 1;\n#X obj 0 0 sig~;\n\
+                "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 {};\n#X obj 0 0 list store;\n#X obj 0 0 sig~;\n\
                  #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 {} 3 0;\n#X connect 3 0 4 0;\n",
                 class, out
             );

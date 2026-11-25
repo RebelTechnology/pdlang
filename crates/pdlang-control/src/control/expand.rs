@@ -862,7 +862,7 @@ pub(super) fn pd_random_tmpl(n: &Node) -> Result<Tmpl, String> {
 }
 
 /// libs/pd/list.pd's graph: inlet 0 and 1 into one `__list` node whose outlets 0 / 1 / 2 are the object's. `args` are
-/// the node's arguments: the type, then (`list prepend` in the pd modes only) the creation atoms.
+/// the node's arguments: the type, then (in the pd modes only: `expansion_mode`) the creation atoms.
 fn list_tmpl(args: Vec<Arg>) -> Tmpl {
     tmpl(
         vec![
@@ -891,12 +891,26 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         return pd_random_tmpl(n).map(Some);
     }
     // `list prepend <atoms>` in the pd modes: Pd's `list_prepend_new` (x_list.c) stores the creation atoms as the
-    // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them).
+    // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them). So do the
+    // float atoms of `list append <floats>` (`list_append_new`) and of `[list <float>...]` (`list_new`: `list append`
+    // with every atom), and `list split <float>`'s split point (`list_split_new`'s `x_f`, element 0 of the node's
+    // stored list).
     if pd && n.kind == NodeKind::Object && n.name == "list" {
-        if let [Arg::Sym(s), _, ..] = n.args.as_slice() {
-            if s == "prepend" {
-                return Ok(Some(list_tmpl(n.args.clone())));
+        let nums = |a: &[Arg]| a.iter().all(|x| matches!(x, Arg::Num(_)));
+        match n.args.as_slice() {
+            [Arg::Sym(s), _, ..] if s == "prepend" => return Ok(Some(list_tmpl(n.args.clone()))),
+            [Arg::Sym(s), rest @ ..] if s == "append" && !rest.is_empty() && nums(rest) => {
+                return Ok(Some(list_tmpl(n.args.clone())))
             }
+            [Arg::Sym(s), Arg::Num(_)] if s == "split" => {
+                return Ok(Some(list_tmpl(n.args.clone())))
+            }
+            [Arg::Num(_), ..] if nums(&n.args) => {
+                let mut args = vec![Arg::Sym("append".to_string())];
+                args.extend(n.args.iter().cloned());
+                return Ok(Some(list_tmpl(args)));
+            }
+            _ => {}
         }
     }
     if pd && n.kind == NodeKind::Object {

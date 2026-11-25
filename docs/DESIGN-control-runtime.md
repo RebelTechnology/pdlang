@@ -406,16 +406,17 @@ control object and a `print` is among them, or it has no input at all (inert; hv
 fed one reaching no print, keeps its pre-cycle-43 diagnostic verbatim ("value computation is not modelled by the static loadbang
 schedule", or "a loadbang / bng with an input"), so `herr35_h02_value_f` / `herr35_qe1_float_obj` keep passing and no signal patch
 moves (compare-bin 2388/0). Signal-parity of value objects driving `line~` / `osc~` is not verified for the classes that stay
-refused; it is measured for twenty, which are lifted:
+refused; it is measured for twenty-one, which are lifted:
 
 - **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
-  `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots** (the one constant
-  `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a symbol case or with no argument, and a `pack` /
-  `unpack` with a symbol or pointer slot, stay refused with their old text). One of them whose output
+  `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots, `list append` / `prepend` /
+  `split` / `trim` / `length`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a
+  symbol case or with no argument, a `pack` / `unpack` with a symbol or pointer slot, and a `list` with a symbol creation argument
+  or, in hvcc mode, any creation argument, stay refused with their old text). One of them whose output
   reaches a signal object (`sig~`, `osc~`, a `*~` / binop right inlet) is lowered on the static schedule in all
   three modes: the chain is folded at the loadbang instant like a control binop's, and the signal object takes the constants. A
   patch with a timing class (`del`, `metro`, ...) keeps the classes refused: the timed path is not lifted. A lifted object is
-  lowered only while everything it reaches is lowered too (an `f` that reaches `list append` stays refused with its own old text, and a
+  lowered only while everything it reaches is lowered too (an `f` that reaches `list store` stays refused with its own old text, and a
   patch the schedule still refuses reports the refusal it gave before: the build runs once without the lift and, only if every
   route refused, once with it). A patch an earlier route builds keeps that route: an `f` into `line~` or `phasor~` is the run-time
   queue's (`c63_queue_entry`), not the static schedule's.
@@ -462,7 +463,25 @@ refused; it is measured for twenty, which are lifted:
   p314s .. p314u, `hvprobes/`). A `pack` / `unpack` with an `s` / `symbol` / `p` slot stays refused with its old text; `[unpack]`
   with no argument keeps the expansion's refusal (hvcc's "Unpack requires at least one argument."). Unit tests:
   `simpack_cycle292_tests.rs`.
-- **Still refused when they reach a signal object:** `list`, `value` / `v`, `until`, `line`, `random`, `makefilename` (unit tests
+  `list append` / `prepend` / `split` / `trim` / `length` on floats (probes p316): in the pd modes the float creation arguments are
+  used as Pd's x_list.c does (`list append 7` / `list prepend 1 2` start with that stored list, `list split 2` with that point, and
+  `[list 9]` is Pd's `list_new`: `list append 9`), where hvcc's libs/pd/list.pd drops them (hvcc mode keeps both expand.rs refusals
+  of an argument); without arguments the three modes lift the same forms (hvcc's `__list` has Pd's meaning there; rows p316b, c,
+  e, k, l, m and the hvcc-only p316t of `harness/corpus.txt`). `append` / `prepend` join the stored list after / before the input
+  and a right-inlet list replaces it without output; `split` sends a list of at least N atoms as its tail by outlet 1, then its head
+  by outlet 0, and a shorter one whole by outlet 2, its right inlet setting N; `trim` passes a float list unchanged; `length` counts
+  the atoms. Two things differ from hvcc and are Pd's in the pd modes for a lifted `list` (and one with creation arguments): a bang
+  is Pd's empty list (`list length` gives 0, hvcc's `__list` 1; `list split` splits it, hvcc's passes it by outlet 2), and a
+  negative split point is 0 (`list split -1` sends the whole list by outlet 1; hvcc's sends nothing). Refused with their own text
+  in the static build (the patch keeps its old text): a symbol, or a list holding one, into a `list` (Pd's `_anything` methods; a
+  `[list 4 5(` message box is refused before, by the schedule's message parse, its `list` selector being a symbol), a non-float
+  into `split`'s right inlet (Pd's float inlet), in hvcc mode a bang into `split` / `length`, and in the pd modes a list or an
+  empty list out of a lifted `list` into a signal object (Pd spreads the one over the object's inlets and has no bang method for
+  the other). On a print-only path without creation arguments the pd modes keep hvcc's `__list` for a bang into `list length` /
+  `list split`, which differs from Pd (`list length` prints 1 where Pd prints 0): that path is not this rule's. `list store`,
+  `list fromsymbol` and `list tosymbol` stay refused with their old text. Unit tests: `simlist_cycle293_tests.rs`.
+- **Still refused when they reach a signal object:** `list store` / `fromsymbol` / `tosymbol`, `value` / `v`, `until`, `line`,
+  `random`, `makefilename` (unit tests
   `every_other_value_class_reaching_a_signal_object_keeps_its_text`, `the_classes_not_lifted_keep_their_text`; measured on the
   base of the first lift, `random 10` into a signal object builds in all three modes and `value` / `v` / `makefilename` in the pd
   modes, on other routes than this rule).
@@ -531,10 +550,10 @@ right-inlet message closes `spigot 1`, which is how test-until stops at 10 of 10
 bang into the left inlet is dropped by `t f b` (no count) — hvcc's until is not Pd's unbounded loop. The loop is synchronous
 recursion, so a long count hits pdlang's `MAX_DEPTH` (256) refusal (not measured against hvcc's C stack).
 
-**Scope rule.** As section 11 (the lift of `SIGNAL_LIFTED_VALUE_CLASSES` there does not extend to these): `list` and `until` are
-value
-objects lowered only when their output is OBSERVED through `print` (no signal reachable); otherwise the pre-cycle-44 text "value computation is not modelled by the static loadbang schedule" stands
-(unit test `list_not_observed_through_print_keeps_old_refusal`). `__list` relays symbols for the print-only analysis; `list length`
+**Scope rule.** As section 11: `until` and `list store` / `fromsymbol` / `tosymbol` are value objects lowered only when their output
+is OBSERVED through `print` (no signal reachable); otherwise the pre-cycle-44 text "value computation is not modelled by the static
+loadbang schedule" stands (unit test `list_not_observed_through_print_keeps_old_refusal`). `list append` / `prepend` / `split` /
+`trim` / `length` that reach a signal object are section 11's lifted classes. `__list` relays symbols for the print-only analysis; `list length`
 outputs only a float and is a symbol sink.
 
 **Memory hazards in hvcc's C (refused, measured).** (1) `insert` / `delete` / `append` / `prepend` on a store build the new list from

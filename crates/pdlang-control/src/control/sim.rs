@@ -160,6 +160,28 @@ pub(crate) const MAX_SENDS: usize = 100_000;
 /// unrolled, O(D^2)).
 pub(crate) const MAX_DISPATCHES: usize = 64;
 
+/// The atoms of a message Pd's `list` objects take by their list method: a bang is the empty list, a leading `list`
+/// selector is dropped, and every other atom is a float. `None` for anything holding a symbol (Pd's `_anything`).
+pub(super) fn pd_list_floats(msg: &[MAtom]) -> Option<Vec<MAtom>> {
+    let rest = match msg {
+        [MAtom::Bang] => return Some(Vec::new()),
+        [MAtom::Sym(s), rest @ ..] if s == "list" => rest,
+        _ => msg,
+    };
+    rest.iter()
+        .all(|a| matches!(a, MAtom::F(_)))
+        .then(|| rest.to_vec())
+}
+
+/// Pd's `outlet_list` of `atoms` as the simulation carries it: an empty list is a lone bang.
+fn pd_list_out(atoms: &[MAtom]) -> Vec<MAtom> {
+    if atoms.is_empty() {
+        vec![MAtom::Bang]
+    } else {
+        atoms.to_vec()
+    }
+}
+
 impl<'a> Sim<'a> {
     pub(super) fn node(&self, i: usize) -> Result<&'a Node, String> {
         self.patch
@@ -182,8 +204,12 @@ impl<'a> Sim<'a> {
             Some(v) => v.clone(),
             None => return Ok(()),
         };
-        if msg.len() > 1 && self.patch.compat.follows_pd() && self.in_lifted(src) {
-            self.lifted_list_refusal(src, &dsts)?;
+        if self.patch.compat.follows_pd() && self.in_lifted(src) {
+            if msg.len() > 1 {
+                self.lifted_list_refusal(src, &dsts)?;
+            } else if msg == [MAtom::Bang] && self.node(src)?.name == HV_LIST {
+                self.lifted_empty_list_refusal(src, &dsts)?;
+            }
         }
         for (d, di) in dsts {
             self.send(d, di, msg, cur, ops, depth + 1)?;
@@ -208,6 +234,21 @@ impl<'a> Sim<'a> {
                          modelled by the static loadbang schedule",
                         class
                     ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// In the pd modes, an empty list (the `__list` node's lone bang) out of a lifted `list` into a signal object of
+    /// `dsts`: Pd's `pd_emptylist` calls the object's bang method, which no signal object has (a console error).
+    fn lifted_empty_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), String> {
+        for (d, _) in dsts {
+            if super::is_signal_obj(self.node(*d)?) {
+                return Err(cerr(
+                    self.node(src)?,
+                    "an empty list from `list` into a signal object (Pd has no bang method there) is not modelled \
+                     by the static loadbang schedule",
                 ));
             }
         }
@@ -496,6 +537,11 @@ impl<'a> Sim<'a> {
     /// - `pack`: a bang, one float or a list of floats into its left inlet (Pd's `obj_list` spreads a list over
     ///   the inlets, hvcc's `__pack` stores the same elements), and one float into a right inlet (Pd's float
     ///   inlets).
+    /// - `list` (append, prepend, split, trim, length): a bang (Pd's empty list), floats, or a `list` selector and
+    ///   floats into its left inlet, and the same into `append` / `prepend`'s right inlet; one float into `split`'s
+    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures. In hvcc
+    ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
+    ///   where Pd's empty list splits at 0 / counts 0.
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
@@ -504,7 +550,19 @@ impl<'a> Sim<'a> {
         let float = matches!(msg, [MAtom::F(_)]);
         let bang = matches!(msg, [MAtom::Bang]);
         let floats = !msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_)));
+        let ty = |t: &str| {
+            class == "list"
+                && self
+                    .node(node)
+                    .is_ok_and(|x| matches!(x.args.first(), Some(Arg::Sym(s)) if s == t))
+        };
+        let split = ty("split");
         let what = match class.as_str() {
+            "list" if inlet >= 1 && split && !float => "a bang, a list or a symbol into the right inlet of",
+            "list" if inlet == 0 && bang && !self.patch.compat.follows_pd() && (split || ty("length")) => {
+                "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
+            }
+            "list" if pd_list_floats(msg).is_none() => "a symbol, or a list holding one, into",
             "unpack" if !floats => "a bang or a symbol, or a list holding one, into",
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
             "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
@@ -625,7 +683,33 @@ impl<'a> Sim<'a> {
             .or_insert_with(|| list_initial(&n.args))
             .clone();
         let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
+        // In the pd modes, a lifted `list` (or one with creation arguments, which hvcc's template drops) takes Pd's
+        // `list split` / `list length` methods on a message of floats, where hvcc's differ: a bang is Pd's empty
+        // list, and a negative split point is Pd's 0 (on a message holding a symbol too, which hvcc's split takes as
+        // Pd's does at a point of at least 0).
+        let pd_list = self.patch.compat.follows_pd() && (self.in_lifted(node) || n.args.len() > 1);
+        let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
         match inlet {
+            // x_list.c `list_split_list`: `n = (int) x_f`, at least 0; a list of at least `n` atoms leaves its tail
+            // by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2.
+            0 if ty == "split" && pd_atoms.is_some() => {
+                let a = pd_atoms.unwrap_or_default();
+                let k = match st.first() {
+                    Some(MAtom::F(v)) => (*v as i64).max(0) as usize,
+                    _ => 0,
+                };
+                if a.len() >= k {
+                    self.lemit(node, 1, &pd_list_out(&a[k..]), cur, ops, depth)?;
+                    self.lemit(node, 0, &pd_list_out(&a[..k]), cur, ops, depth)
+                } else {
+                    self.lemit(node, 2, &pd_list_out(&a), cur, ops, depth)
+                }
+            }
+            // x_list.c `list_length_list`: the atom count (a bang: 0).
+            0 if ty == "length" && pd_atoms.is_some() => {
+                let c = pd_atoms.map_or(0, |a| a.len());
+                self.lemit(node, 0, &[MAtom::F(c as f32)], cur, ops, depth)
+            }
             0 => match ty.as_str() {
                 // cList_onAppend: untrim(combine(trim(m), o->list)) -> outlet 0.
                 "append" => {
@@ -645,7 +729,10 @@ impl<'a> Sim<'a> {
                     // cList_onSplit (:189-214).
                     let m1 = list_trim(msg);
                     let ne = m1.len() as i64;
-                    let split = list_int_at(&st, 0, "the split point").map_err(e)? as i64;
+                    let mut split = list_int_at(&st, 0, "the split point").map_err(e)? as i64;
+                    if pd_list {
+                        split = split.max(0);
+                    }
                     if split > ne {
                         if ne == 1 && sym_of(&m1[0]).is_some() {
                             let w = vec![MAtom::Sym("symbol".to_string()), m1[0].clone()];
@@ -2012,3 +2099,9 @@ mod simscalar_cycle287_tests;
 #[cfg(test)]
 #[path = "simpack_cycle292_tests.rs"]
 mod simpack_cycle292_tests;
+
+/// `list append` / `prepend` / `split` / `trim` / `length` whose output reaches a signal object, on the static
+/// loadbang schedule.
+#[cfg(test)]
+#[path = "simlist_cycle293_tests.rs"]
+mod simlist_cycle293_tests;
