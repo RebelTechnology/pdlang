@@ -26,7 +26,9 @@
 //! or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one only), and its
 //! chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, or
 //! [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming the chain's box count. A chain with no
-//! connection at all (one lone box) is left to [`super::drop_inert_boxes`]. hvcc mode never comes here.
+//! connection at all (one lone box) is left to [`super::drop_inert_boxes`]. A display chain needs a refused box that
+//! is not an atom box (a live-fed atom box keeps its refusal), and one refused only for an `env~` is dropped only when
+//! the patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
 
 use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
 use crate::control::warn;
