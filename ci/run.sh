@@ -104,29 +104,20 @@
 #                     # libpd: every row >= 120 dB with a line-exact trace and not below the dB held in
 #                     # harness/baselines/blockunit-pd-<mode>.txt
 #   ci/run.sh extsig  # GATED, a leg of `full` after blockunit-pd: the C externals lowered as signal units
-#                     # (the classes of `PD_LOWERED_EXTERNALS`; the control classes are compiled and linked with them) in the pd modes, compiled and linked with the shim and the external's own C,
+#                     # (Pd's extra/ classes the compiler embeds; `choice` is compiled and linked with them) in the pd modes, compiled and linked with the shim and the external's own C,
 #                     # vs the same C run by the shim-hosted driver on the same input (harness/ext_signal_check.py)
 #   ci/run.sh externals-pd
 #                     # GATED, a leg of `full` after extsig: the same externals (`lrshift~` p251 rows, `bob~` p252 rows,
-#                     # `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` p254 rows, `maximum~` `minimum~` `rdiv~` `rminus~`
-#                     # `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` p256 rows, `zerox~` p258 rows, `onepole~`
-#                     # `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` p263 rows, `choice` p259
-#                     # rows, `avg~` p260 rows, `peakamp~` p261 rows, `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv`
-#                     # `rminus` p264 rows, `mean` `accum` `peak` `trough` p265 rows, `poltocar` `cartopol` `split` and
-#                     # the right inlet of `rdiv` `rminus` p266 rows, `maximum` `minimum` p267 rows, `linedrive` p268 rows, `svf~` `scale~` `trapezoid~` p269 rows, `change~` `overdrive~` `mstosamps~` `sampstoms~` p271 rows, `scale` p273 rows) in
-#                     # the pd modes vs libpd
+#                     # `choice` p259 rows) in the pd modes vs libpd
 #                     # running the real external (harness/plibpd.py): every row >= 90 dB with a line-exact trace and not
-#                     # below the dB held in harness/baselines/externals-pd-<mode>.txt. A class the image's libpd lacks
-#                     # (the cyclone ones) is linked into the oracle driver: the leg sets PDLANG_EXT_SETUPS from the
-#                     # classes' descriptors (externals_pd_setups); the driver drops the console posts those setup calls
-#                     # make (cyclone's deprecation errors of Clip~, Pow~, maximum~, minimum~), so the trace compared is
-#                     # the patch's own. Then its sub-leg extpath (extpath_run): Pd's `loop~` p301 rows compiled from the
+#                     # below the dB held in harness/baselines/externals-pd-<mode>.txt (an externals library's rows are
+#                     # cyclone-ext's). Then its sub-leg extpath (extpath_run): Pd's `loop~` p301 rows compiled from the
 #                     # descriptor harness/testdata/extpath-cycle287/descriptors/loop~.desc loaded with --ext-path, the
 #                     # same bars against harness/testdata/extpath-cycle287/extpath-<mode>.txt
 #   ci/run.sh extlib  # GATED, a leg of `full` after externals-pd: the library a user links with a patch that has C externals
-#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 56 lowered classes). Each patch of
-#                     # harness/testdata/extlib-cycle258 (`avg~`, `lrshift~`, `choice`) is compiled, linked with it and rendered
-#                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `avg~`
+#                     # (`externals/build.sh native|wasm32|arm <outdir>`: the shim and the 3 built-in classes). Each patch of
+#                     # harness/testdata/extlib-cycle258 (`lrshift~`, `choice`) is compiled, linked with it and rendered
+#                     # natively and on wasm32 under wasmtime: the renders equal bit for bit, both channels audible; an `lrshift~`
 #                     # patch compiled for thumbv7em with the OWL device flags links with the arm library (not run: D16); its
 #                     # `-emit-header` names the library and compiles as C. The arm library is also checked: it references no
 #                     # stdio, heap or syscall symbol, its shim state is below 100000 bytes, and the shim's own formatter
@@ -135,8 +126,8 @@
 #                     # GATED, NOT a leg of quick or full: the cyclone externals library (the pdlang-cyclone repo,
 #                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, its
 #                     # tests/signal rows through extsig's check and its tests/pd rows through externals-pd's (the same
-#                     # bars, its baselines), every compile with --ext-path=<repo>/descriptors, and an avg~ patch linked
-#                     # with its library and the shim-only one rendering as extlib's build of it
+#                     # bars, its baselines), every compile with --ext-path=<repo>/descriptors, and its tests/lib patches
+#                     # linked with its library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
