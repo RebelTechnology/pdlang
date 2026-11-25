@@ -175,7 +175,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `line` | control ramp | full | trace | trace |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | static | trace | trace |
 | `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | full | trace | trace |
-| `list` | list ops | subset | trace | trace |
+| `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: creation args) | subset | trace | trace |
 | `until` | loop | static | trace | trace |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |

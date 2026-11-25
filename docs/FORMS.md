@@ -247,8 +247,8 @@ Objects Pd creates: 317 rows (32 aliases, 53 subcommand forms, 11 `extra/` objec
 | fed inlets | libpd | 174 | 143 | 0 | 0 |
 | fed inlets | pdlang | 174 | 143 | 0 | 0 |
 | args | hvcc | 172 | 145 | 0 | 0 |
-| args | libpd | 228 | 89 | 0 | 0 |
-| args | pdlang | 228 | 89 | 0 | 0 |
+| args | libpd | 230 | 87 | 0 | 0 |
+| args | pdlang | 230 | 87 | 0 | 0 |
 
 Class gaps (libpd mode lowers neither probe): 84 of 317 created rows.
 
@@ -548,9 +548,9 @@ Class gaps (libpd mode lowers neither probe): 84 of 317 created rows.
 | `file splitname` |  | control | c | cc | no |  |  | refused | refused | refused | `file splitname` | refused | refused | refused | yes |
 | `file isabsolute` |  | control | c | cc | no |  |  | refused | refused | refused | `file isabsolute` | refused | refused | refused | yes |
 | `file normalize` |  | control | c | cc | no |  |  | refused | refused | refused | `file normalize` | refused | refused | refused | yes |
-| `list append` |  | control | cc | c | yes | 16 | no | lowered | lowered | lowered | `list append 1` | refused | refused | refused | no |
+| `list append` |  | control | cc | c | yes | 16 | no | lowered | lowered | lowered | `list append 1` | refused | lowered | lowered | no |
 | `list prepend` |  | control | cc | c | yes | 16 | no | lowered | lowered | lowered | `list prepend 1` | refused | lowered | lowered | no |
-| `list split` |  | control | cc | ccc | yes | 16 | no | lowered | lowered | lowered | `list split 1` | refused | refused | refused | no |
+| `list split` |  | control | cc | ccc | yes | 16 | no | lowered | lowered | lowered | `list split 1` | refused | lowered | lowered | no |
 | `list trim` |  | control | c | c | yes | 16 | no | lowered | lowered | lowered | `list trim` | lowered | lowered | lowered | no |
 | `list length` |  | control | c | c | yes | 16 | yes | lowered | lowered | lowered | `list length` | lowered | lowered | lowered | no |
 | `list fromsymbol` |  | control | c | c | yes |  |  | lowered | lowered | lowered | `list fromsymbol` | refused | refused | refused | no |
@@ -818,8 +818,6 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `file splitname` (`file splitname`): refused: `file` (object 4): is not a supported control target
 - `file isabsolute` (`file isabsolute`): refused: `file` (object 4): is not a supported control target
 - `file normalize` (`file normalize`): refused: `file` (object 4): is not a supported control target
-- `list append` (`list append 1`): refused: `list` (object 4): `list append` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` to `__list` and drops the rest (Pd would use them), so it
-- `list split` (`list split 1`): refused: `list` (object 4): `list split` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` to `__list` and drops the rest (Pd would use them), so it
 - `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: hvcc's `__list` has no type `fromsymbol` (HvControlList.h hvListType: append prepend split store trim length), so it is not supported
 - `list tosymbol` (`list tosymbol`): refused: `list` (object 4): `list tosymbol`: hvcc's `__list` has no type `tosymbol` (HvControlList.h hvListType: append prepend split store trim length), so it is not supported
 - `list store` (`list store 1`): refused: `list` (object 4): `list store` with creation args after the sub-selector: hvcc's libs/pd/list.pd passes only `$1` to `__list` and drops the rest (Pd would use them), so it

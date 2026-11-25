@@ -190,7 +190,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `line` | control ramp | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | `full` | prints and sends exactly what hvcc does (native and wasm) |
-| `list` | list ops | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: creation args) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `until` | loop | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `static` | prints and sends exactly what hvcc does (native and wasm) |
