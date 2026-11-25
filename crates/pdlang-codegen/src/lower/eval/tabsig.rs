@@ -1605,6 +1605,103 @@ pub(in crate::lower) fn loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
     value
 }
 
+/// Vanilla control classes that output nothing of a `set` message (none has a `set` or `anything` method: Pd posts
+/// "no method for 'set'"; a `floatatom`, an `f` here, stores the value and outputs nothing, `gatom_set`).
+const SET_STOPPERS: &[&str] = &[
+    "f", "float", "int", "i", "+", "-", "*", "/", "pow", "max", "min", "==", "!=", ">", "<", ">=", "<=", "&&",
+    "||", "&", "|", "<<", ">>", "%", "mod", "div", "clip", "moses", "mtof", "ftom", "dbtorms", "rmstodb",
+    "powtodb", "dbtopow", "sqrt", "abs", "exp", "log", "wrap", "sin", "cos", "tan", "atan", "atan2", "line",
+    "line~", "vline~", "sig~", "metro", "del", "delay", "random", "change", "swap",
+];
+
+/// Whether the messages of the `set` message box `m` may reach a table object (a writer, or a reader a `set`
+/// re-targets): a walk from `m` along its wires, through every box that may pass a message on (any class but
+/// [`SET_STOPPERS`]), through each `s` / `send` and `;` part of a message box to the `r` / `receive` boxes of its
+/// name. A send whose name is chosen at run time, a name some other box binds (a table, a `value`), or a class that
+/// sends to names at run time ([`RUNTIME_SENDERS`]) counts as a reach: its path is not known.
+fn set_box_may_retarget(patch: &Patch, m: &pdparse::Node) -> bool {
+    let receivers = |name: &str| -> Option<Vec<usize>> {
+        let mut v = Vec::new();
+        for n in &patch.nodes {
+            if n.kind != NodeKind::Object
+                || !n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+            {
+                continue;
+            }
+            match n.name.as_str() {
+                "r" | "receive" if n.args.len() == 1 => v.push(n.index),
+                "s" | "send" => {}
+                _ => return None,
+            }
+        }
+        Some(v)
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut todo = vec![m.index];
+    while let Some(i) = todo.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        let Some(n) = patch.node(i) else {
+            return true;
+        };
+        let nm = n.name.as_str();
+        if n.kind == NodeKind::Object {
+            if i != m.index
+                && (TABLE_WRITERS.contains(&nm)
+                    || nm.starts_with("tab")
+                    || nm.starts_with("array")
+                    || RUNTIME_SENDERS.contains(&nm))
+            {
+                return true;
+            }
+            if SET_STOPPERS.contains(&nm) {
+                continue;
+            }
+            if matches!(nm, "s" | "send") {
+                let name = match n.args.as_slice() {
+                    [Arg::Sym(s)] => s.as_str(),
+                    _ => return true,
+                };
+                if patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == i && e.dst_inlet == 1)
+                {
+                    return true;
+                }
+                match receivers(name) {
+                    Some(r) => todo.extend(r),
+                    None => return true,
+                }
+            }
+        }
+        if n.kind == NodeKind::Placeholder && nm == "msg" {
+            let mut after_semi = false;
+            for t in &n.body {
+                if after_semi {
+                    if t.contains('$') {
+                        return true;
+                    }
+                    match receivers(t.trim_end_matches(['\\', ',', ';'])) {
+                        Some(r) => todo.extend(r),
+                        None => return true,
+                    }
+                }
+                after_semi = t.ends_with(';');
+            }
+        }
+        todo.extend(
+            patch
+                .edges
+                .iter()
+                .filter(|e| e.src_node == i)
+                .map(|e| e.dst_node),
+        );
+    }
+    false
+}
+
 fn writer_of_fill(
     patch: &Patch,
     name: &str,
@@ -1615,12 +1712,14 @@ fn writer_of_fill(
     let fill = fills && loadfill_of(patch, name).is_some();
     let names_it = |n: &pdparse::Node| n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
     // Cycle 169 (w1-sigset): a message box of `set NAME` messages wired only to signal readers' inlet 0
-    // (`pd_sigset_box`) re-targets those readers and writes no table.
+    // (`pd_sigset_box`) re-targets those readers and writes no table. A `set` box whose messages reach no table object
+    // (`set_box_may_retarget`) re-targets nothing either.
     let has_set_msg = patch.nodes.iter().any(|n| {
         n.kind == NodeKind::Placeholder
             && n.name == "msg"
             && n.body.iter().any(|t| t == "set")
             && !pdlang_control::control::pd_sigset_box(patch, n)
+            && set_box_may_retarget(patch, n)
     });
     for n in &patch.nodes {
         if skip.contains(&n.index) {
