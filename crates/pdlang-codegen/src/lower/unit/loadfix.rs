@@ -18,8 +18,8 @@
 //!
 //! A box is load-only when nothing but load time fires it: a `loadbang`, or a message box, a number box with no receive
 //! or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
-//! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), and no live GUI or other
-//! box may send to NAME. A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
+//! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), no live GUI or other
+//! box may send to NAME, and no GUI may receive on it (the host's entry, [`gui_receives`]). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
 //! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
 
 use super::dead::dead_nodes;
@@ -118,6 +118,28 @@ fn other_sender(n: &Node, nm: &str) -> bool {
     }
 }
 
+/// The IEM GUI classes: a receive name among their arguments makes the name a host entry.
+const GUI_CLASSES: &[&str] = &[
+    "bng", "tgl", "toggle", "nbx", "hsl", "vsl", "hslider", "vslider", "hradio", "vradio", "hdl",
+    "vdl", "knob", "vu", "cnv",
+];
+
+/// Does a GUI receive on the name `nm` (a number, symbol or list box by its receive name, an IEM GUI whenever one of
+/// its atoms is the name)? Such a name is a host entry (the host sets the GUI by it, docs/DESIGN-control-runtime.md
+/// section 20), so every receive of it can fire after load.
+fn gui_receives(n: &Node, nm: &str) -> bool {
+    match n.kind {
+        NodeKind::Placeholder => {
+            matches!(n.name.as_str(), "floatatom" | "symbolatom" | "listbox")
+                && n.body.get(5).is_some_and(|t| t == nm)
+        }
+        NodeKind::Object => {
+            GUI_CLASSES.contains(&n.name.as_str())
+                && n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == nm))
+        }
+    }
+}
+
 /// The boxes nothing but load time fires (the least fixpoint of the rule in the module text, so a loop is never one).
 /// A source that can never send ([`dead_nodes`]: no GUI fires a compiled patch's box) does not count against a box,
 /// but each box needs one load-only source.
@@ -153,10 +175,9 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                         .map(|x| x.index)
                         .collect();
                     fed(&s, &set)
-                        && !p
-                            .nodes
-                            .iter()
-                            .any(|o| other_sender(o, nm) && !dead.contains(&o.index))
+                        && !p.nodes.iter().any(|o| {
+                            (other_sender(o, nm) && !dead.contains(&o.index)) || gui_receives(o, nm)
+                        })
                 })
             } else if is_msg(n)
                 || is_plain_atom(n)
@@ -412,8 +433,125 @@ fn is_signal(n: &Node) -> bool {
     n.name.ends_with('~') || pdlang_front::pdparse::is_sig_let(&n.name)
 }
 
-/// libpd / pdlang mode: `p` with what its reblocked canvases take from load time written in (the module text).
+/// libpd / pdlang mode: `p` with what its tables ([`fold_resizes`]) and its reblocked canvases take from load time
+/// written in (the module text).
 pub(in crate::lower) fn fold(p: &Patch) -> Patch {
+    fold_blocks(&fold_resizes(p))
+}
+
+/// Every connection into `(d, inlet)` comes from a load-only box or one that never sends, one at least from the first.
+fn all_live(
+    p: &Patch,
+    live: &HashSet<usize>,
+    dead: &HashSet<usize>,
+    d: usize,
+    inlet: usize,
+) -> bool {
+    let es: Vec<&Edge> = p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == d && e.dst_inlet == inlet)
+        .collect();
+    es.iter().any(|e| live.contains(&e.src_node))
+        && es
+            .iter()
+            .all(|e| live.contains(&e.src_node) || dead.contains(&e.src_node))
+}
+
+/// The size Pd's `resize N` gives an array (`garray_resize_long`, `src/g_array.c`: the float truncated, at least 1).
+fn resize_points(msgs: &[Vec<MAtom>]) -> Option<i64> {
+    let mut n = None;
+    for m in msgs {
+        match m.as_slice() {
+            [MAtom::Sym(h), MAtom::F(x)] if h == "resize" && x.is_finite() => {
+                n = Some((*x as i64).max(1));
+            }
+            _ => return None,
+        }
+    }
+    n
+}
+
+/// libpd / pdlang mode: an `#X array` whose only messages are `resize N` that load time sends through `s NAME` boxes
+/// (each fed by load-only boxes alone, no `;` message naming the table) takes the last N as its size (Pd's
+/// `garray_resize_long` keeps the first points and zeroes the new ones, `src/g_array.c`), and those `s` boxes are
+/// dropped with their connections: Pd resizes the array before the first DSP tick, so it is that size throughout and
+/// nothing writes it at run time by a message. Every other array, and every other message to one, is left as it is.
+fn fold_resizes(p: &Patch) -> Patch {
+    if !p.compat.follows_pd() || p.arrays.is_empty() {
+        return p.clone();
+    }
+    let mut targets: Vec<(String, Vec<usize>)> = Vec::new();
+    for a in &p.arrays {
+        let nm = a.name.as_str();
+        if p.arrays.iter().filter(|b| b.name == nm).count() != 1
+            || targets.iter().any(|(t, _)| t == nm)
+        {
+            continue;
+        }
+        let ss = senders(p, nm);
+        if !ss.is_empty() && ss.iter().all(|n| is_send(n)) {
+            targets.push((nm.to_string(), ss.iter().map(|n| n.index).collect()));
+        }
+    }
+    if targets.is_empty() {
+        return p.clone();
+    }
+    let live = load_only(p);
+    let dead = dead_nodes(p);
+    let mut q = p.clone();
+    for (nm, sends) in targets {
+        if !sends.iter().all(|s| {
+            all_live(p, &live, &dead, *s, 0)
+                && !p.edges.iter().any(|e| e.dst_node == *s && e.dst_inlet > 0)
+        }) {
+            continue;
+        }
+        let sinks: Vec<Sink> = sends.iter().map(|s| (*s, 0)).collect();
+        let Some(msgs) = load_messages(p, &live, &sinks) else {
+            continue;
+        };
+        // The sends run one after another in the load schedule; with more than one, which comes last is not known
+        // here, so they must agree.
+        let sizes: Vec<Option<i64>> = msgs.iter().map(|m| resize_points(m)).collect();
+        let Some(Some(n)) = sizes.first().copied() else {
+            continue;
+        };
+        if sizes.iter().any(|s| *s != Some(n)) {
+            continue;
+        }
+        if let Some(a) = q.arrays.iter_mut().find(|a| a.name == nm) {
+            a.size = n.to_string();
+            a.values.truncate(n as usize);
+        }
+        q.edges
+            .retain(|e| !sends.contains(&e.src_node) && !sends.contains(&e.dst_node));
+        q.nodes.retain(|x| !sends.contains(&x.index));
+    }
+    // The load-only boxes that fed only what was dropped (a connection out before, none now, no `;` part) go too.
+    loop {
+        let gone: Vec<usize> = q
+            .nodes
+            .iter()
+            .filter(|n| {
+                live.contains(&n.index)
+                    && remote_names(n).is_empty()
+                    && p.edges.iter().any(|e| e.src_node == n.index)
+                    && !q.edges.iter().any(|e| e.src_node == n.index)
+            })
+            .map(|n| n.index)
+            .collect();
+        if gone.is_empty() {
+            return q;
+        }
+        q.edges
+            .retain(|e| !gone.contains(&e.src_node) && !gone.contains(&e.dst_node));
+        q.nodes.retain(|x| !gone.contains(&x.index));
+    }
+}
+
+/// libpd / pdlang mode: `p` with what its reblocked canvases take from load time written in (the module text).
+fn fold_blocks(p: &Patch) -> Patch {
     let blocks: Vec<&Node> = p
         .nodes
         .iter()
@@ -424,18 +562,7 @@ pub(in crate::lower) fn fold(p: &Patch) -> Patch {
     }
     let live = load_only(p);
     let dead = dead_nodes(p);
-    // Every connection into the inlet comes from a load-only box or one that never sends, one at least from the first.
-    let all_live = |d: usize, inlet: usize| {
-        let es: Vec<&Edge> = p
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == d && e.dst_inlet == inlet)
-            .collect();
-        es.iter().any(|e| live.contains(&e.src_node))
-            && es
-                .iter()
-                .all(|e| live.contains(&e.src_node) || dead.contains(&e.src_node))
-    };
+    let all_live = |d: usize, inlet: usize| all_live(p, &live, &dead, d, inlet);
     // The block~ sinks: every message into the box is load-only (Pd's block~ has one inlet).
     let block_sinks: Vec<Sink> = blocks
         .iter()
