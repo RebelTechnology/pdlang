@@ -650,8 +650,33 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   the `extpath` sub-leg of `externals-pd` (`ci/run.sh`) render it inf dB vs libpd with a line-exact trace in both pd modes.
 - **Not done.** A message that calls a method of a unit with signal outlets (`loop~`'s `set` and `bang`) is refused as for
   every unit (only a float, the inlet's scalar, is lowered; 2.5): the mixed path treats every outlet of its class as a
-  message one, so it does not serve such a class. `dev queue-diag` does not take `--ext-path`. Moving the cyclone classes out
-  of the core descriptors is a later step.
+  message one, so it does not serve such a class. `dev queue-diag` does not take `--ext-path`.
+- **The cyclone repo.** The cyclone externals also live in their own repository, `pdlang-cyclone` (a third loop repo beside
+  this one), written to be copied as the template of another externals library: the vendored C verbatim under `src/` with
+  `PROVENANCE` and `licenses/` (the repo's own files are GPL-3.0-or-later), `manifest.txt` (one row per class: setup, source,
+  upstream path, licence, kind, `heap_msg`, creation-argument vectors; and the library's include directories, cross-target
+  flags and library name: everything library-specific), `descriptors/` (committed), `tests/signal` and `tests/pd` (the rows of
+  `extsig` and `externals-pd` whose patches create a cyclone class, with their baselines) and a Makefile with no cyclone
+  logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
+  (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
+  `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
+  TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked beside the shim alone, `build.sh
+  --shim-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
+  read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
+  pin, runs `make check`, its tests through extsig's and externals-pd's checks with `--ext-path=<repo>/descriptors` and the
+  repo's C, and links extlib's `avg~` patch with the repo's library (`ci/README.md`). Pd's `extra/` classes (`lrshift~`,
+  `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test externals for the descriptor and link path.
+- **What the core drops next.** With the repo in place the core still holds cyclone, and a later step removes it: the
+  embedded cyclone descriptors (`DESCRIPTORS` of `control/ext.rs`, the cyclone rows of `externals/descriptors/`) and the
+  cyclone names of the class lists (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`,
+  and `externals/build.sh`'s `CLASSES`); the sources `externals/src/cyclone/` and their `externals/PROVENANCE` lines and
+  licence; `ext_descgen.py`'s cyclone `MANIFEST` rows; the cyclone rows of `externals-pd`, `extsig` and `extlib` (its `avg~`
+  rows) and the core tests that create a cyclone class (moved to Pd's `extra/` classes or to the repo); the census
+  (`harness/ext_census.py`, `docs/EXTERNALS.md`). Two readers must change first: `control/build_queue.rs` `pd_ctl_outlet`
+  and `lower/delay.rs` `ctl_outlet` read `PD_LOWERED_MIXED_EXTERNALS` by name, which a class loaded from a path does not
+  reach, so `avg~` and `peakamp~` work from the repo only while their names are still on that list; they are to read
+  `ExtClass::is_mixed` (the derived kind above). The driver's rule for cyclone-prefixed names is to read the loaded
+  descriptors too.
 
 ## 3. Deviations and constraints
 

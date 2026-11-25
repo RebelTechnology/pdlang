@@ -2,6 +2,8 @@
 # Build the C externals a patch with externals links: one static library per target.
 #
 #   sh externals/build.sh native|wasm32|arm <outdir>
+#   sh externals/build.sh native|wasm32|arm <outdir> --shim-only
+#   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
 # Writes <outdir>/libpdlang_ext.a (the shim, externals/shim/pdshim.c, and the C of every class the lowering builds:
@@ -10,8 +12,15 @@
 # error>`). A class that does not compile for the target is left out of the library; the exit status is 0 when the shim
 # and every class built, 1 otherwise. `classes` prints the class names and exits.
 #
+# `--shim-only` writes <outdir>/libpdlang_shim.a, the shim alone. `--classes FILE` builds an externals library kept
+# outside this tree (pdlang-cyclone's Makefile): the classes FILE lists, whitespace-separated `<class>:<source>` items
+# with each source relative to `--src DIR`, with the include directories `--inc` and, for wasm32 and arm only, the C
+# flags `--cross-flags`, into <outdir>/lib<NAME>.a with no shim; it is linked beside libpdlang_shim.a. Both use the
+# flags below for the target, so a class compiles as it does in libpdlang_ext.a.
+#
 # Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
-# imports `pdlang_ext_*` from the shim and each class's `<class>_setup` from the library.
+# imports `pdlang_ext_*` from the shim and each class's `<class>_setup` from the library. A library of `--classes` goes
+# before libpdlang_shim.a, whose functions its classes call.
 #
 # Environment:
 #   CC           the native C compiler (native; default cc)
@@ -62,8 +71,36 @@ native | wasm32 | arm) ;;
   ;;
 esac
 if [ -z "$out" ]; then
-  echo "usage: sh build.sh native|wasm32|arm <outdir>" >&2
+  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only | --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME]" >&2
   exit 2
+fi
+shift 2
+# the mode: `all` (the shim and CLASSES, libpdlang_ext.a), `shim` (--shim-only) or `lib` (--classes)
+mode=all
+lib=pdlang_ext
+classes_file=""
+src_dir=$here/src
+user_inc=""
+cross_flags=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --shim-only) mode=shim lib=pdlang_shim ;;
+  --classes) mode=lib classes_file=${2:?--classes needs a file} && shift ;;
+  --src) src_dir=${2:?--src needs a directory} && shift ;;
+  --inc) user_inc="$user_inc -I ${2:?--inc needs a directory}" && shift ;;
+  --cross-flags) cross_flags=${2?--cross-flags needs flags} && shift ;;
+  --lib) lib=${2:?--lib needs a name} && shift ;;
+  *)
+    echo "build.sh: unknown option $1" >&2
+    exit 2
+    ;;
+  esac
+  shift
+done
+if [ "$mode" = lib ]; then
+  [ -f "$classes_file" ] || { echo "build.sh: --classes $classes_file: no such file" >&2; exit 2; }
+  [ "$lib" != pdlang_ext ] && [ "$lib" != pdlang_shim ] || { echo "build.sh: --classes needs --lib NAME (not $lib)" >&2; exit 2; }
+  CLASSES=$(cat "$classes_file")
 fi
 
 case "$target" in
@@ -98,14 +135,23 @@ shimflags=${shimflags:-}
 
 mkdir -p "$out/obj"
 : >"$out/classes.txt"
-rm -f "$out/libpdlang_ext.a"
-inc="-I $here/include -I $here/src/cyclone/shared"
-# cyclone's shared.h names the byte order of a double's two words only for Linux, the BSDs and Windows; wasm32-wasi
-# and the bare-metal Cortex-M4 are little-endian (the high word is word 1).
-case "$target" in
-native) ;;
-*) inc="$inc -DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0" ;;
-esac
+rm -f "$out/lib$lib.a"
+if [ "$mode" = lib ]; then
+  # an outside library names its own include directories and cross-target flags
+  inc="-I $here/include$user_inc"
+  case "$target" in
+  native) ;;
+  *) inc="$inc $cross_flags" ;;
+  esac
+else
+  inc="-I $here/include -I $here/src/cyclone/shared"
+  # cyclone's shared.h names the byte order of a double's two words only for Linux, the BSDs and Windows; wasm32-wasi
+  # and the bare-metal Cortex-M4 are little-endian (the high word is word 1).
+  case "$target" in
+  native) ;;
+  *) inc="$inc -DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0" ;;
+  esac
+fi
 failed=0
 objs=""
 
@@ -120,19 +166,22 @@ compile() {
   return 1
 }
 
-if compile "$here/shim/pdshim.c" "$out/obj/pdshim.o" "-std=c99 $shimflags $inc"; then
+if [ "$mode" = lib ]; then
+  :
+elif compile "$here/shim/pdshim.c" "$out/obj/pdshim.o" "-std=c99 $shimflags $inc"; then
   objs="$out/obj/pdshim.o"
   echo "ok shim" >>"$out/classes.txt"
 else
   echo "fail shim: $err" >>"$out/classes.txt"
   failed=1
 fi
+[ "$mode" = shim ] && CLASSES=""
 
 n=0
 built=0
 for e in $CLASSES; do
   class=${e%%:*}
-  src=$here/src/${e#*:}
+  src=$src_dir/${e#*:}
   # the object is named by the source's path, not its file name: `cyclone/rdiv.c` (`rdiv~`) and `cyclone/control/rdiv.c`
   # (`rdiv`) are two classes
   rel=${e#*:}
@@ -149,7 +198,11 @@ for e in $CLASSES; do
   fi
 done
 
+[ -n "$objs" ] || { echo "externals/build.sh $target: nothing built (per-class result: $out/classes.txt)" >&2; exit 1; }
 # shellcheck disable=SC2086
-"$ar" rcs "$out/libpdlang_ext.a" $objs
-echo "externals/build.sh $target: $built of $n classes built into $out/libpdlang_ext.a (per-class result: $out/classes.txt)"
+"$ar" rcs "$out/lib$lib.a" $objs
+case "$mode" in
+shim) echo "externals/build.sh $target: the shim built into $out/lib$lib.a" ;;
+*) echo "externals/build.sh $target: $built of $n classes built into $out/lib$lib.a (per-class result: $out/classes.txt)" ;;
+esac
 exit $failed

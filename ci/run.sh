@@ -131,6 +131,12 @@
 #                     # `-emit-header` names the library and compiles as C. The arm library is also checked: it references no
 #                     # stdio, heap or syscall symbol, its shim state is below 100000 bytes, and the shim's own formatter
 #                     # (harness/test_pdshim_fmt.c) equals vsnprintf
+#   ci/run.sh cyclone-ext
+#                     # GATED, NOT a leg of quick or full: the cyclone externals library (the pdlang-cyclone repo,
+#                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, its
+#                     # tests/signal rows through extsig's check and its tests/pd rows through externals-pd's (the same
+#                     # bars, its baselines), every compile with --ext-path=<repo>/descriptors, and an avg~ patch linked
+#                     # with its library and the shim-only one rendering as extlib's build of it
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -2605,6 +2611,115 @@ extlib () {
   say "extlib tier: PASS"
 }
 
+# cyclone-ext: GATED, but NOT a leg of `quick` or `full` (they never read the cyclone repo): the cyclone externals
+# library, the repo pdlang-cyclone, mounted read-only by ci/container.sh from PDLANG_CYCLONE_SRC (ci/README.md "Inputs").
+#   1. The mount must exist, and the git tree of its files must be the one ci/cyclone.pin names (the tree, not a commit:
+#      it is the same after a merge commit). The tree is computed from the files themselves, in a scratch git dir, so
+#      an uncommitted change counts and the checkout's own .git (outside the mount for a worktree) is not read.
+#   2. `make -C <repo> check PDLANG=<this tree> O=<scratch>`: the repo's provenance, its descriptors regenerated through
+#      harness/ext_descgen.py --manifest and equal byte for byte to the committed ones, its classes created in libpd
+#      with their descriptors' lets, and its library built for native, wasm32 and arm (externals/build.sh --classes).
+#   3. Its tests/signal probes through harness/ext_signal_check.py --manifest (extsig's check: the self-test, each row
+#      audible and >= $EXTSIG_BAR dB vs the shim-hosted external), its tests/pd rows through pd_leg_run (externals-pd's
+#      check: >= $EXTERNALS_PD_BAR dB vs libpd running the real external, line-exact traces, not below the dB of
+#      tests/baselines/ext-pd-<mode>.txt), in libpd and pdlang mode. Every pdlang compile reads the repo's descriptors
+#      (--ext-path=<repo>/descriptors), and the externals' C, the oracle driver's and the linked side's, is the repo's
+#      (PDLANG_EXT_SETUPS from its manifest, PDLANG_EXT_SRC / PDLANG_EXT_INC: harness/plibpd.py).
+#   4. extlib's avg~ patch compiled with --ext-path, linked natively with the repo's library and the shim alone
+#      (externals/build.sh --shim-only), renders the same bits as its build against externals/build.sh's library.
+CYCLONE_PIN="$ROOT/ci/cyclone.pin"
+
+# cyclone_ext_tree DIR: the git tree id of DIR's files (`git rev-parse HEAD^{tree}` of a clean checkout of it)
+cyclone_ext_tree () {
+  local g="$SCRATCH_DIR/pdlang_cyclone_ext/tree.git"
+  rm -rf "$g"
+  git init -q --bare "$g" || return 1
+  git --git-dir="$g" --work-tree="$1" -C "$1" add -A . || return 1
+  git --git-dir="$g" write-tree
+}
+
+# cyclone_ext_setups REPO: the PDLANG_EXT_SETUPS value for its tests/pd rows: `<setup>=<source>` for each manifest class
+# a row creates
+cyclone_ext_setups () {
+  local used="$SCRATCH_DIR/pdlang_cyclone_ext/used.txt"
+  find "$1/tests/pd" -name '*.pd' -exec grep -hoE '^#X obj -?[0-9]+ -?[0-9]+ [^ ;]+' {} + | awk '{print $5}' | sort -u > "$used"
+  awk -F '|' -v root="$1" -v used="$used" '
+    BEGIN { while ((getline l < used) > 0) want[l] = 1 }
+    !/^ *#/ && /\|/ {
+      gsub(/ /, "", $1); gsub(/ /, "", $2); gsub(/ /, "", $3)
+      if ($1 in want) { printf "%s%s=%s/%s", sep, $2, root, $3; sep = " " }
+    }
+  ' "$1/manifest.txt"
+}
+
+cyclone_ext () {
+  local c="${PDLANG_CYCLONE_SRC:-}" w want got t0 b inc rc
+  t0=$(date +%s)
+  versions
+  say "cyclone-ext: the cyclone repo's mount and its pin"
+  [ -n "$c" ] && [ -d "$c" ] \
+    || fail "cyclone-ext: the cyclone externals repo is not mounted: set PDLANG_CYCLONE_SRC to the host path of a pdlang-cyclone checkout (ci/container.sh mounts it read-only)"
+  [ -f "$c/manifest.txt" ] && [ -f "$c/Makefile" ] || fail "cyclone-ext: $c (PDLANG_CYCLONE_SRC) has no manifest.txt and Makefile"
+  want=$(awk '!/^#/ && NF { print $1; exit }' "$CYCLONE_PIN")
+  [ -n "$want" ] || fail "cyclone-ext: no tree id in $CYCLONE_PIN"
+  w="$SCRATCH_DIR/pdlang_cyclone_ext"
+  rm -rf "$w"
+  mkdir -p "$w"
+  got=$(cyclone_ext_tree "$c") || fail "cyclone-ext: cannot compute the git tree of $c"
+  [ "$got" = "$want" ] \
+    || fail "cyclone-ext: the cyclone repo (PDLANG_CYCLONE_SRC) has the tree $got, ci/cyclone.pin pins $want: test this pdlang with the pinned cyclone tree, or move the pin"
+  echo "cyclone-ext: PDLANG_CYCLONE_SRC is mounted at $c, its tree $got is the pin's"
+
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build"
+  cargo build || fail "cargo build failed"
+  BIN="$CARGO_TARGET_DIR/debug/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+
+  say "cyclone-ext: make check in the cyclone repo (provenance, descriptors, lets, the library for native, wasm32 and arm)"
+  make -C "$c" check PDLANG="$ROOT" O="$w/make" > "$w/make.log" 2>&1 \
+    || { tail -n 40 "$w/make.log"; fail "cyclone-ext: make check failed in the cyclone repo ($w/make.log)"; }
+  grep -E '^(check|check-[a-z]+|descriptors): |^externals/build.sh ' "$w/make.log"
+
+  say "cyclone-ext: the cyclone repo's tests/signal rows (extsig's check, --ext-path=<repo>/descriptors)"
+  python3 -I "$HARNESS/ext_signal_check.py" --self-test --manifest "$c/manifest.txt" --probes "$c/tests/signal" \
+    || fail "cyclone-ext: the extsig self-test failed on the cyclone repo's probes"
+  python3 "$HARNESS/ext_signal_check.py" --bin "$BIN" --manifest "$c/manifest.txt" --probes "$c/tests/signal" \
+    --work "$w/extsig" --bar "$EXTSIG_BAR" "--pdlang-arg=--ext-path=$c/descriptors" > "$w/extsig.log" 2>&1
+  rc=$?
+  grep -E '^extsig( \([a-z]+\): rows|: )' "$w/extsig.log"
+  grep -E ' (ERROR|SILENT) ' "$w/extsig.log"
+  [ $rc -eq 0 ] || fail "cyclone-ext: the tests/signal rows failed extsig's check (rc=$rc, $w/extsig.log)"
+
+  say "cyclone-ext: the cyclone repo's tests/pd rows (externals-pd's check, --ext-path=<repo>/descriptors)"
+  inc=$(awk '$1 == "include" && !/\|/ { printf "%s%s/%s", sep, root, $2; sep = ":" }' root="$c" "$c/manifest.txt")
+  PDLANG_EXT_SETUPS="$(cyclone_ext_setups "$c")" PDLANG_EXT_SRC="$c/src" PDLANG_EXT_INC="$inc" \
+    pd_leg_run ext-pd "$c/tests/pd" "$c/tests/baselines" "$EXTERNALS_PD_BAR" "$BIN" "--ext-path=$c/descriptors"
+
+  say "cyclone-ext: extlib's avg~ patch, --ext-path and the repo's library + the shim alone vs externals/build.sh's library"
+  b=pextlib_a_avg_phasor
+  sh "$ROOT/externals/build.sh" native "$w/core" > "$w/core.log" 2>&1 || { cat "$w/core.log"; fail "cyclone-ext: externals/build.sh native failed"; }
+  sh "$ROOT/externals/build.sh" native "$w/shim" --shim-only > "$w/shim.log" 2>&1 || { cat "$w/shim.log"; fail "cyclone-ext: externals/build.sh --shim-only failed"; }
+  "$BIN" -c -fcompat=pdlang -march=x86-64 "$EXTLIB_PROBES/$b.pd" -o "$w/$b.core.o" || fail "cyclone-ext: $b: compile failed"
+  "$BIN" -c -fcompat=pdlang -march=x86-64 "--ext-path=$c/descriptors" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.ext.o" 2> "$w/$b.ext.err" \
+    || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: compile with --ext-path failed"; }
+  # the driver wraps the warning's text over `note:` lines: its name and the class are each on one
+  grep -q -- '\[-Wext-descriptor-override\]' "$w/$b.ext.err" && grep -q "descriptor of the class 'avg~'" "$w/$b.ext.err" \
+    || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: the compile did not read the repo's avg~ descriptor"; }
+  gcc -O2 -o "$w/$b.core" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.core.o" "$w/core/libpdlang_ext.a" -lm \
+    || fail "cyclone-ext: $b: link with externals/build.sh's library failed"
+  gcc -O2 -o "$w/$b.ext" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.ext.o" "$w/make/lib/native/libpdlang_cyclone.a" \
+    "$w/shim/libpdlang_shim.a" -lm || fail "cyclone-ext: $b: link with the repo's library and the shim alone failed"
+  "$w/$b.core" "$w/$b.core.f32" 48000 512 94 > /dev/null 2>&1 || fail "cyclone-ext: $b: the run of the core build failed"
+  "$w/$b.ext" "$w/$b.ext.f32" 48000 512 94 > /dev/null 2>&1 || fail "cyclone-ext: $b: the run of the repo's build failed"
+  extlib_audible "$w/$b.ext.f32" || fail "cyclone-ext: $b: a channel of the render is silent"
+  cmp -s "$w/$b.core.f32" "$w/$b.ext.f32" || fail "cyclone-ext: $b: the repo's build renders other bits than externals/build.sh's ($w)"
+  echo "cyclone-ext: $b: --ext-path + libpdlang_cyclone.a + libpdlang_shim.a == externals/build.sh's libpdlang_ext.a (bit for bit, $(wc -c < "$w/$b.ext.f32") bytes), audible"
+  echo "cyclone-ext wall time: $(( $(date +%s) - t0 )) s"
+  echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; tests/signal and tests/pd in libpd and pdlang mode with --ext-path; the avg~ patch linked with its library bit for bit as extlib's)"
+}
+
 # paramvec: host parameters, GATED, a leg of `full` (after midivec). harness/param_vectors.py:
 # `@hv_param` / `@hv_event` / `@raw` / `@owl` receives driven through pdlang_send_message and sends
 # through pdlang_host_send, vs mainline hvcc (native gcc + emcc) driven by the same host sends
@@ -3096,8 +3211,9 @@ case "${1:-}" in
   extsig) shift; extsig "$@" ;;
   externals-pd) shift; externals_pd "$@" ;;
   extlib) shift; extlib "$@" ;;
+  cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
   paramvec) shift; paramvec "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|blockunit-pd|extsig|externals-pd|extlib|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|variants [variants.py args] SPEC.py...|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|forms-gate|vanilla-inv|hvcc-scope|example|sweep [sweep.py args]|sweep-neg [sweep.py args]|sweep-err [sweep.py args]|model|ctlvec [control_vectors.py args]|ctlvec-pdlang [control_vectors.py args]|cyclone [control_vectors.py args]|ctlexpr [control_vectors.py args]|sigexpr [control_vectors.py args]|ctlexpr-pd|sigexpr-pd|fexpr-pd|tabsig-pd|tabsig-hv|vanobj-pd|blockunit-pd|extsig|externals-pd|extlib|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|midivec [midi_vectors.py args]|paramvec [param_vectors.py args]}" >&2; exit 2 ;;
 esac
