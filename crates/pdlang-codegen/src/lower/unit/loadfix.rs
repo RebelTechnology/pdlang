@@ -16,9 +16,10 @@
 //! - a load-only box of such a canvas left with no connection out (and no send whose receivers stay) is dropped with
 //!   its connections, so the region check sees no control of it there.
 //!
-//! A box is load-only when nothing but load time fires it: a `loadbang`, or a box of [`LOAD_CLASSES`] with at least one
-//! source whose every source is load-only (for an `r NAME`, the `s NAME` boxes and `;` messages to NAME, of which the
-//! patch must have one). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
+//! A box is load-only when nothing but load time fires it: a `loadbang`, or a message box or a box of [`LOAD_CLASSES`]
+//! with at least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
+//! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), and no live GUI or other
+//! box may send to NAME. A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
 //! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
 
 use super::dead::dead_nodes;
