@@ -193,21 +193,20 @@ impl<'a> Sim<'a> {
 
     /// In the pd modes, a list out of a lifted value object's expansion `src` into a signal object of `dsts`: Pd's
     /// `obj_list` spreads it over the object's inlets (into `osc~`'s phase inlet, say), where the static schedule
-    /// reads element 0 as hvcc does. `sig~` (one inlet) and `line~`'s left inlet (its right inlet is the ramp time
-    /// the schedule's ramp reads) take a list as Pd does; any other signal object keeps it refused (`send` names
-    /// the user's box after the synthetic one).
+    /// reads element 0 as hvcc does. A `sig~` is refused too: the pd modes put a `sig~` of their own in front of a
+    /// message-fed signal inlet (`osc~`'s, a binop's), which stands for that object's inlet (`send` names the
+    /// user's box after the synthetic one).
     fn lifted_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), String> {
-        for (d, di) in dsts {
+        for (d, _) in dsts {
             let dn = self.node(*d)?;
-            let takes = dn.name == "sig~" || (dn.name == "line~" && *di == 0);
-            if super::is_signal_obj(dn) && !takes {
+            if super::is_signal_obj(dn) {
                 let class = self.syn_origin.get(&src).map_or("", |(_, c)| c.as_str());
                 return Err(cerr(
                     self.node(src)?,
                     &format!(
-                        "a list from `{}` into `{}` (Pd spreads it over the inlets) is not modelled by the \
-                         static loadbang schedule",
-                        class, dn.name
+                        "a list from `{}` into a signal object (Pd spreads it over the object's inlets) is not \
+                         modelled by the static loadbang schedule",
+                        class
                     ),
                 ));
             }
@@ -2008,3 +2007,8 @@ mod simflow_cycle286_tests;
 #[cfg(test)]
 #[path = "simscalar_cycle287_tests.rs"]
 mod simscalar_cycle287_tests;
+
+/// `pack` and `unpack` with float slots whose output reaches a signal object, on the static loadbang schedule.
+#[cfg(test)]
+#[path = "simpack_cycle292_tests.rs"]
+mod simpack_cycle292_tests;

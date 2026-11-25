@@ -336,8 +336,6 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
 fn the_classes_not_lifted_keep_their_text() {
     for mode in MODES {
         for (class, name) in [
-            ("pack 0 0", "pack"),
-            ("unpack 0 0", "unpack"),
             ("list", "list"),
             ("list append 4", "list"),
             ("until", "until"),
@@ -371,7 +369,7 @@ fn the_classes_not_lifted_keep_their_text() {
 fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
     for mode in MODES {
         for (class, _) in CLASSES {
-            for refused in ["pack 0 0", "unpack 0 0", "line"] {
+            for refused in ["list append 1", "until", "line"] {
                 // loadbang -> [1( -> class -> refused -> sig~
                 let p = pt(
                     &format!(

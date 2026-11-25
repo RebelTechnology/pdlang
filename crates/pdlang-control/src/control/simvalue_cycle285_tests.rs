@@ -60,7 +60,7 @@ fn the_lifted_classes_are_one_named_constant() {
         SIGNAL_LIFTED_VALUE_CLASSES,
         [
             "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof",
-            "ftom", "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap"
+            "ftom", "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack"
         ]
     );
 }
@@ -280,8 +280,8 @@ fn f_and_int_reached_from_a_del_dispatch_give_the_del_refusal() {
 
 #[test]
 fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
-    // f -> unpack -> sig~: `unpack` is not lifted, and `f` reports as it did
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 f;\n#X obj 0 0 unpack 0 0;\n#X obj 0 0 sig~;\n\
+    // f -> list append -> sig~: `list` is not lifted, and `f` reports as it did
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 f;\n#X obj 0 0 list append 1;\n#X obj 0 0 sig~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in MODES {
         let p = pt(body, mode);
@@ -291,15 +291,15 @@ fn a_lifted_class_that_reaches_a_refused_class_moves_no_text() {
             .unwrap_err()
             .contains(&format!("`f` (node 2): {}", NOT_MODELLED)));
     }
-    // unpack -> f -> sig~: the first refusal is `unpack`'s
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 unpack 0 0;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\
+    // list append -> f -> sig~: the first refusal is `list`'s
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 list append 1;\n#X obj 0 0 f;\n#X obj 0 0 sig~;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     for mode in MODES {
         let p = pt(body, mode);
         assert_eq!(lifted(&p), base(&p));
         assert!(lifted(&p)
             .unwrap_err()
-            .contains(&format!("`unpack` (node 2): {}", NOT_MODELLED)));
+            .contains(&format!("`list` (node 2): {}", NOT_MODELLED)));
     }
 }
 
@@ -320,8 +320,6 @@ fn a_class_observed_through_print_builds_as_before() {
 fn every_other_value_class_reaching_a_signal_object_keeps_its_text() {
     // hvcc mode: no pd-mode rewrite takes a class before the control layer reads it
     for (class, name) in [
-        ("pack 1 2", "pack"),
-        ("unpack 1 2", "unpack"),
         ("list append 1", "list"),
         ("value x", "value"),
         ("v x", "v"),
