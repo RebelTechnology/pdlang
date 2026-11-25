@@ -2822,11 +2822,13 @@ pub(super) fn expand_values(
 /// (`Sim::lifted_input_refusal`).
 pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
     "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof", "ftom",
-    "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap",
+    "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack",
 ];
 
 /// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
-/// symbol case (and Pd's no-argument default case 0, which hvcc refuses) keeps its refusal.
+/// symbol case (and Pd's no-argument default case 0, which hvcc refuses) keeps its refusal. A `pack` / `unpack`
+/// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
+/// symbol or pointer slot keeps its refusal.
 fn is_signal_lifted_value(n: &Node) -> bool {
     if n.kind != NodeKind::Object || !SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str()) {
         return false;
@@ -2835,6 +2837,10 @@ fn is_signal_lifted_value(n: &Node) -> bool {
         "sel" | "select" | "route" => {
             !n.args.is_empty() && n.args.iter().all(|a| matches!(a, Arg::Num(_)))
         }
+        "pack" | "unpack" => n.args.iter().all(|a| match a {
+            Arg::Num(_) => true,
+            Arg::Sym(s) => s == "f" || s == "float",
+        }),
         _ => true,
     }
 }

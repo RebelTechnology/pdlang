@@ -182,8 +182,34 @@ impl<'a> Sim<'a> {
             Some(v) => v.clone(),
             None => return Ok(()),
         };
+        if msg.len() > 1 && self.patch.compat.follows_pd() && self.in_lifted(src) {
+            self.lifted_list_refusal(src, &dsts)?;
+        }
         for (d, di) in dsts {
             self.send(d, di, msg, cur, ops, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    /// In the pd modes, a list out of a lifted value object's expansion `src` into a signal object of `dsts`: Pd's
+    /// `obj_list` spreads it over the object's inlets (into `osc~`'s phase inlet, say), where the static schedule
+    /// reads element 0 as hvcc does. A `sig~` is refused too: the pd modes put a `sig~` of their own in front of a
+    /// message-fed signal inlet (`osc~`'s, a binop's), which stands for that object's inlet (`send` names the
+    /// user's box after the synthetic one).
+    fn lifted_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), String> {
+        for (d, _) in dsts {
+            let dn = self.node(*d)?;
+            if super::is_signal_obj(dn) {
+                let class = self.syn_origin.get(&src).map_or("", |(_, c)| c.as_str());
+                return Err(cerr(
+                    self.node(src)?,
+                    &format!(
+                        "a list from `{}` into a signal object (Pd spreads it over the object's inlets) is not \
+                         modelled by the static loadbang schedule",
+                        class
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -464,6 +490,12 @@ impl<'a> Sim<'a> {
     ///   list over `clip`'s inlets, hvcc does not).
     /// - `change`: a bang or one float (a `set` message box is refused before: the static schedule's message boxes
     ///   hold no symbol that reaches a signal object).
+    /// - `unpack`: one float or a list of floats (Pd's `unpack_list`, outlets right to left, a list longer than
+    ///   the outlets truncated; a bang is Pd's empty list, which outputs nothing, where hvcc's `__slice` passes the
+    ///   bang on).
+    /// - `pack`: a bang, one float or a list of floats into its left inlet (Pd's `obj_list` spreads a list over
+    ///   the inlets, hvcc's `__pack` stores the same elements), and one float into a right inlet (Pd's float
+    ///   inlets).
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
         let (org, class) = self.syn_origin.get(&node)?;
         if !self.lifted.contains(org) {
@@ -471,7 +503,11 @@ impl<'a> Sim<'a> {
         }
         let float = matches!(msg, [MAtom::F(_)]);
         let bang = matches!(msg, [MAtom::Bang]);
+        let floats = !msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_)));
         let what = match class.as_str() {
+            "unpack" if !floats => "a bang or a symbol, or a list holding one, into",
+            "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
+            "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
             "sel" | "select" | "moses" if !float => "a bang, a list or a symbol into",
             "spigot" if inlet == 1 && !float && self.node(node).is_ok_and(|x| x.name == HV_IF) => {
                 "a bang, a list or a symbol into the right inlet of"
@@ -1971,3 +2007,8 @@ mod simflow_cycle286_tests;
 #[cfg(test)]
 #[path = "simscalar_cycle287_tests.rs"]
 mod simscalar_cycle287_tests;
+
+/// `pack` and `unpack` with float slots whose output reaches a signal object, on the static loadbang schedule.
+#[cfg(test)]
+#[path = "simpack_cycle292_tests.rs"]
+mod simpack_cycle292_tests;
