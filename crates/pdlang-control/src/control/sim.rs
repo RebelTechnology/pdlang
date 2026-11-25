@@ -1611,6 +1611,22 @@ impl<'a> Sim<'a> {
         if self.prim(n, inlet, msg, cur, ops, depth)? {
             return Ok(());
         }
+        if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
+            // An embedded `soundfiler read` (soundfiler.rs): Pd's posts, then the info list, then the frames.
+            if cur.is_some() {
+                return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
+            }
+            for (label, words) in rd.posts {
+                ops.push(CtlOp::Print {
+                    label,
+                    atoms: words.into_iter().map(MAtom::Sym).collect(),
+                });
+            }
+            let mut info: Vec<MAtom> = rd.info.iter().map(|v| MAtom::F(*v as f32)).collect();
+            info.push(MAtom::Sym(rd.endian));
+            self.emit(node, 1, &info, cur, ops, depth)?;
+            return self.emit(node, 0, &[MAtom::F(rd.frames as f32)], cur, ops, depth);
+        }
         if n.kind == NodeKind::Object {
             if is_expr_obj(n) {
                 return self.expr_obj(n, inlet, msg, cur, ops, depth);

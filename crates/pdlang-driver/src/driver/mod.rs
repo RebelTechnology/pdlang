@@ -12,6 +12,7 @@
 pub(crate) mod diag;
 mod header;
 pub(crate) mod opts;
+pub(crate) mod soundfile;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -556,10 +557,19 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             Err(refused)
         }
     };
+    // `--embed-file=<file>` / `-fembed-files`: the sound files the compile embeds (docs/DESIGN-soundfiler.md 6).
+    let embed = match opts::embed_of(o.embed_all, &o.embed_files) {
+        Ok(e) => e,
+        Err(why) => {
+            plain_error(err, &why);
+            return EXIT_ERROR;
+        }
+    };
     // `build`'s own `result_large_err` allowance, for the closure that forwards its result.
     #[allow(clippy::result_large_err)]
-    let (built, lowering_warnings) =
-        compile::with_ext_path(&o.ext_path, || compile::build_warned(&ctx, &req, check));
+    let (built, lowering_warnings) = compile::with_embed(embed, || {
+        compile::with_ext_path(&o.ext_path, || compile::build_warned(&ctx, &req, check))
+    });
     let w = Where {
         file: &o.input,
         tree: &tree,

@@ -18,6 +18,7 @@ use crate::{emit_arm_object_opt, emit_native_object_cpu, emit_object_for_triple_
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
+pub use pdlang_control::control::soundfiler::Embed;
 use pdlang_control::control::warn::{self, Warning};
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
@@ -175,6 +176,27 @@ pub fn with_ext_path<R>(dirs: &[String], f: impl FnOnce() -> R) -> R {
     f()
 }
 
+thread_local! {
+    /// The sound-file embedding options of the compiles on this thread ([`with_embed`]).
+    static EMBED: std::cell::RefCell<Option<Embed>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` (a [`build`] call) with the sound-file embedding options `e` (`--embed-file=<file>`, `-fembed-files`), then
+/// restore the previous ones (on a panic too). [`build`] then embeds each `soundfiler read` they select, after its
+/// `check` and before the lowering (`pdlang_control::control::soundfiler::embed_reads`; libpd / pdlang mode). `None`
+/// (the default outside one): nothing is embedded and every `soundfiler` keeps its refusal. A setting of the compile,
+/// not a field of [`Request`], as `--ext-path` is.
+pub fn with_embed<R>(e: Option<Embed>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Embed>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            EMBED.with(|p| *p.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(EMBED.with(|p| p.replace(e)));
+    f()
+}
+
 /// The intrinsics that `finite_math_only` marks `nnan`.
 const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
 
@@ -268,6 +290,16 @@ pub fn build<'ctx, E>(
     patch.compat = req.compat;
     patch.precision = req.precision;
     check(&patch, &info).map_err(Failure::Check)?;
+    if let Some(e) = EMBED.with(|p| p.borrow().clone()) {
+        pdlang_control::control::soundfiler::embed_reads(
+            &mut patch,
+            req.path,
+            req.text,
+            req.include,
+            &e,
+        )
+        .map_err(|why| Failure::Lower(why, info.clone()))?;
+    }
     let lower = match req.abi {
         Abi::Render => build_module_from_graph_opts,
         Abi::Ctx => build_ctx_module_from_graph_opts,

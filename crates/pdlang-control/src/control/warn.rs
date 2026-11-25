@@ -45,6 +45,14 @@ pub const HOST_SYMBOL_RECEIVE: &str = "host-symbol-receive";
 pub const NEVER_FIRES: &str = "never-fires";
 /// A box pdlang does not lower whose output reaches only display boxes, dropped with them (pd modes).
 pub const DISPLAY_CHAIN: &str = "display-chain";
+/// A sound file embedded for a `soundfiler read` (`--embed-file`, `-fembed-files`).
+pub const SOUNDFILE_EMBEDDED: &str = "soundfile-embedded";
+/// A load-time `soundfiler read` whose file `-fembed-files` did not find (or could not read): it fails as Pd's does.
+pub const SOUNDFILE_NOT_FOUND: &str = "soundfile-not-found";
+/// A `soundfiler read` whose file name is not a compile-time constant: `-fembed-files` does not embed it.
+pub const SOUNDFILE_NOT_EMBEDDED: &str = "soundfile-not-embedded";
+/// An `--embed-file` that no load-time read uses.
+pub const UNUSED_EMBED_FILE: &str = "unused-embed-file";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -108,6 +116,22 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         DISPLAY_CHAIN,
         "a box pdlang does not lower whose output only reaches display boxes is dropped",
+    ),
+    (
+        SOUNDFILE_EMBEDDED,
+        "a sound file a soundfiler reads at load is embedded in the object",
+    ),
+    (
+        SOUNDFILE_NOT_FOUND,
+        "a sound file a soundfiler reads at load is not found: the read fails as Pd's does",
+    ),
+    (
+        SOUNDFILE_NOT_EMBEDDED,
+        "a soundfiler read whose file name is not a compile-time constant is not embedded",
+    ),
+    (
+        UNUSED_EMBED_FILE,
+        "an --embed-file names a file no load-time read uses",
     ),
 ];
 

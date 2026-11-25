@@ -129,6 +129,7 @@ pub(crate) use msg::{
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
 mod sim;
+pub mod soundfiler;
 pub(crate) use sim::MAX_DISPATCHES;
 pub use sim::PD_LS_SEND_SYNC;
 pub(in crate::control) use sim::{

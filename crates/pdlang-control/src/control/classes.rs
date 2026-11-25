@@ -1068,6 +1068,13 @@ pub(crate) fn check_node_class(
         if super::symvals::makefilename::is_pd_mkfn_box(n) && patch.compat.follows_pd() {
             return Ok(());
         }
+        // A `soundfiler` whose load-time read was embedded (soundfiler.rs): a load-time message source.
+        if n.kind == NodeKind::Object
+            && n.name == super::soundfiler::SF_EMBEDDED
+            && patch.compat.follows_pd()
+        {
+            return Ok(());
+        }
         // Cycle 158 (w1-mtab, D5 / B88): and a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
         // refuse a box naming no table of the patch, an `array define` table included). Cycle 162: `tabread4` too.
         if n.kind == NodeKind::Object
