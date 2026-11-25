@@ -685,12 +685,10 @@ impl<'a> Sim<'a> {
         let e = |w: String| cerr(n, &format!("`list {}`: {}", ty, w));
         // In the pd modes, a lifted `list` (or one with creation arguments, which hvcc's template drops) takes Pd's
         // `list split` / `list length` methods on a message of floats, where hvcc's differ: a bang is Pd's empty
-        // list, and a negative split point is Pd's 0.
-        let pd_atoms = if self.patch.compat.follows_pd() && (self.in_lifted(node) || n.args.len() > 1) {
-            pd_list_floats(msg)
-        } else {
-            None
-        };
+        // list, and a negative split point is Pd's 0 (on a message holding a symbol too, which hvcc's split takes as
+        // Pd's does at a point of at least 0).
+        let pd_list = self.patch.compat.follows_pd() && (self.in_lifted(node) || n.args.len() > 1);
+        let pd_atoms = if pd_list { pd_list_floats(msg) } else { None };
         match inlet {
             // x_list.c `list_split_list`: `n = (int) x_f`, at least 0; a list of at least `n` atoms leaves its tail
             // by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2.
@@ -731,7 +729,10 @@ impl<'a> Sim<'a> {
                     // cList_onSplit (:189-214).
                     let m1 = list_trim(msg);
                     let ne = m1.len() as i64;
-                    let split = list_int_at(&st, 0, "the split point").map_err(e)? as i64;
+                    let mut split = list_int_at(&st, 0, "the split point").map_err(e)? as i64;
+                    if pd_list {
+                        split = split.max(0);
+                    }
                     if split > ne {
                         if ne == 1 && sym_of(&m1[0]).is_some() {
                             let w = vec![MAtom::Sym("symbol".to_string()), m1[0].clone()];
@@ -2098,3 +2099,9 @@ mod simscalar_cycle287_tests;
 #[cfg(test)]
 #[path = "simpack_cycle292_tests.rs"]
 mod simpack_cycle292_tests;
+
+/// `list append` / `prepend` / `split` / `trim` / `length` whose output reaches a signal object, on the static
+/// loadbang schedule.
+#[cfg(test)]
+#[path = "simlist_cycle293_tests.rs"]
+mod simlist_cycle293_tests;

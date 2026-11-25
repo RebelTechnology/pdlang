@@ -902,7 +902,9 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
             [Arg::Sym(s), rest @ ..] if s == "append" && !rest.is_empty() && nums(rest) => {
                 return Ok(Some(list_tmpl(n.args.clone())))
             }
-            [Arg::Sym(s), Arg::Num(_)] if s == "split" => return Ok(Some(list_tmpl(n.args.clone()))),
+            [Arg::Sym(s), Arg::Num(_)] if s == "split" => {
+                return Ok(Some(list_tmpl(n.args.clone())))
+            }
             [Arg::Num(_), ..] if nums(&n.args) => {
                 let mut args = vec![Arg::Sym("append".to_string())];
                 args.extend(n.args.iter().cloned());

@@ -401,9 +401,9 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
 fn the_classes_not_lifted_keep_their_text() {
     for mode in MODES {
         for (class, name) in [
-            ("list", "list"),
-            ("list split 1", "list"),
-            ("list append 4", "list"),
+            ("list store", "list"),
+            ("list store 4", "list"),
+            ("list fromsymbol", "list"),
             ("until", "until"),
             ("line", "line"),
         ] {
@@ -435,7 +435,7 @@ fn the_classes_not_lifted_keep_their_text() {
 fn pack_or_unpack_that_reaches_a_refused_class_moves_no_text() {
     for mode in MODES {
         for class in ["pack 0 0", "unpack 0 0"] {
-            for refused in ["list append 1", "until", "line"] {
+            for refused in ["list store", "until", "line"] {
                 // loadbang -> [1( -> class -> refused -> sig~
                 let p = pt(
                     &format!(

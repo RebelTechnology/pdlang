@@ -281,8 +281,23 @@ fn every_other_right_inlet_feed_is_refused_by_name() {
 }
 
 #[test]
-fn append_and_split_with_creation_atoms_keep_their_refusal() {
-    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+fn append_and_split_with_creation_atoms_keep_their_refusal_in_hvcc_mode() {
+    // the pd modes use the float creation atoms as Pd's `list_append_new` / `list_split_new` do
+    for mode in PD_MODES {
+        assert_eq!(
+            static_prints(&pt(&lb_body("list append 1", &["3 4"]), mode)),
+            ["OUT: 3 4 1"],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            static_prints(&pt(&lb_body("list split 1", &["3 4"]), mode)),
+            ["OUT: 3"],
+            "{:?}",
+            mode
+        );
+    }
+    for mode in [CompatMode::Hvcc] {
         for t in ["append", "split"] {
             let e = ControlPlan::build(&pt(&lb_body(&format!("list {} 1", t), &["3 4"]), mode))
                 .expect_err("refused");

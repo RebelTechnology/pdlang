@@ -1580,7 +1580,7 @@ fn until_counts_and_error_print() {
 #[test]
 fn list_not_observed_through_print_keeps_old_refusal() {
     let pd = format!(
-        "{}#X obj 0 0 list append;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
+        "{}#X obj 0 0 list store;\n#X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         HEAD42
     );
