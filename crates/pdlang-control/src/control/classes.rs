@@ -10,6 +10,10 @@ use super::{
 #[path = "inert_tests.rs"]
 mod inert_tests;
 
+#[cfg(test)]
+#[path = "sigsub_pd_msg_tests.rs"]
+mod sigsub_pd_msg_tests;
+
 /// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
@@ -29,6 +33,12 @@ pub(crate) const SIGSUB_EMPTY_OUTLET_REFUSAL: &str =
 pub(crate) const SIGSUB_MESSAGE_REFUSAL: &str =
     "a message through a signal sub-patch's `inlet~` / \
      `outlet~` is not lowered (B-OP3 S5 lowers its signal connections only)";
+/// libpd / pdlang mode: a message source that may send a float or another message into a signal sub-patch
+/// inlet whose `inlet~` right outlet is connected (`pdparse::pd_sig_let_messages` rewrites the other shapes).
+pub(crate) const SIGSUB_PD_MIXED_MESSAGE_REFUSAL: &str =
+    "under -fcompat=libpd or pdlang, a source that may send a float (the inlet's constant) or another message \
+     (out of the `inlet~`'s right outlet) into this signal inlet, whose right outlet is connected, is not lowered: \
+     which of the two each message is is not known at compile time";
 /// Cycle 62 (S5): a connection into an `inlet~` object from inside its own sub-patch.
 pub(crate) const SIGSUB_INNER_INLET_REFUSAL: &str =
     "a connection into an `inlet~` object from inside its \
@@ -164,6 +174,14 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
         if n.name == SIG_LET_ZERO && !outs.is_empty() {
             return Err(lerr(n, SIGSUB_ZERO_REFUSAL));
         }
+        // libpd / pdlang mode: the front end rewrote every message into an `inlet~` Pd's way
+        // (`pdparse::pd_sig_let_messages`); one left is a source that may send a float or another message.
+        if patch.compat.follows_pd()
+            && n.name == SIG_LET_IN
+            && ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
+        {
+            return Err(lerr(n, SIGSUB_PD_MIXED_MESSAGE_REFUSAL));
+        }
         if ins.iter().any(|e| e.dst_inlet == SIG_LET_INNER_INLET) {
             return Err(lerr(n, SIGSUB_INNER_INLET_REFUSAL));
         }
@@ -174,7 +192,9 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
         {
             return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL));
         }
-        if n.name == SIG_LET_OUT && ins.is_empty() && !outs.is_empty() {
+        // An `outlet~` with nothing connected inside: Pd's parent reads zeros there (the lowering's constant 0).
+        if n.name == SIG_LET_OUT && ins.is_empty() && !outs.is_empty() && !patch.compat.follows_pd()
+        {
             return Err(lerr(n, SIGSUB_EMPTY_OUTLET_REFUSAL));
         }
     }
