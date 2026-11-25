@@ -24,23 +24,24 @@ that `docs/OBJECTS.md` matches `docs/STATUS.md`.
 
 ## 2. The hvcc reference store, checked cold (D105)
 
-Decide this BEFORE the first gate run of the review. The check is due when the
-change touched any of:
+The check is due when a change touched any of:
 
 - the hvcc pin;
 - the build container or the toolchain (`ci/Dockerfile`, `docs/TOOLCHAIN.md`);
-- harness or shim code that generates, builds or runs hvcc;
+- `harness/refcache.py`, or harness or shim code that generates, builds or runs hvcc;
+- a new hvcc route not keyed by `refcache.code_key`.
 
-or when it last ran 5 or more cycles ago (your rulings record when it ran).
+There is no periodic check: a key that is wrong in one build is wrong in the next
+unless something it depends on changed, and those changes are the triggers above
+(operator, 2026-11-25).
 
-When it is due, the one full gate run of the review is the verify run, with every
-hvcc reference rebuilt and compared byte for byte with the store:
+When it is due, it is a planned task, not part of a review (`PLAN.md` D105): a
+Worker rebuilds every hvcc reference and compares it byte for byte with the store:
 
     PDLANG_REFCACHE=verify bash ci/gate.sh full
 
-The variable carries through any wrapper that runs the full gate. Do not run a
-plain full gate before or after it: the verify run checks everything the plain
-one does. A mismatch fails the gate.
+The variable carries through any wrapper that runs the full gate. A mismatch fails
+the run and is the task's finding. The review itself uses plain full gate runs.
 
 ## 3. The hvcc stability sweep
 
