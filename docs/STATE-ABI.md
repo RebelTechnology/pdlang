@@ -748,7 +748,7 @@ names the library; the harness builds them itself, `harness/ext_signal_check.py`
 - **Creation arguments:** a class whose constructor lists `A_GIMME` (`phasewrap~`) takes any atoms unchecked, and a class
   with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
-- **Control-only externals (`PD_LOWERED_CONTROL_EXTERNALS`: `choice`, and the eighteen cyclone classes `acos` `asin` `acosh`
+- **Control-only externals (a descriptor with no signal let: `choice`, and cyclone's (`--ext-path`) `acos` `asin` `acosh`
   `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state.** The class has no unit, no
   signal vector and no queue cell: its template vector is in the shim's static heap, so the ctx layout and `pdlang_ctx_size`
   are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
