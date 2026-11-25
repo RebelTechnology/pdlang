@@ -332,7 +332,12 @@ fn each_unlowered_shape_is_refused_naming_tabsend() {
         ),
         (
             "a soundfiler may load it",
-            shape("tt", "#X obj 0 0 soundfiler;\n", ""),
+            // (Its outlet connected: an unconnected one is dropped, it has no effect without input.)
+            shape(
+                "tt",
+                "#X obj 0 0 soundfiler;\n#X obj 0 0 print n;\n",
+                "#X connect 3 0 4 0;\n",
+            ),
             "`soundfiler` may load it",
         ),
         (

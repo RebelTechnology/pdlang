@@ -34,6 +34,10 @@ pub const UNUSED_COMMAND_LINE_ARGUMENT: &str = "unused-command-line-argument";
 pub const UNKNOWN_WARNING_OPTION: &str = "unknown-warning-option";
 /// Words after a send / receive name that mean nothing to it, dropped (pd modes).
 pub const EXTRA_ARGUMENTS: &str = "extra-arguments";
+/// A box with no connection, no name and no effect without input, of a class pdlang does not lower, dropped.
+pub const DROPPED_BOX: &str = "dropped-box";
+/// A box with no connection of a class neither hvcc nor vanilla Pd knows (a typo, a missing abstraction), dropped.
+pub const DROPPED_UNKNOWN_CLASS: &str = "dropped-unknown-class";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -77,6 +81,14 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         EXTRA_ARGUMENTS,
         "words after a send / receive name are ignored",
+    ),
+    (
+        DROPPED_BOX,
+        "an unconnected, unnamed box that has no effect without input is dropped",
+    ),
+    (
+        DROPPED_UNKNOWN_CLASS,
+        "an unconnected box of an unknown class is dropped",
     ),
 ];
 

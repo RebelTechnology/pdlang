@@ -369,6 +369,10 @@ fn box_at(ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> Stri
 /// not build yet) and unknown in hvcc mode. They are not passed to the front end's `user_classes`, which would
 /// also switch off its signal-into-control check for them. In the same modes (`pd`) a `cyclone/<class>` of a lowered
 /// external is known too: the lowering reads it as `<class>`.
+///
+/// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
+/// posts `... couldn't create` and goes on) is dropped: its diagnostic is a [`warn::DROPPED_UNKNOWN_CLASS`] warning
+/// (`severity` `warning`), in every mode. Every other one is an error.
 fn class_diagnostics(
     file: &str,
     tree: &PdFile,
@@ -376,16 +380,37 @@ fn class_diagnostics(
     ext: &[&str],
     pd: bool,
 ) -> Vec<Diagnostic> {
+    let connected = |canvas: usize, ordinal: usize| {
+        tree.canvases.get(canvas).is_some_and(|c| {
+            c.connects
+                .iter()
+                .any(|k| k.src == ordinal || k.dst == ordinal)
+        })
+    };
     pdtree::unknown_classes(tree, user)
         .into_iter()
         .filter(|u| !ext.contains(&u.class.as_str()))
         .filter(|u| !(pd && pdlang_control::control::cyclone_prefixed_external(&u.class).is_some()))
         .map(|u| {
-            let mut d = Diagnostic::error(
-                file,
-                "unknown-class",
-                format!("unknown object class '{}'", u.class),
-            )
+            let mut d = if connected(u.canvas, u.ordinal) {
+                Diagnostic::error(
+                    file,
+                    "unknown-class",
+                    format!("unknown object class '{}'", u.class),
+                )
+            } else {
+                let mut w = Diagnostic::error(
+                    file,
+                    warn::DROPPED_UNKNOWN_CLASS,
+                    format!(
+                        "unknown object class '{}': the box has no connection and is dropped",
+                        u.class
+                    ),
+                );
+                w.severity = "warning";
+                w.flag = Some(format!("-W{}", warn::DROPPED_UNKNOWN_CLASS));
+                w
+            }
             .at(tree, u.pos.line, u.pos.col);
             if let Some(s) = &u.suggestion {
                 d = d.note(format!("did you mean '{}'?", s));
@@ -503,6 +528,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     // ordinals, as the check saw them.
     let mut load_warnings: Vec<Warning> = Vec::new();
     let mut instances = 0;
+    // The `dropped-unknown-class` warnings of the check (an unconnected box of an unknown class).
+    let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
     // Between the load and the build: unknown classes and signals into control inlets.
     let check = |_: &pdlang_front::pdparse::Patch, info: &LoadInfo| {
         load_warnings = info
@@ -517,7 +544,11 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         } else {
             Vec::new()
         };
-        let mut refused = class_diagnostics(&o.input, &tree, &user, &ext, o.compat.follows_pd());
+        let (dropped, mut refused): (Vec<Diagnostic>, Vec<Diagnostic>) =
+            class_diagnostics(&o.input, &tree, &user, &ext, o.compat.follows_pd())
+                .into_iter()
+                .partition(|d| d.severity == "warning");
+        dropped_unknown = dropped;
         refused.extend(signal_diagnostics(&o.input, &tree, &user));
         if refused.is_empty() {
             Ok(())
@@ -536,11 +567,38 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     };
     // Every warning first, in the order it was raised, then the error if there is one: one report.
     let mut ds: Vec<Diagnostic> = Vec::new();
-    for x in load_warnings.iter().chain(&lowering_warnings) {
+    // Push `x` at its level; whether it is an error.
+    let warned = |x: &Warning, ds: &mut Vec<Diagnostic>| {
         let level = o.warn.level(x.name);
         if level != WarnLevel::Ignored {
-            promoted |= level == WarnLevel::Error;
             ds.push(diag::from_warning(x, &w, level == WarnLevel::Error));
+        }
+        level == WarnLevel::Error
+    };
+    for x in &load_warnings {
+        promoted |= warned(x, &mut ds);
+    }
+    // The unknown classes the check dropped. The lowering drops their boxes again as `dropped-box` (it does not
+    // know which classes are unknown): those warnings are left out, the check's name the box already.
+    let mut unknown: Vec<String> = Vec::new();
+    for mut d in dropped_unknown {
+        let class = d.message.split('\'').nth(1).unwrap_or_default();
+        unknown.push(format!("control: `{}` (", class));
+        match o.warn.level(warn::DROPPED_UNKNOWN_CLASS) {
+            WarnLevel::Ignored => {}
+            WarnLevel::Warning => ds.push(d),
+            WarnLevel::Error => {
+                promoted = true;
+                d.severity = "error";
+                d.flag = Some(format!("-Werror,-W{}", warn::DROPPED_UNKNOWN_CLASS));
+                ds.push(d);
+            }
+        }
+    }
+    for x in &lowering_warnings {
+        if !(x.name == warn::DROPPED_BOX && unknown.iter().any(|u| x.text.starts_with(u.as_str())))
+        {
+            promoted |= warned(x, &mut ds);
         }
     }
     let (module, info) = match built {

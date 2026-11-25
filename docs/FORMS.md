@@ -595,7 +595,7 @@ Class gaps (88): `savestate`, `hdl`, `vdl`, `struct`, `template`, `drawpolygon`,
 First refusal per object, pdlang mode (the tsv has every mode):
 
 - `pd`: `pd` (object 4): class `pd` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (PdParser.__PD_CLASSES /
-- `page`: `page` (object 4): class `page` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know
+- `page`: `page` (object 4): an unconnected, unnamed `page` box has no effect without input: dropped [-Werror,-Wdropped-box]
 - `savestate`: `savestate` (object 4): class `savestate` is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT:
 - `hdl`: `hdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the
 - `vdl`: `vdl` (object 4): is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` set, which sends an (index, 1) list, after an (old index, 0) list when the

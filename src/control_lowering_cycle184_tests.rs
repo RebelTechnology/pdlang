@@ -1788,10 +1788,25 @@ mod strict_tests {
             e
         );
         assert!(e.contains("ERROR_UNKNOWN_OBJECT"), "{}", e);
-        // ... and through the whole lowering (rc 15 in the binary): it compiled before.
+        // ... and the whole lowering drops it (no connection, no name, no effect without input) with a
+        // `dropped-box` warning; connected, it is refused there too.
         let pd = format!("{}#X obj 100 100 foobarxyz 3;\n{}", CHAIN, CHAIN_CONN);
         assert!(graph(&format!("{}{}", CHAIN, CHAIN_CONN)).is_ok());
-        assert!(graph(&pd).unwrap_err().contains(B50_NOT_LOWERED));
+        let (r, w) = crate::control::warn::collect(|| graph(&pd));
+        assert!(r.is_ok(), "{:?}", r);
+        assert_eq!(w.len(), 1, "{:?}", w);
+        assert_eq!(w[0].name, crate::control::warn::DROPPED_BOX);
+        assert!(
+            w[0].starts_with("control: `foobarxyz` (node 3): "),
+            "{}",
+            w[0]
+        );
+        let fed = format!(
+            "{}#X obj 100 100 foobarxyz 3;\n{}#X connect 1 0 3 0;\n",
+            CHAIN, CHAIN_CONN
+        );
+        let e = graph(&fed).unwrap_err();
+        assert!(e.contains("`foobarxyz` (node 3)"), "{}", e);
         // An unknown SIGNAL class in a signal-only patch (no control plan at all).
         let e = chk(SIG, "#X obj 100 100 foo~ 2;", SIG_CONN).unwrap_err();
         assert!(
@@ -1927,9 +1942,20 @@ mod vu_cycle237 {
 
     #[test]
     fn hvcc_mode_keeps_vu_refused_through_the_whole_lowering() {
-        // The refusal text of the base: connected (a loadbang float into it) and unconnected.
-        let unconnected = "control: `vu` (node 2): class `vu` is not lowered by pdlang (an unconnected or unreachable \
-box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"vu\")";
+        // An unconnected one has no effect without input: dropped with a `dropped-box` warning. Connected (a loadbang
+        // float into it, or only its outlet), it is refused.
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 vu;\n#X obj 0 0 sig~;\n\
+             #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n",
+            CompatMode::Hvcc,
+        );
+        let ctx = inkwell::context::Context::create();
+        let (r, w) = crate::control::warn::collect(|| {
+            crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).map(|_| ())
+        });
+        assert!(r.is_ok(), "{:?}", r);
+        assert_eq!(w.len(), 1, "{:?}", w);
+        assert_eq!(w[0].name, crate::control::warn::DROPPED_BOX);
         for (body, want) in [
             (
                 "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 vu;\n#X obj 0 0 print p;\n\
@@ -1940,8 +1966,9 @@ box is not dropped silently); hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't k
             ),
             (
                 "#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 vu;\n#X obj 0 0 sig~;\n\
-                 #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n",
-                unconnected,
+                 #X obj 0 0 dac~;\n#X obj 0 0 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n\
+                 #X connect 3 0 4 0;\n#X connect 2 0 5 0;\n",
+                "control: `vu` (node 2): is not a supported control source (loadbang, msg, t, del, bng)",
             ),
         ] {
             let p = pt(body, CompatMode::Hvcc);

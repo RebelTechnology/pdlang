@@ -446,7 +446,8 @@ mod tests {
         assert!(matches!(r, Err(Failure::Check("no"))));
 
         let unknown = "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n\
-                       #X obj 30 55 pcomp_no_such_class 3;\n#X obj 30 80 dac~;\n#X connect 0 0 2 0;\n";
+                       #X obj 30 55 pcomp_no_such_class 3;\n#X obj 30 80 dac~;\n#X connect 0 0 1 0;\n\
+                       #X connect 1 0 2 0;\n";
         let r = build(&ctx, &req(unknown, Abi::Render), |_, _| -> Result<(), ()> {
             Ok(())
         });
