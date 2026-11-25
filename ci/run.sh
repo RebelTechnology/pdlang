@@ -270,7 +270,6 @@ quick () {
   say "harness self-test (harness/test_pdcheck.py: pdcheck.py's verdicts on a fake pdlang that panics / refuses / hangs, cycle 106)"
   python3 "$HARNESS/test_pdcheck.py" || fail "harness/test_pdcheck.py failed"
   python3 "$HARNESS/test_ext_descgen.py" || fail "harness/test_ext_descgen.py failed"
-  python3 "$HARNESS/test_ext_census.py" || fail "harness/test_ext_census.py failed"
   say "harness self-test (harness/test_pdref_baseline.py: the D1 regression comparator; ci/logsum.py --self-test, cycle 111)"
   python3 "$HARNESS/test_pdref_baseline.py" || fail "harness/test_pdref_baseline.py failed"
   say "harness self-test (harness/test_plibpd.py: the driven OWL library leg's row verdicts + comparator, cycle 122)"
@@ -2220,18 +2219,18 @@ blockunit_pd () {
   say "blockunit-pd tier: PASS"
 }
 
-# extsig: GATED, a leg of `full` after blockunit-pd. The C externals the lowering builds as signal units (the classes of
-# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS`, crates/pdlang-control/src/control/classes.rs; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
-# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p253_*.pd` for atodb~ dbtoa~ delta~ phasewrap~ trunc~, `p255_*.pd` for maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~ degrade~ with their creation arguments, `p257_*.pd` for zerox~ (both outlets) and one patch with 18 of the lowered classes, `p262_*.pd` for onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, cross~ at each outlet, two in series, two refused methods), `p270_*.pd` for svf~ (each of its four outlets) scale~ trapezoid~ (creation arguments, none, a signal or a float into the other inlets, a source that stops, three in series), `p272_*.pd` for change~ overdrive~ mstosamps~ sampstoms~ (creation arguments, none, `overdrive~`'s drive as a signal and as a float, noise~ osc~ and phasor~ sources, a source that stops, two in series), one patch with the 31 unit classes and `choice` (`p262_zz_all29_classes.pd`: the file keeps its name), one with the other four unit classes (`p272_zz_four_float_method_classes.pd`: 35 classes do not fit one patch's 32) and one with the 21 control classes (`p262_zzz_control_classes.pd`: linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
+# extsig: GATED, a leg of `full` after blockunit-pd. The C externals the compiler embeds (Pd's extra/ classes, harness/ext_descgen.py
+# `MANIFEST`; lower/unit/ext.rs) in libpd and pdlang mode. harness/ext_signal_check.py compiles each probe of $EXTSIG_PROBES
+# (`p249_*.pd` for lrshift~, `p250_*.pd` for bob~, `p249_zz_core_units.pd` with both units and `p250_zzz_core_control.pd`
+# with `choice` (linked, no signal reference, only the dry channel audible): every lowered class is in a probe named with `_zz`, and each stays within the shim's 32 instances, 32 classes and 64 inlets / outlets, which `--self-test` checks too; at least 8 per prefix; an externals library's probes are cyclone-ext's), links the object with harness/pdlang_param_shim.c, externals/shim/pdshim.c and the
 # external's own C, renders it, and compares with the shim-hosted run of the same C (harness/ext_descgen_driver.c) on the
 # input pdlang itself renders for the probe with the external replaced by `*~ 1`. Every row must be audible and at least
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
 EXTSIG_PROBES="${EXTSIG_PROBES:-$HARNESS/testdata/externals-signal}"
 EXTSIG_BAR="${EXTSIG_BAR:-120}"
-# The descriptors of the classes externals/build.sh builds (externals/descriptors/). The compiler embeds only Pd's extra/
-# ones (bob~, choice, lrshift~): every compile of extsig, externals-pd and extlib loads the cyclone ones from here with
-# --ext-path, as a user of a library does (docs/DESIGN-externals.md 2.10). A copy of a built-in descriptor in the dir
-# leaves that class built in.
+# The descriptors of the classes externals/build.sh builds (externals/descriptors/): the ones the compiler embeds (bob~,
+# choice, lrshift~). Every compile of extsig, externals-pd and extlib passes the dir with --ext-path, as a user of a
+# library does (docs/DESIGN-externals.md 2.10): a copy of a built-in descriptor in the dir leaves that class built in.
 EXT_CORE_DESCRIPTORS="${EXT_CORE_DESCRIPTORS:-$ROOT/externals/descriptors}"
 
 extsig_run () {  # $1 = pdlang binary
@@ -2271,14 +2270,13 @@ extsig () {
 # audible with a line-exact print trace, at least 8 rows per prefix, and each row's dB vs libpd must be at least
 # $EXTERNALS_PD_BAR (90) and not below the dB harness/baselines/externals-pd-<mode>.txt holds for it (`inf` held means
 # inf). The expected result is inf: the compiled unit calls the external's own C. lrshift~, bob~ and choice are Pd's own
-# and exist in the image's libpd; a class it lacks (the cyclone ones, p254, p256 and p258 below) is linked into the
-# oracle driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`), which the leg sets
-# itself from the descriptors (`externals_pd_setups`; a value the caller exported replaces it). That C is built with
-# the same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so a NaN
-# stays a NaN). The driver (harness/pd_io_driver.c) drops the console posts the *_setup calls make: a class's own
-# setup-time posts (Clip~ and Pow~ post two deprecation errors each, maximum~ and minimum~ one, 6 lines in all) belong to
-# loading the class, not to a patch's behaviour, and pdlang runs no setup, so the trace compared is what the patch
-# itself posts, line-exact. Posts made after the setup calls (object creation, a method, the DSP) are kept.
+# and exist in the image's libpd. A class the image's libpd lacks (an externals library's, cyclone-ext) is linked into
+# the oracle driver through the environment variable PDLANG_EXT_SETUPS (harness/plibpd.py `build_driver`); that C is
+# built with the same flags on both sides, the driver's and the pdlang side's (plibpd.py `EXT_LINKED_FLAGS`, IEEE -O2, so
+# a NaN stays a NaN). The driver (harness/pd_io_driver.c) drops the console posts the *_setup calls make: a class's own
+# setup-time posts belong to loading the class, not to a patch's behaviour, and pdlang runs no setup, so the trace
+# compared is what the patch itself posts, line-exact. Posts made after the setup calls (object creation, a method, the
+# DSP) are kept.
 # EXTERNALS_PD_PROBES (a space-separated list of dirs)
 # and EXTERNALS_PD_BASELINES (the directory of the lists) replace the defaults, for testing the check. hvcc mode keeps
 # its refusal and has no row here. The prefix:
@@ -2291,157 +2289,21 @@ extsig () {
 #         source, the unit inside a [pd sub] sub-patch and an extra creation argument (dropped as Pd does). The class's C
 #         is built with the flags libpd.a was built with (-O3 -ffast-math, harness/plibpd.py `ext_link_objects`): bob~
 #         is a double-precision solver whose last bits differ between a fast-math and an IEEE build
-#   p254  atodb~ / dbtoa~ / delta~ / phasewrap~ / trunc~ (16 rows): atodb~ of a positive phasor~ and of an osc~ (its
-#         negative half is a NaN, matched against any NaN), dbtoa~ of a phasor~ over -60..60 dB and of a [sig~] constant,
-#         delta~ of a phasor~ (the wrap), noise~ and an osc~ (the sample carried across a block boundary), phasewrap~
-#         over +-7 with and without a creation argument and over +-1e6, trunc~ of an osc~ of +-5 with and without the
-#         argument 3 (dropped as Pd does), trunc~ -> delta~ -> phasewrap~ in series, trunc~ after lrshift~ 5, a host
-#         message ([r fq]) driving delta~'s source and phasewrap~ inside a [pd sub] sub-patch
-#   p256  maximum~ / minimum~ / rdiv~ / rminus~ / modulo~ / Pow~ / downsamp~ / Clip~ / thresh~ / degrade~ (47 rows; a
-#         creation argument is the first scalar of a signal inlet): the argument alone with the other inlets
-#         unconnected, no argument, a signal into the other inlets over the argument, a float from a [loadbang] message
-#         box into an inlet after an argument (before the first tick) and a float from a host message mid-run, noise~
-#         sources, a divisor / modulus of 0, Pow~ with a negative base (0 for a fractional exponent), downsamp~ 0 and
-#         1000, degrade~ with 1 and 32 bits and a rate past 1, Clip~ with its bounds reversed, two classes in series, a
-#         unit after lrshift~ 5, a host message driving the source's frequency and a unit inside a [pd sub] sub-patch
-#   p258  zerox~ (21 rows; one signal inlet, two signal outlets: outlet 0 the number of sign changes in the block, on
-#         every sample of it, outlet 1 the creation argument's volume, 1 when absent or 0, on each sign change): an osc~
-#         and a noise~ with no argument, 0.5, -2 and 0 on outlet 1 alone, outlet 0 alone, both outlets with no dry
-#         channel, a phasor~ minus 0.5 (below 0 on its first sample, a sign change), a phasor~ that stays positive and a
-#         sig~ 0 (no sign change), after delta~, before trunc~, after lrshift~ 5, a host message driving the source's
-#         frequency and a [pd sub] sub-patch with two outlet~
 #   p259  choice (15 rows; a control-only class the image's libpd carries, so no setup is linked in; each row's wet channel
 #         is osc~ 330 times a sig~ of (the last index + 1.5) * 0.25): three adds (one short list) then lists, no template,
 #         clear, print, choice 1 and the same list repeated, two boxes, a bang and floats, a [metro] counter through
 #         [pack] and a message box, the outlet into two [print]s in both orders and with a [del] chain between them in
 #         both orders, and host floats into the inlet. The heap cap (libpd has none) is not a row:
 #         harness/testdata/externals-pd/heapcap
-#   p260  avg~ (16 rows; a cyclone class that is a unit and a call target: a signal inlet nothing reads, a float outlet a
-#         bang fires, each row's mean of |x| answered into a [print] and a [sig~] on [dac~]'s right beside the dry source):
-#         a [loadbang] -> [del] bang after k ticks on an osc~ and a phasor~, a [metro] counter, a bang on a fresh instance
-#         (0) and two bangs in one tick (the second 0), a sawtooth that changes sign, a source stopped by a message, two
-#         boxes, the outlet into two [print]s in both orders and through [t b] -> [del] chains in both orders, beside
-#         lrshift~, beside choice and lrshift~ in one patch, a host float turned into a bang by [t b], and no signal
-#         into the inlet
-#   p261  peakamp~ (18 rows; a cyclone class with a clock: its perform sets the clock, which sends the peak of |x| out of
-#         its float outlet at the next tick start; the peak into a [print] and a [sig~] on [dac~]'s right beside the dry
-#         source): waits 0 (a [metro] bang), 10, 100, 1 (a clock every tick) and 7.3, a negative source, ft1 from message
-#         boxes and from the host, a bang between two clock outputs, a source stopped by a message, two boxes, the outlet
-#         into two [print]s in both orders and through [t b] -> [del] chains in both orders, beside avg~ and choice, and a
-#         host bang and a host ft1 at a tick start where the clock is due (the host message runs first)
-#   p263  onepole~ / lores~ / reson~ / phaseshift~ / deltaclip~ / round~ / cross~ / triangle~ (54 rows; every inlet after
-#         the main one is a signal inlet whose scalar a creation argument sets): the arguments alone with the other inlets
-#         unconnected, no argument, a signal into the other inlets over the argument (a swept cutoff, frequency, bound,
-#         step or peak), a float from a [loadbang] message box and a float from a host message mid-run (onepole~'s cutoff
-#         over 0, a negative value, 20 and 100000), noise~, osc~ and phasor~ sources, a source that stops (a line~ gate
-#         ramping to 0, so the unit's state carries over the ticks that follow), cross~ at its low outlet, its high outlet
-#         and both, two or three classes in series, a unit after lrshift~ 5, a host message driving the source's
-#         frequency and a unit inside a [pd sub] sub-patch. A class whose defaults are 0 (reson~'s gain, deltaclip~'s
-#         bounds) has a silent wet channel with no argument: the dry one is audible
-#   p264  acos / asin / acosh / asinh / atanh / cosh / sinh / rdiv / rminus (101 rows; control classes with one float outlet,
-#         the queue calls their bang and float methods): the creation argument and a bang, no argument and a bang, a float
-#         stream in the domain, the edges (past +-1 for acos / asin / atanh, below 1 for acosh, cosh and sinh of 100, a divisor
-#         of 0, -0 and 1e-40), a bang after floats, a [metro] counter, two boxes with different arguments, one class feeding
-#         another, a host float mid-run (through a [t f] for rdiv / rminus), a [pd sub] with inlet / outlet, a list of floats
-#         (the first atom goes to the float method) and, for rdiv / rminus, an argument of 0 and the left operand held across
-#         bangs. Every row has a [print] per box and ears of the last value clipped by [max -1] / [min 1] into a sig~; a row
-#         that can send a NaN reads a constant instead (pdlang's control [max] / [min] pass a NaN, Pd's send the bound)
-#   p265  mean / accum / peak / trough (62 rows: 14 mean, 16 accum, 16 peak, 16 trough; control classes with several outlets
-#         or inlets, a [print] on every outlet so the order the external sends in is in the trace: peak and trough send out
-#         of outlet 2, 1, 0 when a float beats the value, mean the count out of outlet 1 and then the mean out of outlet 0):
-#         the creation argument, none and a negative one, a stream that always / never / sometimes beats the value (equal
-#         values do not), ft1 into inlet 1 and as a message then a bang, a bang first, a second creation atom, accum's set /
-#         ft1 / ft2 from message boxes into inlets 1 and 2, mean's clear, lists, an empty list, a list then floats and an extra
-#         argument, a [metro] counter into a main and into a right inlet (through [t b f]), a host float (through a [t f] for
-#         accum / peak / trough), a [pd sub] with an outlet for each outlet, one class feeding another and two boxes of one
-#         class. The ears are the p264 ones, fed by outlet 0
-#   p266  poltocar / cartopol / split and the right inlet of rdiv / rminus (64 rows: 14 poltocar, 14 cartopol, 16 split, 10
-#         rdiv, 10 rminus; a message into a floatinlet_new inlet writes the object's slot, runs no method and sends nothing):
-#         the right inlet written then the left inlet fed (a float, a bang), the creation arguments of split (none, one,
-#         two, swapped) and its bounds written by inlets 1 and 2 (min above max too), a float on, below and above each bound,
-#         negative and fractional floats, a `float x` message and a `list x` into a right inlet, a [metro] counter, a host
-#         float straight into a right inlet (no [t f]) and into the main inlet (through [t f]), a [pd sub] with an inlet for
-#         each inlet, one class feeding another and two boxes of one class. poltocar and cartopol send out of outlet 1 and
-#         then outlet 0, which a [print] on each outlet puts in the trace; no row makes Pd post an error (a bang, a symbol or
-#         a list of two floats into a float inlet, a bang into split), the drop is a unit test
-#   p267  maximum / minimum (38 rows: 19 each; the index goes out of outlet 1 and then the value out of outlet 0, which a
-#         [print] on each outlet puts in the trace): creation argument none / positive / negative, a float stream above, on and
-#         below the test value, a bang before, in and after a stream, lists of 2, 3 and 8 floats, of one and none, with a tie,
-#         floats after a list (the test value is its second largest), the right inlet written (a float, `float x`, `list x`)
-#         then floats or a bang, lists of 64, 65, 128 and 256 floats with the extreme at the first, a middle and the last
-#         index (the shim's call buffer holds 256 floats; a longer list does nothing in Pd and is refused at build time, a
-#         unit test), two boxes with different arguments, a host float into the main inlet (through [t f] and straight from
-#         [r]) and into the right inlet, a [pd sub], a [metro] counter and one class feeding the other
-#   p268  linedrive (24 rows; a float out of the main inlet is the LIST [value delay] out of outlet 0, which a [print] puts in
-#         the trace whole, or an [unpack f f] with a [print] on each outlet): creation argument none / `10 20` (exponential) /
-#         `10 20 1` (linear) / `10 20 1.5 5` / a negative maximum input / a negative maximum output / a maximum input of 0 /
-#         curves of 0.5, 1.0000001 and 1.001, floats above, on and below the maximum input and at minus it, 1e-20 either side of
-#         0, large floats, the right inlet written (a float, `float x`, `list x`) before the floats, a list of one float, two
-#         boxes with different arguments, a host float into the main inlet (through [t f]) and into the right inlet, a [pd sub],
-#         a [metro] counter, the list into [pack f f], [+ 1], [route 5], [line] and [t f f], and one linedrive feeding another
-#         through [unpack f f]; no row sends a bang (Pd posts an error) or a list of two floats (refused, a unit test)
-#   p269  svf~ / scale~ / trapezoid~ (55 rows; every inlet after the main one is a signal inlet whose scalar a creation
-#         argument sets; svf~ has four signal outlets, the widest unit): the arguments alone with the other inlets
-#         unconnected, no argument, a signal into the other inlets over the argument (a swept frequency and Q, a swept input
-#         and output range, swept fractions), a float from a [loadbang] message box and from a host message mid-run, noise~,
-#         osc~ and phasor~ sources, a source that stops (a line~ gate ramping to 0), each svf~ outlet alone and all four,
-#         svf~ at a Q of 0.05, 0.8 and 0.95 and a frequency of 0, below 0 and past the Nyquist frequency (the class clamps
-#         it), scale~ at exponent 1, 2, 3, 0.5, 1.5, 0 and below 0 with the input ranges reversed and the input past both
-#         ends of its range, trapezoid~ with equal fractions, 0 1, 1 0, reversed, past the unit interval and the defaults,
-#         each after lrshift~ 5, in series, and inside a [pd sub]; no row sends a float into the main inlet of svf~ or
-#         scale~ (`float-main-inlet`), a method, or a symbol creation argument (refused)
-#   p271  change~ / overdrive~ / mstosamps~ / sampstoms~ (37 rows; the main inlet has a float method, so only the signal
-#         path runs and no row sends anything into it; mstosamps~ and sampstoms~ have a control outlet nothing reads): change~
-#         on a rising, falling, wrapping, noise and constant source, overdrive~ with a drive of 0 (the default), 0.5, 3, a
-#         negative one and 1.5, an input in range and past +-1, its drive as a signal, as a [loadbang] float and as a host
-#         message mid-run, mstosamps~ and sampstoms~ on osc~, noise~ and phasor~ with a *~ scaling the 48-fold output into
-#         range, each after lrshift~ 5 and inside a [pd sub], a source that stops, a host message setting the source's
-#         frequency (change~), and two classes in series
-#   p273  scale (32 rows; a float or a list of one float into the main inlet is scaled and sent out of outlet 0 as a list of
-#         one, which a [print] puts in the trace as a float and the ears read as one; a bang before any input sends a float,
-#         after one a list): creation argument none / `0 10 0 100` / exponent 2, 0.5, 0, below 0, 1.0000001, 2.5 / a reversed
-#         output range (with an exponent too) / a reversed input range / `3 13 100 200` with the input at, beside and past the
-#         input minimum / `5 5 0 1` (NaN at the input minimum, infinities beside it, with exponent 1 and 2) / large floats, an
-#         input beyond the range either side, 1e-20 either side of 0, a bang before and after an input, `list x`, `float x`,
-#         an empty list, the five right inlets written (a float, `float x`, `list x`; the exponent among them, at run time)
-#         before floats and a bang, two boxes with different arguments, a host float into the main inlet (through [t f]) and
-#         into the maximum output, a [pd sub], a [metro] counter, the list into [unpack f], [pack f f], [+ 1], [route 5],
-#         [line] and [t f f], and one scale feeding another; no row sends a list of two or more floats, the `classic` message,
-#         a symbol or a symbol creation argument (`@classic`): each is refused at build time, a unit test
+# The rows of another externals library (cyclone's, the pdlang-cyclone repo) are that library's tests, run by cyclone-ext.
 EXTERNALS_PD_PROBES="${EXTERNALS_PD_PROBES:-$HARNESS/testdata/externals-pd/probes}"
 EXTERNALS_PD_BASELINES="${EXTERNALS_PD_BASELINES:-$HARNESS/baselines}"
 EXTERNALS_PD_BAR="${EXTERNALS_PD_BAR:-90}"
 
-# externals_pd_setups: the PDLANG_EXT_SETUPS value for the probes of $EXTERNALS_PD_PROBES: one `<setup>=<source.c>` item
-# for each class a probe creates whose descriptor (externals/descriptors/<class>.desc) names a cyclone library, the
-# `setup` line giving the symbol and the file of the `library` line the vendored source externals/src/cyclone/<file>.c.
-# Those are the classes the image's libpd lacks; a class libpd defines (lrshift~, bob~) has a pd-extra library and is
-# left out, since linking its C again would define its setup twice. Other keys of the descriptor are not read.
-externals_pd_setups () {
-  local d cls desc setup file dir out=""
-  for d in $EXTERNALS_PD_PROBES; do
-    for cls in $(find "$d" -name '*.pd' -exec grep -hoE '^#X obj [0-9]+ [0-9]+ [^ ;]+' {} + | awk '{print $5}' | sort -u); do
-      desc="$ROOT/externals/descriptors/$cls.desc"
-      [ -f "$desc" ] || continue
-      awk '$1 == "library" { exit ($2 == "cyclone" ? 0 : 1) }' "$desc" || continue
-      setup=$(awk '$1 == "setup" { print $2; exit }' "$desc")
-      file=$(awk '$1 == "library" { n = split($4, p, "/"); print p[n]; exit }' "$desc")
-      [ -n "$setup" ] && [ -n "$file" ] || fail "externals-pd: $desc has no setup or library line"
-      # a control class's file is under cyclone/control (its name can be an audio class's: rdiv.c and rdiv~'s rdiv.c)
-      dir=cyclone
-      case "$(awk '$1 == "library" { print $4; exit }' "$desc")" in */control/*) dir=cyclone/control ;; esac
-      [ -f "$ROOT/externals/src/$dir/$file" ] || fail "externals-pd: externals/src/$dir/$file (of $cls) not found"
-      case " $out " in *" $setup=externals/src/$dir/$file "*) ;; *) out="$out $setup=externals/src/$dir/$file" ;; esac
-    done
-  done
-  echo "${out# }"
-}
-
 externals_pd_run () {  # $1 = pdlang binary
-  # a value the caller exported replaces the computed one (a self-test of the check that needs another set)
-  # (set for this leg's call only, so a later leg of `full` does not link these classes into its driver)
+  # the image's libpd defines every class of the rows, so the oracle driver links none; a value the caller exported is
+  # used (a self-test of the check that needs another set), for this leg's call only
   local setups="${PDLANG_EXT_SETUPS:-}"
-  [ -n "$setups" ] || setups=$(externals_pd_setups)
   say "externals-pd: PDLANG_EXT_SETUPS=${setups:-(none)}"
   PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1" \
     "--ext-path=$EXT_CORE_DESCRIPTORS"
@@ -2479,22 +2341,22 @@ externals_pd () {
 }
 
 # extlib: GATED, a leg of `full` after externals-pd. The library a user links with a patch that has C externals
-# (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every class of
-# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` (56; the list `build.sh classes` prints is checked against
-# crates/pdlang-control/src/control/classes.rs). Every patch of $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `avg~` and
-# `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`,
+# (externals/build.sh) for the three targets: `native`, `wasm32` and `arm` each build the shim and every built-in class
+# (3; the list `build.sh classes` prints is checked against the descriptors of externals/descriptors/). Every patch of
+# $EXTLIB_PROBES (harness/testdata/extlib-cycle258: `lrshift~` driven from phasor~ / noise~ / sig~, and a `choice` patch
+# whose heap fills; an externals library's patches are cyclone-ext's) is compiled with `-fcompat=pdlang`,
 # linked with the library and rendered natively (harness/pdlang_ctx_shim.c, 94 blocks of 512 frames) and for wasm32
 # under $WASMTIME (harness/pdlang_ctx_shim_wasm.c, the same geometry): the two renders must be equal bit for bit, both
 # channels audible, and the print lines of the two runs equal (the `choice` patch posts once when its heap is full, so
 # the wasm32 run reaches the shim's longjmp). The native object is built for `-march=x86-64`: a CPU with fused multiply-add
-# would round the patch's own code differently from wasm32. The `avg~` patch is then compiled for thumbv7em with the OWL
+# would round the patch's own code differently from wasm32. An `lrshift~` patch is then compiled for thumbv7em with the OWL
 # device flags (`-fmath=host -fprecision=single`) and linked with arm-none-eabi-gcc and the library; it is linked, not run
 # (D16). The header of that patch (`-emit-header`) must name the library and compile as C. The arm library is built
 # without libc stdio (`-DPDSHIM_NO_STDIO`, `-Werror`: externals/build.sh): `nm -u` over it must name none of vsnprintf,
 # snprintf, printf, puts, putchar, malloc, free, _write, _read, _close, _lseek, _sbrk, fopen (`--specs=nosys.specs` of the
 # link hides an undefined syscall, so the link alone proves nothing), and `nm -S` of its shim object gives the state `S`
 # below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch). harness/ext_pool_check.sh then measures
-# the use of the 56 lowered classes in one shim (object pool, symbols and their characters, methods of a class, signals and
+# the use of the built-in classes in one shim (object pool, symbols and their characters, methods of a class, signals and
 # chain words of an instance) and fails naming a pool whose use is above the -D value of the arm case of
 # externals/build.sh; its table is in the leg's output, and its --self-test (a pool one below its use, a class of size 900)
 # must fail naming the pool. harness/test_pdshim_fmt.c compiles
@@ -2524,23 +2386,15 @@ extlib_run () {  # $1 = pdlang binary
   w="$SCRATCH_DIR/pdlang_extlib"
   rm -rf "$w"
   mkdir -p "$w"
-  say "extlib: externals/build.sh builds the shim and every lowered class for native, wasm32 and arm"
-  python3 -I -c '
-import re, sys
-text = open(sys.argv[1]).read()
-q = chr(34)
-names = []
-for arr in ("PD_LOWERED_EXTERNALS", "PD_LOWERED_CONTROL_EXTERNALS"):
-    m = re.search(arr + r": \[&str; \d+\] = \[([^\]]*)\]", text)
-    names += re.findall(q + "([^" + q + "]+)" + q, m.group(1))
-sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
-' "$ROOT/crates/pdlang-control/src/control/classes.rs" "$(sh "$ROOT/externals/build.sh" classes | tr '\n' ' ')" \
-    || fail "extlib: the classes of externals/build.sh are not the lowered classes of classes.rs"
+  say "extlib: externals/build.sh builds the shim and every built-in class for native, wasm32 and arm"
+  [ "$(sh "$ROOT/externals/build.sh" classes | sort | tr '\n' ' ')" \
+    = "$(cd "$EXT_CORE_DESCRIPTORS" && ls -- *.desc | sed 's/\.desc$//' | sort | tr '\n' ' ')" ] \
+    || fail "extlib: the classes of externals/build.sh are not the descriptors of externals/descriptors/"
   for t in native wasm32 arm; do
     sh "$ROOT/externals/build.sh" "$t" "$w/lib/$t" > "$w/build_$t.log" 2>&1 \
       || { cat "$w/build_$t.log"; grep '^fail' "$w/lib/$t/classes.txt"; fail "extlib: externals/build.sh $t left a class out"; }
     n=$(grep -c '^ok ' "$w/lib/$t/classes.txt")
-    [ "$n" = 57 ] || fail "extlib: externals/build.sh $t built $n of 57 (the shim and 56 classes)"
+    [ "$n" = 4 ] || fail "extlib: externals/build.sh $t built $n of 4 (the shim and 3 classes)"
     tail -n 1 "$w/build_$t.log"
   done
 
@@ -2604,28 +2458,23 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
   done
   [ "$nprobe" -ge 4 ] || fail "extlib: only $nprobe patches in $EXTLIB_PROBES (at least 4)"
 
-  say "extlib: an avg~ patch compiled for thumbv7em (OWL flags) links with the arm library (linked, not run: D16)"
-  p="$EXTLIB_PROBES/pextlib_a_avg_phasor.pd"
-  # the compiler embeds no cyclone class: without --ext-path the avg~ box is an unknown class
-  ! "$bin" -c -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_none.o" 2> "$w/avg_none.err" \
-    || fail "extlib: the avg~ patch compiled without --ext-path (the compiler embeds a cyclone descriptor)"
-  grep -q "unknown object class 'avg~'" "$w/avg_none.err" \
-    || { cat "$w/avg_none.err"; fail "extlib: the avg~ patch without --ext-path is not refused as an unknown class"; }
+  say "extlib: an lrshift~ patch compiled for thumbv7em (OWL flags) links with the arm library (linked, not run: D16)"
+  p="$EXTLIB_PROBES/pextlib_c_lrshift_phasor.pd"
   "$bin" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single \
-    "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/avg_arm.o" \
-    || fail "extlib: the thumbv7em compile of the avg~ patch failed"
-  "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/avg_arm.elf" \
-    "$HARNESS/pdlang_ctx_shim.c" "$w/avg_arm.o" "$w/lib/arm/libpdlang_ext.a" -lm > "$w/avg_arm.link.log" 2>&1 \
-    || { cat "$w/avg_arm.link.log"; fail "extlib: the thumbv7em link failed"; }
-  "$ARM_GNU_BIN/arm-none-eabi-size" "$w/avg_arm.elf"
-  grep -q 'libpdlang_ext.a' "$w/avg_arm.h" && grep -q 'avg_tilde_setup' "$w/avg_arm.h" \
+    "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/ext_arm.o" \
+    || fail "extlib: the thumbv7em compile of the lrshift~ patch failed"
+  "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/ext_arm.elf" \
+    "$HARNESS/pdlang_ctx_shim.c" "$w/ext_arm.o" "$w/lib/arm/libpdlang_ext.a" -lm > "$w/ext_arm.link.log" 2>&1 \
+    || { cat "$w/ext_arm.link.log"; fail "extlib: the thumbv7em link failed"; }
+  "$ARM_GNU_BIN/arm-none-eabi-size" "$w/ext_arm.elf"
+  grep -q 'libpdlang_ext.a' "$w/ext_arm.h" && grep -q 'lrshift_tilde_setup' "$w/ext_arm.h" \
     || fail "extlib: the header of the thumbv7em object does not name the library and the setup symbol"
-  "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/avg_nat.o" \
+  "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/ext_nat.o" \
     || fail "extlib: the native -emit-header failed"
-  printf '#include "%s"\nint main(void) { return 0; }\n' "$w/avg_nat.h" > "$w/hdr.c"
-  gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the avg~ patch is not C"
+  printf '#include "%s"\nint main(void) { return 0; }\n' "$w/ext_nat.h" > "$w/hdr.c"
+  gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the lrshift~ patch is not C"
   echo "extlib wall time: $(( $(date +%s) - t0 )) s"
-  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the lowered classes fit the arm pools (ext_pool_check.sh); the shim's formatter equals vsnprintf; the avg~ patch links for thumbv7em; -emit-header names the externals)"
+  echo "extlib: PASS ($nprobe patches equal bit for bit native vs wasm32 under wasmtime; the library builds for native, wasm32 and arm; the arm library has no stdio, heap or syscall reference and its shim state is $s_size bytes; the built-in classes fit the arm pools (ext_pool_check.sh); the shim's formatter equals vsnprintf; the lrshift~ patch links for thumbv7em; -emit-header names the externals)"
 }
 
 extlib () {
@@ -2654,10 +2503,11 @@ extlib () {
 #      tests/baselines/ext-pd-<mode>.txt), in libpd and pdlang mode. Every pdlang compile reads the repo's descriptors
 #      (--ext-path=<repo>/descriptors), and the externals' C, the oracle driver's and the linked side's, is the repo's
 #      (PDLANG_EXT_SETUPS from its manifest, PDLANG_EXT_SRC / PDLANG_EXT_INC: harness/plibpd.py).
-#   4. extlib's avg~ patch compiled with --ext-path, linked natively with the repo's library and the shim alone
-#      (externals/build.sh --shim-only), renders the same bits as its build against externals/build.sh's library (that
-#      build loads the core's copy of the descriptors, --ext-path=$EXT_CORE_DESCRIPTORS); its -emit-header names avg~ as
-#      loaded from --ext-path, which only the repo's descriptor can be (the compiler embeds no cyclone class).
+#   4. Each patch of its tests/lib (`avg~` from phasor~ and noise~) compiled with --ext-path and linked with the repo's
+#      library and the shim alone (externals/build.sh --shim-only) renders natively and on wasm32 under $WASMTIME the
+#      same bits, both channels audible, with the same print lines (extlib's check). Without --ext-path the avg~ patch
+#      is refused as an unknown class (the compiler embeds no cyclone class); with it, compiled for thumbv7em with the
+#      OWL flags, it links with the repo's arm library and the arm shim, and its -emit-header names avg~ as loaded.
 CYCLONE_PIN="$ROOT/ci/cyclone.pin"
 
 # cyclone_ext_tree DIR: the git tree id of DIR's files (`git rev-parse HEAD^{tree}` of a clean checkout of it)
@@ -2684,7 +2534,7 @@ cyclone_ext_setups () {
 }
 
 cyclone_ext () {
-  local c="${PDLANG_CYCLONE_SRC:-}" w want got t0 b inc rc
+  local c="${PDLANG_CYCLONE_SRC:-}" w want got t0 b inc rc n p t seed
   t0=$(date +%s)
   versions
   say "cyclone-ext: the cyclone repo's mount and its pin"
@@ -2728,30 +2578,56 @@ cyclone_ext () {
   PDLANG_EXT_SETUPS="$(cyclone_ext_setups "$c")" PDLANG_EXT_SRC="$c/src" PDLANG_EXT_INC="$inc" \
     pd_leg_run ext-pd "$c/tests/pd" "$c/tests/baselines" "$EXTERNALS_PD_BAR" "$BIN" "--ext-path=$c/descriptors"
 
-  say "cyclone-ext: extlib's avg~ patch, --ext-path and the repo's library + the shim alone vs externals/build.sh's library"
+  say "cyclone-ext: the cyclone repo's tests/lib patches, its library + the shim alone, native vs wasm32 (bit for bit)"
+  for t in native wasm32 arm; do
+    sh "$ROOT/externals/build.sh" "$t" "$w/shim/$t" --shim-only > "$w/shim_$t.log" 2>&1 \
+      || { cat "$w/shim_$t.log"; fail "cyclone-ext: externals/build.sh $t --shim-only failed"; }
+  done
+  n=0
+  for p in "$c"/tests/lib/*.pd; do
+    b=$(basename "$p" .pd)
+    n=$((n + 1))
+    seed=""
+    grep -q 'noise~' "$p" && seed="--noise-seed=1"
+    # shellcheck disable=SC2086
+    "$BIN" -c -fcompat=pdlang -march=x86-64 $seed "--ext-path=$c/descriptors" "$p" -o "$w/$b.n.o" 2> "$w/$b.n.cerr" \
+      || { cat "$w/$b.n.cerr"; fail "cyclone-ext: $b: native compile failed"; }
+    gcc -O2 -o "$w/$b.host" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.n.o" "$w/make/lib/native/libpdlang_cyclone.a" \
+      "$w/shim/native/libpdlang_shim.a" -lm || fail "cyclone-ext: $b: native link with the repo's library and the shim failed"
+    "$w/$b.host" "$w/$b.n.f32" 48000 512 94 > /dev/null 2> "$w/$b.n.err" || fail "cyclone-ext: $b: native run failed"
+    # shellcheck disable=SC2086
+    "$BIN" -c -fcompat=pdlang $seed --target=wasm32 "--ext-path=$c/descriptors" "$p" -o "$w/$b.w.o" \
+      || fail "cyclone-ext: $b: wasm32 compile failed"
+    "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 -DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK \
+      -o "$w/$b.wasm" "$HARNESS/pdlang_ctx_shim_wasm.c" "$w/$b.w.o" "$w/make/lib/wasm32/libpdlang_cyclone.a" \
+      "$w/shim/wasm32/libpdlang_shim.a" -lsetjmp || fail "cyclone-ext: $b: wasm32 link failed"
+    "$WASMTIME" run "$w/$b.wasm" > "$w/$b.w.f32" 2> "$w/$b.w.err" || fail "cyclone-ext: $b: wasm32 run failed (see $w/$b.w.err)"
+    cmp -s "$w/$b.n.f32" "$w/$b.w.f32" || fail "cyclone-ext: $b: the native and wasm32 renders differ ($w)"
+    extlib_audible "$w/$b.n.f32" || fail "cyclone-ext: $b: a channel of the render is silent"
+    cmp -s "$w/$b.n.err" "$w/$b.w.err" || fail "cyclone-ext: $b: the print lines of the native and wasm32 runs differ ($w)"
+    echo "cyclone-ext: $b: libpdlang_cyclone.a + libpdlang_shim.a, native == wasm32 (bit for bit, $(wc -c < "$w/$b.n.f32") bytes), audible"
+  done
+  [ "$n" -ge 2 ] || fail "cyclone-ext: only $n patches in $c/tests/lib (at least 2)"
+
+  say "cyclone-ext: the avg~ patch for thumbv7em (OWL flags) links with the repo's arm library and the arm shim (linked, not run: D16)"
+  p="$c/tests/lib/pextlib_a_avg_phasor.pd"
   b=pextlib_a_avg_phasor
-  sh "$ROOT/externals/build.sh" native "$w/core" > "$w/core.log" 2>&1 || { cat "$w/core.log"; fail "cyclone-ext: externals/build.sh native failed"; }
-  sh "$ROOT/externals/build.sh" native "$w/shim" --shim-only > "$w/shim.log" 2>&1 || { cat "$w/shim.log"; fail "cyclone-ext: externals/build.sh --shim-only failed"; }
-  "$BIN" -c -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.core.o" \
-    || fail "cyclone-ext: $b: compile failed"
-  "$BIN" -c -fcompat=pdlang -march=x86-64 "--ext-path=$c/descriptors" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.ext.o" 2> "$w/$b.ext.err" \
-    || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: compile with --ext-path failed"; }
-  # the compiler embeds no avg~ descriptor, so the compile read the repo's: the header names the class as loaded
-  "$BIN" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$c/descriptors" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.hdr.o" \
-    || fail "cyclone-ext: $b: -emit-header with --ext-path failed"
-  grep -q 'avg~  (setup symbol avg_tilde_setup; loaded from --ext-path' "$w/$b.hdr.h" \
-    || { cat "$w/$b.hdr.h"; fail "cyclone-ext: $b: the compile did not read the repo's avg~ descriptor"; }
-  gcc -O2 -o "$w/$b.core" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.core.o" "$w/core/libpdlang_ext.a" -lm \
-    || fail "cyclone-ext: $b: link with externals/build.sh's library failed"
-  gcc -O2 -o "$w/$b.ext" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.ext.o" "$w/make/lib/native/libpdlang_cyclone.a" \
-    "$w/shim/libpdlang_shim.a" -lm || fail "cyclone-ext: $b: link with the repo's library and the shim alone failed"
-  "$w/$b.core" "$w/$b.core.f32" 48000 512 94 > /dev/null 2>&1 || fail "cyclone-ext: $b: the run of the core build failed"
-  "$w/$b.ext" "$w/$b.ext.f32" 48000 512 94 > /dev/null 2>&1 || fail "cyclone-ext: $b: the run of the repo's build failed"
-  extlib_audible "$w/$b.ext.f32" || fail "cyclone-ext: $b: a channel of the render is silent"
-  cmp -s "$w/$b.core.f32" "$w/$b.ext.f32" || fail "cyclone-ext: $b: the repo's build renders other bits than externals/build.sh's ($w)"
-  echo "cyclone-ext: $b: --ext-path + libpdlang_cyclone.a + libpdlang_shim.a == externals/build.sh's libpdlang_ext.a (bit for bit, $(wc -c < "$w/$b.ext.f32") bytes), audible"
+  # the compiler embeds no cyclone class: without --ext-path the avg~ box is an unknown class
+  ! "$BIN" -c -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_none.o" 2> "$w/avg_none.err" \
+    || fail "cyclone-ext: the avg~ patch compiled without --ext-path (the compiler embeds a cyclone descriptor)"
+  grep -q "unknown object class 'avg~'" "$w/avg_none.err" \
+    || { cat "$w/avg_none.err"; fail "cyclone-ext: the avg~ patch without --ext-path is not refused as an unknown class"; }
+  "$BIN" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single \
+    "--ext-path=$c/descriptors" "$p" -o "$w/avg_arm.o" || fail "cyclone-ext: the thumbv7em compile of the avg~ patch failed"
+  "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/avg_arm.elf" \
+    "$HARNESS/pdlang_ctx_shim.c" "$w/avg_arm.o" "$w/make/lib/arm/libpdlang_cyclone.a" "$w/shim/arm/libpdlang_shim.a" -lm \
+    > "$w/avg_arm.link.log" 2>&1 || { cat "$w/avg_arm.link.log"; fail "cyclone-ext: the thumbv7em link failed"; }
+  "$ARM_GNU_BIN/arm-none-eabi-size" "$w/avg_arm.elf"
+  # the compile read the repo's descriptor: the header names the class as loaded
+  grep -q 'avg~  (setup symbol avg_tilde_setup; loaded from --ext-path' "$w/avg_arm.h" \
+    || { cat "$w/avg_arm.h"; fail "cyclone-ext: $b: the header does not name avg~ as loaded from the repo's descriptor"; }
   echo "cyclone-ext wall time: $(( $(date +%s) - t0 )) s"
-  echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; tests/signal and tests/pd in libpd and pdlang mode with --ext-path; the avg~ patch linked with its library bit for bit as extlib's)"
+  echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; tests/signal and tests/pd in libpd and pdlang mode with --ext-path; its $n tests/lib patches bit for bit native vs wasm32 with its library and the shim alone; the avg~ patch links for thumbv7em)"
 }
 
 # paramvec: host parameters, GATED, a leg of `full` (after midivec). harness/param_vectors.py:
