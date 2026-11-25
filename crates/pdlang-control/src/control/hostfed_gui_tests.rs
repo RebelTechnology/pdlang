@@ -230,3 +230,26 @@ fn a_symbol_box_receive_nothing_sends_to_never_fires_with_a_warning() {
         assert!(w.is_empty(), "{:?}: {:?}", mode, w);
     }
 }
+
+/// A display (a `floatatom` fed by an in-patch `s` of its receive name, its value never leaving it) has no effect: it
+/// becomes a comment in every mode, also when a plain `r` shares the name (I07.phase.vocoder's `window-size` box); the
+/// `r` is untouched.
+#[test]
+fn a_display_beside_a_receive_of_its_name_becomes_a_comment() {
+    let text = "#X floatatom 50 30 7 0 0 0 - wsize - 0;\n#X obj 150 0 loadbang;\n#X msg 150 30 1024;\n\
+                #X obj 150 60 s wsize;\n#X obj 250 0 r wsize;\n#X obj 250 30 print w;\n#X connect 1 0 2 0;\n\
+                #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    for mode in MODES {
+        let p = pp(text, mode);
+        let d = desugar_gui(&p);
+        let n = d.node(0).expect("the box");
+        assert_eq!(
+            (n.kind, n.name.as_str()),
+            (NodeKind::Placeholder, "text"),
+            "{:?}",
+            mode
+        );
+        assert!(receives(&d).is_empty(), "{:?}", mode);
+        assert_eq!(d.node(4), p.node(4), "{:?}", mode);
+    }
+}

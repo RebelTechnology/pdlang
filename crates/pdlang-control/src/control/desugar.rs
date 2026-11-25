@@ -2525,10 +2525,18 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             .cloned()
             .chain(cands.iter().filter_map(|c| c.send.clone()))
             .collect();
-        let all_recv: Vec<Option<String>> = cands.iter().map(|c| c.recv.clone()).collect();
+        // The receive names of the candidates that will have a receive (an inert one has none).
+        let all_recv: Vec<Option<String>> = cands
+            .iter()
+            .filter(|c| !c.inert)
+            .map(|c| c.recv.clone())
+            .collect();
         let before = cands.len();
         cands.retain(|c| match &c.recv {
             None => true,
+            // A display (an in-patch sender feeds it, its value never leaves) has no effect: it becomes a
+            // comment whoever else receives the name.
+            Some(r) if c.inert && senders.contains(r) => true,
             Some(r) => {
                 // A receive name with no in-patch sender is kept too when the GUI's value leaves
                 // it (an outgoing connection or a send name), whatever its output reaches: every value GUI (an IEM GUI, `bng`,
