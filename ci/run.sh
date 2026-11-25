@@ -499,9 +499,9 @@ full () {
   tabsig_hv_run "$BIN"  # hvcc-mode tabread~ / tabread4~ / tabwrite~ vs hvcc, >= 90 dB
   vanobj_pd_run "$BIN"  # value / v, switch~, array, run-time tables and symbols vs libpd, inf dB, traces line-exact
   blockunit_pd_run "$BIN"  # block units (fft~, ifft~, rfft~, rifft~, framp~) vs libpd, >= 120 dB and the held dB, traces line-exact
-  extsig_run "$BIN"  # signal externals (the PD_LOWERED_EXTERNALS classes) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
-  externals_pd_run "$BIN"  # the classes of the leg's rows (lrshift~, bob~ and the cyclone ones) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
-  extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; avg~ / lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an avg~ patch links for thumbv7em
+  extsig_run "$BIN"  # the embedded C externals (lrshift~, bob~, choice) through the shim vs the shim-hosted C on the same input, >= 120 dB (inf)
+  externals_pd_run "$BIN"  # the embedded classes of the leg's rows (lrshift~, bob~, choice) vs libpd running the real external, >= 90 dB and the held dB, traces line-exact
+  extlib_run "$BIN"  # externals/build.sh for native, wasm32 and arm; the arm pools hold the classes; lrshift~ / choice patches equal bit for bit native vs wasm32 under wasmtime; an lrshift~ patch links for thumbv7em
   # Cheap legs before the forms gate (~31 min, the longest leg), so a failure in one
   # of them shows within minutes rather than after it (operator 2026-11-25).
   vanilla_inv_run "$BIN"
@@ -2004,6 +2004,8 @@ tabsig_hv () {
 #         extra/output~.pd `pd color` verbatim) or a display chain (`env~` only displayed) holding a box pdlang does not
 #         lower, beside a tone: the pd modes drop it with a `never-fires` / `display-chain` warning; an init-set `hsl` and
 #         a box with a live input as well stay
+#   p313  a `set` message into an atom box stores without output (Pd's gatom_set) and a `set` box that reaches no table writer
+#   p314  `pack` / `unpack` on the static loadbang schedule reaching a signal object
 VANOBJ_PD_PROBES="${VANOBJ_PD_PROBES:-$HARNESS/testdata/value-cycle154/probes $HARNESS/testdata/switch-cycle155/probes $HARNESS/testdata/array-cycle157/probes $HARNESS/testdata/mtab-cycle158/probes $HARNESS/testdata/mtabrange-cycle159/probes $HARNESS/testdata/mtabsig-cycle160/probes $HARNESS/testdata/mtabosc-cycle161/probes $HARNESS/testdata/ctltr4-cycle162/probes $HARNESS/testdata/arrq-cycle163/probes $HARNESS/testdata/arrsize-cycle166/probes $HARNESS/testdata/tabset-cycle167/probes $HARNESS/testdata/sigset-cycle169/probes $HARNESS/testdata/tabwset-cycle170/probes $HARNESS/testdata/arrname-cycle190/probes $HARNESS/testdata/arrsizesig-cycle191/probes $HARNESS/testdata/symvalues-cycle193/probes $HARNESS/testdata/symvalues-cycle194/probes $HARNESS/testdata/text-cycle195/probes $HARNESS/testdata/text-cycle196/probes $HARNESS/testdata/mkfn-cycle197/probes $HARNESS/testdata/mkfn-cycle198/probes $HARNESS/testdata/text-cycle199/probes $HARNESS/testdata/text-cycle200/probes $HARNESS/testdata/guialias-cycle202/probes $HARNESS/testdata/tabname-cycle204/probes $HARNESS/testdata/arrname-cycle205/probes $HARNESS/testdata/textname-cycle206/probes $HARNESS/testdata/nametrap-cycle207/probes $HARNESS/testdata/tabsigname-cycle208/probes $HARNESS/testdata/tabwsetrt-cycle209/probes $HARNESS/testdata/tabwsetrt-narrow-cycle210/probes $HARNESS/testdata/text-cycle216/probes $HARNESS/testdata/logsig-cycle235/probes $HARNESS/testdata/slopsig-cycle236/probes $HARNESS/testdata/vu-cycle237/probes $HARNESS/testdata/samplerate-cycle238/probes $HARNESS/testdata/tabreceive-cycle239/probes $HARNESS/testdata/tabsend-cycle240/probes $HARNESS/testdata/powsig-cycle241/probes $HARNESS/testdata/bag-cycle245/probes $HARNESS/testdata/lopsig-cycle246/probes $HARNESS/testdata/bangtilde-cycle247/probes $HARNESS/testdata/vsnaptilde-cycle258/probes $HARNESS/testdata/printtilde-cycle260/probes $HARNESS/testdata/letorder-cycle269/probes $HARNESS/testdata/poly-cycle273/probes $HARNESS/testdata/units-cycle274/probes $HARNESS/testdata/units-cycle275/probes $HARNESS/testdata/listprep-cl0/probes $HARNESS/testdata/subtab-cycle281/probes $HARNESS/testdata/clipctl-cycle282/probes $HARNESS/testdata/hannreblock-cycle283/probes $HARNESS/testdata/bandlimited-cycle284/probes $HARNESS/testdata/simvalue-cycle285/probes $HARNESS/testdata/delreadtime-cycle286/probes}"
 vanobj_pd_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc mode w rows d f r n na nt p pn pa pt prefixes pre
@@ -2495,6 +2497,10 @@ extlib () {
 #   2. `make -C <repo> check PDLANG=<this tree> O=<scratch>`: the repo's provenance, its descriptors regenerated through
 #      harness/ext_descgen.py --manifest and equal byte for byte to the committed ones, its classes created in libpd
 #      with their descriptors' lets, and its library built for native, wasm32 and arm (externals/build.sh --classes).
+#      Then harness/ext_pool_check.sh --classes over the repo's classes (its manifest, include dirs and descriptors) against
+#      the arm shim's pools, with the outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt): any other
+#      pool outgrown, or a known one grown past its recorded use, fails naming the pool, which a tampered copy of the
+#      descriptors (the object pool) and of externals/build.sh (MAX_SIG one below the use) must show.
 #   3. Its tests/signal probes through harness/ext_signal_check.py --manifest (extsig's check: the self-test, each row
 #      audible and >= $EXTSIG_BAR dB vs the shim-hosted external), its tests/pd rows through pd_leg_run (externals-pd's
 #      check: >= $EXTERNALS_PD_BAR dB vs libpd running the real external, line-exact traces, not below the dB of
@@ -2560,6 +2566,35 @@ cyclone_ext () {
   make -C "$c" check PDLANG="$ROOT" O="$w/make" > "$w/make.log" 2>&1 \
     || { tail -n 40 "$w/make.log"; fail "cyclone-ext: make check failed in the cyclone repo ($w/make.log)"; }
   grep -E '^(check|check-[a-z]+|descriptors): |^externals/build.sh ' "$w/make.log"
+
+  say "cyclone-ext: the cyclone classes fit the pools of the arm shim (harness/ext_pool_check.sh --classes, the repo's known outgrown pools)"
+  # the classes as the repo's `make lib` lists them (its Makefile), its include dirs, its descriptors
+  awk -F '|' '!/^ *#/ && /\|/ { gsub(/ /, "", $1); gsub(/ /, "", $3); print $1 ":" $3 }' "$c/manifest.txt" > "$w/pool.classes.in"
+  inc=$(awk '$1 == "include" && !/\|/ { for (i = 2; i <= NF; i++) printf " --inc %s/%s", root, $i }' root="$c" "$c/manifest.txt")
+  # shellcheck disable=SC2086
+  sh "$HARNESS/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
+    --desc-dir "$c/descriptors" > "$w/ext_pool_check.log" 2>&1; rc=$?
+  cat "$w/ext_pool_check.log"
+  [ "$rc" = 0 ] || fail "cyclone-ext: a cyclone class outgrows a pool of the arm shim (harness/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
+  # a tampered copy of the descriptors (the first class 4000 B) outgrows the object pool past the known use; a copy of
+  # externals/build.sh with MAX_SIG one below the measured use fails the signals pool
+  rm -rf "$w/pool_tampered"
+  cp -r "$c/descriptors" "$w/pool_tampered"
+  b=$(head -n 1 "$w/pool.classes.in" | cut -d: -f1)
+  sed 's/^size .*/size               4000/' "$c/descriptors/$b.desc" > "$w/pool_tampered/$b.desc"
+  # shellcheck disable=SC2086
+  sh "$HARNESS/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
+    --desc-dir "$w/pool_tampered" > "$w/ext_pool_tampered.log" 2>&1; rc=$?
+  grep -E '^FAIL: object pool: ' "$w/ext_pool_tampered.log" && [ "$rc" = 1 ] \
+    || { cat "$w/ext_pool_tampered.log"; fail "cyclone-ext: $b at size 4000 gave exit $rc and no FAIL line naming the object pool"; }
+  n=$(awk '$1 == "signals" && $2 == "of" {print $5; exit}' "$w/ext_pool_check.log")
+  [ -n "$n" ] || fail "cyclone-ext: no signals line in $w/ext_pool_check.log"
+  sed "s/-DMAX_SIG=[0-9][0-9]*/-DMAX_SIG=$((n - 1))/" "$ROOT/externals/build.sh" > "$w/pool_build.sh"
+  # shellcheck disable=SC2086
+  EXT_POOL_BUILD_SH="$w/pool_build.sh" sh "$HARNESS/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" \
+    --classes "$w/pool.classes.in" --src "$c" $inc --desc-dir "$c/descriptors" > "$w/ext_pool_sig.log" 2>&1; rc=$?
+  grep -E '^FAIL: signals of one instance: ' "$w/ext_pool_sig.log" && [ "$rc" = 1 ] \
+    || { cat "$w/ext_pool_sig.log"; fail "cyclone-ext: MAX_SIG=$((n - 1)) gave exit $rc and no FAIL line naming the signals pool"; }
 
   say "cyclone-ext: the cyclone repo's tests/signal rows (extsig's check, --ext-path=<repo>/descriptors)"
   python3 -I "$HARNESS/ext_signal_check.py" --self-test --manifest "$c/manifest.txt" --probes "$c/tests/signal" \
