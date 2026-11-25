@@ -1584,10 +1584,7 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///
 /// Last, every mode: the boxes [`drop_inert_boxes`] drops.
 pub fn desugar_gui(patch: &Patch) -> Patch {
-    drop_inert_boxes(neverfire::never_fires(
-        patch,
-        desugar_gui_rewrites(patch),
-    ))
+    drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)))
 }
 
 mod neverfire;

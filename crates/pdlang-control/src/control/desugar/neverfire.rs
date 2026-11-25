@@ -50,11 +50,69 @@ const IEM_INIT_RECEIVE: &[(&str, usize, usize)] = &[
 /// The classes with no effect but their outlets that send only when a message reaches them: a chain of them is a
 /// display chain when its output reaches nothing else, and dead when all it gets comes from dead boxes.
 pub(crate) const PURE: &[&str] = &[
-    "f", "float", "i", "int", "t", "trigger", "b", "bang", "symbol", "list", "sel", "select", "route",
-    "spigot", "moses", "change", "swap", "pack", "unpack", "makefilename", "+", "-", "*", "/", "pow",
-    "max", "min", "==", "!=", ">", "<", ">=", "<=", "&&", "||", "&", "|", "<<", ">>", "%", "mod", "div",
-    "abs", "sqrt", "exp", "log", "wrap", "clip", "mtof", "ftom", "dbtorms", "rmstodb", "powtodb",
-    "dbtopow", "tabread", "tabread4", "delay", "del", "metro", "pipe", "line", "timer", "until",
+    "f",
+    "float",
+    "i",
+    "int",
+    "t",
+    "trigger",
+    "b",
+    "bang",
+    "symbol",
+    "list",
+    "sel",
+    "select",
+    "route",
+    "spigot",
+    "moses",
+    "change",
+    "swap",
+    "pack",
+    "unpack",
+    "makefilename",
+    "+",
+    "-",
+    "*",
+    "/",
+    "pow",
+    "max",
+    "min",
+    "==",
+    "!=",
+    ">",
+    "<",
+    ">=",
+    "<=",
+    "&&",
+    "||",
+    "&",
+    "|",
+    "<<",
+    ">>",
+    "%",
+    "mod",
+    "div",
+    "abs",
+    "sqrt",
+    "exp",
+    "log",
+    "wrap",
+    "clip",
+    "mtof",
+    "ftom",
+    "dbtorms",
+    "rmstodb",
+    "powtodb",
+    "dbtopow",
+    "tabread",
+    "tabread4",
+    "delay",
+    "del",
+    "metro",
+    "pipe",
+    "line",
+    "timer",
+    "until",
 ];
 
 /// The signal classes whose only effect is their control output (`env~`, src/d_ctl.c; `sigmund~` / `bonk~`, extra/):
@@ -133,7 +191,10 @@ fn reactive(n: &Node) -> bool {
     match n.kind {
         NodeKind::Object => PURE.contains(&n.name.as_str()) || REACTIVE.contains(&n.name.as_str()),
         NodeKind::Placeholder => {
-            matches!(n.name.as_str(), "msg" | "floatatom" | "symbolatom" | "listbox")
+            matches!(
+                n.name.as_str(),
+                "msg" | "floatatom" | "symbolatom" | "listbox"
+            )
         }
     }
 }
@@ -266,7 +327,10 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
         let Some(&first) = c.iter().find(|i| why.contains_key(i)) else {
             continue;
         };
-        let n = parsed.node(first).or_else(|| p.node(first)).expect("a node");
+        let n = parsed
+            .node(first)
+            .or_else(|| p.node(first))
+            .expect("a node");
         warn::emit(Warning::new(
             warn::NEVER_FIRES,
             Some(first),
@@ -307,11 +371,7 @@ fn drop_display_chains(mut p: Patch) -> Patch {
     }
     let mut drop: HashSet<usize> = HashSet::new();
     for c in droppable(&p, &disp) {
-        let Some(n) = c
-            .iter()
-            .filter_map(|&i| p.node(i))
-            .find(|n| refused(&p, n))
-        else {
+        let Some(n) = c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)) else {
             continue;
         };
         warn::emit(Warning::new(
