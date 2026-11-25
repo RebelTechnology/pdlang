@@ -182,6 +182,29 @@ reader the graph never reaches is not checked. Because the cut puts all reads in
 last, no pair shares a segment: a patch with a unit has no pair the cut leaves whole, and the rule above is the whole
 condition. The tests are `lower/delay/unit_pairs_tests.rs`.
 
+**`vd~` in a cut tick.** A `vd~` reads at a run-time delay, so its pair is judged by where the cut evaluates it, not by its
+delay. Pd's `sigvd_perform` (`src/d_delay.c` at f009fd8d) reads its interpolation point `b` `m = idel - fn + zerodel` samples
+behind the sample its input arrives at and `a` one sample newer, with `idel >= fn + 1` (`delsamps >= 1.00001`), so
+`m >= 1 + zerodel`: `zerodel` is 0 for a `vd~` Pd sorts after its `delwrite~` and the block length `N` for one sorted before
+it. A `vd~` the last segment evaluates (its signal reaches no unit) runs beside its writer's store in that segment's
+per-sample body, exactly as on a patch without a unit: built in either order. A `vd~` an earlier segment evaluates (its
+signal reaches a unit) reads before any of the tick's writes, with the write head still at the tick's start, so its ring index
+adds the sample's place in the tick (`PdVdInst::ahead`, `pd_vd_ir`; the tick index there comes from the loop counter): this
+equals Pd's read when every sample it can reach was written before the tick, `m >= 65`, which holds for a `vd~` Pd sorts
+before its writer at block 64 (`m >= 65`) and fails for one sorted after (`m >= 1`) or in a canvas below a tick (`m >= N + 1`).
+Those two are refused by name (`unit::early_vds`): "`` `vd~ d` (node 3) reads its delay line in the same tick: Pd runs its
+`delwrite~` first, so it reads from 1 sample back, and its signal reaches the block unit ... (node 4), which a cut tick runs
+before the tick's delay writes ``", or "it runs in a canvas of block 1, where Pd reads it from 2 samples back".
+
+**Signal -> control objects in a cut tick.** The run-time queue's `env~`, `threshold~` and plain `snapshot~` kernels are sinks
+of the last segment: their inputs are roots of that segment (a value an earlier segment computed reaches them through a tap),
+and each runs once per sample after the tick's units, at the sample's own time, which the last segment's clock gives. Each
+queues its message at the tick's end (Pd's clock, run at the next tick start, `docs/RESEARCH-pd-host-timing.md` rule S) or
+stores its cell, as on a patch without a unit, and the first segment of the next tick delivers it, so the messages, their
+times and their order (Pd's DSP order, `pd_sigctl_order`) are unchanged. The static schedule's `snapshot~` / `threshold~` (a
+patch with no timing class) run on its timed plan, which a cut tick does not carry: refused by name ("a `snapshot~` /
+`threshold~` of the static control schedule"); `vsnapshot~`, `print~` and `bang~` keep their own refusals (section 8).
+
 ### 2.3 Whole ticks, the host call and the K7 split
 
 A unit sees the whole tick: the 64 input samples of tick `t` are all needed before any output sample of tick `t` exists, so a
@@ -873,7 +896,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   boxes); a `vd~` with no `delwrite~` of the canvas; a `vd~` Pd sorts after its writer (`DelayPlan::build_vds`: the writer-first
   order of a non-feedback `vd~` measures 54..93 dB against libpd, at N = 64 as well, and is not built); a block that is not a
   power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`, `3`, `32 2`: "multiple of 64").
-  A patch that also holds a block unit refuses the `vd~` as before ("a patch with a block unit does not build `vd~` yet").
+  A patch that also holds a block unit builds such a canvas's `vd~` when the cut's last segment evaluates it and refuses it by
+  name when its signal reaches a unit (2.2 "`vd~` in a cut tick").
 - **Measured** (`vanobj-pd`, both pd modes, **inf dB and line-exact**, the cycle's `vanobj-pd.summary.txt`): `p293` 11 rows (`n1` ..
   `n32` of the corpus shape, a delay below the minimum lag, at it, past the line, a `noise~` source, a negative gain) and `p294` 8
   rows (no `lop~`, the outlet from the `lop~`, the delay changed by host floats every 8 blocks, cutoff and gain changed, a 20 ms
@@ -887,6 +911,24 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   of a longer run names `lop~`, `vd~`, `delwrite~` or `block~ 1`. `clickstrings1.pd` `tabreceive~` (node 2097177), `tabsend~`
   (nodes 2097190, 2097191) "inside a signal sub-patch: hvcc runs a ..." in `pd pddocpvoc`, then `delread~` (nodes 31, 32, 33,
   67) "a patch with a message-driven `tabwrite~` is lowered ...", then a `block~` (node 2097174, the `pddocpvoc` canvas's).
+
+*Signal -> control objects and `vd~` in a cut tick (the FFT corpus patch `sprayloops`).* Built, in libpd and pdlang mode (rules
+in 2.2, "Signal -> control objects in a cut tick" and "`vd~` in a cut tick"): the run-time queue's `env~`, `threshold~` and
+plain `snapshot~` as sinks of the last segment, and a pd-mode `vd~` wherever its result equals Pd's. Also made to hold in a
+cut tick: a delay object inside a sub-patch takes the per-graph order (`DelayPlan::hv_seq`), whose reads, `vd~` evaluations
+and writes now keep the segment rule (a `delread~` loaded in the first segment, the writes in the last, a `vd~` in the
+segment whose roots reach it); a queue-driven `bp~` / `lop~` / `hip~` / `vcf~` coefficient, which no tap carries (it is no
+tree's node), is loaded from its queue cell in each later segment (the queue delivers only at the tick start). Unit tests
+`lower/unit/sigctl_tests.rs` (each lifted shape renders the bits and prints of the same patch with the identity unit replaced
+by `+~ 0`, both pd modes; each kept refusal's text). Probes `p307` (11 rows, `harness/testdata/blockunit-cycle280`, `blockunit-pd`):
+`env~` beside / after a `block~ 256` canvas and after a root transform, `threshold~`, a metro-banged `snapshot~`, a `vd~`
+sorted before its writer into the canvas, into a transform and with a moving delay, a `vd~` sorted after its writer beside the
+canvas, a `vd~` resonator in a `block~ 1` canvas beside a transform, and `env~` plus `vd~` in one patch: libpd mode inf or
+192-200 dB (the transform rows), pdlang mode 137-279 dB or inf, every trace line-exact. `sprayloops` (the corpus copy,
+`harness/plibpd.py`): libpd mode **368.67 dB**, pdlang mode **147.73 dB**, traces line-exact (its first refusal had been the
+root `env~`, then its four `vd~`; no further refusal). Still refused, by name: the static schedule's `snapshot~` / `threshold~`
+(a patch with no timing class: its timed plan, which a cut tick does not carry); a `vd~` whose signal reaches a unit when Pd
+runs its writer first or it runs in a canvas below a tick; `vsnapshot~`, `print~`, `bang~` (section 8).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
@@ -1002,8 +1044,8 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   `:3823-3849` gains `bang~`), `delay.rs`, `eval/tabsig.rs` (`:211`, `:413` already name `bang~` a control outlet). No
   `unit_class(` caller (`build.rs:998`, `delay.rs:641`, `:659`, `resolve.rs:165`, `:521-522`, `unit.rs:291`) and no `QStmt`
   file changes: a bang~ target's body is the existing propagation of a bang.
-- **Stays refused.** `bang~` in a patch with a block unit (the cut refuses a signal -> control kernel, `build.rs:3834-3840`,
-  and every segment would call it); in a reblocked or `switch~` canvas (the first is refused by `block~` already, the
+- **Stays refused.** `bang~` in a patch with a block unit (the cut names it in `bgm_units`; `env~`, `threshold~` and
+  `snapshot~` are built there as last-segment sinks, 2.2); in a reblocked or `switch~` canvas (the first is refused by `block~` already, the
   second was not measured); a `; pd dsp 0` / `dsp 1` toggle is not handled by the control crate (`git grep` finds no `dsp`
   message there), so the measured stop and resume of `bc_dsptoggle` has no pdlang counterpart. hvcc mode keeps its once-per-
   `process()` bang.
@@ -1139,8 +1181,9 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
 ### 8.3 Why none of the three is a block unit
 
 A unit (sections 2.2 and 2.5) is the cut of the tick into segments around a block-rate call whose result is a signal; its
-price is a segmented tick (host calls with `n % 64 == 0` until BT6, host messages at tick start, Q1) and the refusal of every
-signal -> control kernel in the patch (`build.rs:3834-3840`). Making a class a unit would put that price on a patch that
+price is a segmented tick (host calls with `n % 64 == 0` until BT6, host messages at tick start, Q1) and the refusal of
+the signal -> control kernels a cut tick does not carry (`vsnapshot~`, `print~`, `bang~`; `env~`, `threshold~` and the queue's
+`snapshot~` are last-segment sinks, 2.2). Making a class a unit would put that price on a patch that
 needs none of it. The three need no cut: `vsnapshot~` and `print~` read one signal sample at a time and publish at the tick's
 last sample, inside the fused loop where `snapshot~`, `env~` and `threshold~` already do; `bang~` reads no signal. The unit
 body (`UnitCall`, `unit.rs:49-58`) also has no way to post text or to queue a message, so a unit route would need the

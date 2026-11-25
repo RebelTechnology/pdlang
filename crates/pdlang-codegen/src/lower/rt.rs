@@ -636,6 +636,10 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) pd_srv: Option<FloatValue<'ctx>>,
     /// Cycle 117: the sample's index in Pd's 64-sample tick (0 at the first sample), with a pd-mode vd~.
     pub(super) pd_tick: Option<PointerValue<'ctx>>,
+    /// A cut tick (`lower/unit.rs`): per used vd~ (`vds` order), true when a segment before the last evaluates it,
+    /// before any of the tick's delay writes (its read is offset by the sample's place in the tick, [`PdVdInst::ahead`]).
+    /// Empty for every other patch.
+    pub(super) vd_early: Vec<bool>,
     /// Cycle 125 (w1-pdsendrecv, pd modes): per interned block ring (`SendRecvPlan::blocks` order) its 64-word
     /// buffer; empty without a previous-block `r~` / `catch~` read.
     pub(super) blk_bufs: Vec<PointerValue<'ctx>>,
@@ -678,11 +682,15 @@ pub(super) struct PdVdInst<'ctx> {
     /// The block length the vd~ runs at: 64, or the `N` of a canvas below one tick (its sample index in the block is
     /// `tick mod N`).
     pub(super) bs: u32,
+    /// The vd~ is read in a cut tick's segment before the last, where the write head `w` still stands at the tick's
+    /// start: its read adds the sample's place in the tick to `w`, and no write of this sample has happened.
+    pub(super) ahead: bool,
 }
 
 impl<'ctx> DelayRt<'ctx> {
-    /// The per-vd~ handles, in `Signal::VdRead` index order. `tick`: this sample's tick index (with a pd-mode vd~).
-    pub(super) fn vd_insts(&self, tick: Option<IntValue<'ctx>>) -> Vec<VdInst<'ctx>> {
+    /// The per-vd~ handles, in `Signal::VdRead` index order. `tick`: this sample's tick index (with a pd-mode vd~);
+    /// `early`: the loop is a cut tick's segment before the last.
+    pub(super) fn vd_insts(&self, tick: Option<IntValue<'ctx>>, early: bool) -> Vec<VdInst<'ctx>> {
         self.vds
             .iter()
             .enumerate()
@@ -704,6 +712,7 @@ impl<'ctx> DelayRt<'ctx> {
                             tick: tick.expect("pd vd~ tick"),
                             mode: *mode,
                             bs: self.pd_bs.get(*ti).copied().unwrap_or(64),
+                            ahead: early && self.vd_early.get(k).copied().unwrap_or(false),
                         }),
                     };
                 }

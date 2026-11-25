@@ -434,6 +434,11 @@ fn build_graph_module_inner<'ctx>(
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let mut noises_order: Vec<usize> = Vec::new();
+    // The control plans see the test-only identity unit as the signal class it stands in for (the control crate's
+    // class table does not know it).
+    #[cfg(test)]
+    let srp = bgm_plans(&super::unit::as_known_class(patch), abi)?;
+    #[cfg(not(test))]
     let srp = bgm_plans(patch, abi)?;
     bgm_tabsends(patch, &srp)?;
     let has_print = bgm_plan_prints(&srp.ctl);
@@ -4063,17 +4068,24 @@ fn bgm_units<'ctx>(
                 .collect()
         })
         .unwrap_or_default();
+    // The run-time queue's `env~`, `threshold~` and plain `snapshot~` kernels are sinks of the last segment
+    // (`unit::emit_tick_loop`): each reads its sample's input there, after the tick's units, and queues its message at
+    // the sample's own time, as on a patch without a unit. The static schedule's `snapshot~` / `threshold~` are not
+    // carried.
+    let pd_queue = patch.compat.follows_pd()
+        && srp
+            .ctl
+            .as_ref()
+            .and_then(|c| c.queue.as_ref())
+            .is_some_and(|q| q.pd);
     let qsnap_plain = sigs
         .sig_qsnap
         .iter()
         .enumerate()
         .any(|(k, s)| s.is_some() && !vsnaps.get(k).copied().unwrap_or(false));
-    if some(&sigs.sig_snap)
-        || sigs.sig_thr.is_some()
-        || some(&sigs.sig_env)
-        || qsnap_plain
-        || some(&sigs.sig_qthr)
-    {
+    if some(&sigs.sig_snap) || sigs.sig_thr.is_some() {
+        unsupported.push("a `snapshot~` / `threshold~` of the static control schedule");
+    } else if !pd_queue && (some(&sigs.sig_env) || qsnap_plain || some(&sigs.sig_qthr)) {
         unsupported.push("a signal -> control object");
     }
     // A `bang~` clock is queued at the tick's last sample, which a cut tick has in its last segment only.
@@ -4107,7 +4119,8 @@ fn bgm_units<'ctx>(
     if srp.num_inputs > 0 {
         unsupported.push("`adc~`");
     }
-    if !del_rt.vds.is_empty() || del_rt.pd_tick.is_some() {
+    // A pd-mode `vd~` is judged on the plan below; hvcc's has no cut tick.
+    if (0..del_rt.vds.len()).any(|k| !matches!(del_rt.pd_vd.get(k), Some(Some(_)))) {
         unsupported.push("`vd~`");
     }
     if srp.ctl.as_ref().is_some_and(|c| c.timed.is_some()) {
@@ -4120,6 +4133,9 @@ fn bgm_units<'ctx>(
         .chain(del_rt.inputs.iter().flatten())
         .chain(sigs.blk_inputs.iter())
         .chain(sigs.tab_ws.iter().filter(|t| !t.early).map(|t| &t.input))
+        .chain(sigs.sig_env.iter().flatten())
+        .chain(sigs.sig_qthr.iter().flatten())
+        .chain(sigs.sig_qsnap.iter().flatten())
         .collect();
     super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes)?;
     let plan = super::unit::build_plan(
@@ -4130,6 +4146,17 @@ fn bgm_units<'ctx>(
         &early,
         &unsupported,
     )?;
+    let vd_order = |k: usize| {
+        let mode = del_rt.pd_vd.get(k).copied().flatten()?;
+        let bs = del_rt
+            .vds
+            .get(k)
+            .and_then(|ti| del_rt.pd_bs.get(*ti))
+            .copied()
+            .unwrap_or(64);
+        Some((mode.writer_first, bs))
+    };
+    del_rt.vd_early = super::unit::early_vds(patch, &plan, del_rt.vds.len(), vd_order)?;
     super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
     super::unit::ext::emit_init(
         ir.ctx,
