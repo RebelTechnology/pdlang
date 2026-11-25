@@ -42,13 +42,6 @@ use inkwell::AddressSpace;
 use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
-/// The built-in classes the lowering builds a unit for (the tests' list; the lowering itself asks the descriptor,
-/// [`lowered_class`]).
-#[cfg(test)]
-const LOWERED: [&str; 35] = pdlang_control::control::PD_LOWERED_EXTERNALS;
-#[cfg(test)]
-use pdlang_control::control::PD_LOWERED_MIXED_EXTERNALS;
-
 /// Is `name` a mixed class: a unit the run-time queue's `ExtCall` also calls (`avg~`: a control outlet)?
 fn is_mixed(name: &str) -> bool {
     ext_class(name).is_some_and(ExtClass::is_mixed)
@@ -464,7 +457,46 @@ mod tests {
     use super::*;
     use pdlang_front::pdparse::{self, CompatMode};
 
+    /// The descriptors the tests load with `--ext-path`'s loader: classes of the shapes the lowering builds, named
+    /// `pfx...` so no other test's class is one of them (harness/testdata/extpath-cycle287/fixtures/README.txt).
+    const FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/testdata/extpath-cycle287/fixtures"
+    );
+
+    /// The fixture unit classes these tests read, the built-in ones after them: every class the lowering builds as a
+    /// unit here.
+    const UNITS: [&str; 13] = [
+        "pfxavg~",
+        "pfxpeakamp~",
+        "pfxzerox~",
+        "pfxdrive~",
+        "pfxmax~",
+        "pfxclip~",
+        "pfxudeg~",
+        "pfxdown~",
+        "pfxms~",
+        "pfxdelta~",
+        "pfxwrap~",
+        "bob~",
+        "lrshift~",
+    ];
+
+    /// The mixed classes of [`UNITS`]: a unit the queue also calls.
+    const MIXED_UNITS: [&str; 2] = ["pfxavg~", "pfxpeakamp~"];
+
+    /// Register the fixture classes for this process (the registry is the process's; a second load is a no-op).
+    fn fixtures() {
+        let names: Vec<&str> = UNITS
+            .iter()
+            .copied()
+            .filter(|n| n.starts_with("pfx"))
+            .collect();
+        ExtClass::load_ext_path(&[FIXTURES.to_string()], &names).expect("the fixtures load");
+    }
+
     fn patch(mode: CompatMode) -> Patch {
+        fixtures();
         let mut p = pdparse::parse_patch(
             "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 lrshift~ 1;\n#X obj 0 60 bob~;\n#X obj 0 90 dac~;\n",
         )
@@ -483,25 +515,27 @@ mod tests {
             let b = super::super::unit_class(&p, "bob~").expect("a unit");
             assert_eq!((b.n_in, b.n_out), (3, 1));
             assert!(matches!(b.body, UnitBody::External));
-            // `avg~` and `peakamp~` (a clock) are units with no signal outlet
-            let a = super::super::unit_class(&p, "avg~").expect("a unit");
+            // loaded mixed classes, `pfxavg~` and `pfxpeakamp~` (a clock), are units with no signal outlet
+            let a = super::super::unit_class(&p, "pfxavg~").expect("a unit");
             assert_eq!((a.n_in, a.n_out), (1, 0));
             assert!(matches!(a.body, UnitBody::External));
-            let k = super::super::unit_class(&p, "peakamp~").expect("a unit");
+            let k = super::super::unit_class(&p, "pfxpeakamp~").expect("a unit");
             assert_eq!((k.n_in, k.n_out), (1, 0));
             assert!(matches!(k.body, UnitBody::External));
-            // a described class that is not embedded is an unknown class, not a unit
-            assert!(super::super::unit_class(&p, "click~").is_none());
+            // a class with neither a built-in nor a loaded descriptor is an unknown class, not a unit
+            assert!(super::super::unit_class(&p, "pfxunone~").is_none());
         }
         let hv = patch(CompatMode::Hvcc);
         assert!(super::super::unit_class(&hv, "lrshift~").is_none());
         assert!(super::super::unit_class(&hv, "bob~").is_none());
+        assert!(super::super::unit_class(&hv, "pfxavg~").is_none());
         assert!(super::super::unit_class(&hv, "fft~").is_some());
     }
 
     const CHAIN: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 lrshift~ 16;\n#X obj 0 60 lrshift~ -5;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
 
     fn module_text(src: &str, mode: CompatMode) -> Result<String, String> {
+        fixtures();
         let ctx = Context::create();
         let mut p = pdparse::parse_patch(src).expect("parses");
         p.compat = mode;
@@ -575,22 +609,24 @@ mod tests {
 
     #[test]
     fn every_lowered_external_has_only_signal_lets_but_a_mixed_one_and_no_run_time_machinery() {
-        assert_eq!(LOWERED.len(), 35);
-        for name in LOWERED {
+        fixtures();
+        for name in UNITS {
             let c = ext_class(name).expect("has a descriptor");
+            assert!(c.is_unit(), "{}", name);
+            assert_eq!(c.is_mixed(), MIXED_UNITS.contains(&name), "{}", name);
             assert!(!c.inlets.is_empty() && !c.outlets.is_empty(), "{}", name);
-            if PD_LOWERED_MIXED_EXTERNALS.contains(&name) {
-                // `avg~`: a signal inlet, one control outlet, the `bang` method; `peakamp~` also forwards a float to
-                // `ft1` from a second inlet and has one clock
+            if MIXED_UNITS.contains(&name) {
+                // `pfxavg~`: a signal inlet, one control outlet, the `bang` method; `pfxpeakamp~` also forwards a float
+                // to `ft1` from a second inlet and has one clock
                 assert_eq!(c.inlets[0], Let::Signal, "{}", name);
                 assert_eq!(ExtClass::signal_lets(&c.outlets), 0, "{}", name);
                 assert!(c.methods.iter().any(|m| m == "bang"), "{}", name);
-                assert_eq!(c.clocks, u32::from(name == "peakamp~"), "{}", name);
+                assert_eq!(c.clocks, u32::from(name == "pfxpeakamp~"), "{}", name);
             } else {
                 assert_eq!(ExtClass::signal_lets(&c.inlets), c.inlets.len(), "{}", name);
-                // `mstosamps~` and `sampstoms~`: one signal outlet and a control outlet only their float method sends
-                // from, which `ext_unit_inlets` refuses an edge out of
-                let converter = matches!(name, "mstosamps~" | "sampstoms~");
+                // `pfxms~`: one signal outlet and a control outlet only its float method sends from, which
+                // `ext_unit_inlets` refuses an edge out of
+                let converter = name == "pfxms~";
                 assert_eq!(
                     ExtClass::signal_lets(&c.outlets),
                     c.outlets.len() - usize::from(converter),
@@ -719,13 +755,11 @@ mod tests {
         assert!(e.contains("into the signal-only object `bob~`"), "{}", e);
     }
 
-    /// The cyclone batch: each class with one signal inlet and one signal outlet, its setup symbol.
-    const CYCLONE: [(&str, &str); 5] = [
-        ("atodb~", "atodb_tilde_setup"),
-        ("dbtoa~", "dbtoa_tilde_setup"),
-        ("delta~", "delta_tilde_setup"),
-        ("phasewrap~", "phasewrap_tilde_setup"),
-        ("trunc~", "trunc_tilde_setup"),
+    /// Loaded classes with one signal inlet and one signal outlet, and their setup symbols: one with no creation
+    /// argument, one `A_GIMME`.
+    const ONE_IN_ONE_OUT: [(&str, &str); 2] = [
+        ("pfxdelta~", "pfxdelta_tilde_setup"),
+        ("pfxwrap~", "pfxwrap_tilde_setup"),
     ];
 
     /// `phasor~ 100` into `<box>` into both `dac~` inlets.
@@ -737,12 +771,11 @@ mod tests {
     }
 
     #[test]
-    fn each_cyclone_class_is_a_unit_in_the_pd_modes_and_none_in_hvcc_mode() {
-        for (class, setup) in CYCLONE {
+    fn each_loaded_one_in_one_out_class_is_a_unit_in_the_pd_modes_and_none_in_hvcc_mode() {
+        for (class, setup) in ONE_IN_ONE_OUT {
             let src = one_box(class);
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                let mut p = pdparse::parse_patch(&src).expect("parses");
-                p.compat = mode;
+                let p = parsed(&src, mode);
                 let c = super::super::unit_class(&p, class).expect("a unit");
                 assert_eq!((c.n_in, c.n_out), (1, 1), "{}", class);
                 assert!(matches!(c.body, UnitBody::External), "{}", class);
@@ -765,17 +798,16 @@ mod tests {
                     class
                 );
             }
-            let mut hv = pdparse::parse_patch(&src).expect("parses");
-            hv.compat = CompatMode::Hvcc;
+            let hv = parsed(&src, CompatMode::Hvcc);
             assert!(super::super::unit_class(&hv, class).is_none(), "{}", class);
             assert!(module_text(&src, CompatMode::Hvcc).is_err(), "{}", class);
         }
     }
 
-    /// `phasor~ 100` into `zerox~ <args>`, whose two signal outlets feed the two `dac~` inlets.
+    /// `phasor~ 100` into `pfxzerox~ <args>`, whose two signal outlets feed the two `dac~` inlets.
     fn zerox_patch(args: &str) -> String {
         format!(
-            "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 zerox~ {};\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n",
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxzerox~ {};\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n",
             args
         )
     }
@@ -785,15 +817,15 @@ mod tests {
         for args in ["", "0.5", "-2", "0", "0.5 7"] {
             let src = zerox_patch(args);
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                let c = super::super::unit_class(&parsed(&src, mode), "zerox~").expect("a unit");
-                assert_eq!((c.n_in, c.n_out), (1, 2), "zerox~ {}", args);
+                let c = super::super::unit_class(&parsed(&src, mode), "pfxzerox~").expect("a unit");
+                assert_eq!((c.n_in, c.n_out), (1, 2), "pfxzerox~ {}", args);
                 assert!(matches!(c.body, UnitBody::External));
                 let ir =
-                    module_text(&src, mode).unwrap_or_else(|e| panic!("zerox~ {}: {}", args, e));
+                    module_text(&src, mode).unwrap_or_else(|e| panic!("pfxzerox~ {}: {}", args, e));
                 let init = function(&ir, "pdlang_init_blocks");
                 assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
                 assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
-                assert!(init.contains("@zerox_tilde_setup"), "{}", init);
+                assert!(init.contains("@pfxzerox_tilde_setup"), "{}", init);
                 assert_eq!(
                     function(&ir, "pdlang_process")
                         .matches("@pdlang_ext_perform(")
@@ -802,7 +834,7 @@ mod tests {
                 );
             }
             let hv = parsed(&src, CompatMode::Hvcc);
-            assert!(super::super::unit_class(&hv, "zerox~").is_none());
+            assert!(super::super::unit_class(&hv, "pfxzerox~").is_none());
             assert!(module_text(&src, CompatMode::Hvcc).is_err());
         }
     }
@@ -810,11 +842,11 @@ mod tests {
     #[test]
     fn a_message_into_zerox_is_refused_naming_the_class() {
         // `set` is a method of the C class (a message), which the seam does not call
-        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 set 2;\n#X obj 0 60 zerox~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n";
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 set 2;\n#X obj 0 60 pfxzerox~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let e = module_text(src, mode).expect_err("refused");
             assert!(
-                e.contains("into `zerox~` (node 2) inlet 0")
+                e.contains("into `pfxzerox~` (node 2) inlet 0")
                     && e.contains("the message `set 2`")
                     && e.contains("methods of C externals are not lowered yet"),
                 "{}",
@@ -823,26 +855,16 @@ mod tests {
         }
     }
 
-    /// The audio batch of cyclone classes with signal lets only and creation arguments that seed an inlet: the class,
-    /// its setup symbol, its signal inlets and outlets, and a box of arguments the class takes.
-    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 15] = [
-        ("onepole~", "onepole_tilde_setup", 2, 1, "100"),
-        ("lores~", "lores_tilde_setup", 3, 1, "100 0.5"),
-        ("reson~", "reson_tilde_setup", 4, 1, "1 100 0.5"),
-        ("phaseshift~", "phaseshift_tilde_setup", 3, 1, "100 0.5"),
-        ("deltaclip~", "deltaclip_tilde_setup", 3, 1, "-1 1"),
-        ("round~", "round_tilde_setup", 2, 1, "0.5"),
-        ("cross~", "cross_tilde_setup", 2, 2, "100"),
-        ("triangle~", "triangle_tilde_setup", 2, 1, "0.25"),
-        ("svf~", "svf_tilde_setup", 3, 4, "100 0.5"),
-        ("scale~", "scale_tilde_setup", 6, 1, "0 127 0 1 2"),
-        ("trapezoid~", "trapezoid_tilde_setup", 3, 1, "0.2 0.8"),
-        // the four classes whose main inlet has a float method: their signal path only (`mstosamps~` and `sampstoms~`
-        // have a control outlet besides the one signal outlet); the three that take no argument drop an extra atom
-        ("change~", "change_tilde_setup", 1, 1, "1"),
-        ("overdrive~", "overdrive_tilde_setup", 2, 1, "3"),
-        ("mstosamps~", "mstosamps_tilde_setup", 1, 1, "1"),
-        ("sampstoms~", "sampstoms_tilde_setup", 1, 1, "1"),
+    /// Loaded classes with signal lets only (but the converter's control outlet) and creation arguments that seed an
+    /// inlet: the class, its setup symbol, its signal inlets and outlets, and a box of arguments the class takes.
+    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 5] = [
+        ("pfxclip~", "pfxclip_tilde_setup", 3, 1, "-1 1"),
+        ("pfxudeg~", "pfxudeg_tilde_setup", 3, 1, "0.5 8"),
+        ("pfxdown~", "pfxdown_tilde_setup", 2, 1, "4"),
+        // the classes whose main inlet has a float method: their signal path only (`pfxms~` has a control outlet
+        // besides the one signal outlet and takes no argument: it drops an extra atom)
+        ("pfxdrive~", "pfxdrive_tilde_setup", 2, 1, "3"),
+        ("pfxms~", "pfxms_tilde_setup", 1, 1, "1"),
     ];
 
     #[test]
@@ -895,61 +917,31 @@ mod tests {
                 consts_into(&q, 1)
             };
             // the arguments land in the inlets after the main one, in order
-            near(consts("onepole~ 100"), vec![(1, 100.0)]);
-            near(consts("lores~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
-            near(
-                consts("reson~ 2 100 0.5"),
-                vec![(1, 2.0), (2, 100.0), (3, 0.5)],
-            );
-            near(consts("phaseshift~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
-            near(consts("deltaclip~ -1 1"), vec![(1, -1.0), (2, 1.0)]);
-            near(consts("round~ 0.5"), vec![(1, 0.5)]);
-            near(consts("cross~ 100"), vec![(1, 100.0)]);
-            near(consts("triangle~ 0.25"), vec![(1, 0.25)]);
-            near(consts("svf~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
-            near(
-                consts("scale~ 1 2 3 4 5"),
-                vec![(1, 1.0), (2, 2.0), (3, 3.0), (4, 4.0), (5, 5.0)],
-            );
-            near(consts("trapezoid~ 0.2 0.8"), vec![(1, 0.2), (2, 0.8)]);
-            near(consts("svf~"), vec![(2, 0.01)]);
-            near(consts("scale~"), vec![(2, 127.0), (4, 1.0), (5, 1.0)]);
-            near(consts("trapezoid~"), vec![(1, 0.1), (2, 0.9)]);
-            // `overdrive~`'s drive is the constructor's float, a 0 is nothing added; the other three have no scalar
-            near(consts("overdrive~ 3"), vec![(1, 3.0)]);
-            near(consts("overdrive~ -0.5"), vec![(1, -0.5)]);
-            near(consts("overdrive~"), vec![]);
-            near(consts("change~"), vec![]);
-            near(consts("mstosamps~"), vec![]);
-            near(consts("sampstoms~"), vec![]);
-            // the classes' own defaults: a coefficient of 1, a minimum Q of 0.01, a peak at the middle; a 0 is nothing added
-            near(consts("onepole~"), vec![(1, 1.0)]);
-            near(consts("reson~"), vec![(3, 0.01)]);
-            near(consts("triangle~"), vec![(1, 0.5)]);
-            near(consts("lores~"), vec![]);
-            near(consts("round~"), vec![]);
-            // the constructor's own lower bounds are kept: no negative gain or frequency, and a Q of at least 0.01
-            near(consts("reson~ -1 -2 -3"), vec![(3, 0.01)]);
+            near(consts("pfxclip~ -1 1"), vec![(1, -1.0), (2, 1.0)]);
+            near(consts("pfxudeg~ 0.5 8"), vec![(1, 0.5), (2, 8.0)]);
+            near(consts("pfxdown~ 4"), vec![(1, 4.0)]);
+            // `pfxdrive~`'s drive is the constructor's float, a 0 is nothing added; `pfxms~` has no scalar
+            near(consts("pfxdrive~ 3"), vec![(1, 3.0)]);
+            near(consts("pfxdrive~ -0.5"), vec![(1, -0.5)]);
+            near(consts("pfxdrive~"), vec![]);
+            near(consts("pfxms~"), vec![]);
+            // the classes' own defaults (a factor of 1, a resolution of 24); a 0 is nothing added
+            near(consts("pfxdown~"), vec![(1, 1.0)]);
+            near(consts("pfxudeg~"), vec![(1, 1.0), (2, 24.0)]);
+            near(consts("pfxclip~"), vec![]);
+            // the constructor's own lower bound is kept: no factor below 1
+            near(consts("pfxdown~ -3"), vec![(1, 1.0)]);
         }
     }
 
     #[test]
     fn a_method_message_into_an_audio_batch_class_is_refused_naming_the_class() {
         for (class, msg) in [
-            ("onepole~", "clear"),
-            ("onepole~", "hz"),
-            ("lores~", "clear"),
-            ("reson~", "clear"),
-            ("phaseshift~", "clear"),
-            ("deltaclip~", "reset"),
-            ("round~", "nearest 1"),
-            ("cross~", "clear"),
-            ("triangle~", "lo 0.5"),
-            ("svf~", "clear"),
-            ("svf~", "hz"),
-            ("scale~", "classic"),
-            ("trapezoid~", "lo 0.5"),
-            ("trapezoid~", "hi 0.5"),
+            ("pfxclip~", "clear"),
+            ("pfxclip~", "hz"),
+            ("pfxudeg~", "reset"),
+            ("pfxdown~", "nearest 1"),
+            ("pfxdown~", "lo 0.5"),
         ] {
             let src = format!(
                 "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
@@ -969,13 +961,14 @@ mod tests {
         }
     }
 
-    /// The classes with a float method on the main inlet.
-    const FLOAT_METHOD: [&str; 4] = ["change~", "overdrive~", "mstosamps~", "sampstoms~"];
+    /// The classes of [`UNITS`] with a float method on the main inlet.
+    const FLOAT_METHOD: [&str; 2] = ["pfxdrive~", "pfxms~"];
 
     #[test]
-    fn the_lowered_classes_with_a_float_method_are_exactly_the_four_whose_main_inlet_is_refused_a_message(
+    fn the_unit_classes_with_a_float_method_are_exactly_those_whose_main_inlet_is_refused_a_message(
     ) {
-        let found: Vec<&str> = LOWERED
+        fixtures();
+        let found: Vec<&str> = UNITS
             .into_iter()
             .filter(|n| {
                 ext_class(n)
@@ -986,7 +979,7 @@ mod tests {
             })
             .collect();
         let mut want = FLOAT_METHOD.to_vec();
-        want.sort_by_key(|n| LOWERED.iter().position(|l| l == n));
+        want.sort_by_key(|n| UNITS.iter().position(|l| l == n));
         assert_eq!(found, want);
     }
 
@@ -1042,11 +1035,11 @@ mod tests {
         }
     }
 
-    /// A float into `overdrive~`'s second inlet is the constant signal of its drive, as for every lowered class: only the
+    /// A float into `pfxdrive~`'s second inlet is the constant signal of its drive, as for every lowered class: only the
     /// main inlet's float is the method.
     #[test]
-    fn a_float_into_the_drive_inlet_of_overdrive_is_a_constant_signal() {
-        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 2.5;\n#X obj 0 60 overdrive~ 3;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+    fn a_float_into_the_drive_inlet_of_a_float_method_class_is_a_constant_signal() {
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 2.5;\n#X obj 0 60 pfxdrive~ 3;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let q = ext_unit_inlets(&parsed(src, mode)).expect("accepted");
             let vars: Vec<&Node> = q.nodes.iter().filter(|n| n.name == "sig~").collect();
@@ -1056,12 +1049,12 @@ mod tests {
         }
     }
 
-    /// The control outlet of `mstosamps~` and `sampstoms~` sends only from their float method: an edge out of it is
-    /// refused naming the class (it would otherwise read a signal outlet that is not the class's), and the signal outlet
-    /// is connected as for any unit.
+    /// The control outlet of `pfxms~` sends only from its float method: an edge out of it is refused naming the class
+    /// (it would otherwise read a signal outlet that is not the class's), and the signal outlet is connected as for any
+    /// unit.
     #[test]
     fn an_edge_out_of_the_control_outlet_of_a_converter_is_refused_naming_the_class() {
-        for class in ["mstosamps~", "sampstoms~"] {
+        for class in ["pfxms~"] {
             let with = |outlet: usize, dst: &str| {
                 format!(
                     "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 {};\n#X obj 0 60 *~ 0.001;\n#X obj 0 90 dac~;\n#X obj 90 60 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 1 {} 4 0;\n",
@@ -1084,44 +1077,39 @@ mod tests {
     }
 
     #[test]
-    fn two_cyclone_classes_in_one_patch_are_two_instances_with_two_setups() {
-        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 delta~;\n#X obj 0 60 trunc~;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+    fn two_loaded_classes_in_one_patch_are_two_instances_with_two_setups() {
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxdelta~;\n#X obj 0 60 pfxwrap~;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(src, mode).expect("lowers");
             let init = function(&ir, "pdlang_init_blocks");
             assert_eq!(init.matches("@pdlang_ext_setup(").count(), 2);
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
-            assert!(init.contains("@delta_tilde_setup") && init.contains("@trunc_tilde_setup"));
+            assert!(
+                init.contains("@pfxdelta_tilde_setup") && init.contains("@pfxwrap_tilde_setup")
+            );
         }
     }
 
     #[test]
-    fn a_creation_argument_a_cyclone_class_ignores_is_accepted_and_a_symbol_is_not_lowered() {
-        // `phasewrap~` is A_GIMME and the others take no argument (Pd drops the extra atoms)
-        for box_text in [
-            "phasewrap~ 5",
-            "phasewrap~ 5 6",
-            "trunc~ 1",
-            "delta~ 2 3",
-            "atodb~ 7",
-            "dbtoa~ 8",
-        ] {
+    fn a_creation_argument_a_class_ignores_is_accepted_and_a_symbol_is_not_lowered() {
+        // `pfxwrap~` is A_GIMME and `pfxdelta~` takes no argument (Pd drops the extra atoms)
+        for box_text in ["pfxwrap~ 5", "pfxwrap~ 5 6", "pfxdelta~ 1", "pfxdelta~ 2 3"] {
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                 module_text(&one_box(box_text), mode)
                     .unwrap_or_else(|e| panic!("`{}` is refused: {}", box_text, e));
             }
         }
-        let e = module_text(&one_box("phasewrap~ foo"), CompatMode::Pdlang).expect_err("refused");
+        let e = module_text(&one_box("pfxwrap~ foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("`phasewrap~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
+            e.contains("`pfxwrap~` (node 1): the symbol argument `foo` is not lowered for a C external yet"),
             "{}",
             e
         );
     }
 
     #[test]
-    fn a_message_that_is_not_a_float_into_delta_or_phasewrap_is_refused_naming_the_class() {
-        for class in ["delta~", "phasewrap~"] {
+    fn a_message_that_is_not_a_float_into_a_signal_only_unit_is_refused_naming_the_class() {
+        for class in ["pfxdelta~", "pfxwrap~"] {
             for (msg, what) in [
                 ("#X msg 0 20 bang;", "the message `bang`"),
                 ("#X msg 0 20 set 1;", "the message `set 1`"),
@@ -1146,13 +1134,13 @@ mod tests {
     }
 
     #[test]
-    fn a_cyclone_unit_inside_a_sub_patch_is_built_with_the_same_calls() {
-        let src = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 sub 0;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 delta~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X restore 0 30 pd sub;\n";
+    fn a_loaded_unit_inside_a_sub_patch_is_built_with_the_same_calls() {
+        let src = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 sub 0;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxdelta~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X restore 0 30 pd sub;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(src, mode).expect("lowers");
             let init = function(&ir, "pdlang_init_blocks");
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 1);
-            assert!(init.contains("@delta_tilde_setup"), "{}", init);
+            assert!(init.contains("@pfxdelta_tilde_setup"), "{}", init);
             assert_eq!(
                 function(&ir, "pdlang_process")
                     .matches("@pdlang_ext_perform(")
@@ -1163,16 +1151,14 @@ mod tests {
     }
 
     #[test]
-    fn a_float_into_a_cyclone_class_is_its_constant_signal() {
-        for class in ["delta~", "phasewrap~"] {
+    fn a_float_into_a_loaded_class_is_its_constant_signal() {
+        for class in ["pfxdelta~", "pfxwrap~"] {
             let src = format!(
                 "#N canvas 0 0 450 300 12;\n#X msg 0 20 0.5;\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
                 class
             );
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                let mut p = pdparse::parse_patch(&src).expect("parses");
-                p.compat = mode;
-                let q = ext_unit_inlets(&p).expect("accepted");
+                let q = ext_unit_inlets(&parsed(&src, mode)).expect("accepted");
                 let vars: Vec<&Node> = q.nodes.iter().filter(|n| n.name == "sig~").collect();
                 assert_eq!(vars.len(), 1, "{}", class);
                 module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
@@ -1182,21 +1168,16 @@ mod tests {
 
     /// The classes whose constructor gives a signal inlet a scalar from a creation argument: the class, its setup
     /// symbol and its number of signal inlets.
-    const SCALAR_CLASSES: [(&str, &str, usize); 10] = [
-        ("maximum~", "maximum_tilde_setup", 2),
-        ("minimum~", "minimum_tilde_setup", 2),
-        ("rdiv~", "rdiv_tilde_setup", 2),
-        ("rminus~", "rminus_tilde_setup", 2),
-        ("modulo~", "modulo_tilde_setup", 2),
-        ("Pow~", "Pow_tilde_setup", 2),
-        ("downsamp~", "downsamp_tilde_setup", 2),
-        ("Clip~", "Clip_tilde_setup", 3),
-        ("thresh~", "thresh_tilde_setup", 3),
-        ("degrade~", "degrade_tilde_setup", 3),
+    const SCALAR_CLASSES: [(&str, &str, usize); 4] = [
+        ("pfxmax~", "pfxmax_tilde_setup", 2),
+        ("pfxdown~", "pfxdown_tilde_setup", 2),
+        ("pfxclip~", "pfxclip_tilde_setup", 3),
+        ("pfxudeg~", "pfxudeg_tilde_setup", 3),
     ];
 
     /// A signal-inlet class box, parsed in `mode`.
     fn parsed(src: &str, mode: CompatMode) -> Patch {
+        fixtures();
         let mut p = pdparse::parse_patch(src).expect("parses");
         p.compat = mode;
         p
@@ -1248,42 +1229,42 @@ mod tests {
     #[test]
     fn a_creation_argument_is_the_constant_signal_of_an_unconnected_inlet() {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            // `maximum~ 5`: the second inlet reads 5, as Pd's unconnected signal inlet reads its scalar
-            let q = ext_unit_inlets(&parsed(&one_box("maximum~ 5"), mode)).expect("accepted");
+            // `pfxmax~ 5`: the second inlet reads 5, as Pd's unconnected signal inlet reads its scalar
+            let q = ext_unit_inlets(&parsed(&one_box("pfxmax~ 5"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, 5.0)]);
             // no argument is 0, the inlet's own zero signal: nothing is added
-            let q = ext_unit_inlets(&parsed(&one_box("maximum~"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxmax~"), mode)).expect("accepted");
             assert!(consts_into(&q, 1).is_empty() && q.nodes.len() == 3);
-            let q = ext_unit_inlets(&parsed(&one_box("maximum~ 0"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxmax~ 0"), mode)).expect("accepted");
             assert!(consts_into(&q, 1).is_empty());
             // an argument the class takes only once: the rest are dropped
-            let q = ext_unit_inlets(&parsed(&one_box("rdiv~ 2 7"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxmax~ 2 7"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, 2.0)]);
             // each inlet takes its own argument; an absent one is the class's default
-            let q = ext_unit_inlets(&parsed(&one_box("Clip~ -1 1"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxclip~ -1 1"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, -1.0), (2, 1.0)]);
-            let q = ext_unit_inlets(&parsed(&one_box("Clip~ -1"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxclip~ -1"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, -1.0)]);
-            let q = ext_unit_inlets(&parsed(&one_box("degrade~"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxudeg~"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, 1.0), (2, 24.0)]);
-            let q = ext_unit_inlets(&parsed(&one_box("degrade~ 0.5"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxudeg~ 0.5"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, 0.5), (2, 24.0)]);
-            // the constructor's own clamp is kept: `downsamp~` never holds a factor below 1
-            let q = ext_unit_inlets(&parsed(&one_box("downsamp~ 0.25"), mode)).expect("accepted");
+            // the constructor's own clamp is kept: `pfxdown~` never holds a factor below 1
+            let q = ext_unit_inlets(&parsed(&one_box("pfxdown~ 0.25"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, 1.0)]);
-            let q = ext_unit_inlets(&parsed(&one_box("downsamp~ 4"), mode)).expect("accepted");
+            let q = ext_unit_inlets(&parsed(&one_box("pfxdown~ 4"), mode)).expect("accepted");
             assert_eq!(consts_into(&q, 1), vec![(1, 4.0)]);
         }
-        let hv = parsed(&one_box("maximum~ 5"), CompatMode::Hvcc);
+        let hv = parsed(&one_box("pfxmax~ 5"), CompatMode::Hvcc);
         assert_eq!(ext_unit_inlets(&hv).expect("unchanged").nodes.len(), 3);
     }
 
     #[test]
     fn a_connection_overrides_the_creation_argument() {
         // a signal into the inlet: the scalar is ignored, nothing is added
-        let signal = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 phasor~ 3;\n#X obj 0 60 maximum~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        let signal = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 phasor~ 3;\n#X obj 0 60 pfxmax~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
         // a float message into the inlet: the message-driven `sig~` starts at the argument
-        let float = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 0.5;\n#X obj 0 60 maximum~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        let float = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 0.5;\n#X obj 0 60 pfxmax~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let q = ext_unit_inlets(&parsed(signal, mode)).expect("accepted");
             assert!(q.nodes.iter().all(|n| n.name != "sig~"));
@@ -1301,38 +1282,47 @@ mod tests {
 
     #[test]
     fn a_creation_argument_into_the_same_class_twice_and_in_a_sub_patch_is_lowered() {
-        let chain = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 maximum~ 0.5;\n#X obj 0 60 minimum~ 0.75;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
-        let sub = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 sub 0;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 maximum~ 0.5;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X restore 0 30 pd sub;\n";
+        let chain = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxmax~ 0.5;\n#X obj 0 60 pfxdown~ 2;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        let twice = chain.replace("pfxdown~ 2", "pfxmax~ 0.75");
+        let sub = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 sub 0;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxmax~ 0.5;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X restore 0 30 pd sub;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(chain, mode).expect("lowers");
             let init = function(&ir, "pdlang_init_blocks");
             assert_eq!(init.matches("@pdlang_ext_setup(").count(), 2);
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
+            // the same class twice: one setup, two instances, each with its own argument
+            let ir = module_text(&twice, mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(init.matches("@pdlang_ext_setup(").count(), 1);
+            assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
+            let q = ext_unit_inlets(&parsed(&twice, mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 0.5)]);
+            assert_eq!(consts_into(&q, 2), vec![(1, 0.75)]);
             let ir = module_text(sub, mode).expect("lowers");
-            assert!(function(&ir, "pdlang_init_blocks").contains("@maximum_tilde_setup"));
+            assert!(function(&ir, "pdlang_init_blocks").contains("@pfxmax_tilde_setup"));
         }
     }
 
     #[test]
     fn a_symbol_argument_and_a_method_message_into_a_scalar_class_stay_refused() {
-        let e = module_text(&one_box("maximum~ foo"), CompatMode::Pdlang).expect_err("refused");
+        let e = module_text(&one_box("pfxmax~ foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("bad arguments for object `maximum~ foo`"),
+            e.contains("bad arguments for object `pfxmax~ foo`"),
             "{}",
             e
         );
-        let e = module_text(&one_box("Clip~ 1 foo"), CompatMode::Pdlang).expect_err("refused");
+        let e = module_text(&one_box("pfxudeg~ 1 foo"), CompatMode::Pdlang).expect_err("refused");
         assert!(
             e.contains(
-                "`Clip~` (node 1): the symbol argument `foo` is not lowered for a C external yet"
+                "`pfxudeg~` (node 1): the symbol argument `foo` is not lowered for a C external yet"
             ),
             "{}",
             e
         );
-        let bang = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 loadbang;\n#X obj 0 60 maximum~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
+        let bang = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 loadbang;\n#X obj 0 60 pfxmax~ 5;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
         let e = module_text(bang, CompatMode::Pdlang).expect_err("refused");
         assert!(
-            e.contains("into `maximum~` (node 2) inlet 1") && e.contains("a bang"),
+            e.contains("into `pfxmax~` (node 2) inlet 1") && e.contains("a bang"),
             "{}",
             e
         );
@@ -1366,9 +1356,10 @@ mod tests {
         assert!(module_text(CHOICE, CompatMode::Hvcc).is_err());
     }
 
-    /// `choice` (a control class), `lrshift~` (a unit) and `avg~` (both) in one patch: one numbering in node order, so
-    /// `choice` is instance 0, `lrshift~` 1 and `avg~` 2 in the init sequence, in the unit calls and in the `ExtCall`s.
-    const MIXED: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 phasor~ 100;\n#X obj 0 120 lrshift~ 3;\n#X obj 0 150 avg~;\n#X obj 0 180 dac~;\n#X obj 0 210 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 7 0;\n#X connect 3 0 4 0;\n#X connect 4 0 6 0;\n#X connect 4 0 5 0;\n#X connect 0 0 5 0;\n#X connect 5 0 7 0;\n";
+    /// `choice` (a control class), `lrshift~` (a unit) and `pfxavg~` (both) in one patch: one numbering in node order,
+    /// so `choice` is instance 0, `lrshift~` 1 and `pfxavg~` 2 in the init sequence, in the unit calls and in the
+    /// `ExtCall`s.
+    const MIXED: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 phasor~ 100;\n#X obj 0 120 lrshift~ 3;\n#X obj 0 150 pfxavg~;\n#X obj 0 180 dac~;\n#X obj 0 210 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 7 0;\n#X connect 3 0 4 0;\n#X connect 4 0 6 0;\n#X connect 4 0 5 0;\n#X connect 0 0 5 0;\n#X connect 5 0 7 0;\n";
 
     #[test]
     fn a_signal_a_control_and_a_mixed_external_share_one_numbering() {
@@ -1381,7 +1372,7 @@ mod tests {
             assert_eq!(init.matches("@pdlang_ext_setup(").count(), 3);
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 3);
             assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
-            for (k, class) in ["choice", "lrshift~", "avg~"].iter().enumerate() {
+            for (k, class) in ["choice", "lrshift~", "pfxavg~"].iter().enumerate() {
                 assert!(
                     ir.contains(&format!(
                         "@ext{}.class = private unnamed_addr constant [{} x i8] c\"{}\\00\"",
@@ -1394,7 +1385,7 @@ mod tests {
                     class
                 );
             }
-            // the units: lrshift~ (1) then avg~ (2, it reads lrshift~'s output)
+            // the units: lrshift~ (1) then pfxavg~ (2, it reads lrshift~'s output)
             let process = function(&ir, "pdlang_process");
             let performs: Vec<&str> = process
                 .lines()
@@ -1402,7 +1393,7 @@ mod tests {
                 .collect();
             assert_eq!(performs.len(), 2, "{:?}", performs);
             assert!(performs[0].contains("i32 1") && performs[1].contains("i32 2"));
-            // the calls: choice's list (instance 0, method 3, three floats) and avg~'s bang (instance 2, method 0)
+            // the calls: choice's list (instance 0, method 3, three floats) and pfxavg~'s bang (instance 2, method 0)
             let calls: Vec<&str> = ir
                 .lines()
                 .filter(|l| l.contains("call i32 @pdlang_ext_call_f("))
@@ -1422,20 +1413,19 @@ mod tests {
     }
 
     /// A unit with no signal outlet is instantiated and run once per tick whether or not anything reads it, in Pd's DSP
-    /// order: `avg~` before `lrshift~` or after it, by which `phasor~` connection was made first.
+    /// order: `pfxavg~` before `lrshift~` or after it, by which `phasor~` connection was made first.
     #[test]
     fn a_sink_unit_is_called_once_per_tick_in_the_dsp_order() {
         let src = |avg_first: bool| {
             let (a, b) = if avg_first { (1, 2) } else { (2, 1) };
-            format!("#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 avg~;\n#X obj 0 60 lrshift~ 3;\n#X obj 0 90 dac~;\n#X connect 0 0 {} 0;\n#X connect 0 0 {} 0;\n#X connect 2 0 3 0;\n#X connect 0 0 3 1;\n", a, b)
+            format!("#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 pfxavg~;\n#X obj 0 60 lrshift~ 3;\n#X obj 0 90 dac~;\n#X connect 0 0 {} 0;\n#X connect 0 0 {} 0;\n#X connect 2 0 3 0;\n#X connect 0 0 3 1;\n", a, b)
         };
         let mut seen: Vec<Vec<usize>> = Vec::new();
         for avg_first in [true, false] {
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
                 let text = src(avg_first);
-                let mut p = pdparse::parse_patch(&text).expect("parses");
-                p.compat = mode;
-                // the chain order Pd's sort gives the two boxes (avg~ is node 1, lrshift~ node 2; instances 0 and 1)
+                let p = parsed(&text, mode);
+                // the chain order Pd's sort gives the two boxes (pfxavg~ is node 1, lrshift~ node 2; instances 0 and 1)
                 let order = crate::lower::delay::pd_dsp_order(&p).expect("modelled");
                 let want: Vec<usize> = order
                     .iter()
@@ -1450,7 +1440,7 @@ mod tests {
                     .filter(|l| l.contains("@pdlang_ext_perform("))
                     .map(|l| if l.contains("i32 0") { 0 } else { 1 })
                     .collect();
-                assert_eq!(got, want, "avg~ first: {}, {:?}", avg_first, mode);
+                assert_eq!(got, want, "pfxavg~ first: {}, {:?}", avg_first, mode);
                 seen.push(got);
             }
         }
@@ -1464,8 +1454,8 @@ mod tests {
     /// output of the unit and no crash, and an input nothing reaches is zero.
     #[test]
     fn a_sink_unit_alone_builds_the_cut_tick() {
-        let one = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
-        let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 2 0;\n";
+        let one = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxavg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+        let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxavg~;\n#X obj 0 60 dac~;\n#X connect 0 0 2 0;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for text in [one, none] {
                 let ir = module_text(text, mode).expect("lowers");
@@ -1477,13 +1467,13 @@ mod tests {
         }
     }
 
-    /// What a message into `avg~`'s inlet becomes: a bang, and a message of a type the build cannot know (a receive), is
+    /// What a message into `pfxavg~`'s inlet becomes: a bang, and a message of a type the build cannot know (a receive), is
     /// a call of the class's `bang` (one `pdlang_ext_call_f`); a float from a message box is the unit's constant signal
     /// (a `sig~`, no call); a symbol is refused naming the class.
     #[test]
-    fn a_message_into_avg_is_a_call_a_constant_signal_or_a_refusal() {
+    fn a_message_into_a_mixed_unit_is_a_call_a_constant_signal_or_a_refusal() {
         let src = |extra_box: &str| {
-            format!("#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X obj 0 90 print;\n{};\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 4 0 1 0;\n", extra_box)
+            format!("#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxavg~;\n#X obj 0 60 dac~;\n#X obj 0 90 print;\n{};\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 4 0 1 0;\n", extra_box)
         };
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for call in ["#X obj 0 120 r bangs", "#X obj 0 120 loadbang"] {
@@ -1499,7 +1489,7 @@ mod tests {
             assert_eq!(ir.matches("@pdlang_ext_call_f(").count(), 0);
             let e = module_text(&src("#X msg 0 120 symbol x"), mode).expect_err("refused");
             assert!(
-                e.contains("into `avg~` (node 1) inlet 0") && e.contains("is not a float"),
+                e.contains("into `pfxavg~` (node 1) inlet 0") && e.contains("is not a float"),
                 "{}",
                 e
             );
@@ -1507,14 +1497,14 @@ mod tests {
     }
 
     #[test]
-    fn avg_and_peakamp_are_refused_in_hvcc_mode() {
-        let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
+    fn loaded_mixed_units_are_refused_in_hvcc_mode() {
+        let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxavg~;\n#X obj 0 60 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
         assert!(module_text(hv, CompatMode::Hvcc).is_err());
-        let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        let hv = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxpeakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
         assert!(module_text(hv, CompatMode::Hvcc).is_err());
     }
 
-    const PEAK: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 peakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+    const PEAK: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxpeakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
 
     /// A clock the external sets from `perform` is read after the unit's call (`pdlang_ext_clock_take`), at the tick end
     /// `A` in the shim's time, and queued; the queue's firing of it calls `pdlang_ext_clock_fire_f`. A patch with no
@@ -1545,8 +1535,8 @@ mod tests {
                 mode
             );
         }
-        // `avg~` has no clock: none of it is emitted
-        let avg = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 avg~;\n#X obj 0 60 print a;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
+        // `pfxavg~` has no clock: none of it is emitted
+        let avg = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxavg~;\n#X obj 0 60 print a;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
         let ir = module_text(avg, CompatMode::Libpd).expect("lowers");
         for s in ["clock_take", "clock_fire_f", "set_systime"] {
             assert!(!ir.contains(s), "{}", s);

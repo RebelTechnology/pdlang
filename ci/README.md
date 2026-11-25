@@ -258,6 +258,10 @@ In order, each leg failing the tier:
   audible and at least 120 dB (`EXTSIG_BAR`); every row is expected at inf. The reference is the shim-hosted C, not
   libpd (`lrshift~` with a shift of 64 or more in magnitude is silent by its own definition: such a row is audible
   through its dry channel). It needs no baseline file: a row below inf dB is a defect.
+- **The descriptors of extsig, externals-pd and extlib.** The compiler embeds only Pd's `extra/` descriptors (`bob~`,
+  `choice`, `lrshift~`); every compile of the three legs reads the cyclone ones with `--ext-path=externals/descriptors`
+  (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the three built-in ones there leaving those
+  classes built in (`docs/DESIGN-externals.md` 2.10). The `extpath` sub-leg reads its own directory instead.
 - **externals-pd**: the same C externals as `extsig` against libpd running the real external, in libpd and pdlang mode, on
   `harness/testdata/externals-pd/probes` (`EXTERNALS_PD_PROBES`; one folder per row, `<row>/<row>.pd` and an optional
   `<row>.events.txt`; `gen_probes.py` beside it writes them), at least 8 rows per prefix: `p251` is `lrshift~` (shifts 0,
@@ -438,7 +442,8 @@ In order, each leg failing the tier:
   there (`docs/TOOLCHAIN.md`: the wasm32 flags). The native patch is built with `-march=x86-64`, because a fused multiply-add
   on the host CPU would round the patch's own code differently from wasm32. The `avg~` patch is compiled for thumbv7em with
   `-fmath=host -fprecision=single` and linked with `arm-none-eabi-gcc` (not run: D16; its sizes are in
-  `docs/OWL-PROFILING.md` section 11), and the header written for it must name `libpdlang_ext.a` and compile as C.
+  `docs/OWL-PROFILING.md` section 11), and the header written for it must name `libpdlang_ext.a` and compile as C. The same
+  patch compiled without `--ext-path` must be refused as `unknown object class 'avg~'`: the compiler embeds no cyclone class.
 - **cyclone-ext** (not a leg of `full`): the cyclone externals library kept in its own repo, `pdlang-cyclone`
   (`docs/DESIGN-externals.md` 2.10). `ci/container.sh` mounts `PDLANG_CYCLONE_SRC` read-only at `C_CYCLONE`; without it the leg
   fails with `cyclone-ext: the cyclone externals repo is not mounted: set PDLANG_CYCLONE_SRC ...`. The git tree of the mount's
@@ -452,9 +457,10 @@ In order, each leg failing the tier:
   `tests/baselines/ext-pd-<mode>.txt`, at least 8 rows per prefix), the oracle driver linking the setups of the classes the
   rows create (`PDLANG_EXT_SETUPS`, from the repo's manifest) and both sides compiling the repo's C (`PDLANG_EXT_SRC`,
   `PDLANG_EXT_INC`: `harness/plibpd.py`); every compile of both checks reads `--ext-path=<repo>/descriptors`. Last,
-  `pextlib_a_avg_phasor.pd` compiled with `--ext-path` (the compile must warn that the repo's `avg~.desc` replaces the
-  built-in one) and linked with the repo's `libpdlang_cyclone.a` and `externals/build.sh native <dir> --shim-only`'s
-  `libpdlang_shim.a` must render the same bits as its build against `libpdlang_ext.a`.
+  `pextlib_a_avg_phasor.pd` compiled with `--ext-path=<repo>/descriptors` (its `-emit-header` must name `avg~` as loaded
+  from `--ext-path`, which only the repo's descriptor can be: the compiler embeds no cyclone class) and linked with the
+  repo's `libpdlang_cyclone.a` and `externals/build.sh native <dir> --shim-only`'s `libpdlang_shim.a` must render the same
+  bits as its build against `libpdlang_ext.a` (compiled with `--ext-path=externals/descriptors`).
 - **vanilla-inv**: `harness/forms/vanilla.py --check` creates every box of
   `harness/forms/vanilla-0.56-5.tsv` in libpd and compiles a probe of it with pdlang in hvcc, libpd and
   pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when

@@ -1,5 +1,5 @@
 //! `cyclone/<class>` in libpd / pdlang mode: a box spelled with the library prefix is the class `<class>` when that is a
-//! lowered C external ([`PD_LOWERED_EXTERNALS`], [`PD_LOWERED_CONTROL_EXTERNALS`]); any other `cyclone/<x>` keeps the name
+//! lowered C external (a built-in descriptor or one loaded with `--ext-path`); any other `cyclone/<x>` keeps the name
 //! as written, and hvcc mode renames nothing (its `cyclone/` names are hvcc's own `libs/cyclone` abstractions).
 use super::*;
 use crate::control::*;
@@ -29,11 +29,23 @@ fn one_box(class: &str) -> String {
     )
 }
 
+/// The fixture descriptors' directory: classes loaded as with `--ext-path`, under `pfx` names no other test uses.
+const FIXTURES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../harness/testdata/extpath-cycle287/fixtures"
+);
+
+/// The fixtures the tests load: a signal unit, a mixed unit with a clock, control classes.
+const LOADED: [&str; 4] = ["pfxdelta~", "pfxpeakamp~", "pfxacos", "pfxscale"];
+
+/// The lowered classes: the built-in ones and the loaded fixtures (registered here for the whole process).
 fn lowered_names() -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = PD_LOWERED_EXTERNALS.to_vec();
-    v.extend(PD_LOWERED_CONTROL_EXTERNALS);
-    v.sort_unstable();
-    v.dedup();
+    ExtClass::load_ext_path(&[FIXTURES.to_string()], &LOADED).expect("the fixtures load");
+    let mut v: Vec<&'static str> = ["bob~", "choice", "lrshift~"].to_vec();
+    v.extend(LOADED);
+    for c in &v {
+        assert!(is_lowered_external(c), "{}", c);
+    }
     v
 }
 
@@ -72,14 +84,15 @@ fn no_lowered_class_with_the_prefix_is_a_class_hvcc_knows() {
 
 #[test]
 fn other_prefixed_names_keep_the_name_as_written() {
-    // `cyclone/zl` and `cyclone/flush` are not lowered; `cyclone/sinx~` and `cyclone/lessthan~` are hvcc's `libs/cyclone`
-    // abstractions; `cosh~` is a hvcc library name whose control form `cosh` is the lowered one.
+    // `cyclone/zl`, `cyclone/flush` and `cyclone/cosh` have no descriptor (built in or loaded); `cyclone/sinx~` and
+    // `cyclone/lessthan~` are hvcc's `libs/cyclone` abstractions, and so is `cosh~`.
     for class in [
         "cyclone/zl",
         "cyclone/flush",
         "cyclone/sinx~",
         "cyclone/lessthan~",
         "cyclone/cosh~",
+        "cyclone/cosh",
         "cyclone/",
         "cyclone/cyclone/cosh",
         "else/cosh",
@@ -100,6 +113,39 @@ fn the_prefix_is_not_removed_in_hvcc_mode() {
     }
 }
 
+/// A patch whose only external box is `cyclone/<class>`: the driver loads the descriptor by the name the box is
+/// spelled with, which finds `<class>.desc`, and the box is then renamed and lowered. The class (Pd's `loop~` under a
+/// name no other test uses) is written to a directory of its own.
+#[test]
+fn a_patch_with_only_a_prefixed_box_loads_the_plain_class_and_renames_the_box() {
+    let loop_desc =
+        include_str!("../../../../harness/testdata/extpath-cycle287/descriptors/loop~.desc");
+    let d = std::env::temp_dir().join(format!("pdlang_desugar_prefix_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    std::fs::write(
+        d.join("pdesugcyc~.desc"),
+        loop_desc.replace("class              loop~", "class              pdesugcyc~"),
+    )
+    .expect("write");
+    let body = "#X obj 10 10 osc~ 3;\n#X obj 10 40 cyclone/pdesugcyc~;\n#X obj 10 70 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let names: Vec<String> = pt(body, CompatMode::Pdlang)
+        .nodes
+        .iter()
+        .map(|n| n.name.clone())
+        .collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &refs).expect("loads");
+    assert!(is_lowered_external("pdesugcyc~"));
+    for mode in PD_MODES {
+        let p = else_knob_as_knob(&pt(body, mode));
+        assert_eq!(p.nodes[1].name, "pdesugcyc~", "{:?}", mode);
+        check_lowered_classes(&p).expect("the renamed box is a lowered class");
+    }
+    let hv = pt(body, CompatMode::Hvcc);
+    assert_eq!(else_knob_as_knob(&hv).nodes[1].name, "cyclone/pdesugcyc~");
+}
+
 #[test]
 fn a_prefixed_box_in_a_sub_patch_is_renamed() {
     let sub = |class: &str| {
@@ -109,19 +155,20 @@ fn a_prefixed_box_in_a_sub_patch_is_renamed() {
             class
         )
     };
+    lowered_names();
     for mode in PD_MODES {
-        let prefixed = else_knob_as_knob(&pt(&sub("cyclone/cosh"), mode));
-        let plain = else_knob_as_knob(&pt(&sub("cosh"), mode));
+        let prefixed = else_knob_as_knob(&pt(&sub("cyclone/pfxacos"), mode));
+        let plain = else_knob_as_knob(&pt(&sub("pfxacos"), mode));
         assert!(
-            names(&plain).iter().any(|n| n == "cosh"),
+            names(&plain).iter().any(|n| n == "pfxacos"),
             "{:?}",
             names(&plain)
         );
         assert_eq!(names(&prefixed), names(&plain), "{:?}", mode);
         assert_eq!(prefixed, plain, "{:?}", mode);
     }
-    let hv = pt(&sub("cyclone/cosh"), CompatMode::Hvcc);
+    let hv = pt(&sub("cyclone/pfxacos"), CompatMode::Hvcc);
     assert!(names(&else_knob_as_knob(&hv))
         .iter()
-        .any(|n| n == "cyclone/cosh"));
+        .any(|n| n == "cyclone/pfxacos"));
 }
