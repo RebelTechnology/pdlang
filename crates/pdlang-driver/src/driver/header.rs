@@ -370,7 +370,9 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
             .filter_map(pdlang_control::control::ext_class)
             .find(|d| d.setup == setup)
     };
-    // A class loaded from `--ext-path` is not in libpdlang_ext.a: the user links its own C.
+    // A class loaded from `--ext-path`: the user links its own C, unless `externals/build.sh` builds it into
+    // libpdlang_ext.a (the cyclone classes of `externals/descriptors/` until they leave the core), which the compiler
+    // cannot tell from the descriptor.
     let loaded = |setup: &str| class_of(setup).is_some_and(|d| !d.is_built_in());
     let mut h = String::from("/* C externals. The patch uses these classes:\n");
     for s in setups {
@@ -391,7 +393,7 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
         ext_build_target(triple)
     ));
     if setups.iter().any(|s| loaded(s)) {
-        h.push_str(" * A class loaded from --ext-path is not in that library: compile its own C (the library named above) with -DPD and\n * -I externals/include, and link it too (docs/USER-GUIDE.md, \"Your own external\").\n");
+        h.push_str(" * A class loaded from --ext-path is in that library only when `sh externals/build.sh classes` lists it: otherwise\n * compile its own C (the library named above) with -DPD and -I externals/include, and link it too (docs/USER-GUIDE.md,\n * \"Your own external\").\n");
     }
     h.push_str(" * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n");
     h.push_str("/* libpdlang_ext.a defines these: the object calls them. */\n\n");
@@ -409,7 +411,7 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
     let own: Vec<&String> = setups.iter().filter(|s| loaded(s)).collect();
     if !own.is_empty() {
         h.push_str(
-            "/* The setup functions of the classes loaded from --ext-path (their own C). */\n\n",
+            "/* The setup functions of the classes loaded from --ext-path (their own C, or libpdlang_ext.a for a class\n   externals/build.sh builds). */\n\n",
         );
         for s in own {
             h.push_str(&format!("void {}(void);\n", s));

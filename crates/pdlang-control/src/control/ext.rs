@@ -1,5 +1,6 @@
-//! The class table of the C externals pdlang knows (docs/DESIGN-externals.md sections 1.4 and 2.3): the committed
-//! descriptors `externals/descriptors/<class>.desc`, embedded, parsed and validated once, and what the compiler asks of
+//! The class table of the C externals pdlang knows (docs/DESIGN-externals.md sections 1.4 and 2.3): the built-in
+//! descriptors (`externals/descriptors/<class>.desc` of Pd's `extra/` classes), embedded, parsed and validated once,
+//! the descriptors loaded from `--ext-path` (section 2.10), and what the compiler asks of
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
 //! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`) and
 //! the check of the creation arguments against the types `class_new` listed.
@@ -18,64 +19,12 @@ use std::sync::OnceLock;
 #[path = "ext_tests.rs"]
 mod ext_tests;
 
-/// The committed descriptors, in class-name order.
-const DESCRIPTORS: [&str; 56] = [
-    include_str!("../../../../externals/descriptors/Clip~.desc"),
-    include_str!("../../../../externals/descriptors/Pow~.desc"),
-    include_str!("../../../../externals/descriptors/accum.desc"),
-    include_str!("../../../../externals/descriptors/acos.desc"),
-    include_str!("../../../../externals/descriptors/acosh.desc"),
-    include_str!("../../../../externals/descriptors/asin.desc"),
-    include_str!("../../../../externals/descriptors/asinh.desc"),
-    include_str!("../../../../externals/descriptors/atanh.desc"),
-    include_str!("../../../../externals/descriptors/atodb~.desc"),
-    include_str!("../../../../externals/descriptors/avg~.desc"),
+/// The built-in descriptors, in class-name order: the classes of Pd's own `extra/` directory. Every other class,
+/// cyclone's among them, lowers only from a descriptor loaded with `--ext-path` ([`ExtClass::load_ext_path`]).
+const DESCRIPTORS: [&str; 3] = [
     include_str!("../../../../externals/descriptors/bob~.desc"),
-    include_str!("../../../../externals/descriptors/cartopol.desc"),
-    include_str!("../../../../externals/descriptors/change~.desc"),
     include_str!("../../../../externals/descriptors/choice.desc"),
-    include_str!("../../../../externals/descriptors/cosh.desc"),
-    include_str!("../../../../externals/descriptors/cross~.desc"),
-    include_str!("../../../../externals/descriptors/dbtoa~.desc"),
-    include_str!("../../../../externals/descriptors/degrade~.desc"),
-    include_str!("../../../../externals/descriptors/deltaclip~.desc"),
-    include_str!("../../../../externals/descriptors/delta~.desc"),
-    include_str!("../../../../externals/descriptors/downsamp~.desc"),
-    include_str!("../../../../externals/descriptors/linedrive.desc"),
-    include_str!("../../../../externals/descriptors/lores~.desc"),
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
-    include_str!("../../../../externals/descriptors/maximum.desc"),
-    include_str!("../../../../externals/descriptors/maximum~.desc"),
-    include_str!("../../../../externals/descriptors/mean.desc"),
-    include_str!("../../../../externals/descriptors/minimum.desc"),
-    include_str!("../../../../externals/descriptors/minimum~.desc"),
-    include_str!("../../../../externals/descriptors/modulo~.desc"),
-    include_str!("../../../../externals/descriptors/mstosamps~.desc"),
-    include_str!("../../../../externals/descriptors/onepole~.desc"),
-    include_str!("../../../../externals/descriptors/overdrive~.desc"),
-    include_str!("../../../../externals/descriptors/peak.desc"),
-    include_str!("../../../../externals/descriptors/peakamp~.desc"),
-    include_str!("../../../../externals/descriptors/phaseshift~.desc"),
-    include_str!("../../../../externals/descriptors/phasewrap~.desc"),
-    include_str!("../../../../externals/descriptors/poltocar.desc"),
-    include_str!("../../../../externals/descriptors/rdiv.desc"),
-    include_str!("../../../../externals/descriptors/rdiv~.desc"),
-    include_str!("../../../../externals/descriptors/reson~.desc"),
-    include_str!("../../../../externals/descriptors/rminus.desc"),
-    include_str!("../../../../externals/descriptors/rminus~.desc"),
-    include_str!("../../../../externals/descriptors/round~.desc"),
-    include_str!("../../../../externals/descriptors/sampstoms~.desc"),
-    include_str!("../../../../externals/descriptors/scale.desc"),
-    include_str!("../../../../externals/descriptors/scale~.desc"),
-    include_str!("../../../../externals/descriptors/sinh.desc"),
-    include_str!("../../../../externals/descriptors/split.desc"),
-    include_str!("../../../../externals/descriptors/svf~.desc"),
-    include_str!("../../../../externals/descriptors/thresh~.desc"),
-    include_str!("../../../../externals/descriptors/trapezoid~.desc"),
-    include_str!("../../../../externals/descriptors/triangle~.desc"),
-    include_str!("../../../../externals/descriptors/trough.desc"),
-    include_str!("../../../../externals/descriptors/trunc~.desc"),
-    include_str!("../../../../externals/descriptors/zerox~.desc"),
 ];
 
 /// The keys of a descriptor, in the order the writer emits them. `inlet_scalars` and `sends` are the optional keys: the
@@ -936,8 +885,9 @@ impl ExtClass {
     /// Load the descriptor `<dir>/<class>.desc` of each class of `names` from the first of `dirs` that has one, and
     /// register it for every later lookup ([`ext_class`]) in this process. A dir that is not a directory, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
-    /// error naming the file. A class name with a path separator, or one that starts with a dot, is not searched for. The
-    /// result is the warnings: one `ext-descriptor-override` per loaded class that replaces a built-in descriptor.
+    /// error naming the file. A class name with a path separator, or one that starts with a dot, is not searched for. A
+    /// descriptor equal to a built-in one is not registered: the class stays built in. The result is the warnings: one
+    /// `ext-descriptor-override` per loaded class that replaces a built-in descriptor with another.
     pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, String> {
         for d in dirs {
             if !std::path::Path::new(d).is_dir() {
@@ -976,6 +926,11 @@ impl ExtClass {
                 ));
             }
             cls.kind().map_err(|e| format!("{}: {}", shown, e))?;
+            // the built-in descriptor itself (a directory holding a copy of `externals/descriptors/`): the class stays
+            // the built-in one, with no warning
+            if table().iter().any(|c| *c == cls) {
+                continue;
+            }
             if table().iter().any(|c| c.name == name) {
                 warnings.push(super::Warning::new(
                     super::warn::EXT_DESCRIPTOR_OVERRIDE,
