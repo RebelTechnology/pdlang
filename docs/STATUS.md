@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 292
+Last updated: cycle 293
 
 ## Legend
 
@@ -493,8 +493,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabreceive~` over a table one message-driven `tabwrite~` writes after it in Pd's DSP order (root or sub-patch): the table as at the tick's start | PASS |
 | `tabreceive~` in a `block~ N` canvas or a plain sub-patch over a `tabwrite~`-written table: the first min(points, N) as at the tick's start | PASS |
 | `tabreceive~` and its readers over a table `loadbang -> [const V( -> [s NAME]` fills at load: every point V from the first tick | PASS |
+| An `#X array` only load-time `resize N` sends (`s NAME`) reach (libpd / pdlang): N points from the first tick, the first saved ones kept | PASS |
 | `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
-| `tabreceive~` in libpd / pdlang mode: a second writer or a resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
+| `tabreceive~` (libpd / pdlang): a second writer or a run-time resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
 | `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its canvas or a control `tabwrite` writes, or a table shorter than N | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
@@ -514,6 +515,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `switch~` in libpd / pdlang mode: reblocking, `set`, two per canvas, nested, an unmodelled class or message inside, a bang into state | refused |
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFT family, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
+| The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
+| The same with a GUI receiving on the `r` name (a host entry), two `r` of one name into one sink, or a `set` / bang into the `floatatom` | refused |
 | `block~ N` below one tick (N = 1 .. 32, 2^k, overlap 1): `lop~` `vd~` `delwrite~` and the `switch~` classes, no latency, delay lines of block N | PASS |
 | A `vd~` / `delread4~` sorted after its `delwrite~`, a `delread~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
@@ -556,7 +559,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A run-time send name (libpd / pdlang): a nameless `s` right inlet, a `;` target `$k`, a nameless `v` name inlet, a switch over bound names | PASS |
 | A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
 | `floatatom` `set` (libpd / pdlang) as Pd's gatom_set: the first atom stored (a symbol is 0), no output; an empty `set` does nothing | PASS |
-| A `set` into a plain `f`, a `floatatom` with neither a receive nor a send name, or an `nbx` (libpd / pdlang) | refused |
+| `nbx` `set` (libpd / pdlang, a named `nbx`) as Pd's my_numbox_set: the float stored, no output, atoms after it not read | PASS |
+| A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, or a `set` with no float into an `nbx` (libpd / pdlang) | refused |
 | A `set` message box no path of which reaches a table object leaves `tabwrite~` / `tabreceive~` tables as they are (libpd / pdlang) | PASS |
 
 ## Rollup
