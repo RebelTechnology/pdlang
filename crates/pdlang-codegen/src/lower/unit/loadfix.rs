@@ -459,12 +459,15 @@ fn all_live(
 }
 
 /// The size Pd's `resize N` gives an array (`garray_resize_long`, `src/g_array.c`: the float truncated, at least 1).
-fn resize_points(msgs: &[Vec<MAtom>]) -> Option<i64> {
-    let mut n = None;
+/// For several `resize` messages in their load order: the last size, and the smallest one, which bounds the points
+/// that survive (each resize keeps only the points below its size; growing again adds zeros).
+fn resize_points(msgs: &[Vec<MAtom>]) -> Option<(i64, i64)> {
+    let mut n: Option<(i64, i64)> = None;
     for m in msgs {
         match m.as_slice() {
             [MAtom::Sym(h), MAtom::F(x)] if h == "resize" && x.is_finite() => {
-                n = Some((*x as i64).max(1));
+                let k = (*x as i64).max(1);
+                n = Some((k, n.map_or(k, |(_, least)| least.min(k))));
             }
             _ => return None,
         }
@@ -473,8 +476,9 @@ fn resize_points(msgs: &[Vec<MAtom>]) -> Option<i64> {
 }
 
 /// libpd / pdlang mode: an `#X array` whose only messages are `resize N` that load time sends through `s NAME` boxes
-/// (each fed by load-only boxes alone, no `;` message naming the table) takes the last N as its size (Pd's
-/// `garray_resize_long` keeps the first points and zeroes the new ones, `src/g_array.c`), and those `s` boxes are
+/// (each fed by load-only boxes alone, no `;` message naming the table) takes the last N as its size and keeps only
+/// the points below the smallest N (Pd's `garray_resize_long` keeps the first points and zeroes the new ones at each
+/// resize, `src/g_array.c`), and those `s` boxes are
 /// dropped with their connections: Pd resizes the array before the first DSP tick, so it is that size throughout and
 /// nothing writes it at run time by a message. Every other array, and every other message to one, is left as it is.
 fn fold_resizes(p: &Patch) -> Patch {
@@ -513,16 +517,16 @@ fn fold_resizes(p: &Patch) -> Patch {
         };
         // The sends run one after another in the load schedule; with more than one, which comes last is not known
         // here, so they must agree.
-        let sizes: Vec<Option<i64>> = msgs.iter().map(|m| resize_points(m)).collect();
-        let Some(Some(n)) = sizes.first().copied() else {
+        let sizes: Vec<Option<(i64, i64)>> = msgs.iter().map(|m| resize_points(m)).collect();
+        let Some(Some((n, least))) = sizes.first().copied() else {
             continue;
         };
-        if sizes.iter().any(|s| *s != Some(n)) {
+        if sizes.iter().any(|s| *s != Some((n, least))) {
             continue;
         }
         if let Some(a) = q.arrays.iter_mut().find(|a| a.name == nm) {
             a.size = n.to_string();
-            a.values.truncate(n as usize);
+            a.values.truncate(least as usize);
         }
         q.edges
             .retain(|e| !sends.contains(&e.src_node) && !sends.contains(&e.dst_node));

@@ -705,6 +705,34 @@ fn a_load_time_resize_is_the_tables_size() {
 }
 
 #[test]
+fn a_shrink_then_a_grow_at_load_keeps_only_the_points_below_the_smaller_size() {
+    // `t b b` sends `resize 2` first, then `resize 6`: Pd keeps points 0-1 at the first and zeroes 2-5 at the second,
+    // so the table is `1 2 0 0 0 0`, not the first six saved points.
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X obj 0 0 t b b;",
+        "#X msg 0 0 resize 6;",
+        "#X msg 0 0 resize 2;",
+        "#X obj 0 0 s tbl;",
+        "#X connect 1 0 2 0;",
+        "#X connect 2 0 3 0;",
+        "#X connect 2 1 4 0;",
+        "#X connect 3 0 5 0;",
+        "#X connect 4 0 5 0;",
+    ];
+    let kept = ["#X text 0 0 dropped;"; 5];
+    for queue in [false, true] {
+        let set = table_patch(8, "1 2 3 4 5 6 7 8", &top, queue);
+        let lit = table_patch(6, "1 2", &kept, queue);
+        for mode in MODES {
+            let q = super::loadfix::fold(&parsed(&set, mode));
+            assert_eq!(q.arrays[0].size, "6", "{:?}", mode);
+            assert_eq!(ir(&set, mode), ir(&lit, mode), "{:?} queue={}", mode, queue);
+        }
+    }
+}
+
+#[test]
 fn any_other_message_to_the_table_keeps_its_text() {
     // A `resize` a host receive can fire after load, and a `const` beside the load-time `resize`: the table is still
     // written at run time by `s`, and the reader says so.
