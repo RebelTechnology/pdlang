@@ -45,7 +45,9 @@ the run and is the task's finding. The review itself uses plain full gate runs.
 
 ## 3. The hvcc stability sweep
 
-When the same triggers as in section 2 apply, also run:
+This is part of the same planned verify task as section 2, not of a review
+(operator, 2026-11-25): hvcc's build-to-build spread changes only with the
+section 2 triggers. The Worker also runs:
 
     PDLANG_REFCACHE=off bash ci/gate.sh sweep --n 4 --emcc-n 2
 
