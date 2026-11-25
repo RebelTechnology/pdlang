@@ -3518,6 +3518,14 @@ fn resolve_sig_let(
             return Ok(Signal::UnitOut(block, port));
         }
     }
+    // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (Pd's
+    // `voutlet` adds nothing to an output signal it zeroes each block).
+    if patch.compat.follows_pd()
+        && n == pdparse::SIG_LET_OUT
+        && !patch.edges.iter().any(|e| e.dst_node == src.index)
+    {
+        return Ok(Signal::Sig(src.index, 0.0));
+    }
     resolve_signal(
         patch,
         src.index,

@@ -733,7 +733,9 @@ pub const SIG_LET_INNER_INLET: usize = 1;
 ///   and the let passes its value through [V12]. An edge into an `inlet~` object from inside its own
 ///   canvas moves to [`SIG_LET_INNER_INLET`] (refused by the lowering).
 /// * An `inlet~` with NO parent connection: hvcc removes its inner connections
-///   (`_remove_unused_inlet_connections`, [V7]); it is dropped with them.
+///   (`_remove_unused_inlet_connections`, [V7]); it is dropped with them. With `pd` (libpd / pdlang
+///   mode) one that a box inside its own canvas feeds is kept: Pd's `inlet~` then carries the float
+///   that box sets (`inlet_float` stores `iu_floatsignalvalue`, src/m_obj.c; [`pd_sig_let_messages`]).
 pub(crate) fn splice_child_s5(
     edges: &[Edge],
     cp_edges: &[Edge],
@@ -741,6 +743,7 @@ pub(crate) fn splice_child_s5(
     inlets: &[usize],
     outlets: &[usize],
     is_sig: &dyn Fn(usize) -> bool,
+    pd: bool,
 ) -> (Vec<Edge>, Vec<usize>) {
     let out_of = |j: usize| -> Vec<(usize, usize)> {
         edges
@@ -765,7 +768,9 @@ pub(crate) fn splice_child_s5(
     let dead: Vec<usize> = inlets
         .iter()
         .enumerate()
-        .filter(|(k, &il)| is_sig(il) && !fed(*k))
+        .filter(|(k, &il)| {
+            is_sig(il) && !fed(*k) && !(pd && cp_edges.iter().any(|e| e.dst_node == il))
+        })
         .map(|(_, &il)| il)
         .collect();
     let mut child_edges: Vec<Edge> = Vec::new();
@@ -841,6 +846,160 @@ pub(crate) fn splice_child_s5(
         .copied()
         .collect();
     (new_edges, drop)
+}
+
+/// What a control source can send into a signal inlet ([`pd_sig_let_messages`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LetMsgKind {
+    /// Only floats: Pd's `inlet_float` stores each in the inlet's scalar (`iu_floatsignalvalue`).
+    Float,
+    /// Never a float (a bang, a symbol, a list of two or more atoms, any other selector): Pd's `inlet_fwd`
+    /// hands each to the `inlet~` object, whose right outlet sends it on unchanged (`vinlet_fwd`, src/g_io.c).
+    NoFloat,
+    /// Either, or not known at compile time.
+    Any,
+}
+
+/// Does `n`'s outlet `o` carry a signal (into a kept `inlet~`)? A kept let's outlet 0 does, its outlet 1 (an
+/// `inlet~`'s message outlet) does not; any other `~` object except the signal -> control classes does.
+fn let_sig_src(n: &Node, o: usize) -> bool {
+    if is_sig_let(&n.name) || n.name == "inlet~" {
+        return o == 0;
+    }
+    n.kind == NodeKind::Object
+        && n.name.ends_with('~')
+        && !is_sigctl_class(&n.name)
+        && n.name != "env~"
+}
+
+/// The [`LetMsgKind`] of a message box's body: each `,` part before any `;` is one message; a `$` or a `;`
+/// makes it [`LetMsgKind::Any`].
+pub(crate) fn msg_box_let_kind(body: &[String]) -> LetMsgKind {
+    if body.iter().any(|t| t.contains("\\;") || t.contains('$')) {
+        return LetMsgKind::Any;
+    }
+    let s = body.join(" ");
+    let parts: Vec<Vec<&str>> = s
+        .split("\\,")
+        .map(|p| p.split_whitespace().collect::<Vec<&str>>())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let number = |t: &str| {
+        t.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '+' || c == '.')
+            && t.parse::<f64>().is_ok()
+    };
+    let kind = |p: &[&str]| match p {
+        [t] if number(t) => LetMsgKind::Float,
+        [t, ..] if number(t) => LetMsgKind::NoFloat,
+        ["float" | "list", ..] => LetMsgKind::Any,
+        _ => LetMsgKind::NoFloat,
+    };
+    // An empty box sends a bang.
+    let mut kinds = parts.iter().map(|p| kind(p));
+    let first = kinds.next().unwrap_or(LetMsgKind::NoFloat);
+    if kinds.all(|k| k == first) {
+        first
+    } else {
+        LetMsgKind::Any
+    }
+}
+
+/// The [`LetMsgKind`] of what `n` sends out of outlet `o`.
+pub(crate) fn let_msg_kind(n: &Node, o: usize) -> LetMsgKind {
+    if is_sig_let(&n.name) || n.name == "inlet~" {
+        // An `inlet~`'s message outlet: `vinlet_fwd` never sends a float (a float into the inlet sets its scalar).
+        return if o == 1 {
+            LetMsgKind::NoFloat
+        } else {
+            LetMsgKind::Any
+        };
+    }
+    let bang_arg = |a: &Arg| matches!(a, Arg::Sym(s) if s == "b" || s == "bang");
+    match (n.kind, n.name.as_str()) {
+        (NodeKind::Object, "loadbang" | "bng" | "bang" | "b") => LetMsgKind::NoFloat,
+        (NodeKind::Object, "t" | "trigger")
+            if !n.args.is_empty() && n.args.iter().all(bang_arg) =>
+        {
+            LetMsgKind::NoFloat
+        }
+        (NodeKind::Placeholder, "msg") => msg_box_let_kind(&n.body),
+        _ => LetMsgKind::Any,
+    }
+}
+
+/// libpd / pdlang mode: the messages into a kept sub-patch `inlet~` ([`SIG_LET_IN`]), from the parent (inlet 0) or
+/// from a box inside its own canvas ([`SIG_LET_INNER_INLET`]; the `inlet~` object's own inlet forwards to the
+/// canvas inlet, src/g_io.c `vinlet_newsig`), rewritten as Pd delivers them (src/m_obj.c `inlet_float`,
+/// `inlet_fwd`; src/d_ugen.c fills an unconnected signal inlet from its scalar each block):
+/// * a float sets the constant the inlet carries while no signal is connected to it: with no signal connection
+///   the let becomes a `sig~ 0` (its scalar starts at 0) and every float edge goes into it, the last value wins;
+///   with a signal connection the float is dropped (Pd stores a scalar nothing reads);
+/// * any other message comes out of the `inlet~`'s right outlet unchanged: the edge into the let is replaced, in
+///   place, by edges from its source to every receiver of that outlet (file order), and the outlet's edges go.
+///
+/// A source that may send both ([`LetMsgKind::Any`]) into a let whose right outlet is connected keeps its edges:
+/// the control layer refuses it by name. Lets are visited in index order, so an outer let's forwarded messages
+/// reach an inner let already rewired.
+pub fn pd_sig_let_messages(p: &mut Patch) {
+    let mut lets: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| n.name == SIG_LET_IN)
+        .map(|n| n.index)
+        .collect();
+    lets.sort_unstable();
+    for l in lets {
+        let src_of = |p: &Patch, e: &Edge| p.nodes.iter().find(|n| n.index == e.src_node).cloned();
+        let mut sig = false;
+        let mut ctl: Vec<(usize, LetMsgKind)> = Vec::new();
+        for (i, e) in p.edges.iter().enumerate() {
+            if e.dst_node != l {
+                continue;
+            }
+            let Some(s) = src_of(p, e) else { continue };
+            if let_sig_src(&s, e.src_outlet) {
+                sig |= e.dst_inlet == 0;
+            } else if e.dst_inlet == 0 || e.dst_inlet == SIG_LET_INNER_INLET {
+                ctl.push((i, let_msg_kind(&s, e.src_outlet)));
+            }
+        }
+        let fwd: Vec<(usize, usize)> = p
+            .edges
+            .iter()
+            .filter(|e| e.src_node == l && e.src_outlet == 1)
+            .map(|e| (e.dst_node, e.dst_inlet))
+            .collect();
+        if !fwd.is_empty() && ctl.iter().any(|c| c.1 == LetMsgKind::Any) {
+            continue;
+        }
+        let mut edges = Vec::with_capacity(p.edges.len());
+        for (i, e) in p.edges.iter().enumerate() {
+            if e.src_node == l && e.src_outlet == 1 {
+                continue;
+            }
+            match ctl.iter().find(|c| c.0 == i).map(|c| c.1) {
+                None => edges.push(e.clone()),
+                Some(LetMsgKind::NoFloat) => edges.extend(fwd.iter().map(|&(d, di)| Edge {
+                    src_node: e.src_node,
+                    src_outlet: e.src_outlet,
+                    dst_node: d,
+                    dst_inlet: di,
+                })),
+                Some(_) if !sig => edges.push(Edge {
+                    dst_inlet: 0,
+                    ..e.clone()
+                }),
+                Some(_) => {}
+            }
+        }
+        p.edges = edges;
+        if !sig && !ctl.is_empty() {
+            if let Some(n) = p.nodes.iter_mut().find(|n| n.index == l) {
+                n.name = "sig~".to_string();
+                n.args = vec![Arg::Num(0.0)];
+            }
+        }
+    }
 }
 
 /// One canvas while walking a nested patch.

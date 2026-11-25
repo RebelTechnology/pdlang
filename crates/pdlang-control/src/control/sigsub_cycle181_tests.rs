@@ -11,8 +11,12 @@ use crate::control::{
 use crate::pdparse::{Node, Patch, SIG_LET_IN, SIG_LET_INNER_INLET, SIG_LET_ZERO};
 use crate::pdtree::parse_patch_file;
 
+/// The patch as hvcc mode reads it (hvcc's front end and `-fcompat=hvcc`): these S5 refusals are hvcc mode's; the pd
+/// modes' readings are `sigsub_pd_msg_tests`.
 fn hv(text: &str) -> Patch {
-    parse_patch_file("t.pd", text).expect("parses")
+    let mut p = parse_patch_file("t.pd", text).expect("parses");
+    p.compat = crate::pdparse::CompatMode::Hvcc;
+    p
 }
 fn named<'a>(p: &'a Patch, name: &str) -> Vec<&'a Node> {
     p.nodes.iter().filter(|n| n.name == name).collect()

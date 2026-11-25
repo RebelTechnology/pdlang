@@ -2768,16 +2768,11 @@ mod legacy {
         // only where a queue snapshot~ can be (a file with a signal -> control object) and only for Compat::Hvcc:
         // every other historical patch stays equal to pdparse::parse_patch (S3 / S4, the pdtree_corpus driver).
         let tree = compat == Compat::Hvcc && sigctl;
-        Ok(Some(flatten_frame(
-            &frames,
-            0,
-            0,
-            &mut next_base,
-            compat,
-            s5,
-            tree,
-            pd_ties,
-        )?))
+        let mut p = flatten_frame(&frames, 0, 0, &mut next_base, compat, s5, tree, pd_ties)?;
+        if s5 && pd_ties {
+            pdparse::pd_sig_let_messages(&mut p);
+        }
+        Ok(Some(p))
     }
 
     /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53; with
@@ -2896,7 +2891,7 @@ mod legacy {
                 out.hv_outlets
                     .extend(cp.hv_outlets.iter().map(|(k, v)| (*k, v.clone())));
                 let (spliced, drop) = pdparse::splice_child_s5(
-                    &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig,
+                    &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig, pd_ties,
                 );
                 edges = spliced;
                 // Cycle 66 (B74 (b)): the canvas tree for hvcc's per-graph signal order (the child's
@@ -2929,7 +2924,9 @@ mod legacy {
                             if own(n.index) && n.name == "inlet~" {
                                 n.name = pdparse::SIG_LET_IN.to_string();
                             } else if own(n.index) && n.name == "outlet~" {
-                                n.name = if processes {
+                                // Pd runs every sub-patch in the DSP chain, one with no signal object too:
+                                // in the pd modes (`pd_ties`) its `outlet~` passes what reaches it.
+                                n.name = if processes || pd_ties {
                                     pdparse::SIG_LET_OUT
                                 } else {
                                     pdparse::SIG_LET_ZERO
