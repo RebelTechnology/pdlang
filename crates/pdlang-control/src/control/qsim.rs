@@ -1709,6 +1709,43 @@ impl<'a> QSim<'a> {
         unreachable!("send_pd_value: not a value box")
     }
 
+    /// libpd / pdlang mode: whether `node` is the value cell of a `floatatom`. `desugar_gui` turns the atom box into
+    /// an `f` at the same index (the origin of this expansion) and records that index in the `receive` / `send` box it
+    /// generates for the box's names. A floatatom with neither name is not told apart from a plain `[f]` here, so a
+    /// `set` into it keeps the plain `f`'s refusal (Pd's `float` class has no `set` method).
+    fn is_pd_atom_box_var(&self, node: usize) -> bool {
+        if !self.p.compat.follows_pd() {
+            return false;
+        }
+        let org = match self.origin.get(&node) {
+            Some((o, on)) if on == "f" => o.to_string(),
+            _ => return false,
+        };
+        self.p.nodes.iter().any(|m| {
+            m.body.len() == 3
+                && m.body[0] == super::GUI_GEN_TAG
+                && m.body[1] == "floatatom"
+                && m.body[2] == org
+        })
+    }
+
+    /// `gatom_set` (src/g_text.c) on a float atom box: the value becomes the first atom's `atom_getfloat` (0 for a
+    /// symbol) and nothing is output; a `set` with no atom does nothing. A later bang or float outputs as before.
+    fn pd_atom_box_set(
+        &mut self,
+        n: &Node,
+        c: u32,
+        args: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        match args.first() {
+            None => Ok(()),
+            Some(QAtom::F(v)) => self.push(out, QStmt::Store(c, v.clone())),
+            Some(QAtom::Sym(_)) | Some(QAtom::Id(_)) => self.push(out, QStmt::Store(c, QV::K(0.0))),
+            Some(QAtom::Bang) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+        }
+    }
+
     /// hvcc's control primitives: `__var` and the number classes, `__switchcase`, `__slice`, `__cast_b` / bang,
     /// `__unused_inlet`, `__if`, `__delay`, `system`, `__floor` / `__ceil`, `__pack`, `__random`.
     #[allow(clippy::too_many_arguments)]
@@ -1735,6 +1772,12 @@ impl<'a> QSim<'a> {
                 float_obj_value(n).expect("number")
             };
             let c = self.cell(node, init);
+            if inlet == 0
+                && matches!(&msg[0], QAtom::Sym(s) if s == "set")
+                && self.is_pd_atom_box_var(node)
+            {
+                return self.pd_atom_box_set(n, c, &msg[1..], out);
+            }
             match (&msg[0], inlet) {
                 (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                 (QAtom::Bang, 0) => {
@@ -5222,3 +5265,7 @@ impl<'a> QSim<'a> {
         self.emit(node, 0, &[QAtom::F(v)], out, depth)
     }
 }
+
+#[cfg(test)]
+#[path = "atomset_cycle292_tests.rs"]
+mod atomset_cycle292_tests;

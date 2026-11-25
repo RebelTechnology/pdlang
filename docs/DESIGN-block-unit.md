@@ -1035,6 +1035,54 @@ pdlang mode; hvcc mode keeps every S5 refusal (no text or IR change).
   and no signal on inlet 1: `tabreceive~`" in `pd fft-analysis` (`block~ 512 4`), an overlapped region's `tabreceive~` into a
   `*~`. No corpus patch renders yet.
 
+*BT5b7 (output~'s volume display: a `set` into a `floatatom`, and the `set` boxes the table checks count).* The two refusals
+the end of BT5b6 names. Lifted in libpd and pdlang mode; hvcc mode is not touched (no text or IR change).
+- **Pd's rule** (src/g_text.c `gatom_set`, registered for the atom box's `set` selector): a float atom box takes `set`'s first
+  atom through `atom_getfloat` (a symbol gives 0) and outputs nothing; a `set` with no atom does nothing. A float or a list
+  (`gatom_list`) stores and outputs, a bang outputs. Pd's plain `float` class (src/x_connective.c) has no `set` method: a
+  `set` into an `[f]` is Pd's "no method" error and stores nothing.
+- **Built, the queue** (`QSim::pd_atom_box_set`, `control/qsim.rs`). `desugar_gui` turns a `floatatom` into an `f` at the
+  same index and tags the `receive` / `send` it generates for the box's names with that index; the `__var` of the `f`'s
+  expansion whose origin is such an index takes a `set` as `gatom_set` does (a `Store` of the first atom, 0 for a symbol, no
+  output). A `set` into a plain `[f]`, into a floatatom with neither name (told apart from an `[f]` by nothing once
+  desugared), and every hvcc-mode `set` keep `QUEUE_VALUE_REFUSAL`.
+- **Built, the table checks** (`set_box_may_retarget`, `lower/eval/tabsig.rs`). A `set` message box made every table writer
+  "may be re-targeted" (`writer_of_fill`), so output~'s `[set $1(`, whose only path is `[s $0-number-set]` -> the floatatom,
+  made I03's `tabreceive~ $0-gain` and J09's `tabread4~ $0-transition` tables run-time written. Now a box counts only if a walk
+  from it reaches a table object (a writer, `tab*`, `array`): along its wires, through every class but those that output
+  nothing of a `set` (`f` / `float` and so the floatatom, the binops and unops, `clip`, `moses`, `line`, `sig~`, `metro`, ...),
+  through each `s` / `send` and each `;` part (a box of its own after `desugar_gui`) to the `r` / `receive` boxes of its name. A
+  send whose name is chosen at run time (no name, a `$` name, its right inlet connected), a name another box binds (a table, a
+  `value`), and `qlist` / `textfile` count as a reach. The `[set tab(` boxes wired only to signal readers / `tabwrite~`
+  (`pd_sigset_box`) keep their own path.
+- **Probes** p313a-i (`harness/testdata/delreadtime-cycle286`): `set` then a bang; `set`, a float, `set`, a bang; an empty
+  `set`; `set foo` (stores 0; Pd posts nothing); output~'s set-gain shape with the atom's send name read back; a metro counter
+  `set`ting the atom between the bangs of a second metro; a `set` box into a floatatom beside a `tabreceive~` table and a
+  loadbang-started `tabwrite~` of another table; the same tables beside a `set` box whose only path is `[r] -> [route set] ->
+  [print]` (blocker 2 alone); a `[set tab(` box re-targeting a `tabread~` (unchanged). All 9 inf dB and line-exact vs libpd in
+  both pd modes; the base build refuses all but p313h.
+- **The corpus** (`harness/blockers.py`, `-I` a copy of Pd's `extra/`, each patch with `[loadbang] -> [level 1(` into its
+  root `output~`, the unedited `output~.pd`; libpd and pdlang mode give the same rows):
+
+  | patch | first refusal before | first refusal after |
+  |---|---|---|
+  | I03L `resynthesis` | `@hv __var` (node 9437211, output~'s floatatom) "a symbol stored by a value object ..." | none: compiles |
+  | J09L `bandlimited` | `@hv __var` (node 11534378), the same | none: compiles |
+  | I05L `compressor` | `block~` (node 1048603) "a patch with a message-driven `tabwrite~` ..." (its row 3 the same `@hv __var`) | the same `block~`; rows 3-5 now `*~` over a `tabreceive~` of the FFT canvas and two `tabwrite~` |
+  | I07L `phase.vocoder` | `block~` (node 1048600), the same text (its row 5 `@hv __var`, output~'s) | the same `block~`; row 5 its own `@hv __var` (below) |
+
+  I03L and J09L are the first corpus patches that render vs libpd (`harness/plibpd.py`, output~.pd beside each row): libpd
+  mode inf dB and inf dB, pdlang mode 126.10 dB and inf dB, both audible, every trace line-exact.
+- **The next blockers.** The FFT canvases of I04-I07: `block~` in a patch with a message-driven `tabwrite~`, then `soundfiler`
+  (not lowered). I07L's own `@hv __var` (node 11534405, inside a `float`, root node 52) is the same shape on an IEM number
+  box: in `pd fft-analysis`, `[r speed] -> [set $1( -> [s speed-set]` into the root `nbx` whose receive name that is (its
+  neighbour `[r transpo] -> [set $1( -> [s transpo-set]` feeds a floatatom, lifted here); `desugar_gui` makes an `nbx` a
+  `float 0`, which the queue refuses a `set` into. Pd's `my_numbox_set` (src/g_numbox.c) stores the float without output
+  (it clips only at a compatibility level below 0.53), the floatatom's rule. The `receive` / `send` boxes `desugar_gui`
+  generates for an `nbx` already carry its index, so the lift is `is_pd_atom_box_var` taking an `nbx`'s `float` too; its
+  `set` is an `A_FLOAT` method (an empty `set` stores 0, unlike the floatatom's; a symbol is Pd's "bad arguments" post), to
+  be measured first.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
