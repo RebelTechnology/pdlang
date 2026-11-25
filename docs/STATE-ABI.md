@@ -672,8 +672,8 @@ class in `pdlang_block_info`):
 
 ### C externals as units (libpd / pdlang mode; docs/DESIGN-externals.md sections 2.4, 2.5)
 
-A C external the lowering builds (`PD_LOWERED_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`: Pd's `lrshift~` and
-`bob~`, cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
+A C external the lowering builds as a unit (a descriptor with a signal let: Pd's built-in `lrshift~` and `bob~`, and from
+`--ext-path` cyclone's `atodb~`, `dbtoa~`, `delta~`, `phasewrap~`, `trunc~`, `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
 `Pow~`, `downsamp~`, `Clip~`, `thresh~`, `degrade~`, `zerox~`, whose two signal outlets are the unit's two outputs, `avg~`
 and `peakamp~`, which have no signal outlet: sink units, see below, and the audio classes `onepole~`, `lores~`, `reson~`,
 `phaseshift~`, `deltaclip~`, `round~`, `cross~` (two signal outlets, like `zerox~`), `triangle~`, `svf~` (four signal
