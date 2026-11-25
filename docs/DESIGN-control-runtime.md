@@ -406,16 +406,16 @@ control object and a `print` is among them, or it has no input at all (inert; hv
 fed one reaching no print, keeps its pre-cycle-43 diagnostic verbatim ("value computation is not modelled by the static loadbang
 schedule", or "a loadbang / bng with an input"), so `herr35_h02_value_f` / `herr35_qe1_float_obj` keep passing and no signal patch
 moves (compare-bin 2388/0). Signal-parity of value objects driving `line~` / `osc~` is not verified for the classes that stay
-refused; it is measured for eighteen, which are lifted:
+refused; it is measured for twenty, which are lifted:
 
 - **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
-  `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`** (the one constant
-  `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a symbol case or with no argument stays refused
-  with its old text). One of them whose output
+  `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots** (the one constant
+  `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a symbol case or with no argument, and a `pack` /
+  `unpack` with a symbol or pointer slot, stay refused with their old text). One of them whose output
   reaches a signal object (`sig~`, `osc~`, a `*~` / binop right inlet) is lowered on the static schedule in all
   three modes: the chain is folded at the loadbang instant like a control binop's, and the signal object takes the constants. A
   patch with a timing class (`del`, `metro`, ...) keeps the classes refused: the timed path is not lifted. A lifted object is
-  lowered only while everything it reaches is lowered too (an `f` that reaches `unpack` stays refused with its own old text, and a
+  lowered only while everything it reaches is lowered too (an `f` that reaches `list append` stays refused with its own old text, and a
   patch the schedule still refuses reports the refusal it gave before: the build runs once without the lift and, only if every
   route refused, once with it). A patch an earlier route builds keeps that route: an `f` into `line~` or `phasor~` is the run-time
   queue's (`c63_queue_entry`), not the static schedule's.
@@ -449,10 +449,23 @@ refused; it is measured for eighteen, which are lifted:
   symbol into an acoustics class (Pd has only a float method), a list or a symbol into `clip` / `swap` / `change` (Pd spreads a list
   over `clip`'s inlets, hvcc does not), a non-float into a right inlet of `clip` / `swap`; a `set` message box into `change` is
   refused before, by the schedule's message parse (its symbol reaches a signal object). Unit tests: `simscalar_cycle287_tests.rs`.
-- **Still refused when they reach a signal object:** `pack`, `unpack`, `list`, `value` / `v`, `until`, `line`, `random`,
-  `makefilename` (unit tests `every_other_value_class_reaching_a_signal_object_keeps_its_text`,
-  `the_classes_not_lifted_keep_their_text`; measured on the base of this lift, `random 10` into a signal object builds in all
-  three modes and `value` / `v` / `makefilename` in the pd modes, on other routes than this rule).
+  `pack` / `unpack` with float slots only (a number, `f` or `float`; `pack`'s no-argument default; probes p314): `unpack` sends
+  its outlets right to left (Pd's `unpack_list`; hvcc's template fans out to its last `__slice` first), truncates a list longer
+  than its outlets (Pd posts nothing) and leaves the right outlets of a shorter one silent; a float is a one-atom list. `pack`
+  stores a right-inlet float without output, sends the stored list on a left float or a bang, and spreads a list over its inlets
+  (Pd's `obj_list`; hvcc's `__pack` stores the same elements), a longer one truncated. Refused with their own text in the static
+  build (the patch keeps its old text, or the run-time queue's plan where that route builds it): a bang into `unpack` (Pd's empty
+  list sends nothing, hvcc's `__slice` passes the bang on), a symbol or a list holding one into either, a bang or a list into a
+  right inlet of `pack` (Pd's float inlet posts), and in the pd modes a list out of any lifted class into a signal object (Pd
+  spreads it over the object's inlets: `220 0.25` into `osc~` sets its phase; a `sig~` is refused too, since the pd modes put a
+  `sig~` of their own in front of a message-fed signal inlet). hvcc mode keeps hvcc's element-0 read of such a list (rows
+  p314s .. p314u, `hvprobes/`). A `pack` / `unpack` with an `s` / `symbol` / `p` slot stays refused with its old text; `[unpack]`
+  with no argument keeps the expansion's refusal (hvcc's "Unpack requires at least one argument."). Unit tests:
+  `simpack_cycle292_tests.rs`.
+- **Still refused when they reach a signal object:** `list`, `value` / `v`, `until`, `line`, `random`, `makefilename` (unit tests
+  `every_other_value_class_reaching_a_signal_object_keeps_its_text`, `the_classes_not_lifted_keep_their_text`; measured on the
+  base of the first lift, `random 10` into a signal object builds in all three modes and `value` / `v` / `makefilename` in the pd
+  modes, on other routes than this rule).
 
 **Refused (13 NEW diagnostics, `harness/testdata/ctlvalue-cycle43/corpus-errors-ctl43.txt`).** Reached from a `del` dispatch; a symbol
 into `f` (hvcc stores a hash) or `pack` (a hash, or `msg_getSymbol(m, 1)` past the end); a lone `symbol` atom into a switchcase
