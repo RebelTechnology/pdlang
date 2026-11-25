@@ -6,14 +6,13 @@
 #   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
-# Writes <outdir>/libpdlang_ext.a (the shim, externals/shim/pdshim.c, and the C of every class the lowering builds:
-# `PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` in crates/pdlang-control/src/control/classes.rs), the
-# objects in <outdir>/obj/ and the per-class result in <outdir>/classes.txt (`ok <class>` or `fail <class>: <first
-# error>`). A class that does not compile for the target is left out of the library; the exit status is 0 when the shim
+# Writes <outdir>/libpdlang_ext.a (the shim, externals/shim/pdshim.c, and the C of the Pd extra/ classes the compiler
+# embeds a descriptor of: crates/pdlang-control/src/control/ext.rs `DESCRIPTORS`), the objects in <outdir>/obj/ and the
+# per-class result in <outdir>/classes.txt (`ok <class>` or `fail <class>: <first error>`). A class that does not compile for the target is left out of the library; the exit status is 0 when the shim
 # and every class built, 1 otherwise. `classes` prints the class names and exits.
 #
 # `--shim-only` writes <outdir>/libpdlang_shim.a, the shim alone. `--classes FILE` builds an externals library kept
-# outside this tree (pdlang-cyclone's Makefile): the classes FILE lists, whitespace-separated `<class>:<source>` items
+# outside this tree (e.g. the pdlang-cyclone repository's Makefile): the classes FILE lists, whitespace-separated `<class>:<source>` items
 # with each source relative to `--src DIR`, with the include directories `--inc` and, for wasm32 and arm only, the C
 # flags `--cross-flags`, into <outdir>/lib<NAME>.a with no shim; it is linked beside libpdlang_shim.a. Both use the
 # flags below for the target, so a class compiles as it does in libpdlang_ext.a.
@@ -40,22 +39,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 
-# class:source (relative to externals/src), in the order of classes.rs
-CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c atodb~:cyclone/atodb.c dbtoa~:cyclone/dbtoa.c delta~:cyclone/delta.c
-phasewrap~:cyclone/phasewrap.c trunc~:cyclone/trunc.c maximum~:cyclone/maximum.c minimum~:cyclone/minimum.c
-rdiv~:cyclone/rdiv.c rminus~:cyclone/rminus.c modulo~:cyclone/modulo.c Pow~:cyclone/pow.c downsamp~:cyclone/downsamp.c
-Clip~:cyclone/clip.c thresh~:cyclone/thresh.c degrade~:cyclone/degrade.c zerox~:cyclone/zerox.c avg~:cyclone/avg.c
-peakamp~:cyclone/peakamp.c onepole~:cyclone/onepole.c lores~:cyclone/lores.c reson~:cyclone/reson.c
-phaseshift~:cyclone/phaseshift.c deltaclip~:cyclone/deltaclip.c round~:cyclone/round.c cross~:cyclone/cross.c
-triangle~:cyclone/triangle.c svf~:cyclone/svf.c scale~:cyclone/scale.c trapezoid~:cyclone/trapezoid.c
-change~:cyclone/change.c overdrive~:cyclone/overdrive.c mstosamps~:cyclone/mstosamps.c sampstoms~:cyclone/sampstoms.c
-choice:pd/choice.c acos:cyclone/control/acos.c asin:cyclone/control/asin.c
-acosh:cyclone/control/acosh.c asinh:cyclone/control/asinh.c atanh:cyclone/control/atanh.c cosh:cyclone/control/cosh.c
-sinh:cyclone/control/sinh.c rdiv:cyclone/control/rdiv.c rminus:cyclone/control/rminus.c mean:cyclone/control/mean.c
-accum:cyclone/control/accum.c peak:cyclone/control/peak.c trough:cyclone/control/trough.c
-poltocar:cyclone/control/poltocar.c cartopol:cyclone/control/cartopol.c split:cyclone/control/split.c
-maximum:cyclone/control/maximum.c minimum:cyclone/control/minimum.c linedrive:cyclone/control/linedrive.c
-scale:cyclone/control/scale.c"
+# class:source (relative to externals/src), in the order of ext.rs `DESCRIPTORS`
+CLASSES="lrshift~:pd/lrshift~.c bob~:pd/bob~.c choice:pd/choice.c"
 
 target=${1:-}
 if [ "$target" = classes ]; then
@@ -144,13 +129,7 @@ if [ "$mode" = lib ]; then
   *) inc="$inc $cross_flags" ;;
   esac
 else
-  inc="-I $here/include -I $here/src/cyclone/shared"
-  # cyclone's shared.h names the byte order of a double's two words only for Linux, the BSDs and Windows; wasm32-wasi
-  # and the bare-metal Cortex-M4 are little-endian (the high word is word 1).
-  case "$target" in
-  native) ;;
-  *) inc="$inc -DSHARED_HIOFFSET=1 -DSHARED_LOWOFFSET=0" ;;
-  esac
+  inc="-I $here/include"
 fi
 failed=0
 objs=""
@@ -182,7 +161,7 @@ built=0
 for e in $CLASSES; do
   class=${e%%:*}
   src=$src_dir/${e#*:}
-  # the object is named by the source's path, not its file name: `cyclone/rdiv.c` (`rdiv~`) and `cyclone/control/rdiv.c`
+  # the object is named by the source's path, not its file name: a library's `rdiv.c` (`rdiv~`) and `control/rdiv.c`
   # (`rdiv`) are two classes
   rel=${e#*:}
   o="$out/obj/$(printf '%s' "${rel%.c}" | tr / _).o"

@@ -326,7 +326,7 @@ class) the harness's libpd host is built with the class's C compiled against the
 `libpd_init`: `harness/pd_io_driver.c` has an `#ifdef PDLANG_EXT_SETUPS` hook (a list `X(setup_a) X(setup_b)`, declared and
 called right after `libpd_init()`) and `harness/plibpd.py` `build_driver` builds it from the environment variable of the
 same name, whitespace-separated `<setup>=<source.c>` items (a relative source is relative to the repository root, e.g.
-`avg_tilde_setup=externals/src/cyclone/avg.c`; vendored so the sources are inside the container's mounts), compiling each
+`avg_tilde_setup=<pdlang-cyclone>/src/avg.c` as `cyclone-ext` passes it; the sources must be inside the container's mounts), compiling each
 C against libpd's headers and linking it in; with the variable unset the driver is built as it always was. Measured on
 `avg~`: the driver so built creates `[avg~]` with no "couldn't create" post and a bang to it prints the average. Pass the
 variable into a container run with `ci/container.sh run env PDLANG_EXT_SETUPS=... <command>`. The pdlang side of a row is
@@ -631,12 +631,11 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   with a signal let is a unit (the signal seam, 2.5); one with no signal let is a control class (the queue calls it, 2.6);
   a unit is also a call target (mixed) when it has a clock or when every outlet is a message one (at least one), so that
   what it sends reaches the patch only as messages (`avg~`, `peakamp~`). A class that sends from `perform`, or that has a
-  clock and a signal outlet, is not lowered: its load is an error. Over the 56 descriptors of `externals/descriptors/` (the
-  classes `externals/build.sh` builds, parsed at test time and not registered) the derivation gives exactly the lists
-  `PD_LOWERED_EXTERNALS` / `PD_LOWERED_CONTROL_EXTERNALS` / `PD_LOWERED_MIXED_EXTERNALS` of `classes.rs` (a unit test,
-  `extpath_cycle287_tests.rs`); the lists stay for the harness, which reads them (`ext_census.py`, `ext_signal_check.py`,
-  `ci/run.sh` extlib), and the compiler does not read them: every reader asks the descriptor (`ExtClass::is_unit`,
-  `is_control`, `is_mixed`; `control/build_queue.rs` `pd_ctl_outlet`, `lower/delay.rs` `ctl_outlet`, `lower/resolve.rs`).
+  clock and a signal outlet, is not lowered: its load is an error. `externals/descriptors/` holds the embedded descriptors
+  byte for byte, and they derive `bob~` and `lrshift~` units and `choice` a control class (a unit test,
+  `extpath_cycle287_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
+  `is_control`, `is_mixed`; `control/build_queue.rs` `pd_ctl_outlet`, `lower/delay.rs` `ctl_outlet`, `lower/resolve.rs`),
+  and the harness reads the kind a library manifest gives (`harness/ext_descgen.py` `MANIFEST` for the core's classes).
 - **Errors.** A `<dir>` that is not a directory, in every mode (`the --ext-path directory '<dir>' does not exist or is not
   a directory`: a mistyped folder that silently loses a class is worse than for `-I`); a descriptor that fails validation
   (`<file>: ` and `parse_descriptor`'s text, which names the class and the key); a file named for another class (key
@@ -644,9 +643,8 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `unsupported object class` error, with the note `no '<class>.desc' in the --ext-path directories (...)` (in hvcc mode the
   note says that hvcc mode reads none).
 - **What a user links.** `-emit-header` names a loaded class's setup symbol and its descriptor's `library` line, says it is
-  in `libpdlang_ext.a` only when `sh externals/build.sh classes` lists it (the compiler cannot tell from the descriptor:
-  the cyclone classes of `externals/descriptors/` are loaded and built into the library), and declares its setup function
-  apart from the built-in classes'. For a class the library does not build, the user compiles the external's C
+  not in `libpdlang_ext.a` (which holds the built-in classes only) and that the user links its own C, and declares its
+  setup function apart from the built-in classes'. For a class the library does not build, the user compiles the external's C
   with `-DPD` (as Pd's `extra/makefile.subdir` does; Pd's `loop~.c` defines its class only under it, and
   `harness/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it before `libpdlang_ext.a`, which
   holds the shim (docs/USER-GUIDE.md, "Your own external").
@@ -671,24 +669,19 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   --shim-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
   pin, runs `make check`, its tests through extsig's and externals-pd's checks with `--ext-path=<repo>/descriptors` and the
-  repo's C, and links extlib's `avg~` patch with the repo's library (`ci/README.md`). Pd's `extra/` classes (`lrshift~`,
-  `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test externals for the descriptor and link path.
-- **What the core dropped, and what it drops next.** The compiler embeds only Pd's `extra/` descriptors (`DESCRIPTORS` of
-  `control/ext.rs`: `bob~`, `choice`, `lrshift~`): a cyclone class lowers only from a descriptor loaded with `--ext-path`,
-  the pdlang-cyclone repo's `descriptors/` or the copy in `externals/descriptors/`, and a box of one without it is an
-  `unknown object class`. The core's unit tests create no cyclone class: they use the built-ins, `loop~` and the fixture
-  descriptors (above). The core's own legs still test the cyclone rows: `extsig`, `externals-pd` and `extlib` compile with
-  `--ext-path=externals/descriptors` (`EXT_CORE_DESCRIPTORS`, `ci/run.sh`), where the copies of the three built-in
-  descriptors leave those classes built in, and `extlib` checks that the `avg~` patch without it is refused. What stays
-  for the next step, which removes it with those rows: the cyclone rows of `externals/descriptors/` and the cyclone names
-  of the class lists (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`, and
-  `externals/build.sh`'s `CLASSES`); the sources `externals/src/cyclone/` and their `externals/PROVENANCE` lines and
-  licence; `ext_descgen.py`'s cyclone `MANIFEST` rows; the cyclone rows of `externals-pd`, `extsig` and `extlib` (its
-  `avg~` rows, and the `avg~` patch `cyclone-ext` links); the census (`harness/ext_census.py`, `docs/EXTERNALS.md`); the
-  unit tests that parse the files of `externals/descriptors/` without registering them (the derived kinds above, the
-  `sends` census of `ext_tests.rs`); and the one class name the compiler still reads, `control/ext_q.rs`
-  `UNLOWERED_METHODS` (`scale`'s `classic`, refused by name: a descriptor states no such refusal), with its refusal texts
-  that name `scale`.
+  repo's C, and links the repo's `tests/lib` patches with its library and the shim alone (`ci/README.md`). The repo also
+  holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the shim.
+  Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test
+  externals for the descriptor and link path.
+- **What the core holds.** The compiler embeds only Pd's `extra/` descriptors (`DESCRIPTORS` of `control/ext.rs`: `bob~`,
+  `choice`, `lrshift~`; `externals/descriptors/` holds those three and `externals/build.sh` builds them): a cyclone class
+  lowers only from a descriptor loaded with `--ext-path` (the pdlang-cyclone repo's `descriptors/`), and a box of one
+  without it is an `unknown object class`. The core's tests and legs create no cyclone class: the unit tests use the
+  built-ins, `loop~` and the fixture descriptors (above), and `extsig`, `externals-pd` and `extlib` the built-ins. The
+  compiler reads no class name of an externals library: a method a descriptor lists is a call (`scale`'s `classic`
+  among them, measured against libpd by the repo's `p273a33_scale_classic` row). The class lists of `classes.rs`
+  (`PD_LOWERED_EXTERNALS`, `PD_LOWERED_CONTROL_EXTERNALS`, `PD_LOWERED_MIXED_EXTERNALS`) are read by no test, harness
+  or compiler path, and leave with the next change to that file.
 
 ## 3. Deviations and constraints
 
@@ -1006,7 +999,7 @@ the device (D16); (4) `-emit-header` lists the externals; (5) `gate worker`.
 
 **DE9 (~100): DEL8b tooling and the tier-1 descriptors.** Parallel-safe with DE6 and DE7 (new files only). Owned:
 `harness/ext_census.py` (new: `coverage.py`, `rule.py`, `tiers.py` made one tool with a self-test, its counts compared to a
-committed table), `externals/descriptors/**`, `externals/src/cyclone/**`, `docs/EXTERNALS.md` (new: the admitted and refused
+committed table), `externals/descriptors/**`, the vendored cyclone sources, `docs/EXTERNALS.md` (new: the admitted and refused
 lists with diagnostics). DoD: (1) the commands of 1.8 reproduce 201 / 124 admitted / 70 refused / 7 unmapped from the committed tool;
 (2) the generator describes a first batch of up to 12 classes of tier 1 (no clock, no allocation) or names why not; (3) refused
 classes get the diagnostic of their category; (4) the licence texts are kept; (5) `gate worker`.

@@ -275,9 +275,8 @@ classes. Three are built in, Pd's own `lrshift~`, `bob~` and `choice`; any other
 classes (`avg~`, `peakamp~`, `zerox~`, `Pow~`, `onepole~`, `lores~`, `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~`,
 `triangle~`, `svf~`, `scale~`, `trapezoid~`, `change~`, `overdrive~`, `mstosamps~`, `sampstoms~` and the control classes
 `acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv`, `rminus`, `mean`, `accum`, `peak`, `trough`, `poltocar`,
-`cartopol`, `split`, `maximum`, `minimum`, `linedrive`, `scale` ...; the lists `PD_LOWERED_EXTERNALS` and
-`PD_LOWERED_CONTROL_EXTERNALS` in `crates/pdlang-control/src/control/classes.rs`) take
-`--ext-path=<pdlang-cyclone>/descriptors`, or the copy this tree still keeps, `--ext-path=externals/descriptors`. One patch holds at most 32 boxes of them, 32 distinct classes and 64 inlets (all but each
+`cartopol`, `split`, `maximum`, `minimum`, `linedrive`, `scale` ...; the pdlang-cyclone repository's `manifest.txt` lists
+them) take `--ext-path=<pdlang-cyclone>/descriptors` and link that repository's library. One patch holds at most 32 boxes of them, 32 distinct classes and 64 inlets (all but each
 box's first) and 64 outlets: the compiler refuses a patch past one of these, naming the count. A float (or a list of one
 float) into a right inlet of `rdiv`, `rminus`, `poltocar`, `cartopol`, `maximum`, `minimum` or `split` writes the object's
 value, as in Pd, and any other message into that inlet is dropped; a list of two or more floats into one of the main inlets
@@ -285,7 +284,8 @@ of the classes with no `list` method is refused by name (Pd would write the rest
 feeding such a main inlet goes through a `[t f]` (`maximum` and `minimum` take the whole list). A float into `linedrive`
 sends the list `[value delay]` of two floats out of its outlet, which reaches any object that takes a list. A float, a bang or a
 list of one float into `scale` is scaled and sent out as a list of one float, which reaches any object as that float; a list of two
-or more floats, the `classic` message, a symbol and the `@classic` argument are refused at build time naming the class. `change~`,
+or more floats, a symbol and the `@classic` argument are refused at build time naming the class (the `classic` message is a
+call like any method). `change~`,
 `overdrive~`, `mstosamps~` and `sampstoms~` have a float method on the main inlet and run their signal path only: a message
 into that inlet (a float included) and a connection out of the control outlet of `mstosamps~` or `sampstoms~` are refused at
 build time naming the class, while `overdrive~`'s drive inlet takes a float as any other signal inlet does. A message into any of them
@@ -326,9 +326,10 @@ arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --s
     -o host.elf main.c patch.o <outdir>/libpdlang_ext.a -lm
 ```
 
-`ci/run.sh extlib` builds and runs exactly these (with the project's test host in place of `main.c`) on `avg~`, `lrshift~` and
-`choice` patches (`harness/testdata/extlib-cycle258`): native and wasm32 renders are equal bit for bit, and the thumbv7em
-link is made but not run. Measured sizes and the soft-double calls the library makes on a Cortex-M4 are in
+`ci/run.sh extlib` builds and runs exactly these (with the project's test host in place of `main.c`) on `lrshift~` and
+`choice` patches (`harness/testdata/extlib-cycle258`), and `ci/run.sh cyclone-ext` on the pdlang-cyclone repository's `avg~`
+patches with its library and the shim alone: native and wasm32 renders are equal bit for bit, and the thumbv7em link is
+made but not run. Measured sizes and the soft-double calls the library makes on a Cortex-M4 are in
 [OWL-PROFILING.md](OWL-PROFILING.md) section 11.
 
 What a host must know:

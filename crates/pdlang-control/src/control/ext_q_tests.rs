@@ -1716,24 +1716,30 @@ fn pfxscale_is_refused_by_name_in_hvcc_mode() {
     }
 }
 
-/// `UNLOWERED_METHODS` refuses a method by class name: `classic` of a class named `scale` is refused with
-/// `PD_EXT_METHOD_REFUSAL`, and the same method of the same shape under another name is a call. The `scale` class is
-/// parsed from the fixture's text and never registered. The list is the last class name the queue reads, and leaves
-/// the core with the cyclone descriptors (the test with it).
+/// The queue reads no class name: a method a descriptor lists is a call whatever the class is called. `classic` of
+/// a class named `scale` (parsed from the fixture's text, never registered) and of the loaded `pfxscale` resolve to
+/// the same method with its float, and with no argument to the same method with none (`A_DEFFLOAT`: the shim gives
+/// the default).
 #[test]
-fn a_method_of_unlowered_methods_is_refused_by_class_name_only() {
+fn a_described_method_is_a_call_whatever_the_class_is_named() {
     load_fixtures();
     let text = std::fs::read_to_string(format!("{}/pfxscale.desc", FIXTURES)).expect("pfxscale");
     let named_scale = super::super::ext::parse_descriptor(
         &text.replace("class              pfxscale", "class              scale"),
     )
     .expect("validates");
-    let classic = [QAtom::Sym("classic".to_string()), QAtom::F(QV::K(1.0))];
-    assert_eq!(
-        resolve_ext_msg(&named_scale, &classic),
-        Err(super::PD_EXT_METHOD_REFUSAL)
-    );
     let loaded = ext_class("pfxscale").expect("described");
-    let r = resolve_ext_msg(loaded, &classic).map(|r| r.map(|(m, a)| (m, a.len())));
-    assert!(matches!(r, Ok(Some((_, 1)))), "{:?}", r);
+    for msg in [
+        vec![QAtom::Sym("classic".to_string()), QAtom::F(QV::K(1.0))],
+        vec![QAtom::Sym("classic".to_string())],
+    ] {
+        let r = |c: &ExtClass| resolve_ext_msg(c, &msg).map(|r| r.map(|(m, a)| (m, a.len())));
+        let named = r(&named_scale);
+        assert!(
+            matches!(named, Ok(Some((_, n))) if n == msg.len() - 1),
+            "{:?}",
+            named
+        );
+        assert_eq!(named, r(loaded));
+    }
 }

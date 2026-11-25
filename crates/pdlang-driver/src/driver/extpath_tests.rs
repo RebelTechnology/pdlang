@@ -45,12 +45,14 @@ fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_libra
                 h
             );
             assert!(
-                h.contains("A class loaded from --ext-path is in that library only when `sh externals/build.sh classes` lists it"),
+                h.contains(
+                    "A class loaded from --ext-path is not in that library: link its own C too"
+                ),
                 "{}",
                 h
             );
             assert!(
-                h.contains("/* The setup functions of the classes loaded from --ext-path (their own C, or libpdlang_ext.a for a class\n   externals/build.sh builds). */"),
+                h.contains("/* The setup functions of the classes loaded from --ext-path (their own C). */"),
                 "{}",
                 h
             );

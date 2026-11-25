@@ -4,10 +4,7 @@
 //! nothing in this crate's lowering reads.
 
 use super::*;
-use crate::control::{
-    check_lowered_classes, is_lowered_external, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_EXTERNALS,
-    PD_LOWERED_MIXED_EXTERNALS,
-};
+use crate::control::{check_lowered_classes, is_lowered_external};
 use crate::pdparse::CompatMode;
 
 /// The descriptor `harness/ext_descgen.py` writes for Pd's `extra/loop~/loop~.c`.
@@ -44,47 +41,39 @@ fn the_built_in_classes_are_the_three_of_pds_extra_directory() {
     }
 }
 
-/// The harness-facing lists of `classes.rs` are the kinds derived over the descriptors of `externals/descriptors/`,
-/// parsed from the repository at test time and not registered. The lists and this test leave the core together with
-/// the cyclone descriptors.
+/// `externals/descriptors/` holds exactly the embedded descriptors, byte for byte, and each derives the kind the
+/// class's lets give it: `bob~` and `lrshift~` units, `choice` a call target. The directory is read from the
+/// repository at test time and not registered.
 #[test]
-fn the_derived_kinds_of_the_repositorys_descriptors_are_the_three_lists() {
+fn the_repositorys_descriptors_are_the_embedded_ones_and_their_kinds() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors");
-    let mut parsed = Vec::new();
-    for e in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {}", dir.display(), e)) {
-        let p = e.unwrap().path();
-        if p.extension().and_then(|x| x.to_str()) == Some("desc") {
-            let text = std::fs::read_to_string(&p).unwrap();
-            parsed
-                .push(parse_descriptor(&text).unwrap_or_else(|e| panic!("{}: {}", p.display(), e)));
-        }
-    }
-    // a lowered class is in one of the lists; a descriptor of a class the lowering does not build (one that sends
-    // from `perform`, or a mixed one with a signal outlet and a clock) is in none
-    let listed =
-        |n: &str| PD_LOWERED_EXTERNALS.contains(&n) || PD_LOWERED_CONTROL_EXTERNALS.contains(&n);
-    let mut units = Vec::new();
-    let mut controls = Vec::new();
-    let mut mixed = Vec::new();
-    for c in parsed.iter().filter(|c| listed(&c.name)) {
-        match c.kind() {
-            Ok(ExtKind::Unit) => units.push(c.name.as_str()),
-            Ok(ExtKind::Mixed) => {
-                units.push(c.name.as_str());
-                mixed.push(c.name.as_str());
-            }
-            Ok(ExtKind::Control) => controls.push(c.name.as_str()),
-            Err(e) => panic!("a built-in class the lowering cannot build: {}", e),
-        }
-    }
-    fn sorted<'a>(v: &[&'a str]) -> Vec<&'a str> {
-        let mut v = v.to_vec();
-        v.sort_unstable();
-        v
-    }
-    assert_eq!(sorted(&units), sorted(&PD_LOWERED_EXTERNALS));
-    assert_eq!(sorted(&controls), sorted(&PD_LOWERED_CONTROL_EXTERNALS));
-    assert_eq!(sorted(&mixed), sorted(&PD_LOWERED_MIXED_EXTERNALS));
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{}: {}", dir.display(), e))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("desc"))
+        .collect();
+    files.sort();
+    let texts: Vec<String> = files
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect();
+    assert_eq!(texts, DESCRIPTORS.to_vec());
+    let kinds: Vec<(String, ExtKind)> = texts
+        .iter()
+        .map(|t| {
+            let c = parse_descriptor(t).unwrap();
+            let k = c.kind().unwrap_or_else(|e| panic!("{}: {}", c.name, e));
+            (c.name, k)
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            ("bob~".to_string(), ExtKind::Unit),
+            ("choice".to_string(), ExtKind::Control),
+            ("lrshift~".to_string(), ExtKind::Unit),
+        ]
+    );
 }
 
 #[test]

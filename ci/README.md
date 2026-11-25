@@ -96,10 +96,10 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 | `ctlexpr-pd`, `sigexpr-pd`, `fexpr-pd` | The expr legs vs libpd. | yes | |
 | `tabsig-pd`, `tabsig-hv`, `vanobj-pd` | The table / vanilla-object legs. | yes | |
 | `blockunit-pd` | The block-unit leg (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`) vs libpd, >= 120 dB and the held dB. | yes | ~5 s warm (debug build) |
-| `extsig` | The signal-external leg (the `PD_LOWERED_EXTERNALS` classes through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
-| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `atodb~` / `dbtoa~` / `delta~` / `phasewrap~` / `trunc~` (`p254`), `maximum~` / `minimum~` / `rdiv~` / `rminus~` / `modulo~` / `Pow~` / `downsamp~` / `Clip~` / `thresh~` / `degrade~` (`p256`), `zerox~` (`p258`), `onepole~` / `lores~` / `reson~` / `phaseshift~` / `deltaclip~` / `round~` / `cross~` / `triangle~` (`p263`), `choice` (`p259`), `avg~` (`p260`), `peakamp~` (`p261`), `acos` / `asin` / `acosh` / `asinh` / `atanh` / `cosh` / `sinh` / `rdiv` / `rminus` (`p264`), `mean` / `accum` / `peak` / `trough` (`p265`), `poltocar` / `cartopol` / `split` and the right inlet of `rdiv` / `rminus` (`p266`), `maximum` / `minimum` (`p267`), `linedrive` (`p268`), `svf~` / `scale~` / `trapezoid~` (`p269`), `change~` / `overdrive~` / `mstosamps~` / `sampstoms~` (`p271`), `scale` (`p273`) vs libpd running the real external, >= 90 dB and the held dB (expected inf); then its `extpath` sub-leg, Pd's `loop~` (`p301`) compiled from a descriptor loaded with `--ext-path`, the same bars. | yes | ~100 s warm (debug build; 625 + 12 rows) |
-| `extlib` | The C externals library (`externals/build.sh native\|wasm32\|arm <outdir>`: the shim and the 56 lowered classes): `harness/testdata/extlib-cycle258`'s `avg~` / `lrshift~` / `choice` patches render bit for bit equal natively and on wasm32 under wasmtime, an `avg~` patch links for thumbv7em, its `-emit-header` names the library; the arm library has no stdio / heap / syscall reference (`nm -u`), its shim state is below 100,000 B, the lowered classes fit the arm pools (`harness/ext_pool_check.sh`), and the shim's formatter equals `vsnprintf` (`harness/test_pdshim_fmt.c`). | yes | ~1 min warm (debug build) |
-| `cyclone-ext` | The cyclone externals library, the repo `pdlang-cyclone` mounted from `PDLANG_CYCLONE_SRC` (not part of `quick` or `full`, which never read it): fails when the mount is missing (naming `PDLANG_CYCLONE_SRC`) or its files make another git tree than `ci/cyclone.pin` (naming both); then the repo's `make check`, its `tests/signal` probes through extsig's check and its `tests/pd` rows through externals-pd's (the same bars, its `tests/baselines`) in both pd modes with `--ext-path=<repo>/descriptors` and the repo's C, and extlib's `avg~` patch linked with the repo's library and the shim alone bit for bit as with `libpdlang_ext.a` (below). Run it as `PDLANG_CYCLONE_SRC="$(realpath ../pdlang-cyclone)" bash ci/gate.sh cyclone-ext`. | yes | not timed here |
+| `extsig` | The signal-external leg (Pd's extra/ classes the compiler embeds, through the shim) vs the shim-hosted run of the same C, >= 120 dB (expected inf). | yes | ~7 s warm (debug build) |
+| `externals-pd` | `lrshift~` (`p251`), `bob~` (`p252`), `choice` (`p259`) vs libpd running the real external, >= 90 dB and the held dB (expected inf); then its `extpath` sub-leg, Pd's `loop~` (`p301`) compiled from a descriptor loaded with `--ext-path`, the same bars. | yes | not timed here (40 + 12 rows) |
+| `extlib` | The C externals library (`externals/build.sh native\|wasm32\|arm <outdir>`: the shim and the 3 built-in classes): `harness/testdata/extlib-cycle258`'s `lrshift~` / `choice` patches render bit for bit equal natively and on wasm32 under wasmtime, an `lrshift~` patch links for thumbv7em, its `-emit-header` names the library; the arm library has no stdio / heap / syscall reference (`nm -u`), its shim state is below 100,000 B, the lowered classes fit the arm pools (`harness/ext_pool_check.sh`), and the shim's formatter equals `vsnprintf` (`harness/test_pdshim_fmt.c`). | yes | ~1 min warm (debug build) |
+| `cyclone-ext` | The cyclone externals library, the repo `pdlang-cyclone` mounted from `PDLANG_CYCLONE_SRC` (not part of `quick` or `full`, which never read it): fails when the mount is missing (naming `PDLANG_CYCLONE_SRC`) or its files make another git tree than `ci/cyclone.pin` (naming both); then the repo's `make check`, its `tests/signal` probes through extsig's check and its `tests/pd` rows through externals-pd's (the same bars, its `tests/baselines`) in both pd modes with `--ext-path=<repo>/descriptors` and the repo's C, and its `tests/lib` patches linked with the repo's library and the shim alone, native == wasm32 bit for bit, one linked for thumbv7em (below). Run it as `PDLANG_CYCLONE_SRC="$(realpath ../pdlang-cyclone)" bash ci/gate.sh cyclone-ext`. | yes | not timed here |
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each probe, OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the kernel or patch-level limits; fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. | yes | ~100 s warm |
 | `midivec [midi_vectors.py args]` | MIDI host input and output vs hvcc. | yes | ~55 s |
@@ -249,9 +249,9 @@ In order, each leg failing the tier:
   reported as `improved`; raise the list by hand, never to hide a fall. `BLOCKUNIT_PD_BASELINES`
   replaces the lists' directory, for testing the check (pass it inside the container:
   `ci/container.sh run env BLOCKUNIT_PD_BASELINES=<dir> bash ci/run.sh blockunit-pd`).
-- **extsig**: the C externals the lowering builds as signal units (the classes of `PD_LOWERED_EXTERNALS`,
-  `crates/pdlang-control/src/control/classes.rs`; `crates/pdlang-codegen/src/lower/unit/ext.rs`) on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~`, the `p250_*.pd` files
-  for `bob~`, the `p253_*.pd` files for `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` and the `p255_*.pd` files for `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` (creation arguments that are an inlet's scalar), the `p257_*.pd` files for `zerox~` (its two signal outlets, each alone and both) and for a patch holding 18 of the lowered classes, and the `p262_*.pd` files for `onepole~` `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` (creation arguments, none, a signal or a float into the other inlets, a source that stops, `cross~` at each outlet, two or three in series, two refused methods), the `p270_*.pd` files for `svf~` (each of its four outlets) `scale~` `trapezoid~` (the same shapes, three in series), the `p272_*.pd` files for `change~` `overdrive~` `mstosamps~` `sampstoms~` (creation arguments, none, `overdrive~`'s drive as a signal and as a float, `noise~` `osc~` and `phasor~` sources, a source that stops, two in series) and for the `_zz` patches that between them hold every lowered class: `p262_zz_all29_classes.pd` (the file keeps its name) the 31 units and `choice`, `p272_zz_four_float_method_classes.pd` the other four (35 classes do not fit the shim's 32), and `p262_zzz_control_classes.pd` the 21 control classes (one box each, compiled and linked with no signal reference, so only its dry channel is audible); each `_zz` patch must stay within the shim's 32 instances, 32 classes and 64 inlets / outlets (the check refuses one that does not), and `harness/ext_signal_check.py --self-test` (run first) checks that leaving a `_zz` patch out makes the check name the classes it alone holds, at least 8 per prefix), in libpd and pdlang mode.
+- **extsig**: the C externals the compiler embeds (Pd's extra/ classes, `harness/ext_descgen.py` `MANIFEST` by kind;
+  `crates/pdlang-codegen/src/lower/unit/ext.rs`) on `harness/testdata/externals-signal` (`EXTSIG_PROBES`, the `p249_*.pd` files for `lrshift~`, the `p250_*.pd` files
+  for `bob~`, and the `_zz` patches that between them hold every lowered class: `p249_zz_core_units.pd` the two units and `p250_zzz_core_control.pd` `choice` (compiled and linked with no signal reference, so only its dry channel is audible); an externals library's probes are `cyclone-ext`'s; each `_zz` patch must stay within the shim's 32 instances, 32 classes and 64 inlets / outlets (the check refuses one that does not), and `harness/ext_signal_check.py --self-test` (run first) checks that leaving a `_zz` patch out makes the check name the classes it alone holds, at least 8 per prefix), in libpd and pdlang mode.
   `harness/ext_signal_check.py` compiles each probe, links the object with `harness/pdlang_param_shim.c`,
   `externals/shim/pdshim.c` and the external's own C, and compares its render with the shim-hosted run of the same C
   (`harness/ext_descgen_driver.c`) on the input pdlang renders for the probe with the external replaced by `*~ 1`. Every row
@@ -259,129 +259,23 @@ In order, each leg failing the tier:
   libpd (`lrshift~` with a shift of 64 or more in magnitude is silent by its own definition: such a row is audible
   through its dry channel). It needs no baseline file: a row below inf dB is a defect.
 - **The descriptors of extsig, externals-pd and extlib.** The compiler embeds only Pd's `extra/` descriptors (`bob~`,
-  `choice`, `lrshift~`); every compile of the three legs reads the cyclone ones with `--ext-path=externals/descriptors`
-  (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the three built-in ones there leaving those
-  classes built in (`docs/DESIGN-externals.md` 2.10). The `extpath` sub-leg reads its own directory instead.
+  `choice`, `lrshift~`), which `externals/descriptors/` holds; every compile of the three legs passes
+  `--ext-path=externals/descriptors` (`EXT_CORE_DESCRIPTORS` in `ci/run.sh` replaces the directory), the copies of the
+  built-in ones there leaving those classes built in (`docs/DESIGN-externals.md` 2.10). The `extpath` sub-leg reads its own directory instead.
 - **externals-pd**: the same C externals as `extsig` against libpd running the real external, in libpd and pdlang mode, on
   `harness/testdata/externals-pd/probes` (`EXTERNALS_PD_PROBES`; one folder per row, `<row>/<row>.pd` and an optional
   `<row>.events.txt`; `gen_probes.py` beside it writes them), at least 8 rows per prefix: `p251` is `lrshift~` (shifts 0,
   1, 16, 63, 64, 100, -5, -64, no argument, a chain of two, a host message and a `[pd sub]` sub-patch); `p252` is `bob~`
   (13 rows: cutoff / resonance floats from `[loadbang]`, a resonance of 3.9, cutoff 0 and 100000 at resonance 0, a swept
   cutoff and a swept resonance, two in series, after `lrshift~ 5`, no inlet connected, signals into all three inlets, a
-  host message, a `[pd sub]` sub-patch and an extra creation argument); `p254` is the cyclone classes `atodb~`, `dbtoa~`,
-  `delta~`, `phasewrap~` and `trunc~` (16 rows: `atodb~` of a positive `phasor~` and of an `osc~`, whose negative half is
-  a NaN; `dbtoa~` of a `phasor~` over -60..60 dB and of a `[sig~]` constant, since the class takes no float in its inlet;
-  `delta~` of a `phasor~`, `noise~` and an `osc~`; `phasewrap~` over +-7 with and without a creation argument and over
-  +-1e6; `trunc~` of an `osc~` with and without an argument; the three in series, `trunc~` after `lrshift~ 5`, a host
-  message and a `[pd sub]` sub-patch); `p256` is the cyclone classes `maximum~`, `minimum~`, `rdiv~`, `rminus~`, `modulo~`,
-  `Pow~`, `downsamp~`, `Clip~`, `thresh~` and `degrade~` (47 rows: a creation argument is the first scalar of a signal
-  inlet, so each class has its argument alone with the other inlets unconnected, no argument, a signal into the other
-  inlets, a float from a `[loadbang]` message box into an inlet after an argument and the same from a host message
-  mid-run, `noise~` sources, a divisor or modulus of 0, `Pow~` with a negative base, `downsamp~ 0` and `1000`, `degrade~`
-  with 1 and 32 bits and a rate past 1, `Clip~` with reversed bounds, two classes in series, a unit after `lrshift~ 5`, a
-  host message driving the source and a `[pd sub]` sub-patch; no row sends a float into a main inlet, where a class with no
-  float method posts Pd's `no method for 'float'`, a difference in `docs/DESIGN-compat.md`); `p258` is the cyclone class
-  `zerox~` (21 rows, one signal inlet and two signal outlets: outlet 0 is the number of sign changes in the block, on every
-  sample of it, and outlet 1 is the creation argument's volume, 1 when it is absent or 0, on the sample of each sign
-  change. An `osc~` and a `noise~` source with no argument, `0.5`, `-2` and `0`, outlet 1 alone on `dac~`'s right with the
-  dry source on its left; outlet 0 alone; both outlets, outlet 0 on the left and outlet 1 on the right with no dry
-  channel; a `phasor~` minus 0.5, whose first sample is below 0 and so a sign change; a `phasor~` that stays positive
-  and a `[sig~ 0]`, which have none; after `delta~`, before `trunc~`, behind `lrshift~ 5`, a host message driving the
-  source's frequency and a `[pd sub]` sub-patch with two `outlet~`; no row sends a float into the inlet, where Pd drops
-  `no method for 'float'` and pdlang takes a constant signal, and none sends `set`, which the lowering refuses); `p259` is
+  host message, a `[pd sub]` sub-patch and an extra creation argument); `p259` is
   `choice` (15 rows, a control-only class the image's libpd carries, so no setup is linked in: the queue calls its methods and
   its outlet runs the downstream at once. Each row's wet channel is `osc~ 330` times a `sig~` of the last index plus 1.5 times
   0.25: three `add`s (one short list) then lists, no template, `clear`, `print` (its posts are lines in the trace, line-exact),
   `choice 1` and the same list repeated, two boxes, a bang and floats, a `[metro]` counter through `[pack]` and through a
   message box, the outlet into two `[print]`s in both orders and with a `[del]` chain between them in both orders, and host
-  floats into the inlet; the heap cap has no row, libpd has none: `harness/testdata/externals-pd/heapcap`); `p260` is the
-  cyclone class `avg~` (16 rows, a unit with no signal outlet and the target of a `bang`: the mean of `|x|` over the blocks
-  since the last bang goes out of its float outlet into a `[print]` and a `[sig~]` on `dac~`'s right, beside the dry source.
-  A `[loadbang]` -> `[del]` bang after some ticks on an `osc~` and a `phasor~`, a `[metro]` counter, a bang on a fresh
-  instance and two bangs in one tick, a sawtooth that changes sign, a source stopped by a message, two boxes, the outlet
-  into two `[print]`s in both orders and through `[t b]` -> `[del]` chains in both orders, beside `lrshift~`, beside
-  `choice` and `lrshift~` in one patch, a host float turned into a bang by `[t b]`, and no signal into the inlet; no row
-  sends a float into the signal inlet); `p261` is `peakamp~` (18 rows, the same and a clock: its `perform` sets the clock,
-  whose callback sends the peak of `|x|` out of its float outlet at the next tick start, before that tick's signal. Waits 0
-  (a `[metro]` bang), 10, 100, 1 (a clock every tick) and 7.3, a negative source, `ft1` from message boxes and from the host,
-  a bang between two clock outputs, a source stopped by a message, two boxes, the outlet into two `[print]`s in both orders
-  and through `[t b]` -> `[del]` chains in both orders, beside `avg~` and `choice`, and a host bang and a host `ft1` at a
-  tick start where the clock is due: the host message runs first); `p263` is the cyclone audio classes `onepole~`, `lores~`,
-  `reson~`, `phaseshift~`, `deltaclip~`, `round~`, `cross~` and `triangle~` (54 rows; every inlet after the main one is a
-  signal inlet whose scalar a creation argument sets: the arguments alone, no argument, a signal into the other inlets over
-  the argument (a swept cutoff, frequency, bound, step or peak), a float from a `[loadbang]` message box and from a host
-  message mid-run (`onepole~`'s cutoff over 0, a negative value, 20 and 100000), `noise~`, `osc~` and `phasor~` sources, a
-  source that stops (a `line~` gate ramping to 0), `cross~` at its low outlet, its high outlet and both, two or three
-  classes in series, a unit after `lrshift~ 5`, a host message driving the source and a `[pd sub]` sub-patch; no row sends
-  a float into a main inlet, a message that is not a float, or a symbol creation argument); `p264` is the cyclone control
-  classes `acos`, `asin`, `acosh`, `asinh`, `atanh`, `cosh`, `sinh`, `rdiv` and `rminus` (101 rows; each takes `bang` and
-  `float` and sends one float: the creation argument and a bang, no argument and a bang, a stream in the domain, the edges
-  (past +-1 for `acos`, `asin` and `atanh`, below 1 for `acosh`, `cosh` and `sinh` of 100, a divisor of 0, -0 and 1e-40), a
-  bang after floats, a `[metro]` counter, two boxes with different arguments, a class feeding another, a host float mid-run
-  (through a `[t f]` for `rdiv` and `rminus`, whose right inlet a list would set), a `[pd sub]` with `inlet` / `outlet`, a list
-  of floats and, for `rdiv` and `rminus`, an argument of 0 and the left operand held across bangs. Every box has a `[print]`,
-  and the wet channel is `osc~ 330` times a `sig~` of the last value, clipped by `[max -1]` / `[min 1]`: a row that can send a
-  NaN reads a constant instead, because pdlang's control `[max]` / `[min]` pass a NaN where Pd's send the bound. NaN and
-  infinity print the same in both); `p265` is the cyclone control classes `mean`, `accum`, `peak` and `trough` (62 rows: 14,
-  16, 16 and 16; several outlets or inlets, so every outlet has a `[print]` and the order the external sends in is in the
-  trace: `peak` and `trough` send out of outlet 2, then 1, then 0 when a float beats the value, `mean` the count out of
-  outlet 1 and then the mean out of outlet 0): the creation argument, none and a negative one, a stream that always, never
-  and sometimes beats the value (equal values do not), `ft1` into inlet 1 and as a message then a bang, a bang first, a second
-  creation atom, `accum`'s `set` / `ft1` / `ft2` from message boxes into inlets 1 and 2, `mean`'s `clear`, lists, an empty
-  list, a list then floats and an extra argument, a `[metro]` counter into a main and into a right inlet (through `[t b f]`), a
-  host float (through a `[t f]` for `accum`, `peak` and `trough`, whose second inlet a list would set), a `[pd sub]` with an
-  `outlet` for each outlet, one class feeding another and two boxes of one class; the ears are the `p264` ones, fed by outlet 0;
-  `p266` is `poltocar`, `cartopol` and `split` and the right inlet of `rdiv` and `rminus` (64 rows: 14, 14, 16, 10 and 10; a
-  message into a `floatinlet_new` inlet writes the object's slot, runs no method and sends nothing, in libpd and pdlang mode):
-  the right inlet written (a float, `float x`, `list x`) and then the left inlet fed with a float or a bang, `split`'s
-  arguments (none, one, two, swapped) and its bounds written by inlets 1 and 2 (a minimum above the maximum too), a float on,
-  below and above each bound, negative and fractional floats, a `[metro]` counter, a host float straight from `[r]` into a
-  right inlet (no `[t f]`) and into the main inlet (through `[t f]`), a `[pd sub]` with an `inlet` for each inlet, one class
-  feeding another and two boxes of one class; `poltocar` and `cartopol` send out of outlet 1 and then outlet 0, and `split`
-  feeds the ears from both outlets. No row makes Pd post an error (a bang, a symbol or a list of two floats into a float
-  inlet, a bang into `split`): the drop is a unit test of the control crate (`ext_q_tests.rs`);
-  `p267` is `maximum` and `minimum` (38 rows, 19 each; the index goes out of outlet 1 and then the value out of outlet 0, which
-  a `[print]` on each outlet puts in the trace): the creation argument (none, positive, negative), a float stream above, on and
-  below the test value, a bang before, in and after a stream, lists of 2, 3 and 8 floats, of one and none, a tie, floats after a
-  list (the test value is its second largest), the right inlet written (a float, `float x`, `list x`) and then floats or a
-  bang, lists of 64, 65, 128 and 256 floats with the extreme at the first, a middle and the last index (the shim's call buffer
-  holds 256 floats; a longer list does nothing in Pd and is refused at build time, a unit test of the control crate), two
-  boxes with different arguments, a host float into the main inlet (through `[t f]` and straight from `[r]`) and into the
-  right inlet, a `[pd sub]`, a `[metro]` counter and one class feeding the other;
-  `p268` is `linedrive` (24 rows; a float into the main inlet sends the list `[value delay]` out of outlet 0, which a `[print]`
-  puts in the trace whole, or an `[unpack f f]` with a `[print]` on each outlet): the creation argument (none, `10 20`
-  exponential, `10 20 1` linear, `10 20 1.5 5`, a negative maximum input, a negative maximum output, a maximum input of 0,
-  curves of 0.5, 1.0000001 and 1.001), floats above, on and below the maximum input and at minus it, 1e-20 either side of 0, large
-  floats, the right inlet written (a float, `float x`, `list x`) before the floats, a list of one float, two boxes, a host float
-  into the main inlet (through `[t f]`) and into the right inlet, a `[pd sub]`, a `[metro]` counter, the list into `[pack f f]`,
-  `[+ 1]`, `[route 5]`, `[line]` and `[t f f]`, and one `linedrive` feeding another through `[unpack f f]`. No row sends a
-  bang (Pd posts an error) or a list of two floats (refused at build time, a unit test of the control crate).
-  `p269` is `svf~`, `scale~` and `trapezoid~` (55 rows; every inlet after the main one is a signal inlet whose scalar a
-  creation argument sets, and `svf~` has four signal outlets): the arguments alone with the other inlets unconnected, no
-  argument, a signal into the other inlets over the argument, a float from a `[loadbang]` message box and from a host message
-  mid-run, `noise~`, `osc~` and `phasor~` sources, a source that stops, each `svf~` outlet alone and all four, a Q of 0.05, 0.8
-  and 0.95 and a frequency of 0, below 0 and past the Nyquist frequency, `scale~` at exponent 1, 2, 3, 0.5, 1.5, 0 and below 0
-  with the input ranges reversed and the input past both ends of its range, `trapezoid~` with equal fractions, `0 1`, `1 0`,
-  reversed, past the unit interval and the defaults, each after `lrshift~ 5`, in series and inside a `[pd sub]`. No row sends
-  a float into the main inlet of `svf~` or `scale~` (`float-main-inlet`), a method or a symbol creation argument (refused).
-  `p271` is `change~`, `overdrive~`, `mstosamps~` and `sampstoms~` (37 rows; the main inlet has a float method, so only the
-  signal path runs and no row sends anything into it; `mstosamps~` and `sampstoms~` have a control outlet nothing reads):
-  `change~` on a rising, falling, wrapping, noise and constant source, `overdrive~` with a drive of 0 (the default), 0.5, 3,
-  a negative one and 1.5, an input in range and past +-1, its drive as a signal, as a `[loadbang]` float and as a host message
-  mid-run, `mstosamps~` and `sampstoms~` on `osc~`, `noise~` and `phasor~` with a `*~` scaling the 48-fold output into range,
-  each after `lrshift~ 5` and inside a `[pd sub]`, a source that stops, a host message setting the source's frequency
-  (`change~`), and two classes in series.
-  `p273` is `scale` (32 rows; a float or a list of one float into the main inlet is scaled and sent out of outlet 0 as a
-  list of one, which a `[print]` puts in the trace like a float and the ears read as one; a bang before any input sends a
-  float, after one a list): the creation argument (none, `0 10 0 100`, exponents 2, 0.5, 0, below 0, 1.0000001 and 2.5, a
-  reversed output range with and without an exponent, a reversed input range, `3 13 100 200`, `5 5 0 1` with exponent 1 and 2:
-  NaN at the input minimum and infinities beside it), floats beyond the range either side, at its minimum and 1e-20 either
-  side of 0, large floats, a bang before and after an input, `list x`, `float x` and an empty list, the five right inlets
-  written (a float, `float x`, `list x`; the exponent at run time) before floats and a bang, two boxes, a host float into
-  the main inlet (through `[t f]`) and into the maximum output, a `[pd sub]`, a `[metro]` counter, the list into `[unpack f]`,
-  `[pack f f]`, `[+ 1]`, `[route 5]`, `[line]` and `[t f f]`, and one `scale` feeding another. No row sends a list of two or
-  more floats, the `classic` message, a symbol or a symbol creation argument (`@classic`): each is refused at build time, a
-  unit test of the control crate.
+  floats into the inlet; the heap cap has no row, libpd has none: `harness/testdata/externals-pd/heapcap`). The rows of an
+  externals library (cyclone's: the pdlang-cyclone repo's `tests/pd`) are `cyclone-ext`'s.
   The pdlang side's C of a class `libpd.a` also
   defines is built with the flags `libpd.a` was built with (`-O3 -ffast-math`): `bob~` is a double-precision solver, and
   an IEEE build of the same source differs from the fast-math one in the last bits, 160 to 186 dB on most rows and 11.8 dB
@@ -392,18 +286,13 @@ In order, each leg failing the tier:
   (`EXTERNALS_PD_BAR`) and not below the dB `harness/baselines/externals-pd-<mode>.txt` holds for it (`inf` held: inf).
   The expected result is inf, since the compiled unit calls the external's own C; a row below inf dB is a defect or a
   deviation row in `docs/DESIGN-compat.md`. `harness/plibpd.py` links the pdlang side with `externals/shim/pdshim.c` and the
-  C of each `<class>_setup` the object imports. `lrshift~`, `bob~` and `choice` exist in the image's libpd; the five `p254`
-  classes do not (`nm -g --defined-only /opt/libpd/lib/libpd.a` defines only `bob_tilde_setup` and `lrshift_tilde_setup` of
-  the seven, and none of the ten `p256` classes' setups nor `zerox_tilde_setup`). The environment variable `PDLANG_EXT_SETUPS` (`<setup>=<source.c>`
-  items, a relative source relative to the repo root) links a class libpd lacks into `pd_io_driver` and calls its setup after
-  `libpd_init()`, with the driver's console hook dropping what those calls post (cyclone's setup-time deprecation errors: `Clip~`
-  and `Pow~` post two each, `maximum~` and `minimum~` one, 6 lines; pdlang runs no setup, and a post made by object creation,
-  a method or the DSP is kept); `PDLANG_KEEP_SETUP_POSTS=1` in the driver's environment keeps them, to see what the window
-  drops (every row's trace then differs by those lines). The leg sets it itself
-  (`externals_pd_setups` in `ci/run.sh`): for each class a probe creates whose descriptor names a cyclone library, the
-  descriptor's `setup` symbol and `externals/src/cyclone/<file>` of its `library` line (`externals/src/cyclone/control/<file>`
-  for a control class: `rdiv.c` is both the audio `rdiv~`'s and the control `rdiv`'s file name). A value the caller exported
-  replaces the computed one, e.g. `ci/container.sh run env PDLANG_EXT_SETUPS=avg_tilde_setup=externals/src/cyclone/avg.c ...`. `EXTERNALS_PD_BASELINES`
+  C of each `<class>_setup` the object imports. `lrshift~`, `bob~` and `choice` exist in the image's libpd, so the leg links
+  no setup into the driver. The environment variable `PDLANG_EXT_SETUPS` (`<setup>=<source.c>` items, a relative source
+  relative to the repo root) links a class libpd lacks into `pd_io_driver` and calls its setup after `libpd_init()`, with
+  the driver's console hook dropping what those calls post (pdlang runs no setup, and a post made by object creation, a
+  method or the DSP is kept); `PDLANG_KEEP_SETUP_POSTS=1` in the driver's environment keeps them, to see what the window
+  drops. `cyclone-ext` sets it from its repo's manifest; a value exported for `externals-pd` is used for that leg's call
+  only. `EXTERNALS_PD_BASELINES`
   replaces the lists' directory and `EXTERNALS_PD_PROBES` the probe dirs, for testing the check (pass them inside the container:
   `ci/container.sh run env EXTERNALS_PD_BASELINES=<dir> bash ci/run.sh externals-pd`). A row below the dB its list holds,
   an unlisted row and a row that is silent each fail with `FELL`, `UNLISTED` and `NOT AUDIBLE OR IN ERROR`. Every row of the
@@ -418,8 +307,8 @@ In order, each leg failing the tier:
   `loop~` itself, so no setup is linked into the driver. The same check as above, against the lists
   `harness/testdata/extpath-cycle287/extpath-<mode>.txt` (`EXTPATH_BASELINES` replaces their directory); every row is inf.
   It prints `extpath: PASS (...)`.
-- **extlib**: `externals/build.sh` for `native`, `wasm32` and `arm` (the shim and every class of `PD_LOWERED_EXTERNALS` and
-  `PD_LOWERED_CONTROL_EXTERNALS`, checked against `classes.rs`; the build exits 1 and names a class that does not compile for
+- **extlib**: `externals/build.sh` for `native`, `wasm32` and `arm` (the shim and every built-in class, `build.sh classes`
+  checked against the descriptors of `externals/descriptors/`; the build exits 1 and names a class that does not compile for
   the target). The leg then checks four things of the library itself: `harness/test_pdshim_fmt.c` (compiled with the host `gcc`;
   it includes `pdshim.c` under `-DPDSHIM_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
   on the formats of the shim and the classes, integers, strings and doubles, and `pdlang_ext_set_heap` past the pool must post
@@ -433,17 +322,16 @@ In order, each leg failing the tier:
   `pool | measured | arm value | headroom` and failing with a line that names a pool past its value; `--self-test` (also run
   by the leg) lowers each value to one below the use and doctors a class size to 900, and must fail naming the pool. The arm
   shim is
-  compiled with `-Werror` (`build.sh arm`), which makes GCC's `va_arg` type-promotion warning a build failure. Then each patch of `harness/testdata/extlib-cycle258` (`EXTLIB_PROBES`; at least 4: `avg~` and `lrshift~`
+  compiled with `-Werror` (`build.sh arm`), which makes GCC's `va_arg` type-promotion warning a build failure. Then each patch of `harness/testdata/extlib-cycle258` (`EXTLIB_PROBES`; at least 4: `lrshift~`
   driven from `phasor~` / `noise~` / `sig~`, and a `choice` patch whose heap fills) is compiled with `-fcompat=pdlang`, linked
   with the library and rendered natively (`harness/pdlang_ctx_shim.c`) and on wasm32 under wasmtime
   (`harness/pdlang_ctx_shim_wasm.c`, built with `-DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK`: a ctx with externals runs blocks of a
   multiple of 64 frames, which the shim's default 480 is not). The two renders must be equal bit for bit with both channels
   audible and the same print lines; the `choice` patch must post on wasm32, which proves the shim's `longjmp` exit runs
   there (`docs/TOOLCHAIN.md`: the wasm32 flags). The native patch is built with `-march=x86-64`, because a fused multiply-add
-  on the host CPU would round the patch's own code differently from wasm32. The `avg~` patch is compiled for thumbv7em with
-  `-fmath=host -fprecision=single` and linked with `arm-none-eabi-gcc` (not run: D16; its sizes are in
-  `docs/OWL-PROFILING.md` section 11), and the header written for it must name `libpdlang_ext.a` and compile as C. The same
-  patch compiled without `--ext-path` must be refused as `unknown object class 'avg~'`: the compiler embeds no cyclone class.
+  on the host CPU would round the patch's own code differently from wasm32. An `lrshift~` patch is compiled for thumbv7em with
+  `-fmath=host -fprecision=single` and linked with `arm-none-eabi-gcc` (not run: D16), and the header written for it must
+  name `libpdlang_ext.a` and compile as C.
 - **cyclone-ext** (not a leg of `full`): the cyclone externals library kept in its own repo, `pdlang-cyclone`
   (`docs/DESIGN-externals.md` 2.10). `ci/container.sh` mounts `PDLANG_CYCLONE_SRC` read-only at `C_CYCLONE`; without it the leg
   fails with `cyclone-ext: the cyclone externals repo is not mounted: set PDLANG_CYCLONE_SRC ...`. The git tree of the mount's
@@ -456,11 +344,14 @@ In order, each leg failing the tier:
   `tests/pd` rows (leg name `ext-pd`: >= 90 dB vs libpd running the real external, a line-exact trace, not below the dB of its
   `tests/baselines/ext-pd-<mode>.txt`, at least 8 rows per prefix), the oracle driver linking the setups of the classes the
   rows create (`PDLANG_EXT_SETUPS`, from the repo's manifest) and both sides compiling the repo's C (`PDLANG_EXT_SRC`,
-  `PDLANG_EXT_INC`: `harness/plibpd.py`); every compile of both checks reads `--ext-path=<repo>/descriptors`. Last,
-  `pextlib_a_avg_phasor.pd` compiled with `--ext-path=<repo>/descriptors` (its `-emit-header` must name `avg~` as loaded
-  from `--ext-path`, which only the repo's descriptor can be: the compiler embeds no cyclone class) and linked with the
-  repo's `libpdlang_cyclone.a` and `externals/build.sh native <dir> --shim-only`'s `libpdlang_shim.a` must render the same
-  bits as its build against `libpdlang_ext.a` (compiled with `--ext-path=externals/descriptors`).
+  `PDLANG_EXT_INC`: `harness/plibpd.py`); every compile of both checks reads `--ext-path=<repo>/descriptors`. Last, each
+  patch of the repo's `tests/lib` (`avg~` from `phasor~` and `noise~`) compiled with `--ext-path=<repo>/descriptors`, linked
+  with the repo's `libpdlang_cyclone.a` and `externals/build.sh <target> <dir> --shim-only`'s `libpdlang_shim.a`, must render
+  natively and on wasm32 under wasmtime the same bits, both channels audible, with the same print lines (extlib's check);
+  the `avg~` patch compiled without `--ext-path` must be refused as `unknown object class 'avg~'` (the compiler embeds no
+  cyclone class), and with it, for thumbv7em with the OWL flags, must link with the repo's arm library and the arm shim,
+  its `-emit-header` naming `avg~` as loaded from `--ext-path`. The repo's `make check` also runs its census
+  (`census/ext_census.py`, `docs/EXTERNALS.md` there) and its classes through the shim (`census/test_classes.py`).
 - **vanilla-inv**: `harness/forms/vanilla.py --check` creates every box of
   `harness/forms/vanilla-0.56-5.tsv` in libpd and compiles a probe of it with pdlang in hvcc, libpd and
   pdlang mode; fails when the row set, a Pd cell or a per-mode result differs from the tsv, when

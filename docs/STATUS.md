@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 290
+Last updated: cycle 291
 
 ## Legend
 
@@ -48,39 +48,39 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `framp~` | frequency and amplitude of each spectrum bin | subset | pd only | pd only |
 | `lrshift~` | shift the tick by N samples, a C external run by the shim | subset | pd only | pd only |
 | `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the shim | subset | via audio | — |
-| `atodb~` | amplitude to dB, floored at -999, a cyclone C external run by the shim | subset | via audio | — |
-| `dbtoa~` | dB to amplitude, a cyclone C external run by the shim | subset | via audio | — |
-| `delta~` | difference from the previous sample, kept across ticks, a cyclone C external run by the shim | subset | via audio | — |
-| `phasewrap~` | phase wrapped into the range -pi to pi, a cyclone C external run by the shim | subset | via audio | — |
-| `trunc~` | fraction dropped towards zero, a cyclone C external run by the shim | subset | via audio | — |
-| `maximum~` | the larger of the input and the second inlet's scalar (creation argument), a cyclone C external run by the shim | subset | via audio | — |
-| `minimum~` | the smaller of the input and the second inlet's scalar (creation argument), a cyclone C external run by the shim | subset | via audio | — |
-| `rdiv~` | the second inlet's scalar (creation argument) divided by the input, 0 for 0, a cyclone C external run by the shim | subset | via audio | — |
-| `rminus~` | the second inlet's scalar (creation argument) minus the input, a cyclone C external run by the shim | subset | via audio | — |
-| `modulo~` | the input modulo the second inlet's scalar (creation argument), 0 for 0, a cyclone C external run by the shim | subset | via audio | — |
-| `Pow~` | the second inlet's scalar (creation argument) to the power of the input, a cyclone C external run by the shim | subset | via audio | — |
-| `downsamp~` | sample and hold every N samples, N the creation argument (at least 1), a cyclone C external run by the shim | subset | via audio | — |
-| `Clip~` | the input limited to a low and a high bound (creation arguments), a cyclone C external run by the shim | subset | via audio | — |
-| `thresh~` | Schmitt trigger with low and high thresholds (creation arguments), a cyclone C external run by the shim | subset | via audio | — |
-| `degrade~` | sample-rate and bit-depth reduction (creation arguments, defaults 1 and 24), a cyclone C external run by the shim | subset | via audio | — |
-| `zerox~` | zero-crossing count and marker (two signal outlets, creation volume), a cyclone C external run by the shim | subset | via audio | — |
-| `avg~` | mean of the input's absolute value since the last `bang`, a float out, a cyclone C external run by the shim | subset | pd only | pd only |
-| `peakamp~` | peak of the input's absolute value, a float out on a clock or a `bang`, a cyclone C external run by the shim | subset | pd only | pd only |
-| `onepole~` | one-pole low-pass, cutoff in Hz (argument or signal), a cyclone C external run by the shim | subset | via audio | — |
-| `lores~` | resonant low-pass, cutoff signal and resonance, a cyclone C external run by the shim | subset | via audio | — |
-| `reson~` | resonant band-pass, gain, centre frequency and Q, a cyclone C external run by the shim | subset | via audio | — |
-| `phaseshift~` | allpass phase shifter at a frequency and Q, a cyclone C external run by the shim | subset | via audio | — |
-| `deltaclip~` | limits the change from the previous sample between two bounds, a cyclone C external run by the shim | subset | via audio | — |
-| `round~` | rounds to the nearest multiple of its argument, a cyclone C external run by the shim | subset | via audio | — |
-| `cross~` | two-way crossover, low and high outlets at a cutoff, a cyclone C external run by the shim | subset | via audio | — |
-| `triangle~` | triangle wave from a 0 to 1 phase ramp, the peak position a scalar, a cyclone C external run by the shim | subset | via audio | — |
-| `svf~` | state-variable filter, four signal outlets (low, high, band, notch), a cyclone C external run by the shim | subset | via audio | — |
-| `scale~` | maps an input range onto an output range through an exponent, a cyclone C external run by the shim | subset | via audio | — |
-| `trapezoid~` | trapezoid wave from a 0 to 1 phase ramp, rise and fall fractions as scalars, a cyclone C external run by the shim | subset | via audio | — |
-| `change~` | +1, -1 or 0 for a rise, fall or no change, a cyclone C external run by the shim; a float into the main inlet is refused | subset | via audio | — |
-| `overdrive~` | soft clip by a drive (argument or signal), a cyclone C external run by the shim; a float into the main inlet refused | subset | via audio | — |
-| `mstosamps~` | milliseconds to samples, a cyclone C external run by the shim; a main-inlet float and the control outlet refused | subset | via audio | — |
-| `sampstoms~` | samples to milliseconds, a cyclone C external run by the shim; a main-inlet float and the control outlet refused | subset | via audio | — |
+| `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | subset | via audio | — |
+| `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | subset | via audio | — |
+| `delta~` | difference from the previous sample, kept across ticks, cyclone's C via --ext-path | subset | via audio | — |
+| `phasewrap~` | phase wrapped into the range -pi to pi, cyclone's C via --ext-path | subset | via audio | — |
+| `trunc~` | fraction dropped towards zero, cyclone's C via --ext-path | subset | via audio | — |
+| `maximum~` | the larger of the input and the second inlet's scalar (creation argument), cyclone's C via --ext-path | subset | via audio | — |
+| `minimum~` | the smaller of the input and the second inlet's scalar (creation argument), cyclone's C via --ext-path | subset | via audio | — |
+| `rdiv~` | the second inlet's scalar (creation argument) divided by the input, 0 for 0, cyclone's C via --ext-path | subset | via audio | — |
+| `rminus~` | the second inlet's scalar (creation argument) minus the input, cyclone's C via --ext-path | subset | via audio | — |
+| `modulo~` | the input modulo the second inlet's scalar (creation argument), 0 for 0, cyclone's C via --ext-path | subset | via audio | — |
+| `Pow~` | the second inlet's scalar (creation argument) to the power of the input, cyclone's C via --ext-path | subset | via audio | — |
+| `downsamp~` | sample and hold every N samples, N the creation argument (at least 1), cyclone's C via --ext-path | subset | via audio | — |
+| `Clip~` | the input limited to a low and a high bound (creation arguments), cyclone's C via --ext-path | subset | via audio | — |
+| `thresh~` | Schmitt trigger with low and high thresholds (creation arguments), cyclone's C via --ext-path | subset | via audio | — |
+| `degrade~` | sample-rate and bit-depth reduction (creation arguments, defaults 1 and 24), cyclone's C via --ext-path | subset | via audio | — |
+| `zerox~` | zero-crossing count and marker (two signal outlets, creation volume), cyclone's C via --ext-path | subset | via audio | — |
+| `avg~` | mean of the input's absolute value since the last `bang`, a float out, cyclone's C via --ext-path | subset | pd only | pd only |
+| `peakamp~` | peak of the input's absolute value, a float out on a clock or a `bang`, cyclone's C via --ext-path | subset | pd only | pd only |
+| `onepole~` | one-pole low-pass, cutoff in Hz (argument or signal), cyclone's C via --ext-path | subset | via audio | — |
+| `lores~` | resonant low-pass, cutoff signal and resonance, cyclone's C via --ext-path | subset | via audio | — |
+| `reson~` | resonant band-pass, gain, centre frequency and Q, cyclone's C via --ext-path | subset | via audio | — |
+| `phaseshift~` | allpass phase shifter at a frequency and Q, cyclone's C via --ext-path | subset | via audio | — |
+| `deltaclip~` | limits the change from the previous sample between two bounds, cyclone's C via --ext-path | subset | via audio | — |
+| `round~` | rounds to the nearest multiple of its argument, cyclone's C via --ext-path | subset | via audio | — |
+| `cross~` | two-way crossover, low and high outlets at a cutoff, cyclone's C via --ext-path | subset | via audio | — |
+| `triangle~` | triangle wave from a 0 to 1 phase ramp, the peak position a scalar, cyclone's C via --ext-path | subset | via audio | — |
+| `svf~` | state-variable filter, four signal outlets (low, high, band, notch), cyclone's C via --ext-path | subset | via audio | — |
+| `scale~` | maps an input range onto an output range through an exponent, cyclone's C via --ext-path | subset | via audio | — |
+| `trapezoid~` | trapezoid wave from a 0 to 1 phase ramp, rise and fall fractions as scalars, cyclone's C via --ext-path | subset | via audio | — |
+| `change~` | +1, -1 or 0 for a rise, fall or no change, cyclone's C via --ext-path; a float into the main inlet is refused | subset | via audio | — |
+| `overdrive~` | soft clip by a drive (argument or signal), cyclone's C via --ext-path; a float into the main inlet refused | subset | via audio | — |
+| `mstosamps~` | milliseconds to samples, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | subset | via audio | — |
+| `sampstoms~` | samples to milliseconds, cyclone's C via --ext-path; a main-inlet float and the control outlet refused | subset | via audio | — |
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
@@ -149,26 +149,26 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value`/`v` | shared named float | subset | pd only | pd only |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
 | `choice` | best of the stored templates for a list, Pd's extra C run by the shim as methods on the queue | subset | pd only | pd only |
-| `acos` | arc cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `asin` | arc sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `acosh` | inverse hyperbolic cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `asinh` | inverse hyperbolic sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `atanh` | inverse hyperbolic tangent of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `cosh` | hyperbolic cosine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `sinh` | hyperbolic sine of a float, cyclone's C run by the shim as methods on the queue | subset | pd only | pd only |
-| `rdiv` | the right inlet's value (creation argument or a float into it) divided by a float, cyclone's C on the queue | subset | pd only | pd only |
-| `rminus` | the right inlet's value (creation argument or a float into it) minus a float, cyclone's C on the queue | subset | pd only | pd only |
-| `mean` | running mean of floats and lists, count and mean out, cyclone's C run by the shim on the queue | subset | pd only | pd only |
-| `accum` | running total (add, multiply, set, bang), cyclone's C run by the shim on the queue | subset | pd only | pd only |
-| `peak` | largest float so far, three outlets in the order 2, 1, 0, cyclone's C run by the shim on the queue | subset | pd only | pd only |
-| `trough` | smallest float so far, three outlets in the order 2, 1, 0, cyclone's C run by the shim on the queue | subset | pd only | pd only |
-| `poltocar` | amplitude, phase in the right inlet: sin out of outlet 1, then cos out of outlet 0, cyclone's C on the queue | subset | pd only | pd only |
-| `cartopol` | real, imaginary (right inlet): angle out of outlet 1, then magnitude out of outlet 0, cyclone's C on the queue | subset | pd only | pd only |
-| `split` | a float in [min, max] (right inlets) out of outlet 0, else outlet 1, as an int (+-2^31), cyclone's C on the queue | subset | pd only | pd only |
-| `maximum` | largest of a float or list (up to 256 floats) and the right inlet: index out of outlet 1, then value, cyclone's C | subset | pd only | pd only |
-| `minimum` | smallest of a float or list (up to 256 floats) and the right inlet: index out of outlet 1, then value, cyclone's C | subset | pd only | pd only |
-| `linedrive` | a float out as a list of 2 floats [value delay], clipped or curved to the maximum output, cyclone's C | subset | pd only | pd only |
-| `scale` | a float or bang mapped between two ranges (five right inlets, exponent), out as a list of 1, cyclone's C | subset | pd only | pd only |
+| `acos` | arc cosine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `asin` | arc sine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `acosh` | inverse hyperbolic cosine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `asinh` | inverse hyperbolic sine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `atanh` | inverse hyperbolic tangent of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `cosh` | hyperbolic cosine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `sinh` | hyperbolic sine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
+| `rdiv` | the right inlet's value (creation argument or a float into it) divided by a float, cyclone's C via --ext-path | subset | pd only | pd only |
+| `rminus` | the right inlet's value (creation argument or a float into it) minus a float, cyclone's C via --ext-path | subset | pd only | pd only |
+| `mean` | running mean of floats and lists, count and mean out, cyclone's C via --ext-path on the queue | subset | pd only | pd only |
+| `accum` | running total (add, multiply, set, bang), cyclone's C via --ext-path on the queue | subset | pd only | pd only |
+| `peak` | largest float so far, three outlets in the order 2, 1, 0, cyclone's C via --ext-path on the queue | subset | pd only | pd only |
+| `trough` | smallest float so far, three outlets in the order 2, 1, 0, cyclone's C via --ext-path on the queue | subset | pd only | pd only |
+| `poltocar` | amplitude, phase in the right inlet: sin out of outlet 1, then cos out of outlet 0, cyclone's C via --ext-path | subset | pd only | pd only |
+| `cartopol` | real, imaginary (right inlet): angle out of outlet 1, then magnitude out of outlet 0, cyclone's C via --ext-path | subset | pd only | pd only |
+| `split` | a float in [min, max] (right inlets) out of outlet 0, else outlet 1, as an int (+-2^31), cyclone's C via --ext-path | subset | pd only | pd only |
+| `maximum` | largest of a float or list (up to 256) and the right inlet: index out of 1, then value, cyclone's C via --ext-path | subset | pd only | pd only |
+| `minimum` | smallest of a float or list (up to 256) and the right inlet: index out of 1, then value, cyclone's C via --ext-path | subset | pd only | pd only |
+| `linedrive` | a float out as a list [value delay], clipped or curved to the maximum output, cyclone's C via --ext-path | subset | pd only | pd only |
+| `scale` | a float or bang mapped between two ranges (five right inlets), out as a list of 1, cyclone's C via --ext-path | subset | pd only | pd only |
 | `bang`/`b` | bang | full | trace | trace |
 | `timer` | elapsed time | subset | trace | trace |
 | `metro` | periodic bang | subset | trace | trace |
@@ -375,7 +375,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The eight fourth-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (41 rows; not libpd) | inf dB |
 | `lrshift~` as Pd's own C through the shim: 12 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
 | `bob~` as Pd's own C through the shim: 13 rows inf dB vs libpd running the real external, traces line-exact, both pd modes (leg `externals-pd`) | PASS |
-| `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`externals-pd`) | PASS |
+| `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |
 | `choice` as Pd's own C on the queue: 15 rows inf dB vs libpd, add / list / clear / print / `choice 1`, outlet order, `[delay]`, both pd modes | PASS |
 | `lrshift~`, `choice` and `avg~` in one patch: one instance numbering for the unit, the queue call and the init | PASS |
@@ -384,36 +384,36 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
-| `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
-| `mean` `accum` `peak` `trough` as cyclone's own C: 62 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
-| `poltocar` `cartopol` `split` as cyclone's own C: 44 rows inf dB vs libpd, traces line-exact, both pd modes (`externals-pd`) | PASS |
+| `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
+| `mean` `accum` `peak` `trough` as cyclone's own C: 62 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
+| `poltocar` `cartopol` `split` as cyclone's own C: 44 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
 | `maximum` `minimum` as cyclone's own C: 38 rows inf dB vs libpd, lists of up to 256 floats, traces line-exact, both pd modes | PASS |
 | `linedrive` as cyclone's own C: 24 rows inf dB vs libpd, its list of 2 floats into print, unpack, pack, +, route, line, t | PASS |
-| `scale` as cyclone's own C: 32 rows inf dB vs libpd, exponents, ranges, a bang, NaN, its list of 1 into print, unpack, pack, +, line | PASS |
+| `scale` as cyclone's own C: 33 rows inf dB vs libpd, exponents, ranges, a bang, NaN, `classic`, its list of 1 into print, unpack, pack, + | PASS |
 | A float or a list of one into a `floatinlet_new` inlet (`rdiv` `rminus` `poltocar` `cartopol` `split`) writes the object: 64 rows inf dB vs libpd | PASS |
 | The nine cyclone control classes in hvcc mode (an unknown object there); a symbol into one of them | refused |
 | `mean` `accum` `peak` `trough` in hvcc mode (an unknown object there); a list of two floats into `accum` | refused |
 | `poltocar` `cartopol` `split` in hvcc mode (an unknown object there); a list of two floats into their main inlet | refused |
 | `maximum` `minimum` in hvcc mode (an unknown object there); a message of more than 256 floats in the pd modes | refused |
 | `linedrive` in hvcc mode (an unknown object there); a list of two floats into its main inlet in the pd modes | refused |
-| `scale` in hvcc mode (an unknown object there); in the pd modes a list of two floats, `classic`, a symbol, `@classic` | refused |
+| `scale` in hvcc mode (an unknown object there); in the pd modes a list of two floats, a symbol, `@classic` | refused |
 | A patch with more than 32 C external instances or classes, or 64 inlets or outlets the shim makes, is refused at build time by name | refused |
 | The twenty-one control classes in one shim-hosted probe within the shim's tables (`extsig`, `p262_zzz_control_classes`) | PASS |
-| `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`externals-pd`) | PASS |
-| `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`externals-pd`) | PASS |
-| `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`externals-pd`) | PASS |
-| `phasewrap~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, +-7 and +-1e6, both pd modes (`externals-pd`) | PASS |
-| `trunc~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, with and without an argument, both pd modes (`externals-pd`) | PASS |
-| `maximum~` as cyclone's own C: 6 rows inf dB vs libpd running the real C, argument, signals, a float over it, both pd modes (`externals-pd`) | PASS |
-| `minimum~` as cyclone's own C: 3 rows inf dB vs libpd running the real C, argument, noise, a signal in inlet 1, both pd modes (`externals-pd`) | PASS |
-| `rdiv~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, divisor 0, no argument, both pd modes (`externals-pd`) | PASS |
-| `rminus~` as cyclone's own C: 2 rows inf dB vs libpd running the real C, an argument, a float over it, both pd modes (`externals-pd`) | PASS |
-| `modulo~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, modulus 0, a signal modulus, both pd modes (`externals-pd`) | PASS |
-| `Pow~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, a negative base, a signal base, both pd modes (`externals-pd`) | PASS |
-| `downsamp~` as cyclone's own C: 5 rows inf dB vs libpd running the real C, counts 0, 4, 1000, a signal count, both pd modes (`externals-pd`) | PASS |
-| `Clip~` as cyclone's own C: 7 rows inf dB vs libpd running the real C, reversed bounds, signals, host floats, both pd modes (`externals-pd`) | PASS |
-| `thresh~` as cyclone's own C: 5 rows inf dB vs libpd running the real C, hysteresis, noise, a host source, both pd modes (`externals-pd`) | PASS |
-| `degrade~` as cyclone's own C: 9 rows inf dB vs libpd running the real C, 1 and 32 bits, a rate past 1, signals, both pd modes (`externals-pd`) | PASS |
+| `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`cyclone-ext`) | PASS |
+| `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`cyclone-ext`) | PASS |
+| `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`cyclone-ext`) | PASS |
+| `phasewrap~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, +-7 and +-1e6, both pd modes (`cyclone-ext`) | PASS |
+| `trunc~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, with and without an argument, both pd modes (`cyclone-ext`) | PASS |
+| `maximum~` as cyclone's own C: 6 rows inf dB vs libpd running the real C, argument, signals, a float over it, both pd modes (`cyclone-ext`) | PASS |
+| `minimum~` as cyclone's own C: 3 rows inf dB vs libpd running the real C, argument, noise, a signal in inlet 1, both pd modes (`cyclone-ext`) | PASS |
+| `rdiv~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, divisor 0, no argument, both pd modes (`cyclone-ext`) | PASS |
+| `rminus~` as cyclone's own C: 2 rows inf dB vs libpd running the real C, an argument, a float over it, both pd modes (`cyclone-ext`) | PASS |
+| `modulo~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, modulus 0, a signal modulus, both pd modes (`cyclone-ext`) | PASS |
+| `Pow~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, a negative base, a signal base, both pd modes (`cyclone-ext`) | PASS |
+| `downsamp~` as cyclone's own C: 5 rows inf dB vs libpd running the real C, counts 0, 4, 1000, a signal count, both pd modes (`cyclone-ext`) | PASS |
+| `Clip~` as cyclone's own C: 7 rows inf dB vs libpd running the real C, reversed bounds, signals, host floats, both pd modes (`cyclone-ext`) | PASS |
+| `thresh~` as cyclone's own C: 5 rows inf dB vs libpd running the real C, hysteresis, noise, a host source, both pd modes (`cyclone-ext`) | PASS |
+| `degrade~` as cyclone's own C: 9 rows inf dB vs libpd running the real C, 1 and 32 bits, a rate past 1, signals, both pd modes (`cyclone-ext`) | PASS |
 | The eight fourth-batch cyclone classes as cyclone's own C: 54 rows inf dB vs libpd running the real C, traces line-exact, both pd modes | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside a message to `pd` (`; pd dsp`); a connection into it | refused |
