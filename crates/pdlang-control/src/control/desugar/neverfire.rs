@@ -181,6 +181,12 @@ pub(crate) fn never_fire_sources(patch: &Patch) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// Is `n` an atom box (`#X floatatom` / `symbolatom` / `listbox`)?
+fn is_atom_box(n: &Node) -> bool {
+    n.kind == NodeKind::Placeholder
+        && matches!(n.name.as_str(), "floatatom" | "symbolatom" | "listbox")
+}
+
 /// Is `n` a comment (a `#X text` placeholder: what a dropped box becomes)?
 fn is_comment(n: &Node) -> bool {
     n.kind == NodeKind::Placeholder && n.name == "text"
@@ -371,7 +377,13 @@ fn drop_display_chains(mut p: Patch) -> Patch {
     }
     let mut drop: HashSet<usize> = HashSet::new();
     for c in droppable(&p, &disp) {
-        let Some(n) = c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)) else {
+        // An atom box a live box feeds keeps its refusal (its in-patch behaviour is not lowered): the chain needs a
+        // refused box of another kind.
+        let Some(n) = c
+            .iter()
+            .filter_map(|&i| p.node(i))
+            .find(|n| refused(&p, n) && !is_atom_box(n))
+        else {
             continue;
         };
         // An `env~` is refused only on the static schedule: the run-time queue lowers it (`check_lowered_classes_env`'s

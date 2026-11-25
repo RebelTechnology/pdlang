@@ -272,6 +272,31 @@ fn an_env_tilde_display_beside_the_queue_stays() {
     }
 }
 
+/// An atom box a live box feeds, displaying what it gets, keeps its refusal: `[loadbang] -> [5( -> listbox`, and
+/// through `makefilename` too.
+#[test]
+fn a_live_fed_atom_box_keeps_its_refusal() {
+    for (boxes, edges, at) in [
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X listbox 20 170 20 0 0 0 - - - 0;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+            5,
+        ),
+        (
+            "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X obj 20 170 makefilename %02x;\n\
+             #X symbolatom 20 200 10 0 0 0 - - - 0;\n",
+            "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+            6,
+        ),
+    ] {
+        for mode in PD_MODES {
+            let (d, w) = desugar(boxes, edges, mode);
+            assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
+            assert!(!is_comment(&d, at), "{:?}", mode);
+        }
+    }
+}
+
 /// A chain whose output reaches a `print`, a send or a signal object is no display chain: it keeps its refusal.
 #[test]
 fn a_chain_into_a_print_send_or_signal_keeps_its_refusal() {

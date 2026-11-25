@@ -213,9 +213,10 @@ fn a_symbol_box_receive_nothing_sends_to_never_fires_with_a_warning() {
                 assert_eq!(n.name, crate::control::prims::HV_SYMATOM);
             }
         }
-        // fed by a connection: left as it was, no warning
+        // fed by a connection from a live box: left as it was, no warning (fed by a message box nothing is wired
+        // into, it never sends: desugar/neverfire_tests.rs)
         let fed = "#X symbolatom 50 30 10 0 0 0 - name - 0;\n#X obj 50 60 print got;\n#X msg 50 0 symbol a;\n\
-                   #X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
+                   #X obj 150 0 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n#X connect 3 0 2 0;\n";
         let (d, w) = warn::collect(|| desugar_gui(&pp(fed, mode)));
         assert!(w.is_empty(), "{:?}: {:?}", mode, w);
         assert!(d
