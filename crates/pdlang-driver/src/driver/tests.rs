@@ -812,6 +812,53 @@ fn a_loaded_signal_unit_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
     );
 }
 
+/// A loaded unit wider than two lets compiles in the pd modes with every let connected: four signal inlets
+/// (`pfxcres~`, `osc~` into each) and four signal outlets (`pfxcsvf~`: outlets 0 and 1 into the `dac~`, 2 and 3 through
+/// a `+~` into its left inlet). hvcc mode has no C externals: the class is unknown there.
+#[test]
+fn a_loaded_unit_of_four_signal_inlets_or_outlets_compiles_in_the_pd_modes_with_every_let_wired() {
+    let ext = fixture_path();
+    let head = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n";
+    let res = |text: &str| {
+        format!(
+            "{}#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n\
+             #X connect 0 0 1 2;\n#X connect 0 0 1 3;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+            head, text
+        )
+    };
+    let svf = |text: &str| {
+        format!(
+            "{}#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X obj 130 90 +~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 1 1 2 1;\n#X connect 1 2 3 0;\n#X connect 1 3 3 1;\n#X connect 3 0 2 0;\n",
+            head, text
+        )
+    };
+    for (class, src) in [
+        ("pfxcres~", res("pfxcres~")),
+        ("pfxcres~", res("pfxcres~ 1 100 0.5")),
+        ("pfxcsvf~", svf("pfxcsvf~")),
+        ("pfxcsvf~", svf("pfxcsvf~ 100 0.5")),
+    ] {
+        let d = Dir::new("ext_loaded_wide_unit");
+        d.write("l.pd", &src);
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", mode, &ext]);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} mode {}", src, mode);
+            assert!(d.files().contains(&"x.o".to_string()));
+        }
+        let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc", &ext]);
+        assert_eq!(rc, 1, "{}", src);
+        assert!(
+            err.starts_with(&format!(
+                "l.pd:3:14: error: unknown object class '{}'",
+                class
+            )),
+            "{}",
+            err
+        );
+    }
+}
+
 /// A float into the main inlet of a unit with a float method (`pfxdrive~`, `pfxms~`) would call that method, which is not
 /// lowered: the driver refuses the connection in the pd modes naming the class, as it does for an edge out of a
 /// converter's control outlet.

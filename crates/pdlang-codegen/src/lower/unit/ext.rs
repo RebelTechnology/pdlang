@@ -466,7 +466,7 @@ mod tests {
 
     /// The fixture unit classes these tests read, the built-in ones after them: every class the lowering builds as a
     /// unit here.
-    const UNITS: [&str; 13] = [
+    const UNITS: [&str; 15] = [
         "pfxavg~",
         "pfxpeakamp~",
         "pfxzerox~",
@@ -478,6 +478,8 @@ mod tests {
         "pfxms~",
         "pfxdelta~",
         "pfxwrap~",
+        "pfxcres~",
+        "pfxcsvf~",
         "bob~",
         "lrshift~",
     ];
@@ -857,10 +859,13 @@ mod tests {
 
     /// Loaded classes with signal lets only (but the converter's control outlet) and creation arguments that seed an
     /// inlet: the class, its setup symbol, its signal inlets and outlets, and a box of arguments the class takes.
-    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 5] = [
+    /// `pfxcres~` has four signal inlets and `pfxcsvf~` four signal outlets (only outlet 0 is wired here).
+    const AUDIO_BATCH: [(&str, &str, usize, usize, &str); 7] = [
         ("pfxclip~", "pfxclip_tilde_setup", 3, 1, "-1 1"),
         ("pfxudeg~", "pfxudeg_tilde_setup", 3, 1, "0.5 8"),
         ("pfxdown~", "pfxdown_tilde_setup", 2, 1, "4"),
+        ("pfxcres~", "pfxcres_tilde_setup", 4, 1, "1 100 0.5"),
+        ("pfxcsvf~", "pfxcsvf_tilde_setup", 3, 4, "100 0.5"),
         // the classes whose main inlet has a float method: their signal path only (`pfxms~` has a control outlet
         // besides the one signal outlet and takes no argument: it drops an extra atom)
         ("pfxdrive~", "pfxdrive_tilde_setup", 2, 1, "3"),
@@ -920,6 +925,11 @@ mod tests {
             near(consts("pfxclip~ -1 1"), vec![(1, -1.0), (2, 1.0)]);
             near(consts("pfxudeg~ 0.5 8"), vec![(1, 0.5), (2, 8.0)]);
             near(consts("pfxdown~ 4"), vec![(1, 4.0)]);
+            near(
+                consts("pfxcres~ 1 100 0.5"),
+                vec![(1, 1.0), (2, 100.0), (3, 0.5)],
+            );
+            near(consts("pfxcsvf~ 100 0.5"), vec![(1, 100.0), (2, 0.5)]);
             // `pfxdrive~`'s drive is the constructor's float, a 0 is nothing added; `pfxms~` has no scalar
             near(consts("pfxdrive~ 3"), vec![(1, 3.0)]);
             near(consts("pfxdrive~ -0.5"), vec![(1, -0.5)]);
@@ -929,6 +939,8 @@ mod tests {
             near(consts("pfxdown~"), vec![(1, 1.0)]);
             near(consts("pfxudeg~"), vec![(1, 1.0), (2, 24.0)]);
             near(consts("pfxclip~"), vec![]);
+            near(consts("pfxcres~"), vec![(3, 0.01)]);
+            near(consts("pfxcsvf~"), vec![(2, 0.01)]);
             // the constructor's own lower bound is kept: no factor below 1
             near(consts("pfxdown~ -3"), vec![(1, 1.0)]);
         }
