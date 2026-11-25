@@ -38,6 +38,8 @@ pub const EXTRA_ARGUMENTS: &str = "extra-arguments";
 pub const DROPPED_BOX: &str = "dropped-box";
 /// A box with no connection of a class neither hvcc nor vanilla Pd knows (a typo, a missing abstraction), dropped.
 pub const DROPPED_UNKNOWN_CLASS: &str = "dropped-unknown-class";
+/// A `symbolatom` / `listbox` receive name nothing in the patch sends to: the host sends floats only, so it never fires.
+pub const HOST_SYMBOL_RECEIVE: &str = "host-symbol-receive";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -89,6 +91,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         DROPPED_UNKNOWN_CLASS,
         "an unconnected box of an unknown class is dropped",
+    ),
+    (
+        HOST_SYMBOL_RECEIVE,
+        "a symbol or list box's receive name nothing in the patch sends to never fires",
     ),
 ];
 

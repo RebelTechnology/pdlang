@@ -968,10 +968,24 @@ edges appended in hvcc's order. A FED GUI whose value never leaves (no outgoing 
 unconnected symbolatom are inert (a comment); a fully unconnected floatatom / IEM GUI becomes its lowered body (B50:
 never dropped silently). An unnamed bng / tgl is not touched. Left exactly as it was (its pre-cycle-51 refusal fires,
 B26): a name that is a number or holds `$` / `\` / `"` / a space; a record shorter than pd2hv's index; a connection to
-an inlet / from an outlet other than 0; send == receive; a receive name with no in-patch sender (host input) or with a
-second receiver (the instance-counter order of generated receives is not modelled); a GUI send whose outlet feeds a
+an inlet / from an outlet other than 0; send == receive; a receive name with no in-patch sender on a GUI whose value
+never leaves it; a receive name with a second receiver (the instance-counter order of generated receives is not
+modelled), unless the GUI is a display (an in-patch sender feeds it, its value never leaves: a comment, it has no
+effect); a GUI send whose outlet feeds a
 message box with `,` / `;` (pd2hv wires those remote sends first); `popmenu`; a connected symbolatom (`symbol <word>`
 is hashed by hvcc, refused since cycle 49).
+
+**Host input.** A value GUI (`floatatom`, `tgl`, `bng`, an IEM GUI) whose receive name has no in-patch sender and whose value
+leaves it (an outgoing connection or a send name) is rewritten as above whatever its output reaches: pd2hv adds its
+`receive` unconditionally, and a receive nothing sends to is a host receiver on the run-time queue (section 20), listed by
+`pdlang_param_info`. The host value acts as Pd's does: `floatatom` stores and outputs it unclipped (src/g_text.c
+`gatom_float`; the limits clip only a drag or a typed number, `gatom_clipfloat`), `tgl` outputs the float it is sent and
+toggles on a bang (src/g_toggle.c `toggle_float` / `toggle_bang`; hvcc's tgl.pd outputs 1, ignoring the nonzero value),
+`bng` bangs on anything (src/g_bang.c `bng_float`). A `symbolatom` / `listbox` receive nothing sends to cannot be fed (the
+host sends floats and bangs): with no incoming connection the box never outputs, the pd modes make it a comment and hvcc
+mode builds a `symbolatom` as pd2hv does, each with the `host-symbol-receive` warning. Probes:
+`harness/testdata/simvalue-cycle285/probes/p310*` (vs libpd in the `vanobj-pd` leg; vs hvcc through
+`harness/param_vectors.py`, their goldens beside them).
 
 **Measured** (`35ea9b65:harness/evidence/gui-cycle51.txt`): test_float and test_gui MATCH all 7 columns + ARM. test_gui_send_receive
 is refused for ONE reason: `r nine_s` (node 40) has no in-patch sender (its only would-be sender is the symbolatom's
