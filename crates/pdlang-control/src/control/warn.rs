@@ -40,6 +40,11 @@ pub const DROPPED_BOX: &str = "dropped-box";
 pub const DROPPED_UNKNOWN_CLASS: &str = "dropped-unknown-class";
 /// A `symbolatom` / `listbox` receive name nothing in the patch sends to: the host sends floats only, so it never fires.
 pub const HOST_SYMBOL_RECEIVE: &str = "host-symbol-receive";
+/// A chain of boxes that never sends on a headless device (a GUI or message box nothing feeds, `openpanel`, `key`)
+/// and holds a box pdlang does not lower, dropped (pd modes).
+pub const NEVER_FIRES: &str = "never-fires";
+/// A box pdlang does not lower whose output reaches only display boxes, dropped with them (pd modes).
+pub const DISPLAY_CHAIN: &str = "display-chain";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -95,6 +100,14 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         HOST_SYMBOL_RECEIVE,
         "a symbol or list box's receive name nothing in the patch sends to never fires",
+    ),
+    (
+        NEVER_FIRES,
+        "a chain of boxes that never sends on a headless device is dropped",
+    ),
+    (
+        DISPLAY_CHAIN,
+        "a box pdlang does not lower whose output only reaches display boxes is dropped",
     ),
 ];
 
