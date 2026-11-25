@@ -237,6 +237,41 @@ fn an_env_tilde_only_displayed_is_a_display_chain() {
     }
 }
 
+/// In a patch the run-time queue takes (a `pipe`), the queue lowers an `env~` whose output reaches nothing: it stays,
+/// as it compiles today. A `listbox` after it is refused on the queue too, so that chain is dropped.
+#[test]
+fn an_env_tilde_display_beside_the_queue_stays() {
+    let queue = "#X obj 120 110 r tm;\n#X obj 120 140 pipe 200;\n#X obj 120 170 print P;\n";
+    let edges = "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 1 0 6 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(&format!("{}#X obj 20 110 env~;\n", queue), edges, mode);
+        assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
+        assert_eq!(
+            d.node(6).map(|n| n.name.as_str()),
+            Some("env~"),
+            "{:?}",
+            mode
+        );
+        let (d, w) = desugar(
+            &format!(
+                "{}#X obj 20 110 env~;\n#X listbox 20 140 20 0 0 0 - - - 0;\n",
+                queue
+            ),
+            &format!("{}#X connect 6 0 7 0;\n", edges),
+            mode,
+        );
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{:?}: {:?}", mode, cw);
+        assert_eq!(
+            (cw[0].0, cw[0].1),
+            (warn::DISPLAY_CHAIN, Some(6)),
+            "{:?}",
+            mode
+        );
+        assert!(is_comment(&d, 6) && is_comment(&d, 7), "{:?}", mode);
+    }
+}
+
 /// A chain whose output reaches a `print`, a send or a signal object is no display chain: it keeps its refusal.
 #[test]
 fn a_chain_into_a_print_send_or_signal_keeps_its_refusal() {

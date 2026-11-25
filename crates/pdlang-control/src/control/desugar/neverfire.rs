@@ -120,14 +120,14 @@ pub(crate) const PURE: &[&str] = &[
 const PURE_ANALYSERS: &[&str] = &["env~", "sigmund~", "bonk~"];
 
 /// The classes that act only when a message reaches them beyond [`PURE`]: dead when every input is dead, never part
-/// of a display chain (they print, send, write or query Pd).
+/// of a display chain (they print, send, set a value or query Pd). The file and table writers (`soundfiler`,
+/// `tabwrite~`, ...) are not listed: they stay live and keep their own refusals.
 const REACTIVE: &[&str] = &[
     "print",
     "s",
     "send",
     "v",
     "value",
-    "soundfiler",
     "pdcontrol",
     "inlet",
     "outlet",
@@ -374,6 +374,26 @@ fn drop_display_chains(mut p: Patch) -> Patch {
         let Some(n) = c.iter().filter_map(|&i| p.node(i)).find(|n| refused(&p, n)) else {
             continue;
         };
+        // An `env~` is refused only on the static schedule: the run-time queue lowers it (`check_lowered_classes_env`'s
+        // `env_ok`). A chain no other box of which is refused is dropped only when the patch without it builds on the
+        // static schedule; a patch the queue takes keeps it, as it compiles today.
+        let hard = c
+            .iter()
+            .filter_map(|&i| p.node(i))
+            .any(|n| super::super::classes::check_node_class(&p, n, true, true).is_err());
+        if !hard {
+            let mut trial = p.clone();
+            comment_out(&mut trial, &c.iter().copied().collect());
+            let (built, _) = warn::collect(|| crate::control::ControlPlan::build(&trial));
+            let static_schedule = match built {
+                Ok(None) => true,
+                Ok(Some(plan)) => plan.queue.is_none(),
+                Err(_) => false,
+            };
+            if !static_schedule {
+                continue;
+            }
+        }
         warn::emit(Warning::new(
             warn::DISPLAY_CHAIN,
             Some(n.index),
