@@ -990,6 +990,7 @@ of libpd / pdlang mode; hvcc mode is untouched (the pass returns its patch as it
   control cells (a `line~`'s target and ramp, a `tabread4~`'s table) are written by the run-time queue at the tick after each
   run, with the canvas's own time base for every `line~` (`N` samples a run at the canvas's rate, the parent's times the overlap,
   `src/d_ugen.c` 1143). That needs the queue's per-period dispatch and a region `line~`; neither is built here.
+  The design of live control in a region, measured on libpd, and its build steps: `docs/DESIGN-region-control.md`.
 
 *BT5b6 (Pd's own `extra/output~.pd`: messages into a signal sub-patch's inlet, a straight and an empty `outlet~`).* Every Pd
 docs example I03-I07 and J09 ends in `output~`, and its three shapes were the first refusals of all six. Lifted in libpd and
@@ -1157,6 +1158,7 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
 
   **Next blocker.** `soundfiler` (docs/DESIGN-soundfiler.md) for every patch, and before it live control in a region (BT5b5):
   I05L and I06L need only the squelch control, I04L the mask loop, I07L the host-set window size and the two `tabread4~`.
+  Live control in a region is designed in `docs/DESIGN-region-control.md` (Pd's rule measured, build steps 1-3).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

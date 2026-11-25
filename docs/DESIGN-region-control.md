@@ -1,0 +1,293 @@
+# DESIGN — Live control in a region: messages into and out of a reblocked canvas in libpd / pdlang mode (G6, DEL5)
+
+A *region* is a sub-canvas whose `block~ N [overlap]` reblocks it (`docs/DESIGN-block-unit.md` 2.4): pdlang lowers it as
+one block unit whose inner graph runs over `N` samples every `P = N / (64 overlap)` ticks. *Live control* is any
+message that reaches the region's signal objects after load (a host float, a clock, a `bang~` of the region), or that
+leaves them (`bang~`). It is the first refusal of three FFT corpus patches (I04 noisegate, I05 compressor, I06
+timbre.stamp) and the second of the fourth (I07 phase vocoder), in both pd modes. hvcc mode has no region (the region
+checks run in pd mode only, `crates/pdlang-codegen/src/lower/switch.rs:216`) and is untouched by everything below.
+
+Evidence: `$LOOP_ROOT/.10km/evidence/cycle294-worker2-5xf7z2ju/` (`libpd/` the probe results, `census/` the
+`blockers.py` runs). Pd's source is cited at f009fd8d, pdlang's at the base of this document (main 58a9cf1f).
+
+## 1. Pd's behaviour (measured)
+
+The probes are `harness/testdata/regionctl-cycle294/` (README there): 45 rows, each region a one-canvas abstraction,
+rendered by `run.sh` in libpd for 48128 frames at 48 kHz with the host called one 64-frame tick at a time, so a host
+event at sample `S` is sent before tick `floor(S / 64)`. `analyse.py` prints what each row pins
+(`libpd/analyse.txt`); every row exits 0 and posts nothing but libpd's banner (`libpd/<row>.txt`).
+
+**Two facts of Pd's source carry everything below.** (F1) A reblocked canvas changes when its *signal* objects run,
+nothing else: `block_prolog` skips the canvas's DSP chain unless its phase is 0 and `block_epilog` loops it `frequency`
+times (`src/d_ugen.c:301-338`, phase and counts set at `:1136-1154`); its control objects are ordinary objects that run
+when a message reaches them. (F2) Messages run only between two DSP ticks: `sched_tick` (`src/m_sched.c:365-390`) runs
+every clock due before the next tick, then the queued messages, then `dsp_tick`; libpd's host messages arrive between
+`libpd_process_*` calls, so between ticks too. A DSP object reads its control state when its perform routine runs: `*~ k`
+its `x_g` (`src/d_arithmetic.c:374` the float inlet, `:423` the read), `clip~` its `x_lo` / `x_hi` once a perform
+(`src/d_math.c:32-33` the float inlets, `:47` the read).
+
+### 1(a) A float into a region box's scalar inlet
+
+Rows `prc_{mul,clip,expr}_{1024_4,1024_1,256_1,64_1}{a,b,c}`: `sig~ 1` into a region holding `*~ 1` (a float into its
+right inlet), `clip~ -10 10` (into its lower bound) or I05 / I06's squelch shape `[r] -> [expr 0.01*$f1*$f1] -> clip~`
+(into its upper bound), each channel one region with its own receive. The fitted first run (`libpd/analyse.txt`):
+
+| block | load | host @0 (before tick 0) | @100 (tick 1) | @700 (tick 10) | @512 (tick 8) | @1536 (tick 24) |
+|---|---|---|---|---|---|---|
+| `1024 4` (P 4) | run at tick 0 | 0 | 4 | 12 | 8 | 24 |
+| `1024 1` (P 16) | 0 | 0 | 16 | 16 | 16 | 32 |
+| `256 1` (P 4) | 0 | 0 | 4 | 12 | 8 | 24 |
+| `64 1` (no region) | 0 | 0 | 1 | 10 | 8 | 24 |
+
+The same for all three forms and every block shape: **a value that arrives before tick `t` applies from the region's
+first run at a tick `>= t`**, and the output of every frame equals the region model of `DESIGN-block-unit.md` 2.4 with
+that one change (the fit is exact to 1e-6 on all 48128 frames). A load-time float applies from the first run. Nothing
+of a run is split: a run reads one value (F2: no message runs during `dsp_tick`).
+
+### 1(b) `bang~` in a region and the control it drives
+
+Rows `prc_bang_{256_1,1024_4,128_4,64_1}`: `bang~ -> [f] x [+ 1] -> print` and into the region's own `*~`. In `256 1`
+and `1024 4` the region prints 188 times, at 1.333, 6.667, 12.000 ms ... (ticks 1, 5, 9 ...: once every 4 ticks, the
+tick after each run); in `64 1` and in `128 4` (two runs a tick) 751 times, once a tick. `bang_tilde_perform`
+(`src/d_misc.c:97-102`) is `clock_delay(x_clock, 0)`: it runs once per run of its canvas, the clock fires at the next
+`sched_tick` (its logical time is the tick of the run, `m_sched.c:369-374`), and a second run in the same tick resets the
+same clock, so a canvas that runs twice a tick still bangs once. The output check holds for every row with a hop of a
+tick or more: **the run at tick `t` uses the value the last bang before tick `t` sent**, so what a `bang~` chain writes
+into its own region takes effect from the next run. `prc_bang_i04` (I04's mask loop, counted not copied: `bang~ ->
+spigot -> f / + 1 -> t f f -> < / sel 0`, `+ 1 -> expr 1/$f1 -> *~`) prints its weights 1, 0.5, 0.333 ... at ticks 13,
+17, 21 ... after the host float at sample 700 (tick 10) and the last, 0.142857 then 0, at tick 37; the output's first
+change is at frame 1024, the run at tick 16, the first run after the first weight.
+
+### 1(c) `line~` and `tabread4~` set by messages inside a region
+
+Rows `prc_line_{256_1,1024_4}`: a host bang at 700 into `[1 50( -> line~` in the region and the same at the root, each
+read at its runs' (ticks') last sample by a `snapshot~` its own `bang~` bangs. `line_tilde_dsp` (`src/d_ctl.c:186-194`)
+takes `x_dspticktomsec = s_sr / (1000 s_n)` from the canvas's signal, whose `s_sr` is the parent's rate times the
+overlap (`src/d_ugen.c:1143`) and `s_n = N`; the ramp is consumed in perform (`d_ctl.c:101-108`, `nticks` truncated) and
+steps once a run, `x_1overn = 1 / N` a sample. Measured: the region's ramp starts at the run at tick 12 (the first run
+after the message) and reaches 1 after 9 runs (`int(50 * 48000 * 4 / (1000 * 1024)) = int(9.375)` in `1024 4`, the same
+9 in `256 1`), the per-sample increment `1 / (9 N)` (0.000109 in `1024 4`, 0.000434 in `256 1`); the root's ramp starts
+at tick 10 and takes 37 ticks (`int(50 * 0.75)`). Both ramps last about 48 ms of the parent's time; the region's is
+quantised to its hop.
+
+`prc_tab_256_1`: a region's `tabread4~ prc_ta` at index 3 gets `set prc_tb` from a host bang at 700 and an onset float 2
+at 1500. Its output becomes 103 at frame 768 (the run at tick 12) and 105 at frame 1536 (tick 24): `tabread4_tilde_set`
+(`src/d_array.c:579-586`) re-targets at the message, the onset is the second signal inlet's scalar read in perform
+(`:534`, `:550`), so both apply from the next run, the rule of 1(a).
+
+`prc_i07_1024_4` (I07's read-windows, counted not copied: `bang~ -> f / + 2` into `tabread4~`'s onset, `bang~ -> f 16
+-> pack f 5.333 -> [0, $1 $2( -> line~` into its index, at `1024 4`) prints its onsets 0, 2, 4 ... at ticks 1, 5, 9 ...;
+the output first rises above the clamped index 1 at frame 321 = 256 + 65 (the run at tick 4, the one after the first
+bang, ramping `16 / 1024` a sample: one run's ramp, since
+`int(5.333 * 0.1875) = 0`, which Pd makes 1).
+
+One more rate, read but not probed: `samplerate~` in a region reports `canvas_getsr` (`src/d_ugen.c:222-239`), which
+multiplies only by the up / down-sampling factors, so 48000 in an overlapped region, not the `line~` rate above. I07's
+read-windows feeds `samplerate~` into its `/` and `pack`.
+
+### 1(d) A message between two runs of one region in one tick
+
+None in Pd: the two runs of a canvas with `frequency 2` run back to back inside one `dsp_tick` (`block_epilog` jumps back
+to the chain, `src/d_ugen.c:323-338`), and no message runs inside a tick (F2). `prc_bang_128_4` shows the consequence:
+one bang a tick for two runs. No corpus case needs more: every corpus region has a hop of at least one tick (I04-I06
+`block~ 1024 4` set at load, I07 `2048 4` at load, hop 256 and 512; I07's size is also host-reachable, through its
+number box with receive name `window-size`, which section 3 keeps refused), and pdlang already refuses a hop below 64
+by name (section 3).
+
+### 1(e) The census: every live-control form of I04L-I07L
+
+`harness/blockers.py` on the planner's copies (`mkcopies.sh`: each patch with `[loadbang] -> [level 1(` into its
+`output~`), `-I` Pd's `extra/`, a release build of 58a9cf1f, each region kept (`loadfix` applied): libpd and pdlang mode
+give the same rows (`census/blk_libpd.txt`, `blk_pdlang.txt`, json beside them; the planner's census is reproduced row
+for row). The forms, read from the patches (node = canvas `* 1048576 +` box):
+
+| patch | box (node) | fed by | writes | the kernel reads it |
+|---|---|---|---|---|
+| I04L | `r mask-level -> *~` (1048577) inlet 1, `pd fft-analysis` | host (`r`, D102); the root number box's clickable `0` / `15` | a scalar inlet | yes, per run |
+| I04L | `r make-mask -> t b f -> [0( / / / floatatom -> <` (2097165 ...) in `pd calculate-mask` | host (`r`), the root's clickable `[; make-mask 2000(` | control state only (`<`'s limit, `f`) | no |
+| I04L | `bang~` (2097156) `-> spigot -> f / + 1 -> t f f -> < -> spigot, sel 0 -> [0(` and `+ 1 -> expr 1/$f1 -> floatatom` into `*~` (2097161) inlet 1 | `bang~` of the region, once a run | a scalar inlet (the running mean's weight) | yes |
+| I04L | `r window-msec -> / 4 -> floatatom`, `/` | load (`pd hann-window`'s `s window-msec`) | control only | no |
+| I04L | `r window-size -> floatatom -> [set $1 4( -> block~` | load (folded, BT5b8) | the block size | at build |
+| I05L | `r squelch -> expr 0.01*$f1*$f1` (1048590) `-> clip~` (1048587) inlet 2 | the root number box (receive `squelch-set`, send `squelch`), set at load by `[loadbang] -> [; squelch-set 10(`; host by both names | a scalar inlet (the upper bound) | yes |
+| I05L | `r window-size -> [set $1 4( -> block~`; `-> expr 2/(3*$f1) -> *~ 0` inlet 1 | load (folded) | block size; a scalar | at build |
+| I06L | `r squelch -> expr` (1048595) `-> clip~` (1048592) inlet 2 | the root number box (send `squelch`) set to 30 by `[loadbang] -> [30(`; host by `r squelch` | a scalar inlet | yes |
+| I06L | the `window-size` pair of I05L | load (folded) | block size; a scalar | at build |
+| I07L | `r window-size -> [set $1 4( -> block~` (1048600) | `[loadbang] -> [; window-size 2048 ...(` and the root number box whose receive name is `window-size` (host) | the block size | at build (stays refused) |
+| I07L | `r window-size -> expr 2/(3*$f1) -> *~` (1048588) inlet 1; `r lock -> *~` (1048620, 1048621) inlet 1 | load and host; host | scalar inlets | yes |
+| I07L | read-windows `bang~` (2097158) `-> f` (location) `-> + / * ... -> -` (2097213) `-> tabread4~` (2097201, 2097202) inlet 1 | `bang~`, once a run; `r speed`, `r location`, `r transpo`, `r auto`, `r rewind` (host) | a table point (the onset) | yes |
+| I07L | read-windows `- -> b -> f -> pack f f -> [0 \, $1 $2( -> line~` (2097159) `-> tabread4~` index, `-~` | `bang~`, once a run | a `line~` target and ramp | yes |
+| I07L | read-windows `/ 4 -> -~` (2097215) inlet 1, `samplerate~` (2097208, 2097224) `-> / ...` | load and host (`window-size`) | a scalar; control | yes; no |
+| I07L | read-windows `r location -> t b f -> int -> sel 0 -> del 300`, `[; location $1(`, `[; rewind bang; speed $1(` | host, a clock | control, and sends to the names above | no |
+
+No corpus region takes a `set` into a `tabread4~`, a message into a stateful signal object (`osc~`, `phasor~`), or a
+`vline~`; I07's two `tabread4~` read the root's `$0-sample` tables, which `soundfiler` fills.
+
+## 2. The mechanism
+
+### 2.1 What a region reads, who writes it, when
+
+| form | ctx cells the region's kernel reads | writer | when (Pd's rule, 1(a)-(c)) |
+|---|---|---|---|
+| a float into a binop's scalar inlet (`*~ +~ -~ /~ max~ min~`) | the value cell of the message-driven `sig~` that `insert_binop_vars` (`crates/pdlang-control/src/control/desugar.rs:943`) puts in front of the inlet (`CtlRt::sigs`, `crates/pdlang-codegen/src/lower/rt.rs:806`, `:1121`) | the run-time queue's `QStmt::Store` (`control/queue.rs:208`); a load-only float: `loadfix` writes it in as the argument (`lower/unit/loadfix.rs:438`) | the tick start; every run at that tick or later reads it |
+| a float into `clip~`'s bounds | the same cells: `expand_clip_controls` (`desugar.rs:1128`) makes the `clip~` a `min~` / `max~` pair whose right inlets take the `sig~` cells | the same | the same |
+| a float into `tabread4~`'s onset (inlet 1) | a `sig~` value cell, as `tabosc_scalar_inlets` (`lower/build.rs:344`) gives `tabosc4~`'s frequency inlet: not built for `tabread4~` (I07's row 2) | the queue | the same |
+| `set` into `tabread4~` | the table-select cell of `pd_sigset_box` (`lower/eval/tabsig.rs:208`) | the queue | the same |
+| `line~` in the region | a pd-mode `line~`'s seven cells (`crates/pdlang-control/src/control/pdline.rs:5-9`) | the queue (target, ramp ticks); the kernel (value, inc, ticks left) | the message at the tick start; the ramp consumed and stepped at each run |
+| `bang~` in the region | none (no state cell, `control/queue.rs:521-529`) | its kernel queues its target | at the end of each tick in which the region ran |
+
+**No per-period dispatch is needed for writes into a region.** In a patch with a block unit the queue delivers only at the
+tick start (a cut tick takes no mid-tick split, `lower/abi.rs:427`; "the queue delivers only at the tick start (the first
+segment)", `:973`; the libpd-mode tick is `sched_tick`'s model, `:1877`), in both pd modes, and `region::emit`
+(`lower/unit/region.rs:898`) runs the inner loop inside that tick, after the delivery, only when the slot says the run is
+due (`reg.run`, `:939-952`). A cell read in the run's loop therefore holds the value of the last message before this
+tick, which is 1(a)'s rule exactly. The run reads the cell once a sample, which equals Pd's once-a-run read because no
+delivery happens during the tick. The phrase "the queue's per-period dispatch" of `DESIGN-block-unit.md` BT5b5 reduces to
+one thing: a region's `bang~` (and, later, any other signal -> control object in a region) fires only at the end of a tick
+in which its region ran.
+
+### 2.2 What the lowering changes
+
+1. **The region check** (`lower/unit/region.rs:507-530`). Today every edge from a non-signal box into any box of the
+   canvas (`!is_signal(s)`, `:519`, `is_signal` at `:323`) is "a float or message into `X` ... inside the reblocked canvas
+   is not built", control boxes included: `expr`, `f`, `+`, `floatatom` in I04-I06 are refused for being in the canvas,
+   though Pd runs them as at the root (F1). The check keeps only edges whose destination is a *signal* object of the
+   canvas, and of those refuses what no cell carries: a message into a signal object's inlet other than the scalar
+   inlets of the binops, `clip~`'s bounds, and later `tabread4~`'s onset and `set`; a message into `osc~` / `phasor~`
+   (their phase inlets are state, not a scalar); a non-float message into a scalar inlet (Pd's "no method" error).
+2. **The `sig~` var's canvas** (`desugar.rs:1052-1061`). A root binop's var takes the next free root index; a sub-patch
+   binop's takes one past the highest index of the whole patch (`first`), which `canvas_of` (`region.rs:150`, `index /
+   SUB_BASE`) puts in the last canvas. A region's membership (`within`, `strictly_within`, `region.rs:273`, `:292`), its
+   inner graph's owner (`lower/unit.rs:345`) and the per-canvas DSP order read `canvas_of`, so the var of a binop
+   inside a region must take its region canvas's next free index, as the root case does. (A var outside its binop's
+   canvas is harmless today only because no region takes a message.)
+3. **Order of the passes** (`lower/build.rs:278-357`): `check_reblocking` runs inside `lower_switches` (`build.rs:305`,
+   `switch.rs:202-208`, `:224`), before `expand_clip_controls` (`:329`) and `insert_binop_vars` (`:333`); it sees the
+   message edges themselves, which is what item 1 reads. `loadfix::fold` (`:300`) keeps folding the load-only floats
+   first, so a load-only form never reaches the queue.
+4. **`bang~` in a region.** The queue already builds a pd-mode `bang~`'s target (`bq_bang_targets`,
+   `crates/pdlang-control/src/control/build_queue.rs:2135-2171`) and its kernel `pdlang_qbang<k>` queues it at a tick's
+   last sample (`lower/queue_init.rs:2704-2747`), called once a sample from the root's block loop in Pd's DSP order
+   (`SigCtl::Bang`, `lower/abi.rs:1583-1640`). A region's `bang~` takes the same target and kernel but is called from the
+   region's run block (`region.rs:939-952`) once a run with `ts` = the tick's last sample + 1, and not from the block
+   loop; its place among the tick's clocks is the region's place in `pd_sigctl_order`. The region check lets `bang~`
+   into the canvas (`region_signal_ok`, `region.rs:37`, takes it as a member that emits no sample), and its chain is a
+   queue target like the root's.
+5. **`line~` in a region.** The pd-mode kernel (`emit_pd_line_sample`, `rt.rs:1260-1266`) keys the tick start and the
+   tick's last sample on `now & 63` and takes `x_dspticktomsec = sr / 64000` (`pdline.rs:11-13`, `pd_nticks_val_ir`,
+   `rt.rs:1199-1203`). A region `line~` keys both on the run's sample `s` (0 and `N - 1`), steps `inc = biginc / N` and
+   computes `nticks` with `sr * overlap / (1000 N)`: the queue's message stores the ms in `retarget` as it does at the root
+   and the region kernel converts it at the run (the f32 product Pd makes, `d_ctl.c:103`). `line~` joins
+   `region_signal_ok`.
+6. **`tabread4~` in a region.** Per sample and stateless (a table read), it joins `region_signal_ok` with the rules it
+   has at the root (`lower/eval/tabsig.rs`): its onset inlet's scalar a `sig~` cell (a new pass beside
+   `tabosc_scalar_inlets`, also lifting I07's root-side queue text "does not lower this message into a signal object
+   (from node 2097213 into inlet 1)"), a `set` through `pd_sigset_box`.
+
+Nothing changes in the ring arithmetic of 2.4 or in hvcc mode. The static loadbang schedule keeps refusing a region with
+live control (a host receive sends a patch to the run-time queue, D102, and every corpus patch here is on the queue for its
+message-driven `tabwrite~` anyway).
+
+## 3. Refusals kept, and warnings
+
+Kept, by name (text unchanged unless marked new):
+- A run-time block size: `region.rs:511-517` "a `set` message into a reblocking `block~` (a run-time block size) is not
+  built"; on the queue route I07 meets the queue's own text first: "`block~` (node 1048600): a patch with a
+  message-driven `tabwrite~` is lowered on the run-time queue, which does not lower this message into a signal object
+  (from node 1048606 into inlet 0)". A host-set window resizes the canvas, its rings and its transforms: not built.
+- A hop below one tick: "`block~ 128 4`: the hop of 32 samples is below one tick (64), whose start-up is not built"
+  (measured on `prc_bang_128_4`, `census/prb_libpd.txt`).
+- A message into a region's signal object that no cell carries (item 1 of 2.2): the existing text, with the
+  destination now always a signal object: "`block~` (node B): a float or message into `X` (node N) inside the reblocked
+  canvas is not built (its kernel runs at the canvas's block size, which the message's tick does not reach)".
+- New: a signal -> control object other than `bang~` in a region (`snapshot~`, `env~`, `threshold~`, `vsnapshot~`,
+  `print~`): "`block~` (node B): `X` (node N) inside the reblocked canvas sends to control once a run, which is not built
+  for this class". Until step 2 lands, `bang~` keeps today's `BLOCK_REBLOCK_REFUSAL` text (`switch.rs:45-47`); until step 3,
+  `line~` and `tabread4~` keep it.
+- A `line~` in a region with an overlap or rate pdlang cannot reproduce in f32 (none known): none planned.
+
+Warnings: none. Pd posts nothing for any form above (`libpd/<row>.txt` hold only the banner and the prints), so pdlang
+adds no `-W` name (`docs/CLI.md` "Warnings").
+
+## 4. The rows that pin it
+
+plibpd rows (`harness/plibpd.py`, both pd modes, inf dB and line-exact the bar), named `prc_*` until the Curator assigns
+`p<digits>` prefixes. plibpd sends host events only at its 512-frame block starts, so a row takes them from row `c`'s
+offsets (512 = before tick 8, 1536 = tick 24) as `send NAME 0 v` lines after the 1st and 3rd `process 512`; the `b` rows
+(100, 700) stay libpd-only references of the rule.
+
+| step | rows (from `harness/testdata/regionctl-cycle294`, each with an `.events.txt` and the idle `[r pin]` a gated row needs) | expected |
+|---|---|---|
+| 1 | `prc_mul_{1024_4,1024_1,256_1}{a,c}`, `prc_clip_*{a,c}`, `prc_expr_*{a,c}` (18 rows); the `_64_1` rows as the no-region control | inf dB, line-exact, both pd modes |
+| 1 | a scalar into a region binop fed by a control chain inside the canvas (I05's `r -> expr -> clip~` is `prc_expr_*`) and by a root number box with a receive name (I05's shape: new row `prc_expr_atom`) | the same |
+| 2 | `prc_bang_{256_1,1024_4,64_1}`, `prc_bang_i04` (events: a host float at 512 in place of 700) | the same; the trace's prints at the logical times of `libpd/<row>.txt` |
+| 3 | `prc_line_{256_1,1024_4}` (host bang at 512), `prc_tab_256_1` (at 512 and 1536), `prc_i07_1024_4` | the same |
+
+Corpus outcomes (`blockers.py`, both pd modes, the copies of 1(e)): after step 1 the first refusal of I05L and I06L is
+`soundfiler` (or, with `sf-embed` merged, the `$0-sample` table rows of section 5); I04L's first is its `bang~`
+(`BLOCK_REBLOCK_REFUSAL`) until step 2, then its `tabsend~` (BT5b2's text); I07L's first stays the host-set `block~`.
+No corpus patch renders before `soundfiler` is built and the rows of section 5 after it are lifted.
+
+## 5. Build steps
+
+**Step 1 (~150 calls): a scalar into a region (I05L, I06L's squelch; I04L's `mask-level`, I07L's `lock`).**
+Owned: `crates/pdlang-codegen/src/lower/unit/region.rs`, `lower/unit/region_tests.rs`, a new `lower/unit/regionctl_tests.rs`
+(declared from `region.rs`), `crates/pdlang-control/src/control/desugar.rs` (the var's canvas, 2.2 item 2),
+`harness/testdata/regionctl-cycle294/` (events files, the plibpd rows), `harness/baselines/` (the new rows),
+`docs/DESIGN-block-unit.md` (a BT line), `docs/STATUS.md` / `docs/OBJECTS.md` if a row moves.
+Definition of Done:
+1. The region check refuses only 2.2 item 1's edges; control boxes in a region build; unit tests pin each kept text.
+2. The vars of a region's binops (and `clip~`'s bounds) are in its canvas; a unit test reads their `canvas_of`.
+3. The step-1 rows of section 4 inf dB and line-exact in both pd modes (plibpd), the base refusing each.
+4. `blockers.py` on I04L-I07L: I05L's and I06L's first refusal is no longer live control (logs in evidence).
+5. `gate worker` passes; the release irdiffs of both pd modes `differing-outside-new=0` with `--allow-lift`.
+
+**Step 2 (~120 calls): `bang~` in a region (I04L's mask loop, I07L's read-windows clock).**
+Owned: `region.rs`, `lower/abi.rs` (the `SigCtl::Bang` call skipped for a region's `bang~`), `lower/queue_init.rs` (the
+kernel called from the run), `lower/unit/regionctl_tests.rs`, the probe dir, baselines. Needs step 1.
+Definition of Done:
+1. A region's `bang~` fires its target once per tick in which its region ran, at that tick's end, in Pd's clock order.
+2. The step-2 rows inf dB and line-exact in both pd modes.
+3. Unit tests: a two-region patch (periods 4 and 16) prints the logical times of `libpd`; a `bang~` beside a region
+   unchanged.
+4. `blockers.py`: I04L's first refusal is no longer `bang~`.
+5. `gate worker`, `fmpd-gate` (queue cells move) and the irdiffs as step 1.
+
+**Step 3 (~150 calls): `line~` and `tabread4~` in a region (I07L's read-windows).**
+Owned: `region.rs`, `lower/rt.rs` (a region `line~` sample), `crates/pdlang-control/src/control/pdline.rs` (the rate),
+`lower/eval/tabsig.rs` and `lower/build.rs` (the onset `sig~` pass), tests, probes, baselines. Needs step 2.
+Definition of Done:
+1. A region `line~` steps once a run at `sr * overlap / (1000 N)` ticks a ms (unit test vs `PdLine` with N and the rate).
+2. `tabread4~`'s onset float and `set` build in a region and at the root (the queue's "does not lower this message"
+   text lifted for the onset).
+3. The step-3 rows inf dB and line-exact in both pd modes.
+4. `blockers.py`: I07L's rows 2-3 (the `tabread4~` onsets) gone; its first refusal the host-set `block~`.
+5. `gate worker`, `fmpd-gate`, the irdiffs as step 1.
+
+**What stands after live control, and after `soundfiler`** (the census of 1(e), rows after the first; the owners):
+
+| patch | after live control (steps 1-3) | after `soundfiler` (`sf-embed`) | owner |
+|---|---|---|---|
+| I04L | `tabsend~ $0-mask` (2097174) in `pd calculate-mask`, its DSP order against the patch's table writers (BT5b2's text) | `tabread4~` / `tabwrite~` of `$0-sample` "written at run time: `s` sends a message to it" (the recorder's run-time `[resize $1(`, `pd insample`); `adc~` beside a block unit ("a patch with a block unit does not build `adc~` yet", rows 15-16); `bang~` beside output~'s `; pd dsp 1` (the Curator's `dsp 1` patch, BT5b8) | `tabsend~` order: B112 (a)'s seam; the run-time `resize`: a table-resize seam (backlog); `adc~` with a unit: BT6-side; `dsp 1`: BT5b8's patch |
+| I05L | none | the `$0-sample` `tabread4~` / `tabwrite~` rows (run-time `resize`); the Hann writer sorted before its region reader (`*~` 1048581 / `tabwrite~` 9437188, B112 (a)); `adc~` beside a block unit (row 7) | B112 (a); the resize seam; BT6-side |
+| I06L | none | the same, for `$0-sample1` / `$0-sample2` and the Hann table (rows 4-10) | as I05L |
+| I07L | the host-set `block~` (row 1): stays refused | `bang~` beside `; pd dsp 1` (row 5); `*~` over `tabreceive~ $0-hann`, its table resized from the host-set size (row 6); the Hann `tabwrite~` (row 7) | the `dsp 1` patch; a run-time block size (section 6) |
+
+Order by patches moved: step 1 (I05L, I06L to `soundfiler`), then `sf-embed` and the Hann-writer order (B112 (a)) with
+the run-time `resize` (both needed by I05L and I06L), then `adc~` beside a unit; step 2 then step 3 move I04L and I07L
+only as far as their own later rows.
+
+## 6. Open questions for the operator
+
+**Q1. I07L's host-set window size.** Its `block~` size is 2048 at load (`[loadbang] -> [; window-size 2048 ...(`) and
+also comes from the number box whose receive name is `window-size` (`I07.phase.vocoder.pd` line 452), so a host may
+resize the canvas at run time to any size. Options: (A) keep refusing (I07L never renders); (B) compile for the
+load-time size and ignore a run-time `window-size` (a `-W` warning at compile time: not Pd's behaviour once a host
+sends it); (C) build a set of sizes named at compile time (an option) and switch at run time (rings and transforms per
+size). Recommendation: A for now; B only if the operator accepts a documented deviation for a size the host never
+changes.
+
+**Q2. `clip~` with a lower bound above the upper.** pd mode rewrites `clip~`'s control bounds into hvcc's `min~ -> max~`
+pair (`desugar.rs:1128`), which gives the lower bound for any input when `lo > hi`; Pd's `CLIP_DO` (`src/d_math.c:38-39`)
+gives `hi` for an input at or above `lo`. Read here, not measured, and no corpus case sets `lo > hi`. Options: (A) a
+probe and, if it differs, a pd-mode `clip~` cell pair in step 1; (B) a backlog item. Recommendation: B, unless step 1's
+rows show it.
