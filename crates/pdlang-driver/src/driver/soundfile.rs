@@ -341,16 +341,28 @@ mod tests {
     fn m16_wave_is_pds_floats() {
         let d = decode(&wav(1, 16, 44100, &m16(), 1, None), 0).unwrap();
         assert_eq!(
-            (d.sample_rate, d.header_size, d.channels, d.bytes_per_sample, d.big_endian),
+            (
+                d.sample_rate,
+                d.header_size,
+                d.channels,
+                d.bytes_per_sample,
+                d.big_endian
+            ),
             (44100, 44, 1, 2, false)
         );
         assert_eq!(d.frames, 1000);
         let t = &d.data[0];
-        assert_eq!(bits(&t[0..3]), vec![g("-0.78125"), (-0.7734375f32).to_bits(), g("-0.765625")]);
+        assert_eq!(
+            bits(&t[0..3]),
+            vec![g("-0.78125"), (-0.7734375f32).to_bits(), g("-0.765625")]
+        );
         assert_eq!(bits(&t[997..1000]), bits(&[0.7578125, 0.765625, 0.7734375]));
         assert_eq!(format!("{}", t[1]), "-0.7734375");
         for (i, v) in t.iter().enumerate() {
-            assert_eq!(v.to_bits(), (((i as i32 % 200) - 100) as f32 * 256.0 / 32768.0).to_bits());
+            assert_eq!(
+                v.to_bits(),
+                (((i as i32 % 200) - 100) as f32 * 256.0 / 32768.0).to_bits()
+            );
         }
     }
 
@@ -375,9 +387,15 @@ mod tests {
             .collect();
         let d = decode(&wav(2, 16, 48000, &data, 1, None), 0).unwrap();
         assert_eq!((d.sample_rate, d.channels, d.frames), (48000, 2, 600));
-        assert_eq!(bits(&d.data[0][1..3]), bits(&[32.0 / 32768.0, 64.0 / 32768.0]));
+        assert_eq!(
+            bits(&d.data[0][1..3]),
+            bits(&[32.0 / 32768.0, 64.0 / 32768.0])
+        );
         assert_eq!(format!("{:.6}", d.data[0][1]), "0.000977");
-        assert_eq!(d.data[1][599].to_bits(), (-599.0f32 * 32.0 / 32768.0).to_bits());
+        assert_eq!(
+            d.data[1][599].to_bits(),
+            (-599.0f32 * 32.0 / 32768.0).to_bits()
+        );
     }
 
     /// The files above are the ones `gen_sounds.py` writes, byte for byte (the script is run into a temp folder),
@@ -385,18 +403,28 @@ mod tests {
     #[test]
     fn gen_sounds_files_are_the_tests_files() {
         let root = env!("CARGO_MANIFEST_DIR");
-        let script = format!("{}/../../harness/testdata/soundfiler-cycle293/gen_sounds.py", root);
+        let script = format!(
+            "{}/../../harness/testdata/soundfiler-cycle293/gen_sounds.py",
+            root
+        );
         let dir = std::env::temp_dir().join(format!("pdlang_sf_{}", std::process::id()));
         let st = std::process::Command::new("python3")
             .arg(&script)
             .arg(&dir)
             .output()
             .expect("python3 runs");
-        assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+        assert!(
+            st.status.success(),
+            "{}",
+            String::from_utf8_lossy(&st.stderr)
+        );
         let read = |f: &str| std::fs::read(dir.join(f)).expect("written");
         assert_eq!(read("m16.wav"), wav(1, 16, 44100, &m16(), 1, None));
         assert_eq!(read("m24.aiff"), m24());
-        assert_eq!(read("short.wav"), wav(1, 16, 44100, &m16()[..800], 1, Some(2000)));
+        assert_eq!(
+            read("short.wav"),
+            wav(1, 16, 44100, &m16()[..800], 1, Some(2000))
+        );
         assert_eq!(read("empty.wav"), wav(1, 16, 44100, &[], 1, None));
         assert_eq!(decode(&read("bad.wav"), 0), Err(UNKNOWN));
         let s16 = decode(&read("s16.wav"), 0).unwrap();
@@ -411,7 +439,14 @@ mod tests {
     fn aiff_24_bit_is_pds_floats() {
         let d = decode(&m24(), 0).unwrap();
         assert_eq!(
-            (d.sample_rate, d.header_size, d.channels, d.bytes_per_sample, d.big_endian, d.frames),
+            (
+                d.sample_rate,
+                d.header_size,
+                d.channels,
+                d.bytes_per_sample,
+                d.big_endian,
+                d.frames
+            ),
             (22050, 54, 1, 3, true, 300)
         );
         let t = &d.data[0];
@@ -423,9 +458,14 @@ mod tests {
     /// `psf_float`: `info: 32000 44 1 4 l`, `get-t-1: 0.0078125 0.015625`, `get-t-99: 0.773438` (`i / 128`).
     #[test]
     fn float_wave_is_the_ieee_float() {
-        let data: Vec<u8> = (0..100).flat_map(|i| (i as f32 / 128.0).to_le_bytes()).collect();
+        let data: Vec<u8> = (0..100)
+            .flat_map(|i| (i as f32 / 128.0).to_le_bytes())
+            .collect();
         let d = decode(&wav(1, 32, 32000, &data, 3, None), 0).unwrap();
-        assert_eq!((d.sample_rate, d.bytes_per_sample, d.frames), (32000, 4, 100));
+        assert_eq!(
+            (d.sample_rate, d.bytes_per_sample, d.frames),
+            (32000, 4, 100)
+        );
         assert_eq!(bits(&d.data[0][1..3]), vec![g("0.0078125"), g("0.015625")]);
         assert_eq!(d.data[0][99].to_bits(), (99.0f32 / 128.0).to_bits());
     }
@@ -446,10 +486,18 @@ mod tests {
     fn bad_and_unsupported_files() {
         assert_eq!(decode(b"this is no wave\n", 0), Err(UNKNOWN));
         let eight = wav(1, 8, 44100, &[0u8; 10], 1, None);
-        assert!(matches!(decode(&eight, 0), Err(DecodeError::Unsupported(w)) if w.contains("8-bit")));
+        assert!(
+            matches!(decode(&eight, 0), Err(DecodeError::Unsupported(w)) if w.contains("8-bit"))
+        );
         let f64w = wav(1, 64, 44100, &[0u8; 16], 3, None);
-        assert!(matches!(decode(&f64w, 0), Err(DecodeError::Unsupported(w)) if w.contains("64-bit")));
-        assert!(matches!(decode(b"caff\0\x01\0\0", 0), Err(DecodeError::Unsupported(w)) if w.contains("CAF")));
-        assert!(matches!(decode(b".snd\0\0\0\x18", 0), Err(DecodeError::Unsupported(w)) if w.contains("NeXT")));
+        assert!(
+            matches!(decode(&f64w, 0), Err(DecodeError::Unsupported(w)) if w.contains("64-bit"))
+        );
+        assert!(
+            matches!(decode(b"caff\0\x01\0\0", 0), Err(DecodeError::Unsupported(w)) if w.contains("CAF"))
+        );
+        assert!(
+            matches!(decode(b".snd\0\0\0\x18", 0), Err(DecodeError::Unsupported(w)) if w.contains("NeXT"))
+        );
     }
 }

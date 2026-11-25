@@ -1450,11 +1450,7 @@ impl<'a> QSim<'a> {
                 let atoms = words.into_iter().map(QAtom::Sym).collect();
                 self.push(out, QStmt::Print { label, atoms })?;
             }
-            let mut info: Vec<QAtom> = rd
-                .info
-                .iter()
-                .map(|v| QAtom::F(QV::K(*v as f32)))
-                .collect();
+            let mut info: Vec<QAtom> = rd.info.iter().map(|v| QAtom::F(QV::K(*v as f32))).collect();
             info.push(QAtom::Sym(rd.endian));
             self.emit(node, 1, &info, out, depth)?;
             return self.emit(node, 0, &[QAtom::F(QV::K(rd.frames as f32))], out, depth);

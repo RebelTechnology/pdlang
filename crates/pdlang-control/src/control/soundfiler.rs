@@ -21,6 +21,10 @@ use super::warn::{self, Warning};
 use super::{cerr, split_msg, Arg, HashMap, Node, NodeKind, Patch};
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+#[path = "soundfiler_tests.rs"]
+mod tests;
+
 /// The class an embedded `soundfiler` becomes (a name no patch can create: Pd's class names never start with `__`
 /// in a box this compile reads, and the lowering's own synthetic classes use the same prefix).
 pub const SF_EMBEDDED: &str = "__soundfiler_embedded";
@@ -401,7 +405,9 @@ impl<'a> Cascade<'a> {
                 let mut slots = slots;
                 let set = |slots: &mut Vec<A>, k: usize, m: &M| -> bool {
                     match (m.sel.as_str(), m.args.first()) {
-                        ("float", Some(a @ A::F(_))) | ("symbol", Some(a @ A::S(_))) if k < slots.len() => {
+                        ("float", Some(a @ A::F(_))) | ("symbol", Some(a @ A::S(_)))
+                            if k < slots.len() =>
+                        {
                             slots[k] = a.clone();
                             true
                         }
@@ -439,10 +445,14 @@ impl<'a> Cascade<'a> {
                 }
             }
             "symbol" => {
-                let cur = self.symbol.get(&node).cloned().unwrap_or_else(|| match n.args.first() {
-                    Some(Arg::Sym(s)) => s.clone(),
-                    _ => String::new(),
-                });
+                let cur = self
+                    .symbol
+                    .get(&node)
+                    .cloned()
+                    .unwrap_or_else(|| match n.args.first() {
+                        Some(Arg::Sym(s)) => s.clone(),
+                        _ => String::new(),
+                    });
                 let new = match (m.sel.as_str(), m.args.first()) {
                     ("bang", _) => Some(cur),
                     ("symbol", Some(A::S(s))) => Some(s.clone()),
@@ -630,7 +640,10 @@ fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, String> {
             "ascii" | "raw" => {
                 return Err(cerr(
                     n,
-                    &format!("a `-{}` read is not built (only a sound file with a header is embedded)", f),
+                    &format!(
+                        "a `-{}` read is not built (only a sound file with a header is embedded)",
+                        f
+                    ),
                 ))
             }
             "wave" | "aiff" => {
@@ -640,7 +653,10 @@ fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, String> {
             "caf" | "next" => {
                 return Err(cerr(
                     n,
-                    &format!("a `-{}` read is not built (CAF and NeXT files are not embedded)", f),
+                    &format!(
+                        "a `-{}` read is not built (CAF and NeXT files are not embedded)",
+                        f
+                    ),
                 ))
             }
             _ => return Err(usage(&format!("the unknown flag `{}`", flag))),
@@ -724,7 +740,10 @@ fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, String> {
         .ok_or_else(|| {
             cerr(
                 n,
-                &format!("table `{}`: the `#X array` size `{}` is not a number Pd sizes", name, a.size),
+                &format!(
+                    "table `{}`: the `#X array` size `{}` is not a number Pd sizes",
+                    name, a.size
+                ),
             )
         })?;
     let k = if size <= 0 { 100 } else { size as usize };
@@ -740,7 +759,11 @@ fn find_table(p: &Patch, n: &Node, name: &str) -> Result<Table, String> {
 /// `soundfiler_read` from the opening of the file to `done:` (`src/d_soundfile.c:1355-1497`) on `tables` (the
 /// read's tables, in order): the new table contents and the outputs. `file` is the decoded file or the text of
 /// Pd's failed open (`object_sferror`).
-fn pd_read(spec: &ReadSpec, tables: &mut [Vec<f32>], file: Result<&Decoded, String>) -> EmbeddedRead {
+fn pd_read(
+    spec: &ReadSpec,
+    tables: &mut [Vec<f32>],
+    file: Result<&Decoded, String>,
+) -> EmbeddedRead {
     let mut posts: Vec<(String, Vec<String>)> = Vec::new();
     let words = |s: &str| s.split(' ').map(|w| w.to_string()).collect::<Vec<_>>();
     let mut resize = spec.resize;
@@ -763,7 +786,10 @@ fn pd_read(spec: &ReadSpec, tables: &mut [Vec<f32>], file: Result<&Decoded, Stri
     let d = match file {
         Ok(d) => d,
         Err(why) => {
-            posts.push(("error".into(), words(&format!("[soundfiler] read: {}: {}", spec.file, why))));
+            posts.push((
+                "error".into(),
+                words(&format!("[soundfiler] read: {}: {}", spec.file, why)),
+            ));
             return failed(posts);
         }
     };
@@ -785,7 +811,10 @@ fn pd_read(spec: &ReadSpec, tables: &mut [Vec<f32>], file: Result<&Decoded, Stri
         if framesinfile > spec.maxsize {
             posts.push((
                 "error".into(),
-                words(&format!("[soundfiler] read: truncated to {} elements", spec.maxsize)),
+                words(&format!(
+                    "[soundfiler] read: truncated to {} elements",
+                    spec.maxsize
+                )),
             ));
             framesinfile = spec.maxsize;
         }
@@ -886,7 +915,10 @@ pub fn embed_reads(
                 warn::emit(Warning::new(
                     warn::UNUSED_EMBED_FILE,
                     None,
-                    format!("--embed-file '{}' is not used: no load-time read names it", f.display()),
+                    format!(
+                        "--embed-file '{}' is not used: no load-time read names it",
+                        f.display()
+                    ),
                 ));
             }
         }
@@ -984,9 +1016,10 @@ fn embed_reads_used(
             tabs.push(find_table(patch, &n, t)?);
         }
         let bytes = match &found {
-            Some(f) => Some(std::fs::read(f).map_err(|err| {
-                cerr(&n, &format!("cannot read '{}': {}", f.display(), err))
-            })?),
+            Some(f) => Some(
+                std::fs::read(f)
+                    .map_err(|err| cerr(&n, &format!("cannot read '{}': {}", f.display(), err)))?,
+            ),
             None => None,
         };
         let decoded = match &bytes {
@@ -1097,9 +1130,30 @@ fn embed_reads_used(
 /// The classes whose output starts at run time: the timing classes, the signal-to-control objects and the MIDI /
 /// key inputs.
 const RUNTIME_SOURCES: &[&str] = &[
-    "metro", "del", "delay", "pipe", "timer", "realtime", "line", "snapshot~", "env~", "threshold~", "bang~",
-    "notein", "ctlin", "bendin", "pgmin", "touchin", "polytouchin", "midiin", "sysexin", "key", "keyup",
-    "keyname", "netreceive", "adc~",
+    "metro",
+    "del",
+    "delay",
+    "pipe",
+    "timer",
+    "realtime",
+    "line",
+    "snapshot~",
+    "env~",
+    "threshold~",
+    "bang~",
+    "notein",
+    "ctlin",
+    "bendin",
+    "pgmin",
+    "touchin",
+    "polytouchin",
+    "midiin",
+    "sysexin",
+    "key",
+    "keyup",
+    "keyname",
+    "netreceive",
+    "adc~",
 ];
 /// The GUI classes and the position of their receive name: a click sends from one, which a device never does; the
 /// host can send to it only through that name.
@@ -1168,7 +1222,12 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
                 }
             }
         }
-        stack.extend(p.edges.iter().filter(|e| e.dst_node == x).map(|e| e.src_node));
+        stack.extend(
+            p.edges
+                .iter()
+                .filter(|e| e.dst_node == x)
+                .map(|e| e.src_node),
+        );
     }
     None
 }

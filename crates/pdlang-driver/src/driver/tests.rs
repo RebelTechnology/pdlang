@@ -2782,3 +2782,193 @@ fn an_unconnected_inert_box_is_dropped_with_a_warning() {
         assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
     }
 }
+
+/// `harness/testdata/soundfiler-cycle293/gen_sounds.py`'s `m16.wav`: WAVE PCM, 1 channel, 16 bit, 44100 Hz, 1000
+/// frames of `(i % 200 - 100) * 256`.
+fn m16_wav() -> Vec<u8> {
+    let data: Vec<u8> = (0..1000i32)
+        .flat_map(|i| (((i % 200 - 100) * 256) as i16).to_le_bytes())
+        .collect();
+    let mut v = b"RIFF".to_vec();
+    v.extend((36 + data.len() as u32).to_le_bytes());
+    v.extend(b"WAVEfmt ");
+    for x in [16u32, 1 | (1 << 16), 44100, 88200, 2 | (16 << 16)] {
+        v.extend(x.to_le_bytes());
+    }
+    v.extend(b"data");
+    v.extend((data.len() as u32).to_le_bytes());
+    v.extend(data);
+    v
+}
+
+/// The soundfiler-embed probe (`harness/testdata/soundfiler-embed/p317_play.pd`) laid out as `row/p317_play.pd`
+/// beside `snd/m16.wav` in `d`.
+fn soundfiler_row(d: &Dir) {
+    let probe = format!(
+        "{}/../../harness/testdata/soundfiler-embed/p317_play.pd",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::create_dir_all(d.0.join("row")).unwrap();
+    std::fs::create_dir_all(d.0.join("snd")).unwrap();
+    std::fs::copy(&probe, d.0.join("row/p317_play.pd")).unwrap();
+    std::fs::write(d.0.join("snd/m16.wav"), m16_wav()).unwrap();
+}
+
+/// `-fembed-files` (and `--embed-file=` naming the same file): the read's table becomes the file's 1000 frames, Pd's
+/// floats (B11), in the object's constant table; the compile warns `soundfile-embedded` at the soundfiler, which
+/// `-Wno-` silences and `-Werror=` makes the error. In both pd modes.
+#[test]
+fn an_embedded_read_fills_the_table_from_the_file() {
+    let d = Dir::new("sfembed");
+    soundfiler_row(&d);
+    // Pd's table after the read (B11: each 16-bit value / 32768, exact).
+    let want: Vec<u32> = (0..1000)
+        .map(|i| (((i % 200) - 100) as f32 * 256.0 / 32768.0).to_bits())
+        .collect();
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        for flag in ["-fembed-files", "--embed-file=snd/m16.wav"] {
+            let (rc, _, err) = drive_in(
+                &d,
+                &[
+                    mode,
+                    flag,
+                    "row/p317_play.pd",
+                    "-S",
+                    "-emit-llvm",
+                    "-o",
+                    "o.ll",
+                ],
+            );
+            assert_eq!(rc, 0, "{} {}: {}", mode, flag, err);
+            assert_eq!(
+                joined(&err),
+                vec![
+                    "row/p317_play.pd: warning: `soundfiler` (node 2): embedding 'row/../snd/m16.wav' (1000 \
+                     frames, 1 channels, 4000 bytes in the object) for table 't' [-Wsoundfile-embedded]"
+                        .to_string()
+                ],
+                "{} {}",
+                mode,
+                flag
+            );
+            let ir = std::fs::read_to_string(d.0.join("o.ll")).unwrap();
+            let line = ir
+                .lines()
+                .find(|l| l.starts_with("@pdlang_tabsig.t = private"))
+                .unwrap_or_else(|| panic!("no table t\n{}", ir));
+            assert!(line.contains("[1000 x float]"), "{}", line);
+            // `[1000 x float] [float -7.812500e-01, float ..., float 7.734375e-01], align 4`.
+            let body = line.split_once("] [").map(|(_, r)| r).unwrap();
+            let body = body.split_once(']').map(|(b, _)| b).unwrap();
+            let got: Vec<u32> = body
+                .split(", ")
+                .map(|v| {
+                    // LLVM writes a float as a decimal, `0x<f64 bits>` or `f0x<f32 bits>`.
+                    let t = v.trim_start_matches("float ");
+                    if let Some(h) = t.strip_prefix("f0x") {
+                        u32::from_str_radix(h, 16).unwrap()
+                    } else if let Some(h) = t.strip_prefix("0x") {
+                        (f64::from_bits(u64::from_str_radix(h, 16).unwrap()) as f32).to_bits()
+                    } else {
+                        (t.parse::<f64>().unwrap_or_else(|_| panic!("{}", t)) as f32).to_bits()
+                    }
+                })
+                .collect();
+            assert_eq!(got, want, "{} {}", mode, flag);
+        }
+        let (rc, _, err) = drive_in(
+            &d,
+            &[
+                mode,
+                "-fembed-files",
+                "-Wno-soundfile-embedded",
+                "row/p317_play.pd",
+                "-o",
+                "o.o",
+            ],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        let (rc, _, err) = drive_in(
+            &d,
+            &[
+                mode,
+                "-fembed-files",
+                "-Werror=soundfile-embedded",
+                "row/p317_play.pd",
+                "-o",
+                "e.o",
+            ],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(err.contains("[-Werror,-Wsoundfile-embedded]"), "{}", err);
+        assert!(!d.0.join("e.o").exists());
+    }
+}
+
+/// Without the options (or with `-fno-embed-files` last), and in hvcc mode with them, the soundfiler keeps its
+/// refusal word for word; an `--embed-file` that is no file is an error, one that no read uses a warning.
+#[test]
+fn without_embedding_the_soundfiler_refusal_is_unchanged() {
+    let d = Dir::new("sfplain");
+    soundfiler_row(&d);
+    let plain = drive_in(&d, &["-fcompat=libpd", "row/p317_play.pd", "-o", "o.o"]);
+    assert_eq!(plain.0, EXIT_ERROR);
+    // Today's first refusal of this probe (the static schedule's, before the soundfiler's).
+    assert!(
+        plain.2.starts_with("row/p317_play.pd: error: ") && !plain.2.contains("embed"),
+        "{}",
+        plain.2
+    );
+    let off = drive_in(
+        &d,
+        &[
+            "-fcompat=libpd",
+            "-fembed-files",
+            "-fno-embed-files",
+            "row/p317_play.pd",
+            "-o",
+            "o.o",
+        ],
+    );
+    assert_eq!(off, plain);
+    let hv = drive_in(&d, &["-fcompat=hvcc", "row/p317_play.pd", "-o", "o.o"]);
+    let hv_embed = drive_in(
+        &d,
+        &[
+            "-fcompat=hvcc",
+            "-fembed-files",
+            "row/p317_play.pd",
+            "-o",
+            "o.o",
+        ],
+    );
+    assert_eq!(hv_embed, hv);
+    assert!(!d.0.join("o.o").exists());
+    let (rc, _, err) = drive_in(
+        &d,
+        &["--embed-file=snd/none.wav", "row/p317_play.pd", "-o", "o.o"],
+    );
+    assert_eq!(
+        (rc, err.as_str()),
+        (EXIT_ERROR, "pdlang: error: no such file: 'snd/none.wav'\n")
+    );
+    d.write("other.wav", "x");
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "-fembed-files",
+            "--embed-file=other.wav",
+            "row/p317_play.pd",
+            "-o",
+            "o.o",
+        ],
+    );
+    assert_eq!(rc, 0, "{}", err);
+    assert_eq!(
+        joined(&err)[1],
+        "row/p317_play.pd: warning: --embed-file 'other.wav' is not used: no load-time read names it \
+         [-Wunused-embed-file]",
+        "{}",
+        err
+    );
+}

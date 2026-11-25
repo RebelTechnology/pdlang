@@ -128,10 +128,8 @@ pub(crate) use msg::{
     LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL};
-pub mod soundfiler;
-#[cfg(test)]
-mod soundfiler_tests;
 mod sim;
+pub mod soundfiler;
 pub(crate) use sim::MAX_DISPATCHES;
 pub use sim::PD_LS_SEND_SYNC;
 pub(in crate::control) use sim::{
