@@ -34,12 +34,39 @@ fn loop_as(name: &str) -> String {
 }
 
 #[test]
-fn the_derived_kinds_of_the_built_in_classes_are_the_three_lists() {
+fn the_built_in_classes_are_the_three_of_pds_extra_directory() {
+    let names: Vec<&str> = table().iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["bob~", "choice", "lrshift~"]);
     assert_eq!(table().len(), DESCRIPTORS.len());
+    for c in table() {
+        assert!(c.kind().is_ok(), "{}", c.name);
+        assert!(is_lowered_external(&c.name), "{}", c.name);
+    }
+}
+
+/// The harness-facing lists of `classes.rs` are the kinds derived over the descriptors of `externals/descriptors/`,
+/// parsed from the repository at test time and not registered. The lists and this test leave the core together with
+/// the cyclone descriptors.
+#[test]
+fn the_derived_kinds_of_the_repositorys_descriptors_are_the_three_lists() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors");
+    let mut parsed = Vec::new();
+    for e in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {}", dir.display(), e)) {
+        let p = e.unwrap().path();
+        if p.extension().and_then(|x| x.to_str()) == Some("desc") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            parsed
+                .push(parse_descriptor(&text).unwrap_or_else(|e| panic!("{}: {}", p.display(), e)));
+        }
+    }
+    // a lowered class is in one of the lists; a descriptor of a class the lowering does not build (one that sends
+    // from `perform`, or a mixed one with a signal outlet and a clock) is in none
+    let listed =
+        |n: &str| PD_LOWERED_EXTERNALS.contains(&n) || PD_LOWERED_CONTROL_EXTERNALS.contains(&n);
     let mut units = Vec::new();
     let mut controls = Vec::new();
     let mut mixed = Vec::new();
-    for c in table() {
+    for c in parsed.iter().filter(|c| listed(&c.name)) {
         match c.kind() {
             Ok(ExtKind::Unit) => units.push(c.name.as_str()),
             Ok(ExtKind::Mixed) => {
@@ -58,9 +85,6 @@ fn the_derived_kinds_of_the_built_in_classes_are_the_three_lists() {
     assert_eq!(sorted(&units), sorted(&PD_LOWERED_EXTERNALS));
     assert_eq!(sorted(&controls), sorted(&PD_LOWERED_CONTROL_EXTERNALS));
     assert_eq!(sorted(&mixed), sorted(&PD_LOWERED_MIXED_EXTERNALS));
-    for c in table() {
-        assert!(is_lowered_external(&c.name), "{}", c.name);
-    }
 }
 
 #[test]
@@ -193,6 +217,30 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
     );
 }
 
+/// A box `cyclone/<class>` is searched for as `<class>`: the desugar renames the box once the class is known. Any other
+/// prefix is a path and is not searched for.
+#[test]
+fn a_cyclone_prefixed_name_loads_the_descriptor_of_the_plain_class() {
+    let d = dir_with(
+        "cyc",
+        &[
+            ("p287cyc~.desc", &loop_as("p287cyc~")),
+            ("p287x~.desc", &loop_as("p287x~")),
+        ],
+    );
+    let w = ExtClass::load_ext_path(
+        std::slice::from_ref(&d),
+        &["cyclone/p287cyc~", "a/p287x~", "else/p287x~"],
+    )
+    .expect("loads");
+    assert!(w.is_empty(), "{:?}", w);
+    let c = ext_class("p287cyc~").expect("registered as the plain class");
+    assert_eq!(c.name, "p287cyc~");
+    assert!(ext_class("cyclone/p287cyc~").is_none());
+    assert!(ext_class("p287x~").is_none());
+    assert!(!is_lowered_external("p287x~"));
+}
+
 #[test]
 fn a_class_with_no_descriptor_in_the_path_is_not_loaded() {
     let d = dir_with("absent", &[]);
@@ -206,39 +254,68 @@ fn a_class_with_no_descriptor_in_the_path_is_not_loaded() {
     assert!(!is_lowered_external("p287absent~"));
 }
 
+/// `lrshift~`'s descriptor changed in its `library` line only, which no other test of this crate reads: the registry
+/// is the process's, so the override stays for every later lookup of the class.
 #[test]
 fn a_loaded_built_in_class_warns_and_wins() {
-    let built_in = ext_class("atanh").expect("built in");
-    assert!(built_in.is_built_in());
     let i = table()
         .iter()
-        .position(|c| c.name == "atanh")
+        .position(|c| c.name == "lrshift~")
         .expect("built in");
     let text = DESCRIPTORS[i];
     let lib = text
         .lines()
         .find(|l| l.starts_with("library"))
         .expect("a library line");
-    let mine = text.replace(lib, "library            p287 own build of atanh.c");
-    let d = dir_with("builtin", &[("atanh.desc", &mine)]);
-    let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &["atanh"]).expect("loads");
-    let file = std::path::Path::new(&d).join("atanh.desc");
+    let mine = text.replace(lib, "library            p287 own build of lrshift~.c");
+    let d = dir_with("builtin", &[("lrshift~.desc", &mine)]);
+    let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &["lrshift~"]).expect("loads");
+    let file = std::path::Path::new(&d).join("lrshift~.desc");
     assert_eq!(w[0].name, "ext-descriptor-override");
     assert_eq!(
         w.iter().map(|w| w.line()).collect::<Vec<_>>(),
         vec![format!(
-            "pdlang: warning: the descriptor '{}' replaces the built-in descriptor of the class 'atanh' \
-             (externals/descriptors/atanh.desc)",
+            "pdlang: warning: the descriptor '{}' replaces the built-in descriptor of the class 'lrshift~' \
+             (externals/descriptors/lrshift~.desc)",
             file.display()
         )]
     );
-    let c = ext_class("atanh").expect("found");
-    assert_eq!(c.library, "p287 own build of atanh.c");
+    let c = ext_class("lrshift~").expect("found");
+    assert_eq!(c.library, "p287 own build of lrshift~.c");
     assert!(!c.is_built_in());
-    assert!(c.is_control());
+    assert!(c.is_unit() && !c.is_mixed());
     // the names keep their built-in order: one entry for the class
     assert_eq!(
-        ext_class_names().iter().filter(|n| **n == "atanh").count(),
+        ext_class_names()
+            .iter()
+            .filter(|n| **n == "lrshift~")
+            .count(),
         1
     );
+}
+
+/// A directory holding a copy of a built-in descriptor (`--ext-path=externals/descriptors`) loads nothing: no warning,
+/// and the class stays the built-in one.
+#[test]
+fn a_loaded_copy_of_a_built_in_descriptor_leaves_the_class_built_in() {
+    let i = table()
+        .iter()
+        .position(|c| c.name == "bob~")
+        .expect("built in");
+    let d = dir_with("identical", &[("bob~.desc", DESCRIPTORS[i])]);
+    let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &["bob~"]).expect("loads");
+    assert!(w.is_empty(), "{:?}", w);
+    let c = ext_class("bob~").expect("found");
+    assert!(c.is_built_in());
+    assert!(std::ptr::eq(c, &table()[i]));
+    // the committed file itself, through the repository's directory, too
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../externals/descriptors")
+        .to_string_lossy()
+        .to_string();
+    let w =
+        ExtClass::load_ext_path(std::slice::from_ref(&repo), &["bob~", "choice"]).expect("loads");
+    assert!(w.is_empty(), "{:?}", w);
+    assert!(ext_class("bob~").unwrap().is_built_in());
+    assert!(ext_class("choice").unwrap().is_built_in());
 }

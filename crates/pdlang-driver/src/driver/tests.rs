@@ -736,284 +736,94 @@ fn the_lowered_externals_compile_in_the_pd_modes_and_are_refused_in_hvcc_mode_as
     }
 }
 
-/// The five cyclone classes of the signal batch are not Pd's: the pd modes lower each as a signal unit, and hvcc mode
-/// has no such class, so it refuses it as an unknown one (the text it had before the pd modes lowered them).
+/// `harness/testdata/extpath-cycle287/fixtures`: descriptors of classes no library defines (`pfx<shape>`), one per
+/// shape of class the lowering builds. The loaded classes are the process's: no test of this binary relies on a `pfx`
+/// class being unknown in the pd modes.
+fn fixtures() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../harness/testdata/extpath-cycle287/fixtures")
+        .to_string_lossy()
+        .to_string()
+}
+
+/// `--ext-path=<fixtures>`.
+fn fixture_path() -> String {
+    format!("--ext-path={}", fixtures())
+}
+
+/// `osc~ 440` into `<text>`, its outlet 0 into the left `dac~` inlet and outlet `second` into the right one.
+fn sig_ext_patch(text: &str, second: usize) -> String {
+    format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 {} 2 1;\n", text, second)
+}
+
+/// A class loaded from `--ext-path` with a signal let is a unit in the pd modes, with its creation arguments or with
+/// none: plain signal lets (`pfxdelta~`), an `A_GIMME` constructor (`pfxwrap~`), two signal outlets (`pfxzerox~`, one
+/// into each `dac~` inlet), inlet scalars from the creation arguments (`pfxmax~`, `pfxclip~`, `pfxdown~` with its lower
+/// bound), a float method on the main inlet (`pfxdrive~`, which also has an inlet scalar) and a converter's control
+/// outlet nothing reads (`pfxms~`). hvcc mode has no C externals: the class is unknown there, with the text an unknown
+/// class always had.
 #[test]
-fn the_cyclone_signal_batch_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
-    for class in ["atodb~", "dbtoa~", "delta~", "phasewrap~", "trunc~"] {
-        let d = Dir::new("ext_cyclone");
-        let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", class);
-        d.write("l.pd", &src);
-        for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-            let mut args = vec!["l.pd", "-o", "x.o"];
-            if let Some(m) = mode {
-                args.push(m);
+fn a_loaded_signal_unit_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
+    let ext = fixture_path();
+    for (class, boxes, second) in [
+        ("pfxdelta~", &["pfxdelta~", "pfxdelta~ 3"][..], 0),
+        ("pfxwrap~", &["pfxwrap~", "pfxwrap~ 5 2 0"][..], 0),
+        (
+            "pfxzerox~",
+            &["pfxzerox~", "pfxzerox~ 0.5", "pfxzerox~ -2"][..],
+            1,
+        ),
+        ("pfxmax~", &["pfxmax~", "pfxmax~ 5"][..], 0),
+        ("pfxclip~", &["pfxclip~", "pfxclip~ -1 1"][..], 0),
+        ("pfxdown~", &["pfxdown~", "pfxdown~ 4", "pfxdown~ 0"][..], 0),
+        ("pfxdrive~", &["pfxdrive~", "pfxdrive~ 3"][..], 0),
+        ("pfxms~", &["pfxms~"][..], 0),
+    ] {
+        for text in boxes {
+            let d = Dir::new("ext_loaded_unit");
+            d.write("l.pd", &sig_ext_patch(text, second));
+            for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+                let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", mode, &ext]);
+                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {}", text, mode);
             }
-            let (rc, _, err) = drive_in(&d, &args);
-            assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", class, mode);
+            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc", &ext]);
+            assert_eq!(rc, 1, "{}", text);
+            assert!(out.is_empty());
+            assert!(
+                err.starts_with(&format!(
+                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
+                    class, text
+                )),
+                "{}",
+                err
+            );
+            assert!(err.contains("note: object 1 at canvas position (30, 70)"));
+            assert!(!err.contains("does not lower"), "{}", err);
+            assert!(!d.files().contains(&"y.o".to_string()));
         }
-        let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
-        assert_eq!(rc, 1, "{}", class);
-        assert!(out.is_empty());
-        assert_eq!(
-            err.lines().next().unwrap(),
-            format!("l.pd:3:14: error: unknown object class '{}'", class)
-        );
-        assert!(err.contains("object 1 at canvas position (30, 70)"));
-        assert!(!err.contains("does not lower"), "{}", err);
-        assert!(!d.files().contains(&"y.o".to_string()));
     }
-    // the full text, as the base build printed it
-    let d = Dir::new("ext_cyclone_text");
-    d.write("l.pd", "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 trunc~;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n");
+    // the full text in hvcc mode, which reads no descriptor
+    let d = Dir::new("ext_loaded_unit_text");
+    d.write("l.pd", &sig_ext_patch("pfxdelta~", 0));
     let (_, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
     assert_eq!(
         err,
-        "l.pd:3:14: error: unknown object class 'trunc~'\n#X obj 30 70 trunc~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
+        "l.pd:3:14: error: unknown object class 'pfxdelta~'\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
     );
 }
 
-/// The cyclone classes whose constructor gives a signal inlet a scalar from a creation argument (`maximum~ 5`): the pd
-/// modes lower each box, with its arguments or with none, and hvcc mode has no such class, so it refuses it as an
-/// unknown one, as before.
-#[test]
-fn the_inlet_scalar_classes_compile_in_the_pd_modes_and_are_unknown_in_hvcc_mode() {
-    for (class, boxes) in [
-        ("maximum~", ["maximum~", "maximum~ 5"]),
-        ("minimum~", ["minimum~", "minimum~ -0.5"]),
-        ("rdiv~", ["rdiv~", "rdiv~ 2"]),
-        ("rminus~", ["rminus~", "rminus~ 1.5"]),
-        ("modulo~", ["modulo~", "modulo~ 3"]),
-        ("Pow~", ["Pow~", "Pow~ 2"]),
-        ("downsamp~", ["downsamp~", "downsamp~ 4"]),
-        ("Clip~", ["Clip~", "Clip~ -1 1"]),
-        ("thresh~", ["thresh~", "thresh~ 0.25 0.75"]),
-        ("degrade~", ["degrade~", "degrade~ 0.5 8"]),
-    ] {
-        for text in boxes {
-            let d = Dir::new("ext_scalar");
-            let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", text);
-            d.write("l.pd", &src);
-            for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-                let mut args = vec!["l.pd", "-o", "x.o"];
-                if let Some(m) = mode {
-                    args.push(m);
-                }
-                let (rc, _, err) = drive_in(&d, &args);
-                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
-            }
-            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
-            assert_eq!(rc, 1, "{}", text);
-            assert!(out.is_empty());
-            // the text the class had before the pd modes lowered it (a spelling suggestion may sit between the lines)
-            assert!(
-                err.starts_with(&format!(
-                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
-                    class, text
-                )),
-                "{}",
-                err
-            );
-            assert!(err.contains("note: object 1 at canvas position (30, 70)"));
-            assert!(!err.contains("does not lower"), "{}", err);
-            assert!(!d.files().contains(&"y.o".to_string()));
-        }
-    }
-}
-
-/// `zerox~`, the first class with two signal outlets: the pd modes lower it (each outlet into one `dac~` inlet), with
-/// its volume argument or without, and hvcc mode has no such class, so it refuses it as an unknown one.
-#[test]
-fn zerox_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
-    for text in ["zerox~", "zerox~ 0.5", "zerox~ -2", "zerox~ 0"] {
-        let d = Dir::new("ext_zerox");
-        let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 1;\n", text);
-        d.write("l.pd", &src);
-        for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-            let mut args = vec!["l.pd", "-o", "x.o"];
-            if let Some(m) = mode {
-                args.push(m);
-            }
-            let (rc, _, err) = drive_in(&d, &args);
-            assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
-        }
-        let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
-        assert_eq!(rc, 1, "{}", text);
-        assert!(out.is_empty());
-        assert!(
-            err.starts_with(&format!(
-                "l.pd:3:14: error: unknown object class 'zerox~'\n#X obj 30 70 {};\n             ^\n",
-                text
-            )),
-            "{}",
-            err
-        );
-        assert!(err.contains("note: object 1 at canvas position (30, 70)"));
-        assert!(!err.contains("does not lower"), "{}", err);
-        assert!(!d.files().contains(&"y.o".to_string()));
-        if text == "zerox~" {
-            // the full text, as the base build printed it
-            assert_eq!(
-                err,
-                "l.pd:3:14: error: unknown object class 'zerox~'\n#X obj 30 70 zerox~;\n             ^\nl.pd:3:14: note: did you mean 'czero~'?\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
-            );
-        }
-    }
-}
-
-/// The eight cyclone audio classes whose creation arguments set the inlets after the main one (`onepole~ 100`): the pd
-/// modes lower each box, with its arguments or with none (`cross~` with each outlet into one `dac~` inlet), and hvcc
-/// mode has no such class, so it refuses it as an unknown one, as before.
-#[test]
-fn the_cyclone_audio_batch_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
-    for (class, boxes) in [
-        ("onepole~", ["onepole~", "onepole~ 100"]),
-        ("lores~", ["lores~", "lores~ 1000 0.5"]),
-        ("reson~", ["reson~", "reson~ 1 500 4"]),
-        ("phaseshift~", ["phaseshift~", "phaseshift~ 200 0.5"]),
-        ("deltaclip~", ["deltaclip~", "deltaclip~ -0.1 0.1"]),
-        ("round~", ["round~", "round~ 0.25"]),
-        ("cross~", ["cross~", "cross~ 1000"]),
-        ("triangle~", ["triangle~", "triangle~ 0.25"]),
-    ] {
-        for text in boxes {
-            let d = Dir::new("ext_audio_batch");
-            let second = if class == "cross~" { 1 } else { 0 };
-            let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 {} 2 1;\n", text, second);
-            d.write("l.pd", &src);
-            for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-                let mut args = vec!["l.pd", "-o", "x.o"];
-                if let Some(m) = mode {
-                    args.push(m);
-                }
-                let (rc, _, err) = drive_in(&d, &args);
-                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
-            }
-            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
-            assert_eq!(rc, 1, "{}", text);
-            assert!(out.is_empty());
-            // the text the class had before the pd modes lowered it (a spelling suggestion may sit between the lines)
-            assert!(
-                err.starts_with(&format!(
-                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
-                    class, text
-                )),
-                "{}",
-                err
-            );
-            assert!(err.contains("note: object 1 at canvas position (30, 70)"));
-            assert!(!err.contains("does not lower"), "{}", err);
-            assert!(!d.files().contains(&"y.o".to_string()));
-        }
-    }
-}
-
-/// `svf~` (three signal inlets, four signal outlets), `scale~` (six inlets) and `trapezoid~` (three inlets): the pd modes
-/// lower each box, with its arguments or with none, every outlet read (`svf~`'s last two through a `+~`), and hvcc mode has no such class, so
-/// it refuses it as an unknown one.
-#[test]
-fn ext_svf_scale_trapezoid_compile_in_the_pd_modes_and_are_unknown_in_hvcc_mode() {
-    for (class, boxes, outlets) in [
-        ("svf~", ["svf~", "svf~ 100 0.5"], 4),
-        ("scale~", ["scale~", "scale~ 0 127 0 1 2"], 1),
-        ("trapezoid~", ["trapezoid~", "trapezoid~ 0.2 0.8"], 1),
-    ] {
-        for text in boxes {
-            let d = Dir::new("ext_svf_scale_trapezoid");
-            let mut src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n", text);
-            // the outlets past the second go through a `+~` into the first `dac~` inlet
-            if outlets > 2 {
-                src.push_str("#X obj 130 90 +~;\n");
-            }
-            src.push_str("#X connect 0 0 1 0;\n");
-            if outlets > 2 {
-                src.push_str("#X connect 3 0 2 0;\n");
-            }
-            for o in 0..outlets {
-                if o < 2 {
-                    src.push_str(&format!("#X connect 1 {} 2 {};\n", o, o));
-                } else {
-                    src.push_str(&format!("#X connect 1 {} 3 {};\n", o, o - 2));
-                }
-            }
-            d.write("l.pd", &src);
-            for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-                let mut args = vec!["l.pd", "-o", "x.o"];
-                if let Some(m) = mode {
-                    args.push(m);
-                }
-                let (rc, _, err) = drive_in(&d, &args);
-                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
-            }
-            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
-            assert_eq!(rc, 1, "{}", text);
-            assert!(out.is_empty());
-            // the text the class had before the pd modes lowered it (a spelling suggestion may sit between the lines)
-            assert!(
-                err.starts_with(&format!(
-                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
-                    class, text
-                )),
-                "{}",
-                err
-            );
-            assert!(err.contains("note: object 1 at canvas position (30, 70)"));
-            assert!(!err.contains("does not lower"), "{}", err);
-            assert!(!d.files().contains(&"y.o".to_string()));
-        }
-    }
-}
-
-/// `change~`, `overdrive~`, `mstosamps~` and `sampstoms~` (a float method on the main inlet; the converters also have a
-/// control outlet): the pd modes lower each box for its signal path, with its argument or with none, and hvcc mode has
-/// no such class, so it refuses it as an unknown one.
-#[test]
-fn ext_float_method_audio_classes_compile_in_the_pd_modes_and_are_unknown_in_hvcc_mode() {
-    for (class, boxes) in [
-        ("change~", ["change~", "change~"]),
-        ("overdrive~", ["overdrive~", "overdrive~ 3"]),
-        ("mstosamps~", ["mstosamps~", "mstosamps~"]),
-        ("sampstoms~", ["sampstoms~", "sampstoms~"]),
-    ] {
-        for text in boxes {
-            let d = Dir::new("ext_float_method_audio");
-            let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", text);
-            d.write("l.pd", &src);
-            for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
-                let mut args = vec!["l.pd", "-o", "x.o"];
-                if let Some(m) = mode {
-                    args.push(m);
-                }
-                let (rc, _, err) = drive_in(&d, &args);
-                assert_eq!((rc, err.as_str()), (0, ""), "{} mode {:?}", text, mode);
-            }
-            let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
-            assert_eq!(rc, 1, "{}", text);
-            assert!(out.is_empty());
-            assert!(
-                err.starts_with(&format!(
-                    "l.pd:3:14: error: unknown object class '{}'\n#X obj 30 70 {};\n             ^\n",
-                    class, text
-                )),
-                "{}",
-                err
-            );
-            assert!(!err.contains("does not lower"), "{}", err);
-            assert!(!d.files().contains(&"y.o".to_string()));
-        }
-    }
-}
-
-/// A float into the main inlet of one of those classes would call its float method, which is not lowered: the driver
-/// refuses the connection in the pd modes naming the class, as it does for an edge out of a converter's control outlet.
+/// A float into the main inlet of a unit with a float method (`pfxdrive~`, `pfxms~`) would call that method, which is not
+/// lowered: the driver refuses the connection in the pd modes naming the class, as it does for an edge out of a
+/// converter's control outlet.
 #[test]
 fn a_message_into_the_main_inlet_of_a_float_method_class_is_refused_with_the_class_named() {
-    for class in ["change~", "overdrive~", "mstosamps~", "sampstoms~"] {
+    let ext = fixture_path();
+    for class in ["pfxdrive~", "pfxms~"] {
         let d = Dir::new("ext_float_method_msg");
         let src = format!("#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X msg 30 50 0.5;\n#X obj 30 70 {};\n#X obj 30 110 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 0 0 3 1;\n", class);
         d.write("m.pd", &src);
         for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
-            let (rc, out, err) = drive_in(&d, &["m.pd", "-o", "x.o", mode]);
+            let (rc, out, err) = drive_in(&d, &["m.pd", "-o", "x.o", mode, &ext]);
             assert_eq!(rc, 1, "{} {}", class, mode);
             assert!(out.is_empty());
             assert!(
@@ -1958,15 +1768,22 @@ fn a_described_class_that_is_not_embedded_is_an_unknown_class() {
     }
 }
 
-/// `avg~` (a unit with no signal outlet whose `bang` the queue calls) and `peakamp~` (the same, with a clock the queue
-/// runs) compile in the pd modes.
+/// A mixed class loaded from `--ext-path`, a unit with no signal outlet whose `bang` the queue calls (`pfxavg~`), and
+/// one with a clock the queue runs (`pfxpeakamp~`), compile in the pd modes.
 #[test]
-fn avg_and_peakamp_compile_in_the_pd_modes() {
+fn a_loaded_mixed_class_with_and_without_a_clock_compiles_in_the_pd_modes() {
     let d = Dir::new("ext_avg");
-    for obj in ["avg~", "peakamp~ 10", "peakamp~", "peakamp~ 1 2"] {
+    let ext = fixture_path();
+    for obj in [
+        "pfxavg~",
+        "pfxpeakamp~ 10",
+        "pfxpeakamp~",
+        "pfxpeakamp~ 1 2",
+    ] {
         let pd = d.write("p.pd", &ext_patch(obj));
         for mode in ["libpd", "pdlang"] {
-            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            let (rc, out, err) =
+                drive(&[&format!("-fcompat={}", mode), &ext, &pd, "-o", &d.p("x.o")]);
             assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
             assert!(out.is_empty(), "{}", out);
         }
@@ -1976,10 +1793,11 @@ fn avg_and_peakamp_compile_in_the_pd_modes() {
 #[test]
 fn an_external_with_a_creation_argument_pd_refuses_names_the_arguments() {
     let d = Dir::new("ext_args");
-    let pd = d.write("p.pd", &ext_patch("peakamp~ foo"));
+    let pd = d.write("p.pd", &ext_patch("pfxpeakamp~ foo"));
     let (rc, _, err) = drive(&[
         "-fcompat=libpd",
         "-fdiagnostics-format=json",
+        &fixture_path(),
         &pd,
         "-o",
         &d.p("x.o"),
@@ -1987,21 +1805,23 @@ fn an_external_with_a_creation_argument_pd_refuses_names_the_arguments() {
     assert_eq!(rc, 1);
     assert!(
         err.contains(
-            "bad arguments for object `peakamp~ foo`: argument 0 (`foo`) is a symbol, A_DEFFLOAT takes a float; the \
+            "bad arguments for object `pfxpeakamp~ foo`: argument 0 (`foo`) is a symbol, A_DEFFLOAT takes a float; the \
              creation types are (A_DEFFLOAT)"
         ),
         "{}",
         err
     );
-    // Arguments past the last type are dropped by Pd: the box is created (`avg_and_peakamp_compile_in_the_pd_modes`).
+    // Arguments past the last type are dropped by Pd: the box is created
+    // (`a_loaded_mixed_class_with_and_without_a_clock_compiles_in_the_pd_modes`).
 }
 
 #[test]
 fn an_external_class_is_still_unknown_in_hvcc_mode() {
     let d = Dir::new("ext_hvcc");
-    for (obj, class) in [("avg~", "avg~"), ("peakamp~ 10", "peakamp~")] {
+    let ext = fixture_path();
+    for (obj, class) in [("pfxavg~", "pfxavg~"), ("pfxpeakamp~ 10", "pfxpeakamp~")] {
         let pd = d.write("p.pd", &ext_patch(obj));
-        let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+        let (rc, out, err) = drive(&["-fcompat=hvcc", &ext, &pd, "-o", &d.p("x.o")]);
         assert_eq!(rc, 1);
         assert!(out.is_empty());
         assert!(
@@ -2026,29 +1846,44 @@ fn control_ext_patch(obj: &str) -> String {
     )
 }
 
-const CYCLONE_CONTROL_BATCH: [(&str, [&str; 2]); 9] = [
-    ("acos", ["acos", "acos 0.5"]),
-    ("asin", ["asin", "asin 0.5"]),
-    ("acosh", ["acosh", "acosh 2"]),
-    ("asinh", ["asinh", "asinh 2"]),
-    ("atanh", ["atanh", "atanh 0.5"]),
-    ("cosh", ["cosh", "cosh 1"]),
-    ("sinh", ["sinh", "sinh 1"]),
-    ("rdiv", ["rdiv", "rdiv 2"]),
-    ("rminus", ["rminus", "rminus 1.5"]),
+/// The control classes loaded from `--ext-path`, each box with its creation arguments or with none: a float method
+/// (`pfxacos`), a list method and two outlets (`pfxmean`, `pfxmaximum`), forwarding inlets (`pfxaccum`), an `A_GIMME`
+/// constructor and three outlets (`pfxpeak`), float inlets that are writes into the object (`pfxsplit`), an outlet of
+/// a list of two floats (`pfxline`) and an untyped one of one atom with a heap (`pfxscale`).
+const LOADED_CONTROL_CLASSES: [(&str, &[&str]); 8] = [
+    ("pfxacos", &["pfxacos", "pfxacos 0.5"]),
+    ("pfxmean", &["pfxmean", "pfxmean 5"]),
+    (
+        "pfxmaximum",
+        &["pfxmaximum", "pfxmaximum 3", "pfxmaximum -2"],
+    ),
+    ("pfxaccum", &["pfxaccum", "pfxaccum 1"]),
+    (
+        "pfxpeak",
+        &["pfxpeak", "pfxpeak 5", "pfxpeak -3", "pfxpeak 3 4"],
+    ),
+    (
+        "pfxsplit",
+        &["pfxsplit", "pfxsplit 5", "pfxsplit 2 5", "pfxsplit 5 2"],
+    ),
+    (
+        "pfxline",
+        &["pfxline", "pfxline 10 20", "pfxline 10 20 1.5 5"],
+    ),
+    ("pfxscale", &["pfxscale", "pfxscale 0 1 0 10"]),
 ];
 
-/// The nine cyclone control classes (`acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus`): the pd modes
-/// lower each box, with its argument or without, through the run-time queue.
+/// The pd modes lower each loaded control class (its outlet 0 wired) through the run-time queue.
 #[test]
-fn the_cyclone_control_batch_compiles_in_the_pd_modes() {
-    let d = Dir::new("ext_control_batch");
-    for (_, boxes) in CYCLONE_CONTROL_BATCH {
+fn the_loaded_control_classes_compile_in_the_pd_modes() {
+    let d = Dir::new("ext_control_loaded");
+    let ext = fixture_path();
+    for (_, boxes) in LOADED_CONTROL_CLASSES {
         for obj in boxes {
             let pd = d.write("p.pd", &control_ext_patch(obj));
             for mode in ["libpd", "pdlang"] {
                 let (rc, out, err) =
-                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+                    drive(&[&format!("-fcompat={}", mode), &ext, &pd, "-o", &d.p("x.o")]);
                 assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
                 assert!(out.is_empty(), "{}", out);
             }
@@ -2056,133 +1891,72 @@ fn the_cyclone_control_batch_compiles_in_the_pd_modes() {
     }
 }
 
-/// hvcc mode has no C externals: each of the nine is an unknown class there, as it was before the batch.
+/// hvcc mode has no C externals: each loaded control class is an unknown class there, `--ext-path` or not.
 #[test]
-fn the_cyclone_control_batch_is_unknown_in_hvcc_mode() {
-    let d = Dir::new("ext_control_batch_hvcc");
-    for (class, boxes) in CYCLONE_CONTROL_BATCH {
+fn the_loaded_control_classes_are_unknown_in_hvcc_mode() {
+    let d = Dir::new("ext_control_loaded_hvcc");
+    let ext = fixture_path();
+    for (class, boxes) in LOADED_CONTROL_CLASSES {
         for obj in boxes {
             let pd = d.write("p.pd", &control_ext_patch(obj));
-            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 1, "{}", obj);
-            assert!(out.is_empty());
-            assert!(
-                err.contains(&format!(
-                    "p.pd:6:15: error: unknown object class '{}'",
-                    class
-                )),
-                "{}",
-                err
-            );
-            assert!(!err.contains("externals"), "{}", err);
-        }
-    }
-}
-
-const CYCLONE_CONTROL_BATCH_3: [(&str, &[&str]); 4] = [
-    ("mean", &["mean", "mean 5"]),
-    ("accum", &["accum", "accum 1"]),
-    ("peak", &["peak", "peak 5", "peak -3", "peak 3 4"]),
-    ("trough", &["trough", "trough 5", "trough -3", "trough 3 4"]),
-];
-
-/// The four cyclone control classes `mean` `accum` `peak` `trough` (the last two with three outlets, only one of them
-/// wired here): the pd modes lower each box, with its arguments or without, through the run-time queue.
-#[test]
-fn the_third_cyclone_control_batch_compiles_in_the_pd_modes() {
-    let d = Dir::new("ext_control_batch_3");
-    for (_, boxes) in CYCLONE_CONTROL_BATCH_3 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            for mode in ["libpd", "pdlang"] {
-                let (rc, out, err) =
-                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
-                assert!(out.is_empty(), "{}", out);
+            for args in [vec!["-fcompat=hvcc", ext.as_str()], vec!["-fcompat=hvcc"]] {
+                let mut a = args.clone();
+                let o = d.p("x.o");
+                a.extend([pd.as_str(), "-o", o.as_str()]);
+                let (rc, out, err) = drive(&a);
+                assert_eq!(rc, 1, "{}", obj);
+                assert!(out.is_empty());
+                assert!(
+                    err.contains(&format!(
+                        "p.pd:6:15: error: unknown object class '{}'",
+                        class
+                    )),
+                    "{}",
+                    err
+                );
+                assert!(!err.contains("externals"), "{}", err);
             }
         }
     }
 }
 
-/// hvcc mode has no C externals: each of the four is an unknown class there.
+/// A list of two floats into `pfxaccum` (forwarding inlets, a float method, no list method) is refused by name; into
+/// `pfxmean` (a list method) a list of three floats compiles.
 #[test]
-fn the_third_cyclone_control_batch_is_unknown_in_hvcc_mode() {
-    let d = Dir::new("ext_control_batch_3_hvcc");
-    for (class, boxes) in CYCLONE_CONTROL_BATCH_3 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 1, "{}", obj);
-            assert!(out.is_empty());
-            assert!(
-                err.contains(&format!(
-                    "p.pd:6:15: error: unknown object class '{}'",
-                    class
-                )),
-                "{}",
-                err
-            );
-            assert!(!err.contains("externals"), "{}", err);
-        }
-    }
-}
-
-/// A list of two floats into `accum` (three inlets, no list method) is refused by name; into `mean` (a list method) a
-/// list of three floats compiles.
-#[test]
-fn a_list_of_two_floats_into_accum_is_refused_by_name_and_a_list_of_three_into_mean_compiles() {
-    let d = Dir::new("ext_control_batch_3_list");
+fn a_list_of_two_floats_into_a_float_method_class_is_refused_by_name_and_a_list_of_three_into_a_list_method_compiles(
+) {
+    let d = Dir::new("ext_control_list");
+    let ext = fixture_path();
     let patch = |obj: &str, msg: &str| {
         control_ext_patch(obj).replace("#X msg 30 150 1.5;", &format!("#X msg 30 150 {};", msg))
     };
-    let pd = d.write("p.pd", &patch("accum", "1 2"));
+    let pd = d.write("p.pd", &patch("pfxaccum", "1 2"));
     for mode in ["libpd", "pdlang"] {
-        let (rc, _, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+        let (rc, _, err) = drive(&[&format!("-fcompat={}", mode), &ext, &pd, "-o", &d.p("x.o")]);
         assert_eq!(rc, 1, "{}", mode);
-        assert!(err.contains("`accum`"), "{}: {}", mode, err);
+        assert!(err.contains("`pfxaccum`"), "{}: {}", mode, err);
     }
-    let pd = d.write("p.pd", &patch("mean", "1 2 3"));
+    let pd = d.write("p.pd", &patch("pfxmean", "1 2 3"));
     for mode in ["libpd", "pdlang"] {
-        let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+        let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &ext, &pd, "-o", &d.p("x.o")]);
         assert_eq!(rc, 0, "{}: {}", mode, err);
         assert!(out.is_empty(), "{}", out);
     }
 }
 
-const CYCLONE_CONTROL_BATCH_4: [(&str, &[&str]); 3] = [
-    ("poltocar", &["poltocar"]),
-    ("cartopol", &["cartopol"]),
-    ("split", &["split", "split 5", "split 2 5", "split 5 2"]),
-];
-
-/// The three cyclone control classes `poltocar` `cartopol` `split` (two outlets, one wired here; the right inlets are
-/// writes into the object): the pd modes lower each box, with its arguments or without, through the run-time queue.
-#[test]
-fn the_fourth_cyclone_control_batch_compiles_in_the_pd_modes() {
-    let d = Dir::new("ext_control_batch_4");
-    for (_, boxes) in CYCLONE_CONTROL_BATCH_4 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            for mode in ["libpd", "pdlang"] {
-                let (rc, out, err) =
-                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
-                assert!(out.is_empty(), "{}", out);
-            }
-        }
-    }
-}
-
-/// A float into the right inlet of `rdiv` and `poltocar` and into both of `split`'s compiles in the pd modes (a write
-/// into the object) and is an unknown class in hvcc mode, which refuses the box.
+/// A float into a right inlet compiles in the pd modes: a float inlet of a control class (`pfxmaximum`'s, both of
+/// `pfxsplit`'s: a write into the object), a forwarding inlet (`pfxaccum`'s `ft1` and `ft2`) and a signal inlet of a unit
+/// (`pfxdrive~`'s drive, its constant signal). hvcc mode refuses the box as an unknown class.
 #[test]
 fn a_float_into_a_right_inlet_compiles_in_the_pd_modes_and_hvcc_mode_refuses_the_box() {
     let d = Dir::new("ext_control_right_inlet");
+    let ext = fixture_path();
     for (obj, inlet) in [
-        ("rdiv 2", 1),
-        ("poltocar", 1),
-        ("split 1 5", 1),
-        ("split 1 5", 2),
+        ("pfxmaximum 3", 1),
+        ("pfxsplit 1 5", 1),
+        ("pfxsplit 1 5", 2),
+        ("pfxaccum", 1),
+        ("pfxaccum", 2),
     ] {
         let patch = control_ext_patch(obj).replace(
             "#X connect 3 0 4 0;",
@@ -2190,178 +1964,57 @@ fn a_float_into_a_right_inlet_compiles_in_the_pd_modes_and_hvcc_mode_refuses_the
         );
         let pd = d.write("p.pd", &patch);
         for mode in ["libpd", "pdlang"] {
-            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
+            let (rc, out, err) =
+                drive(&[&format!("-fcompat={}", mode), &ext, &pd, "-o", &d.p("x.o")]);
             assert_eq!(rc, 0, "{} {} {}: {}", mode, obj, inlet, err);
             assert!(out.is_empty(), "{}", out);
         }
-        let (rc, _, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
+        let (rc, _, err) = drive(&["-fcompat=hvcc", &ext, &pd, "-o", &d.p("x.o")]);
         assert_eq!(rc, 1, "{}", obj);
         assert!(err.contains("unknown object class"), "{}", err);
     }
-}
-
-/// hvcc mode has no C externals: each of the three is an unknown class there.
-#[test]
-fn the_fourth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
-    let d = Dir::new("ext_control_batch_4_hvcc");
-    for (class, boxes) in CYCLONE_CONTROL_BATCH_4 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 1, "{}", obj);
-            assert!(out.is_empty());
-            assert!(
-                err.contains(&format!(
-                    "p.pd:6:15: error: unknown object class '{}'",
-                    class
-                )),
-                "{}",
-                err
-            );
-            assert!(!err.contains("externals"), "{}", err);
-        }
+    // `osc~ -> [pfxdrive~ 2] -> dac~` with `[loadbang] -> [0.5(` into the drive inlet
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 pfxdrive~ 2;\n#X obj 30 110 dac~;\n\
+               #X obj 130 10 loadbang;\n#X msg 130 40 0.5;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n\
+               #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n";
+    let pd = d.write("s.pd", src);
+    for mode in ["libpd", "pdlang"] {
+        let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &ext, &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(out.is_empty(), "{}", out);
     }
+    let (rc, _, err) = drive(&["-fcompat=hvcc", &ext, &pd, "-o", &d.p("x.o")]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("unknown object class 'pfxdrive~'"), "{}", err);
 }
 
-const CYCLONE_CONTROL_BATCH_5: [(&str, &[&str]); 2] = [
-    ("maximum", &["maximum", "maximum 3", "maximum -2"]),
-    ("minimum", &["minimum", "minimum 3", "minimum -2"]),
-];
-
-/// The two cyclone control classes `maximum` `minimum` (two outlets, one wired here; a `list` method; the right inlet is a
-/// write into the object): the pd modes lower each box, with its argument or without, through the run-time queue.
+/// A list of 256 floats (the shim's call buffer) from a message box into a loaded control class with a list method
+/// (`pfxmaximum`) compiles in the pd modes; one of 257 is refused at build time naming the class and the cap: a
+/// control class's list never reaches the shim truncated.
 #[test]
-fn the_fifth_cyclone_control_batch_compiles_in_the_pd_modes() {
-    let d = Dir::new("ext_control_batch_5");
-    for (_, boxes) in CYCLONE_CONTROL_BATCH_5 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            for mode in ["libpd", "pdlang"] {
-                let (rc, out, err) =
-                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
-                assert!(out.is_empty(), "{}", out);
-            }
-        }
-    }
-}
-
-/// hvcc mode has no C externals: each of the two is an unknown class there.
-#[test]
-fn the_fifth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
-    let d = Dir::new("ext_control_batch_5_hvcc");
-    for (class, boxes) in CYCLONE_CONTROL_BATCH_5 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 1, "{}", obj);
-            assert!(out.is_empty());
-            assert!(
-                err.contains(&format!(
-                    "p.pd:6:15: error: unknown object class '{}'",
-                    class
-                )),
-                "{}",
-                err
-            );
-            assert!(!err.contains("externals"), "{}", err);
-        }
-    }
-}
-
-const CYCLONE_CONTROL_BATCH_6: [(&str, &[&str]); 1] = [(
-    "linedrive",
-    &["linedrive", "linedrive 10 20", "linedrive 10 20 1.5 5"],
-)];
-
-/// The cyclone control class `linedrive` (its one outlet sends a list of two floats, which the queue lowers as an arm of
-/// two floats; the right inlet is a write into the object): the pd modes lower each box, with its arguments or without,
-/// through the run-time queue.
-#[test]
-fn the_sixth_cyclone_control_batch_compiles_in_the_pd_modes() {
-    let d = Dir::new("ext_control_batch_6");
-    for (_, boxes) in CYCLONE_CONTROL_BATCH_6 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            for mode in ["libpd", "pdlang"] {
-                let (rc, out, err) =
-                    drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-                assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
-                assert!(out.is_empty(), "{}", out);
-            }
-        }
-    }
-}
-
-/// hvcc mode has no C externals: `linedrive` is an unknown class there.
-#[test]
-fn the_sixth_cyclone_control_batch_is_unknown_in_hvcc_mode() {
-    let d = Dir::new("ext_control_batch_6_hvcc");
-    for (class, boxes) in CYCLONE_CONTROL_BATCH_6 {
-        for obj in boxes {
-            let pd = d.write("p.pd", &control_ext_patch(obj));
-            let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 1, "{}", obj);
-            assert!(out.is_empty());
-            assert!(
-                err.contains(&format!(
-                    "p.pd:6:15: error: unknown object class '{}'",
-                    class
-                )),
-                "{}",
-                err
-            );
-            assert!(!err.contains("externals"), "{}", err);
-        }
-    }
-}
-
-/// A list of 256 floats (the shim's call buffer, cyclone's bound) from a message box into `maximum` / `minimum` compiles in
-/// the pd modes; one of 257 is refused at build time naming the class and the cap, and a float into the right inlet of
-/// either compiles (a write into the object). A cyclone control class's list never reaches the shim truncated.
-#[test]
-fn a_list_of_256_floats_into_a_cyclone_control_class_compiles_and_257_is_refused() {
+fn a_list_of_256_floats_into_a_loaded_control_class_compiles_and_257_is_refused() {
     let d = Dir::new("ext_control_list_cap");
+    let ext = fixture_path();
     let list = |n: usize| (1..=n).map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
-    for class in ["maximum", "minimum"] {
-        for mode in ["libpd", "pdlang"] {
-            let patch = |n: usize| {
-                control_ext_patch(class)
-                    .replace("msg 30 150 1.5", &format!("msg 30 150 {}", list(n)))
-            };
-            let pd = d.write("p.pd", &patch(256));
-            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 0, "{} {}: {}", mode, class, err);
-            assert!(out.is_empty(), "{}", out);
-            let pd = d.write("p.pd", &patch(257));
-            let (rc, _, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 1, "{} {}", mode, class);
-            assert!(
-                err.contains(&format!("`{}`", class))
-                    && err.contains("a message of more than 256 floats"),
-                "{}",
-                err
-            );
-        }
-    }
-}
-
-/// A float into the right inlet of `maximum` and `minimum` compiles in the pd modes (a write into the object) and is an
-/// unknown class in hvcc mode, which refuses the box.
-#[test]
-fn a_float_into_a_right_inlet_of_maximum_and_minimum_compiles_and_hvcc_mode_refuses_the_box() {
-    let d = Dir::new("ext_control_right_inlet_5");
-    for obj in ["maximum 3", "minimum 3"] {
-        let patch = control_ext_patch(obj).replace("#X connect 3 0 4 0;", "#X connect 3 0 4 1;");
-        let pd = d.write("p.pd", &patch);
-        for mode in ["libpd", "pdlang"] {
-            let (rc, out, err) = drive(&[&format!("-fcompat={}", mode), &pd, "-o", &d.p("x.o")]);
-            assert_eq!(rc, 0, "{} {}: {}", mode, obj, err);
-            assert!(out.is_empty(), "{}", out);
-        }
-        let (rc, _, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("x.o")]);
-        assert_eq!(rc, 1, "{}", obj);
-        assert!(err.contains("unknown object class"), "{}", err);
+    let class = "pfxmaximum";
+    for mode in ["libpd", "pdlang"] {
+        let patch = |n: usize| {
+            control_ext_patch(class).replace("msg 30 150 1.5", &format!("msg 30 150 {}", list(n)))
+        };
+        let fc = format!("-fcompat={}", mode);
+        let pd = d.write("p.pd", &patch(256));
+        let (rc, out, err) = drive(&[&fc, &ext, &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 0, "{} {}: {}", mode, class, err);
+        assert!(out.is_empty(), "{}", out);
+        let pd = d.write("p.pd", &patch(257));
+        let (rc, _, err) = drive(&[&fc, &ext, &pd, "-o", &d.p("x.o")]);
+        assert_eq!(rc, 1, "{} {}", mode, class);
+        assert!(
+            err.contains(&format!("`{}`", class))
+                && err.contains("a message of more than 256 floats"),
+            "{}",
+            err
+        );
     }
 }
 
@@ -2407,10 +2060,11 @@ fn a_patch_without_externals_gets_the_header_it_always_did() {
 #[test]
 fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_imports() {
     let d = Dir::new("header_ext");
-    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 avg~;\n#X obj 30 110 lrshift~ 2;\n\
+    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 pfxavg~;\n#X obj 30 110 lrshift~ 2;\n\
 #X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
 #X connect 2 0 3 1;\n#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n";
     let pd = d.write("p.pd", text);
+    let ext = fixture_path();
     for (target, build) in [
         ("wasm32", "externals/build.sh wasm32 <outdir>"),
         ("thumbv7em-none-eabihf", "externals/build.sh arm <outdir>"),
@@ -2420,6 +2074,7 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             "-c",
             "-emit-header",
             &format!("--target={}", target),
+            &ext,
             &pd,
             "-o",
             &o,
@@ -2431,7 +2086,15 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             "{}",
             h
         );
-        assert!(h.contains("avg~  (setup symbol avg_tilde_setup)"), "{}", h);
+        // a loaded class names its descriptor's library; a built-in one is in libpdlang_ext.a
+        assert!(
+            h.contains(
+                "pfxavg~  (setup symbol pfxavg_tilde_setup; loaded from --ext-path, library fixture  pdlang unit \
+                 tests, no C source)"
+            ),
+            "{}",
+            h
+        );
         assert!(
             h.contains("lrshift~  (setup symbol lrshift_tilde_setup)"),
             "{}",
@@ -2439,6 +2102,26 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         );
         assert!(h.contains("libpdlang_ext.a"), "{}", h);
         assert!(h.contains(build), "{}", h);
+        assert!(
+            h.contains(
+                "A class loaded from --ext-path is in that library only when `sh externals/build.sh classes` lists it"
+            ),
+            "{}",
+            h
+        );
+        assert!(
+            h.contains("/* The setup functions of the classes above (libpdlang_ext.a). */\n\nvoid lrshift_tilde_setup(void);\n"),
+            "{}",
+            h
+        );
+        assert!(
+            h.contains(
+                "/* The setup functions of the classes loaded from --ext-path (their own C, or libpdlang_ext.a for a \
+                 class\n   externals/build.sh builds). */\n\nvoid pfxavg_tilde_setup(void);\n"
+            ),
+            "{}",
+            h
+        );
         // The imports of a patch with a unit and a mixed class: the setup of each, `start`, the boxes, the vectors, the
         // per-tick call and the message call; a patch with no control external has no `set_heap`.
         for decl in [
@@ -2448,7 +2131,7 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             "int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);",
             "void pdlang_ext_perform(int inst);",
             "int pdlang_ext_call_f(",
-            "void avg_tilde_setup(void);",
+            "void pfxavg_tilde_setup(void);",
             "void lrshift_tilde_setup(void);",
         ] {
             assert!(h.contains(decl), "no `{}`\n{}", decl, h);
@@ -2457,16 +2140,24 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
     }
 }
 
-/// Every `pdlang_ext_*` import of a patch with every lowered class is declared, so `-emit-header` accepts it.
+/// Every `pdlang_ext_*` import of a patch with every kind of lowered class (a built-in unit and control class, a
+/// loaded mixed class with a clock) is declared, so `-emit-header` accepts it.
 #[test]
 fn the_header_declares_the_imports_of_every_lowered_external() {
     let d = Dir::new("header_ext_all");
-    // `choice` adds `set_heap`, `peakamp~` the clock entries.
-    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 peakamp~ 10;\n#X obj 30 110 choice;\n\
+    // `choice` adds `set_heap`, `pfxpeakamp~` the clock entries.
+    let text = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 pfxpeakamp~ 10;\n#X obj 30 110 choice;\n\
 #X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X obj 30 270 print;\n#X connect 0 0 1 0;\n\
 #X connect 0 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n#X connect 5 0 2 0;\n#X connect 2 0 6 0;\n";
     let pd = d.write("p.pd", text);
-    let (rc, _, err) = drive(&["-c", "-emit-header", &pd, "-o", &d.p("p.o")]);
+    let (rc, _, err) = drive(&[
+        "-c",
+        "-emit-header",
+        &fixture_path(),
+        &pd,
+        "-o",
+        &d.p("p.o"),
+    ]);
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
     for name in [
@@ -2480,7 +2171,7 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
         "pdlang_ext_set_systime",
         "pdlang_ext_clock_take",
         "pdlang_ext_clock_fire_f",
-        "peakamp_tilde_setup",
+        "pfxpeakamp_tilde_setup",
         "choice_setup",
     ] {
         assert!(h.contains(&format!("{}(", name)), "no `{}`\n{}", name, h);
@@ -2488,33 +2179,34 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
 }
 
-/// `phasor~ -> [<scale>] -> *~ 0.1 -> dac~`, the box spelled as `scale`.
-fn scale_patch(scale: &str) -> String {
+/// `phasor~ -> [<obj>] -> *~ 0.1 -> dac~`.
+fn sig_box_patch(obj: &str) -> String {
     format!(
         "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 {};\n#X obj 30 110 *~ 0.1;\n\
          #X obj 30 150 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
-        scale
+        obj
     )
 }
 
-/// A box spelled `cyclone/<class>` of a lowered external is the class in the pd modes: the prefixed signal patch compiles
-/// to the object the plain one does.
+/// A box spelled `cyclone/<class>` of a class loaded from `--ext-path` is the class in the pd modes: the load searches
+/// for `<class>.desc`, and the patch whose only external box is prefixed compiles to the object the plain one does.
 #[test]
 fn a_cyclone_prefixed_signal_external_compiles_in_the_pd_modes() {
     let d = Dir::new("cyclone_prefix_sig");
-    let prefixed = d.write("a.pd", &scale_patch("cyclone/scale~ 0 1 -1 1"));
-    let plain = d.write("b.pd", &scale_patch("scale~ 0 1 -1 1"));
+    let ext = fixture_path();
+    let prefixed = d.write("a.pd", &sig_box_patch("cyclone/pfxdrive~ 3"));
+    let plain = d.write("b.pd", &sig_box_patch("pfxdrive~ 3"));
     for mode in ["libpd", "pdlang"] {
         let fc = format!("-fcompat={}", mode);
-        let (rc, out, err) = drive(&[&fc, &prefixed, "-o", &d.p("a.o")]);
+        let (rc, out, err) = drive(&[&fc, &ext, &prefixed, "-o", &d.p("a.o")]);
         assert_eq!(rc, 0, "{}: {}", mode, err);
         assert!(out.is_empty() && err.is_empty(), "{} {}", out, err);
-        let ir = |p: &str| drive(&[&fc, "-S", "-emit-llvm", "-o", "-", p]);
+        let ir = |p: &str| drive(&[&fc, &ext, "-S", "-emit-llvm", "-o", "-", p]);
         let (rc_a, ir_a, _) = ir(&prefixed);
         let (rc_b, ir_b, _) = ir(&plain);
         assert_eq!((rc_a, rc_b), (0, 0), "{}", mode);
         assert_eq!(ir_a, ir_b, "{}", mode);
-        assert!(ir_a.contains("scale~"), "{}", ir_a);
+        assert!(ir_a.contains("pfxdrive_tilde_setup"), "{}", ir_a);
     }
 }
 
@@ -2522,34 +2214,38 @@ fn a_cyclone_prefixed_signal_external_compiles_in_the_pd_modes() {
 #[test]
 fn a_cyclone_prefixed_signal_external_is_unknown_in_hvcc_mode() {
     let d = Dir::new("cyclone_prefix_sig_hvcc");
-    let pd = d.write("a.pd", &scale_patch("cyclone/scale~ 0 1 -1 1"));
-    let (rc, out, err) = drive(&["-fcompat=hvcc", &pd, "-o", &d.p("a.o")]);
+    let pd = d.write("a.pd", &sig_box_patch("cyclone/pfxdrive~ 3"));
+    let (rc, out, err) = drive(&["-fcompat=hvcc", &fixture_path(), &pd, "-o", &d.p("a.o")]);
     assert_eq!(rc, 1, "{}", err);
     assert!(out.is_empty());
     assert!(
-        err.contains("a.pd:3:14: error: unknown object class 'cyclone/scale~'"),
+        err.contains("a.pd:3:14: error: unknown object class 'cyclone/pfxdrive~'"),
         "{}",
         err
     );
 }
 
-/// The control class `cosh`, spelled `cyclone/cosh`, is the class in the pd modes and unknown as written in hvcc mode.
+/// The loaded control class `pfxacos`, spelled `cyclone/pfxacos` as the patch's only external box, is the class in the
+/// pd modes and unknown as written in hvcc mode.
 #[test]
 fn a_cyclone_prefixed_control_external_compiles_in_the_pd_modes_only() {
     let d = Dir::new("cyclone_prefix_ctl");
-    let prefixed = d.write("a.pd", &control_ext_patch("cyclone/cosh"));
-    let plain = d.write("b.pd", &control_ext_patch("cosh"));
+    let ext = fixture_path();
+    let prefixed = d.write("a.pd", &control_ext_patch("cyclone/pfxacos"));
+    let plain = d.write("b.pd", &control_ext_patch("pfxacos"));
     for mode in ["libpd", "pdlang"] {
         let fc = format!("-fcompat={}", mode);
-        let (rc, _, err) = drive(&[&fc, &prefixed, "-o", &d.p("a.o")]);
+        let (rc, _, err) = drive(&[&fc, &ext, &prefixed, "-o", &d.p("a.o")]);
         assert_eq!(rc, 0, "{}: {}", mode, err);
-        let ir = |p: &str| drive(&[&fc, "-S", "-emit-llvm", "-o", "-", p]).1;
-        assert_eq!(ir(&prefixed), ir(&plain), "{}", mode);
+        let ir = |p: &str| drive(&[&fc, &ext, "-S", "-emit-llvm", "-o", "-", p]).1;
+        let ir_a = ir(&prefixed);
+        assert_eq!(ir_a, ir(&plain), "{}", mode);
+        assert!(ir_a.contains("pfxacos_setup"), "{}", mode);
     }
-    let (rc, _, err) = drive(&["-fcompat=hvcc", &prefixed, "-o", &d.p("a.o")]);
+    let (rc, _, err) = drive(&["-fcompat=hvcc", &ext, &prefixed, "-o", &d.p("a.o")]);
     assert_eq!(rc, 1);
     assert!(
-        err.contains("a.pd:6:15: error: unknown object class 'cyclone/cosh'"),
+        err.contains("a.pd:6:15: error: unknown object class 'cyclone/pfxacos'"),
         "{}",
         err
     );

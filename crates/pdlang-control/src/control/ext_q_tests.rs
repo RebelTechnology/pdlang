@@ -1,6 +1,8 @@
 //! A C external on the run-time queue (`ext_q.rs`): the method a message calls, the outlet arms that run its downstream
 //! depth first, the refusals, run on the reference machine with a scripted external (no C). The renders against libpd
-//! running the real `choice` are the `p259` rows of the `externals-pd` leg.
+//! running the real `choice` are the `p259` rows of the `externals-pd` leg. The classes other than Pd's `extra/` ones
+//! are the fixture descriptors (`harness/testdata/extpath-cycle287/fixtures/pfx*.desc`), each the shape of a class the
+//! lowering builds, loaded as `--ext-path` loads them: the registry is the process's, and no other test uses the names.
 use super::super::*;
 use super::{
     ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, EXT_CALL_MAX_FLOATS,
@@ -10,7 +12,58 @@ use crate::pdparse::CompatMode;
 
 const H: &str = "#N canvas 0 0 400 300 10;\n";
 
+/// The fixture descriptors' directory.
+const FIXTURES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../harness/testdata/extpath-cycle287/fixtures"
+);
+
+/// Register every fixture descriptor (once per process).
+fn load_fixtures() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let names: Vec<String> = std::fs::read_dir(FIXTURES)
+            .expect("the fixtures dir")
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("desc"))
+            .map(|p| p.file_stem().unwrap().to_str().unwrap().to_string())
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        ExtClass::load_ext_path(&[FIXTURES.to_string()], &names).expect("the fixtures load");
+    });
+}
+
+/// `n` control classes of `pfxacos`'s shape under the names `pfxcq<k>`, registered from a directory of their own.
+fn many_classes(n: usize) -> Vec<String> {
+    let text = std::fs::read_to_string(format!("{}/pfxacos.desc", FIXTURES)).expect("pfxacos");
+    let d = std::env::temp_dir().join(format!("pdlang_ext_q_many_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    let names: Vec<String> = (0..n).map(|k| format!("pfxcq{}", k)).collect();
+    for name in &names {
+        let t = text
+            .replace(
+                "class              pfxacos",
+                &format!("class              {}", name),
+            )
+            .replace(
+                "setup              pfxacos_setup",
+                &format!("setup              {}_setup", name),
+            );
+        std::fs::write(d.join(format!("{}.desc", name)), t).expect("write");
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &refs).expect("loads");
+    names
+}
+
+/// The descriptor of `name`, the fixtures registered first.
+fn ext_class(name: &str) -> Option<&'static ExtClass> {
+    load_fixtures();
+    crate::control::ext_class(name)
+}
+
 fn pt(body: &str, mode: CompatMode) -> Patch {
+    load_fixtures();
     let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
     p.compat = mode;
     p
@@ -229,19 +282,19 @@ fn hvcc_mode_keeps_refusing_the_class() {
     let _ = index_of(&p, "choice");
 }
 
-/// `[osc~] -> [avg~]` and `[loadbang] -> [avg~] -> [print avg]`: the box is a unit (its signal inlet) and the target of
+/// `[osc~] -> [pfxavg~]` and `[loadbang] -> [pfxavg~] -> [print avg]`: the box is a unit (its signal inlet) and the target of
 /// a `bang`, one instance. The scripted external answers the bang with its outlet's value.
 #[test]
 fn avg_answers_a_bang_with_the_scripted_outlet_value() {
     let body =
-        "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print avg;\n\
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxavg~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print avg;\n\
                 #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n#X connect 1 0 3 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let q = queue(&pt(body, mode)).expect("lowers");
         assert_eq!(q.exts.len(), 1);
         assert_eq!(
             (q.exts[0].class.as_str(), q.exts[0].in_lets.as_str()),
-            ("avg~", "s")
+            ("pfxavg~", "s")
         );
         let mut h = Script {
             calls: Vec::new(),
@@ -254,24 +307,24 @@ fn avg_answers_a_bang_with_the_scripted_outlet_value() {
     }
 }
 
-/// One numbering of the external boxes of both kinds, in node order: the `ExtCall` of `choice` and of `avg~` carry the
-/// box's position among `choice`, `lrshift~` (a unit only) and `avg~`.
+/// One numbering of the external boxes of both kinds, in node order: the `ExtCall` of `choice` and of `pfxavg~` carry the
+/// box's position among `choice`, `lrshift~` (a unit only) and `pfxavg~`.
 #[test]
 fn one_numbering_covers_the_control_the_signal_and_the_mixed_boxes() {
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 1 0 0;\n#X obj 0 0 choice;\n#X obj 0 0 phasor~ 100;\n\
-                #X obj 0 0 lrshift~ 3;\n#X obj 0 0 avg~;\n#X obj 0 0 print n;\n#X obj 0 0 print m;\n\
+                #X obj 0 0 lrshift~ 3;\n#X obj 0 0 pfxavg~;\n#X obj 0 0 print n;\n#X obj 0 0 print m;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 6 0;\n#X connect 3 0 4 0;\n\
                 #X connect 4 0 5 0;\n#X connect 0 0 5 0;\n#X connect 5 0 7 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let q = queue(&pt(body, mode)).expect("lowers");
         let classes: Vec<&str> = q.exts.iter().map(|e| e.class.as_str()).collect();
-        assert_eq!(classes, vec!["choice", "lrshift~", "avg~"], "{:?}", mode);
+        assert_eq!(classes, vec!["choice", "lrshift~", "pfxavg~"], "{:?}", mode);
         let mut h = Script {
             calls: Vec::new(),
             answer: |method, _| vec![(0, vec![method as f32])],
         };
         let out = run(&q, &mut h, 64);
-        // choice is instance 0 (its list method), avg~ instance 2 (its bang); lrshift~ (instance 1) is never called
+        // choice is instance 0 (its list method), pfxavg~ instance 2 (its bang); lrshift~ (instance 1) is never called
         assert_eq!(
             h.calls,
             vec![(0, 3, vec![1.0, 0.0, 0.0]), (2, 0, Vec::new())],
@@ -287,16 +340,16 @@ fn one_numbering_covers_the_control_the_signal_and_the_mixed_boxes() {
     }
 }
 
-/// A bang into `avg~` with no `[print]` after it, and `avg~` with nothing calling it: a unit alone needs no queue.
+/// A bang into `pfxavg~` with no `[print]` after it, and `pfxavg~` with nothing calling it: a unit alone needs no queue.
 #[test]
 fn avg_with_no_message_into_it_needs_no_run_time_queue() {
-    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X connect 0 0 1 0;\n";
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxavg~;\n#X connect 0 0 1 0;\n";
     let p = pt(body, CompatMode::Pdlang);
     assert!(
         !p.nodes.iter().any(|n| is_pd_ext_target(&p, n)),
         "no message edge reaches the box"
     );
-    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 avg~;\n#X obj 0 0 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxavg~;\n#X obj 0 0 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
     let p = pt(body, CompatMode::Pdlang);
     assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
 }
@@ -359,12 +412,12 @@ fn delay(ms: f64) -> QClockOp {
     QClockOp::Delay { clock: 0, ms }
 }
 
-/// `[osc~] -> [peakamp~ 10] -> [print out]`: the unit's outlet reaches a print, the class has a clock.
-const PEAK: &str = "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+/// `[osc~] -> [pfxpeakamp~ 10] -> [print out]`: the unit's outlet reaches a print, the class has a clock.
+const PEAK: &str = "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxpeakamp~ 10;\n#X obj 0 0 print out;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 
 /// The clock a `perform` sets with delay 0 fires at the next tick start, before that tick's unit call, and what its
-/// callback sends out of the outlet reaches the downstream at that tick start: the shape of `peakamp~`.
+/// callback sends out of the outlet reaches the downstream at that tick start: the shape of `pfxpeakamp~`.
 #[test]
 fn a_clock_set_in_perform_fires_at_the_next_tick_start_before_the_units_call() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -447,7 +500,7 @@ fn a_callback_that_sets_its_own_clock_repeats_inside_the_reserved_nodes() {
 /// scheduled from the dispatched node's own time.
 #[test]
 fn a_float_into_the_forwarding_inlet_calls_ft1_and_a_method_may_set_the_clock() {
-    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxpeakamp~ 10;\n#X obj 0 0 print out;\n\
                 #X obj 0 0 loadbang;\n#X msg 0 0 50;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                 #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n";
     let q = queue(&pt(body, CompatMode::Libpd)).expect("lowers");
@@ -466,7 +519,7 @@ fn a_float_into_the_forwarding_inlet_calls_ft1_and_a_method_may_set_the_clock() 
 /// A list into the float-forwarding inlet is re-sent as `ft1 50 7`, which Pd's `pd_typedmess` calls with the first float.
 #[test]
 fn a_list_into_the_forwarding_inlet_calls_ft1_with_its_first_float() {
-    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+    let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxpeakamp~ 10;\n#X obj 0 0 print out;\n\
                 #X obj 0 0 loadbang;\n#X msg 0 0 50 7;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                 #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n";
     let q = queue(&pt(body, CompatMode::Libpd)).expect("lowers");
@@ -480,14 +533,14 @@ fn a_list_into_the_forwarding_inlet_calls_ft1_with_its_first_float() {
 fn only_a_float_goes_into_the_forwarding_inlet() {
     for msg in ["symbol x", "frob 1"] {
         let body = format!(
-            "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X obj 0 0 print out;\n\
+            "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxpeakamp~ 10;\n#X obj 0 0 print out;\n\
              #X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
              #X connect 3 0 4 0;\n#X connect 4 0 1 1;\n",
             msg
         );
         let e = refusal(&pt(&body, CompatMode::Libpd));
         assert!(
-            e.contains("`peakamp~`") && e.contains(PD_EXT_MSG_REFUSAL),
+            e.contains("`pfxpeakamp~`") && e.contains(PD_EXT_MSG_REFUSAL),
             "{}: {}",
             msg,
             e
@@ -495,11 +548,11 @@ fn only_a_float_goes_into_the_forwarding_inlet() {
     }
 }
 
-/// A `peakamp~` whose outlet goes nowhere and that nothing calls is a unit alone: no queue, no clock node.
+/// A `pfxpeakamp~` whose outlet goes nowhere and that nothing calls is a unit alone: no queue, no clock node.
 #[test]
 fn peakamp_with_nothing_connected_needs_no_run_time_queue() {
     let p = pt(
-        "#X obj 0 0 osc~ 440;\n#X obj 0 0 peakamp~ 10;\n#X connect 0 0 1 0;\n",
+        "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxpeakamp~ 10;\n#X connect 0 0 1 0;\n",
         CompatMode::Libpd,
     );
     assert!(!p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
@@ -507,11 +560,9 @@ fn peakamp_with_nothing_connected_needs_no_run_time_queue() {
     assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
 }
 
-/// The nine cyclone control classes of the second batch: one function of the float in, `rdiv` / `rminus` with a right
-/// inlet beside it.
-const NINE: [&str; 9] = [
-    "acos", "asin", "acosh", "asinh", "atanh", "cosh", "sinh", "rdiv", "rminus",
-];
+/// Control classes of a float method and a bang method: one function of the float in (`pfxacos`), and one with a
+/// `floatinlet_new` right inlet beside it (`pfxcrdiv`).
+const NINE: [&str; 2] = ["pfxacos", "pfxcrdiv"];
 
 /// `[loadbang] -> [msg] -> [obj] -> [print out]`.
 fn chain_of(obj: &str, msg: &str) -> String {
@@ -523,7 +574,7 @@ fn chain_of(obj: &str, msg: &str) -> String {
 }
 
 #[test]
-fn each_of_the_nine_control_classes_lowers_and_a_float_and_a_bang_call_their_methods() {
+fn a_control_class_lowers_and_a_float_and_a_bang_call_its_methods() {
     for class in NINE {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for obj in [class.to_string(), format!("{} 0.5", class)] {
@@ -556,9 +607,9 @@ fn each_of_the_nine_control_classes_lowers_and_a_float_and_a_bang_call_their_met
     }
 }
 
-/// hvcc mode has no C externals: each of the nine is refused with the class named, as `acosh` was before the batch.
+/// hvcc mode has no C externals: a loaded control class is refused with the class named.
 #[test]
-fn each_of_the_nine_control_classes_is_refused_by_name_in_hvcc_mode() {
+fn a_loaded_control_class_is_refused_by_name_in_hvcc_mode() {
     for class in NINE {
         let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
         // the class check's text, which `pdlang dev queue-diag` prints as `queue: <text>`
@@ -573,17 +624,15 @@ fn each_of_the_nine_control_classes_is_refused_by_name_in_hvcc_mode() {
     }
 }
 
-/// The `floatinlet_new` inlets of the control classes, (class box, inlet): the right inlet of `rdiv`, `rminus`, `poltocar`,
-/// `cartopol`, `maximum` and `minimum` and both right inlets of `split`.
-const FLOAT_INLETS: [(&str, usize); 8] = [
-    ("rdiv 2", 1),
-    ("rminus 2", 1),
-    ("poltocar", 1),
-    ("cartopol", 1),
-    ("split 1 5", 1),
-    ("split 1 5", 2),
-    ("maximum 3", 1),
-    ("minimum 3", 1),
+/// The `floatinlet_new` inlets of the control classes, (class box, inlet): the right inlet of `pfxcrdiv`, `pfxcpol`,
+/// `pfxmaximum` and `pfxline` and both right inlets of `pfxsplit`.
+const FLOAT_INLETS: [(&str, usize); 6] = [
+    ("pfxcrdiv 2", 1),
+    ("pfxcpol", 1),
+    ("pfxsplit 1 5", 1),
+    ("pfxsplit 1 5", 2),
+    ("pfxmaximum 3", 1),
+    ("pfxline 10 20", 1),
 ];
 
 /// The class of a box text.
@@ -628,7 +677,7 @@ fn a_float_into_a_floatinlet_inlet_is_a_slot_write_with_no_arms() {
         ));
     }
     let p = pt(PEAK, CompatMode::Libpd);
-    let n = &p.nodes[index_of(&p, "peakamp~")];
+    let n = &p.nodes[index_of(&p, "pfxpeakamp~")];
     assert!(is_ext_call_inlet(n, 0) && is_ext_call_inlet(n, 1));
 }
 
@@ -651,7 +700,7 @@ fn any_other_message_into_a_floatinlet_inlet_is_dropped_not_refused() {
 
 /// A list of two floats into the MAIN inlet of a class with more than one inlet and no `list` method stays refused by
 /// name: Pd's `obj_list` would write the second float into the next inlet, which a call of the main inlet's method does
-/// not. (`maximum` and `minimum` have a `list` method, which takes the whole list.)
+/// not. (`pfxmaximum` has a `list` method, which takes the whole list.)
 #[test]
 fn a_list_of_floats_into_the_main_inlet_of_a_class_with_floatinlets_is_refused_by_name() {
     for (obj, _) in FLOAT_INLETS {
@@ -677,7 +726,7 @@ fn a_list_of_floats_into_the_main_inlet_of_a_class_with_floatinlets_is_refused_b
 /// the order they are sent, the write first, and the outlets' arms belong to the main inlet's call only.
 #[test]
 fn a_write_then_a_float_into_the_main_inlet_is_two_calls_in_order() {
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X msg 0 0 7;\n#X obj 0 0 cartopol;\n\
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X msg 0 0 7;\n#X obj 0 0 pfxcpol;\n\
                 #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n\
                 #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n\
                 #X connect 3 0 4 0;\n#X connect 3 1 5 0;\n";
@@ -699,7 +748,8 @@ fn a_write_then_a_float_into_the_main_inlet_is_two_calls_in_order() {
 /// A list of floats into a one-inlet class with no list method goes to its float method with the first atom (Pd's
 /// `obj_list`); into a class with a second inlet the same message would also write that inlet, which the queue refuses.
 #[test]
-fn a_list_of_floats_into_one_of_the_nine_goes_to_the_float_method_with_the_first_atom() {
+fn a_list_of_floats_into_a_one_inlet_float_method_class_goes_to_the_float_method_with_the_first_atom(
+) {
     let f = |x: f32| QAtom::F(QV::K(x));
     let list = [f(0.5), f(0.25)];
     for class in NINE {
@@ -711,14 +761,14 @@ fn a_list_of_floats_into_one_of_the_nine_goes_to_the_float_method_with_the_first
             assert_eq!(r, Err(PD_EXT_MSG_REFUSAL), "{}", class);
         }
     }
-    let q = queue(&pt(&chain_of("acos", "0.5 0.25"), CompatMode::Libpd)).expect("lowers");
+    let q = queue(&pt(&chain_of("pfxacos", "0.5 0.25"), CompatMode::Libpd)).expect("lowers");
     let mut h = Script {
         calls: Vec::new(),
         answer: |_, _| Vec::new(),
     };
     run(&q, &mut h, 64);
     assert_eq!(h.calls, vec![(0, 1, vec![0.5])]);
-    for class in ["rdiv", "rminus"] {
+    for class in ["pfxcrdiv"] {
         let e = refusal(&pt(&chain_of(class, "0.5 0.25"), CompatMode::Libpd));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
@@ -736,10 +786,9 @@ fn a_list_of_floats_into_one_of_the_nine_goes_to_the_float_method_with_the_first
     }
 }
 
-/// The four cyclone control classes of the third batch, in the order of [`PD_LOWERED_CONTROL_EXTERNALS`]: `mean` with
-/// two outlets and a `list` and a `clear` method, `accum` with inlets that forward `ft1` and `ft2` and a `set` method,
-/// `peak` and `trough` with three outlets and an inlet that forwards `ft1`.
-const FOUR: [&str; 4] = ["mean", "accum", "peak", "trough"];
+/// Control classes with table methods: `pfxmean` with two outlets and a `list` and a `clear` method, `pfxaccum` with
+/// inlets that forward `ft1` and `ft2` and a `set` method, `pfxpeak` with three outlets and an inlet that forwards `ft1`.
+const FOUR: [&str; 3] = ["pfxmean", "pfxaccum", "pfxpeak"];
 
 /// The outlets `class` sends from, each wired to a `[print o<k>]`.
 fn outlets_of(class: &str) -> usize {
@@ -790,15 +839,20 @@ fn calls_and_prints(q: &QueuePlan, answer: fn(u32, &[f32]) -> Sent) -> CallsAndP
     (h.calls, out)
 }
 
-/// A float or a bang into each of the four classes, with its creation argument or without, in both pd modes, is a call
-/// of the float method (slot 1) or the bang method (slot 0) with an arm for the one connected outlet. Pd drops the
-/// arguments past the creation types: `[mean 5]` (no types) and `[peak 3 4]` lower as they would run.
+/// A float or a bang into each of the classes with table methods, with its creation argument or without, in both pd
+/// modes, is a call of the float method (slot 1) or the bang method (slot 0) with an arm for the one connected outlet.
+/// Pd drops the arguments past the creation types: `[pfxmean 5]` (no types) and `[pfxpeak 3 4]` lower as they would
+/// run.
 #[test]
-fn each_of_the_four_control_classes_lowers_and_a_float_and_a_bang_call_their_methods() {
+fn each_table_method_control_class_lowers_and_a_float_and_a_bang_call_its_methods() {
     let boxes = |class: &str| -> Vec<String> {
         match class {
-            "mean" => vec!["mean".into(), "mean 5".into()],
-            "accum" => vec!["accum".into(), "accum 1".into(), "accum -2.5".into()],
+            "pfxmean" => vec!["pfxmean".into(), "pfxmean 5".into()],
+            "pfxaccum" => vec![
+                "pfxaccum".into(),
+                "pfxaccum 1".into(),
+                "pfxaccum -2.5".into(),
+            ],
             _ => vec![
                 class.to_string(),
                 format!("{} 5", class),
@@ -834,9 +888,9 @@ fn each_of_the_four_control_classes_lowers_and_a_float_and_a_bang_call_their_met
     }
 }
 
-/// hvcc mode has no C externals: each of the four is refused with the class named.
+/// hvcc mode has no C externals: each class with table methods is refused with the class named.
 #[test]
-fn each_of_the_four_control_classes_is_refused_by_name_in_hvcc_mode() {
+fn each_table_method_control_class_is_refused_by_name_in_hvcc_mode() {
     for class in FOUR {
         let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
         assert_eq!(
@@ -850,12 +904,12 @@ fn each_of_the_four_control_classes_is_refused_by_name_in_hvcc_mode() {
     }
 }
 
-/// `peak` / `trough` send three floats from three outlets in one call, outlet 2 first, then 1, then 0 (`peak.c` 21-25).
-/// The statement holds one arm per connected outlet, in outlet number order; the order they run in is the order the
-/// external sends, which the scripted external here makes 2, 1, 0 and the prints show.
+/// A class of three outlets may send three floats from them in one call, outlet 2 first, then 1, then 0 (as cyclone's
+/// `peak` does). The statement holds one arm per connected outlet, in outlet number order; the order they run in is the
+/// order the external sends, which the scripted external here makes 2, 1, 0 and the prints show.
 #[test]
-fn peak_and_trough_run_the_arm_of_each_outlet_in_the_order_the_external_sends() {
-    for class in ["peak", "trough"] {
+fn a_three_outlet_class_runs_the_arm_of_each_outlet_in_the_order_the_external_sends() {
+    for class in ["pfxpeak"] {
         let q = queue(&pt(&rig_of(class, class, "7", 0), CompatMode::Libpd)).expect("lowers");
         assert_eq!(ext_calls_of(&q), vec![(1, vec![0, 1, 2])], "{}", class);
         let (calls, out) = calls_and_prints(&q, |_, _| {
@@ -874,12 +928,12 @@ fn peak_and_trough_run_the_arm_of_each_outlet_in_the_order_the_external_sends() 
     }
 }
 
-/// The right inlet of `peak` / `trough` is `inlet_new(.., &s_float, gensym("ft1"))`: a float into it calls `ft1` (the
-/// first table entry, method 5) and so does the message `[ft1 4(` into the main inlet. A bang into it is `inlet_wrong`
-/// and changes nothing.
+/// The right inlet of `pfxpeak` is `inlet_new(.., &s_float, gensym("ft1"))`: a float into it calls `ft1` (the first
+/// table entry, method 5) and so does the message `[ft1 4(` into the main inlet. A bang into it is `inlet_wrong` and
+/// changes nothing.
 #[test]
-fn a_float_into_the_right_inlet_of_peak_and_trough_calls_ft1() {
-    for class in ["peak", "trough"] {
+fn a_float_into_a_forwarding_right_inlet_calls_ft1() {
+    for class in ["pfxpeak"] {
         for (msg, inlet) in [("4", 1), ("ft1 4", 0)] {
             let q =
                 queue(&pt(&rig_of(class, class, msg, inlet), CompatMode::Libpd)).expect("lowers");
@@ -904,15 +958,15 @@ fn a_float_into_the_right_inlet_of_peak_and_trough_calls_ft1() {
     }
 }
 
-/// `accum`: `ft1` (method 5) adds and `ft2` (6) multiplies, from the inlets made with `inlet_new` and from the messages
+/// `pfxaccum`: `ft1` (method 5) adds and `ft2` (6) multiplies, from the inlets made with `inlet_new` and from the messages
 /// of the same name; `set` (7) stores; none of the three sends, so the statement still has the arm of the one outlet but
 /// the scripted external sends nothing. A list of two floats has no list method and the class has three inlets, so it
 /// is refused by name (Pd would write the second float into the right inlet).
 #[test]
-fn accum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
+fn pfxaccum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
     let call_of = |msg: &str, inlet: usize| {
         let q = queue(&pt(
-            &rig_of("accum 1", "accum", msg, inlet),
+            &rig_of("pfxaccum 1", "pfxaccum", msg, inlet),
             CompatMode::Pdlang,
         ))
         .expect("lowers");
@@ -924,15 +978,15 @@ fn accum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
     assert_eq!(call_of("ft2 2", 0), vec![(0, 6, vec![2.0])]);
     assert_eq!(call_of("set 5", 0), vec![(0, 7, vec![5.0])]);
     let e = refusal(&pt(
-        &rig_of("accum 1", "accum", "1 2", 0),
+        &rig_of("pfxaccum 1", "pfxaccum", "1 2", 0),
         CompatMode::Libpd,
     ));
     assert!(
-        e.contains("`accum`") && e.contains(PD_EXT_MSG_REFUSAL),
+        e.contains("`pfxaccum`") && e.contains(PD_EXT_MSG_REFUSAL),
         "{}",
         e
     );
-    for class in ["peak", "trough"] {
+    for class in ["pfxpeak"] {
         let e = refusal(&pt(&rig_of(class, class, "1 2", 0), CompatMode::Libpd));
         assert!(
             e.contains(&format!("`{}`", class)) && e.contains(PD_EXT_MSG_REFUSAL),
@@ -942,19 +996,23 @@ fn accum_calls_ft1_ft2_and_set_and_refuses_a_list_of_two_floats() {
     }
     // `list 3` is a list of one float, which goes to the float method (`resolve_ext_msg`'s rule for a class with no list method)
     let r = resolve_ext_msg(
-        ext_class("accum").expect("described"),
+        ext_class("pfxaccum").expect("described"),
         &[QAtom::Sym("list".to_string()), QAtom::F(QV::K(3.0))],
     )
     .map(|r| r.map(|(m, a)| (m, a.len())));
     assert_eq!(r, Ok(Some((1, 1))));
 }
 
-/// `mean` sends the count out of outlet 1 and then the mean out of outlet 0 on every call that sends (`mean.c` 26-33,
-/// 42-62); it has a `list` method (slot 3, all atoms, also for three floats and for none) and `clear` (the first table
-/// entry, method 5) that sends nothing.
+/// `pfxmean` sends out of outlet 1 and then out of outlet 0 on every call that sends (as cyclone's `mean` sends the
+/// count, then the mean); it has a `list` method (slot 3, all atoms, also for three floats and for none) and `clear`
+/// (the first table entry, method 5) that sends nothing.
 #[test]
-fn mean_calls_list_with_all_its_atoms_and_clear_and_runs_outlet_1_before_outlet_0() {
-    let q = queue(&pt(&rig_of("mean", "mean", "1 2 6", 0), CompatMode::Libpd)).expect("lowers");
+fn a_list_method_takes_all_its_atoms_and_clear_and_outlet_1_runs_before_outlet_0() {
+    let q = queue(&pt(
+        &rig_of("pfxmean", "pfxmean", "1 2 6", 0),
+        CompatMode::Libpd,
+    ))
+    .expect("lowers");
     assert_eq!(ext_calls_of(&q), vec![(3, vec![0, 1])]);
     let (calls, out) = calls_and_prints(&q, |_, _| vec![(1, vec![3.0]), (0, vec![3.0])]);
     assert_eq!(calls, vec![(0, 3, vec![1.0, 2.0, 6.0])]);
@@ -964,17 +1022,21 @@ fn mean_calls_list_with_all_its_atoms_and_clear_and_runs_outlet_1_before_outlet_
         ("list 4", (0, 3, vec![4.0])),
         ("clear", (0, 5, vec![])),
     ] {
-        let q = queue(&pt(&rig_of("mean", "mean", msg, 0), CompatMode::Pdlang)).expect("lowers");
+        let q = queue(&pt(
+            &rig_of("pfxmean", "pfxmean", msg, 0),
+            CompatMode::Pdlang,
+        ))
+        .expect("lowers");
         let (calls, _) = calls_and_prints(&q, |_, _| Vec::new());
         assert_eq!(calls, vec![call], "{}", msg);
     }
     // a symbol is refused by name
     let e = refusal(&pt(
-        &rig_of("mean", "mean", "symbol x", 0),
+        &rig_of("pfxmean", "pfxmean", "symbol x", 0),
         CompatMode::Libpd,
     ));
     assert!(
-        e.contains("`mean`") && e.contains(PD_EXT_MSG_REFUSAL),
+        e.contains("`pfxmean`") && e.contains(PD_EXT_MSG_REFUSAL),
         "{}",
         e
     );
@@ -988,22 +1050,15 @@ fn boxes_of(classes: &[&str], n: usize) -> Patch {
     pt(&body, CompatMode::Libpd)
 }
 
-/// Every lowered class, units first.
-fn all_lowered() -> Vec<&'static str> {
-    PD_LOWERED_EXTERNALS
-        .iter()
-        .chain(PD_LOWERED_CONTROL_EXTERNALS.iter())
-        .copied()
-        .collect()
-}
-
 #[test]
 fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
     assert_eq!(
-        ext_boxes(&boxes_of(&["acos"], 32)).expect("32 build").len(),
+        ext_boxes(&boxes_of(&["pfxacos"], 32))
+            .expect("32 build")
+            .len(),
         32
     );
-    let e = ext_boxes(&boxes_of(&["acos"], 33)).expect_err("33 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxacos"], 33)).expect_err("33 are refused");
     assert!(
         e.contains("33 C external instances") && e.contains("holds 32 per patch"),
         "{}",
@@ -1013,8 +1068,8 @@ fn the_shim_holds_32_instances_and_a_33rd_box_is_refused_with_the_count() {
 
 #[test]
 fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
-    let all = all_lowered();
-    assert_eq!(all.len(), 56);
+    let names = many_classes(33);
+    let all: Vec<&str> = names.iter().map(String::as_str).collect();
     assert_eq!(
         ext_boxes(&boxes_of(&all[..32], 32))
             .expect("32 build")
@@ -1029,17 +1084,17 @@ fn the_shim_holds_32_classes_and_a_33rd_class_is_refused_with_the_count() {
     );
 }
 
-/// `reson~` makes three inlets with `signalinlet_new` beside its own: 21 boxes use 63 of the 64 entries, 22 use 66.
+/// `pfxcres~` makes three inlets with `signalinlet_new` beside its own: 21 boxes use 63 of the 64 entries, 22 use 66.
 #[test]
 fn the_shim_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count() {
-    assert_eq!(ext_class("reson~").expect("described").inlets.len(), 4);
+    assert_eq!(ext_class("pfxcres~").expect("described").inlets.len(), 4);
     assert_eq!(
-        ext_boxes(&boxes_of(&["reson~"], 21))
+        ext_boxes(&boxes_of(&["pfxcres~"], 21))
             .expect("63 build")
             .len(),
         21
     );
-    let e = ext_boxes(&boxes_of(&["reson~"], 22)).expect_err("66 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxcres~"], 22)).expect_err("66 are refused");
     assert!(
         e.contains("66 C external inlets") && e.contains("holds 64 per patch"),
         "{}",
@@ -1047,56 +1102,60 @@ fn the_shim_holds_64_inlets_and_the_box_past_them_is_refused_with_the_count() {
     );
 }
 
-/// `svf~` has four outlets, the widest lowered class: 16 boxes use all 64 entries, 17 use 68. `peak` and `trough` have
-/// three: 21 boxes use 63, 22 use 66. Two outlets (`zerox~`) fill the table with 32 boxes, which the instance cap allows.
+/// `pfxcsvf~` has four outlets: 16 boxes use all 64 entries, 17 use 68. `pfxpeak` has three: 21 boxes use 63, 22 use 66.
+/// Two outlets (`pfxzerox~`) fill the table with 32 boxes, which the instance cap allows.
 #[test]
 fn the_shim_outlet_table_holds_64_and_the_box_past_it_is_refused_with_the_count() {
-    let widest = all_lowered()
-        .into_iter()
-        .map(|c| ext_class(c).expect("described").outlets.len())
-        .max();
-    assert_eq!(widest, Some(4));
+    assert_eq!(ext_class("pfxcsvf~").expect("described").outlets.len(), 4);
     assert_eq!(
-        ext_boxes(&boxes_of(&["svf~"], 16)).expect("64 build").len(),
+        ext_boxes(&boxes_of(&["pfxcsvf~"], 16))
+            .expect("64 build")
+            .len(),
         16
     );
-    let e = ext_boxes(&boxes_of(&["svf~"], 17)).expect_err("68 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxcsvf~"], 17)).expect_err("68 are refused");
     assert!(
         e.contains("68 C external outlets") && e.contains("holds 64 per patch"),
         "{}",
         e
     );
     assert_eq!(
-        ext_boxes(&boxes_of(&["peak"], 21)).expect("63 build").len(),
+        ext_boxes(&boxes_of(&["pfxpeak"], 21))
+            .expect("63 build")
+            .len(),
         21
     );
-    let e = ext_boxes(&boxes_of(&["peak"], 22)).expect_err("66 are refused");
+    let e = ext_boxes(&boxes_of(&["pfxpeak"], 22)).expect_err("66 are refused");
     assert!(
         e.contains("66 C external outlets") && e.contains("holds 64 per patch"),
         "{}",
         e
     );
     assert_eq!(
-        ext_boxes(&boxes_of(&["zerox~"], 32))
+        ext_boxes(&boxes_of(&["pfxzerox~"], 32))
             .expect("64 build")
             .len(),
         32
     );
-    assert!(ext_boxes(&boxes_of(&["zerox~"], 33)).is_err());
+    assert!(ext_boxes(&boxes_of(&["pfxzerox~"], 33)).is_err());
 }
 
-/// The three classes of the fourth batch, which take their right inlets as writes: two floats out of two outlets.
-const THREE: [&str; 3] = ["poltocar", "cartopol", "split"];
+/// Classes that take their right inlets as writes: two floats out of two outlets.
+const THREE: [&str; 2] = ["pfxcpol", "pfxsplit"];
 
 /// A float into the main inlet of each is a call of the float method with an arm for each connected outlet; a bang is a
-/// call of the bang method of `poltocar` and `cartopol`, and dropped by `split`, which has no bang method (Pd posts an
-/// error). The scripted external sends out of outlet 1 and then outlet 0, as `poltocar` and `cartopol` do, and the
-/// arms run in that order.
+/// call of the bang method of `pfxcpol`, and dropped by `pfxsplit`, which has no bang method (Pd posts an error). The
+/// scripted external sends out of outlet 1 and then outlet 0, as cyclone's `poltocar` does, and the arms run in that
+/// order.
 #[test]
-fn poltocar_cartopol_and_split_lower_and_run_outlet_1_before_outlet_0() {
+fn two_outlet_write_inlet_classes_lower_and_run_outlet_1_before_outlet_0() {
     for class in THREE {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let obj = if class == "split" { "split 2 5" } else { class };
+            let obj = if class == "pfxsplit" {
+                "pfxsplit 2 5"
+            } else {
+                class
+            };
             let q = queue(&pt(&rig_of(obj, class, "3.5", 0), mode)).expect("lowers");
             assert_eq!(q.exts.len(), 1, "{}", class);
             assert_eq!(
@@ -1109,7 +1168,7 @@ fn poltocar_cartopol_and_split_lower_and_run_outlet_1_before_outlet_0() {
             assert_eq!(calls, vec![(0, 1, vec![3.5])], "{}", class);
             assert_eq!(out, vec!["@0 o1: 4.5", "@0 o0: 3.5"], "{}", class);
             let q = queue(&pt(&rig_of(obj, class, "bang", 0), mode)).expect("lowers");
-            let want = if class == "split" {
+            let want = if class == "pfxsplit" {
                 vec![]
             } else {
                 vec![(0, vec![0, 1])]
@@ -1117,21 +1176,21 @@ fn poltocar_cartopol_and_split_lower_and_run_outlet_1_before_outlet_0() {
             assert_eq!(ext_calls_of(&q), want, "{}", class);
         }
     }
-    // the creation arguments of `split` are floats, `poltocar` and `cartopol` take none (Pd drops what is past them)
+    // the creation arguments of `pfxsplit` are floats, `pfxcpol` takes none (Pd drops what is past them)
     for (obj, n) in [
-        ("split", 0),
-        ("split 3", 1),
-        ("split 5 2", 2),
-        ("split 1 2 3", 3),
+        ("pfxsplit", 0),
+        ("pfxsplit 3", 1),
+        ("pfxsplit 5 2", 2),
+        ("pfxsplit 1 2 3", 3),
     ] {
-        let q = queue(&pt(&rig_of(obj, "split", "1", 0), CompatMode::Libpd)).expect("lowers");
+        let q = queue(&pt(&rig_of(obj, "pfxsplit", "1", 0), CompatMode::Libpd)).expect("lowers");
         assert_eq!(q.exts[0].creation.len(), n, "{}", obj);
     }
 }
 
-/// hvcc mode has no C externals: each of the three is refused with the class named, as the others are.
+/// hvcc mode has no C externals: each write-inlet class is refused with the class named, as the others are.
 #[test]
-fn each_of_the_three_control_classes_is_refused_by_name_in_hvcc_mode() {
+fn each_write_inlet_control_class_is_refused_by_name_in_hvcc_mode() {
     for class in THREE {
         let p = pt(&chain_of(class, "1.5"), CompatMode::Hvcc);
         assert_eq!(
@@ -1152,8 +1211,9 @@ fn each_of_the_three_control_classes_is_refused_by_name_in_hvcc_mode() {
     }
 }
 
-/// The two classes of the seventh batch: a `list` of up to 256 floats, two outlets (the index, then the value).
-const LISTS: [&str; 2] = ["maximum", "minimum"];
+/// A class with a `list` method of up to 256 floats and two outlets (cyclone's `maximum` sends the index, then the
+/// value).
+const LISTS: [&str; 1] = ["pfxmaximum"];
 
 /// The floats of the first [`QStmt::ExtCall`] in the first target's body, as constants.
 fn first_call_args(q: &QueuePlan) -> Vec<f32> {
@@ -1179,11 +1239,11 @@ fn floats_text(n: usize) -> String {
     (1..=n).map(|k| k.to_string()).collect::<Vec<_>>().join(" ")
 }
 
-/// A float into `maximum` / `minimum` is a call of the float method and a bang one of the bang method, each with an arm
-/// for both outlets; a list of floats, one float or none, is one call of the `list` method (slot 3) with every float, and
-/// a `list` message of one float is the list method too (Pd's `float` method of the class is for a float message only).
+/// A float into `pfxmaximum` is a call of the float method and a bang one of the bang method, each with an arm for both
+/// outlets; a list of floats, one float or none, is one call of the `list` method (slot 3) with every float, and a
+/// `list` message of one float is the list method too (Pd's `float` method of the class is for a float message only).
 #[test]
-fn maximum_and_minimum_lower_a_float_a_bang_and_a_list_to_their_own_methods() {
+fn a_list_method_class_lowers_a_float_a_bang_and_a_list_to_their_own_methods() {
     for class in LISTS {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             for obj in [
@@ -1216,7 +1276,7 @@ fn maximum_and_minimum_lower_a_float_a_bang_and_a_list_to_their_own_methods() {
     }
 }
 
-/// The shim's call buffer holds 256 floats: a list of 256 into `maximum` or `minimum` is one call with 256 arguments (the
+/// The shim's call buffer holds 256 floats: a list of 256 into `pfxmaximum` is one call with 256 arguments (the
 /// last float stays the last), and 257 is refused at build time naming the class and the cap. The constant is the C one.
 #[test]
 fn a_list_of_256_floats_is_a_call_with_256_args_and_257_is_refused_naming_the_class() {
@@ -1262,22 +1322,27 @@ fn a_list_of_256_floats_is_a_call_with_256_args_and_257_is_refused_naming_the_cl
 }
 
 /// The cap is on the floats a call carries, not on the message: a list of 300 floats into a class that takes the first
-/// atom (`acos`, Pd's `obj_list`) is a call of one float, and a method of the table takes the whole list as arguments.
+/// atom (`pfxacos`, Pd's `obj_list`) is a call of one float, and a method of the table takes the whole list as
+/// arguments.
 #[test]
 fn the_cap_counts_the_floats_of_the_call_not_those_of_the_message() {
-    let q = queue(&pt(&chain_of("acos", &floats_text(300)), CompatMode::Libpd)).expect("lowers");
+    let q = queue(&pt(
+        &chain_of("pfxacos", &floats_text(300)),
+        CompatMode::Libpd,
+    ))
+    .expect("lowers");
     assert_eq!(first_call_args(&q), vec![1.0]);
     assert!(refusal(&pt(
-        &rig_of("mean", "mean", &floats_text(257), 0),
+        &rig_of("pfxmean", "pfxmean", &floats_text(257), 0),
         CompatMode::Libpd
     ))
     .contains(PD_EXT_LIST_REFUSAL));
 }
 
-/// The right inlet of `maximum` / `minimum` is a write of the test value, and the list into the main inlet is run after
-/// it: the calls come in the order they are sent, the write first, whatever the main inlet's list holds.
+/// The right inlet of `pfxmaximum` is a write of the test value, and the list into the main inlet is run after it: the
+/// calls come in the order they are sent, the write first, whatever the main inlet's list holds.
 #[test]
-fn maximum_and_minimum_take_the_test_value_as_a_write_and_run_outlet_1_before_outlet_0() {
+fn a_list_method_class_takes_a_write_first_and_runs_outlet_1_before_outlet_0() {
     for class in LISTS {
         let body = "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X msg 0 0 list 7 3 9;\n#X obj 0 0 CLASS 1;\n\
                     #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n\
@@ -1305,9 +1370,9 @@ fn maximum_and_minimum_take_the_test_value_as_a_write_and_run_outlet_1_before_ou
     }
 }
 
-/// hvcc mode has no C externals: `maximum` and `minimum` are refused with the class named, a list or a write included.
+/// hvcc mode has no C externals: `pfxmaximum` is refused with the class named, a list or a write included.
 #[test]
-fn maximum_and_minimum_are_refused_by_name_in_hvcc_mode() {
+fn a_list_method_class_is_refused_by_name_in_hvcc_mode() {
     for class in LISTS {
         for p in [
             pt(&chain_of(class, "1.5"), CompatMode::Hvcc),
@@ -1340,27 +1405,27 @@ fn arms_of_first_call(q: &QueuePlan) -> Vec<(u32, u32, u32)> {
         .expect("a call")
 }
 
-/// `[loadbang] -> [msg] -> [linedrive 10 20] -> [unpack f f]` with a `[print]` on each outlet of the unpack.
-fn linedrive_unpack(msg: &str) -> String {
+/// `[loadbang] -> [msg] -> [pfxline 10 20] -> [unpack f f]` with a `[print]` on each outlet of the unpack.
+fn pfxline_unpack(msg: &str) -> String {
     format!(
-        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 linedrive 10 20;\n#X obj 0 0 unpack f f;\n\
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 pfxline 10 20;\n#X obj 0 0 unpack f f;\n\
          #X obj 0 0 print o0;\n#X obj 0 0 print o1;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n",
         msg
     )
 }
 
-/// The one outlet of `linedrive` is `c:list2`: a connected outlet becomes an arm of two floats bound to two consecutive
+/// The one outlet of `pfxline` is `c:list2`: a connected outlet becomes an arm of two floats bound to two consecutive
 /// locals, and the downstream receives the whole list, as one message to a `[print]` and as two floats out of an
 /// `[unpack f f]` (right to left). An outlet with nothing connected has no arm.
 #[test]
-fn linedrive_list_outlet_is_an_arm_of_two_floats_and_the_downstream_receives_both() {
+fn pfxline_list_outlet_is_an_arm_of_two_floats_and_the_downstream_receives_both() {
     let list_of_two: fn(u32, &[f32]) -> Sent = |_, a| vec![(0, vec![a[0] * 2.0, 9.0])];
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let c = ext_class("linedrive").expect("described");
+        let c = ext_class("pfxline").expect("described");
         assert_eq!(c.outlets[0].list_len(), Some(2));
-        let q = queue(&pt(&chain_of("linedrive 10 20", "5"), mode)).expect("lowers");
-        assert_eq!(q.exts[0].class, "linedrive");
+        let q = queue(&pt(&chain_of("pfxline 10 20", "5"), mode)).expect("lowers");
+        assert_eq!(q.exts[0].class, "pfxline");
         let arms = arms_of_first_call(&q);
         assert_eq!(arms.len(), 1, "{:?}", mode);
         assert_eq!((arms[0].0, arms[0].1), (0, 2), "{:?}", mode);
@@ -1369,12 +1434,12 @@ fn linedrive_list_outlet_is_an_arm_of_two_floats_and_the_downstream_receives_bot
         assert_eq!(calls, vec![(0, 1, vec![5.0])], "{:?}", mode);
         assert_eq!(out, vec!["@0 out: 10 9"], "{:?}", mode);
         // the two locals are the two atoms: `unpack` sends the second, then the first
-        let q = queue(&pt(&linedrive_unpack("5"), mode)).expect("lowers");
+        let q = queue(&pt(&pfxline_unpack("5"), mode)).expect("lowers");
         assert_eq!(arms_of_first_call(&q).len(), 1);
         let (_, out) = calls_and_prints(&q, list_of_two);
         assert_eq!(out, vec!["@0 o1: 9", "@0 o0: 10"], "{:?}", mode);
         // the next arm of a patch starts past the two locals: two boxes in a row use four
-        let two = "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 linedrive 10 20;\n#X obj 0 0 linedrive 10 20;\n\
+        let two = "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 pfxline 10 20;\n#X obj 0 0 pfxline 10 20;\n\
                    #X obj 0 0 print a;\n#X obj 0 0 print b;\n\
                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 5 0;\n";
         let q = queue(&pt(two, mode)).expect("lowers");
@@ -1385,7 +1450,7 @@ fn linedrive_list_outlet_is_an_arm_of_two_floats_and_the_downstream_receives_bot
     }
     // nothing connected to the outlet: the call has no arm
     let p = pt(
-        "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 linedrive 10 20;\n\
+        "#X obj 0 0 loadbang;\n#X msg 0 0 5;\n#X obj 0 0 pfxline 10 20;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
         CompatMode::Libpd,
     );
@@ -1393,12 +1458,12 @@ fn linedrive_list_outlet_is_an_arm_of_two_floats_and_the_downstream_receives_bot
     assert_eq!(arms_of_first_call(&q), vec![]);
 }
 
-/// A list of two or more floats into the main inlet of `linedrive` is refused (Pd's `obj_list` would send the rest to the
+/// A list of two or more floats into the main inlet of `pfxline` is refused (Pd's `obj_list` would send the rest to the
 /// right inlet, which is not lowered), a list of one float is a call of the float method (slot 1), a `list` message of
 /// one float too, and a float or a bang resolve as for every class with a float method and no list method.
 #[test]
-fn a_list_of_two_floats_into_linedrive_is_refused_and_a_list_of_one_is_a_float_call() {
-    let c = ext_class("linedrive").expect("described");
+fn a_list_of_two_floats_into_pfxline_is_refused_and_a_list_of_one_is_a_float_call() {
+    let c = ext_class("pfxline").expect("described");
     let f = |x: f32| QAtom::F(QV::K(x));
     let s = |t: &str| QAtom::Sym(t.to_string());
     let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
@@ -1409,23 +1474,23 @@ fn a_list_of_two_floats_into_linedrive_is_refused_and_a_list_of_one_is_a_float_c
     // a bang has no method (Pd posts `no method for 'bang'` and changes nothing; pdlang posts nothing)
     assert_eq!(m(&[QAtom::Bang]), Ok(None));
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        let e = refusal(&pt(&chain_of("linedrive 10 20", "1 2"), mode));
+        let e = refusal(&pt(&chain_of("pfxline 10 20", "1 2"), mode));
         assert!(
-            e.contains("`linedrive`") && e.contains(PD_EXT_MSG_REFUSAL),
+            e.contains("`pfxline`") && e.contains(PD_EXT_MSG_REFUSAL),
             "{}",
             e
         );
-        let q = queue(&pt(&chain_of("linedrive 10 20", "list 3"), mode)).expect("lowers");
+        let q = queue(&pt(&chain_of("pfxline 10 20", "list 3"), mode)).expect("lowers");
         let (calls, _) = calls_and_prints(&q, |_, _| Vec::new());
         assert_eq!(calls, vec![(0, 1, vec![3.0])], "{:?}", mode);
     }
 }
 
-/// The right inlet of `linedrive` is a `floatinlet_new` one: a float is a write (no method, nothing sent), then the next
+/// The right inlet of `pfxline` is a `floatinlet_new` one: a float is a write (no method, nothing sent), then the next
 /// float into the main inlet sends the list with the delay written.
 #[test]
-fn a_float_into_the_right_inlet_of_linedrive_is_a_write_and_the_list_carries_it() {
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X msg 0 0 5;\n#X obj 0 0 linedrive 10 20;\n#X obj 0 0 print out;\n\
+fn a_float_into_the_right_inlet_of_pfxline_is_a_write_and_the_list_carries_it() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X msg 0 0 5;\n#X obj 0 0 pfxline 10 20;\n#X obj 0 0 print out;\n\
                 #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     let q = queue(&pt(body, CompatMode::Pdlang)).expect("lowers");
     // a scripted external that keeps the written delay as the real one does
@@ -1443,39 +1508,36 @@ fn a_float_into_the_right_inlet_of_linedrive_is_a_write_and_the_list_carries_it(
     assert_eq!(out, vec!["@0 out: 5 7"]);
 }
 
-/// hvcc mode has no C externals: `linedrive` is refused with the class named, its right inlet included.
+/// hvcc mode has no C externals: `pfxline` is refused with the class named, its right inlet included.
 #[test]
-fn linedrive_is_refused_by_name_in_hvcc_mode() {
+fn pfxline_is_refused_by_name_in_hvcc_mode() {
     for p in [
-        pt(&chain_of("linedrive", "1.5"), CompatMode::Hvcc),
-        pt(&chain_of("linedrive 10 20 1.5 5", "1.5"), CompatMode::Hvcc),
-        pt(
-            &rig_of("linedrive", "linedrive", "1.5", 1),
-            CompatMode::Hvcc,
-        ),
+        pt(&chain_of("pfxline", "1.5"), CompatMode::Hvcc),
+        pt(&chain_of("pfxline 10 20 1.5 5", "1.5"), CompatMode::Hvcc),
+        pt(&rig_of("pfxline", "pfxline", "1.5", 1), CompatMode::Hvcc),
     ] {
         let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
         assert!(
-            e.contains("`linedrive`") && e.contains("is not lowered by pdlang"),
+            e.contains("`pfxline`") && e.contains("is not lowered by pdlang"),
             "{}",
             e
         );
     }
 }
 
-/// What a scripted `scale` answers: the scaled copy of the floats it got, as one atom per float (a bang, which has none,
+/// What a scripted `pfxscale` answers: the pfxscaled copy of the floats it got, as one atom per float (a bang, which has none,
 /// answers one).
-fn scale_answer(_: u32, a: &[f32]) -> Sent {
+fn pfxscale_answer(_: u32, a: &[f32]) -> Sent {
     vec![(0, vec![a.first().copied().unwrap_or(0.0) * 10.0])]
 }
 
-/// A float into `scale` reaches its `list` method (slot 3) with one float, as Pd's `pd_defaultfloat` does for a class
+/// A float into `pfxscale` reaches its `list` method (slot 3) with one float, as Pd's `pd_defaultfloat` does for a class
 /// with no float method; a bang is its bang method (slot 0), a `list` message of one float or of none the list method
-/// (an empty list is `scale_bang`). Its one outlet is an arm of one float, whatever `outlet_float` or `outlet_list` sent,
+/// (an empty list is `pfxscale_bang`). Its one outlet is an arm of one float, whatever `outlet_float` or `outlet_list` sent,
 /// and the downstream receives a float.
 #[test]
-fn scale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_method_for_a_bang() {
-    let c = ext_class("scale").expect("described");
+fn pfxscale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_method_for_a_bang() {
+    let c = ext_class("pfxscale").expect("described");
     let f = |x: f32| QAtom::F(QV::K(x));
     let s = |t: &str| QAtom::Sym(t.to_string());
     let m = |msg: &[QAtom]| resolve_ext_msg(c, msg).map(|r| r.map(|(m, a)| (m, a.len())));
@@ -1491,14 +1553,14 @@ fn scale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_method
             ("list", (0, 3, vec![])),
             ("bang", (0, 0, vec![])),
         ] {
-            let q = queue(&pt(&chain_of("scale 0 10 0 100", msg), mode)).expect("lowers");
-            assert_eq!(q.exts[0].class, "scale");
+            let q = queue(&pt(&chain_of("pfxscale 0 10 0 100", msg), mode)).expect("lowers");
+            assert_eq!(q.exts[0].class, "pfxscale");
             // the constructor's 32 bytes and the 16 a message needs for the buffer a resize allocates before it frees
             assert_eq!(q.exts[0].heap, 48);
             let arms = arms_of_first_call(&q);
             assert_eq!(arms.len(), 1, "{:?} {}", mode, msg);
             assert_eq!((arms[0].0, arms[0].1), (0, 1), "{:?} {}", mode, msg);
-            let (calls, out) = calls_and_prints(&q, scale_answer);
+            let (calls, out) = calls_and_prints(&q, pfxscale_answer);
             assert_eq!(calls, vec![want.clone()], "{:?} {}", mode, msg);
             assert_eq!(
                 out,
@@ -1513,28 +1575,28 @@ fn scale_calls_its_list_method_for_a_float_and_a_list_of_one_and_its_bang_method
         }
         // up to five creation floats lower, and the first five of more
         for obj in [
-            "scale",
-            "scale 0 127",
-            "scale 0 10 0 100 2",
-            "scale 1 2 3 4 5 6",
+            "pfxscale",
+            "pfxscale 0 127",
+            "pfxscale 0 10 0 100 2",
+            "pfxscale 1 2 3 4 5 6",
         ] {
             queue(&pt(&chain_of(obj, "1"), mode)).unwrap_or_else(|e| panic!("`{}`: {}", obj, e));
         }
     }
 }
 
-/// The five float inlets of `scale` (inlets 1 to 5) are writes into the object, as `linedrive`'s right inlet is: no
+/// The five float inlets of `pfxscale` (inlets 1 to 5) are writes into the object, as `pfxline`'s right inlet is: no
 /// method runs and nothing is sent, and the next float into the main inlet reads what was written.
 #[test]
-fn the_five_right_inlets_of_scale_are_writes() {
+fn the_five_right_inlets_of_pfxscale_are_writes() {
     for inlet in 1..=5usize {
         let body = format!(
-            "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X msg 0 0 5;\n#X obj 0 0 scale;\n#X obj 0 0 print out;\n\
+            "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X msg 0 0 5;\n#X obj 0 0 pfxscale;\n#X obj 0 0 print out;\n\
              #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 {};\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
             inlet
         );
         let q = queue(&pt(&body, CompatMode::Pdlang)).expect("lowers");
-        let (calls, out) = calls_and_prints(&q, scale_answer);
+        let (calls, out) = calls_and_prints(&q, pfxscale_answer);
         assert_eq!(
             calls,
             vec![
@@ -1548,18 +1610,22 @@ fn the_five_right_inlets_of_scale_are_writes() {
     }
     // inlet 6 does not exist
     let e = refusal(&pt(
-        "#X obj 0 0 loadbang;\n#X obj 0 0 scale;\n#X connect 0 0 1 6;\n",
+        "#X obj 0 0 loadbang;\n#X obj 0 0 pfxscale;\n#X connect 0 0 1 6;\n",
         CompatMode::Pdlang,
     ));
-    assert!(e.contains("`scale`") && e.contains("no inlet 6"), "{}", e);
+    assert!(
+        e.contains("`pfxscale`") && e.contains("no inlet 6"),
+        "{}",
+        e
+    );
 }
 
-/// What `scale` sends for a list of more than one float is a list as long, which the descriptor's `c:list1` does not
+/// What `pfxscale` sends for a list of more than one float is a list as long, which the descriptor's `c:list1` does not
 /// state: a list of two or more floats (a message box, a `list` message, a `pack`) is refused at build time naming the
 /// class, in both pd modes.
 #[test]
-fn a_list_of_two_or_more_floats_into_scale_is_refused_by_name() {
-    let c = ext_class("scale").expect("described");
+fn a_list_of_two_or_more_floats_into_pfxscale_is_refused_by_name() {
+    let c = ext_class("pfxscale").expect("described");
     let f = |x: f32| QAtom::F(QV::K(x));
     let s = |t: &str| QAtom::Sym(t.to_string());
     for msg in [
@@ -1570,14 +1636,14 @@ fn a_list_of_two_or_more_floats_into_scale_is_refused_by_name() {
         let e = resolve_ext_msg(c, &msg).expect_err("refused");
         assert!(e.contains("two or more floats"), "{}", e);
     }
-    let pack = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 pack f f;\n#X obj 0 0 scale 0 10 0 100;\n\
+    let pack = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 pack f f;\n#X obj 0 0 pfxscale 0 10 0 100;\n\
                 #X obj 0 0 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
                 #X connect 3 0 4 0;\n";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         for msg in ["1 2", "list 1 2", "1 2 3 4 5", "list 1 2 3"] {
-            let e = refusal(&pt(&chain_of("scale 0 10 0 100", msg), mode));
+            let e = refusal(&pt(&chain_of("pfxscale 0 10 0 100", msg), mode));
             assert!(
-                e.contains("`scale`") && e.contains("two or more floats"),
+                e.contains("`pfxscale`") && e.contains("two or more floats"),
                 "{:?} {}: {}",
                 mode,
                 msg,
@@ -1586,7 +1652,7 @@ fn a_list_of_two_or_more_floats_into_scale_is_refused_by_name() {
         }
         let e = refusal(&pt(pack, mode));
         assert!(
-            e.contains("`scale`") && e.contains("two or more floats"),
+            e.contains("`pfxscale`") && e.contains("two or more floats"),
             "{:?} pack: {}",
             mode,
             e
@@ -1594,41 +1660,29 @@ fn a_list_of_two_or_more_floats_into_scale_is_refused_by_name() {
     }
 }
 
-/// The `classic` message of `scale` (a method of its own that switches the formula), a symbol and any other message
-/// that is not a float are refused at build time naming the class, as is the `@classic` creation argument.
+/// A symbol and any other message into `pfxscale` that is not a float or one of its methods are refused at build time
+/// naming the class, as is a symbol creation argument (`@classic`).
 #[test]
-fn the_classic_message_a_symbol_and_the_classic_creation_argument_of_scale_are_refused_by_name() {
-    let c = ext_class("scale").expect("described");
-    let f = |x: f32| QAtom::F(QV::K(x));
-    let s = |t: &str| QAtom::Sym(t.to_string());
-    let e = resolve_ext_msg(c, &[s("classic"), f(1.0)]).expect_err("refused");
-    assert!(e.contains("`classic`"), "{}", e);
-    assert!(resolve_ext_msg(c, &[s("classic")]).is_err());
+fn a_symbol_message_and_a_symbol_creation_argument_of_pfxscale_are_refused_by_name() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        for msg in ["classic 1", "classic 0", "classic"] {
-            let e = refusal(&pt(&chain_of("scale", msg), mode));
-            assert!(
-                e.contains("`scale`") && e.contains("`classic`"),
-                "{:?} {}: {}",
-                mode,
-                msg,
-                e
-            );
-        }
         for msg in ["symbol x", "foo", "foo 1", "list a b", "float x"] {
-            let e = refusal(&pt(&chain_of("scale", msg), mode));
+            let e = refusal(&pt(&chain_of("pfxscale", msg), mode));
             assert!(
-                e.contains("`scale`") && e.contains(PD_EXT_MSG_REFUSAL),
+                e.contains("`pfxscale`") && e.contains(PD_EXT_MSG_REFUSAL),
                 "{:?} {}: {}",
                 mode,
                 msg,
                 e
             );
         }
-        for obj in ["scale @classic 1", "scale 0 1 0 1 @classic 1", "scale foo"] {
+        for obj in [
+            "pfxscale @classic 1",
+            "pfxscale 0 1 0 1 @classic 1",
+            "pfxscale foo",
+        ] {
             let e = refusal(&pt(&chain_of(obj, "1"), mode));
             assert!(
-                e.contains("`scale`") && e.contains("symbol creation argument"),
+                e.contains("`pfxscale`") && e.contains("symbol creation argument"),
                 "{:?} {}: {}",
                 mode,
                 obj,
@@ -1638,19 +1692,45 @@ fn the_classic_message_a_symbol_and_the_classic_creation_argument_of_scale_are_r
     }
 }
 
-/// hvcc mode has no C externals: `scale` is refused with the class named, its right inlets and a list included.
+/// hvcc mode has no C externals: `pfxscale` is refused with the class named, its right inlets and a list included.
 #[test]
-fn scale_is_refused_by_name_in_hvcc_mode() {
+fn pfxscale_is_refused_by_name_in_hvcc_mode() {
     for p in [
-        pt(&chain_of("scale", "1.5"), CompatMode::Hvcc),
-        pt(&chain_of("scale 0 10 0 100", "1 2 3"), CompatMode::Hvcc),
-        pt(&rig_of("scale 0 1", "scale", "1.5", 3), CompatMode::Hvcc),
+        pt(&chain_of("pfxscale", "1.5"), CompatMode::Hvcc),
+        pt(&chain_of("pfxscale 0 10 0 100", "1 2 3"), CompatMode::Hvcc),
+        pt(
+            &rig_of("pfxscale 0 1", "pfxscale", "1.5", 3),
+            CompatMode::Hvcc,
+        ),
     ] {
         let e = check_lowered_classes_env(&p, false, false).expect_err("refused");
         assert!(
-            e.contains("`scale`") && e.contains("is not lowered by pdlang"),
+            e.contains("`pfxscale`") && e.contains("is not lowered by pdlang"),
             "{}",
             e
         );
     }
+}
+
+/// `UNLOWERED_METHODS` refuses a method by class name: `classic` of a class named `scale` is refused with
+/// `PD_EXT_METHOD_REFUSAL`, and the same method of the same shape under another name is a call. The `scale` class is
+/// parsed from the fixture's text and never registered. The list is the last class name the queue reads, and leaves
+/// the core with the cyclone descriptors (the test with it).
+#[test]
+fn a_method_of_unlowered_methods_is_refused_by_class_name_only() {
+    load_fixtures();
+    let text = std::fs::read_to_string(format!("{}/pfxscale.desc", FIXTURES)).expect("pfxscale");
+    let named_scale = super::super::ext::parse_descriptor(&text.replace(
+        "class              pfxscale",
+        "class              scale",
+    ))
+    .expect("validates");
+    let classic = [QAtom::Sym("classic".to_string()), QAtom::F(QV::K(1.0))];
+    assert_eq!(
+        resolve_ext_msg(&named_scale, &classic),
+        Err(super::PD_EXT_METHOD_REFUSAL)
+    );
+    let loaded = ext_class("pfxscale").expect("described");
+    let r = resolve_ext_msg(loaded, &classic).map(|r| r.map(|(m, a)| (m, a.len())));
+    assert!(matches!(r, Ok(Some((_, 1)))), "{:?}", r);
 }

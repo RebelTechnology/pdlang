@@ -3,7 +3,7 @@
 //! its descriptor's library line, and the errors: a directory that does not exist, a descriptor that fails validation, a
 //! class the directories have no descriptor for, hvcc mode. The loaded classes are the process's
 //! (`pdlang_control::control::ExtClass::load_ext_path`): no other test of this binary relies on `loop~` being refused,
-//! and the built-in class a test replaces (`atanh`) changes only in its `library` line.
+//! and the built-in class a test replaces (`bob~`) changes only in its `library` line.
 
 use super::*;
 
@@ -45,12 +45,12 @@ fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_libra
                 h
             );
             assert!(
-                h.contains("A class loaded from --ext-path is not in that library"),
+                h.contains("A class loaded from --ext-path is in that library only when `sh externals/build.sh classes` lists it"),
                 "{}",
                 h
             );
             assert!(
-                h.contains("/* The setup functions of the classes loaded from --ext-path (their own C). */"),
+                h.contains("/* The setup functions of the classes loaded from --ext-path (their own C, or libpdlang_ext.a for a class\n   externals/build.sh builds). */"),
                 "{}",
                 h
             );
@@ -143,21 +143,36 @@ fn a_class_with_no_descriptor_in_the_path_keeps_its_error_with_a_note() {
     );
 }
 
+/// `bob~`'s descriptor with another `library` line replaces the built-in one, with a warning; the registry keeps it for
+/// the process, and no other test of this binary reads `bob~`'s library line or the header of a `bob~` patch. The
+/// built-in descriptor itself, from a copy of `externals/descriptors/`, leaves the class built in, with no warning.
 #[test]
 fn a_loaded_built_in_class_warns_and_wins() {
     let d = Dir::new("extpath_builtin");
     std::fs::create_dir_all(d.0.join("mine")).unwrap();
-    let desc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors/atanh.desc");
+    std::fs::create_dir_all(d.0.join("same")).unwrap();
+    let desc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors/bob~.desc");
     let text = std::fs::read_to_string(desc).unwrap();
     let lib = text.lines().find(|l| l.starts_with("library")).unwrap();
+    d.write("same/bob~.desc", &text);
     d.write(
-        "mine/atanh.desc",
-        &text.replace(lib, "library            my own atanh.c"),
+        "mine/bob~.desc",
+        &text.replace(lib, "library            my own bob~.c"),
     );
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 60 0.5;\n#X obj 30 90 atanh;\n\
-               #X obj 30 120 print a;\n#X obj 130 30 osc~ 440;\n#X obj 130 80 dac~;\n#X connect 0 0 1 0;\n\
-               #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 noise~;\n#X obj 30 70 bob~;\n#X obj 30 110 dac~;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("a.pd", src);
+    let (rc, _, err) = drive_in(
+        &d,
+        &["a.pd", "-o", "s.o", "--ext-path=same", "-emit-header=s.h"],
+    );
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let h = std::fs::read_to_string(d.p("s.h")).unwrap();
+    assert!(
+        h.contains(" *   bob~  (setup symbol bob_tilde_setup)\n"),
+        "{}",
+        h
+    );
     let (rc, _, err) = drive_in(
         &d,
         &["a.pd", "-o", "x.o", "--ext-path=mine", "-emit-header=x.h"],
@@ -165,8 +180,8 @@ fn a_loaded_built_in_class_warns_and_wins() {
     assert_eq!(rc, 0, "{}", err);
     assert_eq!(
         err,
-        "a.pd: warning: the descriptor 'mine/atanh.desc' replaces the built-in descriptor of the class 'atanh' \
-         (externals/descriptors/atanh.desc) [-Wext-descriptor-override]\n"
+        "a.pd: warning: the descriptor 'mine/bob~.desc' replaces the built-in descriptor of the class 'bob~' \
+         (externals/descriptors/bob~.desc) [-Wext-descriptor-override]\n"
     );
     let (rc, _, err) = drive_in(
         &d,
@@ -182,7 +197,7 @@ fn a_loaded_built_in_class_warns_and_wins() {
     let h = std::fs::read_to_string(d.p("x.h")).unwrap();
     assert!(
         h.contains(
-            "atanh  (setup symbol atanh_setup; loaded from --ext-path, library my own atanh.c)"
+            "bob~  (setup symbol bob_tilde_setup; loaded from --ext-path, library my own bob~.c)"
         ),
         "{}",
         h

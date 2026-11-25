@@ -885,7 +885,8 @@ impl ExtClass {
     /// Load the descriptor `<dir>/<class>.desc` of each class of `names` from the first of `dirs` that has one, and
     /// register it for every later lookup ([`ext_class`]) in this process. A dir that is not a directory, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
-    /// error naming the file. A class name with a path separator, or one that starts with a dot, is not searched for. A
+    /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`; any other class name with a path
+    /// separator, or one that starts with a dot, is not searched for. A
     /// descriptor equal to a built-in one is not registered: the class stays built in. The result is the warnings: one
     /// `ext-descriptor-override` per loaded class that replaces a built-in descriptor with another.
     pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, String> {
@@ -900,6 +901,9 @@ impl ExtClass {
         let mut warnings = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
         for &name in names {
+            // `cyclone/<class>` is the box the desugar renames to `<class>` once the class is known
+            // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s
+            let name = name.strip_prefix("cyclone/").unwrap_or(name);
             if seen.contains(&name)
                 || name.is_empty()
                 || name.starts_with('.')

@@ -2220,6 +2220,11 @@ blockunit_pd () {
 # $EXTSIG_BAR (120) dB; the expected result is inf. The reference is the shim-hosted C, not libpd.
 EXTSIG_PROBES="${EXTSIG_PROBES:-$HARNESS/testdata/externals-signal}"
 EXTSIG_BAR="${EXTSIG_BAR:-120}"
+# The descriptors of the classes externals/build.sh builds (externals/descriptors/). The compiler embeds only Pd's extra/
+# ones (bob~, choice, lrshift~): every compile of extsig, externals-pd and extlib loads the cyclone ones from here with
+# --ext-path, as a user of a library does (docs/DESIGN-externals.md 2.10). A copy of a built-in descriptor in the dir
+# leaves that class built in.
+EXT_CORE_DESCRIPTORS="${EXT_CORE_DESCRIPTORS:-$ROOT/externals/descriptors}"
 
 extsig_run () {  # $1 = pdlang binary
   local bin="$1" t0 rc w
@@ -2231,7 +2236,7 @@ extsig_run () {  # $1 = pdlang binary
   python3 -I "$HARNESS/ext_signal_check.py" --self-test --probes "$EXTSIG_PROBES" || fail "extsig: the check's self-test failed"
   say "extsig: harness/ext_signal_check.py (each probe >= $EXTSIG_BAR dB vs the shim-hosted external, libpd and pdlang mode)"
   python3 "$HARNESS/ext_signal_check.py" --bin "$bin" --probes "$EXTSIG_PROBES" --work "$w" --bar "$EXTSIG_BAR" \
-    > "$w/extsig.log" 2>&1
+    "--pdlang-arg=--ext-path=$EXT_CORE_DESCRIPTORS" > "$w/extsig.log" 2>&1
   rc=$?
   cat "$w/extsig.log"
   [ $rc -eq 0 ] || fail "extsig: ext_signal_check.py failed (rc=$rc, $w/extsig.log)"
@@ -2430,7 +2435,8 @@ externals_pd_run () {  # $1 = pdlang binary
   local setups="${PDLANG_EXT_SETUPS:-}"
   [ -n "$setups" ] || setups=$(externals_pd_setups)
   say "externals-pd: PDLANG_EXT_SETUPS=${setups:-(none)}"
-  PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1"
+  PDLANG_EXT_SETUPS="$setups" pd_leg_run externals-pd "$EXTERNALS_PD_PROBES" "$EXTERNALS_PD_BASELINES" "$EXTERNALS_PD_BAR" "$1" \
+    "--ext-path=$EXT_CORE_DESCRIPTORS"
   extpath_run "$1"
 }
 
@@ -2567,12 +2573,14 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
     seed=""
     grep -q 'noise~' "$p" && seed="--noise-seed=1"
     # shellcheck disable=SC2086
-    "$bin" -c -fcompat=pdlang -march=x86-64 $seed "$p" -o "$w/$b.n.o" || fail "extlib: $b: native compile failed"
+    "$bin" -c -fcompat=pdlang -march=x86-64 $seed "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/$b.n.o" \
+      || fail "extlib: $b: native compile failed"
     gcc -O2 -o "$w/$b.host" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.n.o" "$w/lib/native/libpdlang_ext.a" -lm \
       || fail "extlib: $b: native link failed"
     "$w/$b.host" "$w/$b.n.f32" 48000 512 94 > /dev/null 2> "$w/$b.n.err" || fail "extlib: $b: native run failed"
     # shellcheck disable=SC2086
-    "$bin" -c -fcompat=pdlang $seed --target=wasm32 "$p" -o "$w/$b.w.o" || fail "extlib: $b: wasm32 compile failed"
+    "$bin" -c -fcompat=pdlang $seed --target=wasm32 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/$b.w.o" \
+      || fail "extlib: $b: wasm32 compile failed"
     "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 -DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK \
       -o "$w/$b.wasm" "$HARNESS/pdlang_ctx_shim_wasm.c" "$w/$b.w.o" "$w/lib/wasm32/libpdlang_ext.a" -lsetjmp \
       || fail "extlib: $b: wasm32 link failed"
@@ -2590,7 +2598,13 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
 
   say "extlib: an avg~ patch compiled for thumbv7em (OWL flags) links with the arm library (linked, not run: D16)"
   p="$EXTLIB_PROBES/pextlib_a_avg_phasor.pd"
-  "$bin" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single "$p" -o "$w/avg_arm.o" \
+  # the compiler embeds no cyclone class: without --ext-path the avg~ box is an unknown class
+  ! "$bin" -c -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_none.o" 2> "$w/avg_none.err" \
+    || fail "extlib: the avg~ patch compiled without --ext-path (the compiler embeds a cyclone descriptor)"
+  grep -q "unknown object class 'avg~'" "$w/avg_none.err" \
+    || { cat "$w/avg_none.err"; fail "extlib: the avg~ patch without --ext-path is not refused as an unknown class"; }
+  "$bin" -c -emit-header -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single \
+    "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/avg_arm.o" \
     || fail "extlib: the thumbv7em compile of the avg~ patch failed"
   "$ARM_GCC" "${ARM_FLAGS[@]}" -O2 -Wl,--gc-sections -Wl,--no-warnings -Wl,--no-warn-execstack -o "$w/avg_arm.elf" \
     "$HARNESS/pdlang_ctx_shim.c" "$w/avg_arm.o" "$w/lib/arm/libpdlang_ext.a" -lm > "$w/avg_arm.link.log" 2>&1 \
@@ -2598,7 +2612,8 @@ sys.exit(0 if sorted(names) == sorted(sys.argv[2].split()) else 1)
   "$ARM_GNU_BIN/arm-none-eabi-size" "$w/avg_arm.elf"
   grep -q 'libpdlang_ext.a' "$w/avg_arm.h" && grep -q 'avg_tilde_setup' "$w/avg_arm.h" \
     || fail "extlib: the header of the thumbv7em object does not name the library and the setup symbol"
-  "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_nat.o" || fail "extlib: the native -emit-header failed"
+  "$bin" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$p" -o "$w/avg_nat.o" \
+    || fail "extlib: the native -emit-header failed"
   printf '#include "%s"\nint main(void) { return 0; }\n' "$w/avg_nat.h" > "$w/hdr.c"
   gcc -fsyntax-only -Wall -Werror "$w/hdr.c" || fail "extlib: the header of the avg~ patch is not C"
   echo "extlib wall time: $(( $(date +%s) - t0 )) s"
@@ -2632,7 +2647,9 @@ extlib () {
 #      (--ext-path=<repo>/descriptors), and the externals' C, the oracle driver's and the linked side's, is the repo's
 #      (PDLANG_EXT_SETUPS from its manifest, PDLANG_EXT_SRC / PDLANG_EXT_INC: harness/plibpd.py).
 #   4. extlib's avg~ patch compiled with --ext-path, linked natively with the repo's library and the shim alone
-#      (externals/build.sh --shim-only), renders the same bits as its build against externals/build.sh's library.
+#      (externals/build.sh --shim-only), renders the same bits as its build against externals/build.sh's library (that
+#      build loads the core's copy of the descriptors, --ext-path=$EXT_CORE_DESCRIPTORS); its -emit-header names avg~ as
+#      loaded from --ext-path, which only the repo's descriptor can be (the compiler embeds no cyclone class).
 CYCLONE_PIN="$ROOT/ci/cyclone.pin"
 
 # cyclone_ext_tree DIR: the git tree id of DIR's files (`git rev-parse HEAD^{tree}` of a clean checkout of it)
@@ -2707,12 +2724,15 @@ cyclone_ext () {
   b=pextlib_a_avg_phasor
   sh "$ROOT/externals/build.sh" native "$w/core" > "$w/core.log" 2>&1 || { cat "$w/core.log"; fail "cyclone-ext: externals/build.sh native failed"; }
   sh "$ROOT/externals/build.sh" native "$w/shim" --shim-only > "$w/shim.log" 2>&1 || { cat "$w/shim.log"; fail "cyclone-ext: externals/build.sh --shim-only failed"; }
-  "$BIN" -c -fcompat=pdlang -march=x86-64 "$EXTLIB_PROBES/$b.pd" -o "$w/$b.core.o" || fail "cyclone-ext: $b: compile failed"
+  "$BIN" -c -fcompat=pdlang -march=x86-64 "--ext-path=$EXT_CORE_DESCRIPTORS" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.core.o" \
+    || fail "cyclone-ext: $b: compile failed"
   "$BIN" -c -fcompat=pdlang -march=x86-64 "--ext-path=$c/descriptors" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.ext.o" 2> "$w/$b.ext.err" \
     || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: compile with --ext-path failed"; }
-  # the driver wraps the warning's text over `note:` lines: its name and the class are each on one
-  grep -q -- '\[-Wext-descriptor-override\]' "$w/$b.ext.err" && grep -q "descriptor of the class 'avg~'" "$w/$b.ext.err" \
-    || { cat "$w/$b.ext.err"; fail "cyclone-ext: $b: the compile did not read the repo's avg~ descriptor"; }
+  # the compiler embeds no avg~ descriptor, so the compile read the repo's: the header names the class as loaded
+  "$BIN" -c -emit-header -fcompat=pdlang -march=x86-64 "--ext-path=$c/descriptors" "$EXTLIB_PROBES/$b.pd" -o "$w/$b.hdr.o" \
+    || fail "cyclone-ext: $b: -emit-header with --ext-path failed"
+  grep -q 'avg~  (setup symbol avg_tilde_setup; loaded from --ext-path' "$w/$b.hdr.h" \
+    || { cat "$w/$b.hdr.h"; fail "cyclone-ext: $b: the compile did not read the repo's avg~ descriptor"; }
   gcc -O2 -o "$w/$b.core" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.core.o" "$w/core/libpdlang_ext.a" -lm \
     || fail "cyclone-ext: $b: link with externals/build.sh's library failed"
   gcc -O2 -o "$w/$b.ext" "$HARNESS/pdlang_ctx_shim.c" "$w/$b.ext.o" "$w/make/lib/native/libpdlang_cyclone.a" \
