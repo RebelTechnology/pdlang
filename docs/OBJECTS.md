@@ -211,7 +211,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `bng` | bang GUI; a receive name with no in-patch sender is host input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `floatatom` | number box; a receive name with no in-patch sender is host input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `symbolatom` | symbol box; a receive name nothing sends to never fires (the host sends floats only) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only); dead / display chains dropped | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `vu` | VU meter | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `cnv` | canvas (no lets) | `full` | prints and sends exactly what hvcc does (native and wasm) |

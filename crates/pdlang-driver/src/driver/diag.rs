@@ -445,6 +445,10 @@ pub(crate) fn from_warning(
 mod hostfed_gui_tests;
 
 #[cfg(test)]
+#[path = "neverfire_tests.rs"]
+mod neverfire_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -196,7 +196,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bng` | bang GUI; a receive name with no in-patch sender is host input | subset | trace | trace |
 | `floatatom` | number box; a receive name with no in-patch sender is host input | subset | trace | trace |
 | `symbolatom` | symbol box; a receive name nothing sends to never fires (the host sends floats only) | subset | trace | trace |
-| `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only) | subset | pd only | pd only |
+| `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only); dead / display chains dropped | subset | pd only | pd only |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value | subset | trace | trace |
 | `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
@@ -245,6 +245,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS |
 | Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
 | Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
+| Sub-patch `inlet~` (libpd / pdlang): a float is its constant (also from inside), other messages leave outlet 1; empty `outlet~` 0 | PASS |
+| Sub-patch `inlet~` (libpd / pdlang): a source that may send a float or another message while its right outlet is connected | refused |
 | Delay lines inside a signal sub-patch run in hvcc's per-graph signal order (leaves in dict order, nested graphs) | PASS |
 | `$0` delay-line names inside an abstraction: one line per instance | PASS |
 | `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |

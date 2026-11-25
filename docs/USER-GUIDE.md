@@ -664,6 +664,14 @@ slider whose receive name has no sender in the patch is not warned about: it is 
 and listed by `pdlang_param_info`. Each obeys `-Wno-<name>` and `-Werror=<name>`; under `-Werror=dropped-box` or
 `-Werror=dropped-unknown-class` the box is the error it was.
 
+Two more drop a whole chain of boxes, in libpd and pdlang mode, when it holds a box pdlang does not lower; one warning names
+the chain's first box and how many boxes it drops. `never-fires`: a chain that never sends on a device with no GUI, keyboard or
+file dialog, started by a slider, toggle, bang or number box with no receive name, no init value and nothing wired into it, a
+message box nothing is wired into, an `openpanel` or a `key` (the `pd color` sub-patch of Pd's own `output~` is one). A box
+that also gets a message from elsewhere stays. `display-chain`: a box such as `env~` whose output only reaches number, list or
+message boxes and the arithmetic between them, nothing audible, sent, written or printed. A chain that compiles as it is
+stays, with no warning; both warnings obey `-Wno-<name>` and `-Werror=<name>`.
+
 [CLI.md](CLI.md) has the full list of options and warnings, the exit codes (0 for success, 1 for any error) and what is
 positioned.
 

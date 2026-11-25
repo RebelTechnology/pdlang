@@ -400,90 +400,9 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "send~",
 ];
 
-/// The C externals libpd / pdlang mode lower as signal units run by the shim (`lower/unit/ext.rs` builds them; each has a
-/// descriptor, [`super::ext_class`]). Every one has signal inlets, no clock and no emission from `perform`; all but the
-/// classes of [`PD_LOWERED_MIXED_EXTERNALS`] have only signal lets. hvcc mode has no externals and refuses them. A class
-/// whose constructor gives a signal inlet a scalar from a creation argument (`maximum~ 5`) records it in its
-/// descriptor's `inlet_scalars`, which the lowering reads. A class with a clock (`peakamp~`) has its clock run by the
-/// run-time queue ([`super::QExtClock`]).
-///
-/// The compiler does not read this list or the two below: it derives each class's kind from its descriptor's lets
-/// ([`super::ext::ExtKind`]), built in or loaded from `--ext-path`. The lists are that derivation over the built-in
-/// descriptors (a unit test holds them equal), kept for the harness and `docs/EXTERNALS.md`, which read them.
-pub const PD_LOWERED_EXTERNALS: [&str; 35] = [
-    "lrshift~",
-    "bob~",
-    "atodb~",
-    "dbtoa~",
-    "delta~",
-    "phasewrap~",
-    "trunc~",
-    "maximum~",
-    "minimum~",
-    "rdiv~",
-    "rminus~",
-    "modulo~",
-    "Pow~",
-    "downsamp~",
-    "Clip~",
-    "thresh~",
-    "degrade~",
-    "zerox~",
-    "avg~",
-    "peakamp~",
-    "onepole~",
-    "lores~",
-    "reson~",
-    "phaseshift~",
-    "deltaclip~",
-    "round~",
-    "cross~",
-    "triangle~",
-    "svf~",
-    "scale~",
-    "trapezoid~",
-    "change~",
-    "overdrive~",
-    "mstosamps~",
-    "sampstoms~",
-];
-
-/// The C externals libpd / pdlang mode lower on the run-time control queue: only control lets, so no unit. A message into
-/// one is a [`super::QStmt::ExtCall`] and what it sends out of an outlet runs at once (`control/ext_q.rs`); the
-/// constructor and the setup run at init (`lower/unit/ext.rs`). hvcc mode has no externals and refuses them.
-pub const PD_LOWERED_CONTROL_EXTERNALS: [&str; 21] = [
-    "choice",
-    "acos",
-    "asin",
-    "acosh",
-    "asinh",
-    "atanh",
-    "cosh",
-    "sinh",
-    "rdiv",
-    "rminus",
-    "mean",
-    "accum",
-    "peak",
-    "trough",
-    "poltocar",
-    "cartopol",
-    "split",
-    "maximum",
-    "minimum",
-    "linedrive",
-    "scale",
-];
-
-/// The C externals that are both: a unit through the signal seam ([`PD_LOWERED_EXTERNALS`] holds them too: a signal
-/// inlet, run each tick by the shim) and a target of [`super::QStmt::ExtCall`] (a method called with a message, outlets
-/// that are messages). `avg~`'s signal inlet is read by no tree and it has no signal outlet, so its unit is a sink.
-pub const PD_LOWERED_MIXED_EXTERNALS: [&str; 2] = ["avg~", "peakamp~"];
-
 /// Is `class` a C external the lowering builds, a unit or a control class or both: one that has an instance in the shim?
 /// That is a class with a descriptor, built in or loaded from `--ext-path`, whose kind the lowering builds
-/// ([`super::ext::ExtKind`], derived from the lets; for the built-in classes the lists above are that derivation,
-/// which a unit test checks, and the harness reads them).
+/// ([`super::ext::ExtKind`], derived from the lets).
 pub fn is_lowered_external(class: &str) -> bool {
     super::ext::is_ext_unit(class) || super::ext::is_ext_control(class)
 }

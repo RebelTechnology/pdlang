@@ -142,8 +142,7 @@ pub use classes::B50_NOT_LOWERED;
 pub(crate) use classes::{check_hvcc_rejects, check_lowered_classes_opts};
 pub use classes::{
     check_lowered_classes_env, check_sig_subpatch, is_lowered_external,
-    is_signal_only_outlet_class, HVCC_REJECTS, PD_LOWERED_CONTROL_EXTERNALS, PD_LOWERED_EXTERNALS,
-    PD_LOWERED_MIXED_EXTERNALS, SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
+    is_signal_only_outlet_class, HVCC_REJECTS, SIGSUB_DELAY_CLASSES, SIGSUB_SENDRECV_CLASSES,
 };
 #[cfg(test)]
 pub(crate) use classes::{
