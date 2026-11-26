@@ -286,16 +286,16 @@ and its text (the hvcc-mode compile and `dev queue-diag` of sprayloops and click
 **1. The capped pool** (`delay-pool-cap`, docs/DESIGN-compat.md "Static capacities"). Pd's `pipe` keeps any number of
 pending messages (`src/x_time.c` `pipe_list`: one hang per message). No compile-time bound exists for an `env~`-driven
 feeder: `env~`'s period in ms shrinks as the sample rate grows, and no rule (I, T, T4) reads a signal-driven period. In the
-pd modes a delay no rule bounds by the pool cap (`PD_DELAY_SLOTS_MAX` = 64 by default; `--max-pending-messages=<n>`,
+pd modes a delay no rule bounds by the pool cap (`PD_DELAY_SLOTS_MAX` = 256 by default; `--max-pending-messages=<n>`,
 1..4096, sets it per build, `control/pipebound.rs` `pd_delay_slots_max`) -- no bound, or one above it -- keeps a pool of
-exactly the cap's slots, 64 by default (below 8 too: a count proven at most 8 is never capped)
+exactly the cap's slots, 256 by default (below 8 too: a count proven at most 8 is never capped)
 (`control/build_queue.rs` `bq_delay_bounds`: the fixed point counts it as the cap by construction, `QDelay::capped` holds its
 posted-flag cell and class). A schedule into a full pool is dropped and the box's first drop posts `error: pipe: pending
-capacity 64 full: message dropped` (the cap in force; the compiled queue, `lower/queue_gen.rs` `QStmt::Sched`, and the reference run,
+capacity 256 full: message dropped` (the cap in force; the compiled queue, `lower/queue_gen.rs` `QStmt::Sched`, and the reference run,
 `control/queue.rs`, alike); a delivered message frees its slot. The compile prints one warning per capped box:
 
-    pdlang: warning: control: `pipe` (node 94): no rule bounds its pending messages, so it keeps at most 64 (a schedule
-    into a full pool is dropped and posts `pipe: pending capacity 64 full: message dropped` once)
+    pdlang: warning: control: `pipe` (node 94): no rule bounds its pending messages, so it keeps at most 256 (a schedule
+    into a full pool is dropped and posts `pipe: pending capacity 256 full: message dropped` once)
 
 A delay a rule bounds keeps its proven pool and no warning. The cap is the last resort (`build_queue`): the queue is
 first built as before, with the receives that have an in-patch sender as host receivers and then without them (the
@@ -363,8 +363,8 @@ those 845 rows with the base and the pool's binary: the same dB and trace column
 
 Through the flag (`--max-pending-messages=<n>`, one release build of the flag's branch, the base 893e1ff8 for no flag;
 the same patch, mode, targets and timing; the loop's `evidence/cycle297/`, `measure.sh`), object bytes
-and compile seconds; the four capped boxes' warnings name the cap. No flag and `=64` are byte-identical to the base's
-objects on both targets. Within noise of the constant-edit pool column above:
+and compile seconds; the four capped boxes' warnings name the cap. No flag and `=64` (that build's default) are byte-identical to
+the base's objects on both targets. Within noise of the constant-edit pool column above:
 
 | `--max-pending-messages` | native `.o` | compile s | thumbv7em `.o` | compile s |
 |---|---|---|---|---|
@@ -373,6 +373,10 @@ objects on both targets. Within noise of the constant-edit pool column above:
 | 256 | 51040 | 0.28 | 36176 | 0.28 |
 | 1024 | 50656 | 0.32 | 36804 | 0.32 |
 | 4096 | 50912 | 0.49 | 36844 | 0.49 |
+
+The default is 256 (the operator's OWL Genius run of TralfamadorianDelay overflowed 64 after about 3 s and not 256 in
+30 s; docs/DESIGN-compat.md `delay-pool-cap`). With it, no flag and `=256` are byte-identical (native `-c` of
+`p299g_spray`, both pd modes, `cmp`), and `=64` is byte-identical to a build whose default was 64.
 
 **2. Order-free table readers.** A delay-line object inside a signal sub-patch takes the per-graph order model
 (`DelayPlan::build_hv_mode`), which does not place the signal send / receive / table classes (`HV_SEQ_OTHER_ORDER`). In
