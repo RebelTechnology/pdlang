@@ -328,7 +328,8 @@ BT5b12), libpd / pdlang mode; hvcc mode unchanged. `pd hann-window` is created a
 Hann `tabwrite~` before the region and the region's two `tabreceive~` copy the tick's writes. The early writer (its input
 and stores segment 0 of the cut tick, committed before the units of level 0 run) now takes `tabreceive~` readers, in the
 root and in a region, and a patch with block units; readers on both sides of the writer keep the order refusal. Rows
-`p323a` .. `p323l` (`harness/testdata/regionctl-cycle295/probes`): inf dB, line-exact in both pd modes. I05L (unedited,
+`p323a` .. `p323l` (`harness/testdata/regionctl-cycle295/probes`): inf dB, line-exact in both pd modes; `p323m` .. `p323t`
+(`fftprobes/`, I05L's windows around `rfft~ -> rifft~` at eight block sizes): `blockunit-pd` baselines. I05L (unedited,
 `-fembed-files`) renders at 128.85 dB (libpd) and 117.27 dB (pdlang) vs libpd: its `squelch` comes from the load-time
 `[; squelch-set 10(` through the root number box, so the unedited copy is audible. I06L's corpus copy is silent on both
 sides (its appended `[loadbang] -> [level 1(` connects name root boxes 39 / 40 of a canvas of 38: Pd posts "connection
