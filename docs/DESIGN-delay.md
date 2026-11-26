@@ -322,7 +322,8 @@ with a constant trip count, marked `llvm.loop.unroll.disable` (unrolled, LLVM's 
   re-reading each slot word: a used slot is freed (word and bit) before its message runs, the message runs with the
   dispatch's time, its node is unlinked; then every slot is freed (a node a flushed body scheduled into a slot the walk
   had passed stays pending without a slot);
-- init sets the slot words, the bitmaps and the nodes 1 .. n (whose count grows with the pools) in loops.
+- init sets the slot words, the bitmaps and the nodes 1 .. n (whose count grows with the pools) in loops. A plan without
+  a delay has no bitmap and no node slot words, and keeps its init.
 
 So every message gets the slot the unrolled first-free search gave it, and `clear` and `flush` act in the same order, so
 the renders and traces do not move. That order is Pd's wherever a plan admits a flush: Pd's `delay` holds one clock (a
@@ -351,6 +352,10 @@ The native timing does not load the pool: at the default parameters, and at ever
 1} and the two buttons in {0, 1}, the pipe never fills in 30 s (no drop post), so its column is the patch's cost at a
 light pool load, flat in both builds. Per schedule into a full pool the base runs `cap` load / compare / select steps (and
 each dispatch `cap` more); the pool runs `cap / 32` word loads (2 at 64, 128 at 4096) and an O(1) dispatch.
+
+The irdiffs (release, default rows, base c5ef92f5): hvcc `differing=0`; libpd and pdlang each `differing=3361` of 9094
+comparisons, on 845 rows, every one a plan with a delay (`dev queue-diag`: `delays N`, N > 0). `harness/plibpd.py` on
+those 845 rows with the base and the pool's binary: the same dB and trace columns on every row, in both pd modes.
 
 **2. Order-free table readers.** A delay-line object inside a signal sub-patch takes the per-graph order model
 (`DelayPlan::build_hv_mode`), which does not place the signal send / receive / table classes (`HV_SEQ_OTHER_ORDER`). In
