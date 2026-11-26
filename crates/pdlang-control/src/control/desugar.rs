@@ -3073,3 +3073,7 @@ mod hostfed_gui_tests;
 #[cfg(test)]
 #[path = "desugar/neverfire_tests.rs"]
 mod neverfire_tests;
+
+#[cfg(test)]
+#[path = "desugar/noarg_tests.rs"]
+mod noarg_tests;
