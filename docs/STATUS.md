@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 295
+Last updated: cycle 296
 
 ## Legend
 
@@ -420,7 +420,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The eight fourth-batch cyclone classes as cyclone's own C: 54 rows inf dB vs libpd running the real C, traces line-exact, both pd modes | PASS |
 | `bang~` as Pd's: a bang at each tick start after the first, in DSP order among `env~` / `threshold~` clocks, after a host message | PASS |
 | `bang~` beside a `; pd dsp 1` (a no-op while DSP runs) | PASS |
-| `bang~` beside a block unit, in a `block~` / `switch~` canvas, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
+| `bang~` beside a block unit; in a `block~` region (also in a plain sub-patch of it): once per run, at the next tick start, in DSP order | PASS |
+| `bang~` in a `switch~` canvas, a region of hop below one tick, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`vanobj-pd`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `print~` as Pd's: `label:` and 8 rows of `%.4g` at the tick end, count by bang or float, Pd's DSP order, a host hook (`vanobj-pd`) | PASS |
@@ -520,7 +521,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
 | The same with a GUI receiving on the `r` name (a host entry), two `r` of one name into one sink, or a `set` / bang into the `floatatom` | refused |
 | A run-time float (host, number box, the canvas's control boxes) into a region binop's right inlet or `clip~`'s bounds: from the next run | PASS |
-| A message into another inlet of a region's signal object (`osc~`, `sig~`, a binop's left), a non-float; `bang~` `line~` `tabread4~` in a region | refused |
+| A message into another inlet of a region's signal object (`osc~`, `sig~`, a binop's left), a non-float; `line~` `tabread4~` in a region | refused |
 | `block~ N` below one tick (N = 1 .. 32, 2^k, overlap 1): `lop~` `vd~` `delwrite~` and the `switch~` classes, no latency, delay lines of block N | PASS |
 | A `vd~` / `delread4~` sorted after its `delwrite~`, a `delread~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |

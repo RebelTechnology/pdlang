@@ -18,6 +18,9 @@
 //! canvas's block, `src/d_fft.c:102-141`) is a unit of the inner graph, which is cut as the patch's own is
 //! (`unit.rs`): a segment is a per-sample loop over the `N` samples, a unit runs its `N`-point kernel on `N`-word
 //! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
+//!
+//! A `bang~` of the canvas emits no sample: its clock kernel is called in the patch's last segment like a root
+//! `bang~`'s, and queues its bang only at the end of a tick in which the region ran ([`ran_this_tick`]).
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;
@@ -134,6 +137,36 @@ pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) scratch: Option<PointerValue<'ctx>>,
     /// The `N`-word rings of the canvas's [`TabRing`]s (`reg<R>_tabring<K>`), loaded with the tables' points.
     pub(in crate::lower) tab_rings: Vec<PointerValue<'ctx>>,
+    /// The region's `bang~` boxes ([`Shape::bangs`]) and its ticks between two runs: the block loop calls a `bang~`'s
+    /// clock kernel at the tick's last sample only in a tick in which the region ran ([`ran_this_tick`]).
+    pub(in crate::lower) bangs: Vec<usize>,
+    pub(in crate::lower) period: usize,
+}
+
+/// Did the region whose slot cell is `rt.slot` run in this tick? Read after [`emit`] stored the next tick's slot, so
+/// the run's slot `t` (due when `t mod period == 0`) is now `(t + 1) mod (N / 64)`, a multiple of the period plus 1
+/// (`N / 64` is `period * overlap`). `None` for a region that runs every tick.
+pub(in crate::lower) fn ran_this_tick<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    rt: &RegionRt<'ctx>,
+) -> Option<IntValue<'ctx>> {
+    if rt.period <= 1 {
+        return None;
+    }
+    let i32t = ctx.i32_type();
+    let slot = builder
+        .build_load(i32t, rt.slot, "reg.bslot")
+        .unwrap()
+        .into_int_value();
+    let ph = builder
+        .build_int_unsigned_rem(slot, i32t.const_int(rt.period as u64, false), "reg.bph")
+        .unwrap();
+    Some(
+        builder
+            .build_int_compare(IntPredicate::EQ, ph, i32t.const_int(1, false), "reg.ran")
+            .unwrap(),
+    )
 }
 
 /// What a lowered region is: its `block~` box, the canvas and the block shape.
@@ -146,6 +179,10 @@ pub(in crate::lower) struct Shape {
     /// The canvas's signal `inlet~` nodes and `outlet~` nodes, in node order: the unit's inputs and outputs.
     pub(in crate::lower) ins: Vec<usize>,
     pub(in crate::lower) outs: Vec<usize>,
+    /// The `bang~` boxes of the canvas and of the plain sub-patches below it, in node order. Each runs once per run of
+    /// the region (Pd's `bang_tilde_perform`, `src/d_misc.c:97-102`, is in the canvas's DSP chain): its clock is
+    /// queued at the end of a tick in which the region ran, and at no other.
+    pub(in crate::lower) bangs: Vec<usize>,
 }
 
 pub(in crate::lower) fn canvas_of(i: usize) -> usize {
@@ -395,11 +432,23 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
     if ins.is_empty() && outs.is_empty() {
         return None;
     }
+    let mut bangs: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|x| {
+            x.kind == NodeKind::Object
+                && x.name == "bang~"
+                && strictly_within(patch, canvas_of(x.index), canvas)
+        })
+        .map(|x| x.index)
+        .collect();
+    bangs.sort_unstable();
     Some(Shape {
         n,
         period,
         ins,
         outs,
+        bangs,
     })
 }
 
@@ -447,11 +496,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     if signal.is_empty() {
         return Ok(());
     }
+    // A `bang~` emits no sample: it is a member whose clock the block loop queues at the end of each tick the region ran
+    // in ([`Shape::bangs`]). It is not in [`region_signal_ok`], whose classes are signal sources (`dead.rs`).
     let outside = signal
         .iter()
         .filter(|n| {
             c == 0
                 || !(region_signal_ok(&n.name)
+                    || n.name == "bang~"
                     || region_unit_ok(&n.name)
                     || n.name == pdparse::SIG_LET_IN
                     || n.name == pdparse::SIG_LET_OUT)
@@ -495,7 +547,10 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     }
     if let Some(f) = signal
         .iter()
-        .filter(|s| region_unit_ok(&s.name) && !strictly_within(p, canvas_of(s.index), c))
+        .filter(|s| {
+            (region_unit_ok(&s.name) || s.name == "bang~")
+                && !strictly_within(p, canvas_of(s.index), c)
+        })
         .min_by_key(|s| s.index)
     {
         return Err(err(
@@ -869,6 +924,8 @@ pub(in crate::lower) fn alloc<'ctx>(
         taps,
         scratch,
         tab_rings,
+        bangs: body.bangs.clone(),
+        period: body.period,
     })
 }
 
@@ -896,6 +953,8 @@ pub(in crate::lower) struct Body {
     /// The message-driven `sig~` nodes the graph reads (a binop's scalar inlet, `clip~`'s bounds): each sample's loop
     /// seeds their value cells (`CtlRt::sigs`), which the queue writes only at a tick start, before the run.
     ctl: Vec<usize>,
+    /// [`Shape::bangs`].
+    pub(in crate::lower) bangs: Vec<usize>,
 }
 
 /// The [`Signal::Ctl`] leaves of `sig`, into `out`.
@@ -994,6 +1053,7 @@ impl Body {
             tab_rings,
             tabrecv,
             ctl,
+            bangs: sh.bangs.clone(),
         }
     }
 }

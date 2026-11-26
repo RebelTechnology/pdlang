@@ -301,8 +301,9 @@ fn a_run_time_float_into_a_region_is_left_to_the_queue() {
 }
 
 #[test]
-fn live_control_in_a_region_keeps_its_refusal() {
-    // A `bang~ -> f` counter inside a set-at-load region (read-windows' shape): the set folds, the counter does not.
+fn a_bang_tilde_counter_in_a_set_at_load_region_builds() {
+    // A `bang~ -> f` counter inside a set-at-load region (read-windows' shape): the set folds, the counter is live
+    // control on the run-time queue (a float into the `*~`'s scalar inlet, the `bang~` a member of the region).
     for mode in MODES {
         let t = patch(
             &[],
@@ -314,19 +315,7 @@ fn live_control_in_a_region_keeps_its_refusal() {
                  #X connect 7 0 1 1;\n",
             ),
         );
-        let e = refusal(&t, mode);
-        assert!(
-            e.contains(&format!("`block~` (node {})", SUB_BASE + 3)),
-            "{:?}: {}",
-            mode,
-            e
-        );
-        assert!(
-            e.contains("bang~") || e.contains("float or message"),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        assert!(ir(&t, mode).contains("pdlang_qbang0"), "{:?}", mode);
     }
 }
 

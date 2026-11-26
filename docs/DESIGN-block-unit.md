@@ -203,7 +203,8 @@ queues its message at the tick's end (Pd's clock, run at the next tick start, `d
 stores its cell, as on a patch without a unit, and the first segment of the next tick delivers it, so the messages, their
 times and their order (Pd's DSP order, `pd_sigctl_order`) are unchanged. The static schedule's `snapshot~` / `threshold~` (a
 patch with no timing class) run on its timed plan, which a cut tick does not carry: refused by name ("a `snapshot~` /
-`threshold~` of the static control schedule"); `vsnapshot~`, `print~` and `bang~` keep their own refusals (section 8).
+`threshold~` of the static control schedule"); `vsnapshot~` and `print~` keep their own refusals (section 8). A `bang~`'s
+clock is one of these last-segment kernels; a region's `bang~` queues only in a tick its region ran (BT5b10).
 
 ### 2.3 Whole ticks, the host call and the K7 split
 
@@ -1167,6 +1168,13 @@ only at a tick start, so a value applies from the first run at or after the tick
 control boxes (`r`, `expr`, `f`, `+`, `t`, a number box) build as at the root. Probes p318 (`harness/testdata/regionctl-cycle295`),
 inf dB and line-exact in both pd modes. I05L and I06L now stop at `soundfiler`; `bang~` beside output~'s `; pd dsp 1` builds
 (row p247l), so I04L's and I07L's `dsp 1` rows are gone.
+
+*BT5b10 (live control in a region, step 2: `bang~` in a region).* Lifted in libpd and pdlang mode
+(`docs/DESIGN-region-control.md` section 5 "Step 2"): a `bang~` of a region (or of a plain sub-patch inside it) is a member
+that emits no sample; its clock kernel stays in the last segment's `pd_sigctl_order` (Pd's DSP order, after the tick's
+units) and queues only in a tick its region ran, so it bangs once per run at the next tick start. A `bang~` beside any
+block unit builds too (the clocks run in the last segment). Probes p319 (`harness/testdata/regionctl-cycle295`), inf dB and
+line-exact in both pd modes; I04L's first refusal is now its `tabsend~` (node 2097174).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

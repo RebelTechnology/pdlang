@@ -4092,15 +4092,9 @@ fn bgm_units<'ctx>(
     } else if !pd_queue && (some(&sigs.sig_env) || qsnap_plain || some(&sigs.sig_qthr)) {
         unsupported.push("a signal -> control object");
     }
-    // A `bang~` clock is queued at the tick's last sample, which a cut tick has in its last segment only.
-    if srp
-        .ctl
-        .as_ref()
-        .and_then(|c| c.queue.as_ref())
-        .is_some_and(|q| !q.bangs.is_empty())
-    {
-        unsupported.push("`bang~`");
-    }
+    // A `bang~` clock is queued at the tick's last sample, which a cut tick has in its last segment, where
+    // `emit_tick_loop` calls the signal -> control clocks (`pd_sigctl_order`) after every unit of the tick; a region's
+    // `bang~` there only in a tick its region ran (`abi.rs`).
     // A `vsnapshot~` kernel writes one sample per call and publishes at the tick's last sample, which a cut tick has in
     // its last segment only.
     if srp

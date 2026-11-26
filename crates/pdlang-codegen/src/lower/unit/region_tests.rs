@@ -340,7 +340,7 @@ fn a_region_without_an_outlet_is_refused() {
 #[test]
 fn a_signal_class_outside_the_region_set_is_named() {
     for mode in MODES {
-        for class in ["lop~ 100", "bang~", "print~ x", "tabwrite~ t"] {
+        for class in ["lop~ 100", "print~ x", "tabwrite~ t"] {
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",
                 &format!(
