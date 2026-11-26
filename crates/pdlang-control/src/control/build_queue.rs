@@ -2503,7 +2503,8 @@ fn bq_delay_bounds(
     let mut wide: HashSet<usize> = HashSet::new();
     // In pd modes a delay no rule bounds by the cap (no bound, or one above it) keeps a pool of exactly `pool_cap`
     // slots that drops a schedule when full (`delay-pool-cap`, docs/DESIGN-compat.md): its count is that cap by
-    // construction. A count the walk proves at most 8 is never capped (hvcc's 8-slot rule, below any cap's drop). A flushed delay is not capped (a flush dispatches every pending message, which the drop would
+    // construction. A count the walk proves at most 8 is never capped (hvcc's 8-slot rule, below any cap's drop). A
+    // flushed delay is not capped (a flush dispatches every pending message, which the drop would
     // change), nor one the walk cannot follow (`u32::MAX`).
     let mut capped: Vec<usize> = Vec::new();
     let slots_refusal = if pd_mode {
