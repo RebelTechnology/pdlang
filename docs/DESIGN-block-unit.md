@@ -766,7 +766,8 @@ hvcc mode keeps every refusal.
   I03, a `metro`, two receivers, a `start` / `stop`, a plain sub-patch receiver, a sub-patch writer, a host bang, two regions, a region
   beside a root receiver, a writer two sub-patches deep) and `p289a` .. `p289k` (the fills) are `inf` dB, line-exact, in both modes
   (`harness/testdata/hannreblock-cycle283/`, `vanobj-pd`).
-- **Refused by name.** The writer sorted before the region's receiver (the whole tick's writes, B112 (a)); a table shorter than the
+- **Refused by name.** Receivers on both sides of the writer (a writer sorted before every receiver is the early writer of
+  BT5b12); a table shorter than the
   region's block (Pd zero-pads the copy); a `set` re-targeting the writer or the receiver; a `tabwrite~` in a region (its refusal is the
   block~ one, as before); a fill whose message is not `const`, has a second source or two values.
 - **The next blockers** (first refusal of each corpus patch after this change, libpd and pdlang mode; `first.sh` in the evidence):
@@ -815,9 +816,9 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   the readers, evaluated in the last segment, see every store of the tick. A patch with such a writer and no unit is a cut tick
   of two segments; `bgm_units` builds it, so it is a ctx-ABI patch whose host calls are whole ticks (a call of another length
   writes nothing, as for every cut tick: BT6). Refused with the order text (`tabw_writer`, B112 (a)): readers on both sides of
-  the writer, a reader of another class (`tabosc4~`, `tabplay~`, `tabreceive~`) after it, a writer of a patch that also holds a
-  block unit (`bgm_units`: a segment 0 beside the units' levels is not built), and a writer whose own input reads a reader of
-  an early writer's table (it would be evaluated in segment 0, before the stores).
+  the writer, a reader of another class (`tabosc4~`, `tabplay~`) after it, and a writer whose own input reads a reader of
+  an early writer's table (it would be evaluated in segment 0, before the stores). A `tabreceive~` reader and a patch that
+  also holds a block unit build since BT5b12.
 - **Probes** (`harness/testdata/bandlimited-cycle284/`, prefix `p290`, `vanobj-pd`): the early writer in `p290a` .. `p290j`; the
   dropped canvas in `p290k` (J09's `pd g { pd fft }` shape, the unfired atoms and `tabread` beside it); the unfired cluster in a
   live `block~ 256` canvas in `p290l` (atoms and a `tabread`) and `p290m` (a `bng -> msg -> bng` chain); `p290e` adds the writer
@@ -1187,6 +1188,37 @@ FFT rows in `fftprobes/` (line-exact; libpd 141.6-148.5 dB, pdlang 123.0-134.3 d
 (without it, its first refusal is `soundfiler`); an audible copy (the sample at 80 dB, a load-time `make-mask 300`, masking 1) renders at 127 dB (libpd)
 and 123 dB (pdlang) vs libpd. With its noise source on, both modes measure 70.9 dB: `noise~ -> bp~ 10000 3` alone at the
 root measures the same (a `bp~` gap, not the region).
+
+*BT5b12 (I05L and I06L render: the early writer before a region's `tabreceive~` readers, beside block units).* Lifted in
+libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (in `pd hann-window`, created after
+`pd fft-analysis`) is the writer Pd runs first; the region's two `tabreceive~` read its table (backlog `41da4592`, B112 (a)).
+- **The order, measured (BT5b4b).** Pd's region copies its table as it stood when its chain runs; with the writer's chain
+  first (its boxes, or its sub-patch box, created after the region and the region's carrier), the run at the writer's first
+  tick already holds that tick's 64 points (`rf_*` / `wf_*` of BT5b4b: tick 96 shows the first 64 points; with the region
+  first, tick 96 is silent and tick 98 shows 128). `region_tests.rs`
+  `a_region_receiver_sorted_after_its_writer_sees_the_ticks_writes` pins that shape against the measured trace.
+- **The rule.** The early writer of BT5b4c (`tabsig::tabw_early`: every reader of its table sorted after its one
+  message-driven writer, `delay::pd_dsp_order_tab`) now takes `tabreceive~` readers beside `tabread~` / `tabread4~`: a root
+  receiver (a sink of the last segment) and a receiver in a `block~` region (any block size and overlap a region takes).
+  `bgm_units` builds it beside block units: segment 0 of the cut tick evaluates the early writers' inputs and the inputs of
+  the units of level 0, `tabw_sample` commits the tick's stores at that loop's last sample, and the units of level 0 (a
+  region among them) run after the loop, so a region's copy, every later segment and the last segment's readers see the
+  whole tick's writes. Refused by name: readers on both sides of the writer (`tabw_writer`'s order text), a reader of
+  another class (`tabosc4~`, `tabplay~`), an early writer whose recorded signal reads a block unit (`bgm_units`: "reads the
+  block unit"), a reader of its table that feeds a block unit ("feeds a block unit", both evaluated in segment 0 before the
+  stores), a writer whose input reads its own table's reader (as before), a table shorter than the region's block.
+- **Probes** (`harness/testdata/regionctl-cycle295/probes`, prefix `p323`, `vanobj-pd`): 12 rows, inf dB and line-exact in
+  both pd modes, all refused by the base: I05L's Hann chain at the root and in a sub-patch at `block~ 1024 4`, `512 1`,
+  `256 2`, `2048 4`; a `metro` writer (sub-patch and root), a host bang, the window applied twice (I05L's two receivers),
+  a root `tabread~` beside the region, a root `tabreceive~` with no region, two regions over one table. Unit tests:
+  `eval/tabreceive_cycle239_tests.rs` (a block unit beside an early `tabread~` reader; the two segment-0 refusals),
+  `eval/tabrecv_written_tests.rs` (a root receiver after its writer; receivers on both sides), `unit/region_tests.rs`.
+- **Measured** (plibpd, 94 x 512 frames, `-fembed-files`): I05L, the unedited copy, **128.85 dB** (libpd) and **117.27 dB**
+  (pdlang mode), line-exact; I06L **126.71 dB** / **119.81 dB** on a copy whose `[loadbang] -> [level 1(` reaches
+  `output~` (the corpus copy's appended connects name root boxes 39 / 40 of a canvas of 38 boxes, so Pd posts a failed
+  connection and the copy is silent on both sides). `blockers.py` with `-fembed-files`: I04L, I05L and I06L compile in
+  both pd modes (without it, `soundfiler` first); I07L's Hann `tabwrite~` (node 9437188) now passes the order check and
+  stops at the run-time `s` to its table (node 9437200, the `resize` from the host-set size), after its rows 1-5.
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the

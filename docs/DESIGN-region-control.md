@@ -323,14 +323,27 @@ With the noise source on, both modes measure 70.9 dB, as `noise~ -> bp~ 10000 3`
 before its region reader (`*~` 1048581 / 1048584 over `tabwrite~` 9437188 / 13631492, backlog 41da4592); I07L's is
 unchanged (`soundfiler read` at run time).
 
+**Seam: I05L and I06L render (the early writer before a region's `tabreceive~`).** *Done* (docs/DESIGN-block-unit.md
+BT5b12), libpd / pdlang mode; hvcc mode unchanged. `pd hann-window` is created after `pd fft-analysis`, so Pd runs the
+Hann `tabwrite~` before the region and the region's two `tabreceive~` copy the tick's writes. The early writer (its input
+and stores segment 0 of the cut tick, committed before the units of level 0 run) now takes `tabreceive~` readers, in the
+root and in a region, and a patch with block units; readers on both sides of the writer keep the order refusal. Rows
+`p323a` .. `p323l` (`harness/testdata/regionctl-cycle295/probes`): inf dB, line-exact in both pd modes. I05L (unedited,
+`-fembed-files`) renders at 128.85 dB (libpd) and 117.27 dB (pdlang) vs libpd: its `squelch` comes from the load-time
+`[; squelch-set 10(` through the root number box, so the unedited copy is audible. I06L's corpus copy is silent on both
+sides (its appended `[loadbang] -> [level 1(` connects name root boxes 39 / 40 of a canvas of 38: Pd posts "connection
+failed"); with the two connects renumbered it renders at 126.71 dB / 119.81 dB. `blockers.py` with `-fembed-files`: I04L,
+I05L and I06L compile in both pd modes; I07L's rows 1-5 are unchanged and its Hann `tabwrite~` (row 6) now stops at the
+run-time `s` to its table (node 9437200, the `resize` from the host-set window size) instead of the order text.
+
 **What stands after live control, and after `soundfiler`** (the census of 1(e), rows after the first; the owners):
 
 | patch | after live control (steps 1-3) | after `soundfiler` (`sf-embed`) | owner |
 |---|---|---|---|
 | I04L | `soundfiler` only (seam "I04L renders": the `tabsend~` in `pd calculate-mask` builds, the never-firing recorder of `pd insample` with its `tabwrite~`, `adc~` and `resize` chain is dropped) | none (`-fembed-files`): compiles; the audible copy is >= 90 dB vs libpd, its noise source on 70.9 dB (`bp~ 10000 3`) | the `bp~` gap: backlog |
-| I05L | none | the `$0-sample` `tabread4~` / `tabwrite~` rows (run-time `resize`); the Hann writer sorted before its region reader (`*~` 1048581 / `tabwrite~` 9437188, B112 (a)); `adc~` beside a block unit (row 7) | B112 (a); the resize seam; BT6-side |
-| I06L | none | the same, for `$0-sample1` / `$0-sample2` and the Hann table (rows 4-10) | as I05L |
-| I07L | the host-set `block~` (row 1): stays refused | `bang~` beside `; pd dsp 1` (row 5); `*~` over `tabreceive~ $0-hann`, its table resized from the host-set size (row 6); the Hann `tabwrite~` (row 7) | the `dsp 1` patch; a run-time block size (section 6) |
+| I05L | none | none (`-fembed-files`): compiles (seam "I05L and I06L render": the Hann writer Pd runs before the region's `tabreceive~`); the unedited copy is >= 90 dB vs libpd | - |
+| I06L | none | none (`-fembed-files`): compiles, as I05L; a copy with `output~`'s level connected is >= 90 dB vs libpd | - |
+| I07L | the host-set `block~` (row 1): stays refused | `bang~` beside `; pd dsp 1` (row 5); `*~` over `tabreceive~ $0-hann`, its table resized from the host-set size (row 6); the Hann `tabwrite~` (row 7: the run-time `s` that resizes its table; the order check passes) | the `dsp 1` patch; a run-time block size (section 6) |
 
 Order by patches moved: step 1 (I05L, I06L to `soundfiler`), then `sf-embed` and the Hann-writer order (B112 (a)) with
 the run-time `resize` (both needed by I05L and I06L), then `adc~` beside a unit; step 2 then step 3 move I04L and I07L
