@@ -1611,3 +1611,8 @@ All seven are 0 at init. Static cells 4i keep their order; the `3 x L` `pd*` cel
   `inc = (1/64) * biginc`, `retarget = 0`; then `f = value` if `ticksleft != 0`, else `value = target`. Output `f`
   (then `f += inc`) while `ticksleft != 0`, else `target`. At `lo == 63` with `ticksleft != 0`: `value += biginc`,
   `ticksleft -= 1`. Straight-line selects, f32 only (no f64 in the kernel).
+- **A `line~` in a region** (a `block~ N [overlap]` canvas, libpd / pdlang mode; `QueuePlan::line_blocks`): the same
+  seven queue words, in runs of the canvas instead of ticks. Always on the queue. Its ramp's
+  `nticks = max(1, fptosi.sat((float) ms * (((float) sr * overlap) / (1000 N))))` (no mid-tick ramp); the region's run
+  steps it, with `lo` the run's sample `0 .. N - 1`, `inc = (1/N) * biginc` and the update at `lo == N - 1`; the block
+  loop does not.

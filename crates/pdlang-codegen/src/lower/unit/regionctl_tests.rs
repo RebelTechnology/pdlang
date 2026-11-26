@@ -149,12 +149,11 @@ fn a_message_no_value_cell_carries_keeps_its_refusal() {
 }
 
 #[test]
-fn line_tilde_tabread4_and_signal_to_control_objects_keep_the_reblock_refusal() {
-    // Step 3 and the classes that send to control once a run: today's text, naming the object.
+fn signal_to_control_objects_keep_the_reblock_refusal() {
+    // The classes that send to control once a run: today's text, naming the object (`line~` and `tabread4~` build,
+    // `regionline_tests.rs`).
     let x = SUB_BASE + 3;
     let rows = [
-        ("line~", "#X obj 10 40 line~;\n#X msg 100 40 1 50;\n#X connect 4 0 3 0;\n#X connect 3 0 1 0;\n"),
-        ("tabread4~", "#X obj 10 40 tabread4~ t;\n#X obj 100 40 r x;\n#X connect 0 0 3 0;\n#X connect 4 0 3 1;\n#X connect 3 0 1 0;\n"),
         ("snapshot~", "#X obj 10 40 snapshot~;\n#X obj 100 40 print S;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 0 0 1 0;\n"),
         ("env~", "#X obj 10 40 env~;\n#X obj 100 40 print S;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 0 0 1 0;\n"),
         ("threshold~", "#X obj 10 40 threshold~;\n#X obj 100 40 print S;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 0 0 1 0;\n"),

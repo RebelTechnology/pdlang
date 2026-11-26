@@ -342,6 +342,8 @@ pub(super) fn front_end_passes(
     let cyc = super::pd_lop_inlets(&cyc);
     // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
     let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
+    // libpd / pdlang mode: a `tabread4~`'s message-only onset inlet gets its Pd scalar as a `sig~ 0`.
+    let cyc = super::eval::tabsig::tabread4_onset_inlets(&cyc);
     Ok(pdlang_control::control::desugar_gui(&cyc))
 }
 
@@ -3917,7 +3919,24 @@ fn bgm_queue_cells<'ctx>(
         }
     }
     for (node, c) in &q.line_cells {
-        qr.line_words.push((*node, qr.lay.cw(*c as usize)));
+        let w = qr.lay.cw(*c as usize);
+        // A region's `line~` steps in its region's run, not in the block loop.
+        match q.line_blocks.iter().find(|(c0, _)| c0 == c) {
+            Some((_, b)) => qr.region_lines.push((*node, w, b.n as usize)),
+            None => qr.line_words.push((*node, w)),
+        }
+    }
+    if patch.compat.follows_pd() {
+        qr.zero_lines = patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.kind == pdlang_front::pdparse::NodeKind::Object
+                    && n.name == "line~"
+                    && !q.line_cells.iter().any(|(c, _)| *c == n.index)
+            })
+            .map(|n| n.index)
+            .collect();
     }
     // Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
     // plan to sigbiquad_list of its creation args) are read each sample after its due messages, as a

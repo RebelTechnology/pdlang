@@ -1223,6 +1223,14 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
   both pd modes (without it, `soundfiler` first); I07L's Hann `tabwrite~` (node 9437188) now passes the order check and
   stops at the run-time `s` to its table (node 9437200, the `resize` from the host-set size), after its rows 1-5.
 
+*BT5b13 (live control in a region, step 3: `line~` and `tabread4~` in a region).* Lifted in libpd and pdlang mode
+(`docs/DESIGN-region-control.md` section 5 "Step 3"); hvcc mode unchanged. A region's `line~` is a member stepped once a
+sample of the region's run on its queue cells, its ramp counted in runs of the canvas (`x_dspticktomsec = sr * overlap /
+(1000 N)`, `inc = biginc / N`), not in the block loop; a `tabread4~` is a member read per sample, its message-only onset a
+`sig~` value cell (at the root too) and a `set` its table-select cell. Probes p329 (`harness/testdata/regionctl-cycle295`):
+14 rows inf dB and line-exact in both pd modes, all refused by the base. clickstrings1's and euclidean_patterns1's
+read-windows rows are gone (`snapshot~` and a no-argument `select` are now their first refusals).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.

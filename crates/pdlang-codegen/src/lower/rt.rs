@@ -1207,14 +1207,51 @@ pub(super) fn pd_nticks_val_ir<'ctx>(
     ms: FloatValue<'ctx>,
     nm: &str,
 ) -> IntValue<'ctx> {
+    pd_nticks_val_at_ir(
+        module,
+        builder,
+        sr,
+        ms,
+        pdlang_control::control::LineBlock::ROOT,
+        nm,
+    )
+}
+
+/// [`pd_nticks_val_ir`] for a `line~` of block `b` (a region's canvas: `control::pd_line_dtm_at`):
+/// `x_dspticktomsec = ((float) sr * overlap) / (1000 N)`, the ramp counted in runs of the canvas.
+pub(super) fn pd_nticks_val_at_ir<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    sr: FloatValue<'ctx>,
+    ms: FloatValue<'ctx>,
+    b: pdlang_control::control::LineBlock,
+    nm: &str,
+) -> IntValue<'ctx> {
     let llctx = sr.get_type().get_context();
     let (i32t, f32t) = (llctx.i32_type(), llctx.f32_type());
     let srf = builder
         .build_float_trunc(sr, f32t, &format!("{}_pdsr", nm))
         .unwrap();
-    let dtm = builder
-        .build_float_div(srf, f32t.const_float(64000.0), &format!("{}_pddtm", nm))
-        .unwrap();
+    let dtm = if b == pdlang_control::control::LineBlock::ROOT {
+        builder
+            .build_float_div(srf, f32t.const_float(64000.0), &format!("{}_pddtm", nm))
+            .unwrap()
+    } else {
+        let s = builder
+            .build_float_mul(
+                srf,
+                f32t.const_float(b.overlap as f64),
+                &format!("{}_pdrsr", nm),
+            )
+            .unwrap();
+        builder
+            .build_float_div(
+                s,
+                f32t.const_float((1000 * b.n) as f64),
+                &format!("{}_pddtm", nm),
+            )
+            .unwrap()
+    };
     let p = builder
         .build_float_mul(ms, dtm, &format!("{}_pdp", nm))
         .unwrap();
@@ -1272,6 +1309,26 @@ pub(super) fn emit_pd_line_sample<'ctx>(
     nm: &str,
 ) -> FloatValue<'ctx> {
     let n = |s: &str| format!("{}_{}", nm, s);
+    let lo = builder
+        .build_and(now, i32t.const_int(63, false), &n("lo"))
+        .unwrap();
+    emit_pd_line_step(builder, f32t, i32t, lo, 64, c, nm)
+}
+
+/// One sample of a pd-mode `line~` at sample `lo` (`0..block`) of a perform over `block` samples (`PdLine::sample_of`):
+/// the root's tick (`block` 64, `lo = now & 63`, [`emit_pd_line_sample`]) or a region's run (`block` its `N`, `lo` the
+/// run's sample: the ramp steps once a run). The perform's prologue at `lo == 0`, `inc = (1 / block) biginc`
+/// (Pd's `x_1overn`, `d_ctl.c:106`), the tick-end update at `lo == block - 1`.
+pub(super) fn emit_pd_line_step<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    lo: IntValue<'ctx>,
+    block: u64,
+    c: [PointerValue<'ctx>; 7],
+    nm: &str,
+) -> FloatValue<'ctx> {
+    let n = |s: &str| format!("{}_{}", nm, s);
     let ldf = |p: PointerValue<'ctx>, s: &str| {
         builder
             .build_load(f32t, p, &n(s))
@@ -1295,14 +1352,16 @@ pub(super) fn emit_pd_line_sample<'ctx>(
     };
     let [tlp, vp, incp, tp, bip, fp, rtp] = c;
     let zi = i32t.const_zero();
-    let lo = builder
-        .build_and(now, i32t.const_int(63, false), &n("lo"))
-        .unwrap();
     let at0 = builder
         .build_int_compare(IntPredicate::EQ, lo, zi, &n("at0"))
         .unwrap();
     let at63 = builder
-        .build_int_compare(IntPredicate::EQ, lo, i32t.const_int(63, false), &n("at63"))
+        .build_int_compare(
+            IntPredicate::EQ,
+            lo,
+            i32t.const_int(block - 1, false),
+            &n("at63"),
+        )
         .unwrap();
     // PD_BIGORSMALL (m_pd.h:940-945): bit 29 == bit 30 of the f32 bits.
     let v0 = ldf(vp, "v0");
@@ -1336,7 +1395,11 @@ pub(super) fn emit_pd_line_sample<'ctx>(
         .unwrap();
     let bin = builder.build_float_div(d, rf, &n("bin")).unwrap();
     let iin = builder
-        .build_float_mul(f32t.const_float(1.0 / 64.0), bin, &n("iin"))
+        .build_float_mul(
+            f32t.const_float((1.0f64 / block as f64) as f32 as f64),
+            bin,
+            &n("iin"),
+        )
         .unwrap();
     let bi = sel_f(ret, bin, ldf(bip, "bi0"), "bi");
     let inc = sel_f(ret, iin, ldf(incp, "inc0"), "inc");

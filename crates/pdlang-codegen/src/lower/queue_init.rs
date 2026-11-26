@@ -588,6 +588,13 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) phasor_words: Vec<(usize, usize, usize)>,
     /// Cycle 63 (B70): per queue-driven line~: (node, word of its first cell n; then x m t).
     pub(super) line_words: Vec<(usize, usize)>,
+    /// libpd / pdlang mode: per queue-driven `line~` of a region (`QueuePlan::line_blocks`, not in `line_words`):
+    /// (node, word of its first cell, the canvas's block `N`). The region's run steps it once a sample of the run.
+    pub(super) region_lines: Vec<(usize, usize, usize)>,
+    /// libpd / pdlang mode: the `line~` nodes with no queue cells (no message reaches them, e.g. from a receive the
+    /// host does not expose): Pd's `line~` outputs its initial 0 for ever, a constant the block loop and a region's run
+    /// seed.
+    pub(super) zero_lines: Vec<usize>,
     /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
     pub(super) bp_words: Vec<(usize, usize)>,
     /// Per `bp_words` entry: `None` for hvcc's bp~ (the queue writes its three coefficient cells); for a libpd /
@@ -1268,6 +1275,8 @@ pub(super) fn build_queue_init<'ctx>(
         inc_words: Vec::new(),
         phasor_words: Vec::new(),
         line_words: Vec::new(),
+        region_lines: Vec::new(),
+        zero_lines: Vec::new(),
         bp_words: Vec::new(),
         bp_pd: Vec::new(),
         lop_words: Vec::new(),

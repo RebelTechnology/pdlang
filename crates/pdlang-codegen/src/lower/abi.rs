@@ -840,6 +840,10 @@ pub(super) fn emit_block_loop<'ctx>(
                     builder.build_store(xp, x1).unwrap();
                     cache.insert(*node, y);
                 }
+                // A pd-mode `line~` no message reaches outputs Pd's initial 0 (`QueueRt::zero_lines`).
+                for node in &q.zero_lines {
+                    cache.insert(*node, f32t.const_float(0.0));
+                }
                 // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
                 // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
                 // A pd-mode bp~'s are Pd's coefficients from its centre-frequency cell (q_bp_coefs).
@@ -2548,6 +2552,8 @@ pub(super) fn emit_ctx_process<'ctx>(
             inc_words: q.inc_words.clone(),
             phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
+            region_lines: q.region_lines.clone(),
+            zero_lines: q.zero_lines.clone(),
             bp_words: q.bp_words.clone(),
             bp_pd: q.bp_pd.clone(),
             lop_words: q.lop_words.clone(),

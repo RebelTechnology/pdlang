@@ -2730,6 +2730,10 @@ fn bq_plan(
     let max_pay = targets.iter().map(|t| t.npay).max().unwrap_or(0);
     let mut line_cells: Vec<(usize, u32)> = sim.line_cell.iter().map(|(n, c)| (*n, *c)).collect();
     line_cells.sort_unstable();
+    let line_blocks: Vec<(u32, crate::control::LineBlock)> = line_cells
+        .iter()
+        .filter_map(|(n, c)| crate::control::line_block(p, *n).map(|b| (*c, b)))
+        .collect();
     let mut bp_cells: Vec<(usize, u32)> = sim.bp_cell.iter().map(|(n, c)| (*n, c.0)).collect();
     bp_cells.sort_unstable();
     let mut rand_cells = sim.rand_cells.clone();
@@ -2785,6 +2789,7 @@ fn bq_plan(
         phasor_nodes,
         rand_cells,
         line_cells,
+        line_blocks,
         bp_cells,
         envs,
         snaps,
