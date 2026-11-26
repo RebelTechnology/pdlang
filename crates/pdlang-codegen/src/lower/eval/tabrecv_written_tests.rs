@@ -3,8 +3,9 @@
 //! at the receiver's place in the DSP order each tick; with the receiver sorted before the writer (Pd sorts from the last
 //! created object, so the writer's boxes are created first) it copies the table as it stood at the tick's start: the
 //! load-time points in the first tick, the writer's recording from the next. The lowering reads the writer's slot at the
-//! sample's place in the tick, which the writer's staged writes leave unchanged until the tick's end. Every shape not
-//! lowered keeps a refusal that names the cause.
+//! sample's place in the tick, which the writer's staged writes leave unchanged until the tick's end. A receiver sorted
+//! after the writer sees the whole tick's writes (the early writer of a cut tick). Every shape not lowered keeps a
+//! refusal that names the cause.
 use super::tabreceive_cycle239_tests::{array, assert_bits, points, pp, refusal, run, MODES};
 use crate::lower::*;
 
@@ -91,15 +92,42 @@ fn a_restarted_or_stopped_writer_lowers() {
     }
 }
 
+/// The receiver (node 0) created BEFORE the writer's boxes (`loadbang` node 2, `phasor~ 750` node 3, `tabwrite~ tt` node
+/// 4), into `dac~` (node 1), the table of `n` points: Pd sorts from the last created object, so the writer runs first.
+fn writer_first(n: usize) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
+         #X obj 0 0 phasor~ 750;\n#X obj 0 0 tabwrite~ tt;\n{}#X connect 0 0 1 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n",
+        array("tt", n)
+    )
+}
+
+/// The writer sorted before its receiver: the receiver sees the whole tick's writes, so tick 0 already holds the ramp
+/// the writer records (the writer's input and stores are segment 0 of a cut tick, the receiver is read in the last).
+/// A cut tick runs whole ticks: host calls of 64 samples or a multiple.
+#[test]
+fn a_receiver_sorted_after_its_writer_sees_the_whole_ticks_writes() {
+    for mode in MODES {
+        for n in [64usize, 200] {
+            let w: Vec<f32> = (0..384).map(|j| (j % 64) as f32 / 64.0).collect();
+            for part in [64usize, 384] {
+                let got = run(&writer_first(n), mode, 48000.0, None, part, 384);
+                assert_bits(&got, &w, &format!("{mode:?} n {n} part {part}"));
+            }
+        }
+        let e = refusal(&writer_first(16), mode);
+        assert!(e.contains("a table shorter than the block"), "{mode:?}: {e}");
+    }
+}
+
 /// Every shape of a written table that stays refused, with the text that names its cause, in both pd modes.
 #[test]
 fn each_shape_not_lowered_is_refused_naming_its_cause() {
-    // The receiver created BEFORE the writer's boxes: Pd runs the writer first and the receiver sees the whole tick's
-    // writes, which the per-sample body cannot produce.
-    let writer_first = format!(
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 tabreceive~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
-         #X obj 0 0 phasor~ 750;\n#X obj 0 0 tabwrite~ tt;\n{}#X connect 0 0 1 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n",
-        array("tt", 64)
+    // One receiver created BEFORE the writer's boxes (Pd runs the writer first: it sees the whole tick's writes) and one
+    // after them (it sees the table as the tick started): no one segment of a cut tick gives both.
+    let both_sides = format!(
+        "{}#X obj 0 0 tabreceive~ tt;\n#X connect 5 0 1 0;\n",
+        writer_first(64)
     );
     // `tabwrite~ other` re-targeted at `tt` by a `set tt`: the table the receiver copies is written through a `set`.
     let set_writer = written(64, "#X msg 0 0 set tt;\n", "#X connect 5 0 2 0;\n").replace(
@@ -108,8 +136,8 @@ fn each_shape_not_lowered_is_refused_naming_its_cause() {
     ) + &array("other", 64);
     let cases: Vec<(&str, String, &str)> = vec![
         (
-            "the writer sorted before the receiver",
-            writer_first,
+            "receivers on both sides of the writer",
+            both_sides,
             "Pd runs the writer before its reader (node 0)",
         ),
         (

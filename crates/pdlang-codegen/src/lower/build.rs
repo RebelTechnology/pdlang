@@ -4013,30 +4013,49 @@ fn bgm_units<'ctx>(
     if sigs.unit_nodes.is_empty() && early.is_empty() {
         return Ok(());
     }
-    // A reader of an early writer's table is evaluated in the last segment, after the writer's stores. A reader that
-    // an early writer's own input reads would be evaluated in segment 0, before them.
-    for (w, _) in &early {
-        let Some(name) = patch.node(*w).and_then(|n| n.args.first()) else {
-            continue;
-        };
-        let reader = patch.nodes.iter().find(|r| {
-            r.kind == pdparse::NodeKind::Object
-                && matches!(r.name.as_str(), "tabread~" | "tabread4~")
-                && r.args.first() == Some(name)
-                && early.iter().any(|(_, s)| s.find(r.index).is_some())
-        });
-        if let Some(r) = reader {
+    // A reader of an early writer's table is evaluated in the last segment, or inside a region (a unit's call, after
+    // segment 0's loop), after the writer's stores. A reader that an early writer's own input reads would be evaluated
+    // in segment 0, before them.
+    let early_readers: Vec<(usize, usize)> = early
+        .iter()
+        .filter_map(|(w, _)| Some((*w, patch.node(*w)?.args.first()?)))
+        .flat_map(|(w, name)| {
+            patch
+                .nodes
+                .iter()
+                .filter(move |r| {
+                    r.kind == pdparse::NodeKind::Object
+                        && matches!(r.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~")
+                        && r.args.first() == Some(name)
+                })
+                .map(move |r| (w, r.index))
+        })
+        .collect();
+    for &(w, r) in &early_readers {
+        if early.iter().any(|(_, s)| s.find(r).is_some()) {
             return Err(format!(
                 "`tabwrite~` (node {}): the signal it records reads the table (reader node {}) of an early writer, which a \
                  cut tick would evaluate before the writer's stores",
-                w, r.index
+                w, r
+            ));
+        }
+    }
+    // Segment 0 also evaluates the inputs of the units of level 0, beside the early writers: an early writer's input
+    // that reads a unit's output (computed after that loop) is not built.
+    for (w, s) in &early {
+        let mut reads = Vec::new();
+        super::unit::unit_reads(s, &mut reads);
+        if let Some(u) = reads.first() {
+            return Err(format!(
+                "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and the signal it records \
+                 reads the block unit {} (node {}), which a cut tick runs after the writer's stores: not built",
+                w,
+                patch.node(*u).map(|n| n.name.as_str()).unwrap_or("?"),
+                u
             ));
         }
     }
     let mut unsupported: Vec<&str> = Vec::new();
-    if !early.is_empty() && !sigs.unit_nodes.is_empty() {
-        unsupported.push("a table writer that Pd runs before its readers");
-    }
     if matches!(abi, StateAbi::Render) {
         unsupported.push("the render ABI (use the ctx ABI)");
     }
@@ -4144,6 +4163,19 @@ fn bgm_units<'ctx>(
         &early,
         &unsupported,
     )?;
+    // A reader of an early writer's table that feeds a unit of level 0 is evaluated in segment 0's loop, before the
+    // writer's stores commit at that loop's last sample.
+    if let Some(seg0) = plan.segs.first() {
+        for &(w, r) in &early_readers {
+            if seg0.feeds.iter().any(|(_, s)| s.find(r).is_some()) {
+                return Err(format!(
+                    "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
+                     feeds a block unit, which a cut tick evaluates before the writer's stores: not built",
+                    w, r
+                ));
+            }
+        }
+    }
     let vd_order = |k: usize| {
         let mode = del_rt.pd_vd.get(k).copied().flatten()?;
         let bs = del_rt

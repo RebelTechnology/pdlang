@@ -1063,11 +1063,13 @@ pub(in crate::lower) fn tabw_alts(
     Ok(out)
 }
 
-/// libpd / pdlang mode: does Pd run the writer `w` before every one of its `readers` (`tabread~` / `tabread4~` boxes,
-/// by `ord`, [`delay::pd_dsp_order_tab`])? Then the readers see the whole tick's writes (docs/DESIGN-block-unit.md
-/// BT5b4c), which the cut tick gives by running the writer's input and stores in its own first segment
-/// (`unit::build_plan`). A reader of another class, a reader the order does not place and a mix of readers before and
-/// after the writer are not this case: they keep the refusal of [`tabw_writer`].
+/// libpd / pdlang mode: does Pd run the writer `w` before every one of its `readers` (`tabread~` / `tabread4~` /
+/// `tabreceive~` boxes, by `ord`, [`delay::pd_dsp_order_tab`])? Then the readers see the whole tick's writes
+/// (docs/DESIGN-block-unit.md BT5b4c, BT5b4e), which the cut tick gives by running the writer's input and stores in its
+/// own first segment (`unit::build_plan`): a reader of the last segment, and a `tabreceive~` of a `block~` region (the
+/// region runs after segment 0), reads the committed table. A reader of another class (`tabosc4~`, `tabplay~`), a reader
+/// the order does not place and a mix of readers before and after the writer are not this case: they keep the refusal
+/// of [`tabw_writer`].
 fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[usize], ord: &[usize]) -> bool {
     let pos = |n: usize| ord.iter().position(|x| *x == n);
     let Some(wp) = pos(w.index) else {
@@ -1076,7 +1078,7 @@ fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[usize], ord: 
     patch.compat.follows_pd()
         && !readers.is_empty()
         && readers.iter().all(|r| {
-            matches!(patch.node(*r), Some(n) if matches!(n.name.as_str(), "tabread~" | "tabread4~"))
+            matches!(patch.node(*r), Some(n) if matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~"))
                 && matches!(pos(*r), Some(rp) if rp > wp)
         })
 }
@@ -4396,7 +4398,9 @@ pub(in crate::lower) fn pd_tabrecv(
         }
         // The writer's staged stores are committed at the end of each tick, after the tick's region runs (a reblocked
         // canvas runs between the first segment and the last, `lower/unit.rs`), so a copy of the first `block` points
-        // at a run of the region's canvas is the table as it stood at the tick's start, as in a canvas of 64.
+        // at a run of the region's canvas is the table as it stood at the tick's start, as in a canvas of 64. A writer
+        // Pd runs before every reader ([`tabw_early`]) commits at the end of segment 0 instead, before the region's run
+        // and the last segment: the copy then holds the tick's writes.
         if data.len() < block {
             return Err(refuse(
                 src,

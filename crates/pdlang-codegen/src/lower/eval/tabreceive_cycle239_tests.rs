@@ -512,26 +512,58 @@ fn a_writer_sorted_before_its_tabread_reader_lowers_in_the_root_and_in_a_sub_pat
     }
 }
 
-/// A block unit beside a writer sorted before its readers: a segment 0 that holds the writer's stores is not built next
-/// to the units' levels, and the refusal names the writer and the cause.
-#[test]
-fn an_early_writer_beside_a_block_unit_is_refused() {
-    let shape = TabW {
+/// The early-writer shape (`loadbang` node 0, the reader's `RAMP -> *~ 64 -> tabread~ tt -> dac~` nodes 1-4, the writer's
+/// `RAMP -> tabwrite~ tt` nodes 5-6) with `boxes` from node 7 on, inserted before the table, and `edges`.
+fn early_beside(boxes: &str, edges: &str) -> String {
+    let base = TabW {
         sub_writer: false,
         sub_reader: false,
         writer_created_first: false,
-    };
-    let base = shape.text();
+    }
+    .text();
     let tab = array("tt", 64);
-    // `osc~ 100 -> rfft~ -> dac~`: nodes 7 and 8 follow the reader's four and the writer's three
     let (head, rest) = base.split_once(&tab).expect("the table declaration");
-    let text = format!(
-        "{head}#X obj 0 0 osc~ 100;\n#X obj 0 0 rfft~;\n{tab}{rest}#X connect 7 0 8 0;\n#X connect 8 0 3 0;\n"
+    format!("{head}{boxes}{tab}{rest}{edges}")
+}
+
+/// A block unit beside a writer sorted before its `tabread~` reader: the writer's input and stores are segment 0 of the
+/// cut tick, the unit (`osc~ 100 -> rfft~`, into the right channel) runs after that segment's loop, and the reader, a
+/// sink of the last segment, sees the whole tick's writes from tick 0 on.
+#[test]
+fn an_early_writer_beside_a_block_unit_lowers_and_its_reader_sees_the_ticks_writes() {
+    let text = early_beside(
+        "#X obj 0 0 osc~ 100;\n#X obj 0 0 rfft~;\n",
+        "#X connect 7 0 8 0;\n#X connect 8 0 4 1;\n",
+    );
+    let want: Vec<f32> = (0..512).map(|j| (j % 64) as f32 / 64.0).collect();
+    for mode in MODES {
+        let got = run(&text, mode, 48000.0, None, 64, 512);
+        assert_bits(&got, &want, &format!("{mode:?}"));
+    }
+}
+
+/// Beside a block unit, what segment 0 would evaluate before the early writer's stores stays refused by name: a reader
+/// of its table feeding a unit, and a writer whose recorded signal reads a unit.
+#[test]
+fn an_early_writer_beside_a_unit_that_reads_its_table_or_feeds_it_is_refused() {
+    let reader_into_unit = early_beside(
+        "#X obj 0 0 rfft~;\n",
+        "#X connect 3 0 7 0;\n#X connect 7 0 4 1;\n",
+    );
+    let unit_into_writer = early_beside(
+        "#X obj 0 0 osc~ 100;\n#X obj 0 0 rfft~;\n",
+        "#X connect 7 0 8 0;\n#X connect 8 0 6 0;\n",
     );
     for mode in MODES {
-        let e = refusal(&text, mode);
+        let e = refusal(&reader_into_unit, mode);
         assert!(
-            e.contains("rfft~") && e.contains("a table writer that Pd runs before its readers"),
+            e.contains("`tabwrite~` (node 6)")
+                && e.contains("its reader (node 3) feeds a block unit"),
+            "{mode:?}: {e}"
+        );
+        let e = refusal(&unit_into_writer, mode);
+        assert!(
+            e.contains("`tabwrite~` (node 6)") && e.contains("reads the block unit rfft~ (node 8)"),
             "{mode:?}: {e}"
         );
     }
