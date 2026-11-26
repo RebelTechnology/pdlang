@@ -68,7 +68,7 @@ hvcc's C), predicted as x86-64 does it (INT_MIN); one whose hvcc native and emcc
 
 | batch | object | forms | lowered, MATCH | refused | MISMATCH | hvcc rejects | not run | Parser `full`? | table |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | `osc~` | 17 | 11 | 5 | 0 | 1 | 0 | no | [harness/forms/osc.md](../harness/forms/osc.md) |
+| 1 | `osc~` | 17 | 13 | 3 | 0 | 1 | 0 | no | [harness/forms/osc.md](../harness/forms/osc.md) |
 | 1 | `phasor~` | 17 | 13 | 3 | 0 | 1 | 0 | no | [harness/forms/phasor.md](../harness/forms/phasor.md) |
 | 1 | `*~` | 20 | 17 | 0 | 0 | 3 | 0 | yes | [harness/forms/mul.md](../harness/forms/mul.md) |
 | 1 | `+~` | 19 | 16 | 0 | 0 | 3 | 0 | yes | [harness/forms/add.md](../harness/forms/add.md) |
