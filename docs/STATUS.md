@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 297
+Last updated: cycle 299
 
 ## Legend
 
@@ -89,7 +89,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `noise~` | white noise | subset | inf | inf |
 | `line~` | ramp generator | subset | inf | inf |
 | `lop~` `hip~` | low-pass / high-pass | subset | inf | inf |
-| `bp~` | band-pass | subset | inf | inf |
+| `bp~` | band-pass (hvcc mode bp~.pd's biquad chain; libpd / pdlang mode Pd's `sigbp`) | subset | inf | inf |
 | `rpole~` `rzero~` `rzero_rev~` | raw real filters | full | inf | inf |
 | `cpole~` `czero~` `czero_rev~` | raw complex filters | subset | inf | inf |
 | `vcf~` | voltage-controlled band-pass filter | subset | inf | inf |
@@ -313,7 +313,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `env~` as HvSignalEnvelope (HV_SIMD_NONE): hvcc's period default 512 clamped to the window, overlapping shift | PASS |
 | `env~` output stamped at the process() start + 1, sent before the sample after its window ends | PASS |
 | Run-time `line~` messages as HvSignalLine (a new ramp starts from x + m; a 0 ms ramp holds one sample) | PASS |
-| A run-time `bp~` centre frequency recomputes the biquad coefficients through bp~.pd's f32 chain | PASS |
+| A run-time `bp~` centre frequency recomputes the biquad coefficients through bp~.pd's f32 chain (hvcc mode) | PASS |
 | Parameter descriptor = hvcc's metadata (attributes, `@owl` defaults, unconnected externs dropped) | PASS |
 | MIDI output libs/pd quirks: channel − 1 clamped at 0, `bendout` + 8192, `pgmout` − 1 | PASS |
 | Persistent-state ABI (`render-emit-ctx`) identical to `pdlang_render` | PASS |
@@ -340,6 +340,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
+| `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc (list: its first float), the block-end flush | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
