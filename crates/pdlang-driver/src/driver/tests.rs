@@ -2602,6 +2602,70 @@ fn an_unproven_signal_order_is_a_named_warning_on_the_sub_patch_box() {
     }
 }
 
+/// hvcc mode: a delay line inside a sub-patch feeding a root `throw~` compiles with the `unproven-signal-order` warning
+/// at its `delwrite~` (in the sub-patch, so its boxes read as objects there); `-Werror=` refuses, `-Wno-` silences it,
+/// and the pd modes do not warn.
+#[test]
+fn a_bus_beside_a_sub_patch_delay_line_is_warned_in_hvcc_mode() {
+    const W_DELAY: &str = "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n#N canvas 0 0 450 300 line 0;\n\
+                           #X obj 10 10 inlet~;\n#X obj 10 40 delwrite~ l 100;\n#X obj 10 70 delread~ l 15;\n\
+                           #X obj 10 100 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                           #X restore 10 40 pd line;\n#X obj 10 70 throw~ t;\n#X obj 10 100 catch~ t;\n\
+                           #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+    let d = Dir::new("unprovendelay");
+    d.write("w_delay.pd", W_DELAY);
+    let want = "w_delay.pd:5:14: warning: delwrite~ (object 1): this delay line inside a signal sub-patch shares a \
+                signal path with the signal send / receive object `throw~` (node 2), whose order against it in \
+                hvcc's per-graph schedule is not proven; pdlang assumes the delay-line reads and writes run in their \
+                graph's order (`delwrite~` (object 1), then `delread~` (object 2)) and each send / receive in its own \
+                model's order, so a value may differ from hvcc's by one block";
+    let note =
+        "object 1 is [delwrite~ l 100] at canvas position (10, 40) in the sub-patch [pd line]";
+    let (rc, out, err) = drive_in(&d, &["-fcompat=hvcc", "w_delay.pd", "-o", "w.o"]);
+    assert_eq!((rc, out.as_str()), (0, ""), "{}", err);
+    assert_eq!(
+        joined(&err),
+        vec![format!("{} [-Wunproven-signal-order] {}", want, note)]
+    );
+    assert!(d.0.join("w.o").exists());
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "-fcompat=hvcc",
+            "w_delay.pd",
+            "-o",
+            "e.o",
+            "-Werror=unproven-signal-order",
+        ],
+    );
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert_eq!(
+        joined(&err),
+        vec![format!(
+            "{} [-Werror,-Wunproven-signal-order] {}",
+            want.replace(": warning: ", ": error: "),
+            note
+        )]
+    );
+    assert!(!d.0.join("e.o").exists());
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "-fcompat=hvcc",
+            "w_delay.pd",
+            "-o",
+            "k.o",
+            "-Wno-unproven-signal-order",
+        ],
+    );
+    assert_eq!((rc, err.as_str()), (0, ""));
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "w_delay.pd", "-o", "p.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(!err.contains("unproven-signal-order"), "{}: {}", mode, err);
+    }
+}
+
 /// A `-W` option that names no warning is clang's `unknown-warning-option` warning (an error under `-Werror`,
 /// silenced by `-Wno-unknown-warning-option`); the compile goes on. `-Wall` / `-Wextra` are accepted.
 #[test]
