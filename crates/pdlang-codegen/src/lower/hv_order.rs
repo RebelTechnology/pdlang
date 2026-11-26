@@ -732,8 +732,8 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             warn::UNPROVEN_SIGNAL_ORDER,
             Some(nodes[x]),
             format!(
-                "control: `snapshot~` (node {}): hvcc's order of the `snapshot~`s (nodes {} and {}) inside a \
-                 sub-patch is not proven ({}); pdlang assumes node {} samples before node {}, so their values may \
+                "control: `snapshot~` (node {}): hvcc's order of the `snapshot~`s (nodes {} and {}) in a patch \
+                 with sub-patches is not proven ({}); pdlang assumes node {} samples before node {}, so their values may \
                  differ from hvcc's by one block",
                 nodes[x], nodes[x], nodes[y], why, nodes[x], nodes[y]
             ),

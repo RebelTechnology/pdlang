@@ -149,8 +149,8 @@ fn two_queue_snapshots_inside_a_sub_patch() {
     let w = assumed(t);
     assert!(
         w.starts_with(
-            "control: `snapshot~` (node 1048579): hvcc's order of the `snapshot~`s (nodes 1048579 and 1048580) \
-             inside a sub-patch is not proven ("
+            "control: `snapshot~` (node 1048579): hvcc's order of the `snapshot~`s (nodes 1048579 and 1048580) in \
+             a patch with sub-patches is not proven ("
         ),
         "{}",
         w
