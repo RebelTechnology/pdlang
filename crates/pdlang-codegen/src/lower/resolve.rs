@@ -590,20 +590,17 @@ fn resolve_osc(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    // Cycle 42 (B38): with a signal frequency the arg is unused
-    // (`sPhasor_init` takes none), so a bare `osc~` is fine there.
+    // With a signal frequency the arg is unused (`sPhasor_init` takes none).
     let sig_freq = osc_signal_driven(patch, src.index);
-    // Cycle 59 (B67): a bare `osc~` driven by the run-time queue starts at frequency 0
-    // (hvcc's generated C, paramsig-cycle59/hvcc_gen_C.txt: `sPhasor_k_init(&.., 0.0f, ..)`).
-    // The static-schedule path keeps its refusal (no corpus row moves, B26).
-    let q_osc = srp
-        .ctl
-        .as_ref()
-        .map(|c| c.queue.is_some() && c.oscs.contains(&src.index))
-        .unwrap_or(false);
+    // A bare `osc~` (no creation argument) starts at frequency 0 and phase 0 in every mode,
+    // whatever sets it later (the static loadbang schedule, the run-time queue, a host float)
+    // or nothing at all: Pd's `osc_new` takes an `A_DEFFLOAT` (default 0, src/d_osc.c), and
+    // hvcc's generated C initialises the phasor with `sPhasor_k_init(&.., 0.0f, ..)`
+    // (harness evidence paramsig-cycle59/hvcc_gen_C.txt). Unconnected it is DC 1 (cos 0).
+    // A first argument that is not a number (a symbol) stays refused.
     let freq = match src.args.first().and_then(|a| a.as_num()) {
         Some(f) => f,
-        None if (sig_freq || q_osc) && src.args.is_empty() => 0.0,
+        None if src.args.is_empty() => 0.0,
         None => return Err(format!("osc~ (node {}) has no numeric freq arg", src.index)),
     };
     // Cycle 37 (B27, docs/DESIGN-args.md row osc~): hvcc emits the freq as
