@@ -247,9 +247,11 @@ fn class_named(msg: &str, n: usize) -> Option<&str> {
         .filter(|w| !w.is_empty())
 }
 
-/// `node N` -> `object M` for every node number with a place, `M` its box's ordinal in its canvas; any other
-/// `node N` is left as it is.
-fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>) -> String {
+/// `node N` -> `object M` for every node number with a place in the canvas of node `at` (the box the diagnostic is
+/// placed at: one flattened canvas, `SUB_BASE` numbers each), `M` its box's ordinal there; any other `node N` (a
+/// box of another canvas, which `object M` would not say) is left as it is.
+fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>, at: usize) -> String {
+    let sub = pdlang_front::pdparse::SUB_BASE;
     let mut out = String::new();
     let mut rest = msg;
     while let Some(i) = rest.find("node ") {
@@ -257,7 +259,12 @@ fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>) -> String {
         out.push_str(head);
         let after = &tail[5..];
         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-        match digits.parse::<usize>().ok().and_then(|n| places.get(&n)) {
+        match digits
+            .parse::<usize>()
+            .ok()
+            .filter(|n| n / sub == at / sub)
+            .and_then(|n| places.get(&n))
+        {
             Some(p) => {
                 out.push_str(&format!("object {}", p.ordinal));
                 rest = &after[digits.len()..];
@@ -486,7 +493,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
         // loader found it and its class is the one the message names (an inserted node has no place).
         let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
         if let Some(p) = w.places.get(&n).filter(|p| p.class == named) {
-            d.message = objects_for_places(first, w.places);
+            d.message = objects_for_places(first, w.places, n);
             d = at_place(d, w, p);
             if let Some(l) = expr_loc {
                 if let Some(&(line, col)) = p.args_at.get(l.atom) {
@@ -574,7 +581,7 @@ pub(crate) fn from_warning(
             class_named(msg, n) == Some(p.class.as_str())
                 || captures(msg, "`", "`").as_deref() == Some(p.class.as_str())
         }) {
-            d.message = objects_for_places(msg, at.places);
+            d.message = objects_for_places(msg, at.places, n);
             d = at_place(d, at, p);
             if !(p.canvas_path.is_empty() && p.instances.is_empty()) {
                 d = box_notes(d, p);

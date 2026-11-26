@@ -275,4 +275,12 @@ fn a_node_with_no_box_keeps_the_unplaced_form() {
         assert_eq!(x.pos, None, "{}", msg);
         assert_eq!(render_text(&x), vec![format!("{}: error: {}", path, msg)]);
     }
+    // Placed at the sub-patch's `lop~`, a root box the message also names keeps its node number: `object 2` would
+    // read as the sub-patch's third box.
+    let x = from_lowering(
+        &format!("lop~ (node {}) feeds `dac~` (node 2)", base + 1),
+        &w,
+    );
+    assert_eq!(x.pos, Some((5, 14)));
+    assert_eq!(x.message, "lop~ (object 1) feeds `dac~` (node 2)");
 }

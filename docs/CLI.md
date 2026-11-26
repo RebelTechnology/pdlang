@@ -174,7 +174,7 @@ Positioned (`file:line:col`) today:
 * a lowering error or warning whose message starts with a box (`lop~ (node N) cutoff arg is not a number`), wherever the box is:
   the top-level canvas, a sub-patch at any depth, or an abstraction (nested ones too). It is placed at the box's class atom in the
   file that holds the box (an abstraction's own `.pd` file), with that line echoed and a caret, and `node N` reads `object M`, `M`
-  the box's ordinal in its own canvas. The notes give the box text as written (`$1` unresolved; a "not a number" note names the
+  the box's ordinal in its own canvas, for every box of that canvas the message names (a box of another canvas keeps `node N`). The notes give the box text as written (`$1` unresolved; a "not a number" note names the
   value the lowering refused), its canvas position and, for a box of a sub-patch, the sub-patch boxes from the file's top-level
   canvas down; for a box inside an abstraction, the instances from the patch file down:
 
