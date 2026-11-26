@@ -184,15 +184,16 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
   call), with plibpd's driven events and audio input. The selection
   is by the object, never a list: a value the static schedule computes at compile time (exact, in Rust) is no
-  import, while the device's build would call its kernel. In pdlang and libpd mode it selects 16 rows: the 15 of the
-  source scan (5_oscillator, Fascination_I / III / IV / V, Liches_Brew_v1, ACID_Groovebox, sawcv8stamp,
-  sawcvstnoamp, Filtremolo, FmPerc, Kick_Drum, FmDroneDelay, Encrypter, Harmonic_Sweep) and Jet_Engine, which
-  imports `cosf` with no maths box in its source (the import is inside one of its vanilla filter or oscillator
-  objects; which one is not pinned); hvcc mode adds grstlzr (`cosf`, 17 rows). The other 33 (32) gate rows import nothing.
+  import, while the device's build would call its kernel. In pdlang and libpd mode it selects 16 rows (pdlang
+  669738c2): the 15 of the source scan (5_oscillator, Fascination_I / III / IV / V, Liches_Brew_v1, ACID_Groovebox,
+  sawcv8stamp, sawcvstnoamp, Filtremolo, FmPerc, Kick_Drum, FmDroneDelay, Encrypter, Harmonic_Sweep) and quadsine
+  (`exp`, `expf`); Jet_Engine, which imported `cosf` with no maths box in its source, imports nothing there now (its
+  lines stay; the precision specs select it). hvcc mode adds Jet_Engine and grstlzr (`cosf`, 18 rows). The other 36
+  (34) gate rows import nothing.
   Under `fprecision=single` (a pd mode) a row also runs when its candidate object differs from the object of the
   same spec without the flag (`leg.py` `selected_by()`, byte for byte: the driver's output depends only on the patch
   and the flags), so a row the flag moves through a kernel without a maths call is judged too (vd~, tabosc4~,
-  control `line`, ...): 12 more rows in libpd mode (28), 9 in pdlang mode (25) (section 4.3).
+  control `line`, ...): 13 more rows in libpd mode (29), 10 in pdlang mode (26), Jet_Engine among them (section 4.3).
 - FascinationMachine I-V at 1 s (fmpd's 750-tick rows, no events, host block 64), all of which import `exp`
   (control `mtof`). Without `PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` the leg says the input is not mounted and runs the
   rest.
@@ -253,6 +254,26 @@ reference within 0.3 s under any map and whose measures neither control moves (m
 -0.6 fallback, -0.7 x10), and hvcc+fmath=host Harmonic_Sweep (two vcf~), whose first three windows already differ
 in their spectrum with the device's map (magnitude SER 3 dB) and which passes x10. Under `--gate` any other row
 without a line is NO-LIMIT.
+
+quadsine has a line in all seven specs (from the leg's run at pdlang 669738c2), and a magnitude SER lower than its
+error suggests. Its right channel is four `osc~` at control `mtof` of 32, 64, 96 and 128 (52, 330, 2093 and 13290 Hz,
+rotated every 256 ms by its events), its left one adds a chorus and `mmp_delaywavey`, a feedback delay with a gain of
+10 whose delay time is control `exp` of a ramp. The four tones are far apart, so they do not beat, but they leave no
+tonal window (`cents=-(0/11)`): its phase-free measures are the magnitude SER and the loud bands. The frequencies,
+printed from a copy of the patch under each `+fmath=host` spec (reference / candidate; the pd modes' `mtof` imports
+`exp`, the delay time `expf`; hvcc mode imports `expf` and `powf`): 51.9131 /
+51.916 Hz (+0.097 cents), 329.628 / 329.609 (-0.100), 2093 / 2093.36 (+0.298), 13289.8 / 13290.5 (+0.091; hvcc
+mode's reference 13289.7, +0.104), all within the mtof kernel's 0.303 cents. The magnitude SER follows the shift in
+Hz against the window's bins (11.7 Hz at 4096 samples), not the cents: 0.36 Hz at 2093 Hz and 0.7 Hz at 13290 Hz.
+Four cosines at the printed frequencies alone measure 35.6 dB (hvcc mode 34.7) against the right channel's 35.1;
+with `--libm exp` the right channel renders identically. The left channel's worst window (21.4 dB, samples
+8192-12287) is the delay time's `expf` error (1.8e-4 relative) while the delay sweeps from 22 to 250 ms; with
+`--libm expf` it is 23.4 dB, with `--libm exp` 29.9. Limits: magnitude SER 15 dB (hvcc mode 19), loud bands 2.4 dB
+(2.2), SER -6 dB; both controls FAIL every `+fmath=host` spec on the magnitude SER and the loud bands (pdlang mode:
+fallback tables 4.91 / 6.13 dB and 10.4 dB, x10 10.3 / 15.5 dB and 3.53 dB; hvcc mode 5.07 / 2.58 and 10.6 / 15.5
+dB). The single-only specs' line (SER 49, magnitude SER 76) holds the binary32 change (56.5 / 82.6 dB measured).
+Evidence: `.10km/evidence/cycle301-worker3-wk1x6ihn/` (`diag/` the frequencies, `limits/` the proposing and
+control runs).
 
 `-fprecision=single`. The four pd-mode specs, `pdlang+fprecision=single`, `libpd+fprecision=single` and both with
 `+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` at pdlang c43594a3
