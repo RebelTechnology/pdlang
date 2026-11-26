@@ -18,6 +18,9 @@
 //! canvas's block, `src/d_fft.c:102-141`) is a unit of the inner graph, which is cut as the patch's own is
 //! (`unit.rs`): a segment is a per-sample loop over the `N` samples, a unit runs its `N`-point kernel on `N`-word
 //! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
+//!
+//! A `bang~` of the canvas emits no sample: its clock kernel is called in the patch's last segment like a root
+//! `bang~`'s, and queues its bang only at the end of a tick in which the region ran ([`ran_this_tick`]).
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;

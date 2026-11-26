@@ -167,11 +167,14 @@ in which its region ran.
 4. **`bang~` in a region.** The queue already builds a pd-mode `bang~`'s target (`bq_bang_targets`,
    `crates/pdlang-control/src/control/build_queue.rs:2135-2171`) and its kernel `pdlang_qbang<k>` queues it at a tick's
    last sample (`lower/queue_init.rs:2704-2747`), called once a sample from the root's block loop in Pd's DSP order
-   (`SigCtl::Bang`, `lower/abi.rs:1583-1640`). A region's `bang~` takes the same target and kernel but is called from the
-   region's run block (`region.rs:939-952`) once a run with `ts` = the tick's last sample + 1, and not from the block
-   loop; its place among the tick's clocks is the region's place in `pd_sigctl_order`. The region check lets `bang~`
-   into the canvas (`region_signal_ok`, `region.rs:37`, takes it as a member that emits no sample), and its chain is a
-   queue target like the root's.
+   (`SigCtl::Bang`, `lower/abi.rs:1583-1640`). A region's `bang~` takes the same target and kernel and the same call, in
+   the cut tick's last segment, which runs after the tick's units (the region's run among them), so its place among the
+   tick's clocks is its place in `pd_sigctl_order`; the call passes its `ts` only in a tick its region ran, and 1 (no
+   tick's last sample: the kernel queues nothing) in the others. (A call from the region's run block would queue the
+   clock before every last-segment clock, also those Pd sorts before the region: row `p319h_bang_root`, a root `bang~`
+   that Pd bangs first.) The region check lets `bang~` into the canvas as a member that emits no sample (not through
+   `region_signal_ok`, whose classes `unit/dead.rs` reads as signal sources), and its chain is a queue target like the
+   root's.
 5. **`line~` in a region.** The pd-mode kernel (`emit_pd_line_sample`, `rt.rs:1260-1266`) keys the tick start and the
    tick's last sample on `now & 63` and takes `x_dspticktomsec = sr / 64000` (`pdline.rs:11-13`, `pd_nticks_val_ir`,
    `rt.rs:1199-1203`). A region `line~` keys both on the run's sample `s` (0 and `N - 1`), steps `inc = biginc / N` and
@@ -201,8 +204,7 @@ Kept, by name (text unchanged unless marked new):
   canvas is not built (its kernel runs at the canvas's block size, which the message's tick does not reach)".
 - New: a signal -> control object other than `bang~` in a region (`snapshot~`, `env~`, `threshold~`, `vsnapshot~`,
   `print~`): "`block~` (node B): `X` (node N) inside the reblocked canvas sends to control once a run, which is not built
-  for this class". Until step 2 lands, `bang~` keeps today's `BLOCK_REBLOCK_REFUSAL` text (`switch.rs:45-47`); until step 3,
-  `line~` and `tabread4~` keep it.
+  for this class". Until step 3, `line~` and `tabread4~` keep today's `BLOCK_REBLOCK_REFUSAL` text (`switch.rs:45-47`).
 - A `line~` in a region with an overlap or rate pdlang cannot reproduce in f32 (none known): none planned.
 
 Warnings: none. Pd posts nothing for any form above (`libpd/<row>.txt` hold only the banner and the prints), so pdlang
@@ -266,6 +268,17 @@ Definition of Done:
    unchanged.
 4. `blockers.py`: I04L's first refusal is no longer `bang~`.
 5. `gate worker`, `fmpd-gate` (queue cells move) and the irdiffs as step 1.
+
+*Done.* A region's `bang~` boxes (its canvas's and those of the plain sub-patches below it, `region.rs` `Shape::bangs`) are
+members of the region; each keeps its queue target and kernel and its call in the last segment's `pd_sigctl_order`, which
+`abi.rs` gates on `region::ran_this_tick` (the region's slot after its run is a multiple of the period plus 1), so the
+clock is queued at the end of each tick the region ran and fires at the next tick start, in Pd's DSP order among the
+tick's clocks. The cut tick's refusal of `bang~` beside a block unit is lifted (its clocks already ran in the last
+segment). Rows `harness/testdata/regionctl-cycle295/` p319 (9: `bang_{256_1,1024_4,64_1,512_2,2048_4}`, `bang_i04` with
+host floats at 512 and 19968, two regions of periods 4 and 16, a root `bang~` beside a region, a `bang~` in a plain
+sub-canvas of a region) are inf dB and line-exact in both pd modes; the base refuses the 8 region rows. `blockers.py`
+(both pd modes, with and without `-fembed-files`): I04L's first refusal is its `tabsend~` (node 2097174); I05L-I07L
+unchanged. IRDIFFS.
 
 **Step 3 (~150 calls): `line~` and `tabread4~` in a region (I07L's read-windows).**
 Owned: `region.rs`, `lower/rt.rs` (a region `line~` sample), `crates/pdlang-control/src/control/pdline.rs` (the rate),
