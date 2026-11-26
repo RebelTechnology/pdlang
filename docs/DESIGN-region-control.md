@@ -320,7 +320,12 @@ the host) are inf dB and line-exact in both pd modes; the base refuses all 14. `
 clickstrings1's and euclidean_patterns1's rows 1-4 (the read-windows `line~`, two `tabread4~`, the `-~` artefact) are
 gone; clickstrings1's first refusal is the run-time-queue `snapshot~` in `pd clix` (object 6), euclidean_patterns1's a
 `select` with no argument (object 198); I07L's first stays its host-set `block~` (now named through its message-driven
-`tabwrite~`).
+`tabwrite~`). A pd-mode queue `line~` that no message reaches (its receive unexposed) now outputs Pd's initial 0 at the
+root and in a region (it panicked before). The release irdiffs vs the base (default rows, 9253 comparisons each): hvcc
+identical (`new-rows=19 differing-new=0 differing-outside-new=0`); libpd and pdlang `new-rows=19 differing-new=26
+lifted=0 differing-outside-new=8`, the 8 the four kinds of `regionctl-cycle294`'s `prc_line_256_1` / `prc_line_1024_4`,
+refused on both sides, whose `BLOCK_REBLOCK_REFUSAL` now names the region's `snapshot~` (object 5, still refused,
+section 3) where it named its `line~` (object 2).
 
 **Seam: I04L renders (a `tabsend~` in a plain sub-patch of a region, a `tabwrite~` that never fires).**
 *Done.* Two lifts, libpd / pdlang mode; hvcc mode unchanged.
