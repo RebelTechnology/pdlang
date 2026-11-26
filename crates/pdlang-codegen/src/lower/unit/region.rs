@@ -21,6 +21,12 @@
 //!
 //! A `bang~` of the canvas emits no sample: its clock kernel is called in the patch's last segment like a root
 //! `bang~`'s, and queues its bang only at the end of a tick in which the region ran ([`ran_this_tick`]).
+//!
+//! A plain sub-patch below the canvas (no `block~` / `switch~` of its own) runs as one box of its parent's DSP chain, so
+//! its objects are the region's: a `tabsend~` there and a `tabreceive~` of its table in the region are ordered by Pd's
+//! sort of the whole patch. A receiver that runs before its sender reads a ring of `N` words ([`tab_rings`]): in a
+//! canvas with a transform, every segment of the cut reads the ring at the sample and the last stores the sender's input
+//! there, after every read of the run.
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;
@@ -36,7 +42,7 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// These are the classes of a `switch~` canvas ([`SWITCH_SIGNAL_OK`]), the per-sample classes without state that
 /// `eval_node` lowers (`sqrt~`, `q8_sqrt~`, `rsqrt~`, `q8_rsqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the
 /// sample's index in the window ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a
-/// `tabreceive~` of the same canvas reads them ([`tab_rings`]); the resolver checks the shapes of both
+/// `tabreceive~` of the same region reads them ([`tab_rings`]); the resolver checks the shapes of both
 /// (`tabsig::pd_tabrecv`, `pd_tabsend`).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
@@ -53,7 +59,8 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
         )
 }
 
-/// A `tabreceive~` of region canvas `c` that runs before the `tabsend~` writing its table in Pd's DSP order: it copies
+/// A `tabreceive~` of a region (in its canvas or a plain sub-patch below it) that runs before the `tabsend~` writing its
+/// table in Pd's DSP order: it copies
 /// what the sender stored at the previous run of the canvas, so the region keeps one ring of `N` words per such receiver
 /// (the sender's input at each sample of the window, the table's load-time points before the first run).
 pub(in crate::lower) struct TabRing {
@@ -65,11 +72,14 @@ pub(in crate::lower) struct TabRing {
     pub(in crate::lower) init: Vec<f32>,
 }
 
-/// The [`TabRing`]s of canvas `c`, by receiver node. A receiver whose shape the resolver refuses has none.
+/// The [`TabRing`]s of region canvas `c`, by receiver node: its receivers in the canvas and in the plain sub-patches below
+/// it ([`tabsig::region_canvas`]). A receiver whose shape the resolver refuses has none.
 pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     let mut rings = Vec::new();
     for r in patch.nodes.iter().filter(|r| {
-        r.kind == NodeKind::Object && r.name == "tabreceive~" && canvas_of(r.index) == c
+        r.kind == NodeKind::Object
+            && r.name == "tabreceive~"
+            && tabsig::region_canvas(patch, r.index) == Some(c)
     }) {
         let Ok(Some((data, Some(sender), _))) = tabsig::pd_tabrecv(patch, r, &[]) else {
             continue;
@@ -89,23 +99,17 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
     rings
 }
 
-/// A region's receiver that runs before its sender needs the previous window's samples in a ring, which is kept in the
-/// canvas's own loop: not built where that canvas also holds a transform or `framp~` (its segments are not given the
-/// ring). `Ok` otherwise.
+/// A region's receiver that runs before its sender needs the previous window's samples in a ring of its region
+/// ([`tab_rings`]): every segment of the region's run reads the ring, and its last stores the sender's input. `Ok` when
+/// the receiver is tied to a region ([`tabsig::region_canvas`]), the refusal otherwise.
 pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Result<(), String> {
-    let c = canvas_of(recv.index);
-    match patch.nodes.iter().find(|u| {
-        u.kind == NodeKind::Object && region_unit_ok(&u.name) && strictly_within(patch, canvas_of(u.index), c)
-    }) {
-        Some(u) => Err(err(
+    match tabsig::region_canvas(patch, recv.index) {
+        Some(_) => Ok(()),
+        None => Err(err(
             recv,
-            &format!(
-                "it runs before the `tabsend~` of its table in a reblocked `block~` canvas that also holds `{}` (node {}): the \
-                 previous window's samples are not built for a canvas with a transform",
-                u.name, u.index
-            ),
+            "it runs before the `tabsend~` of its table in a reblocked canvas it cannot be tied to (a canvas whose owner \
+             the front end did not record): the previous window's samples are not built",
         )),
-        None => Ok(()),
     }
 }
 
@@ -1304,6 +1308,12 @@ fn emit_cut<'ctx>(
                     let p = elem(builder, f32t, rt.taps[*tap], smp, "reg.tapp");
                     cache.insert(*key, load_f(builder, f32t, p, "reg.tap"));
                 }
+                // A ring's word at the sample is the previous run's until the last segment stores this run's, after
+                // every segment's reads of it.
+                for (k, ring) in body.tab_rings.iter().enumerate() {
+                    let p = elem(builder, f32t, rt.tab_rings[k], smp, "reg.trp");
+                    cache.insert(ring.key, load_f(builder, f32t, p, "reg.tr"));
+                }
                 let mut eval = |sig: &Signal| {
                     eval_node(
                         sig,
@@ -1342,6 +1352,13 @@ fn emit_cut<'ctx>(
                         let sum = builder.build_float_add(old, v, "reg.sum").unwrap();
                         store_f(builder, dst, sum);
                     }
+                    // The `tabsend~` of each ring stores its input for the next run (Pd's `PD_BIGORSMALL` flush: 0).
+                    for (k, ring) in body.tab_rings.iter().enumerate() {
+                        let v = eval(&ring.store);
+                        let v = tabsig::tabsend_flush(builder, i32t, v, &format!("reg.tsf{}", k));
+                        let p = elem(builder, f32t, rt.tab_rings[k], smp, "reg.tsr");
+                        store_f(builder, p, v);
+                    }
                 }
             },
         );
@@ -1369,3 +1386,7 @@ fn emit_cut<'ctx>(
 #[cfg(test)]
 #[path = "regionctl_tests.rs"]
 mod regionctl_tests;
+
+#[cfg(test)]
+#[path = "tabsub_tests.rs"]
+mod tabsub_tests;

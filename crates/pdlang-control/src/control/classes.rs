@@ -86,23 +86,16 @@ pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 ///   table's one writer against its readers in that sorted chain and names every shape it cannot produce.
 /// - `tabreceive~`: the lowering places it against the `tabsend~` of its table by Pd's DSP sort (`tabsend_runs_first`)
 ///   and names every shape it cannot order (`pd_tabrecv`).
-/// - `tabsend~` in the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`): the
-///   lowering orders it by the canvas's own DSP sort (`pd_tabsend`). Elsewhere in a signal sub-patch it keeps the
-///   refusal.
+/// - `tabsend~` in the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`) or in
+///   a plain sub-patch below one ([`in_reblocked_canvas`]): the lowering orders it by the region's DSP sort
+///   (`pd_tabsend`). Elsewhere in a signal sub-patch it keeps the refusal.
 /// - `throw~` / `catch~`: a `catch~` reads its throws' current or previous block by Pd's DSP sort
 ///   (`lower::SendRecvPlan::pd_reads`), or that read names why the sort cannot decide it.
 /// - `tabosc4~` / `tabplay~` read a table that, with no `tabwrite~` / `tabsend~` in the patch, only changes on the
 ///   control side between DSP ticks, so where they run in the sort cannot change what they read. With a signal table
 ///   writer in the patch they keep the refusal.
 fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
-    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
-    let c = canvas(n.index);
-    let reblocked = patch.nodes.iter().any(|b| {
-        b.kind == NodeKind::Object
-            && b.name == "block~"
-            && canvas(b.index) == c
-            && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0)
-    });
+    let reblocked = in_reblocked_canvas(patch, n.index / crate::pdparse::SUB_BASE);
     let sig_table_writer = patch
         .nodes
         .iter()
@@ -113,6 +106,32 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
             "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "throw~" | "catch~"
         ) || (n.name == "tabsend~" && reblocked)
             || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
+}
+
+/// Does canvas `c` run at a reblocked size: the nearest canvas from `c` up its owner chain that holds a `block~` or a
+/// `switch~` holds a `block~` whose first argument is above 64 (a region of `lower/unit/region.rs`)? A plain sub-patch
+/// between that canvas and `c` runs as one box of its parent's DSP chain, so it shares the region's block. The owner
+/// chain must be recorded all the way to that canvas; the root canvas holds no region.
+fn in_reblocked_canvas(patch: &Patch, mut c: usize) -> bool {
+    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
+    for _ in 0..64 {
+        if c == 0 {
+            return false;
+        }
+        let mut blocks = patch.nodes.iter().filter(|b| {
+            b.kind == NodeKind::Object
+                && matches!(b.name.as_str(), "block~" | "switch~")
+                && canvas(b.index) == c
+        });
+        if let Some(b) = blocks.next() {
+            return b.name == "block~" && matches!(b.args.first(), Some(Arg::Num(v)) if *v > 64.0);
+        }
+        match patch.canvases.get(&c) {
+            Some((parent, _)) if *parent != c => c = *parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// The Pd spelling of an S5 kept let (for diagnostics).

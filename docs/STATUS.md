@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 296
+Last updated: cycle 297
 
 ## Legend
 
@@ -478,6 +478,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` as Pd's arrayvec_set: a run-time `set $k` re-targets and stops the writer; an id no table binds posts no such array once | PASS |
 | `tabwrite~` as Pd's d_array.c, run before all its `tabread~` / `tabread4~` readers: the whole tick's writes are read in the same tick | PASS |
 | `tabwrite~` no source can start (`bng` boxes nothing fires) is not a writer of its table: a second, live writer is still refused | PASS |
+| `tabwrite~` whose every message never fires: dropped with its chain and the signal boxes feeding only it (`-Wnever-fires`) | PASS |
 | `tabwrite~` in libpd / pdlang mode: readers on both sides or of another class after it, a float `set`, two started writers, a float in | refused |
 | `tabwrite~` run before its readers beside a block unit or a `block~` canvas, or whose input reads a reader of its table | refused |
 | `tabwrite~` `tabread~` `tabread4~` in a plain signal sub-patch, read before written: the sub-patch sorts as one box of its parent | PASS |
@@ -499,11 +500,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `#X array` only load-time `resize N` sends (`s NAME`) reach (libpd / pdlang): N points from the first tick, the first saved ones kept | PASS |
 | `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
 | `tabreceive~` (libpd / pdlang): a second writer or a run-time resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
-| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its canvas or a control `tabwrite` writes, or a table shorter than N | refused |
+| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its region or a control `tabwrite` writes, or a table shorter than N | refused |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
-| `tabsend~` in libpd / pdlang mode: two names, no such table, a second writer, a reader but `tabreceive~`, a message into it, a sub-patch | refused |
-| `tabsend~` in a `block~ N` canvas read in another canvas, or a receiver before its sender beside a transform (measured orders: DESIGN-block-unit) | refused |
+| `tabsend~` / `tabreceive~` in plain sub-patches of a `block~ N` canvas, beside a transform: members of its region, in Pd's DSP order | PASS |
+| `tabsend~` in libpd / pdlang mode: two names, no such table, a second writer, a reader but `tabreceive~`, a message into it, a root sub-patch | refused |
+| `tabsend~` in a `block~ N` region read outside it (measured orders: DESIGN-block-unit) | refused |
 | A `block~ N` canvas with no `outlet~` whose `tabsend~` tables nothing names elsewhere: no effect, dropped; control boxes no source can fire | PASS |
 | A `block~ N` canvas with no `outlet~` over a table read elsewhere, or a message into it from a live source (`loadbang`, a named receive) | refused |
 | pd-mode `delread~` minimum delay with `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` feeding its `delwrite~` | PASS |

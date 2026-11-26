@@ -1176,6 +1176,18 @@ units) and queues only in a tick its region ran, so it bangs once per run at the
 block unit builds too (the clocks run in the last segment). Probes p319 (`harness/testdata/regionctl-cycle295`), inf dB and
 line-exact in both pd modes; I04L's first refusal is now its `tabsend~` (node 2097174).
 
+*BT5b11 (I04L renders: `tabsend~` in a region's plain sub-patch, the dead recorder).* Lifted in libpd and pdlang mode
+(`docs/DESIGN-region-control.md` section 5 "Seam: I04L renders"): a `tabsend~` in a plain sub-patch below a region is a
+member of the region, ordered by Pd's DSP sort against its table's `tabreceive~` in the region (a canvas or a sub-patch of
+it); a receiver sorted before its sender reads the region's ring of `N` words, which a canvas with a transform now carries
+too (every segment of the cut reads it, the last stores the sender's input). A `tabwrite~` no message can start is dropped
+with its never-firing chain (the `adc~` that feeds only it, the `samplerate~` resize chain), with one `never-fires`
+warning naming it. Probes p321 (`harness/testdata/regionctl-cycle295`): 9 rows inf dB and line-exact in both pd modes, 8
+FFT rows in `fftprobes/` (line-exact; libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB). I04L compiles in both pd modes with `-fembed-files`
+(without it, its first refusal is `soundfiler`); an audible copy (the sample at 80 dB, a load-time `make-mask 300`, masking 1) renders at 127 dB (libpd)
+and 123 dB (pdlang) vs libpd. With its noise source on, both modes measure 70.9 dB: `noise~ -> bp~ 10000 3` alone at the
+root measures the same (a `bp~` gap, not the region).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
