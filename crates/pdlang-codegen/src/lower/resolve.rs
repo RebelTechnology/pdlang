@@ -3538,6 +3538,10 @@ fn resolve_sig_let(
 #[cfg(test)]
 mod pdrpole_cycle123_tests;
 
+/// A bare `osc~` (no creation argument) in every mode (`resolve_osc`).
+#[cfg(test)]
+mod bareosc_tests;
+
 /// libpd / pdlang mode `log~` (`resolve_log`, `Signal::LogBin`, `kernels::pd_log_tilde_f32`).
 #[cfg(test)]
 #[path = "logsig_tests.rs"]
