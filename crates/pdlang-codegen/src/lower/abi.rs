@@ -1635,6 +1635,23 @@ pub(super) fn emit_block_loop<'ctx>(
                         // sample.
                         SigCtl::Bang(k) => (q.bang_fns[k].1, f32t.const_float(0.0)),
                     };
+                    // A `bang~` of a region runs once per run of its canvas: in a tick the region skipped, its kernel
+                    // gets `ts` 1, which is no tick's last sample, so it queues nothing. The call stays here, at the
+                    // region's place in Pd's DSP order, after the tick's units ran.
+                    let ts = match sc {
+                        SigCtl::Bang(k) => dl
+                            .regions
+                            .iter()
+                            .find(|r| r.bangs.contains(&q.bang_fns[k].0))
+                            .and_then(|r| super::unit::region::ran_this_tick(ctx, builder, r))
+                            .map_or(ts, |ran| {
+                                builder
+                                    .build_select(ran, ts, i32t.const_int(1, false), "qsc.bts")
+                                    .unwrap()
+                                    .into_int_value()
+                            }),
+                        _ => ts,
+                    };
                     builder
                         .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
                         .unwrap();
@@ -2658,6 +2675,8 @@ pub(super) fn emit_ctx_process<'ctx>(
                 taps: r.taps.iter().map(|p| remap(*p)).collect(),
                 scratch: r.scratch.map(remap),
                 tab_rings: r.tab_rings.iter().map(|p| remap(*p)).collect(),
+                bangs: r.bangs.clone(),
+                period: r.period,
             })
             .collect(),
     };
