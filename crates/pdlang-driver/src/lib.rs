@@ -371,8 +371,9 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    // `--host-receive=<names>` / `--host-receive-all`, anywhere in the argv. Unlike the public driver, the render commands
-    // expose every connected receive unless a `--host-receive` lists names: the harness's rows measure that rule.
+    // `--host-receive=<names>` / `--host-receive-all`, anywhere in the argv, with the public driver's rule: a receive is
+    // exposed only if it is one by itself (an attribute, a MIDI name, an unsent value GUI) or is named; every receive with
+    // `--host-receive-all`.
     let (args, host_recv) = match split_host_receive(&args) {
         Ok(v) => v,
         Err(e) => {
@@ -380,7 +381,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    let host_receives = host_recv.render();
+    let host_receives = host_recv.public();
     // `--ext-path=<dir>` / `--ext-path <dir>`, anywhere in the argv, as the public driver.
     let (args, ext_path) = match split_ext_path(&args) {
         Ok(v) => v,
@@ -563,14 +564,8 @@ struct HostRecvArgs {
 }
 
 impl HostRecvArgs {
-    /// The exposure the render commands build with: every connected receive (their default and `--host-receive-all`), only
-    /// the names given (and the receives exposed either way) when there is a `--host-receive` and no `--host-receive-all`.
-    fn render(&self) -> Option<Vec<String>> {
-        (!self.all && !self.names.is_empty()).then(|| self.names.clone())
-    }
-
-    /// The exposure the public driver's rule gives (`dev queue-diag`): only the names given, every receive with
-    /// `--host-receive-all`.
+    /// The exposure the public driver's rule gives (the render commands and `dev queue-diag`): the receives exposed by
+    /// themselves plus the names given; every receive (`None`) with `--host-receive-all`.
     fn public(&self) -> Option<Vec<String>> {
         (!self.all).then(|| self.names.clone())
     }
@@ -988,8 +983,8 @@ mod tests {
     }
 
     /// `--host-receive=<names>` (repeatable, comma lists) and `--host-receive-all` are stripped anywhere; an empty name is
-    /// a usage error. The render commands expose every receive unless a `--host-receive` lists names; `dev queue-diag` takes
-    /// the public driver's rule (only the names listed).
+    /// a usage error. The render commands and `dev queue-diag` take the public driver's rule: only the names listed (beside
+    /// the receives exposed by themselves), every receive with `--host-receive-all`.
     #[test]
     fn host_receive_flags_are_stripped_from_render_argv() {
         let a = argv(&[
@@ -1002,12 +997,12 @@ mod tests {
         let (rest, h) = split_host_receive(&a).unwrap();
         assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
         assert_eq!(h.names, vec!["a", "b", "c"]);
-        assert_eq!(h.render(), Some(vec!["a".into(), "b".into(), "c".into()]));
+        assert_eq!(h.public(), Some(vec!["a".into(), "b".into(), "c".into()]));
         let (_, h) =
             split_host_receive(&argv(&["--host-receive=a", "--host-receive-all"])).unwrap();
-        assert_eq!((h.render(), h.public()), (None, None));
+        assert_eq!(h.public(), None);
         let (_, h) = split_host_receive(&argv(&["render-emit-ctx", "x.pd"])).unwrap();
-        assert_eq!((h.render(), h.public()), (None, Some(Vec::new())));
+        assert_eq!(h.public(), Some(Vec::new()));
         for bad in [
             "--host-receive=",
             "--host-receive=a,,b",
@@ -1023,11 +1018,11 @@ mod tests {
         }
     }
 
-    /// The render commands keep exposing every connected receive by default: a `[r pin]` nothing sends to is a
-    /// `pdlang_send_message` target with no flag, the same module with `--host-receive-all`; a `--host-receive` that does not
-    /// name it leaves it out.
+    /// The render commands take the public driver's receive rule: a plain `[r pin]` nothing sends to is not a
+    /// `pdlang_send_message` target with no flag nor with a `--host-receive` that names another receive; it is one with
+    /// `--host-receive-all` and with `--host-receive=pin`.
     #[test]
-    fn render_emit_exposes_every_receive_by_default() {
+    fn render_emit_takes_the_public_receive_rule() {
         let base = std::env::var_os("SCRATCH_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
@@ -1059,10 +1054,12 @@ mod tests {
         );
         let plain = ll(&[]);
         let all = ll(&["--host-receive-all"]);
+        let named = ll(&["--host-receive=pin"]);
         let other = ll(&["--host-receive=other"]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(plain.contains("@pdlang_send_message(") && plain.contains(&hash));
-        assert_eq!(plain, all);
+        assert!(!plain.contains(&hash));
         assert!(!other.contains(&hash));
+        assert!(all.contains("@pdlang_send_message(") && all.contains(&hash));
+        assert!(named.contains(&hash));
     }
 }
