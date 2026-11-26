@@ -301,24 +301,25 @@ build_candidates () {
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
 
   # These candidates are compared with hvcc (parity, parity_wasm), so each emit names hvcc mode
-  # explicitly; the driver's default mode is pdlang.
-  say "emit + link NATIVE candidate (render-emit-mul test-osc.pd -fcompat=hvcc)"
-  "$BIN" render-emit-mul "$PATCH" "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" -fcompat=hvcc >/dev/null \
+  # explicitly (the driver's default mode is pdlang) and exposes every receive, as hvcc does.
+  local hv=(-fcompat=hvcc --host-receive-all)
+  say "emit + link NATIVE candidate (render-emit-mul test-osc.pd ${hv[*]})"
+  "$BIN" render-emit-mul "$PATCH" "$BUILD/pdlang_render.o" "$BUILD/pdlang_render.ll" "${hv[@]}" >/dev/null \
     || fail "native emit failed"
   gcc -O2 -o "$BUILD/pdlang_native" "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render.o" -lm \
     || fail "native link failed"
   NATIVE_CAND="$BUILD/pdlang_native"
 
-  say "emit + link WASM candidate (render-emit-mul-wasm test-osc.pd -fcompat=hvcc)"
-  "$BIN" render-emit-mul-wasm "$PATCH" "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" -fcompat=hvcc >/dev/null \
+  say "emit + link WASM candidate (render-emit-mul-wasm test-osc.pd ${hv[*]})"
+  "$BIN" render-emit-mul-wasm "$PATCH" "$BUILD/pdlang_render_wasm.o" "$BUILD/pdlang_render_wasm.ll" "${hv[@]}" >/dev/null \
     || fail "wasm emit failed"
   "$WASI_CLANG" --target="$WASI_TARGET" --sysroot="$WASI_SYSROOT" -O2 \
     -o "$BUILD/pdlang_render.wasm" "$HARNESS/pdlang_render_shim_wasm.c" "$BUILD/pdlang_render_wasm.o" \
     || fail "wasm link failed"
   export PDLANG_WASM="$BUILD/pdlang_render.wasm"   # set here, never taken from the caller's environment
 
-  say "emit + hard-float link ARM (render-emit-mul-arm test-osc.pd -fcompat=hvcc; thumbv7em, no run: D16)"
-  "$BIN" render-emit-mul-arm "$PATCH" "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" -fcompat=hvcc >/dev/null \
+  say "emit + hard-float link ARM (render-emit-mul-arm test-osc.pd ${hv[*]}; thumbv7em, no run: D16)"
+  "$BIN" render-emit-mul-arm "$PATCH" "$BUILD/pdlang_render_arm.o" "$BUILD/pdlang_render_arm.ll" "${hv[@]}" >/dev/null \
     || fail "arm emit failed"
   "$ARM_GCC" "${ARM_FLAGS[@]}" -o "$BUILD/pdlang_render_arm.elf" \
     "$HARNESS/pdlang_render_shim.c" "$BUILD/pdlang_render_arm.o" -lm \
@@ -349,7 +350,7 @@ build_candidates () {
   local c
   for c in "" -wasm -arm; do
     "$BIN" "render-emit-mul$c" "$PATCH" "$BUILD/O0/pdlang_render${c/-/_}.o" "$BUILD/O0/pdlang_render${c/-/_}.ll" \
-      -fcompat=hvcc -O0 >/dev/null || fail "-O0 emit (render-emit-mul$c) failed"
+      "${hv[@]}" -O0 >/dev/null || fail "-O0 emit (render-emit-mul$c) failed"
   done
 }
 
