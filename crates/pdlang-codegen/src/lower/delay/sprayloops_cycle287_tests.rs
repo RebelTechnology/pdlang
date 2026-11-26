@@ -2,7 +2,7 @@
 //!
 //! * the capped delay pool (`delay-pool-cap`): the compiled queue drops a schedule into a full pool and posts the
 //!   box's first drop, exactly as the queue's reference run does;
-//! * a `$0` delay-line name in the ROOT file is resolved in libpd / pdlang mode (hvcc mode keeps its refusal);
+//! * a `$0` delay-line name in the ROOT file is resolved, in every mode (hvcc mode refuses a `$1` one);
 //! * a signal table reader beside a delay line inside a sub-patch is order-free when no signal object writes a
 //!   table (with a signal table writer the pd modes refuse with Pd's order not modelled, hvcc mode with its per-graph
 //!   order refusal).
@@ -215,11 +215,11 @@ fn root_line(name: &str) -> String {
     )
 }
 
-/// A root `$0` delay-line name renders as the same patch with a plain name in the pd modes; hvcc mode keeps the
-/// refusal text.
+/// A root `$0` delay-line name renders as the same patch with a plain name in every mode (hvcc mode resolves it to
+/// hvcc's root `$0`); a root `$1` delay-line name keeps hvcc mode's refusal text.
 #[test]
-fn root_dollar_zero_delay_name_is_resolved_in_pd_modes() {
-    for mode in PD_MODES {
+fn root_dollar_zero_delay_name_is_resolved() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
         let (a, _) = render(&loaded(&root_line("\\$0x"), mode), 4096);
         let (b, _) = render(&loaded(&root_line("x"), mode), 4096);
         assert_eq!(a, b, "{:?}", mode);
@@ -243,9 +243,9 @@ fn root_dollar_zero_delay_name_is_resolved_in_pd_modes() {
             render(&p, 1024);
         }
     }
-    let e = refusal(&loaded(&root_line("\\$0x"), CompatMode::Hvcc));
+    let e = refusal(&loaded(&root_line("\\$1x"), CompatMode::Hvcc));
     assert!(
-        e.contains("delwrite~ (node 1) table name `\\$0x` contains `$`: dollar-argument names are not supported"),
+        e.contains("delwrite~ (node 1) table name `\\$1x` contains `$`: dollar-argument names are not supported"),
         "{}",
         e
     );

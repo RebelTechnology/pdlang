@@ -436,13 +436,14 @@ signal schedule (B-OP3 S5: hvcc runs a sub-graph at its own place in its parent'
 shape takes Pd's own DSP sort (d_ugen.c `ugen_done_graph` / `ugen_doit`), which pdlang already models per canvas
 (`pd_dsp_order`, `pd_dsp_order_tab`, `pd_writer_first`); where Pd's order is still not known, the pd-mode refusal says
 so and names no hvcc schedule. In hvcc mode every refusal below keeps its text, except the first two shapes, which hvcc mode
-compiles in an assumed order with a warning (below the table).
+compiles in an assumed order with a warning (below the table), and a signal send / receive / throw / catch beside a
+sub-patch delay line (section 13).
 
 | Refusal (hvcc mode, text unchanged) | libpd / pdlang mode now |
 |---|---|
 | `hv_order.rs` `hv_snap_order`: two run-time-queue `snapshot~`s in a nested patch whose hvcc order is not proven (hvcc mode: compiled, warned) | `pd_snap_order`: the plan order, as for a flat patch (a Pd `snapshot~` outputs when banged); 2+ `print~` in Pd's DSP order |
 | `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas (hvcc mode: compiled, warned), an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
-| `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object | lowered; the delay reads take `pd_writer_first`. A signal table WRITER (`tabwrite~` / `tabsend~`) beside it stays refused: "their relative order in Pd's DSP sort is not modelled" |
+| `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object (hvcc mode: a send / receive / throw / catch compiles, section 13) | lowered; the delay reads take `pd_writer_first`. A signal table WRITER (`tabwrite~` / `tabsend~`) beside it stays refused: "their relative order in Pd's DSP sort is not modelled" |
 | `delay.rs` `pd_writer_first`: "too many orders to check" (> 720 box outlet orders) | a box's outlets are walked in outlet order (below); the enumeration is kept only for a box whose ranks are missing |
 | `classes.rs` `check_sig_subpatch`: an order-dependent class inside a signal sub-patch | passes for `throw~` / `catch~` (`pd_reads`), `tabreceive~` (`tabsend_runs_first`), and `tabosc4~` / `tabplay~` when no signal table writer is in the patch; a `tabsend~` outside a reblocked canvas, and a `tabosc4~` / `tabplay~` beside a signal table writer, keep a pd-mode refusal naming Pd's sort |
 
@@ -510,3 +511,40 @@ sub-patch; lifting it also moves `lower/eval/tabsend_cycle240_tests.rs`).
 beside an `env~` (`control/build_queue.rs`, `QUEUE_SNAP_ENV_REFUSAL`, hvcc wording), `hv_dac_order` (3+ connections adding
 into one output channel, called from `lower/build.rs` in every mode), and the cross-canvas name rules of
 `sub_graph_reads` that `pd_reads` now overrides (no pd-mode text left).
+
+## 13. hvcc mode: a signal bus beside a sub-patch delay line, and a root-file `$0` delay-line name
+
+**The assumed order.** In hvcc mode a delay line inside a signal sub-patch takes hvcc's per-graph order (`hv_delay_seq`,
+`HvGraphs::before`); a signal send / receive / throw / catch anywhere in the patch no longer refuses it
+(`build_hv_mode`). Two orders are then combined without being proven together: the delay-line reads and writes run in
+their own graph's order, and each bus object in the order of its own model (`SendRecvPlan`: the root rules, or
+`sub_graph_reads` inside a sub-canvas). The bus object can only change what the delay lines compute, or the reverse, through
+a signal path, so:
+- a bus object that shares no path (any connection, either direction) with a delay-line object is order-free: no warning
+  (quadsine's unconnected `throw~` / `catch~`);
+- a bus object on the path of a delay-line object (feeding its writer, fed by its reader, or a loop through the bus) is
+  `coupled`: the plan compiles with ONE `unproven-signal-order` warning, placed at the first delay-line object of the
+  order, which names the coupled bus objects and the delay-line order taken (`delwrite~` (object 1), then `vd~` (object
+  3)). `-Werror=unproven-signal-order` refuses the patch, `-Wno-` silences it.
+- Where a bus object is itself a leaf that decides the delay-line order, `HvGraphs::before` still refuses with its own
+  cause (the kept / replaced status of that leaf is not modelled). A signal table object (`tabread~`, `tabwrite~`,
+  `tabosc4~`, ...) or an `expr~` beside a sub-patch delay line keeps the refusal text of section 12's table: only the bus
+  classes are measured. The pd modes are unchanged (Pd's DSP order, section 12).
+
+**`$0` in a root-file delay-line name.** hvcc's root graph is built with the args `[$0]` (PdParser.py `graph_from_file`:
+`__DOLLAR_ZERO` starts at 1000 and is incremented per graph file, so the root's is 1001) and a sub-canvas inherits its
+parent's args (`graph_from_canvas`), so `\$0-x` names one table, the same at the root and in its sub-patches. The front end
+(`pdtree.rs`, the `held` atoms of `DOLLAR_HELD` classes) now resolves a root-file delay-line name in hvcc mode when its only
+`$` form is `$0` (`only_dollar_zero`); `$1`, or `$0` beside `$1`, stays raw and the delay plan refuses it with its
+"dollar-argument names are not supported" text (`harness/corpus-errors.txt` rows `herr32_e_dollar`, `herr33_h4_dollar`).
+An abstraction's `\$0-x` was already resolved per instance: two instances keep two lines (`s6_guard_narrowed`).
+
+**Measured** (release builds, the loop's `.10km/evidence/cycle300-worker2-s5vdnra4/`):
+- probes `harness/testdata/hvorder-cycle300/probes/` p325a-h (`gen_probes.py`): a sub-patch `delwrite~` / `vd~` with
+  `catch~` feeding it and `throw~` fed by it, the same with `r~` / `s~`, the two creation orders of the bus objects and of
+  the delay-line objects, a feedback loop through `throw~` / `catch~`, quadsine's unconnected pair, and a `$0` line at
+  the root and in a sub-patch: `ci/probe.sh` every row inf dB vs hvcc, native and wasm.
+- quadsine (`ci/gate.sh plib --only quadsine`): `hvcc: compiles | pdlang: MATCH natH=MATCH descN=MATCH aN=inf aW=inf`,
+  gated in `harness/plib/gate-patches.txt`; `harness/blockers.py --mode hvcc`: compiles, no row.
+- irdiffs vs the base (default rows): hvcc mode `differing-outside-new=0` (only the 8 new probe rows, refused before);
+  libpd mode `differing=0`.

@@ -1965,6 +1965,30 @@ fn hv_arg_defaults(f: &PdFile) -> Option<Vec<String>> {
         .then(|| found.into_iter().map(|(_, d)| d).collect())
 }
 
+/// Whether every `$<digits>` of the raw token `raw` is `$0` (and it has at least one): the only `$` form hvcc mode
+/// resolves in a root-file delay-line name.
+fn only_dollar_zero(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    let mut any = false;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'$' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+            let mut j = i + 1;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if &raw[i + 1..j] != "0" {
+                return false;
+            }
+            any = true;
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    any
+}
+
 /// One `$` atom resolved as hvcc's `__resolve_object_args` does ([A16]), on the RAW token text:
 /// for each distinct `$(\d+)` found, every `\$m` is replaced by `vals[m]` (missing: `0`, or an `@hv_arg` default).
 /// `Ok(None)`: nothing to replace. Errors: the `$1` / `$10` prefix ambiguity (hvcc iterates a
@@ -2246,11 +2270,13 @@ impl Expander {
                 Some("array") => 3,
                 _ => r.atoms.len(),
             };
-            // Cycle 66 (B74 (b)): inside an inlined ABSTRACTION file a delay-line name is resolved like
-            // any arg (hvcc's rule, fm1-cycle65 [D6]): its `$0-x` names one table per instance, which
-            // the delay plan needs. The ROOT file keeps the hold in hvcc mode (its rows stay byte-identical); in
-            // libpd / pdlang mode the root's `$0` in a delay-line name is resolved like any other atom (Pd's `$0`
-            // is the canvas's, src/g_canvas.c `canvas_realizedollar`).
+            // Inside an inlined ABSTRACTION file a delay-line name is resolved like any arg (hvcc's rule,
+            // fm1-cycle65 [D6]): its `$0-x` names one table per instance, which the delay plan needs. In the ROOT
+            // file, hvcc mode resolves a delay-line name's `$0` to the root's value too (hvcc's root graph args are
+            // `[$0]`, PdParser.py `graph_from_file`; a sub-canvas inherits them, `graph_from_canvas`), but holds any
+            // other `$` form (`$1`, `$0` beside `$1`) so the delay plan refuses it with its own text. In libpd /
+            // pdlang mode the root's `$0` in a delay-line name is resolved like any other atom (Pd's `$0` is the
+            // canvas's, src/g_canvas.c `canvas_realizedollar`).
             let held = is_root
                 && !self.builtin_first
                 && sel == Some("obj")
@@ -2268,10 +2294,13 @@ impl Expander {
             // resolve the atoms (raw text), as hvcc
             let mut new_raw: Vec<Option<String>> = vec![None; r.atoms.len()];
             for (k, t) in r.atoms.iter().enumerate() {
-                if k < first_resolved || k >= last_resolved || (held && k > 4) {
+                if k < first_resolved || k >= last_resolved {
                     continue;
                 }
                 let tr = t.raw(src).into_owned();
+                if held && k > 4 && !only_dollar_zero(&tr) {
+                    continue;
+                }
                 match resolve_raw(&tr, &vals, hv_mode, sel != Some("restore")) {
                     Ok(Some(v)) => {
                         new_raw[k] = Some(v);
@@ -4063,7 +4092,28 @@ mod tests {
                 ("lib/root.pd", &format!("{}#X obj 0 0 f 3;\n", C)),
                 (
                     "held.pd",
-                    &format!("{}#X obj 0 0 print \\$0-x;\n#X obj 0 0 vd~ \\$1-a;\n", C),
+                    &format!(
+                        "{}#X obj 0 0 print \\$0-x;\n#X obj 0 0 vd~ \\$1-a;\n#X obj 0 0 delwrite~ \\$0-d 10;\n\
+                         #X obj 0 0 delread~ \\$0-\\$1 5;\n#N canvas 0 0 100 100 sub 0;\n#X obj 0 0 vd~ \\$0-d;\n\
+                         #X restore 0 0 pd sub;\n",
+                        C
+                    ),
+                ),
+                (
+                    "dlab.pd",
+                    &format!(
+                        "{}#X obj 0 0 inlet~;\n#X obj 0 0 delwrite~ \\$0-d 10;\n#X obj 0 0 delread~ \\$0-d 5;\n\
+                         #X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+                        C
+                    ),
+                ),
+                (
+                    "twodl.pd",
+                    &format!(
+                        "{}#X obj 0 0 osc~ 440;\n#X obj 0 0 dlab;\n#X obj 0 0 dlab;\n#X obj 0 0 delwrite~ \\$0-d 10;\n\
+                         #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n",
+                        C
+                    ),
                 ),
                 (
                     "plain.pd",
@@ -4097,18 +4147,38 @@ mod tests {
             "{}",
             e[0]
         );
-        // cycle 49: the print label resolves (root $0 = 1001), the delay-line name stays raw
+        // the print label resolves (root $0 = 1001), and so does a delay-line name's `$0`, at the root and in a
+        // sub-patch (it inherits the root's $0); a delay-line name with `$1` (alone or beside `$0`) stays raw
         let (p, i) = load(&d, "held.pd").unwrap();
-        assert_eq!(i.resolved_atoms, 1);
+        assert_eq!(i.resolved_atoms, 3);
+        for want in [
+            "print 1001-x",
+            "vd~ \\$1-a",
+            "delwrite~ 1001-d 10",
+            "delread~ \\$0-\\$1 5",
+            "vd~ 1001-d",
+        ] {
+            assert!(
+                names(&p).contains(&want.to_string()),
+                "{}: {:?}",
+                want,
+                names(&p)
+            );
+        }
+        // two instances of an abstraction using `\$0-d` keep two lines, apart from the root's own `\$0-d`
+        let (p, _) = load(&d, "twodl.pd").unwrap();
+        let mut writes: Vec<String> = names(&p)
+            .into_iter()
+            .filter(|n| n.starts_with("delwrite~"))
+            .collect();
+        writes.sort();
+        writes.dedup();
+        assert_eq!(writes.len(), 3, "{:?}", names(&p));
         assert!(
-            names(&p).contains(&"print 1001-x".to_string()),
+            writes.contains(&"delwrite~ 1001-d 10".to_string())
+                && writes.iter().all(|w| !w.contains('$')),
             "{:?}",
-            names(&p)
-        );
-        assert!(
-            names(&p).contains(&"vd~ \\$1-a".to_string()),
-            "{:?}",
-            names(&p)
+            writes
         );
         {
             let f = "plain.pd";
@@ -5223,7 +5293,28 @@ mod tests {
         );
         // Cycle 73 (w1-fm9) kept ONE corpus row to be refused BY the loader (corpus-errors e73a_array_graph_in_pd_sub).
         // Cycle 101 (B-OP7 (d)) retired it: that patch now loads, lowers and matches hvcc (its array graph nested in a
-        // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more.
+        // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more, except the
+        // probes of a root-file `$0` delay-line name, which hvcc mode now resolves (each swept against hvcc).
+        const S6_RESOLVED_CARRIERS: &[&str] = &["p325g_dollar_root.pd", "p325h_dollar_sub.pd"];
+        let mut s6_pinned: Vec<&str> = S6_RESOLVED_CARRIERS
+            .iter()
+            .copied()
+            .filter(|c| {
+                s6_resolved_only
+                    .iter()
+                    .any(|s| s.contains(&format!("/{} [", c)))
+            })
+            .collect();
+        s6_pinned.sort_unstable();
+        assert_eq!(
+            s6_pinned, S6_RESOLVED_CARRIERS,
+            "a pinned root `$0` delay-name probe no longer resolves"
+        );
+        s6_resolved_only.retain(|s| {
+            !S6_RESOLVED_CARRIERS
+                .iter()
+                .any(|c| s.contains(&format!("/{} [", c)))
+        });
         assert_eq!(
             (
                 in_corpora(&s6_loaded),

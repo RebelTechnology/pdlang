@@ -65,16 +65,22 @@ fn hv_order_cross_coupled() {
     assert!(matches!(seq[2], DelOp::Write(_)) && matches!(seq[3], DelOp::Write(_)));
 }
 
-/// A delay line in a sub-patch AND a signal send in the patch: refused with the cycle-66 cause;
-/// the S5 check no longer refuses the delay classes themselves, still `s~` inside a sub-patch.
+/// A delay line in a sub-patch AND a signal send in the patch: an unconnected `s~` builds (it shares no signal path
+/// with the delay line); a signal table writer is refused with the cycle-66 cause. The S5 check no longer refuses the
+/// delay classes themselves, still `s~` inside a sub-patch.
 #[test]
 fn hv_mode_refusals() {
     let mixed = SUB_READ_FIRST.replace(
         "#X obj 10 90 dac~;\n",
         "#X obj 10 90 dac~;\n#X obj 200 10 s~ q;\n",
     );
-    let e = DelayPlan::build(&parse(&mixed)).expect_err("refused");
-    assert!(e.contains("cycle 66") && e.contains("s~"), "{}", e);
+    assert!(DelayPlan::build(&parse(&mixed)).is_ok());
+    let table = SUB_READ_FIRST.replace(
+        "#X obj 10 90 dac~;\n",
+        "#X obj 10 90 dac~;\n#X obj 200 10 tabwrite~ q;\n",
+    );
+    let e = DelayPlan::build(&parse(&table)).expect_err("refused");
+    assert!(e.contains("cycle 66") && e.contains("tabwrite~"), "{}", e);
     assert!(pdlang_control::control::check_sig_subpatch(&parse(SUB_READ_FIRST)).is_ok());
     // Cycle 71: `s~` inside a sub-patch passes the S5 check (SendRecvPlan::sub_graph_reads orders it);
     // `throw~` keeps the order-class refusal.
