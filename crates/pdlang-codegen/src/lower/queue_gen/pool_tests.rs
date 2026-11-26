@@ -107,6 +107,12 @@ fn capped_pool_ir_is_the_same_at_two_slot_counts() {
     let (m40, _) = module(&ctx, &plan(40, false));
     let (m200, _) = module(&ctx, &plan(200, false));
     assert_eq!(instructions(&m40), instructions(&m200));
+    // and the optimiser may not unroll the pool loops by a factor of the trip count
+    let text = m1k.print_to_string().to_string();
+    assert!(
+        text.contains("!\"llvm.loop.unroll.disable\""),
+        "the pool loops carry no unroll.disable"
+    );
 }
 
 /// The pool's run: the JIT'd functions on one queue block.
