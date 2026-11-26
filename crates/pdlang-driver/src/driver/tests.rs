@@ -2520,7 +2520,8 @@ fn werror_fails_the_compile_and_wno_error_keeps_a_warning() {
 }
 
 /// hvcc mode: connected `s~` of two names in one sub-patch compile in the order pdlang assumes, with the
-/// `unproven-signal-order` warning on the sub-patch's box (`<file>: warning:`, by node number); `-Werror=` of it
+/// `unproven-signal-order` warning at the sub-patch's `s~` box (its line and column, the box's sub-patch path in a
+/// note); `-Werror=` of it
 /// refuses the patch, `-Wno-` of it silences it, and the pd modes do not warn.
 #[test]
 fn an_unproven_signal_order_is_a_named_warning_on_the_sub_patch_box() {
@@ -2531,15 +2532,24 @@ fn an_unproven_signal_order_is_a_named_warning_on_the_sub_patch_box() {
                            #X restore 10 10 pd sends;\n#X obj 10 40 dac~;\n#X connect 0 0 1 0;\n";
     let d = Dir::new("unprovenorder");
     d.write("w_order.pd", W_ORDER);
-    let want = "w_order.pd: warning: s~ (node 1048577): a sub-patch holds connected signal sends of 2 names, whose \
+    let want = "w_order.pd:4:14: warning: s~ (object 1): a sub-patch holds connected signal sends of 2 names, whose \
                 order in hvcc's schedule is not proven; pdlang assumes hvcc writes them in the order their names \
-                first appear (`a` (node 1048577), then `b` (node 1048579)), so a signal receive's value may differ \
+                first appear (`a` (object 1), then `b` (object 3)), so a signal receive's value may differ \
                 from hvcc's by one block";
+    let note = "object 1 is [s~ a] at canvas position (10, 40) in the sub-patch [pd sends]";
     let (rc, out, err) = drive_in(&d, &["-fcompat=hvcc", "w_order.pd", "-o", "w.o"]);
     assert_eq!((rc, out.as_str()), (0, ""), "{}", err);
     assert_eq!(
         joined(&err),
-        vec![format!("{} [-Wunproven-signal-order]", want)]
+        vec![format!("{} [-Wunproven-signal-order] {}", want, note)]
+    );
+    // The box's line, a caret under its class.
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(
+        lines[1..3],
+        ["#X obj 10 40 s~ a;", "             ^"],
+        "{}",
+        err
     );
     assert!(d.0.join("w.o").exists());
     let (rc, _, err) = drive_in(
@@ -2556,8 +2566,9 @@ fn an_unproven_signal_order_is_a_named_warning_on_the_sub_patch_box() {
     assert_eq!(
         joined(&err),
         vec![format!(
-            "{} [-Werror,-Wunproven-signal-order]",
-            want.replace(": warning: ", ": error: ")
+            "{} [-Werror,-Wunproven-signal-order] {}",
+            want.replace(": warning: ", ": error: "),
+            note
         )]
     );
     assert!(!d.0.join("e.o").exists());
@@ -2903,7 +2914,7 @@ fn an_embedded_read_fills_the_table_from_the_file() {
             assert_eq!(
                 joined(&err),
                 vec![
-                    "row/p317_play.pd: warning: `soundfiler` (node 2): embedding 'row/../snd/m16.wav' (1000 \
+                    "row/p317_play.pd:4:14: warning: `soundfiler` (object 2): embedding 'row/../snd/m16.wav' (1000 \
                      frames, 1 channels, 4000 bytes in the object) for table 't' [-Wsoundfile-embedded]"
                         .to_string()
                 ],
@@ -2975,7 +2986,7 @@ fn without_embedding_the_soundfiler_refusal_is_unchanged() {
     assert_eq!(plain.0, EXIT_ERROR);
     // Today's first refusal of this probe (the static schedule's, before the soundfiler's).
     assert!(
-        plain.2.starts_with("row/p317_play.pd: error: ") && !plain.2.contains("embed"),
+        plain.2.starts_with("row/p317_play.pd:6:15: error: ") && !plain.2.contains("embed"),
         "{}",
         plain.2
     );
