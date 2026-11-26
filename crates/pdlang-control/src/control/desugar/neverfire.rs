@@ -31,6 +31,7 @@
 //! the patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
 
 use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
+use crate::control::samplerate::PD_SAMPLERATE;
 use crate::control::warn;
 
 /// The classes that never send on a headless device, whatever reaches them.
@@ -122,8 +123,10 @@ pub(crate) const PURE: &[&str] = &[
 const PURE_ANALYSERS: &[&str] = &["env~", "sigmund~", "bonk~"];
 
 /// The classes that act only when a message reaches them beyond [`PURE`]: dead when every input is dead, never part
-/// of a display chain (they print, send, set a value or query Pd). The file and table writers (`soundfiler`,
-/// `tabwrite~`, ...) are not listed: they stay live and keep their own refusals.
+/// of a display chain (they print, send, set a value or query Pd). `samplerate~` outputs only on a bang
+/// (`src/d_ugen.c` `samplerate_tilde_bang`); the desugared patch spells it [`PD_SAMPLERATE`]. The file and table
+/// writers (`soundfiler`, `tabwrite`, ...) are not listed: they stay live and keep their own refusals; `tabwrite~` has
+/// its own rule ([`dead_tabwrite`]).
 const REACTIVE: &[&str] = &[
     "print",
     "s",
@@ -133,6 +136,8 @@ const REACTIVE: &[&str] = &[
     "pdcontrol",
     "inlet",
     "outlet",
+    "samplerate~",
+    PD_SAMPLERATE,
 ];
 
 /// Why a source never sends, for its warning.
@@ -257,8 +262,14 @@ fn refused(p: &Patch, n: &Node) -> bool {
     super::super::classes::check_node_class(p, n, true, false).is_err()
 }
 
-/// The chains of `members` worth dropping: some connection touches the chain and some member is refused.
-fn droppable(p: &Patch, members: &HashSet<usize>) -> Vec<Vec<usize>> {
+/// The chains of `members` worth dropping: some connection touches the chain and some member is refused, or, with
+/// `tables` (the dead chains), a member is a table writer the table model refuses ([`table_writer`]).
+fn droppable(p: &Patch, members: &HashSet<usize>, tables: bool) -> Vec<Vec<usize>> {
+    let names = if tables {
+        table_names(p)
+    } else {
+        HashSet::new()
+    };
     chains(p, members)
         .into_iter()
         .filter(|c| {
@@ -266,7 +277,12 @@ fn droppable(p: &Patch, members: &HashSet<usize>) -> Vec<Vec<usize>> {
                 .iter()
                 .any(|e| c.contains(&e.src_node) || c.contains(&e.dst_node))
         })
-        .filter(|c| c.iter().any(|&i| p.node(i).is_some_and(|n| refused(p, n))))
+        .filter(|c| {
+            c.iter().any(|&i| {
+                p.node(i)
+                    .is_some_and(|n| refused(p, n) || (tables && table_writer(n, &names)))
+            })
+        })
         .collect()
 }
 
@@ -307,11 +323,36 @@ fn dead_boxes(p: &Patch, sources: &[(usize, String)]) -> HashSet<usize> {
         let grown: Vec<usize> = p
             .nodes
             .iter()
-            .filter(|n| !dead.contains(&n.index) && reactive(n))
+            .filter(|n| !dead.contains(&n.index))
             .filter(|n| {
-                incoming
-                    .get(&n.index)
-                    .is_some_and(|srcs| srcs.iter().all(|s| dead.contains(s)))
+                (reactive(n)
+                    && incoming
+                        .get(&n.index)
+                        .is_some_and(|srcs| srcs.iter().all(|s| dead.contains(s))))
+                    || dead_tabwrite(p, n, &dead)
+            })
+            .map(|n| n.index)
+            .collect();
+        if grown.is_empty() {
+            break;
+        }
+        dead.extend(grown);
+    }
+    // The signal boxes whose every output reaches a dead box (a dead `tabwrite~`'s signal inlet, or a signal box taken
+    // already): nothing they compute is heard or written. `noise~` stays: Pd seeds each one by its creation order.
+    loop {
+        let grown: Vec<usize> = p
+            .nodes
+            .iter()
+            .filter(|n| {
+                !dead.contains(&n.index)
+                    && n.kind == NodeKind::Object
+                    && n.name.ends_with('~')
+                    && n.name != "noise~"
+            })
+            .filter(|n| {
+                let mut outs = p.edges.iter().filter(|e| e.src_node == n.index).peekable();
+                outs.peek().is_some() && outs.all(|e| dead.contains(&e.dst_node))
             })
             .map(|n| n.index)
             .collect();
@@ -320,6 +361,50 @@ fn dead_boxes(p: &Patch, sources: &[(usize, String)]) -> HashSet<usize> {
         }
         dead.extend(grown);
     }
+}
+
+/// Is `n` a `tabwrite~` none of whose messages can fire: at least one message reaches it and every one comes from a
+/// box of `dead`? Its signal input does not count: Pd's `tabwrite~` starts idle and writes only after a `bang` or
+/// `start` (`src/d_array.c` `tabwrite_tilde_new`, `tabwrite_tilde_perform`), so it never writes.
+fn dead_tabwrite(p: &Patch, n: &Node, dead: &HashSet<usize>) -> bool {
+    if n.kind != NodeKind::Object || n.name != "tabwrite~" {
+        return false;
+    }
+    let mut msgs = p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index)
+        .filter(|e| p.node(e.src_node).is_none_or(crate::control::tabw_ctl_src))
+        .peekable();
+    msgs.peek().is_some() && msgs.all(|e| dead.contains(&e.src_node))
+}
+
+/// The table names of `p`: its `#X array` declarations and `table` boxes.
+fn table_names(p: &Patch) -> HashSet<&str> {
+    let mut out: HashSet<&str> = p
+        .arrays
+        .iter()
+        .filter_map(|a| a.name.split(' ').next())
+        .collect();
+    for n in p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "table")
+    {
+        if let Some(Arg::Sym(s)) = n.args.first() {
+            out.insert(s.as_str());
+        }
+    }
+    out
+}
+
+/// Is `n` a box of a dead chain that the table model, not the class check, would refuse: a `tabwrite~` (a writer of
+/// its table) or a send to a table name (a message that writes or resizes the table at run time)?
+fn table_writer(n: &Node, tables: &HashSet<&str>) -> bool {
+    n.kind == NodeKind::Object
+        && (n.name == "tabwrite~"
+            || (matches!(n.name.as_str(), "s" | "send")
+                && matches!(n.args.first(), Some(Arg::Sym(s)) if tables.contains(s.as_str()))))
 }
 
 /// [`never_fires`]'s chains dropped from `p`, each with its warning.
@@ -331,7 +416,7 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
     let dead = dead_boxes(&p, &sources);
     let why: HashMap<usize, &String> = sources.iter().map(|(i, w)| (*i, w)).collect();
     let mut drop: HashSet<usize> = HashSet::new();
-    for c in droppable(&p, &dead) {
+    for c in droppable(&p, &dead, true) {
         let Some(&first) = c.iter().find(|i| why.contains_key(i)) else {
             continue;
         };
@@ -339,6 +424,25 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
             .node(first)
             .or_else(|| p.node(first))
             .expect("a node");
+        // A `tabwrite~` the chain holds is named: it is dropped although its signal input is live.
+        let writers: Vec<String> = c
+            .iter()
+            .filter(|&&i| {
+                p.node(i)
+                    .is_some_and(|w| w.kind == NodeKind::Object && w.name == "tabwrite~")
+            })
+            .map(|i| format!("`tabwrite~` (node {})", i))
+            .collect();
+        let words = chain_words(c.len());
+        let words = if writers.is_empty() {
+            words
+        } else {
+            format!(
+                "{} (with {}, which no message starts: it never writes) is",
+                words.trim_end_matches(" is"),
+                writers.join(", ")
+            )
+        };
         warn::emit(Warning::new(
             warn::NEVER_FIRES,
             Some(first),
@@ -346,8 +450,7 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
                 n,
                 &format!(
                     "{}, nor does a box fed only by boxes that never send: {} dropped",
-                    why[&first],
-                    chain_words(c.len())
+                    why[&first], words
                 ),
             ),
         ));
@@ -378,7 +481,7 @@ fn drop_display_chains(mut p: Patch) -> Patch {
         disp.retain(|i| !leaks.contains(i));
     }
     let mut drop: HashSet<usize> = HashSet::new();
-    for c in droppable(&p, &disp) {
+    for c in droppable(&p, &disp, false) {
         // An atom box a live box feeds keeps its refusal (its in-patch behaviour is not lowered): the chain needs a
         // refused box of another kind.
         let Some(n) = c

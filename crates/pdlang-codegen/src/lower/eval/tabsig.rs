@@ -4140,6 +4140,31 @@ pub(in crate::lower) fn tabrecv_block<'a>(
     }
 }
 
+/// The region canvas node `i` runs in: the nearest canvas from `i`'s own up its recorded owner chain that holds a
+/// `block~` or `switch~`, when that box makes a region (`unit/region.rs` `shape_of`). `None` for a node outside every
+/// region, or whose chain the front end did not record.
+pub(in crate::lower) fn region_canvas(patch: &Patch, i: usize) -> Option<usize> {
+    use crate::lower::unit::region;
+    let mut c = region::canvas_of(i);
+    for _ in 0..64 {
+        if c == 0 {
+            return None;
+        }
+        if let Some(b) = patch.nodes.iter().find(|b| {
+            b.kind == NodeKind::Object
+                && matches!(b.name.as_str(), "block~" | "switch~")
+                && region::canvas_of(b.index) == c
+        }) {
+            return region::shape_of(patch, b).map(|_| c);
+        }
+        match patch.canvases.get(&c) {
+            Some((parent, _)) if *parent != c => c = *parent,
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// A `tabreceive~`'s table: its load-time points, the node of the `tabsend~` that writes it, if one, and the message-driven
 /// `tabwrite~` that writes it, if one (its slot, [`WriterSlot`]); never both writers ([`pd_tabrecv`]).
 type RecvTable = (Rc<[f32]>, Option<usize>, WriterSlot);
@@ -4268,11 +4293,12 @@ pub(in crate::lower) fn pd_tabrecv(
     if let Some(s) = senders.first() {
         // Pd's `tabsend~` stores `min(N, points)` points at each run of its own canvas and a `tabreceive~` copies
         // `min(N', points)` at each run of its own, in the order of the whole patch's DSP sort. Only a sender and a
-        // receiver of one canvas (one block length, one run, one sort) are built across a block length other than 64.
+        // receiver of one region (one block length, one run, one sort: a plain sub-patch below the region's canvas runs
+        // as one box of its parent's chain) are built across a block length other than 64.
         let sender_block = tabrecv_block(patch, s);
-        let same_canvas = crate::lower::unit::region::canvas_of(s.index)
-            == crate::lower::unit::region::canvas_of(src.index);
-        if sender_block.ok() != Some(block) || (block != 64 && !same_canvas) {
+        let same_region = region_canvas(patch, s.index)
+            .is_some_and(|c| Some(c) == region_canvas(patch, src.index));
+        if sender_block.ok() != Some(block) || (block != 64 && !same_region) {
             return Err(refuse(
                 src,
                 &format!(

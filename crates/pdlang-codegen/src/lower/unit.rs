@@ -376,7 +376,9 @@ pub(in crate::lower) fn build_plan(
                     .filter(|&j| owner(j) == Some(ui))
                     .map(|j| (nodes[j], classes[j], inputs[j].as_slice()))
                     .collect();
-                let plan = inner_plan(patch, &members, &trees, (float, sh.n))?;
+                // The rings' stores are roots of the inner cut's last segment beside the outlets' trees.
+                let sinks: Vec<&Signal> = trees.iter().chain(rings.iter().map(|r| &r.1)).collect();
+                let plan = inner_plan(patch, &members, &sinks, (float, sh.n))?;
                 Some(region::Body::new(&sh, trees, plan, rings))
             }
             _ => None,
@@ -605,12 +607,12 @@ fn segment(
 }
 
 /// The cut of the units inside one reblocked canvas (`members`: each unit's node, class and input signals), whose sinks
-/// are the canvas's `outlet~` trees `trees`, over `n` samples with kernels of `float`: `None` for a canvas without a
-/// unit, which its own per-sample loop evaluates whole.
+/// are the canvas's `outlet~` trees and its rings' stores (`sinks`, in that order), over `n` samples with kernels of
+/// `float`: `None` for a canvas without a unit, which its own per-sample loop evaluates whole.
 fn inner_plan(
     patch: &Patch,
     members: &[(usize, Option<UnitClass>, &[Signal])],
-    trees: &[Signal],
+    sinks: &[&Signal],
     (float, n): (KernelFloat, usize),
 ) -> Result<Option<UnitPlan>, String> {
     if members.is_empty() {
@@ -634,8 +636,7 @@ fn inner_plan(
         n_out += class.n_out;
     }
     let ins: Vec<&[Signal]> = members.iter().map(|m| m.2).collect();
-    let sinks: Vec<&Signal> = trees.iter().collect();
-    let (segs, n_taps) = segment(patch, &mut units, &ins, &sinks, &[])?;
+    let (segs, n_taps) = segment(patch, &mut units, &ins, sinks, &[])?;
     let scratch_words = units
         .iter()
         .map(|u| {
