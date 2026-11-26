@@ -38,6 +38,7 @@ fn module<'c>(
         sym_prefix: "",
         text_line_cap: 64,
         max_pending_messages: 64,
+        host_receives: None,
     };
     match build(ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
         Ok((m, _)) => m,
@@ -702,6 +703,7 @@ fn hvcc_ir(text: &str, precision: Precision) -> Result<String, ()> {
         sym_prefix: "",
         text_line_cap: 64,
         max_pending_messages: 64,
+        host_receives: None,
     };
     build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) })
         .map(|(m, _)| m.print_to_string().to_string())

@@ -1072,7 +1072,9 @@ fn bq_recv_refusals(
             let nm = qbus_name(n)?;
             // A receive that no `s` / `;` sends to and that is no host receiver is refused: a host or run-time input pdlang
             // cannot prove away (D102). One with NO outgoing connection is no receiver in hvcc at all (quotes HR03: removed), so
-            // it cannot do anything, whoever sends to it: it is accepted as inert (the old text blamed host input for it).
+            // it cannot do anything, whoever sends to it: it is accepted as inert (the old text blamed host input for it). A
+            // receive the build does not expose to the host comes here with its connections removed
+            // (`without_unexposed_recvs`).
             if !senders.contains(&nm)
                 && !host_names.contains(&nm)
                 && p.edges.iter().any(|e| e.src_node == n.index)

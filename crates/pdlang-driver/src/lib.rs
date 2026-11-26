@@ -59,6 +59,7 @@ pub fn main_entry() -> ExitCode {
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
      [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
+     [--host-receive=<name>[,<name>...]]... [--host-receive-all] \
      [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
      [--ext-path=<dir>]... [-march=<cpu>] [-mcpu=<cpu>]\n\
      \x20      pdlang --version\n\
@@ -195,10 +196,19 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            // The receives exposed to the host: the public driver's rule (`--host-receive`, `--host-receive-all`).
+            let (rest, host_recv) = match split_host_receive(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
+            let exposed = host_recv.public();
             let Some(pd) = rest.get(3) else {
                 eprintln!(
                     "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
-                     [--max-pending-messages=<n>] [--all]"
+                     [--max-pending-messages=<n>] [--host-receive=<name>[,<name>...]] [--host-receive-all] [--all]"
                 );
                 return EXIT_USAGE;
             };
@@ -226,11 +236,22 @@ fn dev(raw_args: &[String]) -> u8 {
             };
             patch.random_seeds = seeds;
             patch.compat = compat;
+            // A receive that is not exposed and has no sender never fires: it is diagnosed unconnected, as the compile
+            // lowers it (its warning on standard error).
+            let (patch, unexposed) =
+                pdlang_control::control::with_host_receives(exposed.clone(), || {
+                    pdlang_control::control::without_unexposed_recvs(&patch)
+                });
+            unexposed
+                .into_iter()
+                .for_each(pdlang_control::control::warn::emit);
             // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
                 for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
                     pdlang_control::control::with_max_pending_messages(pool_cap, || {
-                        pdlang_codegen::lower::queue_refusal_census(&patch)
+                        pdlang_control::control::with_host_receives(exposed.clone(), || {
+                            pdlang_codegen::lower::queue_refusal_census(&patch)
+                        })
                     })
                 }) {
                     println!("{}", l);
@@ -239,7 +260,9 @@ fn dev(raw_args: &[String]) -> u8 {
             }
             match pdlang_control::control::with_text_line_cap(text_line_cap, || {
                 pdlang_control::control::with_max_pending_messages(pool_cap, || {
-                    pdlang_codegen::lower::queue_diag(&patch)
+                    pdlang_control::control::with_host_receives(exposed, || {
+                        pdlang_codegen::lower::queue_diag(&patch)
+                    })
                 })
             }) {
                 Ok(s) => {
@@ -348,6 +371,16 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--host-receive=<names>` / `--host-receive-all`, anywhere in the argv. Unlike the public driver, the render commands
+    // expose every connected receive unless a `--host-receive` lists names: the harness's rows measure that rule.
+    let (args, host_recv) = match split_host_receive(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
+    let host_receives = host_recv.render();
     // `--ext-path=<dir>` / `--ext-path <dir>`, anywhere in the argv, as the public driver.
     let (args, ext_path) = match split_ext_path(&args) {
         Ok(v) => v,
@@ -411,6 +444,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         text_line_cap,
         // The pd-mode delay pool cap: `--max-pending-messages` (`split_max_pending_messages`).
         max_pending_messages,
+        host_receives: host_receives.as_deref(),
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
@@ -519,6 +553,46 @@ fn split_max_pending_messages(args: &[String]) -> Result<(Vec<String>, u32), Str
         }
     }
     Ok((out, cap))
+}
+
+/// The host-receive options of a `render-emit-*` / `dev` argv: the `--host-receive=<name>[,<name>...]` names in order and
+/// whether `--host-receive-all` was given.
+struct HostRecvArgs {
+    names: Vec<String>,
+    all: bool,
+}
+
+impl HostRecvArgs {
+    /// The exposure the render commands build with: every connected receive (their default and `--host-receive-all`), only
+    /// the names given (and the receives exposed either way) when there is a `--host-receive` and no `--host-receive-all`.
+    fn render(&self) -> Option<Vec<String>> {
+        (!self.all && !self.names.is_empty()).then(|| self.names.clone())
+    }
+
+    /// The exposure the public driver's rule gives (`dev queue-diag`): only the names given, every receive with
+    /// `--host-receive-all`.
+    fn public(&self) -> Option<Vec<String>> {
+        (!self.all).then(|| self.names.clone())
+    }
+}
+
+/// Strip every `--host-receive=<names>` and `--host-receive-all` from the argv. An empty name is a usage error.
+fn split_host_receive(args: &[String]) -> Result<(Vec<String>, HostRecvArgs), String> {
+    let mut out = Vec::new();
+    let mut h = HostRecvArgs {
+        names: Vec::new(),
+        all: false,
+    };
+    for a in args {
+        if a == "--host-receive-all" {
+            h.all = true;
+        } else if let Some(v) = a.strip_prefix("--host-receive=") {
+            h.names.extend(driver::opts::host_receive_names(v)?);
+        } else {
+            out.push(a.clone());
+        }
+    }
+    Ok((out, h))
 }
 
 /// Strip every `--embed-file=<file>`, `-fembed-files` and `-fno-embed-files` from the argv (the last of the two flags
@@ -911,5 +985,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(rc, 14);
         assert!(!exists);
+    }
+
+    /// `--host-receive=<names>` (repeatable, comma lists) and `--host-receive-all` are stripped anywhere; an empty name is
+    /// a usage error. The render commands expose every receive unless a `--host-receive` lists names; `dev queue-diag` takes
+    /// the public driver's rule (only the names listed).
+    #[test]
+    fn host_receive_flags_are_stripped_from_render_argv() {
+        let a = argv(&[
+            "render-emit-ctx",
+            "--host-receive=a,b",
+            "x.pd",
+            "y.o",
+            "--host-receive=c",
+        ]);
+        let (rest, h) = split_host_receive(&a).unwrap();
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(h.names, vec!["a", "b", "c"]);
+        assert_eq!(h.render(), Some(vec!["a".into(), "b".into(), "c".into()]));
+        let (_, h) =
+            split_host_receive(&argv(&["--host-receive=a", "--host-receive-all"])).unwrap();
+        assert_eq!((h.render(), h.public()), (None, None));
+        let (_, h) = split_host_receive(&argv(&["render-emit-ctx", "x.pd"])).unwrap();
+        assert_eq!((h.render(), h.public()), (None, Some(Vec::new())));
+        for bad in [
+            "--host-receive=",
+            "--host-receive=a,,b",
+            "--host-receive=a,",
+        ] {
+            assert!(split_host_receive(&argv(&[bad])).is_err(), "{}", bad);
+            assert_eq!(
+                run(&argv(&["render-emit-ctx", "x.pd", "y.o", bad])),
+                EXIT_USAGE,
+                "{}",
+                bad
+            );
+        }
+    }
+
+    /// The render commands keep exposing every connected receive by default: a `[r pin]` nothing sends to is a
+    /// `pdlang_send_message` target with no flag, the same module with `--host-receive-all`; a `--host-receive` that does not
+    /// name it leaves it out.
+    #[test]
+    fn render_emit_exposes_every_receive_by_default() {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_hostrecv_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pd = dir.join("p.pd");
+        std::fs::write(
+            &pd,
+            "#N canvas 0 0 450 300 12;\n#X obj 30 30 r pin;\n#X obj 30 60 print got;\n#X obj 200 30 osc~ 440;\n\
+             #X obj 200 80 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+        )
+        .unwrap();
+        let ll = |flags: &[&str]| -> String {
+            let o = dir.join("x.o");
+            let l = dir.join("x.ll");
+            let mut a = vec![
+                "render-emit-ctx",
+                pd.to_str().unwrap(),
+                o.to_str().unwrap(),
+                l.to_str().unwrap(),
+            ];
+            a.extend_from_slice(flags);
+            assert_eq!(run(&argv(&a)), 0, "{:?}", flags);
+            std::fs::read_to_string(&l).unwrap()
+        };
+        let hash = format!(
+            "icmp eq i32 %1, {}",
+            pdlang_control::control::hv_hash_str("pin") as i32
+        );
+        let plain = ll(&[]);
+        let all = ll(&["--host-receive-all"]);
+        let other = ll(&["--host-receive=other"]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(plain.contains("@pdlang_send_message(") && plain.contains(&hash));
+        assert_eq!(plain, all);
+        assert!(!other.contains(&hash));
     }
 }

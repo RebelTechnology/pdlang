@@ -529,6 +529,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         sym_prefix: &o.sym_prefix,
         text_line_cap: o.text_line_cap,
         max_pending_messages: o.max_pending_messages,
+        // The public driver exposes only the receives the user names (`--host-receive`), all with `--host-receive-all`.
+        host_receives: (!o.host_receive_all).then_some(o.host_receives.as_slice()),
     };
     let ctx = Context::create();
     // The load's warnings (a dropped `#X connect`) and whether the lowering's node numbers are the root canvas's

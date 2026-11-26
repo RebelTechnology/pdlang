@@ -661,7 +661,10 @@ no effect without input, of a class pdlang does not lower (an `openpanel`, a `ke
 the `did you mean` note. `host-symbol-receive`: a `symbolatom` or `listbox` with no incoming connection whose receive name
 nothing in the patch sends to never outputs, because the host sends floats and bangs only. A number box, toggle, bang or
 slider whose receive name has no sender in the patch is not warned about: it is a host receiver, set by `pdlang_send_message`
-and listed by `pdlang_param_info`. Each obeys `-Wno-<name>` and `-Werror=<name>`; under `-Werror=dropped-box` or
+and listed by `pdlang_param_info`. A plain `[r NAME]` is a host receiver only when you name it, `--host-receive=NAME` (or
+every one with `--host-receive-all`, as hvcc and libpd do); a connected one that nothing in the patch sends to and that you do
+not name never fires and is warned, `unexposed-receive`, with the flag that exposes it in the text; a `--host-receive` name no
+receive uses is `unused-host-receive`. Each obeys `-Wno-<name>` and `-Werror=<name>`; under `-Werror=dropped-box` or
 `-Werror=dropped-unknown-class` the box is the error it was.
 
 Two more drop a whole chain of boxes, in libpd and pdlang mode, when it holds a box pdlang does not lower; one warning names
