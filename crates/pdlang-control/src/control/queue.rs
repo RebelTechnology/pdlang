@@ -544,7 +544,7 @@ pub const THR_FIRED: u32 = 7;
 pub(crate) const THR_CELLS: u32 = 8;
 
 /// One `__delay` (libs/pd/delay.pd, pipe.pd, metro.pd), in creation order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct QDelay {
     /// The user's object it belongs to (diagnostics / docs).
     pub(crate) origin: usize,

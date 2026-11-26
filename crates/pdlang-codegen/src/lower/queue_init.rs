@@ -1,9 +1,10 @@
 //! The run-time queue's ctx layout, init, `env~` / `snapshot~` kernels and the host send.
 
 use super::{
-    build_fp_binop_intrinsic, build_queue_fns, libm_call_f32, load_f64, ms2samples_ir, store_f64,
-    AddressSpace, BasicTypeEnum, Builder, Context, FloatValue, FunctionValue, IntPredicate,
-    IntValue, Linkage, Module, PointerValue, SendRecvPlan, StateAlloc,
+    build_fp_binop_intrinsic, build_queue_fns, counted_loop, libm_call_f32, load_f64,
+    ms2samples_ir, pd_pool_reset, store_f64, AddressSpace, BasicTypeEnum, Builder, Context,
+    FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module, PointerValue, SendRecvPlan,
+    StateAlloc,
 };
 use inkwell::values::{BasicValue, BasicValueEnum};
 
@@ -69,6 +70,14 @@ pub(super) struct QLayout {
     /// Cycle 122 (B115 part 2a, pd mode): the last node `pdlang_q_ins` linked in while it is still pending (-1 =
     /// none), the scratch word `dummy`; equal to `words` in hvcc mode.
     pub(super) hint: usize,
+    /// libpd / pdlang mode: the first word of the delay pools' used-slot bitmaps ([`um_word`]); equal to `words`
+    /// in hvcc mode (no bitmaps).
+    pub(super) um: usize,
+    /// libpd / pdlang mode: the first of the `n` node words that each hold the pool slot its node was scheduled
+    /// into ([`super::pd_pool_release`]); equal to `words` in hvcc mode and without a delay.
+    pub(super) ns: usize,
+    /// libpd / pdlang mode with a delay: the bitmaps and the node -> slot words exist.
+    pub(super) pooled: bool,
     pub(super) words: usize,
     /// Cycle 123 (B115 part 2b-i, [`pdlang_control::control::QueuePlan::sclock`]): pdlang mode's sample clock rule; `None` in
     /// hvcc and libpd mode (see [`qt_ty`]).
@@ -131,6 +140,23 @@ pub(super) fn sl_word(
 ) -> usize {
     debug_assert!(s < q.delays[d].slots as usize);
     lay.sl + pdlang_control::control::delay_slot_base(&q.delays, d) + s
+}
+
+/// The words of a pd-mode pool's used-slot bitmap: one bit per slot, 32 per word.
+pub(super) fn pool_um_words(slots: u32) -> usize {
+    (slots as usize).div_ceil(32)
+}
+
+/// The first word of delay `d`'s used-slot bitmap (libpd / pdlang mode; bitmaps in delay order): bit `s % 32` of
+/// word `s / 32` is set while slot `s` holds a pending node, and the bits past the last slot are always set, so a
+/// word with a clear bit always names a free slot.
+pub(super) fn um_word(lay: &QLayout, q: &pdlang_control::control::QueuePlan, d: usize) -> usize {
+    debug_assert!(q.pd);
+    lay.um
+        + q.delays[..d]
+            .iter()
+            .map(|x| pool_um_words(x.slots))
+            .sum::<usize>()
 }
 
 pub(super) const QW_MIN: usize = 0;
@@ -197,6 +223,14 @@ impl QLayout {
         // replaces it) and the hint the scratch word (no branchless cancel left to sink).
         let (fr, words) = if q.pd { (QW_MIN, words) } else { (fr, fr + 1) };
         let hint = if q.pd { dummy } else { words };
+        // pd modes: the pools' used-slot bitmaps, then the node -> slot words (none without a delay).
+        let pooled = q.pd && !q.delays.is_empty();
+        let (um, ns, words) = if pooled {
+            let nu: usize = q.delays.iter().map(|x| pool_um_words(x.slots)).sum();
+            (words, words + nu, words + nu + n)
+        } else {
+            (words, words, words)
+        };
         // Each moved table's base-pointer word: two words (a pointer on every target) after every other word.
         let mut words = words;
         for m in mt.iter_mut() {
@@ -222,6 +256,9 @@ impl QLayout {
             pd,
             fr,
             hint,
+            um,
+            ns,
+            pooled,
             words,
             sc: (q.pd && q.sclock).then(pdlang_control::control::sclock_rule),
             mt,
@@ -749,6 +786,62 @@ pub(super) fn q_pd_now<'ctx>(
     qt_load(b, qwc(b, base, lay.pd + QP_A, "qpa.p"), lay, "qpa")
 }
 
+/// libpd / pdlang mode: nodes 1 .. n of the pool, in one loop (the node count grows with the delay pools): Pd time
+/// 0, free (target -1), payload 0, slot word 0, and the free list's links nx[k] = k + 1 (none for the last node).
+pub(super) fn pd_nodes_init<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+) {
+    if lay.n < 2 {
+        return;
+    }
+    let i32t = base.get_type().get_context().i32_type();
+    let m1 = i32t.const_all_ones();
+    let w = |w0: usize, k: IntValue<'ctx>, nm: &str| {
+        let wi = builder
+            .build_int_add(i32t.const_int(w0 as u64, false), k, nm)
+            .unwrap();
+        qw(builder, base, wi, nm)
+    };
+    counted_loop(builder, lay.n as u64 - 1, "q.nd", |i| {
+        let one = i32t.const_int(1, false);
+        let k = builder.build_int_add(i, one, "q.ndk").unwrap();
+        let k2 = builder.build_int_add(k, k, "q.ndk2").unwrap();
+        builder
+            .build_store(w(lay.ts, k2, "q.ts0"), i32t.const_zero())
+            .unwrap();
+        builder
+            .build_store(w(lay.ts + 1, k2, "q.ts1"), i32t.const_zero())
+            .unwrap();
+        let k1 = builder.build_int_add(k, one, "q.ndk1").unwrap();
+        let last = builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                k1,
+                i32t.const_int(lay.n as u64, false),
+                "q.ndl",
+            )
+            .unwrap();
+        let nx = builder.build_select(last, m1, k1, "q.ndnx").unwrap();
+        builder.build_store(w(lay.sq, k, "q.nx"), nx).unwrap();
+        builder.build_store(w(lay.tg, k, "q.tg"), m1).unwrap();
+        if lay.pooled {
+            builder
+                .build_store(w(lay.ns, k, "q.ns"), i32t.const_zero())
+                .unwrap();
+        }
+        let kp = builder
+            .build_int_mul(k, i32t.const_int(lay.p as u64, false), "q.ndp")
+            .unwrap();
+        for j in 0..lay.p {
+            builder
+                .build_store(w(lay.pay + j, kp, "q.pay"), i32t.const_zero())
+                .unwrap();
+        }
+    });
+}
+
 /// Init half: allocate the block and set every word (STATE-ABI 4r).
 pub(super) fn build_queue_init<'ctx>(
     module: &Module<'ctx>,
@@ -805,7 +898,10 @@ pub(super) fn build_queue_init<'ctx>(
             st_i(lay.hint, m1, "q.hint");
         }
     }
-    for k in 0..lay.n {
+    // A pd plan with a delay sets node 0 here and nodes 1 .. n in one loop below (the node count grows with the
+    // pools); every other plan sets each node here.
+    let nodes = if lay.pooled { lay.n.min(1) } else { lay.n };
+    for k in 0..nodes {
         // Cycle 106: pd mode's f64 Pd time is two words (0.0 = all bits zero).
         if q.pd {
             st_i(lay.ts + 2 * k, i32t.const_zero(), "q.ts");
@@ -813,7 +909,10 @@ pub(super) fn build_queue_init<'ctx>(
         } else {
             st_i(lay.ts + k, i32t.const_zero(), "q.ts");
         }
-        if plist {
+        if lay.pooled {
+            st_i(lay.sq + k, m1, "q.nx");
+            st_i(lay.ns + k, i32t.const_zero(), "q.ns");
+        } else if plist {
             // Cycle 122: the free list's links 1 .. n - 2 are set by a loop below (straight-line, they cost
             // ACID_Groovebox 576 B of thumbv7em `.text` in pdlang_init).
             if k == 0 || k + 1 == lay.n {
@@ -834,7 +933,9 @@ pub(super) fn build_queue_init<'ctx>(
             "q.tg",
         );
     }
-    if plist && lay.n > 2 {
+    if lay.pooled {
+        pd_nodes_init(builder, base, &lay);
+    } else if plist && lay.n > 2 {
         // nx[k] = k + 1 for k in 1 .. n - 1 (exclusive)
         let f = builder.get_insert_block().unwrap().get_parent().unwrap();
         let pre = builder.get_insert_block().unwrap();
@@ -865,7 +966,8 @@ pub(super) fn build_queue_init<'ctx>(
         kph.add_incoming(&[(&i32t.const_int(1, false), pre), (&k1, bl)]);
         builder.position_at_end(bd);
     }
-    for w in 0..lay.n * lay.p {
+    let paid = if lay.pooled { lay.n.min(1) } else { lay.n };
+    for w in 0..paid * lay.p {
         st_i(lay.pay + w, i32t.const_zero(), "q.pay");
     }
     // Cycle 123 (sample clock): a delay word holds its f32 samples `max(ms, 0) * per`. Cycle 135: its ms, as in libpd
@@ -925,8 +1027,13 @@ pub(super) fn build_queue_init<'ctx>(
             ms2samples_ir(builder, sr, dl.init_ms, &format!("q_d{}", d))
         };
         st_i(lay.ds + d, v, "q.ds");
-        for s in 0..dl.slots as usize {
-            st_i(sl_word(&lay, q, d, s), m1, "q.sl");
+        if q.pd {
+            // Every slot free (a loop: the IR does not grow with the pool).
+            pd_pool_reset(builder, base, &lay, q, d, true);
+        } else {
+            for s in 0..dl.slots as usize {
+                st_i(sl_word(&lay, q, d, s), m1, "q.sl");
+            }
         }
     }
     for (i, ms) in msk.iter().enumerate() {
@@ -1408,7 +1515,7 @@ pub(super) fn build_hv_list_fns<'ctx>(
 ///   O(K), not O(K^2).
 /// - `void pdlang_q_unlink(ptr base, i32 k)`: unlink `k` (a walk from the head; nothing when absent), push it on
 ///   the free list and drop the hint when it is `k`.
-fn build_pd_list_fns<'ctx>(
+pub(super) fn build_pd_list_fns<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     lay: &QLayout,

@@ -2509,12 +2509,15 @@ fn bq_delay_bounds(
     } else {
         QUEUE_SLOTS_REFUSAL
     };
-    let iters = if pd_mode {
-        (PD_DELAY_SLOTS_MAX as usize + 1) * nd + 2
-    } else {
-        9 * nd + 2
-    };
     'proof: loop {
+        // Each round that does not converge raises a delay's count by at least one (or admits a delay to `wide`), and
+        // a count past its limit stops the proof; a capped delay's count is the cap by construction, so only the
+        // other delays add rounds.
+        let iters = if pd_mode {
+            (PD_DELAY_SLOTS_MAX as usize + 1) * (nd - capped.len()) + 2
+        } else {
+            9 * nd + 2
+        };
         bound = vec![0u32; nd];
         converged = false;
         for (d, b) in &timed {
