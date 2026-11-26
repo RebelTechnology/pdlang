@@ -116,7 +116,10 @@ fn a_receiver_sorted_after_its_writer_sees_the_whole_ticks_writes() {
             }
         }
         let e = refusal(&writer_first(16), mode);
-        assert!(e.contains("a table shorter than the block"), "{mode:?}: {e}");
+        assert!(
+            e.contains("a table shorter than the block"),
+            "{mode:?}: {e}"
+        );
     }
 }
 
