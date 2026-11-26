@@ -1160,6 +1160,14 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   I05L and I06L need only the squelch control, I04L the mask loop, I07L the host-set window size and the two `tabread4~`.
   Live control in a region is designed in `docs/DESIGN-region-control.md` (Pd's rule measured, build steps 1-3).
 
+*BT5b9 (live control in a region, step 1: a float into a region's scalar inlet).* Lifted in libpd and pdlang mode
+(`docs/DESIGN-region-control.md` section 5 "Step 1"): a run-time float into a region binop's right inlet or `clip~`'s bounds
+reaches the region through the binop's message-driven `sig~`, whose value cell the region's run reads (the queue writes it
+only at a tick start, so a value applies from the first run at or after the tick it precedes: Pd's rule), and the canvas's
+control boxes (`r`, `expr`, `f`, `+`, `t`, a number box) build as at the root. Probes p318 (`harness/testdata/regionctl-cycle295`),
+inf dB and line-exact in both pd modes. I05L and I06L now stop at `soundfiler`; `bang~` beside output~'s `; pd dsp 1` builds
+(row p247l), so I04L's and I07L's `dsp 1` rows are gone.
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
