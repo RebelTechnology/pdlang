@@ -304,6 +304,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal fan-in into `delwrite~` summed in hvcc's cascade order (also with a `delread~` feedback source) | PASS |
 | Cascaded delay lines (a delay output into another line's writer) in hvcc's per-graph order | PASS |
 | Root `s~` / `r~` / `throw~` / `catch~` beside delay lines: delay-line writes run before every `__varwrite~f` | PASS |
+| A delay line inside a signal sub-patch beside `s~` / `r~` / `throw~` / `catch~` (hvcc mode): the per-graph order assumed, `unproven-signal-order` where they share a signal path | PASS |
 | In-patch run-time control (`metro`, `del`) drives a signal binop var / `osc~` frequency without a host parameter | PASS |
 | A queue-lowered `snapshot~` sets a message-driven `sig~` var (pd2hv); its signal inputs summed as fan-in | PASS |
 | A control message into `lop~`'s signal inlet 0 through PdLibSignalGraph's `var 0` | PASS |
@@ -433,6 +434,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
+| `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (hvcc mode: hvcc's root `$0`, 1001; sub-patches inherit it) | PASS |
 | `tabreceive~` `tabread~` `tabread4~` `tabosc4~` beside a delay line in a sub-patch, no `tabwrite~` / `tabsend~` (libpd / pdlang) | PASS |
 | A sub-patch box's connected signal outlets walked in outlet order in Pd's DSP sort, ties and nesting too (libpd / pdlang) | PASS |
 | Pd's DSP order for `throw~` `catch~` `s~` `r~` queue `snapshot~` `tabreceive~` in or beside a signal sub-patch (libpd / pdlang) | PASS |
