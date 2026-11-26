@@ -363,15 +363,32 @@ model for this order-dependent class (B-OP3 S5)``. Section 12 moves both patches
 signal schedule (B-OP3 S5: hvcc runs a sub-graph at its own place in its parent's signal order) does not apply there. Each
 shape takes Pd's own DSP sort (d_ugen.c `ugen_done_graph` / `ugen_doit`), which pdlang already models per canvas
 (`pd_dsp_order`, `pd_dsp_order_tab`, `pd_writer_first`); where Pd's order is still not known, the pd-mode refusal says
-so and names no hvcc schedule. hvcc mode does not move: every refusal below keeps its text there.
+so and names no hvcc schedule. In hvcc mode every refusal below keeps its text, except the first two shapes, which hvcc mode
+compiles in an assumed order with a warning (below the table).
 
 | Refusal (hvcc mode, text unchanged) | libpd / pdlang mode now |
 |---|---|
-| `hv_order.rs` `hv_snap_order`: two run-time-queue `snapshot~`s in a nested patch whose hvcc order is not proven | `pd_snap_order`: the plan order, as for a flat patch (a Pd `snapshot~` outputs when banged); 2+ `print~` in Pd's DSP order |
-| `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas, an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
+| `hv_order.rs` `hv_snap_order`: two run-time-queue `snapshot~`s in a nested patch whose hvcc order is not proven (hvcc mode: compiled, warned) | `pd_snap_order`: the plan order, as for a flat patch (a Pd `snapshot~` outputs when banged); 2+ `print~` in Pd's DSP order |
+| `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas (hvcc mode: compiled, warned), an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
 | `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object | lowered; the delay reads take `pd_writer_first`. A signal table WRITER (`tabwrite~` / `tabsend~`) beside it stays refused: "their relative order in Pd's DSP sort is not modelled" |
 | `delay.rs` `pd_writer_first`: "too many orders to check" (> 720 box outlet orders) | a box's outlets are walked in outlet order (below); the enumeration is kept only for a box whose ranks are missing |
 | `classes.rs` `check_sig_subpatch`: an order-dependent class inside a signal sub-patch | passes for `throw~` / `catch~` (`pd_reads`), `tabreceive~` (`tabsend_runs_first`), and `tabosc4~` / `tabplay~` when no signal table writer is in the patch; a `tabsend~` outside a reblocked canvas, and a `tabosc4~` / `tabplay~` beside a signal table writer, keep a pd-mode refusal naming Pd's sort |
+
+**hvcc mode: an assumed order, warned.** hvcc compiles both of the first two shapes (Quad_LFO's lfo-lich.pd and
+EggBeater's grindy-lich.pd hit them), so hvcc mode compiles them in pdlang's best model of hvcc's schedule and emits the
+`unproven-signal-order` warning (docs/CLI.md "Warnings"), which names the boxes and the order assumed; `-Werror=` of it
+restores the refusal. A wrong guess shifts a value by one block against hvcc, which the parity gates show as a failing
+row, never a silent pass.
+- `hv_snap_order`: a pair of `snapshot~`s `HvGraphs::before` does not prove adds no constraint; the proven pairs and the
+  plan-index tie rule give the order, and the warning names the first unproven pair, its cause and the order taken. A
+  cycle in the proven pairs, or an internal failure of the model, stays an error.
+- `sub_graph_reads`: connected sends of several names in one sub-canvas take hvcc's remap order (`remap_send_receive`,
+  hv2ir `HeavyGraph.py`): the names in the order each was first registered (its first send / receive object), each
+  name's `__varwrite~f` added at the end of its graph's dict, so after the kept objects and before the objects reduce
+  re-adds. `HvGraphs::var_read_first` places a read first when the first leaf that reaches it is a kept leaf or the var
+  write of a name before its own, and after its write when that leaf is a later name's var write or a replaced object.
+- Both lfo-lich.pd and grindy-lich.pd then MATCH hvcc in the plib report (aN=inf, the 502 trace lines of lfo-lich
+  line-exact) and are in `harness/plib/gate-patches.txt`; their pd-mode IR is unchanged.
 
 **The outlet rank.** Pd walks a box's signal outlets in outlet order (`ugen_doit`), its outlets numbered by x with the
 later of equal x first in the pd modes (`canvas_resortoutlets`, the `lets` closure in `pdtree.rs`). The S5 flattening now
