@@ -924,6 +924,53 @@ fn remove_dead_msgs(p: &mut Patch, mut dead: Vec<usize>) {
 /// [`insert_cyclone_cmp_vars`]).
 pub(crate) const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
 
+/// libpd / pdlang mode: the sub-canvases whose `block~` reblocks them into a region (`lower/unit/region.rs`
+/// `is_region_block`: arguments other than none, `64`, overlap 1, no resampling and no offset, and not a block below one
+/// tick, a power of two below 64). Empty in hvcc mode.
+fn region_canvases(patch: &Patch) -> std::collections::BTreeSet<usize> {
+    if !patch.compat.follows_pd() {
+        return Default::default();
+    }
+    let reblocks = |n: &Node| {
+        let num = |i: usize, ok: &[f64]| match n.args.get(i) {
+            None => true,
+            Some(Arg::Num(v)) => ok.contains(v),
+            Some(Arg::Sym(_)) => false,
+        };
+        let plain = n.args.len() <= 4
+            && num(0, &[0.0, 64.0])
+            && num(1, &[0.0, 1.0])
+            && num(2, &[0.0, 1.0])
+            && num(3, &[0.0]);
+        let below_tick = matches!(n.args.first(), Some(Arg::Num(v)) if *v >= 1.0 && *v < 64.0);
+        !plain && !below_tick
+    };
+    patch
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.kind == NodeKind::Object && n.name == "block~" && n.index >= crate::pdparse::SUB_BASE
+        })
+        .filter(|n| reblocks(n))
+        .map(|n| n.index / crate::pdparse::SUB_BASE)
+        .collect()
+}
+
+/// The next free node index of canvas `canvas` in `p` (one past its highest); `first`, the next index past the whole
+/// patch that the other inserted nodes take, is moved past it.
+fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
+    let base = canvas * crate::pdparse::SUB_BASE;
+    let next = p
+        .nodes
+        .iter()
+        .filter(|n| n.index / crate::pdparse::SUB_BASE == canvas)
+        .map(|n| n.index + 1)
+        .max()
+        .unwrap_or(base);
+    *first = (*first).max(next + 1);
+    next
+}
+
 /// Cycle 59 (B67 = B60 step 4, B65 e): pd2hv's control -> signal conversion at a VANILLA signal binop's
 /// inlet, BEFORE the control layer and the signal walk see the patch (quotes paramsig-cycle59 [P1] [P2]
 /// [V1] [V2]):
@@ -1046,16 +1093,15 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     // last sub-patch's range, which would put the var, and so its binop's signal input, in that sub-patch's sort). The
     // vars of a sub-patch's binops keep the numbering the models of the sub-patch tree (`hv_snap_order`) are written
     // against.
+    // A binop inside a reblocked canvas (a region) takes that canvas's next free index too: the region's members and
+    // the owner of its inner graph are read from the index, and its run reads the var's value cell.
     let per_canvas = patch.compat.follows_pd() && !patch.canvases.is_empty();
+    let regions = region_canvases(patch);
     let mut dead: Vec<usize> = Vec::new();
     for (binop, inlet, k, clear) in todo {
-        let next = if per_canvas && binop < crate::pdparse::SUB_BASE {
-            p.nodes
-                .iter()
-                .filter(|n| n.index < crate::pdparse::SUB_BASE)
-                .map(|n| n.index + 1)
-                .max()
-                .unwrap_or(0)
+        let canvas = binop / crate::pdparse::SUB_BASE;
+        let next = if (per_canvas && canvas == 0) || regions.contains(&canvas) {
+            next_in_canvas(&p, canvas, &mut first)
         } else {
             first += 1;
             first - 1
@@ -1172,8 +1218,18 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut p = patch.clone();
-    let first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (min_idx, (clip, lo, hi)) in (first..).zip(todo) {
+    // The `min~` of a `clip~` inside a reblocked canvas (a region) is a member of that canvas: it takes the canvas's
+    // next free index. Every other one is appended past the highest index of the patch.
+    let regions = region_canvases(patch);
+    let mut first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (clip, lo, hi) in todo {
+        let canvas = clip / crate::pdparse::SUB_BASE;
+        let min_idx = if regions.contains(&canvas) {
+            next_in_canvas(&p, canvas, &mut first)
+        } else {
+            first += 1;
+            first - 1
+        };
         // The clip~ box becomes the `max~ $1` (its outlet edges stay as they are); the `min~ $2` is new.
         if let Some(n) = p.nodes.iter_mut().find(|n| n.index == clip) {
             n.name = "max~".to_string();

@@ -104,14 +104,28 @@ fn a_bang_tilde_in_a_reblocked_or_switched_canvas_is_refused_by_name() {
 #[test]
 fn a_bang_tilde_beside_a_dsp_message_is_refused_by_name() {
     for mode in MODES {
-        // `; pd dsp 1` in a message box; no earlier text refuses it, the control crate handles no `dsp` message
-        let e = refusal(&with_sender("#X msg 200 50 \\; pd dsp 1;\n"), mode);
+        // `; pd dsp 0` (and `dsp 0.5`, which Pd's `glob_dsp` reads as the integer 0, and `dsp $1`) in a message box;
+        // no earlier text refuses it, the control crate handles no `dsp` message that can stop the computation
+        for m in ["dsp 0", "dsp 0.5", "dsp \\$1", "dsp 1 \\; pd dsp 0"] {
+            let e = refusal(
+                &with_sender(&format!("#X msg 200 50 \\; pd {};\n", m)),
+                mode,
+            );
+            assert!(
+                e.contains("`bang~` in a patch with a message to Pd's `pd` receiver")
+                    && e.contains("pdlang handles no `dsp` message"),
+                "{:?} {}: {}",
+                mode,
+                m,
+                e
+            );
+        }
+        // `; pd dsp 1` starts the computation only when it is off, and a compiled patch's is on from its first block:
+        // the patch builds as the one with a plain send
         assert!(
-            e.contains("`bang~` in a patch with a message to Pd's `pd` receiver")
-                && e.contains("pdlang handles no `dsp` message"),
-            "{:?}: {}",
-            mode,
-            e
+            builds(&with_sender("#X msg 200 50 \\; pd dsp 1;\n"), mode),
+            "{:?} dsp 1",
+            mode
         );
         // `[s pd]` too
         let e = refusal(&with_sender("#X obj 200 50 s pd;\n"), mode);

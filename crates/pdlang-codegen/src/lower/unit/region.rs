@@ -20,6 +20,7 @@
 //! vectors in the ctx between two segments, and the last segment adds the outlets into the rings.
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
+use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
     entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch, PointerValue, Signal,
@@ -324,6 +325,55 @@ fn is_signal(n: &pdparse::Node) -> bool {
     n.name.ends_with('~') || pdparse::is_sig_let(&n.name)
 }
 
+/// The binops whose right inlet takes a float as a scalar (`src/d_arithmetic.c`).
+const REGION_SCALAR_BINOPS: &[&str] = &["*~", "+~", "-~", "/~", "max~", "min~"];
+
+/// Is inlet `inlet` of the signal object `d` one whose float the region's run reads from a value cell: a binop's
+/// scalar right inlet (the message-driven `sig~` of `insert_binop_vars`) or `clip~`'s bounds (`expand_clip_controls`'s
+/// `min~` / `max~` pair, whose right inlets take the same `sig~`). Only the shapes those passes rewrite count: every
+/// edge into the inlet a message, the left inlet fed by signals only, numeric creation arguments.
+fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+    let into = |k: usize| {
+        p.edges
+            .iter()
+            .filter(move |e| e.dst_node == d.index && e.dst_inlet == k)
+    };
+    let signal_src = |e: &pdparse::Edge| p.node(e.src_node).is_some_and(is_signal);
+    let signal_left = into(0).next().is_some() && into(0).all(signal_src);
+    let numeric =
+        |max: usize| d.args.len() <= max && d.args.iter().all(|a| matches!(a, Arg::Num(_)));
+    if REGION_SCALAR_BINOPS.contains(&d.name.as_str()) {
+        inlet == 1 && numeric(1) && signal_left && !into(1).any(signal_src)
+    } else if d.name == "clip~" {
+        matches!(inlet, 1 | 2)
+            && numeric(2)
+            && signal_left
+            && !into(1).chain(into(2)).any(signal_src)
+            && !p
+                .edges
+                .iter()
+                .any(|e| e.dst_node == d.index && e.dst_inlet > 2)
+    } else {
+        false
+    }
+}
+
+/// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
+/// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
+/// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`.
+fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
+    if s.name == "msg" {
+        return !matches!(s.body.as_slice(), [t] if t.parse::<f64>().is_ok() || t == "\\$1" || t == "$1");
+    }
+    match s.name.as_str() {
+        "loadbang" | "bng" | "bang" | "b" | "symbol" | "list" | "symbolatom" | "listbox" => true,
+        "t" | "trigger" => {
+            !matches!(s.args.get(o), Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float" | "a" | "anything"))
+        }
+        _ => false,
+    }
+}
+
 /// The shape of the region the `block~` box `b` makes in `patch`, if it is one (the checks of [`check`] have passed).
 pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Shape> {
     if !is_region_block(b) {
@@ -516,7 +566,15 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
             };
             return Err(err(b, what));
         }
-        if within(p, canvas_of(d.index), c) && d.index != b.index && !is_signal(s) {
+        // A control box inside the canvas runs when a message reaches it, as at the root (Pd's reblocking changes only
+        // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
+        // cell the region's run reads carries it ([`scalar_cell_inlet`]).
+        if within(p, canvas_of(d.index), c)
+            && d.index != b.index
+            && !is_signal(s)
+            && is_signal(d)
+            && !(scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet))
+        {
             return Err(err(
                 b,
                 &format!(
@@ -835,6 +893,47 @@ pub(in crate::lower) struct Body {
     /// The graph holds a `tabreceive~`: each sample's loop seeds the sample's index in the window under
     /// [`TABRECV_TICK_KEY`].
     tabrecv: bool,
+    /// The message-driven `sig~` nodes the graph reads (a binop's scalar inlet, `clip~`'s bounds): each sample's loop
+    /// seeds their value cells (`CtlRt::sigs`), which the queue writes only at a tick start, before the run.
+    ctl: Vec<usize>,
+}
+
+/// The [`Signal::Ctl`] leaves of `sig`, into `out`.
+fn ctl_leaves(sig: &Signal, out: &mut Vec<usize>) {
+    if let Signal::Ctl(ni) = sig {
+        if !out.contains(ni) {
+            out.push(*ni);
+        }
+    }
+    for k in sig.kids() {
+        ctl_leaves(k, out);
+    }
+}
+
+/// Seed the memo with the value cell of each of `body`'s message-driven `sig~` nodes.
+fn seed_ctl<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    body: &Body,
+    cache: &mut std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>>,
+) {
+    let Some(cl) = env.ctl else {
+        return;
+    };
+    let ld = |p: PointerValue<'ctx>| {
+        env.builder
+            .build_load(env.ctx.f32_type(), p, "reg.ksig")
+            .unwrap()
+            .into_float_value()
+    };
+    // A run-time queue plan keeps the values in the queue's state words, a static one in its own cells.
+    if let Some(q) = &cl.queue {
+        for (node, w) in q.sig_words.iter().filter(|(n, _)| body.ctl.contains(n)) {
+            cache.insert(*node, ld(qwc(env.builder, q.base, *w, "reg.qsig.p")));
+        }
+    }
+    for (node, vp) in cl.sigs.iter().filter(|(n, _)| body.ctl.contains(n)) {
+        cache.insert(*node, ld(*vp));
+    }
 }
 
 /// Does `sig` or a tree under it hold a `tabreceive~`?
@@ -854,7 +953,7 @@ impl Body {
         plan: Option<UnitPlan>,
         rings: Vec<(TabRing, Signal)>,
     ) -> Body {
-        let tab_rings = rings
+        let tab_rings: Vec<RingBody> = rings
             .into_iter()
             .map(|(t, store)| RingBody {
                 key: tabsig::tabrecv_ring_key(t.recv),
@@ -869,6 +968,23 @@ impl Body {
                         || s.tap_stores.iter().any(|(g, _)| holds_tabrecv(g))
                 })
             });
+        let mut ctl = Vec::new();
+        for t in &trees {
+            ctl_leaves(t, &mut ctl);
+        }
+        for r in &tab_rings {
+            ctl_leaves(&r.store, &mut ctl);
+        }
+        if let Some(p) = &plan {
+            for s in &p.segs {
+                for (_, g) in &s.feeds {
+                    ctl_leaves(g, &mut ctl);
+                }
+                for (g, _) in &s.tap_stores {
+                    ctl_leaves(g, &mut ctl);
+                }
+            }
+        }
         Body {
             n: sh.n,
             period: sh.period,
@@ -877,6 +993,7 @@ impl Body {
             plan,
             tab_rings,
             tabrecv,
+            ctl,
         }
     }
 }
@@ -977,6 +1094,7 @@ pub(in crate::lower) fn emit<'ctx>(
         if body.tabrecv {
             seed_tabrecv(ctx, builder, s, &mut cache);
         }
+        seed_ctl(env, body, &mut cache);
         let rd = wrap(builder.build_int_add(base, s, "reg.rd0").unwrap(), "reg.rd");
         for (e, key) in body.in_keys.iter().enumerate() {
             let v = builder
@@ -1109,6 +1227,7 @@ fn emit_cut<'ctx>(
                 if body.tabrecv {
                     seed_tabrecv(ctx, builder, s64, &mut cache);
                 }
+                seed_ctl(env, body, &mut cache);
                 let rd = wrap(
                     builder.build_int_add(base, s64, "reg.rd0").unwrap(),
                     "reg.rd",
@@ -1186,3 +1305,7 @@ fn emit_cut<'ctx>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "regionctl_tests.rs"]
+mod regionctl_tests;

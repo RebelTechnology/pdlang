@@ -280,24 +280,17 @@ fn a_set_that_can_come_after_load_keeps_its_refusal() {
 }
 
 #[test]
-fn a_run_time_float_into_a_region_keeps_its_refusal() {
-    // A host receive into `*~`'s right inlet in `block~ 256`: the region check's text for a message into a region box.
+fn a_run_time_float_into_a_region_is_left_to_the_queue() {
+    // A host receive into `*~`'s right inlet in `block~ 256`: no load-time value to fold, the run-time queue delivers it
+    // (the region reads the binop's value cell, `regionctl_tests.rs`).
     for mode in MODES {
         let t = patch(
             &[],
             &gain("0.5", " 256", "#X obj 0 0 r pin;\n#X connect 4 0 1 1;\n"),
         );
-        let e = refusal(&t, mode);
-        assert!(
-            e.contains(&format!(
-                "`block~` (node {}): a float or message into `*~` (node {}) inside the reblocked canvas is not built",
-                SUB_BASE + 3,
-                SUB_BASE + 1
-            )),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        let p = parsed(&t, mode);
+        assert_eq!(super::loadfix::fold(&p), p, "{:?}", mode);
+        ir(&t, mode);
         // A load-time float into a binop outside every region is not touched: the patch builds as before.
         let root = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 1234;\n#X obj 0 0 *~;\n#X obj 0 0 loadbang;\n\
                     #X msg 0 0 0.25;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 1 1;\n\

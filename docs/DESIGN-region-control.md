@@ -241,6 +241,21 @@ Definition of Done:
 4. `blockers.py` on I04L-I07L: I05L's and I06L's first refusal is no longer live control (logs in evidence).
 5. `gate worker` passes; the release irdiffs of both pd modes `differing-outside-new=0` with `--allow-lift`.
 
+*Done.* The region check (`region.rs` `check`) refuses a message only when its destination is a signal object of the
+canvas and no value cell carries it (`scalar_cell_inlet`: a binop's right inlet or `clip~`'s bounds, every edge into the
+inlet a message, the left inlet fed by signals, numeric arguments; `sends_non_float`: a message box other than one number
+or `$1`, a bang source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`); the canvas's control boxes build.
+`insert_binop_vars` and `expand_clip_controls` give the vars (and the `min~`) of a region's binops their canvas's next free
+index (`desugar.rs` `region_canvases`, `next_in_canvas`); every other sub-patch keeps its numbering. The region's run seeds
+those vars' value cells into its memo (`region.rs` `seed_ctl`: the queue's words, or a static plan's cells), read once a
+sample, written only at the tick start. The new text of section 3 for a signal -> control object was not needed: none of
+`snapshot~`, `env~`, `threshold~`, `vsnapshot~`, `print~` is a region member (`region_signal_ok`), so each keeps
+`BLOCK_REBLOCK_REFUSAL`, as `bang~`, `line~` and `tabread4~` do. Rows `harness/testdata/regionctl-cycle295/` (p318, 19: the
+18 of section 4 and `p318s_expr_atom`, I05's number box) are inf dB and line-exact in both pd modes; the base refuses each.
+`blockers.py` (both pd modes): I05L's and I06L's first refusal is `soundfiler`, with `-fembed-files` their `tabread4~` over a
+run-time-written table; I04L's is its `bang~` (step 2), then `tabsend~` (its `*~` 1048577 row is gone); I07L's the host-set
+`block~`.
+
 **Step 2 (~120 calls): `bang~` in a region (I04L's mask loop, I07L's read-windows clock).**
 Owned: `region.rs`, `lower/abi.rs` (the `SigCtl::Bang` call skipped for a region's `bang~`), `lower/queue_init.rs` (the
 kernel called from the run), `lower/unit/regionctl_tests.rs`, the probe dir, baselines. Needs step 1.
@@ -288,6 +303,7 @@ changes.
 
 **Q2. `clip~` with a lower bound above the upper.** pd mode rewrites `clip~`'s control bounds into hvcc's `min~ -> max~`
 pair (`desugar.rs:1128`), which gives the lower bound for any input when `lo > hi`; Pd's `CLIP_DO` (`src/d_math.c:38-39`)
-gives `hi` for an input at or above `lo`. Read here, not measured, and no corpus case sets `lo > hi`. Options: (A) a
+gives `hi` for an input at or above `lo`. No corpus case sets `lo > hi`. Options: (A) a
 probe and, if it differs, a pd-mode `clip~` cell pair in step 1; (B) a backlog item. Recommendation: B, unless step 1's
-rows show it.
+rows show it. Measured at the root (a loadbang sends 0.5 into the lower bound, then -0.25 into the upper, over `osc~ 330`):
+0.01 dB vs libpd in both pd modes, as read; left to the backlog (step 1's rows keep `lo <= hi`).

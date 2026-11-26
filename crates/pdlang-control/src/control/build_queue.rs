@@ -2028,11 +2028,11 @@ fn bq_snap_targets(sim: &mut QSim, snap_nodes: &[&Node]) -> Result<Vec<QSnap>, S
         // holds no body: a body would be a source of messages for the pending-message bounds.
         // A `print~` queues nothing either: it posts from the signal side.
         if let Some(n) = p.node(node).filter(|n| q_vsnap_class(p, n)) {
-            if p.nodes.iter().any(pd_dsp_sender) {
+            if p.nodes.iter().any(|m| pd_dsp_sender(p, m)) {
                 return Err(cerr(n, VSNAP_DSP_REFUSAL));
             }
         } else if let Some(n) = p.node(node).filter(|n| q_print_class(p, n)) {
-            if p.nodes.iter().any(pd_dsp_sender) {
+            if p.nodes.iter().any(|m| pd_dsp_sender(p, m)) {
                 return Err(cerr(n, PRINT_DSP_REFUSAL));
             }
         } else {
@@ -2142,7 +2142,7 @@ fn bq_bang_targets(sim: &mut QSim) -> Result<(), String> {
         if p.edges.iter().any(|e| e.dst_node == node.index) {
             return Err(cerr(node, BANG_TILDE_INLET_REFUSAL));
         }
-        if p.nodes.iter().any(pd_dsp_sender) {
+        if p.nodes.iter().any(|m| pd_dsp_sender(p, m)) {
             return Err(cerr(node, BANG_TILDE_DSP_REFUSAL));
         }
         if !p.edges.iter().any(|e| e.src_node == node.index) {
@@ -2177,18 +2177,38 @@ pub(crate) fn q_bang_node(p: &Patch, n: &Node) -> bool {
 }
 
 /// A box that sends to Pd's own receiver `pd` (`; pd dsp 0` in a message box, `[s pd]`), where a `dsp` message turns
-/// the audio computation on and off.
-fn pd_dsp_sender(n: &Node) -> bool {
+/// the audio computation on and off. A box that can send `pd` nothing but `dsp N` with a number `N` whose integer part
+/// is not 0 is none: `glob_dsp` (src/g_canvas.c:1530, `int newstate = atom_getfloat(argv)`) starts the computation only
+/// when it is off, and a compiled patch's computation is on from its first block with nothing to turn it off, so such a
+/// message changes nothing. That is a message box whose every `pd` part is such a message, or an `[s pd]` (the queue's
+/// form of a message box's `; pd ...` part) fed only on its left inlet, only by message boxes that are exactly one.
+fn pd_dsp_sender(p: &Patch, n: &Node) -> bool {
+    let dsp_on = |m: &[String]| {
+        matches!(m, [d, v] if d == "dsp"
+            && v.parse::<f32>().is_ok_and(|x| x.abs() >= 1.0 && x.abs() < 2147483648.0))
+    };
     match n.kind {
         NodeKind::Placeholder => {
             n.name == "msg"
                 && n.body
-                    .windows(2)
-                    .any(|w| matches!(w[0].as_str(), ";" | "\\;") && w[1] == "pd")
+                    .split(|t| matches!(t.as_str(), ";" | "\\;"))
+                    .skip(1)
+                    .filter(|m| m.first().is_some_and(|t| t == "pd"))
+                    .any(|m| !dsp_on(&m[1..]))
         }
         NodeKind::Object => {
+            let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
             matches!(n.name.as_str(), "s" | "send")
                 && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "pd")
+                && (ins.is_empty()
+                    || ins.iter().any(|e| {
+                        e.dst_inlet != 0
+                            || !p.node(e.src_node).is_some_and(|m| {
+                                m.kind == NodeKind::Placeholder
+                                    && m.name == "msg"
+                                    && dsp_on(&m.body)
+                            })
+                    }))
         }
     }
 }
