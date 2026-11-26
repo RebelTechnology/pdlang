@@ -200,6 +200,43 @@ fn a_counter_loop_only_the_receive_starts_is_taken() {
 }
 
 #[test]
+fn a_receive_only_the_chain_sends_to_goes_too() {
+    // pdhost-cycle107 h09: [r go] -> [t b b]; its right outlet -> [send rx( -> [list store 5], its left -> [; ry 7(;
+    // [r rx] -> [sig~] and [r ry] -> [sig~] into [dac~]. Once the chain is gone, nothing sends to rx or ry. The pd
+    // modes' loader (Pd's built-in classes first) reads it as the compile does.
+    let body = "#X obj 30 30 r go;\n#X obj 30 60 t b b;\n#X msg 120 90 send rx;\n#X obj 120 120 list store 5;\n\
+                #X msg 30 120 \\; ry 7;\n#X obj 30 200 r rx;\n#X obj 30 230 sig~;\n#X obj 120 200 r ry;\n\
+                #X obj 120 230 sig~;\n#X obj 30 280 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 4 0;\n\
+                #X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 5 0 6 0;\n#X connect 6 0 9 0;\n\
+                #X connect 7 0 8 0;\n#X connect 8 0 9 1;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let text = format!("{}{}", H, body);
+        let (mut p, _) =
+            crate::pdtree::load_patch_file_include("t.pd", &text, mode, &[]).expect("loads");
+        p.compat = mode;
+        let (q, w) = public(&p);
+        assert!(
+            [0, 1, 2, 3, 4, 5, 7].iter().all(|&i| is_comment(&q, i)),
+            "{:?}: {:?}",
+            mode,
+            q.nodes
+        );
+        assert!(
+            [6, 8, 9].iter().all(|&i| !is_comment(&q, i)),
+            "{:?}: {:?}",
+            mode,
+            q.nodes
+        );
+        assert_eq!(edges(&q), vec![(6, 0, 9, 0), (8, 0, 9, 1)], "{:?}", mode);
+        let named: Vec<bool> = ["'go'", "'rx'", "'ry'"]
+            .iter()
+            .map(|nm| w.iter().filter(|x| x.to_string().contains(nm)).count() == 1)
+            .collect();
+        assert_eq!((w.len(), named), (3, vec![true; 3]), "{:?}: {:?}", mode, w);
+    }
+}
+
+#[test]
 fn every_receive_exposed_leaves_the_patch_as_it_is() {
     for body in [J3, J1] {
         for mode in MODES {

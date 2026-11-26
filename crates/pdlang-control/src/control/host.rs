@@ -454,60 +454,68 @@ fn fed_only_by(p: &Patch, start: &HashSet<usize>) -> HashSet<usize> {
 /// Such a receive never fires, and neither does a control box that only such receives feed, directly or through each
 /// other ([`fed_only_by`]): each of those becomes a comment too, with its connections in and out removed. A signal box
 /// below one stays with that inlet unconnected (it takes its creation argument, as in Pd: `[sig~ 3]` keeps 3), and so does
-/// a box with another input. Removing them changes nothing the patch does; no route (the static schedule, the run-time
-/// queue, the signal lowering) sees them. With every receive exposed (the default) `patch` is returned unchanged with no
-/// warning.
+/// a box with another input. A receive whose only senders were in such a chain (an `s`, a `;` part, a `list store`'s
+/// `send`) has none left and never fires either: it goes the same way, with its own warning, until no receive is left
+/// to take. Removing them changes nothing the patch does; no route (the static schedule, the run-time queue, the signal
+/// lowering) sees them. With every receive exposed (the default) `patch` is returned unchanged with no warning.
 pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
     if host_receives().is_none() {
         return (patch.clone(), Vec::new());
     }
-    let names: Vec<String> = unexposed_recvs(&super::desugar_gui(patch))
-        .into_iter()
-        .map(|(_, nm)| nm)
-        .collect();
     let mut out = patch.clone();
     let mut warnings = Vec::new();
-    let mut start: HashSet<usize> = HashSet::new();
-    for nm in &names {
-        let recvs: Vec<usize> = patch
-            .nodes
-            .iter()
-            .filter(|n| is_recv_obj(n) && bus_name(n).is_ok_and(|b| b == *nm))
-            .map(|n| n.index)
+    loop {
+        let names: Vec<String> = unexposed_recvs(&super::desugar_gui(&out))
+            .into_iter()
+            .map(|(_, nm)| nm)
             .collect();
-        if let Some(first) = recvs.first() {
-            let (cls, at) = recv_label(patch, *first);
-            warnings.push(Warning::new(
-                warn::UNEXPOSED_RECEIVE,
-                at.parse().ok(),
-                format!(
-                    "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never fires \
-                     (--host-receive={} to expose it)",
-                    cls, at, nm, nm
-                ),
-            ));
+        if names.is_empty() {
+            return (out, warnings);
         }
-        start.extend(recvs);
+        let mut start: HashSet<usize> = HashSet::new();
+        for nm in &names {
+            let recvs: Vec<usize> = out
+                .nodes
+                .iter()
+                .filter(|n| is_recv_obj(n) && bus_name(n).is_ok_and(|b| b == *nm))
+                .map(|n| n.index)
+                .collect();
+            if let Some(first) = recvs.first() {
+                let (cls, at) = recv_label(&out, *first);
+                warnings.push(Warning::new(
+                    warn::UNEXPOSED_RECEIVE,
+                    at.parse().ok(),
+                    format!(
+                        "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never \
+                         fires (--host-receive={} to expose it)",
+                        cls, at, nm, nm
+                    ),
+                ));
+            }
+            start.extend(recvs);
+        }
+        if start.is_empty() {
+            return (out, warnings);
+        }
+        // The chain below the receives never fires either: it goes with them, and a box it feeds that stays (a signal
+        // box) keeps that inlet unconnected.
+        let taken = fed_only_by(&out, &start);
+        out.edges
+            .retain(|e| !start.contains(&e.src_node) && !taken.contains(&e.src_node));
+        out.edges.retain(|e| !taken.contains(&e.dst_node));
+        // Each box becomes a comment: no route sees a receive at all (the static schedule refuses a patch with a timing
+        // class and an unconnected receive with that receive's text instead of taking the queue).
+        for n in out
+            .nodes
+            .iter_mut()
+            .filter(|n| start.contains(&n.index) || taken.contains(&n.index))
+        {
+            n.kind = NodeKind::Placeholder;
+            n.name = "text".to_string();
+            n.args.clear();
+            n.body.clear();
+        }
     }
-    // The chain below the receives never fires either: it goes with them, and a box it feeds that stays (a signal box)
-    // keeps that inlet unconnected.
-    let taken = fed_only_by(patch, &start);
-    out.edges
-        .retain(|e| !start.contains(&e.src_node) && !taken.contains(&e.src_node));
-    out.edges.retain(|e| !taken.contains(&e.dst_node));
-    // Each box becomes a comment: no route sees a receive at all (the static schedule refuses a patch with a timing
-    // class and an unconnected receive with that receive's text instead of taking the queue).
-    for n in out
-        .nodes
-        .iter_mut()
-        .filter(|n| start.contains(&n.index) || taken.contains(&n.index))
-    {
-        n.kind = NodeKind::Placeholder;
-        n.name = "text".to_string();
-        n.args.clear();
-        n.body.clear();
-    }
-    (out, warnings)
 }
 
 /// The names of every receive (`r` / `receive`, connected or not, extern or not, a GUI's generated one) of `p`: what a
