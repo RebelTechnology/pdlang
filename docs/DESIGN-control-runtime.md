@@ -1070,8 +1070,9 @@ pdlang's rule, from the cycle that added each part:
   the GUI has an outgoing connection and cannot reach a signal object (its generated `receive` is then such a receive); an
   unconnected one keeps its refusal (s48_r05).
 - **Cycle 93 (B-OP7 (c)): an unsent connected `r` is a HOST receiver.** On the ctx ABI the run-time queue takes the patch FIRST
-  (`host::plain_host_recvs_all` in `plan.rs`): five dispatch targets per name (a bang and 1..4 floats), hvcc's hash, no
-  descriptor entry (hvcc's `getParameterInfo` lists externs only, HR11), no warning. "No sender" is still proven (no `list
+  (`host::plain_host_recvs_all` in `plan.rs`): five dispatch targets per name (a bang and 1..4 floats), hvcc's hash, a
+  type-4 "receive in" descriptor entry after hvcc's (pdlang's extension: hvcc's `getParameterInfo` lists externs only, HR11;
+  `build_queue.rs` `bq_recv_in_params`), no warning. "No sender" is still proven (no `list
   store`, no `s` whose right inlet is connected, every `s` / `;` name readable) or the receive stays refused. A patch the queue
   does not take keeps the inert lowering of cycle 52, now with the warning "is not lowered as a host receiver in this patch (the
   run-time control queue does not take it), so it never fires", and a refusal gets `; the run-time control queue refuses it:
@@ -1099,6 +1100,20 @@ pdlang's rule, from the cycle that added each part:
     must know the instance number) per patch, in file order; the others are left out exactly as the previous bullet, with ONE
     warning per cause naming up to three of them. Every probe, j93e and the corpus are under both limits.
   - an `s` whose right inlet is connected (an hvcc ERROR, HA05) leaves the patch with no host receivers and its old refusal.
+- **Which receives are exposed (`--host-receive`, operator 2026-11-26).** The bullets above describe the receives that are
+  EXPOSED to the host. The public driver (`pdlang -c` / `-S` / `-emit-llvm`, every target) and `dev queue-diag` expose a plain
+  receive only when `--host-receive=<name>` names it, or every one with `--host-receive-all`; an extern receive (`@hv_param`,
+  `@hv_event`, `@raw`, `@owl`), a MIDI input name and a value GUI's generated receive with no in-patch sender are exposed
+  whatever the flags. The setting is a thread-local (`host::with_host_receives`, copied onto the plan's big-stack thread by
+  `ControlPlan::build`) that `plain_host_recvs_all` filters by, so a named receive with in-patch senders takes the cycle-94 path
+  and its limits, and an unnamed one has no host target and no descriptor entry. An unexposed receive whose "no sender" is
+  proven never fires: `host::without_unexposed_recvs` turns each such box into a comment (its index kept, its connections
+  removed) before the lowering, with one `unexposed-receive` warning per name at its box, so no route sees it: a patch that took
+  the queue only for it now takes the static schedule. A `--host-receive` name no receive uses warns `unused-host-receive`
+  (`compile.rs`). `compile::Request::host_receives` is `None` (every receive exposed) for the library and for the `render-emit-*`
+  commands, which take both flags but expose every receive unless a `--host-receive` lists names: the harness's rows (the
+  `.events.txt` runners that send to plain receives, the irdiffs) measure the rule of every receive exposed, and keep doing so
+  until they are moved to the new rule and re-baselined.
 
   The result codes are those of "Host message input" in STATE-ABI.md. A name with no receiver at all returns 1, as hvcc's
   `hv_send*ToReceiver` does (HA08). The reference machine (`QueuePlan::run_host`) and the JIT agree on the probes

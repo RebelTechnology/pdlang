@@ -991,7 +991,8 @@ hvcc's `hv_sendMessageToReceiver(c, hash, delayMs, m)` for a message of `n` floa
 a HOST receiver: a patch holding a MIDI input object (`notein ctlin bendin pgmin touchin polytouchin midiin
 midirealtimein`), whose every `r` of one of hvcc's MIDI receiver names (`__hv_notein`, `__hv_ctlin`, ... [C1]) is
 host-addressed (cycle 87: a user `r __hv_<midi>` alone suffices); an extern receive (cycle 58, "Host parameters"); and (cycle 93)
-a plain `r NAME` that nothing in the patch sends to ("Plain host receivers" below). Every other module (all earlier patches) has
+a plain `r NAME` exposed to the host ("Plain host receivers" below: the public driver exposes only the names `--host-receive`
+lists, every connected one with `--host-receive-all`; the `render-emit-*` commands every one by default). Every other module (all earlier patches) has
 no such symbol and the same bytes (compare-bin vs `3ed8c2d`: 2388 / 0, 990 / 0, 336 / 0; cycle 93 vs `19b71678`: 2472 files / 0 on
 the corpus, see the cycle-93 fragment). `pdlang_render` has no host input: there a host receiver never fires.
 
@@ -1061,7 +1062,11 @@ hvcc's own sample delivery (`blockStartTimestamp + samples(delay_ms)`).
 **Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
 an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes
 `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` HR01-HR05, HR09, HR10); `getParameterInfo` lists only the externed ones (HR11).
-So such a receive is a HOST receiver on the ctx ABI, with the same entry point, hash, timestamp, queue order and result codes as
+**Which plain receives are exposed** (this paragraph and the next describe the exposed ones): in the public driver only the names
+`--host-receive=<name>,...` lists, or every connected one with `--host-receive-all` (hvcc's and libpd's rule, and the default of
+the library and the `render-emit-*` commands); a value GUI's generated receive with no in-patch sender always is. Any other plain
+receive is internal: with an in-patch sender it has no dispatch target and no type-4 entry; with none it never fires, is compiled
+as a comment and is warned (`unexposed-receive`, docs/CLI.md). So an exposed receive is a HOST receiver on the ctx ABI, with the same entry point, hash, timestamp, queue order and result codes as
 above: one dispatch target per float count 1..4 **and a bang** (`n = 0`, as an `@hv_event` takes it: hvcc's
 `hv_sendBangToReceiver`, HR14 HR15); a descriptor entry of type 4 ("Host parameters": hvcc's getParameterInfo lists none, `pdlang_param_info`
 does, so a patch whose only host receivers are plain ones exports it); no extra cell. The receives of one name are one receiver whose connections run in
@@ -1085,7 +1090,7 @@ HR04 HR10 HR13), so a host message to `r NAME` reaches it although an `s NAME` o
 judge 93's j93e (`loadbang -> 4 -> s hostM`, `r hostM -> print P`, a host 2 to `hostM`) prints `P: 4`, `P: 2` in hvcc and printed
 only `P: 4` in pdlang before cycle 94, with `pdlang_send_message` reporting success. Now every connected `r` (plain name, no extern,
 no MIDI input name) is a host receiver with the same five targets, hash, timestamp and queue order as above, whether or not
-anything sends to it. The in-patch `s` is a synchronous call into the receivers' code and the host message a queued one stamped
+anything sends to it, when it is exposed (above). The in-patch `s` is a synchronous call into the receivers' code and the host message a queued one stamped
 `now + delay`, so at one timestamp a host message runs after the nodes already queued for it and before those queued later
 (FIFO on ties; quotes `35ea9b65:harness/evidence/hostall-cycle94/hvcc_quotes94.txt` HA01-HA04), and the constructor's loadbang runs
 before a host message of ts 0. A patch with such a receive takes the run-time queue plan FIRST when the queue accepts it (so a
@@ -1192,7 +1197,7 @@ master's corpus-errors 1062 / 0, negative 336 / 0; `35ea9b65:harness/evidence/hv
   getParameterInfo lists them), then the out PARAMETERS, then the out EVENTS, each in key order ([C2] [G5]: hvcc lists sends
   only in its header enums). hvcc's getParameterInfo returns `k` (receivers only); `pdlang_param_info` returns ALL entries.
   After all of those come the **type-4 "receive in" entries**: one per host receiver that is no extern and no MIDI input name
-  (the plain receives of "Plain host receivers" and the ones with a sender admitted as host receivers; never a library
+  (the exposed plain receives of "Plain host receivers" and the ones with a sender admitted as host receivers; never a library
   expansion's internal receive), in byte order of the name, with name = the name as written, hash = the one
   `pdlang_send_message` dispatches on, min / max / def = 0, `raw` = `vtype` = "". hvcc's entries keep their indices. A
   patch whose only host receivers are plain ones therefore exports `pdlang_param_info` (a device wrapper registers just the
