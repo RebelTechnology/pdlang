@@ -4,12 +4,41 @@ use super::{
     bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
     emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery, emit_rt_ops,
     emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
-    pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode, print_call_args, qwc,
-    store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt, DelOp, DelayRt,
-    FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
-    OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt, TimedRt,
+    pd_bp_coefs_ir, pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode,
+    print_call_args, qwc, store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt,
+    DelOp, DelayRt, FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue,
+    Linkage, Module, OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt,
+    TimedRt,
 };
 use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
+
+/// A queue-driven bp~'s three coefficient values at word `w` of the queue (`bp_words`): hvcc's bp~ (`pd = None`)
+/// loads its three cells; Pd's (`Some((slot, q))`, `QueueRt::bp_pd`) computes `sigbp_docoef`'s gain / coef1 / coef2
+/// from its centre-frequency cell (word `w + 3`), the creation q and the slot's `x_sr`.
+fn q_bp_coefs<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    q: &QueueRt<'ctx>,
+    lops: &[FilterInstance<'ctx>],
+    w: usize,
+    pd: Option<(usize, f32)>,
+    (pn, nm): (&str, &str),
+) -> [FloatValue<'ctx>; 3] {
+    let ld = |j: usize| {
+        builder
+            .build_load(f32t, qwc(builder, q.base, w + j, pn), nm)
+            .unwrap()
+            .into_float_value()
+    };
+    match pd {
+        None => std::array::from_fn(ld),
+        Some((slot, qv)) => {
+            let sr = lops[slot].k.expect("a pd bp~ slot has x_sr");
+            let (g, c1, c2) = pd_bp_coefs_ir(builder, f32t, ld(3), qv, sr, &format!("{}_pd", nm));
+            [g, c1, c2]
+        }
+    }
+}
 
 /// The graph-level inputs of the per-sample body (shared render/ctx).
 pub(super) struct SampleGraph<'a> {
@@ -394,10 +423,9 @@ pub(super) fn emit_block_loop<'ctx>(
             for (_, _, w) in q.phasor_words.iter() {
                 h_qph.push(ldi(qwc(builder, q.base, *w, "qph.p"), "qph_inc.v"));
             }
-            for (_, w) in q.bp_words.iter() {
-                h_qbp.push(std::array::from_fn(|j| {
-                    ldf(qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
-                }));
+            for (k, (_, w)) in q.bp_words.iter().enumerate() {
+                let nm = ("qbp.p", "qbp.v");
+                h_qbp.push(q_bp_coefs(builder, f32t, q, lops, *w, q.bp_pd[k], nm));
             }
             for (_, w) in q.lop_words.iter() {
                 h_qlop.push(std::array::from_fn(|j| {
@@ -814,16 +842,15 @@ pub(super) fn emit_block_loop<'ctx>(
                 }
                 // Cycle 63 (B70): a queue-driven bp~'s coefficients, read after this sample's due messages
                 // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
+                // A pd-mode bp~'s are Pd's coefficients from its centre-frequency cell (q_bp_coefs).
                 for (k, (node, w)) in q.bp_words.iter().enumerate() {
-                    for j in 0..3 {
-                        let v = if blk_on {
-                            h_qbp[k][j]
-                        } else {
-                            builder
-                                .build_load(f32t, qwc(builder, q.base, *w + j, "qbp.p"), "qbp.v")
-                                .unwrap()
-                                .into_float_value()
-                        };
+                    let v = if blk_on {
+                        h_qbp[k]
+                    } else {
+                        let nm = ("qbp.p", "qbp.v");
+                        q_bp_coefs(builder, f32t, q, lops, *w, q.bp_pd[k], nm)
+                    };
+                    for (j, v) in v.into_iter().enumerate() {
                         cache.insert(bp_coef_key(*node, j), v);
                     }
                 }
@@ -978,9 +1005,11 @@ pub(super) fn emit_block_loop<'ctx>(
                     .unwrap()
                     .into_float_value()
             };
-            for (node, w) in q.bp_words.iter() {
-                for j in 0..3 {
-                    cache.insert(bp_coef_key(*node, j), ld(*w + j, "seg.qbp"));
+            for (k, (node, w)) in q.bp_words.iter().enumerate() {
+                let nm = ("seg.qbp", "seg.qbp");
+                let v = q_bp_coefs(builder, f32t, q, lops, *w, q.bp_pd[k], nm);
+                for (j, v) in v.into_iter().enumerate() {
+                    cache.insert(bp_coef_key(*node, j), v);
                 }
             }
             for (slot, w) in q.lop_words.iter() {
@@ -2261,20 +2290,24 @@ pub(super) fn emit_ctx_process<'ctx>(
         .enumerate()
         .map(|(i, f)| {
             let k = f.k.map(|k| store_const(k.into(), &format!("filt{}_k", i)));
-            let b = if f.kind.is_composite() {
+            let pdbp = f.kind == FilterKind::PdBp;
+            let b = if f.kind.is_composite() || pdbp {
                 Some(store_const(f.b.into(), &format!("filt{}_b", i)))
             } else {
                 None
             };
             let gg = f.g.map(|v| store_const(v.into(), &format!("filt{}_g", i)));
-            // bp~'s sr-derived b0/a2 go to ctx slots; biquad~'s (cycle 31) are
+            // bp~'s sr-derived b0/a2 (Pd's bp~: gain / coef2) go to ctx slots; biquad~'s (cycle 31) are
             // compile-time constants and stay literals in pdlang_process.
-            let bq = f.bq.as_ref().filter(|_| f.kind == FilterKind::Bp).map(|q| {
-                (
-                    store_const(q.b0.into(), &format!("filt{}_b0", i)),
-                    store_const(q.a2.into(), &format!("filt{}_a2", i)),
-                )
-            });
+            let bq =
+                f.bq.as_ref()
+                    .filter(|_| f.kind == FilterKind::Bp || pdbp)
+                    .map(|q| {
+                        (
+                            store_const(q.b0.into(), &format!("filt{}_b0", i)),
+                            store_const(q.a2.into(), &format!("filt{}_a2", i)),
+                        )
+                    });
             (k, b, gg, bq)
         })
         .collect();
@@ -2516,6 +2549,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
             bp_words: q.bp_words.clone(),
+            bp_pd: q.bp_pd.clone(),
             lop_words: q.lop_words.clone(),
             vcf_words: q.vcf_words.clone(),
             phase_words: q.phase_words.clone(),

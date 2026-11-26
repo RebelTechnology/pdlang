@@ -2394,6 +2394,17 @@ impl<'a> QSim<'a> {
                 ));
             }
             let fcell = c + 3;
+            if self.p.compat.follows_pd() {
+                // Pd's bp~ (libpd / pdlang mode): `sigbp_ft1` stores the float as the centre frequency and reruns
+                // sigbp_docoef, which the signal side does from this cell. A list reaches ft1 through
+                // `inlet_list`'s typedmess, which takes its first float and drops the rest; a bang is
+                // `inlet_wrong` (Pd posts an error and changes nothing; pdlang does not post).
+                return match &msg[0] {
+                    QAtom::F(v) => self.push(out, QStmt::Store(fcell, v.clone())),
+                    QAtom::Bang => Ok(()),
+                    QAtom::Sym(_) | QAtom::Id(_) => Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                };
+            }
             let f = match &msg[0] {
                 QAtom::F(v) => {
                     self.push(out, QStmt::Store(fcell, v.clone()))?;

@@ -590,6 +590,10 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) line_words: Vec<(usize, usize)>,
     /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
     pub(super) bp_words: Vec<(usize, usize)>,
+    /// Per `bp_words` entry: `None` for hvcc's bp~ (the queue writes its three coefficient cells); for a libpd /
+    /// pdlang-mode bp~ (`FilterKind::PdBp`) `Some((filter slot, creation q))`: the signal side computes Pd's
+    /// coefficients from the centre-frequency cell (`bp_words` word + 3) and the slot's `x_sr` each time it reads it.
+    pub(super) bp_pd: Vec<Option<(usize, f32)>>,
     /// Cycle 68 (w1-fm4, Rule D): per queue-driven lop~ / hip~: (filter slot, word of its gain cell; then b).
     pub(super) lop_words: Vec<(usize, usize)>,
     /// Cycle 69 (w1-fm5): per queue-driven vcf~ q: (filter slot, word of its first cell qv; then invq, amp).
@@ -1265,6 +1269,7 @@ pub(super) fn build_queue_init<'ctx>(
         phasor_words: Vec::new(),
         line_words: Vec::new(),
         bp_words: Vec::new(),
+        bp_pd: Vec::new(),
         lop_words: Vec::new(),
         vcf_words: Vec::new(),
         phase_words: Vec::new(),

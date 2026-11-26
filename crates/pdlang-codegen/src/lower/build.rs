@@ -1,19 +1,19 @@
 //! The public module builders and the graph walk (`build_graph_module_inner`).
 
 use super::{
-    adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_coeffs_ir, build_ctl_rt,
+    adc_num_inputs, arg_f32, biquad_args_mode, bp_args, bp_args_mode, bp_coeffs_ir, build_ctl_rt,
     build_fp_binop_intrinsic, ctx_slot_ptr_elem, delay_size_at, emit_block_loop, emit_ctx_process,
     emit_hv_bang_post, emit_pd_cos_table, entry_alloca, fanin_add_key, freq_to_inc, freq_to_inc_pd,
     freq_to_inc_pd_osc, freq_to_inc_pd_osc1, hv_dac_order, hv_noise_init_state, hv_snap_order,
-    osc_signal_driven, pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir, pd_hip_coef,
-    pd_hip_normal, pd_lop_coef, pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact, pd_osc_word,
-    pd_size_ir, q_lop_driven, qwc, resolve_edge, resolve_signal, resolve_tabsend_input, unary_f32,
-    zero_inlet_key, AddressSpace, BinRight, Builder, Context, ControlPlan, CtlOp, CtlRt, DelayPlan,
-    DelayRt, FilterInstance, FilterKind, FloatValue, FmaPlan, FunctionValue, IntPredicate,
-    IntValue, Linkage, Module, OscInstance, Patch, PhasorMode, PointerValue, QueueRt, SendRecvPlan,
-    Signal, StateAbi, StateAlloc, TabW, CTX_SLOT_BYTES, DEFAULT_MAX_SR, DELAY_MAX_CAP,
-    HV_LOP_TWO_PI, PD_CFILT_WORDS, PD_FILT_WORDS, PD_NOISE_MD, PD_OSC1_MD, PD_OSC_WORDS,
-    PD_VCF_TWOPI, PD_VCF_WORDS,
+    osc_signal_driven, pd_bp_coefs_ir, pd_bq_coef_key, pd_cap_at, pd_conv32, pd_head_ir,
+    pd_hip_coef, pd_hip_normal, pd_lop_coef, pd_lop_conv, pd_noise_init_state, pd_osc_1word_exact,
+    pd_osc_word, pd_size_ir, q_lop_driven, qwc, resolve_edge, resolve_signal,
+    resolve_tabsend_input, unary_f32, zero_inlet_key, AddressSpace, BinRight, Builder, Context,
+    ControlPlan, CtlOp, CtlRt, DelayPlan, DelayRt, FilterInstance, FilterKind, FloatValue, FmaPlan,
+    FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, Patch, PhasorMode,
+    PointerValue, QueueRt, SendRecvPlan, Signal, StateAbi, StateAlloc, TabW, CTX_SLOT_BYTES,
+    DEFAULT_MAX_SR, DELAY_MAX_CAP, HV_LOP_TWO_PI, PD_CFILT_WORDS, PD_FILT_WORDS, PD_NOISE_MD,
+    PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI, PD_VCF_WORDS,
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, SampleGraph, SegRole, TabSig};
@@ -2436,6 +2436,7 @@ fn bgm_filters<'ctx>(
                 | FilterKind::Vcf => bgm_filt_user(&f, i, fc, kind),
                 FilterKind::PdLop
                 | FilterKind::PdHip
+                | FilterKind::PdBp
                 | FilterKind::PdVcf
                 | FilterKind::PdSlop
                 | FilterKind::PdLopSig
@@ -2881,7 +2882,7 @@ fn bgm_filt_user<'ctx>(
     }
 }
 
-/// Phase 12c: Pd's lop~ / hip~ and vcf~, and samphold~.
+/// Phase 12c: Pd's lop~ / hip~, bp~ and vcf~, and samphold~.
 #[allow(clippy::needless_borrow)]
 fn bgm_filt_pd<'ctx>(
     f: &BgmFilt<'_, 'ctx>,
@@ -2891,6 +2892,7 @@ fn bgm_filt_pd<'ctx>(
 ) -> FilterInstance<'ctx> {
     let BgmFilt {
         ir,
+        patch,
         srp,
         lops_order,
         zero,
@@ -2955,6 +2957,54 @@ fn bgm_filt_pd<'ctx>(
                 x1_ptr: None,
                 g,
                 bq: None,
+                vc: None,
+                tabw_pts: tabsig::TABW_BUF as u64,
+                pts_ptr: None,
+            }
+        }
+        FilterKind::PdBp => {
+            // Pd's bp~ (sigbp_new, sigbp_dsp): `c_x1 = c_x2 = 0`, the block count 0, and sigbp_docoef's
+            // coefficients from the creation fc / q (Pd's defaults: bp_args_mode) at the DSP rate. A queue-driven
+            // bp~ recomputes them from its fc cell (abi.rs) with `k` = x_sr.
+            let node = patch
+                .node(lops_order[i].0)
+                .expect("bp~ slot node exists (interned by resolve_signal)");
+            let (_, q) = bp_args_mode(node, true).expect("bp~ args validated by resolve_signal");
+            let sr_f = builder
+                .build_float_trunc(sr, f32t, &format!("pdbp{}_srf", i))
+                .unwrap();
+            let (gain, coef1, coef2) = pd_bp_coefs_ir(
+                &builder,
+                f32t,
+                f32t.const_float(*fc as f64),
+                q,
+                sr_f,
+                &format!("pdbp{}", i),
+            );
+            let last = st.alloc(&builder, f32t.into(), &format!("pdbp{}_last", i));
+            builder.build_store(last, zero).unwrap();
+            let prev = st.alloc(&builder, f32t.into(), &format!("pdbp{}_prev", i));
+            builder.build_store(prev, zero).unwrap();
+            let count = st.alloc(&builder, i32t.into(), &format!("pdbp{}_np", i));
+            builder.build_store(count, i32t.const_zero()).unwrap();
+            FilterInstance {
+                kind: FilterKind::PdBp,
+                ym_ptr: last,
+                k: Some(sr_f),
+                b: coef1,
+                x1_ptr: None,
+                g: None,
+                bq: Some(BiquadState {
+                    xm1: last,
+                    xm2: prev,
+                    ym1: count,
+                    ym2: count,
+                    b0: gain,
+                    b1: zero,
+                    b2: zero,
+                    a1: coef1,
+                    a2: coef2,
+                }),
                 vc: None,
                 tabw_pts: tabsig::TABW_BUF as u64,
                 pts_ptr: None,
@@ -3825,7 +3875,7 @@ fn bgm_ctl_rt<'ctx>(
     // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
     if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {
         if let (Some(qr), Some(q)) = (cl.queue.as_mut(), cp.queue.as_ref()) {
-            bgm_queue_cells(ir, q, qr, lops_order, lops);
+            bgm_queue_cells(ir, patch, q, qr, lops_order, lops);
         }
     }
     ctl_rt
@@ -3836,6 +3886,7 @@ fn bgm_ctl_rt<'ctx>(
 #[allow(clippy::needless_borrow)]
 fn bgm_queue_cells<'ctx>(
     ir: BgmIr<'_, 'ctx>,
+    patch: &Patch,
     q: &pdlang_control::control::QueuePlan,
     qr: &mut QueueRt<'ctx>,
     lops_order: &[(usize, f32, FilterKind)],
@@ -3847,13 +3898,21 @@ fn bgm_queue_cells<'ctx>(
     for (node, c) in &q.bp_cells {
         let w = qr.lay.cw(*c as usize);
         if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
-            if let Some(bq) = lops[s].bq.as_ref() {
+            if lops[s].kind == FilterKind::PdBp {
+                // Pd's bp~ keeps only its centre frequency in the queue (cell 3, the creation fc at start); the
+                // signal side derives the coefficients from it (QueueRt::bp_pd).
+                let n = patch.node(*node).expect("bp~ node exists");
+                let (_, q) = bp_args_mode(n, true).expect("bp~ args validated by resolve_signal");
+                qr.bp_words.push((*node, w));
+                qr.bp_pd.push(Some((s, q)));
+            } else if let Some(bq) = lops[s].bq.as_ref() {
                 for (j, v) in [bq.b0, bq.a1, bq.a2].iter().enumerate() {
                     builder
                         .build_store(qwc(&builder, qr.base, w + j, "q.bpc"), *v)
                         .unwrap();
                 }
                 qr.bp_words.push((*node, w));
+                qr.bp_pd.push(None);
             }
         }
     }
