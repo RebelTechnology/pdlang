@@ -43,7 +43,7 @@ pub(super) fn pipebound_loop_refusal(body: &[QStmt]) -> Option<String> {
 
 /// The default largest pd-mode pool of one delay (`--max-pending-messages=<n>` sets it per build,
 /// [`pd_delay_slots_max`]).
-pub const PD_DELAY_SLOTS_MAX: u32 = 64;
+pub const PD_DELAY_SLOTS_MAX: u32 = 256;
 
 /// The largest `--max-pending-messages` the driver accepts.
 pub const PD_DELAY_SLOTS_FLAG_MAX: u32 = 4096;

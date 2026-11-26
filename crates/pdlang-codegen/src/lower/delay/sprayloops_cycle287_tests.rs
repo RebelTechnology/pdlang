@@ -98,9 +98,9 @@ fn refusal(p: &Patch) -> String {
     }
 }
 
-/// loadbang -> metro 1 -> pipe 100 -> print p, beside a tone (101 messages would be pending: the pool keeps 64).
+/// loadbang -> metro 1 -> pipe 1000 -> print p, beside a tone (1001 messages would be pending: the pool keeps 256).
 const CAPPED: &str = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\
-                      #X obj 10 70 pipe 100;\n#X obj 10 100 print p;\n#X obj 120 10 osc~ 440;\n\
+                      #X obj 10 70 pipe 1000;\n#X obj 10 100 print p;\n#X obj 120 10 osc~ 440;\n\
                       #X obj 120 40 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
                       #X connect 4 0 5 0;\n";
 
@@ -112,7 +112,8 @@ fn compiled_capped_pool_drops_as_the_reference_run() {
         let p = loaded(CAPPED, mode);
         let q = pdlang_control::control::build_queue(&p).expect("the queue takes it");
         assert_eq!(q.capped_warnings().len(), 1, "{:?}", mode);
-        let n = 48000;
+        // two seconds: the first drop at 256 ms, the kept messages out from 1000 ms
+        let n = 2 * 48000;
         let (_, got) = render(&p, n);
         let want: Vec<(u32, String, String)> = q
             .run(48000.0, n as u64)
@@ -133,7 +134,7 @@ fn compiled_capped_pool_drops_as_the_reference_run() {
         let errs: Vec<&(u32, String, String)> = got.iter().filter(|x| x.1 == "error").collect();
         assert_eq!(errs.len(), 1, "{:?}", mode);
         assert_eq!(
-            errs[0].2, "pipe: pending capacity 64 full: message dropped",
+            errs[0].2, "pipe: pending capacity 256 full: message dropped",
             "{:?}",
             mode
         );
@@ -159,14 +160,19 @@ fn reference(q: &pdlang_control::control::QueuePlan, n: usize) -> Vec<(u32, Stri
 }
 
 /// `--max-pending-messages=<n>` (`with_max_pending_messages`): the compiled queue keeps the cap's pool. At 4 a
-/// metro 1 -> pipe 50 keeps 4 pending messages and drops the 5th, posting once with the cap of 4; at 256 a
-/// metro 1 -> pipe 1000 (which overflows the default 64) keeps 256. Each trace is the reference run's.
+/// metro 1 -> pipe 50 keeps 4 pending messages and drops the 5th, posting once with the cap of 4; at 64 a
+/// metro 1 -> pipe 100 (proven within the default 256) keeps 64; at 256 (the default) a metro 1 -> pipe 1000 keeps
+/// 256. Each trace is the reference run's.
 #[test]
 fn compiled_pool_keeps_the_flag_cap() {
     use pdlang_control::control::with_max_pending_messages;
-    let pipe = |delay: &str| CAPPED.replace("pipe 100", &format!("pipe {}", delay));
+    let pipe = |delay: &str| CAPPED.replace("pipe 1000", &format!("pipe {}", delay));
     // (cap, pipe delay, frames, the kept messages printed in them)
-    let cases = [(4u32, "50", 99 * 48, 4usize), (256, "1000", 1300 * 48, 256)];
+    let cases = [
+        (4u32, "50", 99 * 48, 4usize),
+        (64, "100", 199 * 48, 64),
+        (256, "1000", 1300 * 48, 256),
+    ];
     for (cap, delay, n, kept) in cases {
         for mode in PD_MODES {
             let p = loaded(&pipe(delay), mode);

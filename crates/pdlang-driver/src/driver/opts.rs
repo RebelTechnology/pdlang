@@ -332,9 +332,10 @@ OPTIONS:
                           effect in hvcc mode.
   --max-pending-messages=<n>
                           The most pending messages a pipe or delay keeps when no rule bounds
-                          them (libpd and pdlang mode), 1..4096; default 64. A message past
-                          it is dropped and posts once (warning delay-pool-cap). The pool's
-                          state grows by about one word per slot. No effect in hvcc mode.
+                          them (libpd and pdlang mode), 1..4096 (4096 is the largest);
+                          default 256. A message past it is dropped and posts once (warning
+                          delay-pool-cap). The pool's state grows by about one word per slot.
+                          No effect in hvcc mode, which keeps hvcc's 8 slots.
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -1422,12 +1423,12 @@ mod tests {
         assert!(msg(&["--text-line-cap=0", "x.pd"]).contains("must be 1..1024"));
     }
 
-    /// `--max-pending-messages=<n>`: 64 by default, an integer in 1..=4096, the last one wins; anything else is a
+    /// `--max-pending-messages=<n>`: 256 by default, an integer in 1..=4096, the last one wins; anything else is a
     /// usage error naming the value, in `--text-line-cap`'s style.
     #[test]
     fn max_pending_messages_is_parsed() {
         let f = "--max-pending-messages";
-        assert_eq!(opts(&["x.pd"]).max_pending_messages, 64);
+        assert_eq!(opts(&["x.pd"]).max_pending_messages, 256);
         for n in [1u32, 4, 64, 256, 4096] {
             let a = format!("{}={}", f, n);
             assert_eq!(opts(&[&a, "x.pd"]).max_pending_messages, n);

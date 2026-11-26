@@ -111,8 +111,8 @@ fn no_bound_is_capped_in_pd_modes() {
                 #X obj 10 70 pipe 5;\n#X obj 10 100 print p;\n#X obj 90 70 f;\n#X obj 130 70 + 1;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n\
                 #X connect 4 0 5 0;\n#X connect 5 0 4 1;\n#X connect 4 0 2 1;\n";
-    // 101 messages pending in the window of a pipe 100 behind a metro 1: above the cap
-    let wide = metro_pipe("1", "100");
+    // 1001 messages pending in the window of a pipe 1000 behind a metro 1: above the cap
+    let wide = metro_pipe("1", "1000");
     for pd in [host.to_string(), wide] {
         let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc refuses");
         assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);

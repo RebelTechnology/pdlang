@@ -1239,7 +1239,7 @@ fn t4_p78a_window_refusals() {
 /// The pd modes (cycle 125, pipebound.rs): P's period in ms from its creation value (200) and its feasible writes
 /// ([200, 300]); X's creation delay 50 ms, never written. libpd: floor(50 / 200) + 1 = 1 dispatch of P per window;
 /// pdlang (`sample-clock`): floor((50 * 8 + 2) / (200 * 8 - 1)) + 1 = 1. So N = (1 + 1) 5 = 10 -> ceil(10 / 4) = 3 as
-/// in hvcc mode; the floor is recorded only with the sample clock. The pd cap is PD_DELAY_SLOTS_MAX (64).
+/// in hvcc mode; the floor is recorded only with the sample clock. The pd cap is PD_DELAY_SLOTS_MAX (256).
 #[test]
 fn t4_p78a_pd_modes() {
     for (mode, sclock) in [(CompatMode::Libpd, false), (CompatMode::Pdlang, true)] {
@@ -1274,11 +1274,11 @@ fn t4_p78a_pd_modes() {
             _ => None,
         });
         assert_eq!(t4(&ng, &r, Some(sclock)), Ok((10, sclock)));
-        // R = 128 -> N = 256 -> 64 still; R = 129 -> N = 258 -> 65 > 64, refused
-        assert_eq!(t4(&with_r(128.0), &r, Some(sclock)), Ok((64, sclock)));
-        let e = t4(&with_r(129.0), &r, Some(sclock)).unwrap_err();
+        // R = 512 -> N = 1024 -> 256, the cap; R = 513 -> N = 1026 -> 257 > 256, refused
+        assert_eq!(t4(&with_r(512.0), &r, Some(sclock)), Ok((256, sclock)));
+        let e = t4(&with_r(513.0), &r, Some(sclock)).unwrap_err();
         assert!(
-            e.starts_with("T4 (pd): bound 65 > 64 (windows [1.0], dispatches per reset 129,"),
+            e.starts_with("T4 (pd): bound 257 > 256 (windows [1.0], dispatches per reset 513,"),
             "{}",
             e
         );

@@ -2359,8 +2359,8 @@ fn warning_cases() -> Vec<(
             "-fcompat=pdlang",
             "w_cap.pd",
             W_CAP,
-            "w_cap.pd:3:14: warning: `pipe` (object 1): no rule bounds its pending messages, so it keeps at most 64 \
-             (a schedule into a full pool is dropped and posts `pipe: pending capacity 64 full: message dropped` once)"
+            "w_cap.pd:3:14: warning: `pipe` (object 1): no rule bounds its pending messages, so it keeps at most 256 \
+             (a schedule into a full pool is dropped and posts `pipe: pending capacity 256 full: message dropped` once)"
                 .to_string(),
             "delay-pool-cap",
         ),

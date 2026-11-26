@@ -90,7 +90,7 @@ pub struct Request<'a> {
     /// ([`pdlang_control::control::TEXT_LINE_CAP`]).
     pub text_line_cap: usize,
     /// `--max-pending-messages=<n>`: the largest pool of a run-time queue delay (libpd / pdlang mode; hvcc mode keeps
-    /// hvcc's 8 slots). 64 is the default ([`pdlang_control::control::PD_DELAY_SLOTS_MAX`]).
+    /// hvcc's 8 slots). 256 is the default ([`pdlang_control::control::PD_DELAY_SLOTS_MAX`]).
     pub max_pending_messages: u32,
 }
 
@@ -403,7 +403,7 @@ mod tests {
             precision: Precision::Double,
             sym_prefix: "",
             text_line_cap: 64,
-            max_pending_messages: 64,
+            max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
         }
     }
 
