@@ -1182,8 +1182,8 @@ member of the region, ordered by Pd's DSP sort against its table's `tabreceive~`
 it); a receiver sorted before its sender reads the region's ring of `N` words, which a canvas with a transform now carries
 too (every segment of the cut reads it, the last stores the sender's input). A `tabwrite~` no message can start is dropped
 with its never-firing chain (the `adc~` that feeds only it, the `samplerate~` resize chain), with one `never-fires`
-warning naming it. Probes p321 (`harness/testdata/regionctl-cycle295`): 9 rows inf dB and line-exact in both pd modes, 2
-FFT rows in `fftprobes/` (libpd 144 / 142 dB, pdlang 123 / 130 dB). I04L compiles in both pd modes with `-fembed-files`
+warning naming it. Probes p321 (`harness/testdata/regionctl-cycle295`): 9 rows inf dB and line-exact in both pd modes, 8
+FFT rows in `fftprobes/` (line-exact; libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB). I04L compiles in both pd modes with `-fembed-files`
 (without it, its first refusal is `soundfiler`); an audible copy (the sample at 80 dB, a load-time `make-mask 300`, masking 1) renders at 127 dB (libpd)
 and 123 dB (pdlang) vs libpd. With its noise source on, both modes measure 70.9 dB: `noise~ -> bp~ 10000 3` alone at the
 root measures the same (a `bp~` gap, not the region).

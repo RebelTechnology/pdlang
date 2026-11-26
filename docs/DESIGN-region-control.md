@@ -312,10 +312,11 @@ Definition of Done:
    `bng` (box 30) into `pd insample`'s record inlet: 12 boxes.
 Rows `harness/testdata/regionctl-cycle295/` p321: `send_{1024_4,256_1,2048_4}`, `ring_{1024_4,512_2}` (the second over a
 table shorter than the block), `nest_1024_4`, `ringnest_256_1`, `rec` and `sr` (the dead recorder and `samplerate~` chains
-beside a load-time table read) inf dB and line-exact in both pd modes; the FFT rows `i04_1024_4` and `fft_512_1` (I04L's
-fft-analysis beside a Hann `tabwrite~` set at load) in `fftprobes/`, libpd 143.99 / 141.98 dB, pdlang 123.01 / 129.70 dB
-(the transform chain without the mask measures 140.6 dB in libpd mode: the window and transform, not the ring). The base
-refuses all 11. I04L (unedited, `-fembed-files`) compiles in both pd modes; an audible copy (the sample at 80 dB through
+beside a load-time table read) inf dB and line-exact in both pd modes; 8 FFT rows `i04_1024_4` and
+`fft_{512_1,1024_1,2048_4,256_1,512_2,1024_2,2048_2}` (I04L's fft-analysis beside a Hann `tabwrite~` set at load) in
+`fftprobes/`, line-exact, libpd 141.6-148.5 dB, pdlang 123.0-134.3 dB (the transform chain without the mask measures
+140.6 dB in libpd mode: the window and transform, not the ring), for `blockunit-pd`'s dB baselines (a `ci/run.sh` patch).
+The base refuses all 17. I04L (unedited, `-fembed-files`) compiles in both pd modes; an audible copy (the sample at 80 dB through
 `pd test-signal`'s inlet, a load-time `make-mask 300` and masking level 1) renders at 127 dB (libpd) and 123 dB (pdlang).
 With the noise source on, both modes measure 70.9 dB, as `noise~ -> bp~ 10000 3` alone at the root does: a `bp~` gap
 (backlog). `blockers.py` with `-fembed-files`: I04L compiles; I05L's and I06L's first row is now the Hann writer sorted
