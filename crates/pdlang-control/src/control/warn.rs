@@ -56,6 +56,11 @@ pub const UNUSED_EMBED_FILE: &str = "unused-embed-file";
 /// hvcc mode: signal objects inside a sub-patch whose order in hvcc's schedule pdlang cannot prove, compiled in the
 /// order pdlang assumes (a wrong guess shifts a value by one block against hvcc).
 pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
+/// A connected receive that nothing in the patch sends to and that is not exposed to the host (`--host-receive`): it
+/// never fires.
+pub const UNEXPOSED_RECEIVE: &str = "unexposed-receive";
+/// A `--host-receive` name that no receive of the patch uses.
+pub const UNUSED_HOST_RECEIVE: &str = "unused-host-receive";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -139,6 +144,14 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         UNPROVEN_SIGNAL_ORDER,
         "hvcc mode: signal objects in a sub-patch run in an order pdlang assumes; output may differ from hvcc's by a block",
+    ),
+    (
+        UNEXPOSED_RECEIVE,
+        "a receive nothing in the patch sends to and the host is not given (--host-receive) never fires",
+    ),
+    (
+        UNUSED_HOST_RECEIVE,
+        "a --host-receive names no receive of the patch",
     ),
 ];
 

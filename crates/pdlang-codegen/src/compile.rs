@@ -92,6 +92,12 @@ pub struct Request<'a> {
     /// `--max-pending-messages=<n>`: the largest pool of a run-time queue delay (libpd / pdlang mode; hvcc mode keeps
     /// hvcc's 8 slots). 256 is the default ([`pdlang_control::control::PD_DELAY_SLOTS_MAX`]).
     pub max_pending_messages: u32,
+    /// The plain receives exposed to the host as entry points (a `pdlang_send_message` target, a type-4 descriptor
+    /// entry): `None` = every connected receive (`--host-receive-all`), `Some(names)` = only these (`--host-receive`),
+    /// besides the externs, the MIDI input names and a value GUI's receive nothing sends to, which are exposed either way.
+    /// A receive nothing sends to that is not exposed never fires (`unexposed-receive`); a listed name no receive uses
+    /// warns `unused-host-receive`.
+    pub host_receives: Option<&'a [String]>,
 }
 
 thread_local! {
@@ -252,6 +258,27 @@ pub enum Failure<E> {
     Verify(String),
 }
 
+/// One `unused-host-receive` warning per `--host-receive` name (first mention, command-line order) that no receive of `patch`
+/// uses, a GUI's receive name included.
+fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
+    let used = pdlang_control::control::recv_names(&pdlang_control::control::desugar_gui(patch));
+    let mut seen: Vec<&String> = Vec::new();
+    for nm in names {
+        if used.contains(nm) || seen.contains(&nm) {
+            continue;
+        }
+        seen.push(nm);
+        warn::emit(Warning::new(
+            warn::UNUSED_HOST_RECEIVE,
+            None,
+            format!(
+                "--host-receive '{}' is not used: no receive of the patch has this name",
+                nm
+            ),
+        ));
+    }
+}
+
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
 /// `req.abi` in `ctx` and verify it. Prints nothing but the lowering's warnings ([`build_warned`] keeps them).
 // Cycle 166 (B57): `LoadInfo` grew by its two message lists; the error is returned once per compile.
@@ -316,7 +343,16 @@ pub fn build<'ctx, E>(
         with_lowering_precision(precision, || {
             pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
                 pdlang_control::control::with_max_pending_messages(req.max_pending_messages, || {
-                    lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                    pdlang_control::control::with_host_receives(
+                        req.host_receives.map(<[String]>::to_vec),
+                        || {
+                            // A receive that is not exposed and has no sender never fires: it is lowered unconnected.
+                            let (patch, w) =
+                                pdlang_control::control::without_unexposed_recvs(&patch);
+                            w.into_iter().for_each(warn::emit);
+                            lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                        },
+                    )
                 })
             })
         })
@@ -325,6 +361,9 @@ pub fn build<'ctx, E>(
         Ok(m) => m,
         Err(e) => return Err(Failure::Lower(e, info)),
     };
+    if let Some(names) = req.host_receives {
+        warn_unused_host_receives(&patch, names);
+    }
     if req.finite_math_only && req.compat.follows_hvcc() {
         mark_minmax_nnan(&module);
     }
@@ -404,6 +443,7 @@ mod tests {
             sym_prefix: "",
             text_line_cap: 64,
             max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
+            host_receives: None,
         }
     }
 

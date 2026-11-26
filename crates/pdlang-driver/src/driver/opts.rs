@@ -58,6 +58,10 @@ pub(crate) struct Options {
     pub(crate) text_line_cap: usize,
     /// `--max-pending-messages`: the largest pool of a run-time queue delay (libpd / pdlang mode).
     pub(crate) max_pending_messages: u32,
+    /// `--host-receive=<name>[,<name>...]`, every one in command-line order: the plain receives exposed to the host.
+    pub(crate) host_receives: Vec<String>,
+    /// `--host-receive-all`: expose every connected plain receive (hvcc's and libpd's rule).
+    pub(crate) host_receive_all: bool,
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
@@ -336,6 +340,15 @@ OPTIONS:
                           default 256. A message past it is dropped and posts once (warning
                           delay-pool-cap). The pool's state grows by about one word per slot.
                           No effect in hvcc mode, which keeps hvcc's 8 slots.
+  --host-receive=<name>[,<name>...]
+                          Expose these plain receives to the host (repeatable): each takes
+                          pdlang_send_message (a bang, 1-4 floats) and has a descriptor entry.
+                          Receives with @owl / @hv_param / @hv_event / @raw, the MIDI input
+                          names and a value GUI's receive nothing sends to are exposed anyway;
+                          every other receive is internal, and one nothing in the patch sends
+                          to never fires (warning unexposed-receive). A name no receive uses
+                          warns (unused-host-receive).
+  --host-receive-all      Expose every connected plain receive, as hvcc and libpd do.
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -397,6 +410,8 @@ const KNOWN: &[&str] = &[
     "--symbol-prefix=",
     "--text-line-cap=",
     "--max-pending-messages=",
+    "--host-receive=",
+    "--host-receive-all",
     "--ext-path=",
     "--embed-file=",
     "-fembed-files",
@@ -731,6 +746,22 @@ fn parse_max_pending_messages(value: &str) -> Result<u32, UsageError> {
     })
 }
 
+/// The names of one `--host-receive=<name>[,<name>...]` value; an empty name (an empty value, `a,,b`, a trailing comma)
+/// is the error (shared with the render commands' own parser).
+pub(crate) fn host_receive_names(value: &str) -> Result<Vec<String>, String> {
+    if value.is_empty() {
+        return Err("argument to '--host-receive' is missing".to_string());
+    }
+    let names: Vec<String> = value.split(',').map(str::to_string).collect();
+    if names.iter().any(String::is_empty) {
+        return Err(format!(
+            "invalid value '{}' in '--host-receive': a receive name is empty",
+            value
+        ));
+    }
+    Ok(names)
+}
+
 fn parse_hz(value: &str) -> Result<u32, UsageError> {
     let hz: u32 = value.trim().parse().map_err(|e| {
         err(format!(
@@ -766,6 +797,8 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         max_sample_rate: None,
         text_line_cap: pdlang_control::control::TEXT_LINE_CAP,
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
+        host_receives: Vec::new(),
+        host_receive_all: false,
         noise_seeds: None,
         random_seeds: None,
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
@@ -884,6 +917,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
                 o.max_pending_messages =
                     parse_max_pending_messages(&a["--max-pending-messages=".len()..])?
             }
+            "--host-receive-all" => o.host_receive_all = true,
+            _ if a.starts_with("--host-receive=") => o
+                .host_receives
+                .extend(host_receive_names(&a["--host-receive=".len()..]).map_err(err)?),
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
                 o.output = Some(a[2..].to_string());

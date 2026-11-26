@@ -1,6 +1,7 @@
 //! Run-time queue diagnostics, host events and the MIDI input / output objects.
 
 use super::params::extern_decl;
+use super::warn::{self, Warning};
 use super::{
     bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg, qbus_name,
     split_msg, Arg, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG,
@@ -211,7 +212,119 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
 /// D102's proof rule keeps its meaning for the receives it was about: a receive with NO in-patch sender is a host receiver only
 /// when "no sender" is PROVEN (no `list store`, no `s` with a connected right inlet, every `s` / `;` name readable); a receive
 /// WITH a sender needs no proof, so it is returned whatever else the patch holds.
+///
+/// Only the receives the build exposes to the host ([`with_host_receives`]) are returned: every one by default, else the names
+/// listed and a value GUI's generated receive with no in-patch sender. The others are internal ([`unexposed_recvs`]).
 pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
+    connected_plain_recvs(p)
+        .into_iter()
+        .filter(|(i, nm, sent)| recv_exposed(p, *i, nm, *sent))
+        .collect()
+}
+
+/// The connected plain receives that nothing in `p` sends to (proven, D102's rule) and that the build does not expose to the
+/// host, as (first receive node of each name in file order, name): they never fire (`unexposed-receive`). Empty when every
+/// receive is exposed (the library default).
+fn unexposed_recvs(p: &Patch) -> Vec<(usize, String)> {
+    if host_receives().is_none() {
+        return Vec::new();
+    }
+    connected_plain_recvs(p)
+        .into_iter()
+        .filter(|(i, nm, sent)| !*sent && !recv_exposed(p, *i, nm, *sent))
+        .map(|(i, nm, _)| (i, nm))
+        .collect()
+}
+
+thread_local! {
+    /// The plain receives the build running on this thread exposes to the host ([`with_host_receives`]).
+    static HOST_RECEIVES: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The plain receive names the build running on this thread exposes to the host: `None` = every connected receive
+/// (`--host-receive-all`, and the default outside [`with_host_receives`]), `Some(names)` = only these (`--host-receive`), besides
+/// the receives that are host entries whatever the setting (externs, MIDI input names, a value GUI's receive nothing sends to).
+pub fn host_receives() -> Option<Vec<String>> {
+    HOST_RECEIVES.with(|c| c.borrow().clone())
+}
+
+/// Run `f` with [`host_receives`] = `names`, then restore the previous value (on a panic too).
+pub fn with_host_receives<R>(names: Option<Vec<String>>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Vec<String>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HOST_RECEIVES.with(|c| *c.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(HOST_RECEIVES.with(|c| c.replace(names)));
+    f()
+}
+
+/// Is the plain receive `nm` (first node `i`, `sent` = it has an in-patch sender) a host entry under [`host_receives`]? A value
+/// GUI's generated receive with no in-patch sender always is (the GUI is the patch's control surface).
+fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
+    HOST_RECEIVES.with(|c| match &*c.borrow() {
+        None => true,
+        Some(names) => {
+            names.iter().any(|x| x == nm)
+                || (!sent
+                    && p.node(i)
+                        .is_some_and(|n| n.body.len() == 3 && n.body[0] == GUI_GEN_TAG))
+        }
+    })
+}
+
+/// `patch` with the outgoing connections of every receive the build does not expose to the host and nothing in the patch sends
+/// to ([`unexposed_recvs`], judged on the patch as the control layer sees it, its GUIs' sends and receives generated) removed,
+/// and one `unexposed-receive` warning per such name at its first receive box. Such a receive never fires, so removing its
+/// connections changes nothing the patch does; every route (the static schedule, the run-time queue, the signal lowering) then
+/// sees an unconnected receive. With every receive exposed (the default) `patch` is returned unchanged with no warning.
+pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
+    if host_receives().is_none() {
+        return (patch.clone(), Vec::new());
+    }
+    let names: Vec<String> = unexposed_recvs(&super::desugar_gui(patch))
+        .into_iter()
+        .map(|(_, nm)| nm)
+        .collect();
+    let mut out = patch.clone();
+    let mut warnings = Vec::new();
+    for nm in &names {
+        let recvs: Vec<usize> = patch
+            .nodes
+            .iter()
+            .filter(|n| is_recv_obj(n) && bus_name(n).is_ok_and(|b| b == *nm))
+            .map(|n| n.index)
+            .collect();
+        if let Some(first) = recvs.first() {
+            let (cls, at) = recv_label(patch, *first);
+            warnings.push(Warning::new(
+                warn::UNEXPOSED_RECEIVE,
+                at.parse().ok(),
+                format!(
+                    "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never fires \
+                     (--host-receive={} to expose it)",
+                    cls, at, nm, nm
+                ),
+            ));
+        }
+        out.edges.retain(|e| !recvs.contains(&e.src_node));
+    }
+    (out, warnings)
+}
+
+/// The names of every receive (`r` / `receive`, connected or not, extern or not, a GUI's generated one) of `p`: what a
+/// `--host-receive` name must match.
+pub fn recv_names(p: &Patch) -> HashSet<String> {
+    p.nodes
+        .iter()
+        .filter(|n| is_recv_obj(n))
+        .filter_map(|n| bus_name(n).ok())
+        .collect()
+}
+
+/// [`plain_host_recvs_all`] before the exposure setting: every connected plain receive with D102's proof rule.
+fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     if send_right_inlet(p) {
         return Vec::new();
     }
