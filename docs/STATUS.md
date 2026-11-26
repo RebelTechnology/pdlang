@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 299
+Last updated: cycle 302
 
 ## Legend
 
@@ -477,6 +477,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first beside an earlier reader, a float `set`, many names | refused |
 | `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |
 | `tabread~` `tabread4~` as Pd's arrayvec_set: a run-time `set $k` re-targets the reader; an id no table binds posts no such array once, then reads 0 | PASS |
+| A float into `tabread4~`'s onset inlet in libpd / pdlang mode (static schedule or run-time queue): its Pd scalar, a message-driven `sig~` | PASS |
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` as Pd's tabwrite_tilde_set: a constant `set NAME` re-targets the writer among the patch's tables, from the next block | PASS |
 | `tabwrite~` as Pd's arrayvec_set: a run-time `set $k` re-targets and stops the writer; an id no table binds posts no such array once | PASS |
@@ -527,11 +528,14 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
 | The same with a GUI receiving on the `r` name (a host entry), two `r` of one name into one sink, or a `set` / bang into the `floatatom` | refused |
 | A run-time float (host, number box, the canvas's control boxes) into a region binop's right inlet or `clip~`'s bounds: from the next run | PASS |
-| A message into another inlet of a region's signal object (`osc~`, `sig~`, a binop's left), a non-float; `line~` `tabread4~` in a region | refused |
+| A message into another inlet of a region's signal object (`osc~`, `sig~`, a binop's left), a non-float | refused |
+| `line~` in a region (libpd / pdlang): Pd's ramp in runs of the canvas, `sr * overlap / (1000 N)` ticks a ms, stepped once a run | PASS |
+| `tabread4~` in a region (libpd / pdlang): a signal index, a constant `set NAME`, an onset float, each from the next run | PASS |
+| A region `line~` read on both sides of a transform's unit | refused |
 | `block~ N` below one tick (N = 1 .. 32, 2^k, overlap 1): `lop~` `vd~` `delwrite~` and the `switch~` classes, no latency, delay lines of block N | PASS |
 | A `vd~` / `delread4~` sorted after its `delwrite~`, a `delread~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
-| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~` `tabread4~`, FFT N not 2^k | refused |
+| `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~`, FFT N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (`clip~ 0.25`, one argument) | refused |
 | `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |

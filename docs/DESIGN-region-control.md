@@ -130,7 +130,7 @@ No corpus region takes a `set` into a `tabread4~`, a message into a stateful sig
 |---|---|---|---|
 | a float into a binop's scalar inlet (`*~ +~ -~ /~ max~ min~`) | the value cell of the message-driven `sig~` that `insert_binop_vars` (`crates/pdlang-control/src/control/desugar.rs:943`) puts in front of the inlet (`CtlRt::sigs`, `crates/pdlang-codegen/src/lower/rt.rs:806`, `:1121`) | the run-time queue's `QStmt::Store` (`control/queue.rs:208`); a load-only float: `loadfix` writes it in as the argument (`lower/unit/loadfix.rs:438`) | the tick start; every run at that tick or later reads it |
 | a float into `clip~`'s bounds | the same cells: `expand_clip_controls` (`desugar.rs:1128`) makes the `clip~` a `min~` / `max~` pair whose right inlets take the `sig~` cells | the same | the same |
-| a float into `tabread4~`'s onset (inlet 1) | a `sig~` value cell, as `tabosc_scalar_inlets` (`lower/build.rs:344`) gives `tabosc4~`'s frequency inlet: not built for `tabread4~` (I07's row 2) | the queue | the same |
+| a float into `tabread4~`'s onset (inlet 1) | a `sig~` value cell, as `tabosc_scalar_inlets` (`lower/build.rs:344`) gives `tabosc4~`'s frequency inlet (`tabread4_onset_inlets`, step 3) | the queue | the same |
 | `set` into `tabread4~` | the table-select cell of `pd_sigset_box` (`lower/eval/tabsig.rs:208`) | the queue | the same |
 | `line~` in the region | a pd-mode `line~`'s seven cells (`crates/pdlang-control/src/control/pdline.rs:5-9`) | the queue (target, ramp ticks); the kernel (value, inc, ticks left) | the message at the tick start; the ramp consumed and stepped at each run |
 | `bang~` in the region | none (no state cell, `control/queue.rs:521-529`) | its kernel queues its target | at the end of each tick in which the region ran |
@@ -204,8 +204,12 @@ Kept, by name (text unchanged unless marked new):
   canvas is not built (its kernel runs at the canvas's block size, which the message's tick does not reach)".
 - New: a signal -> control object other than `bang~` in a region (`snapshot~`, `env~`, `threshold~`, `vsnapshot~`,
   `print~`): "`block~` (node B): `X` (node N) inside the reblocked canvas sends to control once a run, which is not built
-  for this class". Until step 3, `line~` and `tabread4~` keep today's `BLOCK_REBLOCK_REFUSAL` text (`switch.rs:45-47`).
+  for this class". `line~` and `tabread4~` build since step 3.
 - A `line~` in a region with an overlap or rate pdlang cannot reproduce in f32 (none known): none planned.
+- New (step 3): a region `line~` that segments on both sides of one of its canvas's transforms read: "`line~` (node N):
+  inside a reblocked canvas with a transform, read on both sides of one of its units: its ramp steps once a run, which a
+  value read by two segments of the run is not built for". A float into a region `tabread4~`'s index inlet keeps the
+  message text above; `tabread4~` under `switch~` keeps its class text.
 
 Warnings: none. Pd posts nothing for any form above (`libpd/<row>.txt` hold only the banner and the prints), so pdlang
 adds no `-W` name (`docs/CLI.md` "Warnings").
@@ -292,6 +296,31 @@ Definition of Done:
 3. The step-3 rows inf dB and line-exact in both pd modes.
 4. `blockers.py`: I07L's rows 2-3 (the `tabread4~` onsets) gone; its first refusal the host-set `block~`.
 5. `gate worker`, `fmpd-gate`, the irdiffs as step 1.
+
+*Done.* `line~` and `tabread4~` are region members (`region_signal_ok`); the region check takes every message into a
+`line~`, a constant `set NAME` into a `tabread4~`'s inlet 0 (`pd_sigset_box`) and floats into its onset (`scalar_cell_inlet`).
+A region's `line~` is on the run-time queue (`control/plan.rs` sends a patch with one there; the static schedule's
+`line~` steps at the root's block): `QueuePlan::line_blocks` names its cells and block (`pdline.rs` `line_block`, the
+nearest `block~` / `switch~` canvas up the owner chain), the queue's message counts the ramp with
+`pd_line_nticks_at` (`x_dspticktomsec = ((float) sr * overlap) / (1000 N)`) and takes no mid-tick ramp, the block loop
+skips it (`QueueRt::region_lines`) and the region's run steps it once a sample (`rt.rs` `emit_pd_line_step`: the
+prologue at the run's sample 0, `inc = (1 / N) biginc`, the update at sample `N - 1`; `PdLine::sample_of` is its model).
+With a transform it steps in the one segment of the cut that reads it (a `line~` two segments read is refused, section
+3). A `tabread4~` whose onset takes messages only gets a message-driven `sig~ 0` in front of it (`tabsig.rs`
+`tabread4_onset_inlets`, at the root too), in its reader's own canvas (so in its region), listed with the `tabosc4~`
+ones for Pd's DSP-order model; the region's run seeds its value cell as a binop's. A `set` reaches the reader's
+table-select cell as at the root. Unit tests (`lower/unit/regionline_tests.rs`): the JIT'd region `line~` equals the
+`PdLine` model over the ring bit for bit at `256 1`, `1024 4` and `2048 4` (9, 9 and 4 runs for 50 ms; the root's 37
+ticks unchanged), a jump, a ramp below one run, a load-time ramp; `tabread4~` builds with each form, its onset var in
+its canvas; a root onset float on both routes; the kept texts. Rows `harness/testdata/regionctl-cycle295/` p329 (14):
+`line_{256_1,1024_4,2048_4,512_2}`, `lineshort_1024_4` (2 ms), `linelong_1024_1` (400 ms), `jump_{1024_4,256_1}` (a
+ramp, `[0, 1 50(`, `stop`), `tab_{256_1,1024_4}` (`set` at 512, onset 2 at 1536), `tabline_{1024_4,2048_4}`
+(clickstrings1's `line~ -> tabread4~`), `i07_1024_4` (I07's read-windows, counted) and `rootonset` (a root onset set by
+the host) are inf dB and line-exact in both pd modes; the base refuses all 14. `blockers.py` (both pd modes):
+clickstrings1's and euclidean_patterns1's rows 1-4 (the read-windows `line~`, two `tabread4~`, the `-~` artefact) are
+gone; clickstrings1's first refusal is the run-time-queue `snapshot~` in `pd clix` (object 6), euclidean_patterns1's a
+`select` with no argument (object 198); I07L's first stays its host-set `block~` (now named through its message-driven
+`tabwrite~`).
 
 **Seam: I04L renders (a `tabsend~` in a plain sub-patch of a region, a `tabwrite~` that never fires).**
 *Done.* Two lifts, libpd / pdlang mode; hvcc mode unchanged.
