@@ -1,7 +1,8 @@
 //! A float into a reblocked canvas (a region, `lower/unit/region.rs`), libpd / pdlang mode: the control boxes of the
 //! canvas build as at the root, a float into a binop's scalar inlet or `clip~`'s bounds builds through a value cell
 //! of the canvas, and every other message into a signal object keeps its refusal text
-//! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). The gated rows against libpd are
+//! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
+//! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
 //! `harness/testdata/regionctl-cycle295/`.
 use super::super::super::switch::BLOCK_REBLOCK_REFUSAL;
 use super::super::super::*;
@@ -148,11 +149,10 @@ fn a_message_no_value_cell_carries_keeps_its_refusal() {
 }
 
 #[test]
-fn bang_tilde_line_tilde_tabread4_and_signal_to_control_objects_keep_the_reblock_refusal() {
-    // Steps 2-3 and the classes that send to control once a run: today's text, naming the object.
+fn line_tilde_tabread4_and_signal_to_control_objects_keep_the_reblock_refusal() {
+    // Step 3 and the classes that send to control once a run: today's text, naming the object.
     let x = SUB_BASE + 3;
     let rows = [
-        ("bang~", "#X obj 10 40 bang~;\n#X obj 100 40 print B;\n#X obj 10 70 *~ 1;\n#X connect 3 0 4 0;\n#X connect 0 0 5 0;\n#X connect 5 0 1 0;\n"),
         ("line~", "#X obj 10 40 line~;\n#X msg 100 40 1 50;\n#X connect 4 0 3 0;\n#X connect 3 0 1 0;\n"),
         ("tabread4~", "#X obj 10 40 tabread4~ t;\n#X obj 100 40 r x;\n#X connect 0 0 3 0;\n#X connect 4 0 3 1;\n#X connect 3 0 1 0;\n"),
         ("snapshot~", "#X obj 10 40 snapshot~;\n#X obj 100 40 print S;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 0 0 1 0;\n"),
@@ -265,4 +265,185 @@ fn hvcc_mode_keeps_the_vars_past_the_whole_patch() {
     );
     let (_, added) = desugared(&two_canvases(&mul), CompatMode::Hvcc);
     assert!(added.iter().all(|i| canvas_of(*i) == 2), "{:?}", added);
+}
+
+#[repr(C)]
+struct Atom {
+    ty: u32,
+    f: f32,
+    s: *const std::os::raw::c_char,
+}
+
+thread_local! {
+    static SEEN: std::cell::RefCell<Vec<(u32, String, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+extern "C" fn hook(
+    _c: *mut u8,
+    label: *const std::os::raw::c_char,
+    ts: u32,
+    a: *const Atom,
+    n: i32,
+) {
+    let l = unsafe { std::ffi::CStr::from_ptr(label) }
+        .to_string_lossy()
+        .into_owned();
+    let atoms = unsafe { std::slice::from_raw_parts(a, n as usize) };
+    SEEN.with(|s| s.borrow_mut().push((ts, l, atoms[0].f)));
+}
+
+/// The prints of `text` in `mode`, JIT-run through the ctx ABI for `ticks` ticks in process() calls of 512 samples
+/// (plibpd's host block): (time stamp, label, value).
+fn prints(text: &str, mode: CompatMode, ticks: usize) -> Vec<(u32, String, f32)> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m =
+        build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    let f = m
+        .get_function("pdlang_host_print")
+        .expect("imports the print hook");
+    ee.add_global_mapping(&f, hook as *const () as usize);
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    SEEN.with(|s| s.borrow_mut().clear());
+    unsafe { init.call(cp, 48000.0) };
+    let mut left = ticks * 64;
+    while left > 0 {
+        let c = left.min(512);
+        let mut out = vec![0f32; 2 * c];
+        unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+        left -= c;
+    }
+    SEEN.with(|s| s.borrow().clone())
+}
+
+/// A sub-patch `pd <name>` reblocked by `block~ <block>`: `inlet~ -> *~ -> outlet~`, with `bang~ -> [f] x [+ 1]`
+/// printed as `<name>` and into the `*~`'s right inlet (the `p319ab_bang` abstraction of
+/// `harness/testdata/regionctl-cycle295`, box for box).
+fn bang_region(name: &str, block: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 {name} 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 *~;\n#X obj 10 200 outlet~;\n\
+         #X obj 100 10 bang~;\n#X obj 100 40 f;\n#X obj 140 40 + 1;\n#X obj 100 70 print {name};\n\
+         #X obj 200 10 block~ {block};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 4 1;\n#X connect 4 0 1 1;\n#X connect 4 0 6 0;\n\
+         #X restore 10 50 pd {name};\n"
+    )
+}
+
+/// The counter prints Pd's rule gives a region that runs every `period` ticks from tick 0, over `ticks` ticks: the
+/// run at tick `t` bangs at tick `t + 1`'s start (Pd's logical time `64 (t + 1)` samples), counting from 0.
+fn counts(name: &str, period: usize, ticks: usize) -> Vec<(usize, String, f32)> {
+    (0..ticks)
+        .step_by(period)
+        .filter(|t| t + 1 < ticks)
+        .enumerate()
+        .map(|(k, t)| (t + 1, name.to_string(), k as f32))
+        .collect()
+}
+
+/// The prints with their stamps read as ticks (each a tick start).
+fn by_tick(seen: Vec<(u32, String, f32)>) -> Vec<(usize, String, f32)> {
+    seen.into_iter()
+        .map(|(ts, l, v)| {
+            assert_eq!(ts % 64, 0, "{} {} at {}", l, v, ts);
+            (ts as usize / 64, l, v)
+        })
+        .collect()
+}
+
+/// Merge per-tick lists, at a shared tick in the order of `lists` (Pd's clock order there).
+fn merged(lists: &[Vec<(usize, String, f32)>]) -> Vec<(usize, String, f32)> {
+    let mut all: Vec<(usize, usize, (usize, String, f32))> = Vec::new();
+    for (k, l) in lists.iter().enumerate() {
+        all.extend(l.iter().cloned().map(|x| (x.0, k, x)));
+    }
+    all.sort_by_key(|(t, k, _)| (*t, *k));
+    all.into_iter().map(|(_, _, x)| x).collect()
+}
+
+#[test]
+fn two_regions_bang_once_per_run_at_the_ticks_libpd_prints() {
+    // `sig~ 1` into `pd reg4` (`block~ 256 1`, a run every 4 ticks) and `pd reg16` (`block~ 1024 1`, every 16), one a
+    // channel (row `p319g_bang_two`). libpd's trace: reg16 0 and reg4 0 at tick 1 (1.333 ms), reg4 1 at tick 5, ...,
+    // reg16 1 and reg4 4 at tick 17: at a shared tick the clock of `pd reg16` first, Pd's DSP order.
+    let t = format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 sig~ 1;\n#X obj 10 130 dac~ 1 2;\n{}{}\
+         #X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 2 0 1 0;\n#X connect 3 0 1 1;\n",
+        bang_region("reg4", "256 1"),
+        bang_region("reg16", "1024 1")
+    );
+    let ticks = 48;
+    let want = merged(&[counts("reg16", 16, ticks), counts("reg4", 4, ticks)]);
+    assert_eq!(want.len(), 3 + 12);
+    for mode in MODES {
+        assert_eq!(by_tick(prints(&t, mode, ticks)), want, "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_root_bang_tilde_beside_a_region_bangs_every_tick() {
+    // Row `p319h_bang_root`: a root `bang~` counter beside a `block~ 256 1` region's. libpd's trace: root 0, reg 0 at
+    // tick 1, root 1 at tick 2, ...: the root's clock every tick, as without the region, and first at a shared tick.
+    let t = format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 sig~ 1;\n#X obj 10 130 dac~ 1 2;\n{}#X obj 200 10 bang~;\n\
+         #X obj 200 40 f;\n#X obj 240 40 + 1;\n#X obj 200 70 print root;\n#X obj 200 100 *~;\n\
+         #X connect 0 0 2 0;\n#X connect 2 0 1 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 4 1;\n\
+         #X connect 4 0 6 0;\n#X connect 4 0 7 1;\n#X connect 0 0 7 0;\n#X connect 7 0 1 1;\n",
+        bang_region("reg", "256 1")
+    );
+    let ticks = 40;
+    let root = counts("root", 1, ticks);
+    let want = merged(&[root.clone(), counts("reg", 4, ticks)]);
+    for mode in MODES {
+        let got = by_tick(prints(&t, mode, ticks));
+        assert_eq!(got, want, "{:?}", mode);
+        let only_root: Vec<_> = got.into_iter().filter(|x| x.1 == "root").collect();
+        assert_eq!(only_root, root, "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_bang_tilde_below_one_tick_or_under_switch_keeps_its_refusal() {
+    let sub = |block: &str| {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 10 10 sig~ 1;\n#X obj 10 130 dac~ 1 2;\n{}\
+             #X connect 0 0 2 0;\n#X connect 2 0 1 0;\n",
+            bang_region("r", block)
+        )
+    };
+    for mode in MODES {
+        // `block~ 128 4`: two runs a tick, whose start-up (and Pd's one bang for both) is not built
+        let e = lower(&sub("128 4"), mode).expect_err("refused");
+        assert!(
+            e.contains(&format!(
+                "`block~` (node {}): `block~ 128 4`: the hop of 32 samples is below one tick (64), whose start-up is \
+                 not built",
+                SUB_BASE + 7
+            )),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        // `switch~`: the `bang~`'s own text
+        let e = lower(&sub("256 1").replace("block~ 256 1", "switch~"), mode).expect_err("refused");
+        assert!(
+            e.contains("`bang~` inside a `switch~` canvas is not built"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+    }
 }

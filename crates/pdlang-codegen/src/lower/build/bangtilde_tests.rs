@@ -60,17 +60,10 @@ fn with_sender(sender: &str) -> String {
 }
 
 #[test]
-fn a_bang_tilde_beside_a_block_unit_is_refused_by_name() {
+fn a_bang_tilde_beside_a_block_unit_builds() {
+    // A cut tick calls the clock kernels in its last segment, after the tick's units, at the tick's last sample.
     for mode in MODES {
-        let e = refusal(&unit_patch(true), mode);
-        assert!(
-            e.contains("rfft~ (node 1) is a block unit")
-                && e.contains("does not build `bang~` yet"),
-            "{:?}: {}",
-            mode,
-            e
-        );
-        // the same unit patch without it keeps building (and its other refusals keep their texts)
+        assert!(builds(&unit_patch(true), mode), "{:?}", mode);
         assert!(builds(&unit_patch(false), mode), "{:?}", mode);
     }
 }
@@ -79,7 +72,8 @@ fn a_bang_tilde_beside_a_block_unit_is_refused_by_name() {
 fn a_bang_tilde_in_a_reblocked_or_switched_canvas_is_refused_by_name() {
     for mode in MODES {
         // `block~ 256` is refused first, by the `block~` text (it names the first signal object it would reblock),
-        // before `bang~`'s own
+        // before `bang~`'s own. (`pdparse::parse_patch` keeps the sub-patch's boxes on the root canvas, so this
+        // `block~` is the root's; a `bang~` in a region builds: `lower/unit/regionctl_tests.rs`.)
         let e = refusal(&in_sub("block~ 256"), mode);
         assert!(
             e.contains("`block~`")
