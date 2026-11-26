@@ -333,10 +333,15 @@ const REGION_SCALAR_BINOPS: &[&str] = &["*~", "+~", "-~", "/~", "max~", "min~"];
 /// `min~` / `max~` pair, whose right inlets take the same `sig~`). Only the shapes those passes rewrite count: every
 /// edge into the inlet a message, the left inlet fed by signals only, numeric creation arguments.
 fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
-    let into = |k: usize| p.edges.iter().filter(move |e| e.dst_node == d.index && e.dst_inlet == k);
+    let into = |k: usize| {
+        p.edges
+            .iter()
+            .filter(move |e| e.dst_node == d.index && e.dst_inlet == k)
+    };
     let signal_src = |e: &pdparse::Edge| p.node(e.src_node).is_some_and(is_signal);
     let signal_left = into(0).next().is_some() && into(0).all(signal_src);
-    let numeric = |max: usize| d.args.len() <= max && d.args.iter().all(|a| matches!(a, Arg::Num(_)));
+    let numeric =
+        |max: usize| d.args.len() <= max && d.args.iter().all(|a| matches!(a, Arg::Num(_)));
     if REGION_SCALAR_BINOPS.contains(&d.name.as_str()) {
         inlet == 1 && numeric(1) && signal_left && !into(1).any(signal_src)
     } else if d.name == "clip~" {
@@ -344,7 +349,10 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
             && numeric(2)
             && signal_left
             && !into(1).chain(into(2)).any(signal_src)
-            && !p.edges.iter().any(|e| e.dst_node == d.index && e.dst_inlet > 2)
+            && !p
+                .edges
+                .iter()
+                .any(|e| e.dst_node == d.index && e.dst_inlet > 2)
     } else {
         false
     }
@@ -359,7 +367,9 @@ fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
     }
     match s.name.as_str() {
         "loadbang" | "bng" | "bang" | "b" | "symbol" | "list" | "symbolatom" | "listbox" => true,
-        "t" | "trigger" => !matches!(s.args.get(o), Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float" | "a" | "anything")),
+        "t" | "trigger" => {
+            !matches!(s.args.get(o), Some(Arg::Sym(t)) if matches!(t.as_str(), "f" | "float" | "a" | "anything"))
+        }
         _ => false,
     }
 }
@@ -1295,3 +1305,7 @@ fn emit_cut<'ctx>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "regionctl_tests.rs"]
+mod regionctl_tests;

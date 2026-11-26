@@ -700,20 +700,29 @@ fn a_clip_with_its_lower_bound_above_the_upper_one_is_refused() {
 }
 
 #[test]
-fn a_float_into_a_region_clip_is_refused() {
-    // A float into `clip~`'s bound inlets would retune it at a tick the window's loop does not reach.
-    let t = text(
-        "#X obj 10 10 sig~ 1;\n",
-        "#X obj 10 10 inlet~;\n#X obj 10 40 clip~ -0.5 0.5;\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 128;\n\
-         #X msg 100 40 0.25;\n#X obj 100 70 loadbang;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 1 1;\n\
-         #X connect 5 0 4 0;\n",
-        "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+fn a_load_time_float_into_a_region_clip_sets_its_bound() {
+    // A float into `clip~`'s lower bound at load: the region renders as the `clip~` with that bound as its argument
+    // (Pd's rule: a load-time float applies from the first run; the run-time forms are `regionctl_tests.rs`).
+    let clip = |box_: &str, msg: &str| {
+        text(
+            "#X obj 10 10 sig~ 0.1;\n",
+            &format!(
+                "#X obj 10 10 inlet~;\n#X obj 10 40 {};\n#X obj 10 70 outlet~;\n#X obj 100 10 block~ 128;\n{}\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+                box_, msg
+            ),
+            "#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        )
+    };
+    let t = clip(
+        "clip~ -0.5 0.5",
+        "#X msg 100 40 0.25;\n#X obj 100 70 loadbang;\n#X connect 4 0 1 1;\n#X connect 5 0 4 0;\n",
     );
+    let want = clip("clip~ 0.25 0.5", "");
     for mode in MODES {
-        let t = t.as_str();
-        let e = refusal(t, mode);
-        assert!(e.contains("`block~` (node"), "{}", e);
-        assert!(e.contains("float or message into `clip~`"), "{}", e);
+        let (l, _) = render(&t, mode, 512);
+        assert_eq!(l, render(&want, mode, 512).0, "{:?}", mode);
+        assert_eq!(l[511], 0.25, "{:?}", mode);
     }
 }
 

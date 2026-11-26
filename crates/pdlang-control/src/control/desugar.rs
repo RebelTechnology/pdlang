@@ -948,7 +948,9 @@ fn region_canvases(patch: &Patch) -> std::collections::BTreeSet<usize> {
     patch
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && n.name == "block~" && n.index >= crate::pdparse::SUB_BASE)
+        .filter(|n| {
+            n.kind == NodeKind::Object && n.name == "block~" && n.index >= crate::pdparse::SUB_BASE
+        })
         .filter(|n| reblocks(n))
         .map(|n| n.index / crate::pdparse::SUB_BASE)
         .collect()
