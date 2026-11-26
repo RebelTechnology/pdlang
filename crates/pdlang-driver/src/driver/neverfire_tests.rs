@@ -160,7 +160,8 @@ fn a_recorder_no_message_starts_is_dropped_and_the_patch_compiles() {
         );
         let flat = err.replace("\n", " ");
         assert!(
-            flat.contains("`bng` (node 4)") && flat.contains("`tabwrite~`"),
+            flat.contains("dead.pd:6:15: warning: `bng` (object 4)")
+                && flat.contains("`tabwrite~`"),
             "{}: {}",
             mode,
             err

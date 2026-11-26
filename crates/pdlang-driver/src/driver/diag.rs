@@ -606,6 +606,10 @@ mod hostfed_gui_tests;
 mod neverfire_tests;
 
 #[cfg(test)]
+#[path = "places_tests.rs"]
+mod places_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

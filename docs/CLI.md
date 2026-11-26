@@ -170,11 +170,30 @@ Positioned (`file:line:col`) today:
 * a signal outlet connected to an inlet that takes messages only;
 * a class that is known but that pdlang does not lower yet (for example `loop~`): `unsupported object class 'loop~': pdlang does not
   lower it yet`;
-* a bad connection and a bad argument of a box of the top-level canvas, where the message names the box unambiguously.
+* a bad connection of a box of the top-level canvas of a patch with no sub-patch and no abstraction;
+* a lowering error or warning whose message starts with a box (`lop~ (node N) cutoff arg is not a number`), wherever the box is:
+  the top-level canvas, a sub-patch at any depth, or an abstraction (nested ones too). It is placed at the box's class atom in the
+  file that holds the box (an abstraction's own `.pd` file), with that line echoed and a caret, and `node N` reads `object M`, `M`
+  the box's ordinal in its own canvas. The notes give the box text as written (`$1` unresolved; a "not a number" note names the
+  value the lowering refused), its canvas position and, for a box of a sub-patch, the sub-patch boxes from the file's top-level
+  canvas down; for a box inside an abstraction, the instances from the patch file down:
 
-Not positioned yet: errors in sub-patches and abstractions, and other lowering errors. They are printed as
-`<file>: error: <message>` with the box named by its ordinal in the file (`object N`) and its canvas position. Positions for every
-lowering error are BACKLOG B57.
+  ```text
+  fx.pd:3:14: error: lop~ (object 1) cutoff arg is not a number
+  #X obj 20 60 lop~ \$1;
+               ^
+  fx.pd:3:14: note: 'foo' is not a number; this argument must be a number
+  fx.pd:3:14: note: object 1 is [lop~ $1] at canvas position (20, 60) in the sub-patch [pd fft-analysis] / [pd read-windows]
+  fx.pd:3:14: note: in the abstraction instances [chain] at main.pd:3:14 / [fx foo] at chain.pd:3:14
+  ```
+
+  A warning on a box of the top-level canvas of the patch file has no notes. With `-fdiagnostics-format=json` the `file`, `line`
+  and `column` are the box's and the `notes` are these notes.
+
+Not positioned: a message about a node that has no box in the files (one the lowering inserts, such as the `sig~` in front of a
+binop's control inlet), a box whose class is not the one the message names, a bad connection inside a sub-patch or an
+abstraction, and the other lowering errors. They are printed as `<file>: error: <message>` with the node's internal number
+(`node N`).
 
 ## Not supported yet
 
