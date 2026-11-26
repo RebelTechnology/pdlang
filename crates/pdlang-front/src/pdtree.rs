@@ -5293,7 +5293,28 @@ mod tests {
         );
         // Cycle 73 (w1-fm9) kept ONE corpus row to be refused BY the loader (corpus-errors e73a_array_graph_in_pd_sub).
         // Cycle 101 (B-OP7 (d)) retired it: that patch now loads, lowers and matches hvcc (its array graph nested in a
-        // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more.
+        // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more, except the
+        // probes of a root-file `$0` delay-line name, which hvcc mode now resolves (each swept against hvcc).
+        const S6_RESOLVED_CARRIERS: &[&str] = &["p325g_dollar_root.pd", "p325h_dollar_sub.pd"];
+        let mut s6_pinned: Vec<&str> = S6_RESOLVED_CARRIERS
+            .iter()
+            .copied()
+            .filter(|c| {
+                s6_resolved_only
+                    .iter()
+                    .any(|s| s.contains(&format!("/{} [", c)))
+            })
+            .collect();
+        s6_pinned.sort_unstable();
+        assert_eq!(
+            s6_pinned, S6_RESOLVED_CARRIERS,
+            "a pinned root `$0` delay-name probe no longer resolves"
+        );
+        s6_resolved_only.retain(|s| {
+            !S6_RESOLVED_CARRIERS
+                .iter()
+                .any(|c| s.contains(&format!("/{} [", c)))
+        });
         assert_eq!(
             (
                 in_corpora(&s6_loaded),
