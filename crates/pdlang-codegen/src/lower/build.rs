@@ -3926,6 +3926,18 @@ fn bgm_queue_cells<'ctx>(
             None => qr.line_words.push((*node, w)),
         }
     }
+    if patch.compat.follows_pd() {
+        qr.zero_lines = patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.kind == pdlang_front::pdparse::NodeKind::Object
+                    && n.name == "line~"
+                    && !q.line_cells.iter().any(|(c, _)| *c == n.index)
+            })
+            .map(|n| n.index)
+            .collect();
+    }
     // Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
     // plan to sigbiquad_list of its creation args) are read each sample after its due messages, as a
     // message-driven sig~'s cell, under pd_bq_coef_key (Signal::Biquad's pd kernel looks them up).

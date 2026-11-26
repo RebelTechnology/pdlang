@@ -388,3 +388,26 @@ fn the_kept_refusals_of_tabread4_and_line_tilde_name_their_cause() {
         );
     }
 }
+
+#[test]
+fn a_line_tilde_no_message_reaches_outputs_zero_on_the_queue() {
+    // `metro` puts the patch on the queue; the `line~`s (root, and in a region) take no message: Pd's initial 0.
+    let tail = "#X obj 100 10 loadbang;\n#X obj 100 40 metro 100;\n#X obj 100 70 f;\n";
+    let root = format!(
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n#X obj 10 40 line~;\n#X obj 10 70 *~;\n\
+         #X obj 10 130 dac~;\n{}#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n\
+         #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
+        tail
+    );
+    let reg = region(
+        "1024 4",
+        "#X obj 10 40 line~;\n#X connect 2 0 0 0;\n",
+        &format!("{}#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n", tail),
+    );
+    for mode in MODES {
+        for t in [&root, &reg] {
+            let (l, _) = render(t, mode, 64 * 40);
+            assert!(l.iter().all(|v| *v == 0.0), "{:?}: {}", mode, t);
+        }
+    }
+}

@@ -1025,6 +1025,10 @@ fn seed_ctl<'ctx>(
             let y = emit_pd_line_step(env.builder, f32t, i32t, lo, *n as u64, c, "reg.ln");
             cache.insert(*node, y);
         }
+        // A `line~` no message reaches outputs Pd's initial 0.
+        for node in q.zero_lines.iter().filter(|n| body.ctl.contains(n)) {
+            cache.insert(*node, f32t.const_float(0.0));
+        }
     }
     for (node, vp) in cl.sigs.iter().filter(|(n, _)| body.ctl.contains(n)) {
         cache.insert(*node, ld(*vp));
