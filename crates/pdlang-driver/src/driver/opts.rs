@@ -532,7 +532,6 @@ pub(crate) fn parse_cpu(
 /// `args` (anywhere, the last of each wins), then [`parse_cpu`] for `target`. Returns the remaining
 /// arguments and the CPU; an error is the driver's usage error in its `pdlang: error:` /
 /// `pdlang: note:` lines.
-#[allow(dead_code)] // until `crate::split_march` (the `render-emit-*` commands) calls it
 pub(crate) fn split_cpu_flags(
     args: &[String],
     target: Target,
