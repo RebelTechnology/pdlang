@@ -9,6 +9,8 @@ apart:
 - **Static estimates** (section 5), produced in the build image without hardware: `llvm-mca -mcpu=cortex-m4`,
   soft-float call counts and thumbv7em `.text`. They are upper or lower bounds and never a cycle count. Section 9 is
   the soft-double census: every `__aeabi_*` double call site of an object, per function, Pd object and rate.
+- **The Cortex-M7** (section 13): the OWL3 target (`-mcpu=cortex-m7`), its first pedal measurement (through an `llc`
+  wrapper) and its static object counts.
 
 `docs/BENCH.md` has the full method and the x86-64 numbers for each change. This file summarises the Cortex-M4 side
 and points there. Update it whenever a new pedal run or a new Cortex-M4 estimate comes in.
@@ -764,3 +766,72 @@ Cloud_Delay 30 to 11%, Margot Chorus 32 to 13%), and Jet_Engine (no `vd~`) stays
 
 Audio on the device (no recordings: the USB capture error), the OWL2 pedal run of anything with externals (the heap
 does not fit), Fascination_III on hvcc 0.17.3, and the DWT cycle counts (section 7).
+
+## 13. The Cortex-M7 target (`-mcpu=cortex-m7`, OWL3)
+
+OWL2 (STM32F4, Cortex-M4F) is the thumbv7em default (`cortex-m4`, FPv4-SP-D16); OWL3, the Genius (STM32H7, Cortex-M7),
+is `--target=thumbv7em-none-eabihf -mcpu=cortex-m7` (FPv5-D16, double precision; docs/CLI.md `-mcpu=`,
+docs/TOOLCHAIN.md). OwlProgram builds `PLATFORM=OWL3` with `-mcpu=cortex-m7 -mfloat-abi=hard -mfpu=fpv5-d16`
+(`compile.mk`), but its `pdlang.mk` passes no `-mcpu` to pdlang yet: an OWL3 build takes the M4F object until
+OwlProgram adds `-mcpu=cortex-m7` to `PDLANGFLAGS` for `PLATFORM=OWL3`. That OwlProgram change is the operator's (D6).
+
+### 13.1 First M7 measurement: the operator's `llc` wrapper (Genius, 2026-11-26)
+
+Taken before the flag existed: pdlang's own LLVM IR compiled with `llc -mcpu=cortex-m7 -mattr=+fp-armv8d16` (a wrapper
+in place of `pdlang -c`) and linked through OwlProgram unchanged. CPU %:
+
+| Patch | hvcc 0.17.3 | pdlang, M4F target | pdlang, M7 target |
+|---|---|---|---|
+| Wavefolder | 12 | 12 | 2 |
+| Granular_Delay | 15 | 13 | 5 |
+| Lich_Margot_Chorus | 14 | 13 | 6 |
+| Cloud_Delay | 11 | 12 | 6-7 |
+| Jet_Engine | 11 | 10 | 6 |
+| PD_Phaser | 9 | 9 | 4 |
+| ACID_Groovebox | 8 | 9 | 6 |
+| Flanjoe | 7 | 6 | 4 |
+| Kick_Drum | 5 | 4 | 2 |
+| messydelay | 4 | 3 | 3 |
+| MonoLooper, GlitchyMonoLooper (each) | 3 | 5 | 3 |
+| PD_Sampler_Looper_tutorial | 3 | 4 | 3 |
+| Desktop_Sampler | 2 | 4 | 2 |
+| Fascination_III | - | 17 | 9 |
+| Total (14, without Fascination_III) | 107 | 109 | 55 |
+
+The cause: pdlang emits `llvm.maxnum` / `llvm.minnum` / `llvm.floor` as intrinsics. The M4F has no `vmaxnm` /
+`vminnm` / `vrintm`, so LLVM lowers them to newlib `fmaxf` / `fminf` / `floorf` calls (tens of cycles each, through
+`__fpclassifyf`); on the M7 each is one instruction. The M7's double-precision FPU also computes the initialisation's
+double maths inline (`.f64` instructions in place of `__aeabi_d*` calls). The looper and Desktop_Sampler excess over
+hvcc (1-2 points) is gone on the M7.
+
+### 13.2 The same objects through the real flag (static, no hardware)
+
+`pdlang -c --target=thumbv7em-none-eabihf [-mcpu=cortex-m7]`, the instructions of `llvm-objdump -d --mcpu=<cpu>` and the
+call relocations: `.text` bytes and the `fmaxf` / `fminf` / `floorf` calls (M4F) against the `vmaxnm` / `vminnm` /
+`vrintm` instructions (M7). hvcc mode is `-fcompat=hvcc`; pdlang mode has the OWL device flags `-fmath=host
+-fprecision=single -ffast-math`.
+
+| Patch | mode | M4F `.text` | M4F calls max / min / floor | M7 `.text` | M7 `vmaxnm` / `vminnm` / `vrintm` |
+|---|---|---|---|---|---|
+| Wavefolder | hvcc | 5864 | 17 / 19 / 0 | 5440 | 19 / 19 / 0 |
+| Granular_Delay | hvcc | 7426 | 6 / 5 / 8 | 7236 | 6 / 5 / 8 |
+| PD_Phaser | hvcc | 6290 | 3 / 3 / 6 | 6052 | 3 / 3 / 7 |
+| Wavefolder | pdlang | 8604 | 8 / 10 / 0 | 8104 | 11 / 10 / 0 |
+| Granular_Delay | pdlang | 9786 | 1 / 0 / 1 | 10764 | 1 / 0 / 1 |
+| PD_Phaser | pdlang | 7762 | 2 / 1 / 2 | 7724 | 2 / 1 / 4 |
+
+No M7 object calls `fmaxf`, `fminf` or `floorf`, and no M4F object has a `.f64` instruction. The M7 objects do have
+`.f64` instructions (7 to 47 per patch: the double maths the M4F calls `__aeabi_d*` for), which is the likely reason
+Granular_Delay's pdlang-mode M7 `.text` is the larger one (not broken down further). In hvcc mode with `-ffast-math` (the `nnan` marking of section 8.4) the M4F
+objects change (compare and select in place of the calls) and the M7 objects are byte-identical to those without the
+flag: `vmaxnm` / `vminnm` are IEEE maxNum / minNum, so the marking needs no CPU condition. Without `-mcpu` (and with
+`-mcpu=cortex-m4`) the objects of these patches and of test-osc.pd are byte-identical to the build before the flag.
+
+### 13.3 Re-measure through the real flag (D7: a device claim needs the operator's pedal run)
+
+Section 13.1 measured `llc` on pdlang's IR, not `pdlang -c -mcpu=cortex-m7`: pdlang's own mid-end (`-O2`) now runs with
+the M7's TargetMachine too, so the objects can differ from the wrapper's. To re-measure on the Genius with OwlProgram
+passing `-mcpu=cortex-m7` for `PLATFORM=OWL3`: the 15 patches of the table (Wavefolder, Granular_Delay,
+Lich_Margot_Chorus, Cloud_Delay, Jet_Engine, PD_Phaser, ACID_Groovebox, Flanjoe, Kick_Drum, messydelay, MonoLooper,
+GlitchyMonoLooper, PD_Sampler_Looper_tutorial, Desktop_Sampler, Fascination_III), CPU % in hvcc and pdlang mode, and
+the audio of Wavefolder and Granular_Delay (the largest drops) against the M4F build when the USB capture works.
