@@ -108,7 +108,10 @@ fn fm_v_birds_read_first() {
     );
     assert_eq!(p.node(B + 48).map(|n| n.name.as_str()), Some("s~"));
     assert_eq!(p.node(B + 49).map(|n| n.name.as_str()), Some("r~"));
-    assert_eq!(HvGraphs::delay(&p).var_read_first(B + 48, B + 49), Ok(true));
+    assert_eq!(
+        HvGraphs::delay(&p).var_read_first(B + 48, B + 49, &[B + 48]),
+        Ok(true)
+    );
     // Cycle 71 measured SendRecvPlan::build stopping in DelayPlan on pingpong5~'s `line~` -> `delread~`
     // (runtime delay-time messages). Cycle 72 (w1-fm8): that SIGNAL edge is dropped as hvcc drops it (quotes
     // fm8-cycle72 [D2]-[D7]), so the plan builds; the birds read stays the previous sample and both pingpong5~
@@ -117,4 +120,54 @@ fn fm_v_birds_read_first() {
     assert_eq!(srp.reads.get(&(B + 49)), Some(&ReadKind::Delayed(B + 48)));
     assert_eq!(srp.delay.readers.len(), 2);
     assert!(srp.delay.readers.iter().all(|r| r.rms == 100.0));
+}
+
+/// Connected sends of two names in one sub-patch: hvcc's remap order writes the vars in the order their names first
+/// appear. `r~ a` feeds only `s~ b`, so `s~ b`'s var write is the leaf that places the read: after `s~ a`'s write
+/// when `a` appears first (the current sample), before it when `b` does (an idle `r~ b` first: the previous one).
+#[test]
+fn two_send_names_in_one_sub_patch_take_the_remap_order() {
+    let sub = |head: &str, k: usize| {
+        let o = |i: usize| i + k;
+        format!(
+            "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 s 0;\n{head}#X obj 10 10 osc~ 220;\n\
+             #X obj 10 40 s~ a;\n#X obj 10 70 r~ a;\n#X obj 10 100 *~ 0.5;\n#X obj 10 130 s~ b;\n\
+             #X obj 100 70 r~ b;\n#X obj 100 100 outlet~;\n#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n\
+             #X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n#X restore 10 10 pd s;\n#X obj 10 40 dac~;\n\
+             #X connect 0 0 1 0;\n",
+            o(0),
+            o(1),
+            o(2),
+            o(3),
+            o(3),
+            o(4),
+            o(5),
+            o(6)
+        )
+    };
+    let plan = |t: &str| {
+        reads(&pdlang_front::pdparse::hvcc_mode(
+            pdlang_front::pdtree::load_patch_file("t.pd", t).expect("loads"),
+        ))
+    };
+    assert_eq!(
+        plan(&sub("", 0)),
+        vec![
+            (B + 2, ReadKind::Alias(B + 1)),
+            (B + 5, ReadKind::Delayed(B + 4))
+        ]
+    );
+    let swapped = plan(&sub("#X obj 200 10 r~ b;\n", 1));
+    assert_eq!(
+        swapped[1],
+        (B + 3, ReadKind::Delayed(B + 2)),
+        "{:?}",
+        swapped
+    );
+    assert_eq!(
+        swapped[2],
+        (B + 6, ReadKind::Delayed(B + 5)),
+        "{:?}",
+        swapped
+    );
 }

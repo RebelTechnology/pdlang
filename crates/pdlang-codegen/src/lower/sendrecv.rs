@@ -445,7 +445,8 @@ impl SendRecvPlan {
     /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
     /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). The shapes
     /// proved: every send / receive of the patch inside sub-canvases (none at the root), every object of a name in
-    /// ONE canvas, at most one name with a connected `s~` per canvas, at most one connected `s~` per name, and (with
+    /// ONE canvas, at most one name with a connected `s~` per canvas (several names take hvcc's remap order as modelled,
+    /// with an `unproven-signal-order` warning in hvcc mode), at most one connected `s~` per name, and (with
     /// delay lines in the patch) no delay-line object in any `s~`'s input chain, so the var and the delay lines share
     /// no value that depends on where in the sample pdlang evaluates it. Anything else: refused with its cause.
     fn sub_graph_reads(
@@ -486,11 +487,68 @@ impl SendRecvPlan {
                 send_names.entry(cv(*ni)).or_default().insert(nm.as_str());
             }
         }
-        if let Some((c, _)) = send_names.iter().find(|(_, v)| v.len() > 1) {
-            return Err(format!(
-                "sub-canvas {} holds connected signal sends of more than one name: the order of their \
-                 __varwrite~f leaves (remap order) is not modelled inside a signal sub-patch (B-OP3 S5, cycle 71)",
-                c
+        // The connected sends of each canvas in hvcc's remap order. `remap_send_receive` (hv2ir HeavyGraph.py) walks
+        // the names of `local_vars` in the order each name was FIRST registered (a dict keyed by name, filled as the
+        // objects are built: file order, and every object of a name is in one canvas here, so the name's first
+        // object in node order) and, per name, `add_object`s its `__varwrite~f` at the end of the send's graph. So
+        // inside one graph the var writes follow the kept objects in that name order, and reduce re-adds the replaced
+        // objects after them (`HvGraphs::var_read_first`). One name per canvas is proven (the quotes of the hvcc
+        // order model); several names take this order as modelled, with an `unproven-signal-order` warning naming it
+        // (hvcc mode only, once the plan is built).
+        let name_of = |ni: usize| -> &str {
+            objs.iter()
+                .find(|(x, _, _)| *x == ni)
+                .map(|(_, _, n)| n.as_str())
+                .unwrap_or("")
+        };
+        let first_of = |nm: &str| {
+            objs.iter()
+                .filter(|(_, _, n)| n == nm)
+                .map(|(ni, _, _)| *ni)
+                .min()
+                .unwrap_or(usize::MAX)
+        };
+        let mut vars_of: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (ni, is_send, _) in objs {
+            if *is_send && connected(*ni) {
+                vars_of.entry(cv(*ni)).or_default().push(*ni);
+            }
+        }
+        for v in vars_of.values_mut() {
+            v.sort_by_key(|ni| (first_of(name_of(*ni)), *ni));
+        }
+        let mut multi: Vec<usize> = send_names
+            .iter()
+            .filter(|(_, v)| v.len() > 1)
+            .map(|(c, _)| *c)
+            .collect();
+        multi.sort();
+        let mut warnings: Vec<pdlang_control::control::warn::Warning> = Vec::new();
+        for c in multi {
+            let order = &vars_of[&c];
+            let named: Vec<String> = order
+                .iter()
+                .map(|ni| {
+                    let nm = name_of(*ni);
+                    let nm = nm
+                        .strip_prefix("sndrcv_sig_")
+                        .or_else(|| nm.strip_prefix("thrwctch_sig_"))
+                        .unwrap_or(nm);
+                    format!("`{}` (node {})", nm, ni)
+                })
+                .collect();
+            warnings.push(pdlang_control::control::warn::Warning::new(
+                pdlang_control::control::warn::UNPROVEN_SIGNAL_ORDER,
+                order.first().copied(),
+                format!(
+                    "{} (node {}): a sub-patch holds connected signal sends of {} names, whose order in hvcc's \
+                     schedule is not proven; pdlang assumes hvcc writes them in the order their names first appear \
+                     ({}), so a signal receive's value may differ from hvcc's by one block",
+                    nm_of(order[0]),
+                    order[0],
+                    send_names[&c].len(),
+                    named.join(", then ")
+                ),
             ));
         }
         let ancestors = |start: usize| -> HashSet<usize> {
@@ -547,7 +605,8 @@ impl SendRecvPlan {
                 )),
                 [s] if !patch.edges.iter().any(|e| e.src_node == *ri) => ReadKind::Alias(*s), // value unused
                 [s] => {
-                    let first = hg.var_read_first(*s, *ri).map_err(|cause| {
+                    let vars = vars_of.get(&cv(*s)).map(Vec::as_slice).unwrap_or(&[]);
+                    let first = hg.var_read_first(*s, *ri, vars).map_err(|cause| {
                         format!(
                             "{} (node {}) `{}` inside a signal sub-patch: {}",
                             nm_of(*ri),
@@ -574,6 +633,11 @@ impl SendRecvPlan {
                 }
             };
             plan.reads.insert(*ri, kind);
+        }
+        if !patch.compat.follows_pd() {
+            warnings
+                .into_iter()
+                .for_each(pdlang_control::control::warn::emit);
         }
         Ok(())
     }
