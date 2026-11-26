@@ -133,6 +133,12 @@ mod tests {
             .unwrap()
     }
 
+    /// The thumbv7em TargetMachine of `-mcpu=cortex-m7`.
+    fn m7_tm() -> TargetMachine {
+        let (cpu, features) = crate::arm_cpu_features(Some("cortex-m7")).unwrap();
+        tm_for(crate::ARM_TRIPLE, cpu, features)
+    }
+
     /// test-osc.pd (osc~ 440 / osc~ 880 -> dac~): the module `render-emit-mul` emits.
     fn osc_module<'c>(ctx: &'c Context) -> Module<'c> {
         let patch = pdparse::parse_patch_hvcc(lower::TEST_OSC_PD).unwrap();
@@ -178,6 +184,7 @@ mod tests {
             host_tm(),
             tm_for("wasm32-unknown-unknown", "generic", ""),
             tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+            m7_tm(),
         ] {
             for n in 1..=3 {
                 let m = osc_module(&ctx);
@@ -211,6 +218,7 @@ mod tests {
         for tm in [
             tm_for("wasm32-unknown-unknown", "generic", ""),
             tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+            m7_tm(),
         ] {
             let m = osc_module(&ctx);
             run(&m, &tm, 0).unwrap();
@@ -238,6 +246,7 @@ mod tests {
             host_tm(),
             tm_for("wasm32-unknown-unknown", "generic", ""),
             tm_for(crate::ARM_TRIPLE, crate::ARM_CPU, crate::ARM_FEATURES),
+            m7_tm(),
         ];
         for tm in &tms {
             let m = osc_module(&ctx);

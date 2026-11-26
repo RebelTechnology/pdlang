@@ -200,7 +200,8 @@ fn triple_of(target: Target) -> TargetTriple {
 
 /// The TargetMachine `emit_*_object` use for `target`, with the module stamped for it and the
 /// mid-end run at `opt` (for the outputs `lib.rs` has no function for: assembly, bitcode, textual
-/// IR). `cpu` is the native target's `-march=<cpu>` ([`Options::cpu`]). Call it once per module:
+/// IR). `cpu` is the native target's `-march=<cpu>` or the thumbv7em target's `-mcpu=<cpu>`
+/// ([`Options::cpu`]). Call it once per module:
 /// the pipeline changes the module.
 fn stamp(
     module: &Module,
@@ -220,12 +221,16 @@ fn stamp(
             OptimizationLevel::Default,
             RelocMode::Static,
         ),
-        Target::Arm => (
-            pdlang_codegen::ARM_CPU.to_string(),
-            pdlang_codegen::ARM_FEATURES.to_string(),
-            OptimizationLevel::Default,
-            RelocMode::Static,
-        ),
+        Target::Arm => {
+            let (cpu, features) = pdlang_codegen::arm_cpu_features(cpu)
+                .ok_or_else(|| format!("unknown target CPU '{}'", cpu.unwrap_or_default()))?;
+            (
+                cpu.to_string(),
+                features.to_string(),
+                OptimizationLevel::Default,
+                RelocMode::Static,
+            )
+        }
     };
     let t = LlvmTarget::from_triple(&triple).map_err(|e| e.to_string())?;
     let tm = t

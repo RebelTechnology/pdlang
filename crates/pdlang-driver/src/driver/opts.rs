@@ -20,7 +20,8 @@ pub(crate) enum Target {
     Native,
     /// `wasm32-unknown-unknown`.
     Wasm,
-    /// `thumbv7em-none-eabihf` (Cortex-M4F, hard-float calling convention).
+    /// `thumbv7em-none-eabihf` (Cortex-M4F, or the M7 with `-mcpu=cortex-m7`; hard-float calling
+    /// convention).
     Arm,
 }
 
@@ -33,8 +34,10 @@ pub(crate) struct Options {
     pub(crate) action: Action,
     pub(crate) emit_llvm: bool,
     pub(crate) target: Target,
-    /// `-march=<cpu>` (the last one wins): the native target's LLVM CPU, with that CPU's default
-    /// features. `None` = the host's CPU and features (no flag, or `-march=native`).
+    /// The target's LLVM CPU. On the native target `-march=<cpu>` (the last one wins), with that
+    /// CPU's default features; `None` = the host's CPU and features (no flag, or `-march=native`).
+    /// On the thumbv7em target `-mcpu=<cpu>` (the last one wins), one of
+    /// [`pdlang_codegen::ARM_CPUS`]; `None` = cortex-m4.
     pub(crate) cpu: Option<String>,
     /// `-O<n>`: the mid-end level (`pdlang_codegen::midend`); `None` means -O2 (docs/CLI.md).
     pub(crate) opt_level: Option<u8>,
@@ -255,11 +258,14 @@ OPTIONS:
                           warned about. libpd and pdlang mode (hvcc mode refuses externals).
                           A <dir> that does not exist is an error. -emit-header names each
                           class's setup symbol and its descriptor's library line, to link.
-  --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F, hard float), or the
-                          host triple (the default).
+  --target=<triple>       wasm32, thumbv7em-none-eabihf (Cortex-M4F or -M7, hard float), or
+                          the host triple (the default).
   -march=<cpu>            The CPU of the host target: an LLVM CPU name (x86-64, haswell, ...)
                           with its own default features, or native (the default: this host's
                           CPU and features). Not with another --target.
+  -mcpu=<cpu>             The CPU of the thumbv7em-none-eabihf target: cortex-m4 (the default:
+                          FPv4-SP-D16, the OWL2) or cortex-m7 (FPv5-D16, the OWL3). Not with
+                          another --target.
   -O0, -O1, -O2, -O3      The LLVM IR optimisation level. -O0 runs no optimisation
                           pipeline; -O1..-O3 run LLVM's default<O1>..<O3>. The default is -O2.
   -g                      Accepted. No debug information is emitted yet.
@@ -367,6 +373,7 @@ const KNOWN: &[&str] = &[
     "-I",
     "--target=",
     "-march=",
+    "-mcpu=",
     "-O0",
     "-O1",
     "-O2",
@@ -430,8 +437,9 @@ pub(crate) fn parse_target(value: &str, host_triple: &str) -> Result<Target, Usa
 /// The CPU a `-march=<value>` selects for `target` ([`Options::cpu`]): `None` for `native`, else
 /// the LLVM CPU name. As clang: a CPU outside [`pdlang_codegen::X86_64_CPUS`] is "unknown target
 /// CPU" with the valid values in a note (on a host that is not x86_64 every name but `native` is
-/// unknown); `-march=` with the wasm32 or thumbv7em target is "unsupported option" (their CPU is
-/// fixed: generic, cortex-m4). The internal `render-emit-*` commands share it.
+/// unknown); `-march=` with the wasm32 or thumbv7em target is "unsupported option" (wasm32's CPU
+/// is fixed, generic; thumbv7em's is `-mcpu=`, [`parse_mcpu`]). The internal `render-emit-*`
+/// commands share it.
 pub(crate) fn parse_march(
     value: &str,
     target: Target,
@@ -469,6 +477,87 @@ pub(crate) fn parse_march(
             )
         }],
     })
+}
+
+/// The CPU a `-mcpu=<value>` selects for `target` ([`Options::cpu`]). With the thumbv7em target a
+/// name of [`pdlang_codegen::ARM_CPUS`]; another name is "unknown target CPU" with the valid values
+/// in a note, the words clang's `-march` and its wasm32 `-mcpu` use (clang's own thumbv7em text,
+/// "unsupported argument '<cpu>' to option '-mcpu='", names no valid value). With the native
+/// target `-mcpu=` is "unsupported option", as clang says on x86_64 (the native CPU is `-march=`);
+/// with wasm32 too, whose CPU is fixed (generic), where clang would take a wasm CPU name.
+pub(crate) fn parse_mcpu(
+    value: &str,
+    target: Target,
+    host_triple: &str,
+) -> Result<Option<String>, UsageError> {
+    let triple = match target {
+        Target::Arm => {
+            if pdlang_codegen::arm_cpu_features(Some(value)).is_some() {
+                return Ok(Some(value.to_string()));
+            }
+            let names: Vec<&str> = pdlang_codegen::ARM_CPUS.iter().map(|(c, _)| *c).collect();
+            return Err(UsageError {
+                message: format!("unknown target CPU '{}'", value),
+                notes: vec![format!("valid target CPU values are: {}", names.join(", "))],
+            });
+        }
+        Target::Native => host_triple,
+        Target::Wasm => "wasm32-unknown-unknown",
+    };
+    Err(err(format!(
+        "unsupported option '-mcpu=' for target '{}'",
+        triple
+    )))
+}
+
+/// The target's CPU from the last `-march=<value>` and the last `-mcpu=<value>` ([`parse_march`],
+/// [`parse_mcpu`]): each is checked against `target`, so at most one of them can stand.
+pub(crate) fn parse_cpu(
+    march: Option<&str>,
+    mcpu: Option<&str>,
+    target: Target,
+    host_triple: &str,
+) -> Result<Option<String>, UsageError> {
+    let mut cpu = None;
+    if let Some(v) = march {
+        cpu = parse_march(v, target, host_triple)?;
+    }
+    if let Some(v) = mcpu {
+        cpu = parse_mcpu(v, target, host_triple)?;
+    }
+    Ok(cpu)
+}
+
+/// The `render-emit-*` commands' CPU flags: every `-march=<cpu>` and `-mcpu=<cpu>` stripped from
+/// `args` (anywhere, the last of each wins), then [`parse_cpu`] for `target`. Returns the remaining
+/// arguments and the CPU; an error is the driver's usage error in its `pdlang: error:` /
+/// `pdlang: note:` lines.
+pub(crate) fn split_cpu_flags(
+    args: &[String],
+    target: Target,
+    host_triple: &str,
+) -> Result<(Vec<String>, Option<String>), String> {
+    let mut rest = Vec::with_capacity(args.len());
+    let (mut march, mut mcpu): (Option<&str>, Option<&str>) = (None, None);
+    for a in args {
+        if let Some(v) = a.strip_prefix("-march=") {
+            march = Some(v);
+        } else if let Some(v) = a.strip_prefix("-mcpu=") {
+            mcpu = Some(v);
+        } else {
+            rest.push(a.clone());
+        }
+    }
+    match parse_cpu(march, mcpu, target, host_triple) {
+        Ok(cpu) => Ok((rest, cpu)),
+        Err(e) => {
+            let mut s = format!("pdlang: error: {}", e.message);
+            for n in &e.notes {
+                s.push_str(&format!("\npdlang: note: {}", n));
+            }
+            Err(s)
+        }
+    }
 }
 
 fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
@@ -661,8 +750,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         warn: WarnOptions::default(),
     };
     let mut inputs: Vec<String> = Vec::new();
-    // `-march=<cpu>`, the last one; checked against the target after every option is read.
+    // `-march=<cpu>` and `-mcpu=<cpu>`, the last of each; checked against the target after every
+    // option is read.
     let mut march: Option<String> = None;
+    let mut mcpu: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -717,6 +808,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
                 o.target = parse_target(&a["--target=".len()..], host_triple)?
             }
             _ if a.starts_with("-march=") => march = Some(a["-march=".len()..].to_string()),
+            _ if a.starts_with("-mcpu=") => mcpu = Some(a["-mcpu=".len()..].to_string()),
             _ if a.starts_with("--max-sample-rate=") => {
                 o.max_sample_rate = Some(parse_hz(&a["--max-sample-rate=".len()..])?)
             }
@@ -792,9 +884,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             })
         }
     }
-    if let Some(v) = &march {
-        o.cpu = parse_march(v, o.target, host_triple)?;
-    }
+    o.cpu = parse_cpu(march.as_deref(), mcpu.as_deref(), o.target, host_triple)?;
     if o.precision_flag == Some(pdlang_front::pdparse::Precision::Double) && o.compat.follows_hvcc()
     {
         return Err(precision_double_error("hvcc"));
@@ -833,6 +923,12 @@ fn quoted(v: &[String]) -> String {
 #[cfg(test)]
 #[path = "march_tests.rs"]
 mod march_tests;
+
+/// `-mcpu=<cpu>`: each thumbv7em CPU, an unknown CPU, another target, the last flag winning, the
+/// `render-emit-*` commands' splitter, and the CPU reaching the code generator.
+#[cfg(test)]
+#[path = "mcpu_tests.rs"]
+mod mcpu_tests;
 
 #[cfg(test)]
 mod tests {
