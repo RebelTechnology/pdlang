@@ -596,7 +596,7 @@ impl QDelay {
 
 /// The console post of the first dropped schedule of a capped delay (`class` its box's class, e.g. `pipe`): the
 /// atoms of an `error` print, `<class>: pending capacity <cap> full: message dropped` (`cap` its pool's slots, the
-/// pool cap of its build: 64 by default).
+/// pool cap of its build: 256 by default).
 pub(crate) fn delay_pool_cap_post(class: &str, cap: u32) -> Vec<String> {
     vec![
         format!("{}:", class),

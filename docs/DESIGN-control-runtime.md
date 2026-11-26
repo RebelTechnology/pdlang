@@ -2444,7 +2444,8 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
 1. **Why.** Pd's `pipe` and `delay` keep any number of pending messages (`x_time.c`: `pipe` holds a list of `hang`s);
    hvcc's `__delay` has 8 slots (`HvControlDelay.c:61`). In libpd / pdlang mode the 8-slot limit is not Pd's, so a
    delay's pool is `max(8, bound)` slots (`QDelay::slots`), its bound proven by the same rules, accepted up to
-   `PD_DELAY_SLOTS_MAX` = 64. A delay that no timing rule bounds keeps its counting bound if that is at most 64. A
+   the pool cap (`PD_DELAY_SLOTS_MAX`, 256 by default, `--max-pending-messages=<n>`). A delay that no timing rule
+   bounds keeps its counting bound if that is at most the cap. A
    flushed delay keeps 8 (the counting walk dispatches a flush 8 times). Above the cap, or with no bound, the patch is
    refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text; hvcc mode keeps `QUEUE_SLOTS_REFUSAL`). Every pool that fitted
    in 8 keeps its layout: libpd mode's IR is byte-identical on every row master compiled.
