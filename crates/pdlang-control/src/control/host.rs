@@ -406,35 +406,46 @@ fn chain_box(n: &Node, tables: &HashSet<String>) -> bool {
     }
 }
 
-/// The boxes of `p` that only the boxes of `start` feed, directly or through each other: the fixpoint of the
-/// [`chain_box`] boxes every connection into which comes from `start` or a box taken already. A box with any other
-/// input (a live one, or none at all) stays, and so does everything below it.
+/// The boxes of `p` that only the boxes of `start` feed, directly or through each other: the [`chain_box`] boxes
+/// reached from `start` that no live box reaches. A live box is any box outside `start` that is not a [`chain_box`]
+/// one, a [`chain_box`] box with no connection in (it stays as it is), and every box a live one is connected into. So a
+/// box with another, live input stays, and so does everything below it; a loop among the chain's boxes (a `[f]` /
+/// `[+ 1]` counter a dead `metro` drives) is taken, as nothing outside it ever starts it.
 fn fed_only_by(p: &Patch, start: &HashSet<usize>) -> HashSet<usize> {
     let tables = table_names(p);
-    let mut incoming: std::collections::HashMap<usize, Vec<usize>> =
-        std::collections::HashMap::new();
-    for e in &p.edges {
-        incoming.entry(e.dst_node).or_default().push(e.src_node);
-    }
-    let mut taken: HashSet<usize> = HashSet::new();
+    let cand: HashSet<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| !start.contains(&n.index) && chain_box(n, &tables))
+        .map(|n| n.index)
+        .collect();
+    let fed: HashSet<usize> = p.edges.iter().map(|e| e.dst_node).collect();
+    let mut live: HashSet<usize> = p
+        .nodes
+        .iter()
+        .map(|n| n.index)
+        .filter(|i| !start.contains(i) && (!cand.contains(i) || !fed.contains(i)))
+        .collect();
+    let mut reached: HashSet<usize> = start.clone();
     loop {
-        let grown: Vec<usize> = p
-            .nodes
-            .iter()
-            .filter(|n| !start.contains(&n.index) && !taken.contains(&n.index))
-            .filter(|n| chain_box(n, &tables))
-            .filter(|n| {
-                incoming
-                    .get(&n.index)
-                    .is_some_and(|srcs| srcs.iter().all(|s| start.contains(s) || taken.contains(s)))
-            })
-            .map(|n| n.index)
-            .collect();
-        if grown.is_empty() {
-            return taken;
+        let before = (live.len(), reached.len());
+        for e in &p.edges {
+            if cand.contains(&e.dst_node) {
+                if live.contains(&e.src_node) {
+                    live.insert(e.dst_node);
+                }
+                if reached.contains(&e.src_node) {
+                    reached.insert(e.dst_node);
+                }
+            }
         }
-        taken.extend(grown);
+        if (live.len(), reached.len()) == before {
+            break;
+        }
     }
+    cand.into_iter()
+        .filter(|i| reached.contains(i) && !live.contains(i))
+        .collect()
 }
 
 /// `patch` with every receive the build does not expose to the host and nothing in the patch sends to ([`unexposed_recvs`],

@@ -162,6 +162,44 @@ fn a_send_to_a_table_stays() {
 }
 
 #[test]
+fn a_counter_loop_only_the_receive_starts_is_taken() {
+    // [r hm] -> [metro 50] -> [f] <-> [+ 1], [f] -> [* 0.02] -> [sig~] -> [dac~]; beside it a loadbang-started
+    // counter ([loadbang] -> [f] <-> [+ 1] -> [print]) the receive does not reach, which stays.
+    let body = "#X obj 0 0 r hm;\n#X obj 0 0 metro 50;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 * 0.02;\n\
+                #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+                #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                #X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 9 0 8 1;\n#X connect 9 0 10 0;\n";
+    for mode in MODES {
+        let (q, _) = public(&pt(body, mode));
+        assert!(
+            (0..5).all(|i| is_comment(&q, i)),
+            "{:?}: {:?}",
+            mode,
+            q.nodes
+        );
+        assert!(
+            (5..11).all(|i| !is_comment(&q, i)),
+            "{:?}: {:?}",
+            mode,
+            q.nodes
+        );
+        assert_eq!(
+            edges(&q),
+            vec![
+                (5, 0, 6, 0),
+                (7, 0, 8, 0),
+                (8, 0, 9, 0),
+                (9, 0, 8, 1),
+                (9, 0, 10, 0)
+            ],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
 fn every_receive_exposed_leaves_the_patch_as_it_is() {
     for body in [J3, J1] {
         for mode in MODES {
