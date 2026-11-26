@@ -293,11 +293,39 @@ Definition of Done:
 4. `blockers.py`: I07L's rows 2-3 (the `tabread4~` onsets) gone; its first refusal the host-set `block~`.
 5. `gate worker`, `fmpd-gate`, the irdiffs as step 1.
 
+**Seam: I04L renders (a `tabsend~` in a plain sub-patch of a region, a `tabwrite~` that never fires).**
+*Done.* Two lifts, libpd / pdlang mode; hvcc mode unchanged.
+1. A `tabsend~` in a plain sub-patch below a region (I04L's `pd calculate-mask` in `pd fft-analysis`) is a region member:
+   the class check takes it when the nearest canvas up its owner chain holding a `block~` / `switch~` holds a reblocking
+   `block~` (`classes.rs` `in_reblocked_canvas`), and the table model pairs a sender and a receiver of one region, in its
+   canvas or a sub-patch of it (`tabsig.rs` `region_canvas`). Pd runs a plain sub-patch as one box of its parent's chain,
+   so the patch's DSP sort orders the two (`tabsend_runs_first`). A receiver sorted before its sender reads the region's
+   ring (`region.rs` `tab_rings`, now over the region's sub-patches too), which a canvas with a transform carries as well:
+   every segment of the cut reads the ring at the sample, and the last stores the sender's input after the outlets
+   (`unit.rs` `inner_plan` takes the rings' stores as last-segment sinks). A `tabsend~` in a plain sub-patch of the root,
+   or below a `switch~` canvas, keeps the class check's text.
+2. A `tabwrite~` at least one message reaches, all of them from never-firing boxes, is dead (Pd's `tabwrite~` starts idle,
+   `src/d_array.c`), with each signal box whose every output reaches a dead box (the recorder's `adc~ 1`; `noise~` stays)
+   and `samplerate~` (reactive: it sends only on a bang). A dead chain is dropped when it holds a refused box, a `tabwrite~`
+   or a send to a table's name (`neverfire.rs`); its `never-fires` warning names each `tabwrite~`. I04L's chain is the root
+   `bng` (box 30) into `pd insample`'s record inlet: 12 boxes.
+Rows `harness/testdata/regionctl-cycle295/` p321: `send_{1024_4,256_1,2048_4}`, `ring_{1024_4,512_2}` (the second over a
+table shorter than the block), `nest_1024_4`, `ringnest_256_1`, `rec` and `sr` (the dead recorder and `samplerate~` chains
+beside a load-time table read) inf dB and line-exact in both pd modes; the FFT rows `i04_1024_4` and `fft_512_1` (I04L's
+fft-analysis beside a Hann `tabwrite~` set at load) in `fftprobes/`, libpd 143.99 / 141.98 dB, pdlang 123.01 / 129.70 dB
+(the transform chain without the mask measures 140.6 dB in libpd mode: the window and transform, not the ring). The base
+refuses all 11. I04L (unedited, `-fembed-files`) compiles in both pd modes; an audible copy (the sample at 80 dB through
+`pd test-signal`'s inlet, a load-time `make-mask 300` and masking level 1) renders at 127 dB (libpd) and 123 dB (pdlang).
+With the noise source on, both modes measure 70.9 dB, as `noise~ -> bp~ 10000 3` alone at the root does: a `bp~` gap
+(backlog). `blockers.py` with `-fembed-files`: I04L compiles; I05L's and I06L's first row is now the Hann writer sorted
+before its region reader (`*~` 1048581 / 1048584 over `tabwrite~` 9437188 / 13631492, backlog 41da4592); I07L's is
+unchanged (`soundfiler read` at run time).
+
 **What stands after live control, and after `soundfiler`** (the census of 1(e), rows after the first; the owners):
 
 | patch | after live control (steps 1-3) | after `soundfiler` (`sf-embed`) | owner |
 |---|---|---|---|
-| I04L | `tabsend~ $0-mask` (2097174) in `pd calculate-mask`, its DSP order against the patch's table writers (BT5b2's text) | `tabread4~` / `tabwrite~` of `$0-sample` "written at run time: `s` sends a message to it" (the recorder's run-time `[resize $1(`, `pd insample`); `adc~` beside a block unit ("a patch with a block unit does not build `adc~` yet", rows 15-16); `bang~` beside output~'s `; pd dsp 1` (the Curator's `dsp 1` patch, BT5b8) | `tabsend~` order: B112 (a)'s seam; the run-time `resize`: a table-resize seam (backlog); `adc~` with a unit: BT6-side; `dsp 1`: BT5b8's patch |
+| I04L | `soundfiler` only (seam "I04L renders": the `tabsend~` in `pd calculate-mask` builds, the never-firing recorder of `pd insample` with its `tabwrite~`, `adc~` and `resize` chain is dropped) | none (`-fembed-files`): compiles; the audible copy is >= 90 dB vs libpd, its noise source on 70.9 dB (`bp~ 10000 3`) | the `bp~` gap: backlog |
 | I05L | none | the `$0-sample` `tabread4~` / `tabwrite~` rows (run-time `resize`); the Hann writer sorted before its region reader (`*~` 1048581 / `tabwrite~` 9437188, B112 (a)); `adc~` beside a block unit (row 7) | B112 (a); the resize seam; BT6-side |
 | I06L | none | the same, for `$0-sample1` / `$0-sample2` and the Hann table (rows 4-10) | as I05L |
 | I07L | the host-set `block~` (row 1): stays refused | `bang~` beside `; pd dsp 1` (row 5); `*~` over `tabreceive~ $0-hann`, its table resized from the host-set size (row 6); the Hann `tabwrite~` (row 7) | the `dsp 1` patch; a run-time block size (section 6) |
