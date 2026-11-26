@@ -585,3 +585,125 @@ fn hvcc_mode_keeps_every_chain_and_refusal() {
     assert!(chain_warnings(&w).is_empty(), "{:?}", w);
     assert_eq!(d.node(3).map(|n| n.name.as_str()), Some("env~"));
 }
+
+const BNG: &str =
+    "#X obj 20 110 bng 15 250 50 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000;\n";
+
+/// I04's recorder: an unnamed `bng` (3) bangs `tabwrite~ tt` (5), whose signal is `adc~ 1` (4), and resizes the table
+/// through `samplerate~` (6) -> `* 2` (7) -> `[resize $1(` (8) -> `[s tt]` (9); `table tt` (10).
+fn recorder(adc_heard: bool) -> (String, String) {
+    let boxes = format!(
+        "{BNG}#X obj 20 140 adc~ 1;\n#X obj 20 170 tabwrite~ tt;\n#X obj 120 140 samplerate~;\n#X obj 120 170 * 2;\n\
+         #X msg 120 200 resize \\$1;\n#X obj 120 230 s tt;\n#X obj 220 110 table tt 64;\n"
+    );
+    let mut edges =
+        "#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 3 0 6 0;\n#X connect 6 0 7 0;\n\
+                     #X connect 7 0 8 0;\n#X connect 8 0 9 0;\n"
+            .to_string();
+    if adc_heard {
+        edges += "#X connect 4 0 2 0;\n";
+    }
+    (boxes, edges)
+}
+
+/// A `tabwrite~` that only a never-sending `bng` starts never writes: it is dropped with the chain, with the `adc~`
+/// that feeds only it and the `samplerate~` chain; the warning names it.
+#[test]
+fn a_tabwrite_no_message_starts_is_dropped_with_its_chain_and_its_signal_feed() {
+    let (boxes, edges) = recorder(false);
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, &edges, mode);
+        for i in 3..=9 {
+            assert!(
+                is_comment(&d, i) && unwired(&d, i),
+                "{mode:?} node {i}: {:?}",
+                d.node(i)
+            );
+        }
+        assert_eq!(d.node(10).map(|n| n.name.as_str()), Some("table"));
+        tone_kept(&d);
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{mode:?}: {cw:?}");
+        let (name, node, text) = &cw[0];
+        assert_eq!((*name, *node), (warn::NEVER_FIRES, Some(3)));
+        assert!(
+            text.contains(
+                "the chain of 7 boxes (with `tabwrite~` (node 5), which no message starts: it never writes) is dropped"
+            ),
+            "{text}"
+        );
+        lowers(&d);
+    }
+}
+
+/// A signal box with a live output as well stays: only the `bng` and the `tabwrite~` go, and the `adc~` keeps its
+/// connection to the `dac~`.
+#[test]
+fn a_signal_box_heard_elsewhere_stays_beside_a_dropped_tabwrite() {
+    let (boxes, edges) = recorder(true);
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, &edges, mode);
+        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("adc~"));
+        assert!(d.edges.iter().any(|e| (e.src_node, e.dst_node) == (4, 2)));
+        assert!(is_comment(&d, 5) && is_comment(&d, 3), "{mode:?}");
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{mode:?}: {cw:?}");
+        assert!(
+            cw[0]
+                .2
+                .contains("the chain of 6 boxes (with `tabwrite~` (node 5)"),
+            "{}",
+            cw[0].2
+        );
+    }
+}
+
+/// A `tabwrite~` a `loadbang` starts writes: nothing is dropped and no warning is raised.
+#[test]
+fn a_tabwrite_with_a_live_bang_is_kept() {
+    let boxes = "#X obj 20 110 loadbang;\n#X obj 20 140 adc~ 1;\n#X obj 20 170 tabwrite~ tt;\n\
+                 #X obj 220 110 table tt 64;\n";
+    let edges = "#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(boxes, edges, mode);
+        assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
+        assert_eq!(d.node(5).map(|n| n.name.as_str()), Some("tabwrite~"));
+        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("adc~"));
+        assert_eq!(d.edges.iter().filter(|e| e.dst_node == 5).count(), 2);
+    }
+}
+
+/// `samplerate~` sends only when a bang reaches it: a `samplerate~` chain fed by a never-sending `bng` into a send to a
+/// table (a run-time resize the table model refuses) is dropped.
+#[test]
+fn a_samplerate_chain_fed_by_a_dead_box_is_dropped() {
+    let boxes = format!(
+        "{BNG}#X obj 120 140 samplerate~;\n#X obj 120 170 * 2;\n#X msg 120 200 resize \\$1;\n#X obj 120 230 s tt;\n\
+         #X obj 220 110 table tt 64;\n"
+    );
+    let edges =
+        "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, edges, mode);
+        for i in 3..=7 {
+            assert!(is_comment(&d, i), "{mode:?} node {i}");
+        }
+        let cw = chain_warnings(&w);
+        assert_eq!(cw.len(), 1, "{mode:?}: {cw:?}");
+        assert!(
+            cw[0].2.ends_with("the chain of 5 boxes is dropped"),
+            "{}",
+            cw[0].2
+        );
+        lowers(&d);
+    }
+}
+
+/// hvcc mode keeps the recorder chain as it is.
+#[test]
+fn hvcc_mode_keeps_a_dead_tabwrite() {
+    let (boxes, edges) = recorder(false);
+    let p = pp(&boxes, &edges, CompatMode::Hvcc);
+    let q = warn::collect(|| desugar_gui_rewrites(&p)).0;
+    assert_eq!(neverfire::never_fires(&p, q.clone()), q);
+}

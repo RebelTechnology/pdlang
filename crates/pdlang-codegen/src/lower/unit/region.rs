@@ -21,6 +21,12 @@
 //!
 //! A `bang~` of the canvas emits no sample: its clock kernel is called in the patch's last segment like a root
 //! `bang~`'s, and queues its bang only at the end of a tick in which the region ran ([`ran_this_tick`]).
+//!
+//! A plain sub-patch below the canvas (no `block~` / `switch~` of its own) runs as one box of its parent's DSP chain, so
+//! its objects are the region's: a `tabsend~` there and a `tabreceive~` of its table in the region are ordered by Pd's
+//! sort of the whole patch. A receiver that runs before its sender reads a ring of `N` words ([`tab_rings`]): in a
+//! canvas with a transform, every segment of the cut reads the ring at the sample and the last stores the sender's input
+//! there, after every read of the run.
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;
@@ -36,7 +42,7 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// These are the classes of a `switch~` canvas ([`SWITCH_SIGNAL_OK`]), the per-sample classes without state that
 /// `eval_node` lowers (`sqrt~`, `q8_sqrt~`, `rsqrt~`, `q8_rsqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the
 /// sample's index in the window ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a
-/// `tabreceive~` of the same canvas reads them ([`tab_rings`]); the resolver checks the shapes of both
+/// `tabreceive~` of the same region reads them ([`tab_rings`]); the resolver checks the shapes of both
 /// (`tabsig::pd_tabrecv`, `pd_tabsend`).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
@@ -53,7 +59,8 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
         )
 }
 
-/// A `tabreceive~` of region canvas `c` that runs before the `tabsend~` writing its table in Pd's DSP order: it copies
+/// A `tabreceive~` of a region (in its canvas or a plain sub-patch below it) that runs before the `tabsend~` writing its
+/// table in Pd's DSP order: it copies
 /// what the sender stored at the previous run of the canvas, so the region keeps one ring of `N` words per such receiver
 /// (the sender's input at each sample of the window, the table's load-time points before the first run).
 pub(in crate::lower) struct TabRing {
@@ -1379,3 +1386,7 @@ fn emit_cut<'ctx>(
 #[cfg(test)]
 #[path = "regionctl_tests.rs"]
 mod regionctl_tests;
+
+#[cfg(test)]
+#[path = "tabsub_tests.rs"]
+mod tabsub_tests;

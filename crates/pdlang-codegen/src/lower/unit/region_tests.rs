@@ -884,8 +884,9 @@ fn a_tabsend_and_tabreceive_of_one_region_follow_pds_order() {
 }
 
 #[test]
-fn a_receiver_before_its_sender_in_a_region_with_a_transform_is_refused_by_name() {
-    // The previous window's samples are kept in the canvas's single loop only; a canvas cut around an `fft~` has none.
+fn a_receiver_before_its_sender_in_a_region_with_a_transform_builds() {
+    // The previous window's samples are kept in a ring every segment of the canvas's cut around its `fft~` reads, and
+    // the last stores (the values are gated by harness/testdata/regionctl-cycle295's p321 rows).
     let t = text(
         "#X obj 10 10 sig~ 1;\n",
         "#X obj 10 10 inlet~;\n#X obj 10 40 tabsend~ tt;\n#X obj 10 70 tabreceive~ tt;\n#X obj 10 100 fft~;\n\
@@ -895,15 +896,7 @@ fn a_receiver_before_its_sender_in_a_region_with_a_transform_is_refused_by_name(
          #X array tt 8 float 1;\n#A 0 1 2 3 4 5 6 7 8;\n#X restore 0 0 graph;\n",
     );
     for mode in MODES {
-        let e = refusal(&t, mode);
-        assert!(
-            e.contains("`tabreceive~` (node")
-                && e.contains("runs before the `tabsend~` of its table")
-                && e.contains("`fft~` (node"),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        assert_eq!(lower(&t, mode), Ok(()), "{:?}", mode);
     }
 }
 

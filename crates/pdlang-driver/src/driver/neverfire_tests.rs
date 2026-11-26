@@ -118,3 +118,59 @@ fn never_fires_and_display_chain_take_the_w_options() {
         );
     }
 }
+
+/// I04's recorder: a root `bng` with no receive name into the record inlet of `pd rec`, whose `tabwrite~ tt` records
+/// `adc~ 1` and whose `samplerate~` chain resizes `tt` through `[s tt]`; the root reads `tt` with `tabread4~`. In
+/// libpd / pdlang mode the chain never fires and goes with one `never-fires` warning naming the `tabwrite~`, and the
+/// patch compiles; with a `loadbang` into the inlet the writer is live and the table model refuses the patch, as it
+/// does in hvcc mode.
+#[test]
+fn a_recorder_no_message_starts_is_dropped_and_the_patch_compiles() {
+    let d = Dir::new("neverfire_rec");
+    let patch = |src: &str| {
+        format!(
+            "#N canvas 0 50 450 300 12;\n#X obj 20 20 phasor~ 100;\n#X obj 20 50 *~ 64;\n#X obj 20 80 tabread4~ tt;\n\
+             #X obj 20 110 dac~;\n{src}\n#N canvas 0 0 450 300 rec 0;\n#X obj 10 10 inlet;\n#X obj 10 40 adc~ 1;\n\
+             #X obj 10 70 tabwrite~ tt;\n#X obj 100 40 samplerate~;\n#X obj 100 70 * 2;\n#X msg 100 100 resize \\$1;\n\
+             #X obj 100 130 s tt;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n\
+             #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X restore 200 60 pd rec;\n#N canvas 0 0 450 300 (subpatch) 0;\n\
+             #X array tt 64 float 1;\n#A 0 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 \
+             29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63;\n\
+             #X restore 300 20 graph;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 2 0 3 1;\n#X connect 4 0 5 0;\n"
+        )
+    };
+    let dead = d.write(
+        "dead.pd",
+        &patch(
+            "#X obj 200 20 bng 15 250 50 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000;",
+        ),
+    );
+    let live = d.write("live.pd", &patch("#X obj 200 20 loadbang;"));
+    let o = d.p("o.o");
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, err) = drive(&[mode, "-c", &dead, "-o", &o]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert_eq!(
+            err.matches("[-Wnever-fires]").count(),
+            1,
+            "{}: {}",
+            mode,
+            err
+        );
+        let flat = err.replace("\n", " ");
+        assert!(
+            flat.contains("`bng` (node 4)") && flat.contains("`tabwrite~`"),
+            "{}: {}",
+            mode,
+            err
+        );
+        std::fs::remove_file(&o).unwrap();
+        let (rc, err) = drive(&[mode, "-c", &live, "-o", &o]);
+        assert_eq!(rc, EXIT_ERROR, "{}: {}", mode, err);
+        assert!(!err.contains("never-fires"), "{}: {}", mode, err);
+    }
+    let (rc, err) = drive(&["-fcompat=hvcc", "-c", &dead, "-o", &o]);
+    assert_eq!(rc, EXIT_ERROR, "hvcc: {}", err);
+    assert!(!err.contains("never-fires"), "hvcc: {}", err);
+}

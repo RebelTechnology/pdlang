@@ -342,7 +342,12 @@ fn each_unlowered_shape_is_refused_naming_tabsend() {
         ),
         (
             "a message box names it",
-            shape("tt", "#X msg 0 0 \\; tt 1 2 3;\n", ""),
+            // A `loadbang` sends it (a message box nothing is wired into never sends: its chain is dropped).
+            shape(
+                "tt",
+                "#X msg 0 0 \\; tt 1 2 3;\n#X obj 0 0 loadbang;\n",
+                "#X connect 4 0 3 0;\n",
+            ),
             // The control layer turns the box's `;` receiver into a `send tt`.
             "`s` sends a message to it",
         ),

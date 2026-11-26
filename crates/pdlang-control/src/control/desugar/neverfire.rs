@@ -14,18 +14,26 @@
 //!
 //! A box of a class that sends only when a message reaches it ([`REACTIVE`]), every one of whose connections in comes
 //! from such a box, never sends either (the fixpoint). `pdcontrol` is one: fed by a live box it sends (`[loadbang] ->
-//! [dir( -> [pdcontrol] -> [print]` prints the patch's directory in libpd), so only a dead input makes it dead.
+//! [dir( -> [pdcontrol] -> [print]` prints the patch's directory in libpd), so only a dead input makes it dead;
+//! `samplerate~` (a bang makes it send) is another.
+//!
+//! A `tabwrite~` at least one message reaches, every message into which comes from a dead box, never writes: Pd's
+//! `tabwrite~` starts idle and writes only after a `bang` or `start` (`src/d_array.c`), whatever its signal input. It
+//! is dead with the fixpoint, and so is each signal box every one of whose outputs reaches a dead box (the `adc~` that
+//! feeds only that writer), except `noise~` (Pd seeds each `noise~` by its creation order).
 //!
 //! A display chain: the boxes whose output reaches nothing audible or observable — every connection out of each goes to
 //! another such box — of the classes [`PURE`] lists (atom boxes without a send name, message boxes without a `;` part,
 //! control arithmetic and routing, `env~` and the other signal analysers whose only effect is their output).
 //!
 //! A chain (the boxes of one set joined by their connections) is dropped only when it holds a box the class check
-//! refuses ([`super::super::classes::check_node_class`]): every chain that compiles today compiles as it did, with no new
-//! warning. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every connection in
-//! or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one only), and its
-//! chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, or
-//! [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming the chain's box count. A chain with no
+//! refuses ([`super::super::classes::check_node_class`]) or, for a dead chain, a table writer the table model refuses
+//! (a `tabwrite~`, or a send to a table's name: a run-time write or resize): every other chain compiles as it did, with
+//! no new warning. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
+//! connection in or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one
+//! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming the chain's
+//! box count and each `tabwrite~` it holds, or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming
+//! the chain's box count. A chain with no
 //! connection at all (one lone box) is left to [`super::drop_inert_boxes`]. A display chain needs a refused box that
 //! is not an atom box (a live-fed atom box keeps its refusal), and one refused only for an `env~` is dropped only when
 //! the patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
