@@ -379,7 +379,7 @@ pub(in crate::lower) fn build_plan(
                 // The rings' stores are roots of the inner cut's last segment beside the outlets' trees.
                 let sinks: Vec<&Signal> = trees.iter().chain(rings.iter().map(|r| &r.1)).collect();
                 let plan = inner_plan(patch, &members, &sinks, (float, sh.n))?;
-                Some(region::Body::new(&sh, trees, plan, rings))
+                Some(region::Body::new(patch, &sh, trees, plan, rings)?)
             }
             _ => None,
         };

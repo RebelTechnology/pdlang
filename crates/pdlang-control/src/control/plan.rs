@@ -374,6 +374,15 @@ impl ControlPlan {
         if patch.compat.follows_pd() && super::symvals::pd_name_switches(patch) {
             return tabw_queue_plan(patch);
         }
+        // So does one with a `line~` in a reblocked canvas (`pdline::line_block`): its ramp counts runs of the canvas
+        // and steps in the region's run, which only the queue's cells (`QueuePlan::line_blocks`) carry.
+        if patch.nodes.iter().any(|n| {
+            n.kind == NodeKind::Object
+                && n.name == "line~"
+                && super::line_block(patch, n.index).is_some()
+        }) {
+            return tabw_queue_plan(patch);
+        }
         // Cycle 158 (w1-mtab, D5 / B88): so does a libpd / pdlang-mode patch with a control `tabwrite` (`QSim::pd_tab_q`:
         // a table written at run time lives in queue cells), or with a control `tabread` (Pd's index clamp,
         // `tabread_float`) in a patch that sends no list to a table's name: the static schedule has no table targets

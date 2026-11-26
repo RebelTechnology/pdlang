@@ -2548,6 +2548,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             inc_words: q.inc_words.clone(),
             phasor_words: q.phasor_words.clone(),
             line_words: q.line_words.clone(),
+            region_lines: q.region_lines.clone(),
             bp_words: q.bp_words.clone(),
             bp_pd: q.bp_pd.clone(),
             lop_words: q.lop_words.clone(),

@@ -2759,6 +2759,88 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
     p
 }
 
+/// libpd / pdlang mode: a `tabread4~`'s onset (inlet 1, Pd's `signalinlet_new(&x->x_obj, 0)`, `src/d_array.c:523`)
+/// that takes control edges only is that inlet's scalar, read in perform (`:534`, `:550`): a message-driven `sig~ 0` in
+/// front of it, its control edges re-pointed into the `sig~` in edge order (the static plan and the run-time queue
+/// drive it as any `sig~`). The `sig~` is no Pd object: it is listed with the `tabosc4~` ones
+/// ([`tabosc_scalar_sigs`], which Pd's DSP-order model drops). It takes its reader's canvas's next free index, so a
+/// region's reader (in its canvas or a plain sub-patch of it, [`region_canvas`]) has it in its region and no other
+/// reader has it in one (an index past the whole patch is in the last canvas, which may be a region). An inlet that
+/// also has a signal connection, hvcc mode and every other patch are returned unchanged.
+pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
+    use pdlang_front::pdparse::{Edge, Node, SUB_BASE};
+    if !patch.compat.follows_pd() {
+        return patch.clone();
+    }
+    let ctl = |i: usize| {
+        patch
+            .node(i)
+            .map(pdlang_control::control::tabw_ctl_src)
+            .unwrap_or(false)
+    };
+    let todo: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "tabread4~")
+        .filter(|n| {
+            let ins: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                .collect();
+            !ins.is_empty() && ins.iter().all(|e| ctl(e.src_node))
+        })
+        .map(|n| n.index)
+        .collect();
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    for rd in todo {
+        let c = rd / SUB_BASE;
+        let next = p
+            .nodes
+            .iter()
+            .filter(|n| n.index / SUB_BASE == c)
+            .map(|n| n.index + 1)
+            .max()
+            .unwrap_or(c * SUB_BASE);
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "sig~".to_string(),
+            args: vec![Arg::Num(0.0)],
+            body: Vec::new(),
+        });
+        p.tabosc_scalar_sigs.push(next);
+        let moved: Vec<Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == rd && e.dst_inlet == 1)
+            .cloned()
+            .collect();
+        p.edges.retain(|e| !(e.dst_node == rd && e.dst_inlet == 1));
+        p.edges.push(Edge {
+            src_node: next,
+            src_outlet: 0,
+            dst_node: rd,
+            dst_inlet: 1,
+        });
+        for e in moved {
+            p.edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+        }
+        if let Some(m) = patch.nesting.get(&rd).cloned() {
+            p.nesting.insert(next, m);
+        }
+    }
+    p
+}
+
 /// hvcc's `tabosc4~` is libs/pd/tabosc4~.pd: its inlet 0 (`inlet -~>`) feeds a heavy `phasor` (and a
 /// `__switchcase set`), its inlet 1 (`inlet`) the phasor's phase inlet; the phasor's output is scaled and read from the
 /// table (`resolve.rs` `resolve_hv_tabread`). The phasor is the one in libs/pd/phasor~.pd (`@hv_obj phasor`, frequency

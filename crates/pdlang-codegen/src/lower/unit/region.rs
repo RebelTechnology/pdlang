@@ -32,7 +32,8 @@ use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
-    entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch, PointerValue, Signal,
+    emit_pd_line_step, entry_alloca, eval_node, Builder, Context, IntPredicate, IntValue, Patch,
+    PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
 use super::{unit_out_key, TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
@@ -43,7 +44,9 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// `eval_node` lowers (`sqrt~`, `q8_sqrt~`, `rsqrt~`, `q8_rsqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the
 /// sample's index in the window ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a
 /// `tabreceive~` of the same region reads them ([`tab_rings`]); the resolver checks the shapes of both
-/// (`tabsig::pd_tabrecv`, `pd_tabsend`).
+/// (`tabsig::pd_tabrecv`, `pd_tabsend`). `tabread4~` reads its table per sample as at the root (its onset float a
+/// value cell, a `set` its table-select cell), and `line~` steps its ramp once a run of the canvas
+/// ([`Body::lines`]).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
@@ -56,6 +59,8 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
                 | "tabreceive~"
                 | "tabsend~"
                 | "expr~"
+                | "tabread4~"
+                | "line~"
         )
 }
 
@@ -385,6 +390,10 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
         |max: usize| d.args.len() <= max && d.args.iter().all(|a| matches!(a, Arg::Num(_)));
     if REGION_SCALAR_BINOPS.contains(&d.name.as_str()) {
         inlet == 1 && numeric(1) && signal_left && !into(1).any(signal_src)
+    } else if d.name == "tabread4~" {
+        // The onset (Pd's second signal inlet's scalar): a message-driven `sig~` in front of it
+        // (`tabsig::tabread4_onset_inlets`) when no signal reaches the inlet.
+        inlet == 1 && !into(1).any(signal_src)
     } else if d.name == "clip~" {
         matches!(inlet, 1 | 2)
             && numeric(2)
@@ -627,12 +636,19 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         }
         // A control box inside the canvas runs when a message reaches it, as at the root (Pd's reblocking changes only
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
-        // cell the region's run reads carries it ([`scalar_cell_inlet`]).
+        // cell the region's run reads carries it ([`scalar_cell_inlet`]), when it is a `line~`'s (the queue writes
+        // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
+        // table-select cell).
+        let carried = match d.name.as_str() {
+            "line~" => true,
+            "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
+            _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
+        };
         if within(p, canvas_of(d.index), c)
             && d.index != b.index
             && !is_signal(s)
             && is_signal(d)
-            && !(scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet))
+            && !carried
         {
             return Err(err(
                 b,
@@ -955,8 +971,12 @@ pub(in crate::lower) struct Body {
     /// [`TABRECV_TICK_KEY`].
     tabrecv: bool,
     /// The message-driven `sig~` nodes the graph reads (a binop's scalar inlet, `clip~`'s bounds): each sample's loop
-    /// seeds their value cells (`CtlRt::sigs`), which the queue writes only at a tick start, before the run.
+    /// seeds their value cells (`CtlRt::sigs`), which the queue writes only at a tick start, before the run. A
+    /// `line~` of the region is such a leaf too: the loop steps its kernel ([`seed_ctl`]).
     ctl: Vec<usize>,
+    /// With a transform: the control leaves each segment of the cut reads (`plan.segs` order; the last also its
+    /// outlets' trees and the rings' stores), so a `line~` steps in the one segment that reads it.
+    seg_ctl: Vec<Vec<usize>>,
     /// [`Shape::bangs`].
     pub(in crate::lower) bangs: Vec<usize>,
 }
@@ -973,10 +993,14 @@ fn ctl_leaves(sig: &Signal, out: &mut Vec<usize>) {
     }
 }
 
-/// Seed the memo with the value cell of each of `body`'s message-driven `sig~` nodes.
+/// Seed the memo with the value cell of each of `body`'s message-driven `sig~` nodes, and with the output at the
+/// run's sample `s` (i64) of each of its `line~`s that `lines` holds (the ones the segment reads): a `line~` steps
+/// once a sample of the run, in the one segment that reads it ([`Body::new`]).
 fn seed_ctl<'ctx>(
     env: &TickEnv<'_, 'ctx>,
     body: &Body,
+    s: IntValue<'ctx>,
+    lines: &[usize],
     cache: &mut std::collections::HashMap<usize, inkwell::values::FloatValue<'ctx>>,
 ) {
     let Some(cl) = env.ctl else {
@@ -992,6 +1016,14 @@ fn seed_ctl<'ctx>(
     if let Some(q) = &cl.queue {
         for (node, w) in q.sig_words.iter().filter(|(n, _)| body.ctl.contains(n)) {
             cache.insert(*node, ld(qwc(env.builder, q.base, *w, "reg.qsig.p")));
+        }
+        let (f32t, i32t) = (env.ctx.f32_type(), env.ctx.i32_type());
+        for (node, w, n) in q.region_lines.iter().filter(|(n, _, _)| lines.contains(n)) {
+            let c: [PointerValue; 7] =
+                std::array::from_fn(|i| qwc(env.builder, q.base, *w + i, "reg.ln.p"));
+            let lo = env.builder.build_int_truncate(s, i32t, "reg.ln.s").unwrap();
+            let y = emit_pd_line_step(env.builder, f32t, i32t, lo, *n as u64, c, "reg.ln");
+            cache.insert(*node, y);
         }
     }
     for (node, vp) in cl.sigs.iter().filter(|(n, _)| body.ctl.contains(n)) {
@@ -1009,13 +1041,15 @@ fn holds_tabrecv(sig: &Signal) -> bool {
 
 impl Body {
     /// `rings` are the canvas's [`tab_rings`] with the sender's input of each (the resolver's extra inputs after the
-    /// outlets' trees).
+    /// outlets' trees). A `line~` steps once a sample of the run, so with a transform the refusal of one that segments
+    /// on both sides of a unit read.
     pub(in crate::lower) fn new(
+        patch: &Patch,
         sh: &Shape,
         trees: Vec<Signal>,
         plan: Option<UnitPlan>,
         rings: Vec<(TabRing, Signal)>,
-    ) -> Body {
+    ) -> Result<Body, String> {
         let tab_rings: Vec<RingBody> = rings
             .into_iter()
             .map(|(t, store)| RingBody {
@@ -1038,17 +1072,44 @@ impl Body {
         for r in &tab_rings {
             ctl_leaves(&r.store, &mut ctl);
         }
+        let mut seg_ctl = Vec::new();
         if let Some(p) = &plan {
-            for s in &p.segs {
+            for (k, s) in p.segs.iter().enumerate() {
+                let mut here = Vec::new();
                 for (_, g) in &s.feeds {
-                    ctl_leaves(g, &mut ctl);
+                    ctl_leaves(g, &mut here);
                 }
                 for (g, _) in &s.tap_stores {
-                    ctl_leaves(g, &mut ctl);
+                    ctl_leaves(g, &mut here);
                 }
+                if k + 1 == p.segs.len() {
+                    for t in &trees {
+                        ctl_leaves(t, &mut here);
+                    }
+                    for r in &tab_rings {
+                        ctl_leaves(&r.store, &mut here);
+                    }
+                }
+                for n in &here {
+                    if !ctl.contains(n) {
+                        ctl.push(*n);
+                    }
+                }
+                seg_ctl.push(here);
             }
         }
-        Body {
+        for n in &ctl {
+            let reads = seg_ctl.iter().filter(|s| s.contains(n)).count();
+            if reads > 1 && patch.node(*n).is_some_and(|x| x.name == "line~") {
+                return Err(format!(
+                    "control: `line~` (node {}): inside a reblocked canvas with a transform, read on both sides of one \
+                     of its units: its ramp steps once a run, which a value read by two segments of the run is not \
+                     built for",
+                    n
+                ));
+            }
+        }
+        Ok(Body {
             n: sh.n,
             period: sh.period,
             in_keys: sh.ins.iter().map(|i| unit_out_key(*i, 0)).collect(),
@@ -1057,8 +1118,9 @@ impl Body {
             tab_rings,
             tabrecv,
             ctl,
+            seg_ctl,
             bangs: sh.bangs.clone(),
-        }
+        })
     }
 }
 
@@ -1158,7 +1220,7 @@ pub(in crate::lower) fn emit<'ctx>(
         if body.tabrecv {
             seed_tabrecv(ctx, builder, s, &mut cache);
         }
-        seed_ctl(env, body, &mut cache);
+        seed_ctl(env, body, s, &body.ctl, &mut cache);
         let rd = wrap(builder.build_int_add(base, s, "reg.rd0").unwrap(), "reg.rd");
         for (e, key) in body.in_keys.iter().enumerate() {
             let v = builder
@@ -1291,7 +1353,7 @@ fn emit_cut<'ctx>(
                 if body.tabrecv {
                     seed_tabrecv(ctx, builder, s64, &mut cache);
                 }
-                seed_ctl(env, body, &mut cache);
+                seed_ctl(env, body, s64, &body.seg_ctl[s], &mut cache);
                 let rd = wrap(
                     builder.build_int_add(base, s64, "reg.rd0").unwrap(),
                     "reg.rd",
@@ -1390,3 +1452,7 @@ mod regionctl_tests;
 #[cfg(test)]
 #[path = "tabsub_tests.rs"]
 mod tabsub_tests;
+
+#[cfg(test)]
+#[path = "regionline_tests.rs"]
+mod regionline_tests;

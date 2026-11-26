@@ -13,15 +13,86 @@ pub(crate) fn pd_line_dtm(sr: f64) -> f32 {
     (sr as f32) / 64000.0f32
 }
 
+/// The block of a `line~` in a reblocked canvas (`block~ n overlap`, a region): Pd runs its perform once a run of
+/// the canvas over `n` samples, at the canvas's rate `s_sr = sr * overlap` (`src/d_ugen.c:1143`, f32).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineBlock {
+    pub n: u32,
+    pub overlap: u32,
+}
+
+impl LineBlock {
+    /// The root's block: 64 samples at the patch's rate.
+    pub const ROOT: LineBlock = LineBlock { n: 64, overlap: 1 };
+}
+
+/// `x_dspticktomsec = s_sr / (1000 * s_n)` (`d_ctl.c:193`) for a `line~` of block `b`: `s_sr = (float) sr *
+/// overlap` (a `t_float` product), divided by the int `1000 * n` as a float.
+pub fn pd_line_dtm_at(sr: f64, b: LineBlock) -> f32 {
+    if b == LineBlock::ROOT {
+        return pd_line_dtm(sr);
+    }
+    ((sr as f32) * (b.overlap as f32)) / ((1000 * b.n) as f32)
+}
+
 /// `nticks = x_inletwas * x_dspticktomsec; if (!nticks) nticks = 1` (`d_ctl.c:101-102`): an f32 product
 /// truncated to int. `ms` must be > 0 (a ramp; `ms <= 0` is a jump, `pd_line_is_ramp`).
 pub fn pd_line_nticks(ms: f32, sr: f64) -> i32 {
-    let n = (ms * pd_line_dtm(sr)) as i32;
+    pd_line_nticks_at(ms, sr, LineBlock::ROOT)
+}
+
+/// [`pd_line_nticks`] for a `line~` of block `b` ([`pd_line_dtm_at`]): the ramp's runs of its canvas.
+pub fn pd_line_nticks_at(ms: f32, sr: f64, b: LineBlock) -> i32 {
+    let n = (ms * pd_line_dtm_at(sr, b)) as i32;
     if n == 0 {
         1
     } else {
         n
     }
+}
+
+/// The block of the `line~` `node` in `patch` (libpd / pdlang mode): the region of the nearest canvas up its owner
+/// chain that holds a `block~` or `switch~`, when that is a reblocking `block~ N [overlap]` with `N` a multiple of 64
+/// above 64 or an overlap above 1 (the regions `lower/unit/region.rs` builds; its checks refuse the other shapes);
+/// `None` at the root block. A plain sub-patch below a region runs in its parent's chain, so its `line~` is the
+/// region's.
+pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBlock> {
+    use crate::pdparse::{Arg, NodeKind, SUB_BASE};
+    if !patch.compat.follows_pd() {
+        return None;
+    }
+    let mut c = node / SUB_BASE;
+    for _ in 0..64 {
+        if c == 0 {
+            return None;
+        }
+        if let Some(b) = patch.nodes.iter().find(|b| {
+            b.kind == NodeKind::Object
+                && matches!(b.name.as_str(), "block~" | "switch~")
+                && b.index / SUB_BASE == c
+        }) {
+            if b.name != "block~" {
+                return None;
+            }
+            let num = |i: usize| match b.args.get(i) {
+                Some(Arg::Num(v)) => Some(*v),
+                Some(Arg::Sym(_)) => None,
+                None => Some(0.0),
+            };
+            let (n, o) = (num(0)?, num(1)?);
+            let n = if n <= 0.0 { 64 } else { n as u32 };
+            let o = if o < 1.0 { 1 } else { o as u32 };
+            if n % 64 != 0 || (n == 64 && o == 1) || n / o < 64 {
+                return None;
+            }
+            return Some(LineBlock { n, overlap: o });
+        }
+        match patch.canvases.get(&c) {
+            Some((parent, _)) if *parent != c => c = *parent,
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// `line_tilde_float`'s branch (`d_ctl.c:166`): `x_inletvalue <= 0` is a jump. A NaN ms is a jump here
@@ -51,8 +122,14 @@ pub struct PdLine {
 impl PdLine {
     /// A `<v> <ms>` message (or `<v>` with `ms = None`): `line_tilde_float` with the right inlet set first.
     pub fn msg(&mut self, v: f32, ms: Option<f32>, sr: f64) {
+        self.msg_at(v, ms, sr, LineBlock::ROOT);
+    }
+
+    /// [`PdLine::msg`] for a `line~` of block `b`: the ramp's tick count is in runs of its canvas
+    /// ([`pd_line_nticks_at`]).
+    pub fn msg_at(&mut self, v: f32, ms: Option<f32>, sr: f64, b: LineBlock) {
         match ms {
-            Some(ms) if pd_line_is_ramp(ms) => self.ramp(v, pd_line_nticks(ms, sr)),
+            Some(ms) if pd_line_is_ramp(ms) => self.ramp(v, pd_line_nticks_at(ms, sr, b)),
             _ => self.jump(v),
         }
     }
@@ -124,7 +201,13 @@ impl PdLine {
     /// the perform prologue at a tick start (`now & 63 == 0`), the output, and the tick-end update at
     /// `now & 63 == 63`.
     pub fn sample(&mut self, now: u32) -> f32 {
-        let lo = now & 63;
+        self.sample_of(now & 63, 64)
+    }
+
+    /// One output sample at sample `lo` (`0..block`) of a perform over `block` samples: the prologue at `lo == 0`,
+    /// the tick-end update at `lo == block - 1`, `inc = (1 / block) * biginc` (Pd's `x_1overn`, `d_ctl.c:106`, `:191`).
+    /// A region's `line~` runs it over the canvas's block, once a run.
+    pub fn sample_of(&mut self, lo: u32, block: u32) -> f32 {
         if lo == 0 {
             if pd_bigorsmall(self.value) {
                 self.value = 0.0;
@@ -133,7 +216,7 @@ impl PdLine {
                 let n = self.retarget;
                 self.ticksleft = n;
                 self.biginc = (self.target - self.value) / (n as f32);
-                self.inc = (1.0f32 / 64.0) * self.biginc;
+                self.inc = ((1.0f64 / block as f64) as f32) * self.biginc;
                 self.retarget = 0;
             }
             if self.ticksleft != 0 {
@@ -149,7 +232,7 @@ impl PdLine {
         } else {
             self.target
         };
-        if lo == 63 && self.ticksleft != 0 {
+        if lo == block - 1 && self.ticksleft != 0 {
             self.value += self.biginc;
             self.ticksleft -= 1;
         }

@@ -1337,9 +1337,9 @@ fn a_region_with_a_transform_reads_a_written_table_too() {
 
 #[test]
 fn a_class_still_outside_the_region_set_is_refused_after_the_new_ones() {
-    // `tabwrite~` and `tabread4~` (a writer, an interpolating reader) are still outside the set, named as before.
+    // `tabwrite~` and `vline~` (a writer, a sub-sample ramp) are still outside the set, named as before.
     for mode in MODES {
-        for class in ["tabwrite~ t", "tabread4~ t", "osc~ 100"] {
+        for class in ["tabwrite~ t", "vline~", "osc~ 100"] {
             let overlap = if class.starts_with("osc~") { " 2" } else { "" };
             let t = text(
                 "#X obj 10 10 sig~ 1;\n",

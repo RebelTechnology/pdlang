@@ -2,11 +2,11 @@
 
 use super::{
     build_fp_binop_intrinsic, entry_alloca, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
-    hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_ir, pd_print_ts_ir, pd_q_ins,
-    pool_um_words, print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none, qt_store,
-    qt_units, qt_units_u, qt_us, qw, qwc, sl_word, store_f64, timed_cstr, um_word, AddressSpace,
-    Builder, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module, PointerValue,
-    QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT, QW_HEAD, QW_MIN,
+    hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_at_ir, pd_nticks_val_ir, pd_print_ts_ir,
+    pd_q_ins, pool_um_words, print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none,
+    qt_store, qt_units, qt_units_u, qt_us, qw, qwc, sl_word, store_f64, timed_cstr, um_word,
+    AddressSpace, Builder, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
+    PointerValue, QLayout, PD_COSTAB, QP_A, QP_CUR, QP_MIN, QP_TPT, QW_HEAD, QW_MIN,
 };
 
 /// `-fprecision=single` ([`crate::compile::lowering_precision`], only ever set in a pd mode): the pd-mode control
@@ -1902,11 +1902,24 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let vp = qwc(b, self.base, w + 1, "pdln.vp");
                     let tp = qwc(b, self.base, w + 3, "pdln.tp");
                     let rtp = qwc(b, self.base, w + 6, "pdln.rtp");
+                    // A region's `line~` counts its ramp in runs of its canvas; a patch with a region delivers only at
+                    // a tick start, so it takes no mid-tick ramp.
+                    let blk = self
+                        .q
+                        .line_blocks
+                        .iter()
+                        .find(|(c, _)| *c == *cell)
+                        .map(|x| x.1);
                     match ms {
                         Some(ms) => {
                             let msv = self.v(ms, loc);
                             let sr = self.ld_sr("pdln");
-                            let nt = pd_nticks_val_ir(self.module, b, sr, msv, "pdln");
+                            let nt = match blk {
+                                Some(blk) => {
+                                    pd_nticks_val_at_ir(self.module, b, sr, msv, blk, "pdln")
+                                }
+                                None => pd_nticks_val_ir(self.module, b, sr, msv, "pdln"),
+                            };
                             let ramp = b
                                 .build_float_compare(
                                     inkwell::FloatPredicate::OGT,
@@ -1930,7 +1943,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .build_select(ramp, nt, i32t.const_zero(), "pdln.rt1")
                                 .unwrap()
                                 .into_int_value();
-                            let (x1, tl1, rt1) = if self.lay.sc.is_some() {
+                            let (x1, tl1, rt1) = if self.lay.sc.is_some() && blk.is_none() {
                                 // Cycle 129 (B122, K4, pdlang mode): delivered mid-tick (`ts & 63 != 0`), a ramp
                                 // starts at once (control::PdLine::msg_mid): from the current output `c`, `L = 64 n
                                 // - o` samples, `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, `value = c - o inc`.
@@ -2027,7 +2040,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let x = b
                         .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
                         .unwrap();
-                    let x = if self.lay.sc.is_some() {
+                    let region = self.q.line_blocks.iter().any(|(c, _)| *c == *cell);
+                    let x = if self.lay.sc.is_some() && !region {
                         // Cycle 129 (B122, K4, pdlang mode): mid-tick, hold the current output
                         // (control::PdLine::stop_mid): `value = target = ticksleft ? f : target`.
                         let tl = b

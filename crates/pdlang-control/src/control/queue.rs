@@ -686,6 +686,10 @@ pub struct QueuePlan {
     /// init = sLine_init [L3]); the signal loop runs `__hv_line_f` on them each sample after the due
     /// messages. Empty on every earlier queue plan.
     pub line_cells: Vec<(usize, u32)>,
+    /// libpd / pdlang mode: the `line~`s of `line_cells` in a reblocked canvas (a region), as (first cell, block):
+    /// a ramp's tick count is in runs of the canvas ([`crate::control::pd_line_nticks_at`]) and its kernel steps
+    /// once a run. Empty for every patch without one.
+    pub line_blocks: Vec<(u32, crate::control::LineBlock)>,
     /// Cycle 63 (B70): the `bp~` whose centre frequency the queue sets, as (node, first of its three
     /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
     /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
@@ -2092,8 +2096,11 @@ impl<'a> QMachine<'a> {
                     let c = *cell as usize;
                     let mut l = self.pd_line(c);
                     let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
-                    // Cycle 129 (B122, K4): pdlang mode, delivered mid-tick: the ramp starts here.
-                    if self.sc.is_some() && ts & 63 != 0 {
+                    // A region's `line~` counts its ramp in runs of its canvas (a patch with a region delivers only
+                    // at a tick start). Cycle 129 (B122, K4): pdlang mode, delivered mid-tick: the ramp starts here.
+                    if let Some((_, b)) = self.p.line_blocks.iter().find(|(c0, _)| *c0 == *cell) {
+                        l.msg_at(v, ms, self.sr, *b);
+                    } else if self.sc.is_some() && ts & 63 != 0 {
                         l.msg_mid(v, ms, self.sr, ts & 63);
                     } else {
                         l.msg(v, ms, self.sr);
