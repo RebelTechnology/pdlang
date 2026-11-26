@@ -2146,7 +2146,10 @@ vanobj_pd () {
 #         (overlap 1 and 4, through `s` / `r` and a `;` message), a load-time float into an argument-less `*~` and into
 #         `*~ 0.9` / `+~`, `tabsend~` / `tabreceive~` in a set-at-load canvas, the phase vocoder's load chain around
 #         `rfft~ -> rifft~`; and `rsqrt~` / `q8_rsqrt~` / `q8_sqrt~` in a region
-BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes $HARNESS/testdata/blockunit-cycle280/probes}"
+#   p321  I04L's fft-analysis (`harness/testdata/regionctl-cycle295/fftprobes`): a `tabsend~` in a plain sub-canvas of a
+#         region with `rfft~` / `rifft~`, its `tabreceive~` before it (the ring), beside a Hann `tabwrite~` set at load,
+#         at `block~` 1024 4, 512 1, 1024 1, 2048 4, 256 1, 512 2, 1024 2 and 2048 2
+BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes $HARNESS/testdata/blockunit-cycle280/probes $HARNESS/testdata/regionctl-cycle295/fftprobes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
 
