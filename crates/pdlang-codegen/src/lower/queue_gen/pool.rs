@@ -53,9 +53,34 @@ pub(in crate::lower) fn counted_loop<'ctx>(
         )
         .unwrap();
     let latch = b.get_insert_block().expect("insert block");
-    b.build_conditional_branch(more, bl, bx).unwrap();
+    no_unroll(b.build_conditional_branch(more, bl, bx).unwrap());
     ph.add_incoming(&[(&i32t.const_zero(), pre), (&i1, latch)]);
     b.position_at_end(bx);
+}
+
+/// Marks the loop whose back edge is `br` `llvm.loop.unroll.disable`: the optimiser would otherwise unroll a pool
+/// loop by a factor that grows with its constant trip count (up to 16 at 4096 slots), and the code with it.
+fn no_unroll(br: inkwell::values::InstructionValue) {
+    use inkwell::context::AsContextRef;
+    use inkwell::llvm_sys::{core, debuginfo};
+    use inkwell::values::AsValueRef;
+    let ctx = br.get_parent().expect("in a block").get_context();
+    let opt = "llvm.loop.unroll.disable";
+    let kind = "llvm.loop";
+    // SAFETY: every reference is of this instruction's context; the temporary node is replaced (and freed) by the
+    // self-referential loop node before the node is attached, the form LLVM's `llvm.loop` metadata needs.
+    unsafe {
+        let c = ctx.as_ctx_ref();
+        let s = core::LLVMMDStringInContext2(c, opt.as_ptr() as *const _, opt.len());
+        let mut sv = [s];
+        let o = core::LLVMMDNodeInContext2(c, sv.as_mut_ptr(), 1);
+        let tmp = debuginfo::LLVMTemporaryMDNode(c, std::ptr::null_mut(), 0);
+        let mut ops = [tmp, o];
+        let lp = core::LLVMMDNodeInContext2(c, ops.as_mut_ptr(), 2);
+        debuginfo::LLVMMetadataReplaceAllUsesWith(tmp, lp);
+        let k = core::LLVMGetMDKindIDInContext(c, kind.as_ptr() as *const _, kind.len() as u32);
+        core::LLVMSetMetadata(br.as_value_ref(), k, core::LLVMMetadataAsValue(c, lp));
+    }
 }
 
 /// The queue-block word `w0 + i` (`i` a run-time index).
@@ -163,7 +188,7 @@ pub(in crate::lower) fn pd_pool_find_free<'ctx>(
     let more = b
         .build_int_compare(IntPredicate::ULT, w1, i32t.const_int(nw, false), "pool.wm")
         .unwrap();
-    b.build_conditional_branch(more, bh, bnone).unwrap();
+    no_unroll(b.build_conditional_branch(more, bh, bnone).unwrap());
     ph.add_incoming(&[(&i32t.const_zero(), pre), (&w1, bn)]);
     b.position_at_end(bf);
     let tz = b
