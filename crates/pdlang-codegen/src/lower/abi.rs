@@ -4,10 +4,11 @@ use super::{
     bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
     emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery, emit_rt_ops,
     emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
-    pd_bp_coefs_ir, pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode, print_call_args, qwc,
-    store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt, DelOp, DelayRt,
-    FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue, Linkage, Module,
-    OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt, TimedRt,
+    pd_bp_coefs_ir, pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode,
+    print_call_args, qwc, store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt,
+    DelOp, DelayRt, FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue,
+    Linkage, Module, OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt,
+    TimedRt,
 };
 use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
 
@@ -2298,12 +2299,15 @@ pub(super) fn emit_ctx_process<'ctx>(
             let gg = f.g.map(|v| store_const(v.into(), &format!("filt{}_g", i)));
             // bp~'s sr-derived b0/a2 (Pd's bp~: gain / coef2) go to ctx slots; biquad~'s (cycle 31) are
             // compile-time constants and stay literals in pdlang_process.
-            let bq = f.bq.as_ref().filter(|_| f.kind == FilterKind::Bp || pdbp).map(|q| {
-                (
-                    store_const(q.b0.into(), &format!("filt{}_b0", i)),
-                    store_const(q.a2.into(), &format!("filt{}_a2", i)),
-                )
-            });
+            let bq =
+                f.bq.as_ref()
+                    .filter(|_| f.kind == FilterKind::Bp || pdbp)
+                    .map(|q| {
+                        (
+                            store_const(q.b0.into(), &format!("filt{}_b0", i)),
+                            store_const(q.a2.into(), &format!("filt{}_a2", i)),
+                        )
+                    });
             (k, b, gg, bq)
         })
         .collect();

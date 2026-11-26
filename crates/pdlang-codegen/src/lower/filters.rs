@@ -550,3 +550,7 @@ pub(super) fn resolve_binop_right(
         }
     }
 }
+
+// Pd's bp~ in libpd / pdlang mode (sigbp): the JIT against a model of the reference, bit for bit.
+#[cfg(test)]
+mod pdbp_tests;
