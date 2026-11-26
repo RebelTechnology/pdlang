@@ -4100,6 +4100,22 @@ mod tests {
                     ),
                 ),
                 (
+                    "dlab.pd",
+                    &format!(
+                        "{}#X obj 0 0 inlet~;\n#X obj 0 0 delwrite~ \\$0-d 10;\n#X obj 0 0 delread~ \\$0-d 5;\n\
+                         #X obj 0 0 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+                        C
+                    ),
+                ),
+                (
+                    "twodl.pd",
+                    &format!(
+                        "{}#X obj 0 0 osc~ 440;\n#X obj 0 0 dlab;\n#X obj 0 0 dlab;\n#X obj 0 0 delwrite~ \\$0-d 10;\n\
+                         #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n",
+                        C
+                    ),
+                ),
+                (
                     "plain.pd",
                     &format!(
                         "{}#X obj 0 0 loadbang;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n",
@@ -4149,6 +4165,21 @@ mod tests {
                 names(&p)
             );
         }
+        // two instances of an abstraction using `\$0-d` keep two lines, apart from the root's own `\$0-d`
+        let (p, _) = load(&d, "twodl.pd").unwrap();
+        let mut writes: Vec<String> = names(&p)
+            .into_iter()
+            .filter(|n| n.starts_with("delwrite~"))
+            .collect();
+        writes.sort();
+        writes.dedup();
+        assert_eq!(writes.len(), 3, "{:?}", names(&p));
+        assert!(
+            writes.contains(&"delwrite~ 1001-d 10".to_string())
+                && writes.iter().all(|w| !w.contains('$')),
+            "{:?}",
+            writes
+        );
         {
             let f = "plain.pd";
             let path = d.join(f);

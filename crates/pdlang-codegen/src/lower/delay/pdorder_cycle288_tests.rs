@@ -1,7 +1,8 @@
 //! Pd's DSP sort order in libpd / pdlang mode where hvcc mode refuses a shape inside a signal sub-patch because pdlang
 //! cannot prove hvcc's per-graph schedule, and the outlet ranks of a sub-patch box in that sort (docs/DESIGN-delay.md
 //! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged, except the
-//! two hvcc mode compiles in an assumed order with an `unproven-signal-order` warning. The renders
+//! shapes hvcc mode compiles in an assumed order with an `unproven-signal-order` warning (signal sends of two names in
+//! a sub-patch, two queue `snapshot~`s in one, a signal bus object on the path of a sub-patch delay line). The renders
 //! against libpd: the p304 / p305 rows of harness/testdata/delreadtime-cycle286.
 
 use crate::lower::*;
@@ -65,18 +66,93 @@ const SUB_LINE: &str = "#N canvas 0 0 450 300 line 0;\n#X obj 10 10 inlet~;\n#X 
                         #X obj 10 70 delread~ l 15;\n#X obj 10 100 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
                         #X restore 10 40 pd line;\n";
 
-/// quadsine's shape: a delay line inside a sub-patch, a throw~ / catch~ at the root.
+/// A delay line inside a sub-patch feeding a throw~ at the root, its catch~ into dac~: hvcc mode compiles it, the delay
+/// line in its sub-patch's order and the throw~ / catch~ in theirs, with the warning (placed at the delwrite~) naming
+/// the bus object and that order. The pd modes take Pd's order, unwarned.
 #[test]
 fn throw_catch_beside_a_sub_patch_delay_line() {
     let t = format!(
         "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 throw~ t;\n\
          #X obj 10 100 catch~ t;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n"
     );
-    lifted(
-        &t,
-        "throw~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / throw / \
-         catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not modelled \
-         (B-OP3 S5, cycle 66)",
+    assert_eq!(
+        assumed(&t),
+        "delwrite~ (node 1048577): this delay line inside a signal sub-patch shares a signal path with the signal \
+         send / receive object `throw~` (node 2), whose order against it in hvcc's per-graph schedule is not proven; \
+         pdlang assumes the delay-line reads and writes run in their graph's order (`delwrite~` (node 1048577), then \
+         `delread~` (node 1048578)) and each send / receive in its own model's order, so a value may differ from \
+         hvcc's by one block"
+    );
+    use pdlang_control::control::warn;
+    let (_, ws) = warn::collect(|| build(&loaded(&t, CompatMode::Hvcc)));
+    let w = ws
+        .iter()
+        .find(|w| w.name == warn::UNPROVEN_SIGNAL_ORDER)
+        .expect("warned");
+    assert_eq!(w.node, Some(1048577));
+}
+
+/// The same with `s~` / `r~` at the root, and with the `r~` feeding the delay line: one warning each, naming the bus
+/// object on the delay line's path.
+#[test]
+fn send_receive_beside_a_sub_patch_delay_line() {
+    let send = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 s~ a;\n\
+         #X obj 10 100 r~ a;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n"
+    );
+    let w = assumed(&send);
+    assert!(
+        w.starts_with("delwrite~ (node 1048577): this delay line")
+            && w.contains("object `s~` (node 2), whose"),
+        "{}",
+        w
+    );
+    let recv = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n#X obj 10 40 s~ a;\n#X obj 10 70 r~ a;\n{SUB_LINE}\
+         #X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n"
+    );
+    let w = assumed(&recv);
+    assert!(w.contains("object `r~` (node 2), whose"), "{}", w);
+}
+
+/// quadsine's shape: a sub-patch delay line beside a throw~ and a catch~ that share no signal path with it compiles in
+/// every mode with no warning (their order cannot change a value), and renders as the patch without them.
+#[test]
+fn unconnected_bus_beside_a_sub_patch_delay_line_is_not_warned() {
+    use pdlang_control::control::warn;
+    let with = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 130 dac~;\n\
+         #X obj 10 70 throw~ t;\n#X obj 10 100 catch~ t;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+    );
+    for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+        let (r, ws) = warn::collect(|| build(&loaded(&with, mode)));
+        assert_eq!(r, Ok(()), "{:?}", mode);
+        assert!(
+            ws.iter().all(|w| w.name != warn::UNPROVEN_SIGNAL_ORDER),
+            "{:?}: {:?}",
+            mode,
+            ws
+        );
+    }
+}
+
+/// hvcc mode: a signal table object beside a sub-patch delay line keeps the per-graph order refusal, text unchanged.
+#[test]
+fn table_object_beside_a_sub_patch_delay_line_stays_refused_in_hvcc_mode() {
+    let t = format!(
+        "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 tabwrite~ tb;\n\
+         #X obj 10 100 table tb 64;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 0 4 0;\n"
+    );
+    let e = build(&loaded(&t, CompatMode::Hvcc)).expect_err("refused");
+    assert!(
+        e.contains(
+            "tabwrite~ (node 2): a patch with a delay line inside a signal sub-patch AND a signal send / receive / \
+             throw / catch / table object is not lowered: their relative order in hvcc's per-graph schedule is not \
+             modelled (B-OP3 S5, cycle 66)"
+        ),
+        "{}",
+        e
     );
 }
 
