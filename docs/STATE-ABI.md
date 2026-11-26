@@ -407,7 +407,7 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | N | i32 | `tgt` per node: the dispatch target (0 = the loadbang); meaningful only while the node is pending |
 | N x P | f32 | the payload floats per node (P = the most floats of any scheduled message) |
 | D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
-| S | i32 | per `__delay`, in delay order: its slots, the node index or `-1`. hvcc mode: 8 each (`HvControlDelay.h:20`), S = 8 x D. libpd / pdlang mode (cycle 125): `max(8, bound)` each, the proven pending bound (at most 64), so S = 8 x D unless a delay's bound is above 8 |
+| S | i32 | per `__delay`, in delay order: its slots, the node index or `-1`. hvcc mode: 8 each (`HvControlDelay.h:20`), S = 8 x D. libpd / pdlang mode (cycle 125): `max(8, bound)` each, the proven pending bound (at most the pool cap: 64 by default, `--max-pending-messages=<n>`, docs/CLI.md), so S = 8 x D unless a delay's bound is above 8; a capped pool (`delay-pool-cap`) holds exactly the cap, below 8 too |
 | K | u32 | the samples of each distinct CONSTANT ms a dispatch sets as a delay (computed once by init) |
 | C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values); a run-time table's points (ctx ABI: only a table of fewer than 256 points; a larger one's points are its own block, `mtab_<name>`, and the cells after it move down by its points) |
 | 1 | f32 | `(float) sr` (`system samplerate`) |

@@ -286,10 +286,12 @@ and its text (the hvcc-mode compile and `dev queue-diag` of sprayloops and click
 **1. The capped pool** (`delay-pool-cap`, docs/DESIGN-compat.md "Static capacities"). Pd's `pipe` keeps any number of
 pending messages (`src/x_time.c` `pipe_list`: one hang per message). No compile-time bound exists for an `env~`-driven
 feeder: `env~`'s period in ms shrinks as the sample rate grows, and no rule (I, T, T4) reads a signal-driven period. In the
-pd modes a delay no rule bounds by `PD_DELAY_SLOTS_MAX` (64) -- no bound, or one above it -- now keeps a pool of 64 slots
-(`control/build_queue.rs` `bq_delay_bounds`: the fixed point counts it as 64 by construction, `QDelay::capped` holds its
+pd modes a delay no rule bounds by the pool cap (`PD_DELAY_SLOTS_MAX` = 64 by default; `--max-pending-messages=<n>`,
+1..4096, sets it per build, `control/pipebound.rs` `pd_delay_slots_max`) -- no bound, or one above it -- keeps a pool of
+exactly the cap's slots, 64 by default (below 8 too: a count proven at most 8 is never capped)
+(`control/build_queue.rs` `bq_delay_bounds`: the fixed point counts it as the cap by construction, `QDelay::capped` holds its
 posted-flag cell and class). A schedule into a full pool is dropped and the box's first drop posts `error: pipe: pending
-capacity 64 full: message dropped` (the compiled queue, `lower/queue_gen.rs` `QStmt::Sched`, and the reference run,
+capacity 64 full: message dropped` (the cap in force; the compiled queue, `lower/queue_gen.rs` `QStmt::Sched`, and the reference run,
 `control/queue.rs`, alike); a delivered message frees its slot. The compile prints one warning per capped box:
 
     pdlang: warning: control: `pipe` (node 94): no rule bounds its pending messages, so it keeps at most 64 (a schedule
@@ -332,8 +334,10 @@ new message reschedules it, `src/x_time.c:84-91`) and has no `flush`; a `pipe` p
 its hang, `:529-543`), newest first. Slot order is oldest first whenever no slot was reused, so the two agree only while
 at most one message is pending, and the plan refuses a flushed pd-mode `pipe` with a larger bound
 (`PD_PIPE_FLUSH_REFUSAL`, `control/build_queue.rs`); a flushed delay keeps at most 8 slots. The pending-bound fixed point
-counts its rounds only for the delays that are not capped (a capped delay's count is the cap by construction): `(cap +
-1)` rounds per such delay, plus 2.
+counts its rounds only for the delays that are not capped (a capped delay's count is the cap by construction):
+`(max(cap, 8) + 1)` rounds per such delay, plus 2. The counting walk gives up past `PEND_WALK_CAP_PD` (4096) pending
+on one delay, or past 16 times the cap when that is larger (`pend_walk_cap_pd`: 65536 at a cap of 4096, where 4096
+refuses TralfamadorianDelay at `metro` node 123).
 
 Measured (TralfamadorianDelay `T4DLTD_v101.pd`, pdlang mode, `-c`, release builds of the base c5ef92f5 and of this pool
 with only `PD_DELAY_SLOTS_MAX` edited; at 4096 both builds also need `PEND_WALK_CAP_PD` raised past the cap, 65536 here,
@@ -356,6 +360,19 @@ each dispatch `cap` more); the pool runs `cap / 32` word loads (2 at 64, 128 at 
 The irdiffs (release, default rows, base c5ef92f5): hvcc `differing=0`; libpd and pdlang each `differing=3361` of 9094
 comparisons, on 845 rows, every one a plan with a delay (`dev queue-diag`: `delays N`, N > 0). `harness/plibpd.py` on
 those 845 rows with the base and the pool's binary: the same dB and trace columns on every row, in both pd modes.
+
+Through the flag (`--max-pending-messages=<n>`, one release build of the flag's branch, the base 893e1ff8 for no flag;
+the same patch, mode, targets and timing; the loop's `evidence/cycle297/`, `measure.sh`), object bytes
+and compile seconds; the four capped boxes' warnings name the cap. No flag and `=64` are byte-identical to the base's
+objects on both targets. Within noise of the constant-edit pool column above:
+
+| `--max-pending-messages` | native `.o` | compile s | thumbv7em `.o` | compile s |
+|---|---|---|---|---|
+| (none, base) | 50464 | 0.26 | 37104 | 0.28 |
+| 64 | 50464 | 0.26 | 37104 | 0.28 |
+| 256 | 51040 | 0.28 | 36176 | 0.28 |
+| 1024 | 50656 | 0.32 | 36804 | 0.32 |
+| 4096 | 50912 | 0.49 | 36844 | 0.49 |
 
 **2. Order-free table readers.** A delay-line object inside a signal sub-patch takes the per-graph order model
 (`DelayPlan::build_hv_mode`), which does not place the signal send / receive / table classes (`HV_SEQ_OTHER_ORDER`). In

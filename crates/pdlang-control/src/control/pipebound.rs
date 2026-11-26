@@ -6,7 +6,9 @@
 //! 8 slots (`HvControlDelay.c`). In pd modes (hvcc mode is unchanged, C3):
 //!
 //! 1. A delay's pool holds `max(8, bound)` slots, the bound proven by the same rules as in hvcc mode, accepted up to
-//!    [`PD_DELAY_SLOTS_MAX`]; above it, or with no bound at all, the patch is refused with [`QUEUE_PD_SLOTS_REFUSAL`].
+//!    the pool cap ([`pd_delay_slots_max`]: [`PD_DELAY_SLOTS_MAX`] by default, `--max-pending-messages`); above it, or
+//!    with no bound at all, the delay keeps a capped pool of the cap's slots that drops when full (`delay-pool-cap`),
+//!    or, flushed, the patch is refused with [`QUEUE_PD_SLOTS_REFUSAL`].
 //! 2. Rule I (section 41) and T4 (section 43) read a pd-mode period: Pd's `metro` / `delay` set their period in ms
 //!    (`metro_ft1`, [`super::pdmetro`]), not in metro.pd's `max(1, B * sr / 1000)` samples. Only writes on a FEASIBLE
 //!    path count ([`pd_writes`]: an `If` the interval facts decide walks one arm), and the period starts at the
