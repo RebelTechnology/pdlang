@@ -1210,7 +1210,10 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
 - **Probes** (`harness/testdata/regionctl-cycle295/probes`, prefix `p323`, `vanobj-pd`): 12 rows, inf dB and line-exact in
   both pd modes, all refused by the base: I05L's Hann chain at the root and in a sub-patch at `block~ 1024 4`, `512 1`,
   `256 2`, `2048 4`; a `metro` writer (sub-patch and root), a host bang, the window applied twice (I05L's two receivers),
-  a root `tabread~` beside the region, a root `tabreceive~` with no region, two regions over one table. Unit tests:
+  a root `tabread~` beside the region, a root `tabreceive~` with no region, two regions over one table; and 8 FFT rows
+  `p323m` .. `p323t` in `fftprobes/` (I05L's two windows around `rfft~ -> rifft~`, the Hann writer created after the
+  region, `block~` 1024 4, 512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2, 2048 2; `blockunit-pd`, line-exact, libpd
+  323.6 dB .. inf, pdlang 137.9-139.3 dB), also refused by the base. Unit tests:
   `eval/tabreceive_cycle239_tests.rs` (a block unit beside an early `tabread~` reader; the two segment-0 refusals),
   `eval/tabrecv_written_tests.rs` (a root receiver after its writer; receivers on both sides), `unit/region_tests.rs`.
 - **Measured** (plibpd, 94 x 512 frames, `-fembed-files`): I05L, the unedited copy, **128.85 dB** (libpd) and **117.27 dB**
