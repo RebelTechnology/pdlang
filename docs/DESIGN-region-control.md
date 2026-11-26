@@ -278,7 +278,9 @@ segment). Rows `harness/testdata/regionctl-cycle295/` p319 (9: `bang_{256_1,1024
 host floats at 512 and 19968, two regions of periods 4 and 16, a root `bang~` beside a region, a `bang~` in a plain
 sub-canvas of a region) are inf dB and line-exact in both pd modes; the base refuses the 8 region rows. `blockers.py`
 (both pd modes, with and without `-fembed-files`): I04L's first refusal is its `tabsend~` (node 2097174); I05L-I07L
-unchanged. IRDIFFS.
+unchanged. The release irdiffs vs the base (default rows, 9098 comparisons each) are identical in all three modes:
+libpd and pdlang `new-rows=1 differing-new=0 lifted=0 differing-outside-new=0` (`--allow-lift`), hvcc `new-rows=1
+differing-new=0 differing-outside-new=0`.
 
 **Step 3 (~150 calls): `line~` and `tabread4~` in a region (I07L's read-windows).**
 Owned: `region.rs`, `lower/rt.rs` (a region `line~` sample), `crates/pdlang-control/src/control/pdline.rs` (the rate),
