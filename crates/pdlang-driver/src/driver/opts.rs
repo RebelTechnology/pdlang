@@ -343,8 +343,9 @@ OPTIONS:
   --host-receive=<name>[,<name>...]
                           Expose these plain receives to the host (repeatable): each takes
                           pdlang_send_message (a bang, 1-4 floats) and has a descriptor entry.
-                          Receives with @owl / @hv_param / @hv_event / @raw, the MIDI input
-                          names and a value GUI's receive nothing sends to are exposed anyway;
+                          Receives with an extern attribute (@hv_param, @hv_event, ...), the
+                          MIDI input names and a value GUI's receive nothing sends to are
+                          exposed anyway;
                           every other receive is internal, and one nothing in the patch sends
                           to never fires (warning unexposed-receive). A name no receive uses
                           warns (unused-host-receive).

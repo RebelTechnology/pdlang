@@ -986,4 +986,83 @@ mod tests {
         assert_eq!(rc, 14);
         assert!(!exists);
     }
+
+    /// `--host-receive=<names>` (repeatable, comma lists) and `--host-receive-all` are stripped anywhere; an empty name is
+    /// a usage error. The render commands expose every receive unless a `--host-receive` lists names; `dev queue-diag` takes
+    /// the public driver's rule (only the names listed).
+    #[test]
+    fn host_receive_flags_are_stripped_from_render_argv() {
+        let a = argv(&[
+            "render-emit-ctx",
+            "--host-receive=a,b",
+            "x.pd",
+            "y.o",
+            "--host-receive=c",
+        ]);
+        let (rest, h) = split_host_receive(&a).unwrap();
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(h.names, vec!["a", "b", "c"]);
+        assert_eq!(h.render(), Some(vec!["a".into(), "b".into(), "c".into()]));
+        let (_, h) =
+            split_host_receive(&argv(&["--host-receive=a", "--host-receive-all"])).unwrap();
+        assert_eq!((h.render(), h.public()), (None, None));
+        let (_, h) = split_host_receive(&argv(&["render-emit-ctx", "x.pd"])).unwrap();
+        assert_eq!((h.render(), h.public()), (None, Some(Vec::new())));
+        for bad in [
+            "--host-receive=",
+            "--host-receive=a,,b",
+            "--host-receive=a,",
+        ] {
+            assert!(split_host_receive(&argv(&[bad])).is_err(), "{}", bad);
+            assert_eq!(
+                run(&argv(&["render-emit-ctx", "x.pd", "y.o", bad])),
+                EXIT_USAGE,
+                "{}",
+                bad
+            );
+        }
+    }
+
+    /// The render commands keep exposing every connected receive by default: a `[r pin]` nothing sends to is a
+    /// `pdlang_send_message` target with no flag, the same module with `--host-receive-all`; a `--host-receive` that does not
+    /// name it leaves it out.
+    #[test]
+    fn render_emit_exposes_every_receive_by_default() {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_hostrecv_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pd = dir.join("p.pd");
+        std::fs::write(
+            &pd,
+            "#N canvas 0 0 450 300 12;\n#X obj 30 30 r pin;\n#X obj 30 60 print got;\n#X obj 200 30 osc~ 440;\n\
+             #X obj 200 80 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+        )
+        .unwrap();
+        let ll = |flags: &[&str]| -> String {
+            let o = dir.join("x.o");
+            let l = dir.join("x.ll");
+            let mut a = vec![
+                "render-emit-ctx",
+                pd.to_str().unwrap(),
+                o.to_str().unwrap(),
+                l.to_str().unwrap(),
+            ];
+            a.extend_from_slice(flags);
+            assert_eq!(run(&argv(&a)), 0, "{:?}", flags);
+            std::fs::read_to_string(&l).unwrap()
+        };
+        let hash = format!(
+            "icmp eq i32 %1, {}",
+            pdlang_control::control::hv_hash_str("pin") as i32
+        );
+        let plain = ll(&[]);
+        let all = ll(&["--host-receive-all"]);
+        let other = ll(&["--host-receive=other"]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(plain.contains("@pdlang_send_message(") && plain.contains(&hash));
+        assert_eq!(plain, all);
+        assert!(!other.contains(&hash));
+    }
 }

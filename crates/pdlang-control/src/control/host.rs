@@ -274,11 +274,11 @@ fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
     })
 }
 
-/// `patch` with the outgoing connections of every receive the build does not expose to the host and nothing in the patch sends
-/// to ([`unexposed_recvs`], judged on the patch as the control layer sees it, its GUIs' sends and receives generated) removed,
-/// and one `unexposed-receive` warning per such name at its first receive box. Such a receive never fires, so removing its
-/// connections changes nothing the patch does; every route (the static schedule, the run-time queue, the signal lowering) then
-/// sees an unconnected receive. With every receive exposed (the default) `patch` is returned unchanged with no warning.
+/// `patch` with every receive the build does not expose to the host and nothing in the patch sends to ([`unexposed_recvs`],
+/// judged on the patch as the control layer sees it, its GUIs' sends and receives generated) turned into a comment box (same
+/// index) with its outgoing connections removed, and one `unexposed-receive` warning per such name at its first receive box.
+/// Such a receive never fires, so removing it changes nothing the patch does; no route (the static schedule, the run-time
+/// queue, the signal lowering) sees it. With every receive exposed (the default) `patch` is returned unchanged with no warning.
 pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
     if host_receives().is_none() {
         return (patch.clone(), Vec::new());
@@ -309,6 +309,14 @@ pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
             ));
         }
         out.edges.retain(|e| !recvs.contains(&e.src_node));
+        // The box itself becomes a comment: no route sees a receive at all (the static schedule refuses a patch with a
+        // timing class and an unconnected receive with that receive's text instead of taking the queue).
+        for n in out.nodes.iter_mut().filter(|n| recvs.contains(&n.index)) {
+            n.kind = NodeKind::Placeholder;
+            n.name = "text".to_string();
+            n.args.clear();
+            n.body.clear();
+        }
     }
     (out, warnings)
 }

@@ -2319,16 +2319,19 @@ fn a_cyclone_prefixed_name_that_is_not_lowered_keeps_its_text() {
     }
 }
 
-/// Three producers of a named warning: the load (a connection to a missing box), the front-end passes (a signal
-/// binop's argument) and the run-time queue (a host-fed `pipe`), each with its mode, file, the clang form of its
+/// Four producers of a named warning: the load (a connection to a missing box), the front-end passes (a signal
+/// binop's argument), the run-time queue (a host-fed `pipe`, its receive an `@hv_event`, a host entry) and the host
+/// exposure (a receive nothing sends to that no `--host-receive` names), each with its mode, file, the clang form of its
 /// warning (joined over its note lines) and its name.
 const W_BINOP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 -~ foo;\n\
                        #X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 const W_DROP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n\
                       #X connect 0 0 1 0;\n#X connect 0 0 6 0;\n";
-const W_CAP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r x;\n#X obj 30 60 pipe 500;\n#X obj 30 90 print p;\n\
-                     #X obj 200 30 osc~ 440;\n#X obj 200 80 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
-                     #X connect 3 0 4 0;\n";
+const W_CAP: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r x @hv_event;\n#X obj 30 60 pipe 500;\n\
+                     #X obj 30 90 print p;\n#X obj 200 30 osc~ 440;\n#X obj 200 80 dac~;\n#X connect 0 0 1 0;\n\
+                     #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+const W_UNEXPOSED: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r Channel-A;\n#X obj 30 60 print p;\n\
+                           #X obj 200 30 osc~ 440;\n#X obj 200 80 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
 
 fn warning_cases() -> Vec<(
     &'static str,
@@ -2363,6 +2366,15 @@ fn warning_cases() -> Vec<(
              (a schedule into a full pool is dropped and posts `pipe: pending capacity 256 full: message dropped` once)"
                 .to_string(),
             "delay-pool-cap",
+        ),
+        (
+            "-fcompat=pdlang",
+            "w_unexposed.pd",
+            W_UNEXPOSED,
+            "w_unexposed.pd:2:14: warning: `r` (object 0): receive 'Channel-A' has no sender and is not exposed to the \
+             host; it never fires (--host-receive=Channel-A to expose it)"
+                .to_string(),
+            "unexposed-receive",
         ),
     ]
 }
@@ -3042,4 +3054,197 @@ fn without_embedding_the_soundfiler_refusal_is_unchanged() {
         "{}",
         err
     );
+}
+
+// ---- host receivers: which receives the public driver exposes to the host -------------------------------------------
+
+/// A sounding tail (`osc~` -> `dac~`) after `boxes` (which hold `n` boxes and their connections), so the patch compiles.
+fn hr_patch(boxes: &str, n: usize) -> String {
+    format!(
+        "#N canvas 0 50 450 300 12;\n{}#X obj 200 30 osc~ 440;\n#X obj 200 80 dac~;\n#X connect {} 0 {} 0;\n",
+        boxes,
+        n,
+        n + 1
+    )
+}
+
+/// `[r pin] -> [print]`, nothing sends to `pin` (the static route).
+const HR_PIN: &str = "#X obj 30 30 r pin;\n#X obj 30 60 print got;\n#X connect 0 0 1 0;\n";
+/// The same with a `metro` (the run-time queue).
+const HR_PIN_Q: &str = "#X obj 30 30 r pin;\n#X obj 30 60 print got;\n#X obj 100 30 loadbang;\n\
+                        #X obj 100 60 metro 100;\n#X obj 100 90 print tick;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                        #X connect 3 0 4 0;\n";
+/// `[metro] -> [s x]`, `[r x] -> [print]`: a receive with an in-patch sender.
+const HR_SENT: &str = "#X obj 30 30 loadbang;\n#X obj 30 60 metro 100;\n#X obj 30 90 s x;\n#X obj 100 30 r x;\n\
+                       #X obj 100 60 print got;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+
+/// Compile `text` (pdlang mode unless `flags` give one) to LLVM IR with `flags`: (status, stderr, the IR).
+fn hr_ir(d: &Dir, text: &str, flags: &[&str]) -> (u8, String, String) {
+    d.write("hr.pd", text);
+    let _ = std::fs::remove_file(d.0.join("hr.ll"));
+    let mut a = vec!["-S", "-emit-llvm", "hr.pd", "-o", "hr.ll"];
+    a.extend_from_slice(flags);
+    let (rc, _, err) = drive_in(d, &a);
+    let ir = std::fs::read_to_string(d.0.join("hr.ll")).unwrap_or_default();
+    (rc, err, ir)
+}
+
+/// Is `name` a `pdlang_send_message` target of `ir` (its hash is compared in the function's body)?
+fn hr_target(ir: &str, name: &str) -> bool {
+    let Some(at) = ir.find("@pdlang_send_message(") else {
+        return false;
+    };
+    let body = &ir[at..];
+    let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
+    body.contains(&format!(
+        "i32 %1, {}",
+        pdlang_control::control::hv_hash_str(name) as i32
+    ))
+}
+
+/// Has `ir` a `pdlang_param_info` entry named `name`?
+fn hr_entry(ir: &str, name: &str) -> bool {
+    ir.lines()
+        .any(|l| l.starts_with("@pi.") && l.contains(&format!("c\"{}\\00\"", name)))
+}
+
+/// The receives the public driver exposes whatever the flags: an attributed receive, a MIDI input name and a value GUI's
+/// receive nothing sends to. The plain ones (the GUI's) have a descriptor entry.
+#[test]
+fn attributed_midi_and_host_fed_gui_receives_are_host_entries() {
+    let d = Dir::new("hr_always");
+    let param = hr_patch(
+        "#X obj 30 30 r vol @hv_param 0 1 0.5;\n#X obj 30 60 print got;\n#X connect 0 0 1 0;\n",
+        2,
+    );
+    let (rc, err, ir) = hr_ir(&d, &param, &[]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(hr_target(&ir, "vol") && hr_entry(&ir, "vol"), "{}", ir);
+    let midi = hr_patch(
+        "#X obj 30 30 r __hv_notein;\n#X obj 30 60 print got;\n#X connect 0 0 1 0;\n",
+        2,
+    );
+    let (rc, err, ir) = hr_ir(&d, &midi, &["-fcompat=hvcc"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(hr_target(&ir, "__hv_notein"));
+    let gui = hr_patch(
+        "#X floatatom 30 30 5 0 0 0 - freq - 0;\n#X obj 30 60 print got;\n#X connect 0 0 1 0;\n",
+        2,
+    );
+    let (rc, err, ir) = hr_ir(&d, &gui, &[]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(hr_target(&ir, "freq") && hr_entry(&ir, "freq"));
+}
+
+/// A named receive (`--host-receive`, a comma list or repeated) and every receive with `--host-receive-all` are host entries
+/// with a descriptor entry; a receive with an in-patch sender too when it is named.
+#[test]
+fn named_receives_and_host_receive_all_are_host_entries() {
+    let d = Dir::new("hr_named");
+    for (text, flags) in [
+        (hr_patch(HR_PIN, 2), &["--host-receive=pin"][..]),
+        (
+            hr_patch(HR_PIN, 2),
+            &["--host-receive=a,pin", "--host-receive=b"][..],
+        ),
+        (hr_patch(HR_PIN, 2), &["--host-receive-all"][..]),
+        (hr_patch(HR_PIN_Q, 5), &["--host-receive=pin"][..]),
+        (hr_patch(HR_PIN_Q, 5), &["--host-receive-all"][..]),
+    ] {
+        let (rc, err, ir) = hr_ir(&d, &text, flags);
+        assert_eq!(rc, 0, "{:?}: {}", flags, err);
+        assert!(!err.contains("unexposed-receive"), "{:?}: {}", flags, err);
+        assert!(hr_target(&ir, "pin") && hr_entry(&ir, "pin"), "{:?}", flags);
+    }
+    for flags in [&["--host-receive=x"][..], &["--host-receive-all"][..]] {
+        let (rc, err, ir) = hr_ir(&d, &hr_patch(HR_SENT, 5), flags);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", flags);
+        assert!(hr_target(&ir, "x") && hr_entry(&ir, "x"), "{:?}", flags);
+    }
+}
+
+/// A receive nothing sends to that is not exposed builds, on the static route and on the run-time queue, with one
+/// `unexposed-receive` warning, no refusal and no host entry; a receive with an in-patch sender that is not exposed has no
+/// entry and no warning.
+#[test]
+fn an_unexposed_receive_never_fires_and_has_no_entry() {
+    let d = Dir::new("hr_unexposed");
+    for (text, at) in [(hr_patch(HR_PIN, 2), 2), (hr_patch(HR_PIN_Q, 5), 2)] {
+        for flags in [&[][..], &["--host-receive=got"][..]] {
+            let (rc, err, ir) = hr_ir(&d, &text, flags);
+            assert_eq!(rc, 0, "{}", err);
+            let w: Vec<String> = joined(&err)
+                .into_iter()
+                .filter(|l| !l.contains("unused-host-receive"))
+                .collect();
+            assert_eq!(
+                w,
+                vec![format!(
+                    "hr.pd:{}:14: warning: `r` (object 0): receive 'pin' has no sender and is not exposed to the host; \
+                     it never fires (--host-receive=pin to expose it) [-Wunexposed-receive]",
+                    at
+                )],
+                "{:?}",
+                flags
+            );
+            assert!(!hr_target(&ir, "pin") && !hr_entry(&ir, "pin"));
+        }
+    }
+    // `[r freq] -> [osc~]`: the receive never fires, so the oscillator keeps its argument (the static route takes it).
+    let freq = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r freq;\n#X obj 30 60 osc~ 440;\n#X obj 30 90 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    let (rc, err, ir) = hr_ir(&d, freq, &[]);
+    assert_eq!(rc, 0, "{}", err);
+    assert!(err.contains("[-Wunexposed-receive]") && !hr_target(&ir, "freq"));
+    let (rc, err, ir) = hr_ir(&d, &hr_patch(HR_SENT, 5), &[]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert!(!hr_target(&ir, "x") && !hr_entry(&ir, "x"));
+}
+
+/// A `--host-receive` name no receive of the patch uses warns once, in command-line order; `-Wno-` and `-Werror=` apply to
+/// both host-receive warnings.
+#[test]
+fn an_unused_host_receive_name_warns_and_the_w_flags_apply() {
+    let d = Dir::new("hr_unused");
+    let text = hr_patch(HR_PIN, 2);
+    let (rc, err, ir) = hr_ir(
+        &d,
+        &text,
+        &["--host-receive=pin,nope", "--host-receive=nope"],
+    );
+    assert_eq!(rc, 0);
+    assert_eq!(
+        joined(&err),
+        vec!["hr.pd: warning: --host-receive 'nope' is not used: no receive of the patch has this name \
+              [-Wunused-host-receive]"
+            .to_string()],
+    );
+    assert!(hr_target(&ir, "pin"));
+    let (rc, err, _) = hr_ir(
+        &d,
+        &text,
+        &["--host-receive=nope", "-Wno-unused-host-receive"],
+    );
+    assert_eq!(rc, 0);
+    assert_eq!(joined(&err).len(), 1, "{}", err);
+    assert!(err.contains("[-Wunexposed-receive]"), "{}", err);
+    let (rc, err, _) = hr_ir(&d, &text, &["-Wno-unexposed-receive"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let (rc, err, _) = hr_ir(&d, &text, &["-Werror=unexposed-receive"]);
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(err.contains("[-Werror,-Wunexposed-receive]"), "{}", err);
+    assert!(!d.0.join("hr.ll").exists());
+    let (rc, err, _) = hr_ir(
+        &d,
+        &text,
+        &["--host-receive=pin,nope", "-Werror=unused-host-receive"],
+    );
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(err.contains("[-Werror,-Wunused-host-receive]"), "{}", err);
+    // An empty name is a usage error.
+    for bad in ["--host-receive=", "--host-receive=a,,b"] {
+        let (rc, _, err) = drive_in(&d, &["hr.pd", "-o", "hr.o", bad]);
+        assert_eq!(rc, EXIT_ERROR, "{}", bad);
+        assert!(err.contains("--host-receive"), "{}", err);
+    }
 }
