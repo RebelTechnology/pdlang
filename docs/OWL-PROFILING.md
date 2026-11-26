@@ -25,8 +25,11 @@ and points there. Update it whenever a new pedal run or a new Cortex-M4 estimate
   - A device claim for G4 (hvcc mode at least as fast as hvcc) needs local hvcc 0.17.3 builds of the same patches,
     not the library's builds.
 - The wrapper registers parameters itself. When a patch declares no `@owl` parameters, it falls back to Channel-A..
-  (all of A..H before 2026-11-11, A..E after). This is because `pdlang_param_info` does not list plain `receive`s.
-  Parameter counts are therefore not pdlang's.
+  (all of A..H before 2026-11-11, A..E after), plus Channel-Push and Channel-B1..B8, without reading the descriptor.
+  pdlang exposes a plain `receive` only when `--host-receive` names it; each exposed one has a type-4
+  `pdlang_param_info` entry (docs/STATE-ABI.md "Plain host receivers"). So the wrapper's `pdlang.mk` must pass
+  `--host-receive=Channel-A,...,Channel-E,Channel-Push,Channel-B1,...,Channel-B8 -Wno-unused-host-receive`: without
+  it a plain `[r Channel-A]` never fires. Parameter counts are therefore not pdlang's.
 - Memory figures are not comparable with the library's. pdlang's include the delay lines. For example, Cloud_Delay
   `delwrite~ 5000` is about 960 KB, and pdlang reports 971,000 B. The library's 7,864 B leaves hvcc's delay buffers out.
 - Run-to-run spread: the same library build read 81/82%, 109/106%, 45/42% and 42/40% on two days. Treat differences

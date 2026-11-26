@@ -1101,7 +1101,8 @@ pdlang's rule, from the cycle that added each part:
     warning per cause naming up to three of them. Every probe, j93e and the corpus are under both limits.
   - an `s` whose right inlet is connected (an hvcc ERROR, HA05) leaves the patch with no host receivers and its old refusal.
 - **Which receives are exposed (`--host-receive`, operator 2026-11-26).** The bullets above describe the receives that are
-  EXPOSED to the host. The public driver (`pdlang -c` / `-S` / `-emit-llvm`, every target) and `dev queue-diag` expose a plain
+  EXPOSED to the host. D102's rule (every connected receive a host entry point) is reversed: the public driver (`pdlang -c` /
+  `-S` / `-emit-llvm`, every target), the `render-emit-*` commands and `dev queue-diag` expose a plain
   receive only when `--host-receive=<name>` names it, or every one with `--host-receive-all`; an extern receive (`@hv_param`,
   `@hv_event`, `@raw`, `@owl`), a MIDI input name and a value GUI's generated receive with no in-patch sender are exposed
   whatever the flags. The setting is a thread-local (`host::with_host_receives`, copied onto the plan's big-stack thread by
@@ -1110,10 +1111,13 @@ pdlang's rule, from the cycle that added each part:
   proven never fires: `host::without_unexposed_recvs` turns each such box into a comment (its index kept, its connections
   removed) before the lowering, with one `unexposed-receive` warning per name at its box, so no route sees it: a patch that took
   the queue only for it now takes the static schedule. A `--host-receive` name no receive uses warns `unused-host-receive`
-  (`compile.rs`). `compile::Request::host_receives` is `None` (every receive exposed) for the library and for the `render-emit-*`
-  commands, which take both flags but expose every receive unless a `--host-receive` lists names: the harness's rows (the
-  `.events.txt` runners that send to plain receives, the irdiffs) measure the rule of every receive exposed, and keep doing so
-  until they are moved to the new rule and re-baselined.
+  (`compile.rs`). `compile::Request::host_receives` is `None` (every receive exposed) for the library and with
+  `--host-receive-all`. The harness chooses per runner: the rows compared with hvcc (hvcc exposes every receive), the probes
+  under `harness/testdata/` (an idle `[r pin]` that keeps one on the run-time queue) and every row whose host events address
+  plain receives (the `.events.txt` and plib's generated events) pass `--host-receive-all`, as do the irdiff's render kinds
+  (its driver kinds take the public rule); a real patch with no host message (FascinationMachine in `harness/fmpd.py`, a
+  corpus row outside `harness/testdata/` in `harness/pdref.py`) takes the default. FascinationMachine I-V's pd-mode renders
+  are the same samples either way.
 
   The result codes are those of "Host message input" in STATE-ABI.md. A name with no receiver at all returns 1, as hvcc's
   `hv_send*ToReceiver` does (HA08). The reference machine (`QueuePlan::run_host`) and the JIT agree on the probes
