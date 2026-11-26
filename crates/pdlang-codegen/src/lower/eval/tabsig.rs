@@ -1065,7 +1065,7 @@ pub(in crate::lower) fn tabw_alts(
 
 /// libpd / pdlang mode: does Pd run the writer `w` before every one of its `readers` (`tabread~` / `tabread4~` /
 /// `tabreceive~` boxes, by `ord`, [`delay::pd_dsp_order_tab`])? Then the readers see the whole tick's writes
-/// (docs/DESIGN-block-unit.md BT5b4c, BT5b4e), which the cut tick gives by running the writer's input and stores in its
+/// (docs/DESIGN-block-unit.md BT5b4c, BT5b12), which the cut tick gives by running the writer's input and stores in its
 /// own first segment (`unit::build_plan`): a reader of the last segment, and a `tabreceive~` of a `block~` region (the
 /// region runs after segment 0), reads the committed table. A reader of another class (`tabosc4~`, `tabplay~`), a reader
 /// the order does not place and a mix of readers before and after the writer are not this case: they keep the refusal
