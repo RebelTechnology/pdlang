@@ -2519,6 +2519,66 @@ fn werror_fails_the_compile_and_wno_error_keeps_a_warning() {
     }
 }
 
+/// hvcc mode: connected `s~` of two names in one sub-patch compile in the order pdlang assumes, with the
+/// `unproven-signal-order` warning on the sub-patch's box (`<file>: warning:`, by node number); `-Werror=` of it
+/// refuses the patch, `-Wno-` of it silences it, and the pd modes do not warn.
+#[test]
+fn an_unproven_signal_order_is_a_named_warning_on_the_sub_patch_box() {
+    const W_ORDER: &str = "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 sends 0;\n#X obj 10 10 osc~ 220;\n\
+                           #X obj 10 40 s~ a;\n#X obj 100 10 phasor~ 330;\n#X obj 100 40 s~ b;\n#X obj 10 70 r~ a;\n\
+                           #X obj 100 70 r~ b;\n#X obj 10 100 +~;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n\
+                           #X connect 2 0 3 0;\n#X connect 4 0 6 0;\n#X connect 5 0 6 1;\n#X connect 6 0 7 0;\n\
+                           #X restore 10 10 pd sends;\n#X obj 10 40 dac~;\n#X connect 0 0 1 0;\n";
+    let d = Dir::new("unprovenorder");
+    d.write("w_order.pd", W_ORDER);
+    let want = "w_order.pd: warning: s~ (node 1048577): a sub-patch holds connected signal sends of 2 names, whose \
+                order in hvcc's schedule is not proven; pdlang assumes hvcc writes them in the order their names \
+                first appear (`a` (node 1048577), then `b` (node 1048579)), so a signal receive's value may differ \
+                from hvcc's by one block";
+    let (rc, out, err) = drive_in(&d, &["-fcompat=hvcc", "w_order.pd", "-o", "w.o"]);
+    assert_eq!((rc, out.as_str()), (0, ""), "{}", err);
+    assert_eq!(
+        joined(&err),
+        vec![format!("{} [-Wunproven-signal-order]", want)]
+    );
+    assert!(d.0.join("w.o").exists());
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "-fcompat=hvcc",
+            "w_order.pd",
+            "-o",
+            "e.o",
+            "-Werror=unproven-signal-order",
+        ],
+    );
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert_eq!(
+        joined(&err),
+        vec![format!(
+            "{} [-Werror,-Wunproven-signal-order]",
+            want.replace(": warning: ", ": error: ")
+        )]
+    );
+    assert!(!d.0.join("e.o").exists());
+    let (rc, _, err) = drive_in(
+        &d,
+        &[
+            "-fcompat=hvcc",
+            "w_order.pd",
+            "-o",
+            "k.o",
+            "-Wno-unproven-signal-order",
+        ],
+    );
+    assert_eq!((rc, err.as_str()), (0, ""));
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "w_order.pd", "-o", "p.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        assert!(!err.contains("unproven-signal-order"), "{}: {}", mode, err);
+    }
+}
+
 /// A `-W` option that names no warning is clang's `unknown-warning-option` warning (an error under `-Werror`,
 /// silenced by `-Wno-unknown-warning-option`); the compile goes on. `-Wall` / `-Wextra` are accepted.
 #[test]

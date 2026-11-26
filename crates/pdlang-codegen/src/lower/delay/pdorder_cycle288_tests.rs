@@ -1,6 +1,7 @@
 //! Pd's DSP sort order in libpd / pdlang mode where hvcc mode refuses a shape inside a signal sub-patch because pdlang
 //! cannot prove hvcc's per-graph schedule, and the outlet ranks of a sub-patch box in that sort (docs/DESIGN-delay.md
-//! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged. The renders
+//! section 12). Each lifted shape builds in both pd modes and keeps its hvcc-mode refusal, text unchanged, except the
+//! two hvcc mode compiles in an assumed order with an `unproven-signal-order` warning. The renders
 //! against libpd: the p304 / p305 rows of harness/testdata/delreadtime-cycle286.
 
 use crate::lower::*;
@@ -31,6 +32,32 @@ fn lifted(text: &str, hvcc: &str) {
     }
     let e = build(&loaded(text, CompatMode::Hvcc)).expect_err("hvcc mode refuses");
     assert!(e.contains(hvcc), "{}", e);
+}
+
+/// `text` builds in every mode with no `unproven-signal-order` warning in the pd modes; in hvcc mode it builds with
+/// exactly one, whose text is returned.
+fn assumed(text: &str) -> String {
+    use pdlang_control::control::warn;
+    let unproven = |mode: CompatMode| -> Vec<String> {
+        let (r, ws) = warn::collect(|| build(&loaded(text, mode)));
+        if let Err(e) = r {
+            panic!("{:?}: {}", mode, e);
+        }
+        ws.into_iter()
+            .filter(|w| w.name == warn::UNPROVEN_SIGNAL_ORDER)
+            .map(|w| w.text)
+            .collect()
+    };
+    for mode in PD_MODES {
+        assert_eq!(unproven(mode), Vec::<String>::new(), "{:?}", mode);
+    }
+    let ws = unproven(CompatMode::Hvcc);
+    assert_eq!(ws.len(), 1, "{:?}", ws);
+    let w = ws[0].clone();
+    for internal in ["B-OP3", "cycle", "__var", "hv_"] {
+        assert!(!w.contains(internal), "{}", w);
+    }
+    w
 }
 
 /// A sub-patch holding a delay line (inlet~ -> delwrite~ l, delread~ l -> outlet~), as the root's node 1.
@@ -76,7 +103,8 @@ fn table_writer_beside_a_sub_patch_delay_line_stays_refused() {
     }
 }
 
-/// grindy-lich's shape: connected signal sends of two names inside one sub-patch.
+/// grindy-lich's shape: connected signal sends of two names inside one sub-patch. hvcc mode compiles it in hvcc's
+/// remap order as modelled (the names in the order they first appear) and names that order in its warning.
 #[test]
 fn sends_of_two_names_inside_a_sub_patch() {
     let t = "#N canvas 0 0 450 300 10;\n#N canvas 0 0 450 300 sends 0;\n#X obj 10 10 osc~ 220;\n#X obj 10 40 s~ a;\n\
@@ -84,10 +112,11 @@ fn sends_of_two_names_inside_a_sub_patch() {
              #X obj 10 100 +~;\n#X obj 10 130 outlet~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 6 0;\n\
              #X connect 5 0 6 1;\n#X connect 6 0 7 0;\n#X restore 10 10 pd sends;\n#X obj 10 40 dac~;\n\
              #X connect 0 0 1 0;\n";
-    lifted(
-        t,
-        "sub-canvas 1 holds connected signal sends of more than one name: the order of their __varwrite~f leaves \
-         (remap order) is not modelled inside a signal sub-patch (B-OP3 S5, cycle 71)",
+    assert_eq!(
+        assumed(t),
+        "s~ (node 1048577): a sub-patch holds connected signal sends of 2 names, whose order in hvcc's schedule is \
+         not proven; pdlang assumes hvcc writes them in the order their names first appear (`a` (node 1048577), \
+         then `b` (node 1048579)), so a signal receive's value may differ from hvcc's by one block"
     );
 }
 
@@ -105,6 +134,8 @@ fn root_send_into_a_sub_patch_receive() {
 }
 
 /// lfo-lich's shape: two run-time-queue `snapshot~`s inside a sub-patch, banged by a metro, sent out through `s`.
+/// hvcc mode compiles them in plan order (the `s` leaves are not classified by the hvcc order model) and names the
+/// order it assumed in its warning.
 #[test]
 fn two_queue_snapshots_inside_a_sub_patch() {
     let t = "#N canvas 0 0 450 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 50;\n#X obj 10 70 s tick;\n\
@@ -115,10 +146,22 @@ fn two_queue_snapshots_inside_a_sub_patch() {
              #X restore 10 100 pd lfo;\n#X obj 100 130 r va;\n#X obj 100 160 print A;\n#X obj 200 130 r vb;\n\
              #X obj 200 160 print B;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
              #X connect 4 0 5 0;\n#X connect 6 0 7 0;\n#X connect 3 0 8 0;\n";
-    lifted(
-        t,
-        "control: `snapshot~` (node 1048579): two run-time-queue snapshot~s (nodes 1048579 and 1048580) in a nested \
-         patch whose hvcc signal order pdlang cannot prove",
+    let w = assumed(t);
+    assert!(
+        w.starts_with(
+            "control: `snapshot~` (node 1048579): hvcc's order of the `snapshot~`s (nodes 1048579 and 1048580) in \
+             a patch with sub-patches is not proven ("
+        ),
+        "{}",
+        w
+    );
+    assert!(
+        w.ends_with(
+            "); pdlang assumes node 1048579 samples before node 1048580, so their values may differ from hvcc's by \
+             one block"
+        ),
+        "{}",
+        w
     );
 }
 

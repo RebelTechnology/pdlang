@@ -2,6 +2,7 @@
 
 use super::pdparse;
 use super::{DelayPlan, Patch};
+use pdlang_control::control::warn;
 
 // ---- cycle 66 (w1-fm2, B74 (b)): hvcc's per-graph signal order for the delay family ----------
 //
@@ -419,9 +420,17 @@ impl<'p> HvGraphs<'p> {
     /// replaces (dac~ / adc~ / the HLang binops, [R9]). Leaves in dict order, parents depth-first [R10]-[R12]; the
     /// varread is a root, so it is placed by the first leaf whose parents reach it. Hence: read first iff the
     /// write's own input chain reaches the read, or a KEPT leaf of `g` does; write first iff only REPLACED leaves
-    /// reach it. Any other relevant leaf (a class whose kept / replaced status is not modelled, an edge leaving `g`
-    /// that is not a kept signal let) or no leaf at all: `Err` (refused with its cause, C6).
-    pub(super) fn var_read_first(&self, s: usize, r: usize) -> Result<bool, String> {
+    /// reach it. `vars` are the connected sends of `g` in remap order (`s` among them): the `__varwrite~f` of one
+    /// listed before `s` is a leaf before `s`'s (it places the read first, as a kept leaf does), one listed after `s`
+    /// a leaf after it (as a replaced leaf). Any other relevant leaf (a class whose kept / replaced status is not
+    /// modelled, an edge leaving `g` that is not a kept signal let) or no leaf at all: `Err` (refused with its cause,
+    /// C6).
+    pub(super) fn var_read_first(
+        &self,
+        s: usize,
+        r: usize,
+        vars: &[usize],
+    ) -> Result<bool, String> {
         use std::collections::{BTreeSet, HashMap};
         let g = self.canvas_of(s);
         if self.canvas_of(r) != g {
@@ -502,8 +511,16 @@ impl<'p> HvGraphs<'p> {
             if has_out.contains(&it) {
                 continue;
             }
+            let var_pos = |n: usize| vars.iter().position(|v| *v == n);
             match it {
                 HvItem::Graph(_) => kept = true,
+                HvItem::Node(n) if var_pos(n).is_some() => {
+                    if var_pos(n) < var_pos(s) {
+                        kept = true
+                    } else {
+                        replaced = true
+                    }
+                }
                 HvItem::Node(_) if HV_REPLACED.contains(&nm.as_str()) => replaced = true,
                 HvItem::Node(_) if HV_KEPT_LIB.contains(&nm.as_str()) || pdparse::is_sig_let(&nm) => {
                     kept = true
@@ -647,7 +664,10 @@ pub(super) struct VarReach {
 /// the `__hv_sample_f` of each run-time-queue `snapshot~` of an S5-nested patch: every pair ordered by
 /// `HvGraphs::before` with the control outlets modelled ([O1]-[O10]), Kahn with plan-index ties. Two snapshot~s
 /// armed for one sample queue their floats at the same timestamp, so this is also their delivery order ([S2]
-/// [S4]). A pair the model does not prove, or a cycle, is refused with its cause (hvcc accepts the patch).
+/// [S4]). A pair the model does not prove adds no constraint: it takes the order the proven pairs and the plan-index
+/// tie rule give, and the patch compiles with one [`warn::UNPROVEN_SIGNAL_ORDER`] warning naming the first such pair
+/// and the order assumed (hvcc accepts the patch; a wrong guess is a one-block shift of a snapshot~'s value against
+/// hvcc). A cycle in the proven pairs, or an internal failure of the model, is refused with its cause.
 pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
     use std::collections::BTreeSet;
     if patch.compat.follows_pd() {
@@ -657,16 +677,25 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
     let n = nodes.len();
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut indeg: Vec<usize> = vec![0; n];
+    // The first pair `before` does not prove (indices into `nodes`) and its cause.
+    let mut unproven: Option<(usize, usize, String)> = None;
     for i in 0..n {
         for j in i + 1..n {
             let (a, b) = (nodes[i], nodes[j]);
-            let first = hg.before(a, b).map_err(|cause| {
-                format!(
-                    "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
-                     nested patch whose hvcc signal order pdlang cannot prove: {} (B-OP3 S5; hvcc accepts it)",
-                    a, a, b, cause
-                )
-            })?;
+            let first = match hg.before(a, b) {
+                Ok(f) => f,
+                Err(cause) if cause.contains("internal") => {
+                    return Err(format!(
+                        "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
+                         nested patch whose hvcc signal order pdlang cannot prove: {} (B-OP3 S5; hvcc accepts it)",
+                        a, a, b, cause
+                    ))
+                }
+                Err(cause) => {
+                    unproven.get_or_insert((i, j, cause));
+                    continue;
+                }
+            };
             let (x, y) = if first { (i, j) } else { (j, i) };
             succ[x].push(y);
             indeg[y] += 1;
@@ -689,6 +718,25 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
              order consistent with hvcc's per-graph order (a cycle in pdlang's model) (B-OP3 S5; hvcc accepts it)",
             nodes[0]
+        ));
+    }
+    if let Some((i, j, cause)) = unproven {
+        let pos = |k: usize| order.iter().position(|x| *x == k).unwrap_or(usize::MAX);
+        let (x, y) = if pos(i) < pos(j) { (i, j) } else { (j, i) };
+        let why = cause
+            .trim_end()
+            .strip_suffix(HV_WHAT_SNAP.tag)
+            .unwrap_or(&cause)
+            .trim_end();
+        warn::emit(warn::Warning::new(
+            warn::UNPROVEN_SIGNAL_ORDER,
+            Some(nodes[x]),
+            format!(
+                "control: `snapshot~` (node {}): hvcc's order of the `snapshot~`s (nodes {} and {}) in a patch \
+                 with sub-patches is not proven ({}); pdlang assumes node {} samples before node {}, so their values may \
+                 differ from hvcc's by one block",
+                nodes[x], nodes[x], nodes[y], why, nodes[x], nodes[y]
+            ),
         ));
     }
     Ok(order)

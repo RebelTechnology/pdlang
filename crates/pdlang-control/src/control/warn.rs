@@ -53,6 +53,9 @@ pub const SOUNDFILE_NOT_FOUND: &str = "soundfile-not-found";
 pub const SOUNDFILE_NOT_EMBEDDED: &str = "soundfile-not-embedded";
 /// An `--embed-file` that no load-time read uses.
 pub const UNUSED_EMBED_FILE: &str = "unused-embed-file";
+/// hvcc mode: signal objects inside a sub-patch whose order in hvcc's schedule pdlang cannot prove, compiled in the
+/// order pdlang assumes (a wrong guess shifts a value by one block against hvcc).
+pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
 
 /// Every warning name, with what it means to a patch author (docs/CLI.md "Warnings" lists the same).
 pub const NAMES: &[(&str, &str)] = &[
@@ -132,6 +135,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         UNUSED_EMBED_FILE,
         "an --embed-file names a file no load-time read uses",
+    ),
+    (
+        UNPROVEN_SIGNAL_ORDER,
+        "hvcc mode: signal objects in a sub-patch run in an order pdlang assumes; output may differ from hvcc's by a block",
     ),
 ];
 
