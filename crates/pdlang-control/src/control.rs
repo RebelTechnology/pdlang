@@ -280,11 +280,13 @@ use t4::*;
 mod pipebound;
 pub use pipebound::delay_slot_base;
 pub(in crate::control) use pipebound::pd_windows;
-pub(crate) use pipebound::{delay_slot_count, PD_DELAY_SLOTS_MAX, PEND_WALK_CAP_PD};
+pub(crate) use pipebound::{delay_slot_count, pd_delay_slots_max, pend_walk_cap_pd};
+pub use pipebound::{with_max_pending_messages, PD_DELAY_SLOTS_FLAG_MAX, PD_DELAY_SLOTS_MAX};
 pub(crate) mod build_queue;
 #[cfg(test)]
 mod pipebound_cycle125_tests;
-// The pd-mode capped delay pool (`delay-pool-cap`): a delay no rule bounds keeps PD_DELAY_SLOTS_MAX and drops.
+// The pd-mode capped delay pool (`delay-pool-cap`): a delay no rule bounds keeps the pool cap
+// (`pd_delay_slots_max`, `--max-pending-messages`) and drops.
 #[cfg(test)]
 mod sprayloops_cycle287_tests;
 pub use build_queue::q_tabsel_target;

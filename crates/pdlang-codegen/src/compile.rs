@@ -89,6 +89,9 @@ pub struct Request<'a> {
     /// hvcc mode has no written text). 64 is the default
     /// ([`pdlang_control::control::TEXT_LINE_CAP`]).
     pub text_line_cap: usize,
+    /// `--max-pending-messages=<n>`: the largest pool of a run-time queue delay (libpd / pdlang mode; hvcc mode keeps
+    /// hvcc's 8 slots). 64 is the default ([`pdlang_control::control::PD_DELAY_SLOTS_MAX`]).
+    pub max_pending_messages: u32,
 }
 
 thread_local! {
@@ -312,7 +315,9 @@ pub fn build<'ctx, E>(
     let lowered = with_lowering_sym_prefix(req.sym_prefix, || {
         with_lowering_precision(precision, || {
             pdlang_control::control::with_text_line_cap(req.text_line_cap, || {
-                lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                pdlang_control::control::with_max_pending_messages(req.max_pending_messages, || {
+                    lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                })
             })
         })
     });
@@ -398,6 +403,7 @@ mod tests {
             precision: Precision::Double,
             sym_prefix: "",
             text_line_cap: 64,
+            max_pending_messages: 64,
         }
     }
 

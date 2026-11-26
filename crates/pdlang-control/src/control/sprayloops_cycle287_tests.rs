@@ -3,7 +3,8 @@
 //! of that many slots; a schedule into a full pool is dropped and the box's first drop posts
 //! `<class>: pending capacity 64 full: message dropped`. hvcc mode keeps its 8-slot refusal byte for byte, and a
 //! flushed delay keeps the pd refusal. The drop differs from Pd (which keeps any number) by design, so it is pinned
-//! here and not by a libpd probe.
+//! here and not by a libpd probe. `--max-pending-messages=<n>` ([`with_max_pending_messages`]) moves the cap: the
+//! last tests pin 4 and 256.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -230,5 +231,122 @@ fn a_plan_without_host_receivers_wins_over_a_capped_pool() {
             "{:?}",
             mode
         );
+    }
+}
+
+/// [`build`] with the pool cap `cap` (`--max-pending-messages`).
+fn build_cap(pd: &str, compat: CompatMode, cap: u32) -> QueuePlan {
+    with_max_pending_messages(cap, || build(pd, compat))
+        .unwrap_or_else(|e| panic!("{:?} cap {}: {}", compat, cap, e))
+}
+
+/// The pipe's delay of a [`metro_pipe`] plan (node 2; the metro's own delay comes first).
+fn pipe_of(q: &QueuePlan) -> &QDelay {
+    q.delays.iter().find(|d| d.origin == 2).expect("the pipe")
+}
+
+/// The pool cap is a per-build setting: outside a `with_max_pending_messages` scope it is the default, and a scope
+/// restores it.
+#[test]
+fn the_pool_cap_is_scoped() {
+    assert_eq!(pd_delay_slots_max(), PD_DELAY_SLOTS_MAX);
+    assert_eq!(pend_walk_cap_pd(), pipebound::PEND_WALK_CAP_PD);
+    with_max_pending_messages(256, || assert_eq!(pend_walk_cap_pd(), 4096));
+    with_max_pending_messages(7, || assert_eq!(pd_delay_slots_max(), 7));
+    with_max_pending_messages(4096, || assert_eq!(pend_walk_cap_pd(), 65536));
+    assert_eq!(pd_delay_slots_max(), PD_DELAY_SLOTS_MAX);
+}
+
+/// `--max-pending-messages=4`: a metro 1 -> pipe 50 (51 pending, proven at the default cap) is capped at 4 slots,
+/// below hvcc's 8: the 5th tick (4 ms) is dropped and posts once, and the first 99 ms print the 4 kept messages
+/// (sent at 0..=3 ms, out at 50..=53 ms). Its warning and post name 4.
+#[test]
+fn a_cap_of_4_keeps_4_and_drops_the_5th() {
+    let pd = metro_pipe("1", "50");
+    for mode in PD_MODES {
+        let q = build_cap(&pd, mode, 4);
+        let d = pipe_of(&q);
+        assert!(d.capped.is_some(), "{:?}", mode);
+        assert_eq!((d.bound, d.slots), (4, 4), "{:?}", mode);
+        assert_eq!(
+            lines(&q.capped_warnings()),
+            vec![warning(2).replace("64", "4")],
+            "{:?}",
+            mode
+        );
+        let tr = q.run(48000.0, 99 * 48);
+        let errs: Vec<&(u32, String, Vec<TVal>)> =
+            tr.iter().filter(|(_, l, _)| l == "error").collect();
+        assert_eq!(errs.len(), 1, "{:?}: {:?}", mode, errs);
+        assert_eq!(errs[0].0, 4 * 48, "{:?}", mode);
+        let want: Vec<TVal> = post()
+            .into_iter()
+            .map(|a| match a {
+                TVal::S(s) if s == "64" => TVal::S("4".to_string()),
+                a => a,
+            })
+            .collect();
+        assert_eq!(errs[0].2, want, "{:?}", mode);
+        assert_eq!(count(&tr, "p"), 4, "{:?}", mode);
+        // the default cap proves the same patch: no cap, nothing dropped
+        let q = build_cap(&pd, mode, PD_DELAY_SLOTS_MAX);
+        assert!(pipe_of(&q).capped.is_none(), "{:?}", mode);
+    }
+}
+
+/// `--max-pending-messages=256`: a metro 1 -> pipe 1000 (1001 pending) keeps a pool of 256 (the cap of 64 kept 64),
+/// and a metro 1 -> pipe 100 that overflowed the default cap is proven under 256 and dropped nothing.
+#[test]
+fn a_cap_of_256_keeps_256() {
+    for mode in PD_MODES {
+        let pd = metro_pipe("1", "1000");
+        let q = build_cap(&pd, mode, PD_DELAY_SLOTS_MAX);
+        let d = pipe_of(&q);
+        assert_eq!((d.capped.is_some(), d.slots), (true, 64), "{:?}", mode);
+        let q = build_cap(&pd, mode, 256);
+        let d = pipe_of(&q);
+        assert!(d.capped.is_some(), "{:?}", mode);
+        assert_eq!((d.bound, d.slots), (256, 256), "{:?}", mode);
+        let tr = q.run(48000.0, 1300 * 48);
+        assert_eq!(count(&tr, "error"), 1, "{:?}", mode);
+        assert_eq!(count(&tr, "p"), 256, "{:?}", mode);
+        let pd = metro_pipe("1", "100");
+        let q = build_cap(&pd, mode, 256);
+        let d = pipe_of(&q);
+        assert!(d.capped.is_none(), "{:?}", mode);
+        assert!(
+            d.bound > PD_DELAY_SLOTS_MAX && d.bound <= 256,
+            "{:?}: {}",
+            mode,
+            d.bound
+        );
+        assert_eq!(d.slots, d.bound, "{:?}", mode);
+        assert_eq!(count(&q.run(48000.0, 48000), "error"), 0, "{:?}", mode);
+    }
+}
+
+/// A bound a rule proves below the cap sizes its pool as at the default cap, whatever the cap: metro 10 -> pipe 95,
+/// metro 1 -> pipe 50, and a single loadbang message into a pipe (proven 1: 8 slots, never capped, at a cap of 1).
+#[test]
+fn a_proven_bound_below_the_cap_keeps_its_pool() {
+    let one = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 pipe 10;\n\
+               #X obj 10 70 print p;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    for mode in PD_MODES {
+        for pd in [
+            metro_pipe("10", "95"),
+            metro_pipe("1", "50"),
+            one.to_string(),
+        ] {
+            let base = build_cap(&pd, mode, PD_DELAY_SLOTS_MAX);
+            let caps: &[u32] = if pd == one {
+                &[1, 4, 256, 4096]
+            } else {
+                &[256, 4096]
+            };
+            for cap in caps {
+                let q = build_cap(&pd, mode, *cap);
+                assert_eq!(q.delays, base.delays, "{:?} cap {}: {}", mode, cap, pd);
+            }
+        }
     }
 }

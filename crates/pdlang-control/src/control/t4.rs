@@ -1,9 +1,9 @@
 //! T4: the per-burst counting bound (a reset counter bounds the feeder).
 
 use super::{
-    body_lets, pd_windows, range_facts, range_wild_cells, range_writes, restartable, rt_binop,
-    sched_count, sr_cells, stmt_scheds, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv,
-    QCond, QDelay, QStmt, QTarget, RWrite, HV_DELAY_SLOTS, PD_DELAY_SLOTS_MAX, PD_LINE_CELLS, QE,
+    body_lets, pd_delay_slots_max, pd_windows, range_facts, range_wild_cells, range_writes,
+    restartable, rt_binop, sched_count, sr_cells, stmt_scheds, touches_delay, walk_stmts, BinOp,
+    HashMap, HashSet, Iv, QCond, QDelay, QStmt, QTarget, RWrite, HV_DELAY_SLOTS, PD_LINE_CELLS, QE,
     QV, TIMED_SR_FLOOR_HZ,
 };
 
@@ -793,12 +793,12 @@ pub(super) fn timing_bound_count_why(
                 None => sx as f64 * n,
             };
         }
-        return if b <= PD_DELAY_SLOTS_MAX as f64 {
+        return if b <= pd_delay_slots_max() as f64 {
             Ok((b as u32, p.is_some() && sclock))
         } else {
             Err(format!(
                 "T4 (pd): bound {} > {} (windows {:?}, dispatches per reset {}, gate {:?}, sends per dispatch {})",
-                b, PD_DELAY_SLOTS_MAX, n_es, j, gate, sx
+                b, pd_delay_slots_max(), n_es, j, gate, sx
             ))
         };
     }

@@ -58,7 +58,8 @@ pub fn main_entry() -> ExitCode {
 /// `render-emit-*` command; the public `--help` is `driver::opts::HELP`).
 fn usage() -> String {
     "usage: pdlang <command> <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]] \
-     [--max-sample-rate <hz>] [--text-line-cap=<n>] [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
+     [--max-sample-rate <hz>] [--text-line-cap=<n>] [--max-pending-messages=<n>] \
+     [-fcompat=hvcc|libpd|pdlang] [-I <dir>]... \
      [--ext-path=<dir>]... [-march=<cpu>] [-mcpu=<cpu>]\n\
      \x20      pdlang --version\n\
      commands:\n\
@@ -187,9 +188,17 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
+            let (rest, pool_cap) = match split_max_pending_messages(&rest) {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return EXIT_USAGE;
+                }
+            };
             let Some(pd) = rest.get(3) else {
                 eprintln!(
-                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] [--all]"
+                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
+                     [--max-pending-messages=<n>] [--all]"
                 );
                 return EXIT_USAGE;
             };
@@ -220,14 +229,18 @@ fn dev(raw_args: &[String]) -> u8 {
             // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
                 for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
-                    pdlang_codegen::lower::queue_refusal_census(&patch)
+                    pdlang_control::control::with_max_pending_messages(pool_cap, || {
+                        pdlang_codegen::lower::queue_refusal_census(&patch)
+                    })
                 }) {
                     println!("{}", l);
                 }
                 return 0;
             }
             match pdlang_control::control::with_text_line_cap(text_line_cap, || {
-                pdlang_codegen::lower::queue_diag(&patch)
+                pdlang_control::control::with_max_pending_messages(pool_cap, || {
+                    pdlang_codegen::lower::queue_diag(&patch)
+                })
             }) {
                 Ok(s) => {
                     println!("queue: OK {}", s);
@@ -327,6 +340,14 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
+    // `--max-pending-messages=<n>`, anywhere in the argv, as the public driver.
+    let (args, max_pending_messages) = match split_max_pending_messages(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}", e);
+            return EXIT_USAGE;
+        }
+    };
     // `--ext-path=<dir>` / `--ext-path <dir>`, anywhere in the argv, as the public driver.
     let (args, ext_path) = match split_ext_path(&args) {
         Ok(v) => v,
@@ -388,6 +409,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         sym_prefix: "",
         // The cap of a written `text`: the render commands take `--text-line-cap` too (`split_text_line_cap`).
         text_line_cap,
+        // The pd-mode delay pool cap: `--max-pending-messages` (`split_max_pending_messages`).
+        max_pending_messages,
     };
     let ctx = Context::create();
     // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
@@ -474,6 +497,23 @@ fn split_text_line_cap(args: &[String]) -> Result<(Vec<String>, usize), String> 
             Some(v) => {
                 cap = driver::opts::text_line_cap_value(v)
                     .map_err(|why| format!("invalid value '{}' in '--text-line-cap': {}", v, why))?
+            }
+            None => out.push(a.clone()),
+        }
+    }
+    Ok((out, cap))
+}
+
+/// Strip `--max-pending-messages=<n>` from the argv (the last one wins); `PD_DELAY_SLOTS_MAX` when absent.
+fn split_max_pending_messages(args: &[String]) -> Result<(Vec<String>, u32), String> {
+    let mut out = Vec::new();
+    let mut cap = pdlang_control::control::PD_DELAY_SLOTS_MAX;
+    for a in args {
+        match a.strip_prefix("--max-pending-messages=") {
+            Some(v) => {
+                cap = driver::opts::max_pending_messages_value(v).map_err(|why| {
+                    format!("invalid value '{}' in '--max-pending-messages': {}", v, why)
+                })?
             }
             None => out.push(a.clone()),
         }

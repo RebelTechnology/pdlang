@@ -528,6 +528,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         precision: o.precision(),
         sym_prefix: &o.sym_prefix,
         text_line_cap: o.text_line_cap,
+        max_pending_messages: o.max_pending_messages,
     };
     let ctx = Context::create();
     // The load's warnings (a dropped `#X connect`) and whether the lowering's node numbers are the root canvas's

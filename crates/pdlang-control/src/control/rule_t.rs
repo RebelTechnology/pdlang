@@ -1,9 +1,9 @@
 //! Rule T: the pass-2 elapsed-time walk and the restartable-feeder timing bound.
 
 use super::{
-    body_lets, pd_windows, range_walk, range_wild_cells, rt_binop, rt_unop, sched_count,
-    sched_count_ps, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv, QCond, QDelay, QStmt,
-    QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, PD_DELAY_SLOTS_MAX, QE, QV, TIMED_SR_FLOOR_HZ,
+    body_lets, pd_delay_slots_max, pd_windows, range_walk, range_wild_cells, rt_binop, rt_unop,
+    sched_count, sched_count_ps, touches_delay, walk_stmts, BinOp, HashMap, HashSet, Iv, QCond,
+    QDelay, QStmt, QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, QE, QV, TIMED_SR_FLOOR_HZ,
 };
 
 /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
@@ -611,7 +611,7 @@ pub(super) fn timing_bound_range(
             .max()
             .unwrap_or(0) as f64;
         let b = c0 + c * w.counts.iter().sum::<f64>();
-        return if b <= PD_DELAY_SLOTS_MAX as f64 {
+        return if b <= pd_delay_slots_max() as f64 {
             Some(b as u32)
         } else {
             None

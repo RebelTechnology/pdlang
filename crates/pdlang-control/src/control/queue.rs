@@ -554,15 +554,16 @@ pub struct QDelay {
     /// at Pd time `s` fires at `s + unit * ms` ([`super::pd_time_u`]). Only the libpd / pdlang-mode `delay` /
     /// `metro` with a creation tempo and unit (`__delay ms unit`) has another value.
     pub unit: f32,
-    /// Proven upper bound on its pending messages (<= 8 in hvcc mode; cycle 125: <= PD_DELAY_SLOTS_MAX in libpd /
-    /// pdlang mode).
+    /// Proven upper bound on its pending messages (<= 8 in hvcc mode; <= the pool cap in libpd / pdlang mode,
+    /// [`super::pd_delay_slots_max`]).
     pub(crate) bound: u32,
     /// Cycle 125 (w2-pipebound): the slots of its pool ([`delay_slot_count`]: 8 in hvcc mode, `max(8, bound)` in pd
-    /// modes). The queue block holds them in delay order (docs/STATE-ABI.md 4r).
+    /// modes; exactly the cap for a capped pool). The queue block holds them in delay order (docs/STATE-ABI.md 4r).
     pub slots: u32,
     /// Some dispatch flushes it.
     pub(crate) flushed: bool,
-    /// In libpd / pdlang mode, a delay no rule bounds by [`super::PD_DELAY_SLOTS_MAX`] gets a pool of that many
+    /// In libpd / pdlang mode, a delay no rule bounds by the pool cap ([`super::pd_delay_slots_max`]: 64 by
+    /// default, `--max-pending-messages`) gets a pool of exactly the cap's
     /// slots (the static capacity `delay-pool-cap`, docs/DESIGN-compat.md): a schedule into a full pool is
     /// dropped, and the first drop of the box posts [`delay_pool_cap_post`]. `Some((cell, class))` holds the box's
     /// "posted" flag cell (0 at creation) and its class (`pipe`); `None` for every proven pool (and always in hvcc
@@ -575,7 +576,7 @@ impl QDelay {
     /// silent (`If(posted == 0, [Print error, Store(posted, 1)], [])`, on the posted cell's loaded value `v`).
     pub fn cap_drop_post(&self, v: QV) -> Option<QStmt> {
         let (cell, class) = self.capped.as_ref()?;
-        let atoms = delay_pool_cap_post(class)
+        let atoms = delay_pool_cap_post(class, self.slots)
             .into_iter()
             .map(QAtom::Sym)
             .collect();
@@ -594,13 +595,14 @@ impl QDelay {
 }
 
 /// The console post of the first dropped schedule of a capped delay (`class` its box's class, e.g. `pipe`): the
-/// atoms of an `error` print, `<class>: pending capacity 64 full: message dropped`.
-pub(crate) fn delay_pool_cap_post(class: &str) -> Vec<String> {
+/// atoms of an `error` print, `<class>: pending capacity <cap> full: message dropped` (`cap` its pool's slots, the
+/// pool cap of its build: 64 by default).
+pub(crate) fn delay_pool_cap_post(class: &str, cap: u32) -> Vec<String> {
     vec![
         format!("{}:", class),
         "pending".to_string(),
         "capacity".to_string(),
-        super::PD_DELAY_SLOTS_MAX.to_string(),
+        cap.to_string(),
         "full:".to_string(),
         "message".to_string(),
         "dropped".to_string(),
@@ -623,9 +625,9 @@ impl QueuePlan {
                          full: message dropped` once)",
                         cls,
                         d.origin,
-                        super::PD_DELAY_SLOTS_MAX,
+                        d.slots,
                         cls,
-                        super::PD_DELAY_SLOTS_MAX
+                        d.slots
                     ),
                 )
             })
@@ -2206,7 +2208,7 @@ impl<'a> QMachine<'a> {
                         (None, _) if p.delays[d].capped.is_some() => {
                             let (c, class) = p.delays[d].capped.as_ref().expect("capped");
                             if self.cells[*c as usize].to_bits() == 0 {
-                                let v = delay_pool_cap_post(class)
+                                let v = delay_pool_cap_post(class, p.delays[d].slots)
                                     .into_iter()
                                     .map(TVal::S)
                                     .collect();
