@@ -1358,7 +1358,7 @@ fn bgm_sigctl(
     }
     // Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered snapshot~ (plan order), resolved after
     // every earlier tree (no other patch's slot order changes). A nested patch with >= 2 of them: their plan
-    // order must be hvcc's per-graph order (HvGraphs), else refused.
+    // order must be hvcc's per-graph order (HvGraphs); a pair it does not prove takes an assumed order, warned.
     let qsnap_nodes: Vec<usize> = srp
         .ctl
         .as_ref()
@@ -1367,7 +1367,8 @@ fn bgm_sigctl(
         .unwrap_or_default();
     // Cycle 70 (w1-fm6, Rule G): in a nested patch with >= 2 of them, the per-sample `__hv_sample_f` calls run in
     // hvcc's per-graph signal order ([O1]-[O10]; equal-ts FIFO [S4]) whatever the plan order; a pair whose order
-    // the model does not prove is refused with its cause. Every other patch: plan order (identity, same IR).
+    // the model does not prove takes the plan-index tie order with an `unproven-signal-order` warning
+    // (`hv_snap_order`). Every other patch: plan order (identity, same IR).
     // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
     // plan order is NOT hvcc's order in general: probes p70a-c, which master renders in the wrong order.)
     let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {

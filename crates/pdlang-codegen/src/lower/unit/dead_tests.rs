@@ -111,19 +111,18 @@ fn an_unfired_cluster_in_a_region_is_not_a_message_into_it() {
 #[test]
 fn a_cluster_a_live_source_reaches_stays_refused() {
     for mode in MODES {
-        // a `loadbang` feeds the atom: the atom is a message into the region's canvas
+        // a `loadbang` feeds the atom: the cluster is kept, so its `tabread` over a table the patch lacks is refused
+        // (the region's control boxes build as at the root)
+        let missing = "`tabread` (node 1048582): `tabread` over table `tt`: no `#X array`";
         let live = "#X obj 10 100 loadbang;\n#X floatatom 10 130 5 0 0 0 - - -;\n#X obj 10 160 tabread tt;\n\
                     #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
         let e = lower(&live_region(live), mode).expect_err("refused");
-        assert!(
-            e.contains("`block~` (node") && e.contains("float or message into `floatatom`"),
-            "{mode:?}: {e}"
-        );
+        assert!(e.contains(missing), "{mode:?}: {e}");
         // an atom with a receive name is live
         let named = "#X floatatom 10 130 5 0 0 0 - rcv -;\n#X obj 10 160 tabread tt;\n#X connect 4 0 5 0;\n";
         let e = lower(&live_region(named), mode).expect_err("refused");
         assert!(
-            e.contains("float or message into `tabread`"),
+            e.contains("`tabread` over table `tt`: no `#X array`"),
             "{mode:?}: {e}"
         );
     }
