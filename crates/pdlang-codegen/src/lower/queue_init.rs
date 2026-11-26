@@ -74,8 +74,10 @@ pub(super) struct QLayout {
     /// in hvcc mode (no bitmaps).
     pub(super) um: usize,
     /// libpd / pdlang mode: the first of the `n` node words that each hold the pool slot its node was scheduled
-    /// into ([`super::pd_pool_release`]); equal to `words` in hvcc mode.
+    /// into ([`super::pd_pool_release`]); equal to `words` in hvcc mode and without a delay.
     pub(super) ns: usize,
+    /// libpd / pdlang mode with a delay: the bitmaps and the node -> slot words exist.
+    pub(super) pooled: bool,
     pub(super) words: usize,
     /// Cycle 123 (B115 part 2b-i, [`pdlang_control::control::QueuePlan::sclock`]): pdlang mode's sample clock rule; `None` in
     /// hvcc and libpd mode (see [`qt_ty`]).
@@ -221,8 +223,9 @@ impl QLayout {
         // replaces it) and the hint the scratch word (no branchless cancel left to sink).
         let (fr, words) = if q.pd { (QW_MIN, words) } else { (fr, fr + 1) };
         let hint = if q.pd { dummy } else { words };
-        // pd modes: the pools' used-slot bitmaps, then the node -> slot words.
-        let (um, ns, words) = if q.pd {
+        // pd modes: the pools' used-slot bitmaps, then the node -> slot words (none without a delay).
+        let pooled = q.pd && !q.delays.is_empty();
+        let (um, ns, words) = if pooled {
             let nu: usize = q.delays.iter().map(|x| pool_um_words(x.slots)).sum();
             (words, words + nu, words + nu + n)
         } else {
@@ -255,6 +258,7 @@ impl QLayout {
             hint,
             um,
             ns,
+            pooled,
             words,
             sc: (q.pd && q.sclock).then(pdlang_control::control::sclock_rule),
             mt,
@@ -822,9 +826,11 @@ pub(super) fn pd_nodes_init<'ctx>(
         let nx = builder.build_select(last, m1, k1, "q.ndnx").unwrap();
         builder.build_store(w(lay.sq, k, "q.nx"), nx).unwrap();
         builder.build_store(w(lay.tg, k, "q.tg"), m1).unwrap();
-        builder
-            .build_store(w(lay.ns, k, "q.ns"), i32t.const_zero())
-            .unwrap();
+        if lay.pooled {
+            builder
+                .build_store(w(lay.ns, k, "q.ns"), i32t.const_zero())
+                .unwrap();
+        }
         let kp = builder
             .build_int_mul(k, i32t.const_int(lay.p as u64, false), "q.ndp")
             .unwrap();
@@ -904,7 +910,9 @@ pub(super) fn build_queue_init<'ctx>(
         }
         if plist {
             st_i(lay.sq + k, m1, "q.nx");
-            st_i(lay.ns + k, i32t.const_zero(), "q.ns");
+            if lay.pooled {
+                st_i(lay.ns + k, i32t.const_zero(), "q.ns");
+            }
         } else {
             // next: none for the loadbang node and the last node, else k + 1 (the free list)
             let nx = if k == 0 || k + 1 == lay.n {
