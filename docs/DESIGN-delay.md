@@ -545,6 +545,8 @@ An abstraction's `\$0-x` was already resolved per instance: two instances keep t
   the delay-line objects, a feedback loop through `throw~` / `catch~`, quadsine's unconnected pair, and a `$0` line at
   the root and in a sub-patch: `ci/probe.sh` every row inf dB vs hvcc, native and wasm.
 - quadsine (`ci/gate.sh plib --only quadsine`): `hvcc: compiles | pdlang: MATCH natH=MATCH descN=MATCH aN=inf aW=inf`,
-  gated in `harness/plib/gate-patches.txt`; `harness/blockers.py --mode hvcc`: compiles, no row.
+  report-only: gating it needs its patch-level limits in the inexact leg (`harness/testdata/inexact/patch-limits.tsv`;
+  under `-fmath=host` its render moves to 0.4-1.4 dB SER against the default build); `harness/blockers.py --mode hvcc`:
+  compiles, no row.
 - irdiffs vs the base (default rows): hvcc mode `differing-outside-new=0` (only the 8 new probe rows, refused before);
   libpd mode `differing=0`.
