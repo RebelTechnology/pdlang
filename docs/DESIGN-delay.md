@@ -306,6 +306,52 @@ hvcc-mode shape (`QUEUE_SLOTS_REFUSAL`, hvcc's 8 slots). Measured: the p299 rows
 receive, a host-set delay, a provable pipe beside a capped one, two capped pipes behind one `env~`, sprayloops' own chain,
 host `clear`s), each under the cap: inf dB and line-exact vs libpd in both pd modes.
 
+**The pool as data (libpd / pdlang mode).** A delay's pool is code of a fixed size whatever its slot count
+(`lower/queue_gen/pool.rs`; hvcc mode keeps its 8 unrolled slots, `HV_DELAY_SLOTS`). The queue block holds, per delay in
+delay order, `QDelay::slots` slot words (`sl_word`: the node index of a pending message, -1 free) and a used-slot bitmap of
+`slots / 32` words rounded up (`um_word`: bit `s % 32` of word `s / 32` set while slot `s` is used, the bits past the last
+slot always set); and per node one word, the slot its node was scheduled into (`QLayout::ns`). Every operation is a loop
+with a constant trip count, marked `llvm.loop.unroll.disable` (unrolled, LLVM's factor grows with the trip count: 16 at
+4096 slots, +7.7 KB of `.text` on TralfamadorianDelay):
+
+- a schedule takes the LOWEST free slot: the first bitmap word with a clear bit, its lowest clear bit (`cttz`), at most
+  `slots / 32` word loads; a full pool (no clear bit) drops the schedule, and a capped box's first drop posts, as before;
+- a dispatch frees its node's slot from the node's slot word, without a scan, when that slot still holds the node (a
+  flush's final reset may have freed it and a later schedule reused it: then the node is in no slot, as the scan found);
+- `clear` unlinks every used slot's node, slot by slot, then frees every slot; `flush` walks the slots in slot order,
+  re-reading each slot word: a used slot is freed (word and bit) before its message runs, the message runs with the
+  dispatch's time, its node is unlinked; then every slot is freed (a node a flushed body scheduled into a slot the walk
+  had passed stays pending without a slot);
+- init sets the slot words, the bitmaps and the nodes 1 .. n (whose count grows with the pools) in loops.
+
+So every message gets the slot the unrolled first-free search gave it, and `clear` and `flush` act in the same order, so
+the renders and traces do not move. That order is Pd's wherever a plan admits a flush: Pd's `delay` holds one clock (a
+new message reschedules it, `src/x_time.c:84-91`) and has no `flush`; a `pipe` prepends each message to its hang list
+(`src/x_time.c:611-612`) and `pipe_flush` ticks the list's head until it is empty (`:618-621`, each `hang_tick` unlinking
+its hang, `:529-543`), newest first. Slot order is oldest first whenever no slot was reused, so the two agree only while
+at most one message is pending, and the plan refuses a flushed pd-mode `pipe` with a larger bound
+(`PD_PIPE_FLUSH_REFUSAL`, `control/build_queue.rs`); a flushed delay keeps at most 8 slots. The pending-bound fixed point
+counts its rounds only for the delays that are not capped (a capped delay's count is the cap by construction): `(cap +
+1)` rounds per such delay, plus 2.
+
+Measured (TralfamadorianDelay `T4DLTD_v101.pd`, pdlang mode, `-c`, release builds of the base c5ef92f5 and of this pool
+with only `PD_DELAY_SLOTS_MAX` edited; at 4096 both builds also need `PEND_WALK_CAP_PD` raised past the cap, 65536 here,
+or the counting walk gives up and the patch is refused at `metro` node 123). Object bytes and compile seconds (wall clock
+in the image, best of 3); native timing of the patch: a C host (`pdlang_process_in`, a 220 Hz input, the host
+parameters at their defaults), 30 s at 48 kHz, ns per 64-frame block, best of 3:
+
+| cap | native `.o` base / pool | compile s | thumbv7em `.o` base / pool | compile s | ns / block base / pool |
+|---|---|---|---|---|---|
+| 64 | 76280 / 50464 | 0.55 / 0.25 | 57728 / 37104 | 0.78 / 0.26 | 4178 / 4169 |
+| 256 | 148632 / 51040 | 1.55 / 0.27 | 107000 / 36176 | 2.15 / 0.26 | 4182 / 4167 |
+| 1024 | 512640 / 50656 | 6.08 / 0.30 | 394120 / 36804 | 9.28 / 0.30 | 4177 / 4167 |
+| 4096 | 1843208 / 50912 | 52.97 / 0.47 | 1470672 / 36844 | 64.93 / 0.47 | 4174 / 4171 |
+
+The native timing does not load the pool: at the default parameters, and at every setting of the four pots in {0, 0.5,
+1} and the two buttons in {0, 1}, the pipe never fills in 30 s (no drop post), so its column is the patch's cost at a
+light pool load, flat in both builds. Per schedule into a full pool the base runs `cap` load / compare / select steps (and
+each dispatch `cap` more); the pool runs `cap / 32` word loads (2 at 64, 128 at 4096) and an O(1) dispatch.
+
 **2. Order-free table readers.** A delay-line object inside a signal sub-patch takes the per-graph order model
 (`DelayPlan::build_hv_mode`), which does not place the signal send / receive / table classes (`HV_SEQ_OTHER_ORDER`). In
 the pd modes a `tabreceive~`, `tabread~`, `tabread4~` or `tabosc4~` there is now admitted when the patch has no
