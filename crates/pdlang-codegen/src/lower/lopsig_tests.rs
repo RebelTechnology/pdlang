@@ -27,6 +27,7 @@ fn request(text: &str, mode: CompatMode) -> Request<'_> {
         precision: Precision::Double,
         sym_prefix: "",
         text_line_cap: 64,
+        max_pending_messages: 64,
     }
 }
 

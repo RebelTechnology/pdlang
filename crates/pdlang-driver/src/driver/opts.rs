@@ -56,6 +56,8 @@ pub(crate) struct Options {
     pub(crate) max_sample_rate: Option<u32>,
     /// `--text-line-cap`: the most lines a `text` written at run time holds.
     pub(crate) text_line_cap: usize,
+    /// `--max-pending-messages`: the largest pool of a run-time queue delay (libpd / pdlang mode).
+    pub(crate) max_pending_messages: u32,
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
@@ -328,6 +330,11 @@ OPTIONS:
                           mode), 1..1024; default 64. A write past it is dropped and posts
                           once. The text's state cells and code grow linearly with <n>. No
                           effect in hvcc mode.
+  --max-pending-messages=<n>
+                          The most pending messages a pipe or delay keeps when no rule bounds
+                          them (libpd and pdlang mode), 1..4096; default 64. A message past
+                          it is dropped and posts once (warning delay-pool-cap). The pool's
+                          state grows by about one word per slot. No effect in hvcc mode.
   --noise-seed=<s1,s2,..> The seeds hvcc passed to cRandom_init for each noise~, in file
                           order, to reproduce an hvcc build. Without it the k-th noise~
                           starts where Pd starts its k-th noise~ (in hvcc mode that value is
@@ -388,6 +395,7 @@ const KNOWN: &[&str] = &[
     "-fprecision=",
     "--symbol-prefix=",
     "--text-line-cap=",
+    "--max-pending-messages=",
     "--ext-path=",
     "--embed-file=",
     "-fembed-files",
@@ -702,6 +710,26 @@ fn parse_text_line_cap(value: &str) -> Result<usize, UsageError> {
     })
 }
 
+/// The value of `--max-pending-messages=<n>` as a number: an integer in 1..=4096. The error is the clause after
+/// `invalid value '<n>' in '--max-pending-messages'` (shared with the render commands' own parser).
+pub(crate) fn max_pending_messages_value(value: &str) -> Result<u32, String> {
+    let max = pdlang_control::control::PD_DELAY_SLOTS_FLAG_MAX;
+    let n: u32 = value.trim().parse().map_err(|e| format!("{}", e))?;
+    if n == 0 || n > max {
+        return Err(format!("must be 1..{}", max));
+    }
+    Ok(n)
+}
+
+fn parse_max_pending_messages(value: &str) -> Result<u32, UsageError> {
+    max_pending_messages_value(value).map_err(|why| {
+        err(format!(
+            "invalid value '{}' in '--max-pending-messages': {}",
+            value, why
+        ))
+    })
+}
+
 fn parse_hz(value: &str) -> Result<u32, UsageError> {
     let hz: u32 = value.trim().parse().map_err(|e| {
         err(format!(
@@ -736,6 +764,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         diag_json: false,
         max_sample_rate: None,
         text_line_cap: pdlang_control::control::TEXT_LINE_CAP,
+        max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
         noise_seeds: None,
         random_seeds: None,
         compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
@@ -849,6 +878,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             }
             _ if a.starts_with("--text-line-cap=") => {
                 o.text_line_cap = parse_text_line_cap(&a["--text-line-cap=".len()..])?
+            }
+            _ if a.starts_with("--max-pending-messages=") => {
+                o.max_pending_messages =
+                    parse_max_pending_messages(&a["--max-pending-messages=".len()..])?
             }
             _ if a.starts_with("-o") && a.len() > 2 => {
                 // clang's joined form: `-ofile.o`.
@@ -1387,6 +1420,29 @@ mod tests {
             );
         }
         assert!(msg(&["--text-line-cap=0", "x.pd"]).contains("must be 1..1024"));
+    }
+
+    /// `--max-pending-messages=<n>`: 64 by default, an integer in 1..=4096, the last one wins; anything else is a
+    /// usage error naming the value, in `--text-line-cap`'s style.
+    #[test]
+    fn max_pending_messages_is_parsed() {
+        let f = "--max-pending-messages";
+        assert_eq!(opts(&["x.pd"]).max_pending_messages, 64);
+        for n in [1u32, 4, 64, 256, 4096] {
+            let a = format!("{}={}", f, n);
+            assert_eq!(opts(&[&a, "x.pd"]).max_pending_messages, n);
+        }
+        let (a, b) = (format!("{}=8", f), format!("{}=300", f));
+        assert_eq!(opts(&[&a, &b, "x.pd"]).max_pending_messages, 300);
+        for bad in ["0", "4097", "-3", "abc", "", "6.5"] {
+            let m = msg(&[&format!("{}={}", f, bad), "x.pd"]);
+            assert!(
+                m.contains(&format!("invalid value '{}' in '{}'", bad, f)),
+                "{}",
+                m
+            );
+        }
+        assert!(msg(&[&format!("{}=0", f), "x.pd"]).contains("must be 1..4096"));
     }
 
     /// `--symbol-prefix=<id>`: empty by default, a C-identifier prefix as given, the last one wins;

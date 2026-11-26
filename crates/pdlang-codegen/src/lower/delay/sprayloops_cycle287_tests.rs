@@ -140,6 +140,67 @@ fn compiled_capped_pool_drops_as_the_reference_run() {
     }
 }
 
+/// The queue's reference run (`QueuePlan::run`) of `q` over `n` frames, as the hook's lines.
+fn reference(q: &pdlang_control::control::QueuePlan, n: usize) -> Vec<(u32, String, String)> {
+    q.run(48000.0, n as u64)
+        .into_iter()
+        .map(|(t, l, v)| {
+            let s: Vec<String> = v
+                .iter()
+                .map(|x| match x {
+                    pdlang_control::control::TVal::Bang => "bang".to_string(),
+                    pdlang_control::control::TVal::F(f) => format!("{:?}", f),
+                    pdlang_control::control::TVal::S(s) => s.clone(),
+                })
+                .collect();
+            (t, l, s.join(" "))
+        })
+        .collect()
+}
+
+/// `--max-pending-messages=<n>` (`with_max_pending_messages`): the compiled queue keeps the cap's pool. At 4 a
+/// metro 1 -> pipe 50 keeps 4 pending messages and drops the 5th, posting once with the cap of 4; at 256 a
+/// metro 1 -> pipe 1000 (which overflows the default 64) keeps 256. Each trace is the reference run's.
+#[test]
+fn compiled_pool_keeps_the_flag_cap() {
+    use pdlang_control::control::with_max_pending_messages;
+    let pipe = |delay: &str| CAPPED.replace("pipe 100", &format!("pipe {}", delay));
+    // (cap, pipe delay, frames, the kept messages printed in them)
+    let cases = [(4u32, "50", 99 * 48, 4usize), (256, "1000", 1300 * 48, 256)];
+    for (cap, delay, n, kept) in cases {
+        for mode in PD_MODES {
+            let p = loaded(&pipe(delay), mode);
+            with_max_pending_messages(cap, || {
+                let q = pdlang_control::control::build_queue(&p).expect("the queue takes it");
+                // the pipe (the one capped delay; the metro's own delay comes first)
+                let d = q
+                    .delays
+                    .iter()
+                    .find(|d| d.capped.is_some())
+                    .expect("the pipe");
+                assert_eq!((d.capped.is_some(), d.slots), (true, cap), "{:?}", mode);
+                let (_, got) = render(&p, n);
+                assert_eq!(got, reference(&q, n), "{:?} cap {}", mode, cap);
+                let errs: Vec<&(u32, String, String)> =
+                    got.iter().filter(|x| x.1 == "error").collect();
+                assert_eq!(errs.len(), 1, "{:?} cap {}", mode, cap);
+                assert_eq!(
+                    errs[0].2,
+                    format!("pipe: pending capacity {} full: message dropped", cap),
+                    "{:?}",
+                    mode
+                );
+                assert_eq!(
+                    got.iter().filter(|x| x.1 == "p").count(),
+                    kept,
+                    "{:?}",
+                    mode
+                );
+            });
+        }
+    }
+}
+
 /// `osc~` into `delwrite~ NAME 100`, `delread~ NAME 10` into `dac~` at the root.
 fn root_line(name: &str) -> String {
     format!(

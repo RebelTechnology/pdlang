@@ -10,20 +10,20 @@ use super::{
     init_priority, is_hv_init_recv, is_midi_in_obj, is_midi_in_recv, is_pd_array_box, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, line_words, lower_midi_remote_sends, order_init,
     pd_array_count_dyn, pd_array_onset_dyn, pd_array_specs, pd_bind_serial, pd_biquad_list,
-    pd_mtab_init, pd_sigset_box, pd_tab_set_names_rt, pend_walk_cap, plain_host_recvs_all,
-    q_biquad_target, q_bp_target, q_has_phase_edge, q_line_target, q_lop_target,
-    q_osc_phase_target, q_print_class, q_print_label, q_sig_target, q_snap_node, q_thr_source,
-    q_vcf_target, q_vsnap_class, qbus_name, random_seed_map, recv_bound, refused_reason,
-    runtime_named_sender, snapshot_signal_order, split_sent_host, table_defs, table_resolves,
-    timing_bound, timing_bound_count, timing_bound_feeder, timing_bound_range, timing_bound_rel,
-    touches_delay, unop_of, uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap,
-    HashSet, HostParam, InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv,
-    QMemo, QProc, QShape, QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef,
-    HOST_MAX_FLOATS, HOST_NODES, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS,
-    MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_DELAY_SLOTS_MAX, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL,
-    PEND_WALK_CAP_PD, QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL,
-    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    pd_delay_slots_max, pd_mtab_init, pd_sigset_box, pd_tab_set_names_rt, pend_walk_cap,
+    pend_walk_cap_pd, plain_host_recvs_all, q_biquad_target, q_bp_target, q_has_phase_edge,
+    q_line_target, q_lop_target, q_osc_phase_target, q_print_class, q_print_label, q_sig_target,
+    q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name, random_seed_map, recv_bound,
+    refused_reason, runtime_named_sender, snapshot_signal_order, split_sent_host, table_defs,
+    table_resolves, timing_bound, timing_bound_count, timing_bound_feeder, timing_bound_range,
+    timing_bound_rel, touches_delay, unop_of, uses_control_tables, vcf_q_values, Arg, Edge,
+    ExternKind, HashMap, HashSet, HostParam, InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom,
+    QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin,
+    TableDef, HOST_MAX_FLOATS, HOST_NODES, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS,
+    MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL,
+    QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL,
+    QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL,
+    TIMED_SR_FLOOR_HZ,
 };
 
 #[cfg(test)]
@@ -2443,7 +2443,7 @@ fn bq_ext_cells(
 
 /// The pending bound of every delay (a fixed point over every body, with the timing rules where the count cannot
 /// bound one) and each delay's slots; returns the sample-rate floor a timing rule's bound needs and the capped
-/// delays (pd modes: a pool of PD_DELAY_SLOTS_MAX that drops when full), in delay order.
+/// delays (pd modes: a pool of the cap, `pd_delay_slots_max`, that drops when full), in delay order.
 #[allow(clippy::too_many_arguments)]
 fn bq_delay_bounds(
     patch: &Patch,
@@ -2490,18 +2490,20 @@ fn bq_delay_bounds(
     // Cycle 77 (w1-fm13): Some(TIMED_SR_FLOOR_HZ) iff Rule T admitted a delay (its bound holds for sr >= the floor).
     let mut sr_floor: Option<f64> = None;
     // Cycle 125 (w2-pipebound, B77): in libpd / pdlang mode a delay's pool is sized to its proven bound, up to
-    // PD_DELAY_SLOTS_MAX (pipebound.rs): Rule I and T4 read Pd's ms periods; a delay no timing rule bounds keeps its
-    // counting bound if that is at most the cap (`wide`). hvcc mode keeps the 8-slot rule exactly.
+    // the pool cap (`pool_cap`: PD_DELAY_SLOTS_MAX, or `--max-pending-messages`; pipebound.rs): Rule I and T4 read
+    // Pd's ms periods; a delay no timing rule bounds keeps its counting bound if that is at most the cap (`wide`).
+    // hvcc mode keeps the 8-slot rule exactly.
     let pd_mode = patch.compat.follows_pd();
+    let pool_cap = pd_delay_slots_max();
     let pdc: Option<bool> = if pd_mode {
         Some(patch.compat.deviates("sample-clock"))
     } else {
         None
     };
     let mut wide: HashSet<usize> = HashSet::new();
-    // In pd modes a delay no rule bounds by the cap (no bound, or one above it) keeps a pool of PD_DELAY_SLOTS_MAX
+    // In pd modes a delay no rule bounds by the cap (no bound, or one above it) keeps a pool of exactly `pool_cap`
     // slots that drops a schedule when full (`delay-pool-cap`, docs/DESIGN-compat.md): its count is that cap by
-    // construction. A flushed delay is not capped (a flush dispatches every pending message, which the drop would
+    // construction. A count the walk proves at most 8 is never capped (hvcc's 8-slot rule, below any cap's drop). A flushed delay is not capped (a flush dispatches every pending message, which the drop would
     // change), nor one the walk cannot follow (`u32::MAX`).
     let mut capped: Vec<usize> = Vec::new();
     let slots_refusal = if pd_mode {
@@ -2512,9 +2514,9 @@ fn bq_delay_bounds(
     'proof: loop {
         // Each round that does not converge raises a delay's count by at least one (or admits a delay to `wide`), and
         // a count past its limit stops the proof; a capped delay's count is the cap by construction, so only the
-        // other delays add rounds.
+        // other delays add rounds (a delay's limit is the larger of the cap and 8).
         let iters = if pd_mode {
-            (PD_DELAY_SLOTS_MAX as usize + 1) * (nd - capped.len()) + 2
+            (pool_cap.max(HV_DELAY_SLOTS as u32) as usize + 1) * (nd - capped.len()) + 2
         } else {
             9 * nd + 2
         };
@@ -2524,7 +2526,7 @@ fn bq_delay_bounds(
             bound[*d] = *b;
         }
         for d in &capped {
-            bound[*d] = PD_DELAY_SLOTS_MAX;
+            bound[*d] = pool_cap;
         }
         for _ in 0..iters {
             let mut hi = bound.clone();
@@ -2538,7 +2540,7 @@ fn bq_delay_bounds(
                 for d in &capped {
                     st[*d] = 0;
                 }
-                let cap = if pd_mode { PEND_WALK_CAP_PD } else { 64 };
+                let cap = if pd_mode { pend_walk_cap_pd() } else { 64 };
                 if pend_walk_cap(targets, &t.body, &mut st, &mut hi, 0, cap).is_err() {
                     hi = vec![u32::MAX; nd];
                     break;
@@ -2551,12 +2553,12 @@ fn bq_delay_bounds(
             }
             for d in &capped {
                 if hi[*d] != u32::MAX {
-                    hi[*d] = PD_DELAY_SLOTS_MAX;
+                    hi[*d] = pool_cap;
                 }
             }
             let lim = |d: usize| -> u32 {
                 if pd_mode && (timed.contains_key(&d) || wide.contains(&d) || capped.contains(&d)) {
-                    PD_DELAY_SLOTS_MAX
+                    pool_cap
                 } else {
                     HV_DELAY_SLOTS as u32
                 }
@@ -2583,7 +2585,7 @@ fn bq_delay_bounds(
                         continue 'proof;
                     }
                     // Cycle 125: pd mode keeps a counting bound up to the cap (a larger pool, as Pd has no limit).
-                    if pd_mode && hi[d] <= PD_DELAY_SLOTS_MAX {
+                    if pd_mode && hi[d] <= pool_cap {
                         wide.insert(d);
                         continue;
                     }
@@ -2609,7 +2611,12 @@ fn bq_delay_bounds(
     }
     for (d, b) in bound.iter().enumerate() {
         delays[d].bound = *b;
-        delays[d].slots = delay_slot_count(*b, pd_mode) as u32;
+        // A capped pool holds exactly the cap, so a cap below 8 drops the (cap + 1)-th pending message.
+        delays[d].slots = if capped.contains(&d) {
+            pool_cap
+        } else {
+            delay_slot_count(*b, pd_mode) as u32
+        };
         // Cycle 108 (w2-pipebang): Pd flushes a pipe newest first (`x_time.c:618-621`, a LIFO hang list); the
         // queue's Flush walks the slots, which is the same order only while at most one message is pending.
         if pd_pipe.contains(&(d as u32)) && delays[d].flushed && *b > 1 {

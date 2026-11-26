@@ -3811,8 +3811,8 @@ impl<'a> QSim<'a> {
 
 /// Upper bound of pending messages per delay through `body` (sound: a Clear /
 /// Flush empties, a Sched adds one, an If takes the larger arm).
-/// It gives up past `cap` pending on one delay (64 in hvcc mode; cycle 125: [`PEND_WALK_CAP_PD`] in pd modes, where
-/// a timed bound up to PD_DELAY_SLOTS_MAX plus one body's schedules must not trip it).
+/// It gives up past `cap` pending on one delay (64 in hvcc mode; [`super::pend_walk_cap_pd`] in pd modes, where
+/// a timed bound up to the pool cap (`--max-pending-messages`) plus one body's schedules must not trip it).
 pub(super) fn pend_walk_cap(
     p: &[QTarget],
     body: &[QStmt],

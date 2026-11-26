@@ -65,8 +65,10 @@ impl ControlPlan {
         let sw = RANGE_SWITCH_TEST.with(|c| c.get());
         #[cfg(test)]
         let loops = super::build_queue::LOOPS_TEST.with(|c| c.get());
-        // The written-text line capacity (`--text-line-cap`) is a per-thread setting too: it follows the build.
+        // The written-text line capacity (`--text-line-cap`) and the pd-mode delay pool cap (`--max-pending-messages`)
+        // are per-thread settings too: they follow the build.
         let cap = text_line_cap();
+        let pool_cap = super::pd_delay_slots_max();
         std::thread::scope(|s| {
             match std::thread::Builder::new()
                 .stack_size(CTL_STACK_BYTES)
@@ -76,8 +78,10 @@ impl ControlPlan {
                     #[cfg(test)]
                     super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
                     with_text_line_cap(cap, || {
-                        Self::build_on_stack(patch)
-                            .and_then(|p| Self::check_pd_table_lists(patch, p))
+                        super::with_max_pending_messages(pool_cap, || {
+                            Self::build_on_stack(patch)
+                                .and_then(|p| Self::check_pd_table_lists(patch, p))
+                        })
                     })
                 }) {
                 Ok(h) => h

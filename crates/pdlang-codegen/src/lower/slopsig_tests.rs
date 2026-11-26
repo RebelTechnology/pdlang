@@ -28,6 +28,7 @@ fn request(text: &str, mode: CompatMode, precision: Precision, math_host: bool) 
         precision,
         sym_prefix: "",
         text_line_cap: 64,
+        max_pending_messages: 64,
     }
 }
 

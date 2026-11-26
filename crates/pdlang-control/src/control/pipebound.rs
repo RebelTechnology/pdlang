@@ -39,15 +39,51 @@ pub(super) fn pipebound_loop_refusal(body: &[QStmt]) -> Option<String> {
         .then(|| super::sim::loop_analysis_refusal("pd-mode pipe bound (`pipebound.rs`)"))
 }
 
-/// The largest pd-mode pool of one delay.
-pub(crate) const PD_DELAY_SLOTS_MAX: u32 = 64;
+/// The default largest pd-mode pool of one delay (`--max-pending-messages=<n>` sets it per build,
+/// [`pd_delay_slots_max`]).
+pub const PD_DELAY_SLOTS_MAX: u32 = 64;
 
-/// The pd-mode counting walk's give-up point (`pend_walk_cap`): far above any accepted pool, so that a timed bound
-/// plus one body's schedules is counted, not given up on.
+/// The largest `--max-pending-messages` the driver accepts.
+pub const PD_DELAY_SLOTS_FLAG_MAX: u32 = 4096;
+
+/// The pd-mode counting walk's give-up point (`pend_walk_cap`) at the default pool cap: far above any accepted pool,
+/// so that a timed bound plus one body's schedules is counted, not given up on ([`pend_walk_cap_pd`]).
 pub(crate) const PEND_WALK_CAP_PD: u32 = 4096;
 
+thread_local! {
+    /// The pd-mode pool cap of the build running on this thread ([`with_max_pending_messages`]).
+    static POOL_CAP: std::cell::Cell<u32> = const { std::cell::Cell::new(PD_DELAY_SLOTS_MAX) };
+}
+
+/// The largest pd-mode pool of one delay in the build running on this thread: what `--max-pending-messages` set
+/// through [`with_max_pending_messages`], [`PD_DELAY_SLOTS_MAX`] outside one. A proven bound up to it sizes the
+/// pool; a delay no rule bounds by it keeps a pool of exactly this many slots and drops when full
+/// (`delay-pool-cap`).
+pub(crate) fn pd_delay_slots_max() -> u32 {
+    POOL_CAP.with(|c| c.get())
+}
+
+/// The pd-mode counting walk's give-up point for the build on this thread: [`PEND_WALK_CAP_PD`] up to a pool cap of
+/// 256, then 16 times the cap (a cap of 4096 needs 65536: a timed bound of the cap plus one body's schedules on
+/// TralfamadorianDelay passes 4096).
+pub(crate) fn pend_walk_cap_pd() -> u32 {
+    PEND_WALK_CAP_PD.max(pd_delay_slots_max().saturating_mul(16))
+}
+
+/// Run `f` with [`pd_delay_slots_max`] = `n`, then restore the previous value (on a panic too).
+pub fn with_max_pending_messages<R>(n: u32, f: impl FnOnce() -> R) -> R {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            POOL_CAP.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(POOL_CAP.with(|c| c.replace(n)));
+    f()
+}
+
 /// The slots of a delay's pool: hvcc's 8 in hvcc mode; in pd modes `max(8, bound)` (so every pool that fitted in 8
-/// keeps its layout).
+/// keeps its layout). A capped pool is sized apart (`bq_delay_bounds`: exactly the cap, below 8 too).
 pub(crate) fn delay_slot_count(bound: u32, pd: bool) -> usize {
     if pd {
         (bound as usize).max(HV_DELAY_SLOTS)
