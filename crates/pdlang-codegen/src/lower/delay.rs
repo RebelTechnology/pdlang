@@ -1602,7 +1602,8 @@ impl DelayPlan {
     fn build_in(patch: &Patch, force_hv: bool) -> Result<DelayPlan, String> {
         use std::collections::HashSet;
         let mut plan = DelayPlan::default();
-        let hv_mode = Self::build_hv_mode(patch, force_hv)?;
+        let mut coupled: Vec<usize> = Vec::new();
+        let hv_mode = Self::build_hv_mode(patch, force_hv, &mut coupled)?;
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
         Self::build_writers(patch, &mut plan, &nodes, hv_mode)?;
@@ -1617,6 +1618,11 @@ impl DelayPlan {
         let anc: Vec<HashSet<usize>> = plan.tables.iter().map(|t| ancestors(t.writer)).collect();
         if hv_mode {
             Self::build_hv_order(patch, &mut plan, &anc)?;
+            if !coupled.is_empty() {
+                pdlang_control::control::warn::emit(Self::bus_order_warning(
+                    patch, &plan, &coupled,
+                ));
+            }
             return Ok(plan);
         }
         Self::build_reader_order(&mut plan, &anc)?;
@@ -1625,8 +1631,14 @@ impl DelayPlan {
         Ok(plan)
     }
 
-    /// `build_in` phase 1: hv mode (the per-graph order) and its refusals.
-    fn build_hv_mode(patch: &Patch, force_hv: bool) -> Result<bool, String> {
+    /// `build_in` phase 1: hv mode (the per-graph order) and its refusals. In hvcc mode the signal bus / table objects
+    /// beside a delay line inside a signal sub-patch that share a signal path with a delay-line object are pushed
+    /// on `coupled` (their order against the delay lines is assumed, warned once the plan is built).
+    fn build_hv_mode(
+        patch: &Patch,
+        force_hv: bool,
+        coupled: &mut Vec<usize>,
+    ) -> Result<bool, String> {
         // Cycle 66 (B74 (b)): a delay-line object inside a signal sub-patch takes hvcc's per-graph
         // order (`hv_delay_seq`); every other patch keeps the historical rules below unchanged.
         let hv_mode = force_hv
@@ -1676,17 +1688,22 @@ impl DelayPlan {
                     .nodes
                     .iter()
                     .any(|n| PD_SIG_TABLE_WRITERS.contains(&n.name.as_str()));
-            if let Some(o) = patch.nodes.iter().find(|n| {
-                HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
-                    && !(pd_free_readers && PD_SIG_TABLE_READERS.contains(&n.name.as_str()))
-                    && !((sr_all_sub || root_vars)
-                        && (if root_vars {
-                            sendrecv_class(&n.name).is_some()
-                        } else {
-                            pdlang_control::control::SIGSUB_SENDRECV_CLASSES
-                                .contains(&n.name.as_str())
-                        }))
-            }) {
+            let others: Vec<&pdparse::Node> = patch
+                .nodes
+                .iter()
+                .filter(|n| {
+                    HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
+                        && !(pd_free_readers && PD_SIG_TABLE_READERS.contains(&n.name.as_str()))
+                        && !((sr_all_sub || root_vars)
+                            && (if root_vars {
+                                sendrecv_class(&n.name).is_some()
+                            } else {
+                                pdlang_control::control::SIGSUB_SENDRECV_CLASSES
+                                    .contains(&n.name.as_str())
+                            }))
+                })
+                .collect();
+            if !others.is_empty() {
                 // In libpd / pdlang mode the reference is Pd: the delay reads take Pd's DSP sort against their
                 // writers (`pd_writer_first`), the signal sends / receives theirs (`SendRecvPlan::pd_reads`) and the
                 // table readers theirs (eval/tabsig.rs), so hvcc's per-graph schedule does not apply. Only a signal
@@ -1706,15 +1723,106 @@ impl DelayPlan {
                     }
                     return Ok(hv_mode);
                 }
-                return Err(format!(
-                    "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
-                     send / receive / throw / catch / table object is not lowered: their relative order \
-                     in hvcc's per-graph schedule is not modelled (B-OP3 S5, cycle 66)",
-                    o.name, o.index
-                ));
+                // hvcc mode: an `expr~` (pd2hv's `__expr~`, kept in place) beside such a delay line stays refused.
+                if let Some(x) = others.iter().find(|n| n.name == "expr~") {
+                    return Err(format!(
+                        "{} (node {}): a patch with a delay line inside a signal sub-patch AND a signal \
+                         send / receive / throw / catch / table object is not lowered: their relative order \
+                         in hvcc's per-graph schedule is not modelled (B-OP3 S5, cycle 66)",
+                        x.name, x.index
+                    ));
+                }
+                // Every other bus / table object compiles: the delay-line reads and writes keep their own graph's
+                // order (`hv_delay_seq`; a bus object that is a leaf deciding it is refused there, `HvGraphs::before`)
+                // and each bus / table object its own model's (the send / receive and table plans). The two orders
+                // meet only where a signal path joins a delay-line object and a bus / table object: those objects
+                // are `coupled`, and their order against the delay lines is assumed (warned). One that shares no
+                // path with a delay-line object cannot change a value through it, nor the delay lines its value.
+                coupled.extend(
+                    others
+                        .iter()
+                        .filter(|n| Self::delay_coupled(patch, n.index))
+                        .map(|n| n.index),
+                );
             }
         }
         Ok(hv_mode)
+    }
+
+    /// Whether a delay-line object lies on a directed path (any connection) into or out of node `x`.
+    fn delay_coupled(patch: &Patch, x: usize) -> bool {
+        use std::collections::HashSet;
+        let is_delay = |i: usize| {
+            patch
+                .node(i)
+                .map(|n| pdlang_control::control::SIGSUB_DELAY_CLASSES.contains(&n.name.as_str()))
+                .unwrap_or(false)
+        };
+        for fwd in [false, true] {
+            let mut seen: HashSet<usize> = HashSet::new();
+            let mut st = vec![x];
+            while let Some(y) = st.pop() {
+                for e in patch.edges.iter() {
+                    let (from, to) = if fwd {
+                        (e.src_node, e.dst_node)
+                    } else {
+                        (e.dst_node, e.src_node)
+                    };
+                    if from == y && seen.insert(to) {
+                        if is_delay(to) {
+                            return true;
+                        }
+                        st.push(to);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// hvcc mode: the `unproven-signal-order` warning for the bus / table objects `coupled` to a delay line inside a
+    /// signal sub-patch (`build_hv_mode`), naming them and the delay-line order the plan took.
+    fn bus_order_warning(
+        patch: &Patch,
+        plan: &DelayPlan,
+        coupled: &[usize],
+    ) -> pdlang_control::control::warn::Warning {
+        let box_of = |i: usize| {
+            format!(
+                "`{}` (node {})",
+                patch.node(i).map(|n| n.name.as_str()).unwrap_or(""),
+                i
+            )
+        };
+        let seq: Vec<String> = plan
+            .hv_seq
+            .iter()
+            .flatten()
+            .map(|o| match o {
+                DelOp::Read(n) => box_of(*n),
+                DelOp::Write(t) => box_of(plan.tables[*t].writer),
+            })
+            .collect();
+        let first = coupled[0];
+        pdlang_control::control::warn::Warning::new(
+            pdlang_control::control::warn::UNPROVEN_SIGNAL_ORDER,
+            Some(first),
+            format!(
+                "{} (node {}): a delay line inside a signal sub-patch shares a signal path with the signal bus / \
+                 table object{} {}, whose order against it in hvcc's per-graph schedule is not proven; pdlang \
+                 assumes the delay-line reads and writes run in their graph's order ({}) and each bus / table \
+                 object in its own model's order, so a value may differ from hvcc's by one block",
+                patch.node(first).map(|n| n.name.as_str()).unwrap_or(""),
+                first,
+                if coupled.len() > 1 { "s" } else { "" },
+                coupled
+                    .iter()
+                    .map(|i| box_of(*i))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                seq.join(", then ")
+            ),
+        )
     }
 
     /// `build_hv_mode`'s root-vars refusal (cycle 96), called where it stood.
