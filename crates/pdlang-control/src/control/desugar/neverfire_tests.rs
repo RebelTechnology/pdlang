@@ -707,3 +707,24 @@ fn hvcc_mode_keeps_a_dead_tabwrite() {
     let q = warn::collect(|| desugar_gui_rewrites(&p)).0;
     assert_eq!(neverfire::never_fires(&p, q.clone()), q);
 }
+
+/// A chain a message box starts keeps its table writers (the table model's refusal stands): the recorder with an
+/// unwired `[bang(` in place of the `bng`, and an unwired `[; tt resize 10(`.
+#[test]
+fn a_chain_a_message_box_starts_keeps_its_table_writers() {
+    let (boxes, edges) = recorder(false);
+    let boxes = boxes.replace(BNG, "#X msg 20 110 bang;\n");
+    for mode in PD_MODES {
+        let (d, w) = desugar(&boxes, &edges, mode);
+        assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
+        assert_eq!(d.node(5).map(|n| n.name.as_str()), Some("tabwrite~"));
+        assert_eq!(d.node(4).map(|n| n.name.as_str()), Some("adc~"));
+        let (d, w) = desugar(
+            "#X msg 20 110 \\; tt resize 10;\n#X obj 220 110 table tt 64;\n",
+            "",
+            mode,
+        );
+        assert!(chain_warnings(&w).is_empty(), "{mode:?}: {w:?}");
+        assert!(!is_comment(&d, 3), "{mode:?}");
+    }
+}

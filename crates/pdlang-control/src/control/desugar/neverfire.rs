@@ -27,9 +27,9 @@
 //! control arithmetic and routing, `env~` and the other signal analysers whose only effect is their output).
 //!
 //! A chain (the boxes of one set joined by their connections) is dropped only when it holds a box the class check
-//! refuses ([`super::super::classes::check_node_class`]) or, for a dead chain, a table writer the table model refuses
-//! (a `tabwrite~`, or a send to a table's name: a run-time write or resize): every other chain compiles as it did, with
-//! no new warning. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
+//! refuses ([`super::super::classes::check_node_class`]) or, for a dead chain no message box starts (a GUI or
+//! `openpanel` does), a table writer the table model refuses (a `tabwrite~`, or a send to a table's name: a run-time
+//! write or resize): every other chain compiles as it did, with no new warning. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
 //! connection in or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one
 //! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming the chain's
 //! box count and each `tabwrite~` it holds, or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming
@@ -271,12 +271,17 @@ fn refused(p: &Patch, n: &Node) -> bool {
 }
 
 /// The chains of `members` worth dropping: some connection touches the chain and some member is refused, or, with
-/// `tables` (the dead chains), a member is a table writer the table model refuses ([`table_writer`]).
-fn droppable(p: &Patch, members: &HashSet<usize>, tables: bool) -> Vec<Vec<usize>> {
-    let names = if tables {
-        table_names(p)
-    } else {
-        HashSet::new()
+/// `msg_sources` (the dead chains: their message-box sources), a member is a table writer the table model refuses
+/// ([`table_writer`]) and no message box starts the chain (a chain a message box starts keeps the table model's
+/// refusal: such a box stands for a click the patch's author makes).
+fn droppable(
+    p: &Patch,
+    members: &HashSet<usize>,
+    msg_sources: Option<&HashSet<usize>>,
+) -> Vec<Vec<usize>> {
+    let names = match msg_sources {
+        Some(_) => table_names(p),
+        None => HashSet::new(),
     };
     chains(p, members)
         .into_iter()
@@ -286,6 +291,7 @@ fn droppable(p: &Patch, members: &HashSet<usize>, tables: bool) -> Vec<Vec<usize
                 .any(|e| c.contains(&e.src_node) || c.contains(&e.dst_node))
         })
         .filter(|c| {
+            let tables = msg_sources.is_some_and(|m| !c.iter().any(|i| m.contains(i)));
             c.iter().any(|&i| {
                 p.node(i)
                     .is_some_and(|n| refused(p, n) || (tables && table_writer(n, &names)))
@@ -423,8 +429,17 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch) -> Patch {
     }
     let dead = dead_boxes(&p, &sources);
     let why: HashMap<usize, &String> = sources.iter().map(|(i, w)| (*i, w)).collect();
+    let msg_sources: HashSet<usize> = sources
+        .iter()
+        .map(|(i, _)| *i)
+        .filter(|&i| {
+            parsed
+                .node(i)
+                .is_some_and(|n| n.kind == NodeKind::Placeholder && n.name == "msg")
+        })
+        .collect();
     let mut drop: HashSet<usize> = HashSet::new();
-    for c in droppable(&p, &dead, true) {
+    for c in droppable(&p, &dead, Some(&msg_sources)) {
         let Some(&first) = c.iter().find(|i| why.contains_key(i)) else {
             continue;
         };
@@ -489,7 +504,7 @@ fn drop_display_chains(mut p: Patch) -> Patch {
         disp.retain(|i| !leaks.contains(i));
     }
     let mut drop: HashSet<usize> = HashSet::new();
-    for c in droppable(&p, &disp, false) {
+    for c in droppable(&p, &disp, None) {
         // An atom box a live box feeds keeps its refusal (its in-patch behaviour is not lowered): the chain needs a
         // refused box of another kind.
         let Some(n) = c

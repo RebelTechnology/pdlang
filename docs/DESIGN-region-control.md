@@ -306,8 +306,9 @@ Definition of Done:
    or below a `switch~` canvas, keeps the class check's text.
 2. A `tabwrite~` at least one message reaches, all of them from never-firing boxes, is dead (Pd's `tabwrite~` starts idle,
    `src/d_array.c`), with each signal box whose every output reaches a dead box (the recorder's `adc~ 1`; `noise~` stays)
-   and `samplerate~` (reactive: it sends only on a bang). A dead chain is dropped when it holds a refused box, a `tabwrite~`
-   or a send to a table's name (`neverfire.rs`); its `never-fires` warning names each `tabwrite~`. I04L's chain is the root
+   and `samplerate~` (reactive: it sends only on a bang). A dead chain is dropped when it holds a refused box or, when no
+   message box starts it (a message box stands for its author's click), a `tabwrite~` or a send to a table's name
+   (`neverfire.rs`); its `never-fires` warning names each `tabwrite~`. I04L's chain is the root
    `bng` (box 30) into `pd insample`'s record inlet: 12 boxes.
 Rows `harness/testdata/regionctl-cycle295/` p321: `send_{1024_4,256_1,2048_4}`, `ring_{1024_4,512_2}` (the second over a
 table shorter than the block), `nest_1024_4`, `ringnest_256_1`, `rec` and `sr` (the dead recorder and `samplerate~` chains
