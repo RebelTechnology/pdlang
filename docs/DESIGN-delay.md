@@ -155,7 +155,8 @@ VS16 VS17). `order_signal_objects` walks the LEAVES in dict order, each with its
 **Cascade + root `s~` / `r~`.** `DelayPlan::build_in(.., force_hv)` accepts root-level `s~` / `r~` / `throw~` / `catch~` when no delay
 line is inside a sub-patch (rows ds13 ds19-ds22). **Refused, with their cause:** a delay-line object in the input chain of an `s~` in a
 patch with cascaded lines (not proven: in the per-graph emission each read is evaluated at its place in the sequence and nothing
-orders it against the `s~`'s input; no hvcc row was run for the lowered shape; corpus-errors `herr96_ds14_*`); a delay line inside a sub-patch with an `s~` / `r~` at the root (`herr96_ds24_*`, cycle 66);
+orders it against the `s~`'s input; no hvcc row was run for the lowered shape; corpus-errors `herr96_ds14_*`); a delay line inside a sub-patch with an `s~` / `r~` at the root was refused too, and is now compiled in hvcc mode
+(section 13; ds24 is a corpus row);
 the cycle-71 sub-patch rules are unchanged (rows ds12 ds23 already lowered on master).
 
 ## 9. Cycle 105 (w3-delread, B105 step 4): `delread~` under `-fcompat=libpd`
