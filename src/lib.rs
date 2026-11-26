@@ -15,10 +15,11 @@
 //! paths here.
 
 pub use pdlang_codegen::{
-    build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
-    compile, emit_arm_object, emit_arm_object_opt, emit_native_object, emit_native_object_opt,
-    emit_object_for_triple, emit_object_for_triple_opt, hv_noise_init_state, init_all_targets,
-    lower, midend, ARM_CPU, ARM_FEATURES, ARM_TRIPLE,
+    arm_cpu_features, build_ctx_module_from_graph_seeded, build_module_from_graph,
+    build_module_from_graph_seeded, compile, emit_arm_object, emit_arm_object_cpu,
+    emit_arm_object_opt, emit_native_object, emit_native_object_opt, emit_object_for_triple,
+    emit_object_for_triple_opt, hv_noise_init_state, init_all_targets, lower, midend, ARM_CPU,
+    ARM_CPUS, ARM_FEATURES, ARM_TRIPLE,
 };
 /// Cycle 185 (M8 O23 step 2): the control layer is the workspace crate `crates/pdlang-control`
 /// (the static control schedule and run-time queue, no LLVM). Its `control` and `cyclone_classes`

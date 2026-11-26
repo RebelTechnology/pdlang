@@ -254,6 +254,14 @@ image; the in-container mode does not.
   the AAPCS-VFP hard-float attributes are unchanged (`Tag_ABI_VFP_args: VFP
   registers`, `Tag_FP_arch: VFPv4-D16`, `Tag_ABI_HardFP_use: SP only`). Link:
   `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs <shim.c> <obj> -lm`.
+  **The OWL CPUs (`-mcpu=`, `pdlang_codegen::ARM_CPUS`):** OWL2 (STM32F4, Cortex-M4F) is the default, `cortex-m4`
+  with `+vfp4d16sp` (FPv4-SP-D16): no `-mcpu` gives that object, byte for byte. OWL3 (the Genius, STM32H7, Cortex-M7)
+  is `-mcpu=cortex-m7`, `+fp-armv8d16` (FPv5-D16, double precision; the object's `Tag_FP_arch: FPv5/FP-D16 for
+  ARMv8`, still `Tag_ABI_VFP_args: VFP registers`), the flags OwlProgram's `compile.mk` gives `PLATFORM=OWL3`
+  (`-mcpu=cortex-m7 -mfloat-abi=hard -mfpu=fpv5-d16`); its link, which `ci/run.sh` full runs on test-osc.pd:
+  `arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs <shim.c> <obj> -lm`
+  (newlib's `thumb/v7e-m+dp/hard` multilib). `llvm-objdump -d` decodes an M7 object's FPv5 instructions only with
+  `--triple=thumbv7em-none-eabihf --mcpu=cortex-m7` (without it they print as `<unknown>`).
   Still NO run path (no `qemu-system-arm`; D16) — the image does not add one.
 - **C externals on wasm32 (`externals/build.sh wasm32`; measured with wasi-sdk 34 and wasmtime 50):**
   the shim leaves a call whose allocation was refused with `longjmp` (`externals/shim/pdshim.c` `alloc_fail`), which wasm

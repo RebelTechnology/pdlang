@@ -2,7 +2,7 @@
 //! lowers a parsed patch to LLVM IR, `pdlang_render` or the persistent-state ABI of docs/STATE-ABI.md),
 //! the LLVM IR mid-end pipeline run before every emit ([`midend`], cycle 113, B114), the
 //! load -> build -> verify sequence both CLI halves call ([`compile`]), and (this module) target setup
-//! and object emission for native, wasm32 and thumbv7em (Cortex-M4F) through pdlang's own inkwell
+//! and object emission for native, wasm32 and thumbv7em (Cortex-M4F, or the M7: [`ARM_CPUS`]) through pdlang's own inkwell
 //! `TargetMachine`s. It depends on the front end (`crates/pdlang-front`) and the control layer
 //! (`crates/pdlang-control`); the root crate `pdlang` re-exports it under the old paths.
 
@@ -43,6 +43,21 @@ pub const ARM_CPU: &str = "cortex-m4";
 /// the M4F. f64 math (init only) lowers to libgcc `__aeabi_d*` calls instead.
 pub const ARM_FEATURES: &str = "+vfp4d16sp";
 
+/// The CPUs `-mcpu=` accepts with the thumbv7em target, each with the feature string its
+/// TargetMachine is created with. `cortex-m4` ([`ARM_CPU`], [`ARM_FEATURES`]) is the default: the
+/// OWL2's STM32F4. `cortex-m7` with `+fp-armv8d16` is FPv5-D16 (`-mfpu=fpv5-d16`, the FPU of the
+/// OWL3's STM32H7, double precision): it has `vmaxnm` / `vminnm` / `vrintm`, so `llvm.maxnum`,
+/// `llvm.minnum` and `llvm.floor` are one instruction each where the M4F calls newlib's `fmaxf`,
+/// `fminf` and `floorf`.
+pub const ARM_CPUS: &[(&str, &str)] = &[(ARM_CPU, ARM_FEATURES), ("cortex-m7", "+fp-armv8d16")];
+
+/// The CPU name and feature string of a thumbv7em TargetMachine: [`ARM_CPU`] and [`ARM_FEATURES`]
+/// for `None` (no `-mcpu=`), else the [`ARM_CPUS`] entry of `cpu`; `None` for a CPU outside it.
+pub fn arm_cpu_features(cpu: Option<&str>) -> Option<(&'static str, &'static str)> {
+    let name = cpu.unwrap_or(ARM_CPU);
+    ARM_CPUS.iter().copied().find(|(c, _)| *c == name)
+}
+
 /// Emit `module` to a Cortex-M4F (OWL) object: AAPCS-VFP hard-float calling
 /// convention + FPv4-SP-D16 instructions only. Same plumbing as wasm. Runs
 /// no mid-end (-O0, see [`emit_native_object`]).
@@ -52,7 +67,21 @@ pub fn emit_arm_object(module: &Module, out: &Path) -> Result<String, String> {
 
 /// [`emit_arm_object`] at mid-end level `opt` (0..3, see [`midend::run`]).
 pub fn emit_arm_object_opt(module: &Module, out: &Path, opt: u8) -> Result<String, String> {
-    emit_object_for_triple_opt(module, out, ARM_TRIPLE, ARM_CPU, ARM_FEATURES, opt)
+    emit_arm_object_cpu(module, out, opt, None)
+}
+
+/// [`emit_arm_object_opt`] for the CPU `cpu` ([`arm_cpu_features`]; `None` = [`ARM_CPU`]). The
+/// calling convention and the object's symbols do not depend on the CPU; a CPU outside
+/// [`ARM_CPUS`] is an error.
+pub fn emit_arm_object_cpu(
+    module: &Module,
+    out: &Path,
+    opt: u8,
+    cpu: Option<&str>,
+) -> Result<String, String> {
+    let (cpu_name, features) = arm_cpu_features(cpu)
+        .ok_or_else(|| format!("unknown target CPU '{}'", cpu.unwrap_or_default()))?;
+    emit_object_for_triple_opt(module, out, ARM_TRIPLE, cpu_name, features, opt)
 }
 
 /// Emit `module` to an object file at `out` for an ARBITRARY triple, via
@@ -420,6 +449,40 @@ mod tests {
         assert_eq!(
             triple, "thumbv7em-unknown-none-eabihf",
             "triple must be normalized (LLVM >= 21 order: arch-vendor-os-env)"
+        );
+    }
+
+    /// The Cortex-M7 object (`-mcpu=cortex-m7`): the same hard-float calling convention and
+    /// triple, Tag_FP_arch (10) = 8 "ARMv8-A FP-D16" (FPv5-D16) and no Tag_ABI_HardFP_use (27),
+    /// i.e. "as Tag_FP_arch" (double precision too). `cortex-m4` is the default's object, byte for
+    /// byte; an unknown CPU is an error.
+    #[test]
+    fn arm_object_for_the_cortex_m7_is_fpv5_d16() {
+        init_all_targets();
+        let ctx = Context::create();
+        let pid = std::process::id();
+        let emit = |name: &str, cpu: Option<&str>| {
+            let module = test_osc_module(&ctx, "test_arm_cpu");
+            let out = std::env::temp_dir().join(format!("pdlang_arm_cpu_{}_{}.o", name, pid));
+            let r = emit_arm_object_cpu(&module, &out, 2, cpu);
+            let obj = std::fs::read(&out).unwrap_or_default();
+            let _ = std::fs::remove_file(&out);
+            r.map(|t| (t, obj))
+        };
+        let (triple, m7) = emit("m7", Some("cortex-m7")).expect("M7 emit");
+        assert_eq!(triple, "thumbv7em-unknown-none-eabihf");
+        let attrs = arm_attributes(&m7);
+        let get = |t: u64| attrs.iter().find(|(k, _)| *k == t).map(|(_, v)| *v);
+        assert_eq!(get(28), Some(1), "hard-float CC; attrs {:?}", attrs);
+        assert_eq!(get(10), Some(8), "FPv5-D16; attrs {:?}", attrs);
+        assert_eq!(get(27), None, "double precision; attrs {:?}", attrs);
+        let (_, default) = emit("none", None).unwrap();
+        let (_, m4) = emit("m4", Some("cortex-m4")).unwrap();
+        assert_eq!(default, m4);
+        assert_ne!(default, m7);
+        assert_eq!(
+            emit("bad", Some("cortex-m33")).unwrap_err(),
+            "unknown target CPU 'cortex-m33'"
         );
     }
 

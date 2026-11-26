@@ -186,6 +186,8 @@ WASI_SYSROOT="$WASI_SDK/share/wasi-sysroot"
 WASI_TARGET=wasm32-wasip1
 ARM_GCC="$ARM_GNU_BIN/arm-none-eabi-gcc"
 ARM_FLAGS=(-mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs)
+# The Cortex-M7 (OWL3) link of a `-mcpu=cortex-m7` object: OwlProgram's PLATFORM=OWL3 flags.
+ARM_M7_FLAGS=(-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs)
 
 SRC="$ROOT"
 HARNESS="$ROOT/harness"
@@ -325,6 +327,20 @@ build_candidates () {
   f64=$(llvm-objdump -d "$BUILD/pdlang_render_arm.o" | grep -c '\.f64' || true)
   [ "$f64" = "0" ] || fail "arm object has $f64 .f64 instructions (FPv4-SP-D16 has none)"
   echo "arm: link OK, .f64 count = $f64"
+
+  # The public driver's object has the persistent-state ABI: linked with the ctx shim.
+  say "emit + hard-float link ARM Cortex-M7 (pdlang -c --target=thumbv7em-none-eabihf -mcpu=cortex-m7 test-osc.pd -fcompat=hvcc)"
+  "$BIN" -c --target=thumbv7em-none-eabihf -mcpu=cortex-m7 -fcompat=hvcc "$PATCH" -o "$BUILD/pdlang_ctx_arm_m7.o" \
+    || fail "arm cortex-m7 emit failed"
+  "$ARM_GCC" "${ARM_M7_FLAGS[@]}" -o "$BUILD/pdlang_ctx_arm_m7.elf" \
+    "$HARNESS/pdlang_ctx_shim.c" "$BUILD/pdlang_ctx_arm_m7.o" -lm \
+    || fail "arm cortex-m7 hard-float link failed"
+  # llvm-objdump decodes FPv5 only when told the CPU (without it a VFP instruction is <unknown>).
+  local unknown
+  unknown=$(llvm-objdump -d --triple=thumbv7em-none-eabihf --mcpu=cortex-m7 "$BUILD/pdlang_ctx_arm_m7.o" \
+    | grep -c '<unknown>' || true)
+  [ "$unknown" = "0" ] || fail "arm cortex-m7 object has $unknown instructions the M7 does not decode"
+  echo "arm cortex-m7: link OK"
 
   # The candidates above run the IR mid-end (-O2, the default). The committed refs pin the
   # lowering's IR, so ref_cmps compares -O0 emits of the same patch, written to $BUILD/O0/.
