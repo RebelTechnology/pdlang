@@ -272,7 +272,7 @@ impl Walk {
 }
 
 /// Every unit the tree `sig` reads, by node.
-fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
+pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
     if let Signal::UnitOut(node, _) = sig {
         out.push(*node);
         return;

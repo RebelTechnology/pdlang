@@ -2149,6 +2149,9 @@ vanobj_pd () {
 #   p321  I04L's fft-analysis (`harness/testdata/regionctl-cycle295/fftprobes`): a `tabsend~` in a plain sub-canvas of a
 #         region with `rfft~` / `rifft~`, its `tabreceive~` before it (the ring), beside a Hann `tabwrite~` set at load,
 #         at `block~` 1024 4, 512 1, 1024 1, 2048 4, 256 1, 512 2, 1024 2 and 2048 2
+#   p323  I05L's fft-analysis without its gain (the same fftprobes dir): two `tabreceive~` windows around `rfft~ ->
+#         rifft~` in a region whose Hann `tabwrite~` (a sub-canvas created after it) Pd runs first, at `block~` 1024 4,
+#         512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2 and 2048 2
 BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes $HARNESS/testdata/blockunit-cycle280/probes $HARNESS/testdata/regionctl-cycle295/fftprobes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"

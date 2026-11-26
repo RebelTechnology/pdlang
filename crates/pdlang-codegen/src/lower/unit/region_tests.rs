@@ -1255,10 +1255,50 @@ fn a_region_tabreceive_over_a_written_table_sees_the_table_as_the_tick_started()
     }
 }
 
+/// The writer created after the carrier: Pd runs it before the region, whose copy then holds the writer's stores of the
+/// tick it runs in (measured against libpd: the run at tick 96, the writer's first tick, already shows the first 64
+/// points, docs/DESIGN-block-unit.md BT5b4b). The writer is the early writer of a cut tick beside the region unit: its
+/// input and stores are segment 0, which commits them before the region's call.
 #[test]
-fn a_region_receiver_sorted_after_its_writer_or_over_a_short_table_is_refused_by_name() {
+fn a_region_receiver_sorted_after_its_writer_sees_the_ticks_writes() {
+    let len = 200usize;
+    let pts = tab_points(len);
     for mode in MODES {
-        let e = refusal(&written_region(true, 200), mode);
+        let frames = 64 * 104;
+        let (l, r) = render(&written_region(true, len), mode, frames);
+        for (g, v) in l.iter().enumerate() {
+            let (t, s) = (2 * (g / 128), g % 128);
+            let table = if t >= 98 || (t == 96 && s < 64) {
+                (s % 64) as f32 / 64.0
+            } else {
+                pts[s]
+            };
+            let x = if g >= 64 { 1.0f32 } else { 0.0 };
+            assert_eq!(
+                v.to_bits(),
+                (x * table).to_bits(),
+                "{:?} frame {} (run tick {}, window sample {}): {} vs {}",
+                mode,
+                g,
+                t,
+                s,
+                v,
+                x * table
+            );
+        }
+        assert_eq!(l, r);
+    }
+}
+
+#[test]
+fn a_region_receiver_over_a_short_table_or_on_both_sides_of_its_writer_is_refused_by_name() {
+    for mode in MODES {
+        // A root `tabreceive~` created after the writer's boxes (sorted before the writer) beside the region's (after it).
+        let both = written_region(true, 200).replace(
+            "#X obj 10 130 dac~;\n",
+            "#X obj 10 130 dac~;\n#X obj 10 140 tabreceive~ tt;\n",
+        ) + "#X connect 7 0 6 0;\n";
+        let e = refusal(&both, mode);
         assert!(
             e.contains("`tabwrite~`") && e.contains("Pd runs the writer before its reader"),
             "{:?}: {}",
