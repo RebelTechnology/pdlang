@@ -509,6 +509,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
         // the default outlet N -> outlet N; an unconnected right inlet (hvcc: "The
         // right inlet of select/route is not supported. It will not do anything.").
         "sel" | "select" | "route" => {
+            // On the compile path a box with no argument reaches here in hvcc mode only: the pd modes' front end
+            // writes in Pd's `0` first (`desugar::PD_BARE_CONTROL`).
             if n.args.is_empty() {
                 return Err(cerr(
                     n,
@@ -568,6 +570,8 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
         // PdUnpackObject.to_hv: for i in reversed(range(N)): slice i 1 (inlet ->
         // slice_i, slice_i -> outlet i), so the inlet fans out to slice N-1 first.
         "unpack" => {
+            // On the compile path hvcc mode only: the pd modes' front end writes in Pd's `0 0` first
+            // (`desugar::PD_BARE_CONTROL`).
             if n.args.is_empty() {
                 return Err(cerr(
                     n,

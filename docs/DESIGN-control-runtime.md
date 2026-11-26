@@ -411,8 +411,9 @@ refused; it is measured for twenty-one, which are lifted:
 - **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
   `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots, `list append` / `prepend` /
   `split` / `trim` / `length`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a
-  symbol case or with no argument, a `pack` / `unpack` with a symbol or pointer slot, and a `list` with a symbol creation argument
-  or, in hvcc mode, any creation argument, stay refused with their old text). One of them whose output
+  symbol case or, in hvcc mode, with no argument, a `pack` / `unpack` with a symbol or pointer slot, and a `list` with a symbol
+  creation argument or, in hvcc mode, any creation argument, stay refused with their old text; in the pd modes a bare `sel` /
+  `select` / `route` is `<class> 0` and a bare `unpack` is `unpack 0 0`, below). One of them whose output
   reaches a signal object (`sig~`, `osc~`, a `*~` / binop right inlet) is lowered on the static schedule in all
   three modes: the chain is folded at the loadbang instant like a control binop's, and the signal object takes the constants. A
   patch with a timing class (`del`, `metro`, ...) keeps the classes refused: the timed path is not lifted. A lifted object is
@@ -436,6 +437,12 @@ refused; it is measured for twenty-one, which are lifted:
   patch keeps its old text): a bang, a list or a symbol into `sel` / `select` / `moses` (Pd has no method for them), a list or a
   symbol into `spigot`, a symbol into `route`, a non-float into a right inlet, and in the pd modes a message into the right inlet of
   a `sel` / `route` with several cases (Pd's has none). Unit tests: `simflow_cycle286_tests.rs`.
+  A `sel` / `select` / `route` with no argument (probes p330, `harness/testdata/noargs-cycle302`): in the pd modes it is the box
+  Pd's `select_new` / `route_new` make, one case over the float 0 with its float right inlet (x_connective.c; Pd posts
+  nothing): the front end writes in the argument `0` (`PD_BARE_CONTROL`, `desugar.rs`, before every other rewrite), so every
+  route lowers it as `sel 0` / `route 0`. hvcc mode keeps hvcc's refusal ("At least one argument is required."). A known gap,
+  of `route 0` as much as of a bare `route`: on the pd-mode run-time queue a message into a one-case `route`'s right inlet does
+  nothing (the static schedule sets the case, as Pd does). Unit tests: `desugar/noarg_tests.rs`.
   `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap` (probes p302 / p303): the schedule
   computes each value at compile time, in the pd modes as Pd's x_acoustics.c does (double, the image's glibc `exp` / `log`, then a
   float: `ops::pd_acoustic`, the same primitive the run-time queue runs; `mtof` gives 0 at or below -1500 and clamps above 1499,
@@ -461,7 +468,9 @@ refused; it is measured for twenty-one, which are lifted:
   spreads it over the object's inlets: `220 0.25` into `osc~` sets its phase; a `sig~` is refused too, since the pd modes put a
   `sig~` of their own in front of a message-fed signal inlet). hvcc mode keeps hvcc's element-0 read of such a list (rows
   p314s .. p314u, `hvprobes/`). A `pack` / `unpack` with an `s` / `symbol` / `p` slot stays refused with its old text; `[unpack]`
-  with no argument keeps the expansion's refusal (hvcc's "Unpack requires at least one argument."). Unit tests:
+  with no argument is Pd's `unpack 0 0` in the pd modes (`unpack_new`: two float outlets; the front end writes the arguments in,
+  `PD_BARE_CONTROL`, probes p330) and keeps the expansion's refusal in hvcc mode (hvcc's "Unpack requires at least one
+  argument."). Unit tests:
   `simpack_cycle292_tests.rs`.
   `list append` / `prepend` / `split` / `trim` / `length` on floats (probes p316): in the pd modes the float creation arguments are
   used as Pd's x_list.c does (`list append 7` / `list prepend 1 2` start with that stored list, `list split 2` with that point, and

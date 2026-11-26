@@ -199,7 +199,8 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 /// `else/knob` is renamed in every mode, `else/popmenu` in hvcc mode only (in libpd / pdlang mode it is ELSE's
 /// compiled object and keeps its own refusal, [`GUI_HVCC_ONLY`]). Renamed before every other rewrite; a patch
 /// without one is returned unchanged. In libpd / pdlang mode the result then goes through [`pd_class_aliases`]
-/// (vanilla Pd's class aliases and the bare iemgui boxes); hvcc mode is unchanged.
+/// (vanilla Pd's class aliases, the bare iemgui boxes and the bare `sel` / `select` / `route` / `unpack`); hvcc mode
+/// is unchanged.
 pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     let p = else_knob_rename(patch);
     if patch.compat.follows_pd() {
@@ -317,6 +318,17 @@ pub(crate) const PD_BARE_IEMGUI: &[(&str, &str)] = &[
     ),
 ];
 
+/// The creation arguments a control box with none stands for in libpd / pdlang mode (Pd 0.56-5, src/x_connective.c):
+/// `select_new` (:456-464) and `route_new` (:648-659) make a box with no argument a one-case box over the float 0 (its
+/// float right inlet sets the compared value), and `unpack_new` (:879-891) makes a bare `unpack` two float outlets.
+/// Pd posts nothing for any of them. hvcc mode keeps hvcc's refusal of each (`expand.rs`).
+pub(crate) const PD_BARE_CONTROL: &[(&str, &str)] = &[
+    ("sel", "0"),
+    ("select", "0"),
+    ("route", "0"),
+    ("unpack", "0 0"),
+];
+
 /// The refusal of an `hdl` / `vdl` box in libpd / pdlang mode.
 pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, src/g_radio.c: a radio with `x_compat` \
      set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / \
@@ -324,7 +336,8 @@ pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, 
 
 /// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
 /// iemgui box with no creation arguments (`tgl` `hsl` `vsl` `nbx` `hradio` `vradio`, after the renaming) takes the
-/// record of Pd's defaults ([`PD_BARE_IEMGUI`]), so every later rewrite sees the box Pd creates. A patch without one is
+/// record of Pd's defaults ([`PD_BARE_IEMGUI`]), and a `sel` / `select` / `route` / `unpack` with none takes the
+/// arguments Pd gives it ([`PD_BARE_CONTROL`]), so every later rewrite sees the box Pd creates. A patch without one is
 /// returned unchanged.
 pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
     // `samplerate~` is a control object: renamed before any pass takes its `~` for a signal object, with the
@@ -347,6 +360,7 @@ pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
         }
         PD_BARE_IEMGUI
             .iter()
+            .chain(PD_BARE_CONTROL)
             .find(|(c, _)| *c == name)
             .map(|(_, r)| *r)
     };
@@ -2886,7 +2900,8 @@ pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
 const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim", "length"];
 
 /// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
-/// symbol case (and Pd's no-argument default case 0, which hvcc refuses) keeps its refusal. A `pack` / `unpack`
+/// symbol case (and, in hvcc mode, a box with none, which hvcc refuses; the pd modes have written in Pd's case 0 by
+/// then, [`PD_BARE_CONTROL`]) keeps its refusal. A `pack` / `unpack`
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
 /// symbol or pointer slot keeps its refusal. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
 /// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
@@ -3059,3 +3074,7 @@ mod hostfed_gui_tests;
 #[cfg(test)]
 #[path = "desugar/neverfire_tests.rs"]
 mod neverfire_tests;
+
+#[cfg(test)]
+#[path = "desugar/noarg_tests.rs"]
+mod noarg_tests;
