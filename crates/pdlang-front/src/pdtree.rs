@@ -48,6 +48,12 @@
 use crate::pdlex::{self, Diag, Kind, Pos, Severity, Token};
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
+/// Where the lowering's nodes are in the user's files.
+mod places;
+use places::Origin;
+pub use places::{InstanceAt, Place};
+use std::rc::Rc;
+
 /// Index into [`PdFile::canvases`] (0 = the root).
 pub type CanvasId = usize;
 
@@ -934,6 +940,10 @@ pub struct LoadInfo {
     /// reported only when nothing else refuses the patch first (`compile::build` checks them after the lowering), so
     /// every diagnostic hvcc mode gave before for such a patch is unchanged.
     pub hvcc_refusals: Vec<String>,
+    /// The box of every `#X obj` node of the loaded patch, by node index: its file, line and column, box text,
+    /// canvas position, sub-patch path and abstraction instance chain (the driver places a lowering message
+    /// naming the node there). A node whose box is not found has none.
+    pub places: std::collections::BTreeMap<usize, Place>,
 }
 
 /// Classes whose `$` args are NOT resolved in the ROOT file in hvcc mode (the pre-S6 refusal stays): a signal
@@ -1080,7 +1090,7 @@ fn load_with(
     } else {
         std::borrow::Cow::Borrowed(text)
     };
-    let root = PdFile::parse_for(path, text, builtin_first);
+    let root = Rc::new(PdFile::parse_for(path, text, builtin_first));
     let mut base = root
         .to_patch_ties(PRODUCTION, builtin_first)
         .map_err(LoadError::Parse)?;
@@ -1109,15 +1119,27 @@ fn load_with(
         argdep: None,
         first_abs: None,
         builtin_first,
+        chain: Rc::new(Vec::new()),
     };
-    let virt = ex.expand(&root, &[], true);
+    // the user-file record each record of the inlined text came from, by its offset there
+    let mut origins: Vec<(usize, Origin)> = Vec::new();
+    let virt = ex.expand(&root, &[], true, &mut origins);
     if !ex.errs.is_empty() {
         return Err(LoadError::Refused(ex.errs));
     }
     if virt.is_none() {
+        let none = Rc::new(Vec::new());
+        ex.info.places = places::build(&base, &root, |ri| {
+            Some(Origin {
+                file: root.clone(),
+                rec: ri,
+                chain: none.clone(),
+            })
+        });
         return Ok((base, ex.info));
     }
     let virt = virt.expect("changed");
+    let by_offset: std::collections::HashMap<usize, Origin> = origins.into_iter().collect();
     let vf = PdFile::parse_for(path, &virt, builtin_first);
     let mut patch = if ex.info.instances > 0 {
         match legacy::flattened_with_arrays(&vf, PRODUCTION, builtin_first) {
@@ -1149,6 +1171,9 @@ fn load_with(
     };
     // Cycle 50: the `#X array` records of the `$`-resolved file ([A16], [P3]).
     patch.arrays = array_decls(&vf);
+    ex.info.places = places::build(&patch, &vf, |ri| {
+        by_offset.get(&vf.records[ri].start.offset).cloned()
+    });
     Ok((patch, ex.info))
 }
 
@@ -2046,6 +2071,8 @@ struct Expander {
     /// Cycle 145: `libpd` / `pdlang` mode's lookup ([`load_patch_file_mode`]): a name vanilla Pd creates is
     /// the built-in class, never a `NAME.pd`.
     builtin_first: bool,
+    /// The abstraction boxes of the instance being expanded, from the root file down ([`Origin::chain`]).
+    chain: Rc<Vec<InstanceAt>>,
 }
 
 impl Expander {
@@ -2089,8 +2116,15 @@ impl Expander {
     }
 
     /// The `$`-resolved, inlined text of `f` (`None` when nothing changes). `args` are the
-    /// instance's resolved creation args (empty for the root); `$0` is taken here.
-    fn expand(&mut self, f: &PdFile, args: &[String], is_root: bool) -> Option<String> {
+    /// instance's resolved creation args (empty for the root); `$0` is taken here. `origins` gets, for every record
+    /// of the text (changed or not), its offset there and the record of the user's file it came from.
+    fn expand(
+        &mut self,
+        f: &Rc<PdFile>,
+        args: &[String],
+        is_root: bool,
+        origins: &mut Vec<(usize, Origin)>,
+    ) -> Option<String> {
         self.counter += 1;
         let zero = self.counter;
         let mut vals = vec![zero.to_string()];
@@ -2266,7 +2300,7 @@ impl Expander {
                     }
                 }
             }
-            let mut inlined: Option<String> = None;
+            let mut inlined: Option<(String, Vec<(usize, Origin)>)> = None;
             if sel == Some("obj") && r.atoms.len() > 4 && r.role == Role::Plain {
                 let class = text_of(4, &new_raw).replace("\\ ", " ");
                 // hvcc's call-stack guard ([A20]) never fires in the pinned hvcc: PdGraph.__init__
@@ -2307,10 +2341,10 @@ impl Expander {
                             self.check_fallthrough(f, r.start, &class, fall);
                         }
                     }
-                    inlined = self.instance(f, r, &file, &class, &new_raw);
+                    inlined = self.instance(f, ri, &file, &class, &new_raw);
                     if inlined.is_none() {
                         // refused (errs) — keep going to report every problem
-                        inlined = Some(String::new());
+                        inlined = Some((String::new(), Vec::new()));
                     }
                 } else if let Some((cost, argdep, fall)) = hvcc_lib_cost(&class) {
                     self.counter += cost;
@@ -2327,11 +2361,21 @@ impl Expander {
                 }
             }
             match inlined {
-                Some(t) => {
+                Some((t, inner)) => {
                     changed = true;
+                    let at = out.len();
+                    origins.extend(inner.into_iter().map(|(o, x)| (at + o, x)));
                     out.push_str(&t);
                 }
                 None => {
+                    origins.push((
+                        out.len(),
+                        Origin {
+                            file: f.clone(),
+                            rec: ri,
+                            chain: self.chain.clone(),
+                        },
+                    ));
                     if new_raw.iter().any(Option::is_some) {
                         changed = true;
                         let base = r.start.offset;
@@ -2394,15 +2438,17 @@ impl Expander {
     }
 
     /// Inline one user-abstraction instance: `#N canvas` (its header) + its resolved records +
-    /// `#X restore x y pd`. `None` when refused (errors recorded).
+    /// `#X restore x y pd`, with the origin of each of its records ([`Expander::expand`]; the restore's is the box,
+    /// record `ri` of `f`). `None` when refused (errors recorded).
     fn instance(
         &mut self,
-        f: &PdFile,
-        r: &Rec,
+        f: &Rc<PdFile>,
+        ri: usize,
         file: &std::path::Path,
         class: &str,
         new_raw: &[Option<String>],
-    ) -> Option<String> {
+    ) -> Option<(String, Vec<(usize, Origin)>)> {
+        let r = &f.records[ri];
         let src = f.src.as_bytes();
         let fname = file.display().to_string();
         if let Some(name) = self.argdep.clone() {
@@ -2438,7 +2484,7 @@ impl Expander {
         } else {
             text
         };
-        let af = PdFile::parse_for(&fname, &text, self.builtin_first);
+        let af = Rc::new(PdFile::parse_for(&fname, &text, self.builtin_first));
         // Cycle 166 (B57): in a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.
         let es: Vec<String> = af
             .errors()
@@ -2491,13 +2537,35 @@ impl Expander {
         }
         self.info.dollar_zeros.push(self.counter + 1);
         self.stack.push(canon(file));
-        let body = self.expand(&af, &args, false);
+        let outer = self.chain.clone();
+        let mut chain = outer.as_ref().clone();
+        if let Some(t) = r.atoms.get(4) {
+            chain.push(InstanceAt {
+                text: places::box_text(f, ri),
+                file: f.path.clone(),
+                line: t.start.line,
+                col: t.start.col,
+            });
+        }
+        self.chain = Rc::new(chain);
+        let mut origins = Vec::new();
+        let body = self.expand(&af, &args, false, &mut origins);
+        self.chain = outer.clone();
         self.stack.pop();
+        // An unchanged body is its records joined as `expand` writes them: `origins` holds for it too.
         let body_text = body.unwrap_or_else(|| {
             (0..af.records.len())
                 .map(|i| format!("{};\n", af.raw(i)))
                 .collect()
         });
+        origins.push((
+            body_text.len(),
+            Origin {
+                file: f.clone(),
+                rec: ri,
+                chain: outer,
+            },
+        ));
         let x = r
             .atoms
             .get(2)
@@ -2508,7 +2576,10 @@ impl Expander {
             .get(3)
             .map(|t| t.raw(src).into_owned())
             .unwrap_or_default();
-        Some(format!("{}#X restore {} {} pd;\n", body_text, x, y))
+        Some((
+            format!("{}#X restore {} {} pd;\n", body_text, x, y),
+            origins,
+        ))
     }
 }
 

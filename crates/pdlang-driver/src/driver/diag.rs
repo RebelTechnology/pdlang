@@ -12,9 +12,12 @@
 //! error. The lowering's own messages (`lower` / `control`) are rewritten here: the stage prefix is
 //! dropped, `node N` becomes `object N` where the number is the box's ordinal in the file, and a
 //! position is attached where the message names a box or a connection of the root canvas
-//! unambiguously (docs/CLI.md, "Positions").
+//! unambiguously. In a patch with sub-patches or abstractions a message naming a box is placed at the box
+//! the loader found for its node, in the file holding it (an abstraction's own file), with notes giving
+//! its canvas position, sub-patch path and abstraction instances (docs/CLI.md, "Positions").
 
-use pdlang_front::pdtree::PdFile;
+use pdlang_front::pdtree::{PdFile, Place};
+use std::collections::BTreeMap;
 
 /// The longest line the driver prints (the DevX suite's `diagnostic_lines_le_200_chars`).
 pub(crate) const MAX_LINE: usize = 200;
@@ -227,6 +230,102 @@ pub(crate) struct Where<'a> {
     pub(crate) tree: &'a PdFile,
     /// Root-canvas ordinals are the lowering's node numbers (no sub-patch box, no abstraction).
     pub(crate) flat: bool,
+    /// The box of each node of the loaded patch, in whichever file and canvas it is ([`LoadInfo::places`]).
+    ///
+    /// [`LoadInfo::places`]: pdlang_front::pdtree::LoadInfo::places
+    pub(crate) places: &'a BTreeMap<usize, Place>,
+}
+
+/// The class a message names node `n` with: the word before `(node n)` (backticks dropped).
+fn class_named(msg: &str, n: usize) -> Option<&str> {
+    let i = msg.find(&format!("(node {})", n))?;
+    msg[..i]
+        .trim_end()
+        .rsplit(char::is_whitespace)
+        .next()
+        .map(|w| w.trim_matches('`'))
+        .filter(|w| !w.is_empty())
+}
+
+/// `node N` -> `object M` for every node number with a place, `M` its box's ordinal in its canvas; any other
+/// `node N` is left as it is.
+fn objects_for_places(msg: &str, places: &BTreeMap<usize, Place>) -> String {
+    let mut out = String::new();
+    let mut rest = msg;
+    while let Some(i) = rest.find("node ") {
+        let (head, tail) = rest.split_at(i);
+        out.push_str(head);
+        let after = &tail[5..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        match digits.parse::<usize>().ok().and_then(|n| places.get(&n)) {
+            Some(p) => {
+                out.push_str(&format!("object {}", p.ordinal));
+                rest = &after[digits.len()..];
+            }
+            None => {
+                out.push_str("node ");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `d` at the class atom of box `p`, in the box's own file (its line echoed).
+fn at_place(mut d: Diagnostic, w: &Where, p: &Place) -> Diagnostic {
+    d.file = p.file.clone();
+    d.pos = Some((p.line, p.col));
+    d.source_line = if p.file == w.file {
+        w.tree.source_line(p.line).map(str::to_string)
+    } else {
+        p.source_line.clone()
+    };
+    d
+}
+
+/// ` in the sub-patch [pd a] / [pd b]` for a box of a sub-patch, nothing for a box of a file's root canvas.
+fn in_canvas(p: &Place) -> String {
+    if p.canvas_path.is_empty() {
+        return String::new();
+    }
+    let path: Vec<String> = p.canvas_path.iter().map(|c| format!("[{}]", c)).collect();
+    format!(" in the sub-patch {}", path.join(" / "))
+}
+
+/// The abstraction instances a box is inside, from the root file down: `in the abstraction instance [a] at
+/// main.pd:3:14` (`None` for a box of the root file).
+fn instance_note(p: &Place) -> Option<String> {
+    if p.instances.is_empty() {
+        return None;
+    }
+    let chain: Vec<String> = p
+        .instances
+        .iter()
+        .map(|i| format!("[{}] at {}:{}:{}", i.text, i.file, i.line, i.col))
+        .collect();
+    Some(format!(
+        "in the abstraction instance{} {}",
+        if chain.len() > 1 { "s" } else { "" },
+        chain.join(" / ")
+    ))
+}
+
+/// The notes under a diagnostic on box `p`: the box text, its canvas position and sub-patch path, then the
+/// abstraction instances it is inside.
+fn box_notes(mut d: Diagnostic, p: &Place) -> Diagnostic {
+    d = d.note(format!(
+        "object {} is [{}] at canvas position ({}, {}){}",
+        p.ordinal,
+        p.text,
+        p.x,
+        p.y,
+        in_canvas(p)
+    ));
+    if let Some(n) = instance_note(p) {
+        d = d.note(n);
+    }
+    d
 }
 
 /// The first `` `X` `` or `X (node N)` class named in `msg`.
@@ -297,6 +396,19 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                 it.x.unwrap_or(0.0),
                 it.y.unwrap_or(0.0),
             ));
+        } else if let Some(p) = w.places.values().find(|p| p.class == cls) {
+            // none in the root canvas: the first box of the class in a sub-patch or an abstraction
+            d = at_place(d, w, p);
+            d = d.note(format!(
+                "object {} at canvas position ({}, {}){}",
+                p.ordinal,
+                p.x,
+                p.y,
+                in_canvas(p)
+            ));
+            if let Some(n) = instance_note(p) {
+                d = d.note(n);
+            }
         }
         d = d.note("see docs/OBJECTS.md for the objects pdlang compiles");
         return d;
@@ -369,6 +481,34 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
                 }
             }
         }
+    } else if let Some(&n) = nodes.first() {
+        // A patch with sub-patches or abstractions: the box the message starts with, wherever it is, when the
+        // loader found it and its class is the one the message names (an inserted node has no place).
+        let named = first.split(" (node").next().unwrap_or("").trim_matches('`');
+        if let Some(p) = w.places.get(&n).filter(|p| p.class == named) {
+            d.message = objects_for_places(first, w.places);
+            d = at_place(d, w, p);
+            if let Some(l) = expr_loc {
+                if let Some(&(line, col)) = p.args_at.get(l.atom) {
+                    d.pos = Some((line, col + l.off as u32));
+                    if line != p.line {
+                        // an argument on a later line of the box: that line, when it is the root file's
+                        d.source_line = (p.file == w.file)
+                            .then(|| w.tree.source_line(line).map(str::to_string))
+                            .flatten();
+                    }
+                }
+            }
+            if first.ends_with("arg is not a number") {
+                if let Some(a) = p.args.iter().find(|a| a.parse::<f64>().is_err()) {
+                    d = d.note(format!(
+                        "'{}' is not a number; this argument must be a number",
+                        a
+                    ));
+                }
+            }
+            return box_notes(d, p);
+        }
     }
     // Anything else: the message as it is, with the file name.
     d.message = first.to_string();
@@ -393,8 +533,11 @@ fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
 /// A compile warning as a diagnostic: `error` severity when `as_error` (`-Werror`). The flag is clang's
 /// `[-W<name>]` / `[-Werror,-W<name>]`, the code the warning's name. A load warning (`<file>:<l>:<c>: ...`) is at
 /// that place of that file (its line echoed); a lowering warning loses its `control: ` stage prefix, as an error
-/// does, and is at its box where the box is placed unambiguously (a flat root canvas whose object with the
-/// warning's node number is of the class the text names first), with `node N` read `object N`.
+/// does, and is at its box where the box is placed unambiguously, with `node N` read `object M` (`M` the box's
+/// ordinal in its canvas): in a flat root canvas, the object with the warning's node number when it is of the class
+/// the text names first; in any other patch, the loader's box of the node ([`Where::places`]) when it is of the
+/// class the text names the node with (or names first), in its own file, with notes giving its sub-patch path and
+/// abstraction instances when it is not a box of the root file's root canvas.
 pub(crate) fn from_warning(
     w: &pdlang_control::control::Warning,
     at: &Where,
@@ -424,6 +567,20 @@ pub(crate) fn from_warning(
     }
     let msg = w.text.strip_prefix("control: ").unwrap_or(&w.text);
     d.message = msg.to_string();
+    if let (false, Some(n)) = (at.flat, w.node) {
+        // A patch with sub-patches or abstractions: the box, when its class is the one the text names the node
+        // with (or names first); a box of a sub-patch or an abstraction gets the notes that say where it is.
+        if let Some(p) = at.places.get(&n).filter(|p| {
+            class_named(msg, n) == Some(p.class.as_str())
+                || captures(msg, "`", "`").as_deref() == Some(p.class.as_str())
+        }) {
+            d.message = objects_for_places(msg, at.places);
+            d = at_place(d, at, p);
+            if !(p.canvas_path.is_empty() && p.instances.is_empty()) {
+                d = box_notes(d, p);
+            }
+        }
+    }
     if let (true, Some(n)) = (at.flat, w.node) {
         let named = captures(msg, "`", "`");
         if let Some(it) = at.tree.root_item(n) {
@@ -543,6 +700,7 @@ mod tests {
             file: "p.pd",
             tree: &t,
             flat: true,
+            places: &BTreeMap::new(),
         };
         // `loop~` is a class pdlang knows and does not lower, in every mode.
         let x = from_lowering(
@@ -570,6 +728,7 @@ mod tests {
             file: "p.pd",
             tree: &t,
             flat: true,
+            places: &BTreeMap::new(),
         };
         let x = from_lowering(
             "dac~ (node 1) has 2 inlet(s) but node 0 connects to inlet 5",
@@ -594,6 +753,7 @@ mod tests {
             file: "p.pd",
             tree: &t,
             flat: true,
+            places: &BTreeMap::new(),
         };
         let x = from_lowering("lop~ (node 1) cutoff arg is not a number", &w);
         assert_eq!(x.pos, Some((3, 14)));
@@ -611,6 +771,7 @@ mod tests {
             file: "p.pd",
             tree: &t,
             flat: true,
+            places: &BTreeMap::new(),
         };
         let p = pdlang_front::pdtree::parse_patch_file("p.pd", src).unwrap();
         let e = pdlang_control::control::ControlPlan::build(&p).unwrap_err();
@@ -631,6 +792,7 @@ mod tests {
             file: "p.pd",
             tree: &t2,
             flat: true,
+            places: &BTreeMap::new(),
         };
         let mut p2 = pdlang_front::pdtree::parse_patch_file("p.pd", &src2).unwrap();
         // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it (cycle 140).
@@ -654,6 +816,7 @@ mod tests {
             file: "p.pd",
             tree: &t,
             flat: false,
+            places: &BTreeMap::new(),
         };
         let x = from_lowering("control: a thing went wrong\nsecond line", &w);
         assert_eq!(x.pos, None);

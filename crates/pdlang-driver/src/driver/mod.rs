@@ -535,6 +535,8 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     // ordinals, as the check saw them.
     let mut load_warnings: Vec<Warning> = Vec::new();
     let mut instances = 0;
+    // The box of each node, wherever it is (sub-patches, abstractions).
+    let mut places = std::collections::BTreeMap::new();
     // The `dropped-unknown-class` warnings of the check (an unconnected box of an unknown class).
     let mut dropped_unknown: Vec<Diagnostic> = Vec::new();
     // Between the load and the build: unknown classes and signals into control inlets.
@@ -545,6 +547,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             .map(|l| Warning::from_load_line(l))
             .collect();
         instances = info.instances;
+        places = info.places.clone();
         let user = user_classes(info);
         let ext = if o.compat.follows_pd() {
             pdlang_control::control::ext_class_names()
@@ -580,6 +583,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
         file: &o.input,
         tree: &tree,
         flat: tree.root_is_flat() && instances == 0,
+        places: &places,
     };
     // Every warning first, in the order it was raised, then the error if there is one: one report.
     let mut ds: Vec<Diagnostic> = Vec::new();
