@@ -1,6 +1,7 @@
 //! Run-time queue diagnostics, host events and the MIDI input / output objects.
 
 use super::params::extern_decl;
+use super::samplerate::PD_SAMPLERATE;
 use super::warn::{self, Warning};
 use super::{
     bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg, qbus_name,
@@ -274,51 +275,247 @@ fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
     })
 }
 
+/// The classes with no effect but their outlets that send only when a message reaches them: a chain of them is a
+/// display chain when its output reaches nothing else (`desugar/neverfire.rs`), and dead when all it gets comes from
+/// dead boxes (there and [`without_unexposed_recvs`]).
+pub(in crate::control) const PURE: &[&str] = &[
+    "f",
+    "float",
+    "i",
+    "int",
+    "t",
+    "trigger",
+    "b",
+    "bang",
+    "symbol",
+    "list",
+    "sel",
+    "select",
+    "route",
+    "spigot",
+    "moses",
+    "change",
+    "swap",
+    "pack",
+    "unpack",
+    "makefilename",
+    "+",
+    "-",
+    "*",
+    "/",
+    "pow",
+    "max",
+    "min",
+    "==",
+    "!=",
+    ">",
+    "<",
+    ">=",
+    "<=",
+    "&&",
+    "||",
+    "&",
+    "|",
+    "<<",
+    ">>",
+    "%",
+    "mod",
+    "div",
+    "abs",
+    "sqrt",
+    "exp",
+    "log",
+    "wrap",
+    "clip",
+    "mtof",
+    "ftom",
+    "dbtorms",
+    "rmstodb",
+    "powtodb",
+    "dbtopow",
+    "tabread",
+    "tabread4",
+    "delay",
+    "del",
+    "metro",
+    "pipe",
+    "line",
+    "timer",
+    "until",
+];
+
+/// The classes that act only when a message reaches them beyond [`PURE`]: dead when every input is dead, never part
+/// of a display chain (they print, send, set a value or query Pd). `samplerate~` outputs only on a bang
+/// (`src/d_ugen.c` `samplerate_tilde_bang`); the desugared patch spells it [`PD_SAMPLERATE`]. The file and table
+/// writers (`soundfiler`, `tabwrite`, ...) are not listed: they stay live and keep their own refusals; `tabwrite~` has
+/// its own rule in `desugar/neverfire.rs`.
+pub(in crate::control) const REACTIVE: &[&str] = &[
+    "print",
+    "s",
+    "send",
+    "v",
+    "value",
+    "pdcontrol",
+    "inlet",
+    "outlet",
+    "samplerate~",
+    PD_SAMPLERATE,
+];
+
+/// The table names of `p` (its `#X array` declarations and `table` boxes).
+fn table_names(p: &Patch) -> HashSet<String> {
+    let mut out: HashSet<String> = p
+        .arrays
+        .iter()
+        .filter_map(|a| a.name.split(' ').next().map(str::to_string))
+        .collect();
+    for n in p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "table")
+    {
+        if let Some(Arg::Sym(s)) = n.args.first() {
+            out.insert(s.clone());
+        }
+    }
+    out
+}
+
+/// May [`without_unexposed_recvs`] take `n` into an unexposed receive's chain when every connection into it comes from
+/// the chain: a control box of a [`PURE`] / [`REACTIVE`] class, a message box or an atom box with no receive name (an
+/// atom with one is fed by its bus as well). Never a signal box (a name ending in `~`: it computes whatever reaches it,
+/// and an inlet left unconnected takes its creation argument, as in Pd), nor a box that writes a table (a send, or a
+/// message box's `;` part, to a table name in `tables`).
+fn chain_box(n: &Node, tables: &HashSet<String>) -> bool {
+    match n.kind {
+        NodeKind::Object => {
+            let nm = n.name.as_str();
+            !nm.ends_with('~')
+                && nm != PD_SAMPLERATE
+                && (PURE.contains(&nm) || REACTIVE.contains(&nm))
+                && !(matches!(nm, "s" | "send")
+                    && matches!(n.args.first(), Some(Arg::Sym(s)) if tables.contains(s)))
+        }
+        NodeKind::Placeholder => match n.name.as_str() {
+            "msg" => {
+                split_msg(n).is_ok_and(|sp| sp.remote.iter().all(|(r, _)| !tables.contains(r)))
+            }
+            "floatatom" | "symbolatom" | "listbox" => n.body.get(5).is_some_and(|s| s == "-"),
+            _ => false,
+        },
+    }
+}
+
+/// The boxes of `p` that only the boxes of `start` feed, directly or through each other: the [`chain_box`] boxes
+/// reached from `start` that no live box reaches. A live box is any box outside `start` that is not a [`chain_box`]
+/// one, a [`chain_box`] box with no connection in (it stays as it is), and every box a live one is connected into. So a
+/// box with another, live input stays, and so does everything below it; a loop among the chain's boxes (a `[f]` /
+/// `[+ 1]` counter a dead `metro` drives) is taken, as nothing outside it ever starts it.
+fn fed_only_by(p: &Patch, start: &HashSet<usize>) -> HashSet<usize> {
+    let tables = table_names(p);
+    let cand: HashSet<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| !start.contains(&n.index) && chain_box(n, &tables))
+        .map(|n| n.index)
+        .collect();
+    let fed: HashSet<usize> = p.edges.iter().map(|e| e.dst_node).collect();
+    let mut live: HashSet<usize> = p
+        .nodes
+        .iter()
+        .map(|n| n.index)
+        .filter(|i| !start.contains(i) && (!cand.contains(i) || !fed.contains(i)))
+        .collect();
+    let mut reached: HashSet<usize> = start.clone();
+    loop {
+        let before = (live.len(), reached.len());
+        for e in &p.edges {
+            if cand.contains(&e.dst_node) {
+                if live.contains(&e.src_node) {
+                    live.insert(e.dst_node);
+                }
+                if reached.contains(&e.src_node) {
+                    reached.insert(e.dst_node);
+                }
+            }
+        }
+        if (live.len(), reached.len()) == before {
+            break;
+        }
+    }
+    cand.into_iter()
+        .filter(|i| reached.contains(i) && !live.contains(i))
+        .collect()
+}
+
 /// `patch` with every receive the build does not expose to the host and nothing in the patch sends to ([`unexposed_recvs`],
 /// judged on the patch as the control layer sees it, its GUIs' sends and receives generated) turned into a comment box (same
 /// index) with its outgoing connections removed, and one `unexposed-receive` warning per such name at its first receive box.
-/// Such a receive never fires, so removing it changes nothing the patch does; no route (the static schedule, the run-time
-/// queue, the signal lowering) sees it. With every receive exposed (the default) `patch` is returned unchanged with no warning.
+/// Such a receive never fires, and neither does a control box that only such receives feed, directly or through each
+/// other ([`fed_only_by`]): each of those becomes a comment too, with its connections in and out removed. A signal box
+/// below one stays with that inlet unconnected (it takes its creation argument, as in Pd: `[sig~ 3]` keeps 3), and so does
+/// a box with another input. A receive whose only senders were in such a chain (an `s`, a `;` part, a `list store`'s
+/// `send`) has none left and never fires either: it goes the same way, with its own warning, until no receive is left
+/// to take. Removing them changes nothing the patch does; no route (the static schedule, the run-time queue, the signal
+/// lowering) sees them. With every receive exposed (the default) `patch` is returned unchanged with no warning.
 pub fn without_unexposed_recvs(patch: &Patch) -> (Patch, Vec<Warning>) {
     if host_receives().is_none() {
         return (patch.clone(), Vec::new());
     }
-    let names: Vec<String> = unexposed_recvs(&super::desugar_gui(patch))
-        .into_iter()
-        .map(|(_, nm)| nm)
-        .collect();
     let mut out = patch.clone();
     let mut warnings = Vec::new();
-    for nm in &names {
-        let recvs: Vec<usize> = patch
-            .nodes
-            .iter()
-            .filter(|n| is_recv_obj(n) && bus_name(n).is_ok_and(|b| b == *nm))
-            .map(|n| n.index)
+    loop {
+        let names: Vec<String> = unexposed_recvs(&super::desugar_gui(&out))
+            .into_iter()
+            .map(|(_, nm)| nm)
             .collect();
-        if let Some(first) = recvs.first() {
-            let (cls, at) = recv_label(patch, *first);
-            warnings.push(Warning::new(
-                warn::UNEXPOSED_RECEIVE,
-                at.parse().ok(),
-                format!(
-                    "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never fires \
-                     (--host-receive={} to expose it)",
-                    cls, at, nm, nm
-                ),
-            ));
+        if names.is_empty() {
+            return (out, warnings);
         }
-        out.edges.retain(|e| !recvs.contains(&e.src_node));
-        // The box itself becomes a comment: no route sees a receive at all (the static schedule refuses a patch with a
-        // timing class and an unconnected receive with that receive's text instead of taking the queue).
-        for n in out.nodes.iter_mut().filter(|n| recvs.contains(&n.index)) {
+        let mut start: HashSet<usize> = HashSet::new();
+        for nm in &names {
+            let recvs: Vec<usize> = out
+                .nodes
+                .iter()
+                .filter(|n| is_recv_obj(n) && bus_name(n).is_ok_and(|b| b == *nm))
+                .map(|n| n.index)
+                .collect();
+            if let Some(first) = recvs.first() {
+                let (cls, at) = recv_label(&out, *first);
+                warnings.push(Warning::new(
+                    warn::UNEXPOSED_RECEIVE,
+                    at.parse().ok(),
+                    format!(
+                        "control: `{}` (node {}): receive '{}' has no sender and is not exposed to the host; it never \
+                         fires (--host-receive={} to expose it)",
+                        cls, at, nm, nm
+                    ),
+                ));
+            }
+            start.extend(recvs);
+        }
+        if start.is_empty() {
+            return (out, warnings);
+        }
+        // The chain below the receives never fires either: it goes with them, and a box it feeds that stays (a signal
+        // box) keeps that inlet unconnected.
+        let taken = fed_only_by(&out, &start);
+        out.edges
+            .retain(|e| !start.contains(&e.src_node) && !taken.contains(&e.src_node));
+        out.edges.retain(|e| !taken.contains(&e.dst_node));
+        // Each box becomes a comment: no route sees a receive at all (the static schedule refuses a patch with a timing
+        // class and an unconnected receive with that receive's text instead of taking the queue).
+        for n in out
+            .nodes
+            .iter_mut()
+            .filter(|n| start.contains(&n.index) || taken.contains(&n.index))
+        {
             n.kind = NodeKind::Placeholder;
             n.name = "text".to_string();
             n.args.clear();
             n.body.clear();
         }
     }
-    (out, warnings)
 }
 
 /// The names of every receive (`r` / `receive`, connected or not, extern or not, a GUI's generated one) of `p`: what a

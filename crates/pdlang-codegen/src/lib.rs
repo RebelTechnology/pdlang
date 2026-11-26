@@ -558,4 +558,48 @@ mod tests {
             "swapping freqs must change the IR (proves the freq is live in codegen)"
         );
     }
+
+    /// The public default (no receive exposed): `[r pin] -> [* 2] -> [osc~ 220] -> [dac~]` builds in every mode, and its
+    /// IR is the IR of the same patch with `r pin` and `* 2` written as comments: the chain only the unexposed receive
+    /// feeds never fires and goes with it, and `osc~` keeps its creation argument.
+    #[test]
+    fn an_unexposed_receives_chain_compiles_as_comments() {
+        const J3: &str = "#N canvas 0 0 600 400 10;\n#X obj 20 20 r pin;\n#X obj 20 60 * 2;\n#X obj 20 100 osc~ 220;\n\
+                          #X obj 20 180 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+        const COMMENTED: &str = "#N canvas 0 0 600 400 10;\n#X text 20 20 r pin;\n#X text 20 60 * 2;\n\
+                                 #X obj 20 100 osc~ 220;\n#X obj 20 180 dac~;\n#X connect 2 0 3 0;\n";
+        let ir = |text: &str, mode: pdparse::CompatMode| -> String {
+            let ctx = Context::create();
+            let req = compile::Request {
+                path: "punexposed_chain_test.pd",
+                text,
+                compat: mode,
+                random_seeds: None,
+                noise_seeds: None,
+                max_sr: 48000,
+                abi: compile::Abi::Ctx,
+                include: &[],
+                finite_math_only: false,
+                math_host: false,
+                precision: compile::Precision::Double,
+                sym_prefix: "",
+                text_line_cap: 64,
+                max_pending_messages: 256,
+                host_receives: Some(&[]),
+            };
+            let out = match compile::build(&ctx, &req, |_, _| -> Result<(), ()> { Ok(()) }) {
+                Ok((m, _)) => m.print_to_string().to_string(),
+                Err(compile::Failure::Lower(e, _)) => panic!("{:?}: refused: {}", mode, e),
+                Err(_) => panic!("{:?}: refused outside the lowering", mode),
+            };
+            out
+        };
+        for mode in [
+            pdparse::CompatMode::Hvcc,
+            pdparse::CompatMode::Libpd,
+            pdparse::CompatMode::Pdlang,
+        ] {
+            assert_eq!(ir(J3, mode), ir(COMMENTED, mode), "{:?}", mode);
+        }
+    }
 }

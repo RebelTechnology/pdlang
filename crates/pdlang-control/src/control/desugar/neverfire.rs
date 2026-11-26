@@ -39,7 +39,7 @@
 //! the patch without it builds on the static schedule (the run-time queue lowers `env~`). hvcc mode never comes here.
 
 use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
-use crate::control::samplerate::PD_SAMPLERATE;
+use crate::control::host::{PURE, REACTIVE};
 use crate::control::warn;
 
 /// The classes that never send on a headless device, whatever reaches them.
@@ -58,95 +58,9 @@ const IEM_INIT_RECEIVE: &[(&str, usize, usize)] = &[
     ("vradio", 2, 5),
 ];
 
-/// The classes with no effect but their outlets that send only when a message reaches them: a chain of them is a
-/// display chain when its output reaches nothing else, and dead when all it gets comes from dead boxes.
-pub(crate) const PURE: &[&str] = &[
-    "f",
-    "float",
-    "i",
-    "int",
-    "t",
-    "trigger",
-    "b",
-    "bang",
-    "symbol",
-    "list",
-    "sel",
-    "select",
-    "route",
-    "spigot",
-    "moses",
-    "change",
-    "swap",
-    "pack",
-    "unpack",
-    "makefilename",
-    "+",
-    "-",
-    "*",
-    "/",
-    "pow",
-    "max",
-    "min",
-    "==",
-    "!=",
-    ">",
-    "<",
-    ">=",
-    "<=",
-    "&&",
-    "||",
-    "&",
-    "|",
-    "<<",
-    ">>",
-    "%",
-    "mod",
-    "div",
-    "abs",
-    "sqrt",
-    "exp",
-    "log",
-    "wrap",
-    "clip",
-    "mtof",
-    "ftom",
-    "dbtorms",
-    "rmstodb",
-    "powtodb",
-    "dbtopow",
-    "tabread",
-    "tabread4",
-    "delay",
-    "del",
-    "metro",
-    "pipe",
-    "line",
-    "timer",
-    "until",
-];
-
 /// The signal classes whose only effect is their control output (`env~`, src/d_ctl.c; `sigmund~` / `bonk~`, extra/):
 /// a member of a display chain.
 const PURE_ANALYSERS: &[&str] = &["env~", "sigmund~", "bonk~"];
-
-/// The classes that act only when a message reaches them beyond [`PURE`]: dead when every input is dead, never part
-/// of a display chain (they print, send, set a value or query Pd). `samplerate~` outputs only on a bang
-/// (`src/d_ugen.c` `samplerate_tilde_bang`); the desugared patch spells it [`PD_SAMPLERATE`]. The file and table
-/// writers (`soundfiler`, `tabwrite`, ...) are not listed: they stay live and keep their own refusals; `tabwrite~` has
-/// its own rule ([`dead_tabwrite`]).
-const REACTIVE: &[&str] = &[
-    "print",
-    "s",
-    "send",
-    "v",
-    "value",
-    "pdcontrol",
-    "inlet",
-    "outlet",
-    "samplerate~",
-    PD_SAMPLERATE,
-];
 
 /// Why a source never sends, for its warning.
 fn source_reason(n: &Node) -> Option<String> {
