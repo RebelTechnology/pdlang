@@ -1721,8 +1721,12 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
     let p = sim.p;
     if q_bp_target(p, n) {
         // Cycle 63 (B70): b0 a1 a2 placeholders (init writes the loadbang chain's values); q is the
-        // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`.
+        // creation arg (default 1, [B1] `@hv_arg $2 q float 1`) through `[max 0.001]`. In libpd / pdlang mode
+        // Pd's bp~ reads only the stored centre frequency (cell 3; sigbp_new's A_DEFFLOAT default 0) and the
+        // lowering keeps the creation q.
+        let pd = p.compat.follows_pd();
         let q = match n.args.get(1) {
+            None if pd => 0.0f32,
             None => 1.0f32,
             Some(a) => match a.as_num() {
                 Some(v) => c_float_literal(v),
@@ -1730,6 +1734,7 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
             },
         };
         let fc = match n.args.first() {
+            None if pd => 0.0f32,
             None => 22050.0f32,
             Some(a) => match a.as_num() {
                 Some(v) => c_float_literal(v),

@@ -344,7 +344,9 @@ pub(super) fn eval_node<'ctx>(
             let p = match l.kind {
                 FilterKind::Lop => "lop",
                 FilterKind::Hip => "hip",
-                FilterKind::Bp => unreachable!("bp~ slots are lowered by Signal::Biquad"),
+                FilterKind::Bp | FilterKind::PdBp => {
+                    unreachable!("bp~ slots are lowered by Signal::Biquad")
+                }
                 FilterKind::RPoleSig
                 | FilterKind::RZeroSig
                 | FilterKind::RZeroRevSig
@@ -520,6 +522,8 @@ pub(super) fn eval_node<'ctx>(
                 .expect("Biquad slot must be a bp~ slot with biquad state");
             if lops[*slot].kind == FilterKind::PdBiquad {
                 pd_biquad_sample(builder, f32t, i32t, q, *ni, x, cache)
+            } else if lops[*slot].kind == FilterKind::PdBp {
+                pd_bp_sample(builder, f32t, i32t, q, *ni, x, cache)
             } else {
                 // Cycle 63 (B70): a queue-driven bp~ reads b0 a1 a2 loaded this sample (emit_block_loop).
                 let (qb0, qa1, qa2) = match (
@@ -1813,6 +1817,73 @@ fn pd_biquad_sample<'ctx>(
         .into_float_value();
     builder.build_store(q.xm2, last).unwrap();
     builder.build_store(q.xm1, wn).unwrap();
+    out
+}
+
+/// One sample of Pd 0.56-5's `sigbp_perform` (`src/d_filter.c`) as the `-ffast-math` libpd.a computes it (f32, no fma,
+/// the source's order):
+///   output = (in + coef1 * last) + coef2 * prev;  out = gain * output;  prev = last;  last = output
+/// and after the 64th sample of Pd's block a `PD_BIGORSMALL` last or prev is stored as 0 (`FilterKind::PdBp`: `xm1` =
+/// last, `xm2` = prev, `ym1` = the i32 sample count). The coefficients are the slot's `(b0, a1, a2)` = (gain, coef1,
+/// coef2), or a queue-driven bp~'s, computed from its centre-frequency cell this sample (`bp_coef_key`).
+fn pd_bp_sample<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    q: &BiquadState<'ctx>,
+    ni: usize,
+    x: FloatValue<'ctx>,
+    cache: &std::collections::HashMap<usize, FloatValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    let c = |j: usize, k: FloatValue<'ctx>| cache.get(&bp_coef_key(ni, j)).copied().unwrap_or(k);
+    let (gain, coef1, coef2) = (c(0, q.b0), c(1, q.a1), c(2, q.a2));
+    let ld =
+        |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
+    let last = ld(q.xm1, "pdbp_last");
+    let prev = ld(q.xm2, "pdbp_prev");
+    let s = builder
+        .build_float_add(
+            x,
+            builder.build_float_mul(coef1, last, "pdbp_c1l").unwrap(),
+            "pdbp_s",
+        )
+        .unwrap();
+    let output = builder
+        .build_float_add(
+            s,
+            builder.build_float_mul(coef2, prev, "pdbp_c2p").unwrap(),
+            "pdbp_w",
+        )
+        .unwrap();
+    let out = builder.build_float_mul(gain, output, "pdbp_out").unwrap();
+    let n = builder
+        .build_load(i32t, q.ym1, "pdbp_n")
+        .unwrap()
+        .into_int_value();
+    let n1 = builder
+        .build_int_add(n, i32t.const_int(1, false), "pdbp_n1")
+        .unwrap();
+    let end = builder
+        .build_int_compare(
+            IntPredicate::EQ,
+            n1,
+            i32t.const_int(PD_FILT_BLOCK, false),
+            "pdbp_end",
+        )
+        .unwrap();
+    let n2 = builder
+        .build_select(end, i32t.const_zero(), n1, "pdbp_n2")
+        .unwrap()
+        .into_int_value();
+    builder.build_store(q.ym1, n2).unwrap();
+    for (ptr, v, p) in [(q.xm1, output, "pdbp_fl"), (q.xm2, last, "pdbp_fp")] {
+        let big = pd_cfilt_bigorsmall(builder, i32t, v, p);
+        let fl = builder.build_and(end, big, &format!("{}_fl", p)).unwrap();
+        let st = builder
+            .build_select(fl, f32t.const_zero(), v, &format!("{}_st", p))
+            .unwrap();
+        builder.build_store(ptr, st).unwrap();
+    }
     out
 }
 

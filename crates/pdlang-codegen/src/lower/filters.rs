@@ -24,6 +24,112 @@ pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
     Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
 }
 
+/// [`bp_args`] for a compatibility mode: in libpd / pdlang mode a missing fc or q is 0, as Pd's `sigbp_new` takes
+/// both as `A_DEFFLOAT` (`src/d_filter.c`); [`pd_bp_coefs_ir`] then gives fc 0 Pd's 10 Hz and q 0 its
+/// `oneminusr = 1`. hvcc mode keeps hvcc's defaults (22050, 1). Validation is the same.
+pub(super) fn bp_args_mode(node: &pdparse::Node, follows_pd: bool) -> Result<(f32, f32), String> {
+    let (fc, q) = bp_args(node)?;
+    if !follows_pd {
+        return Ok((fc, q));
+    }
+    Ok((
+        if node.args.is_empty() { 0.0 } else { fc },
+        if node.args.len() < 2 { 0.0 } else { q },
+    ))
+}
+
+/// The bits of `2.0f * 3.14159f` in Pd's `sigbp_docoef` (`src/d_filter.c`), folded by the reference to one f32.
+pub(super) const PD_BP_TWOPI_BITS: u32 = 0x40c9_0fd0;
+/// The bits of `0.5f * 3.14159f`, `sigbp_qcos`'s range bound (the reference tests `-bound <= omega <= bound`).
+pub(super) const PD_BP_QCOS_BOUND_BITS: u32 = 0x3fc9_0fd0;
+/// The bits of `-1.0f / 720.0f` and `1.0f / 24.0f` in `sigbp_qcos`.
+pub(super) const PD_BP_C720_BITS: u32 = 0xbab6_0b61;
+pub(super) const PD_BP_C24_BITS: u32 = 0x3d2a_aaab;
+
+/// Pd 0.56-5's `bp~` coefficients (`sigbp_docoef` with `sigbp_qcos` inlined, `src/d_filter.c`) as the `-ffast-math`
+/// reference libpd.a computes them (its `sigbp_ft1` / `sigbp_dsp`, which agree op for op), from the centre frequency
+/// `fc` (a constant, or a queue cell read at run time), the creation q and the DSP rate `sr_f`:
+///   f = (double) fc < 0.001 ? 10 : fc;  q' = max(q, 0)
+///   omega = (f * 6.28318f) / sr_f
+///   (double) q' < 0.001:  oneminusr = 1, r = 0, coef2 = 0, gain = 2
+///   else:  oneminusr = min(omega / q', 1);  r = 1 - oneminusr;  coef2 = (oneminusr - 1) * r;
+///          gain = (omega * r + oneminusr) * (oneminusr + oneminusr)
+///   coef1 = -bound <= omega <= bound ? qcos * (r + r) : 0, where g = omega * omega and
+///          qcos = (float) ((double) ((g * (-1/720f) + 1/24f) * (g * g)) + (1.0 - (double) g * 0.5))
+/// (the reference factors qcos's f32 polynomial as written here and keeps its last two steps in double). q is a
+/// creation constant, so its tests are folded here. Returns `(gain, coef1, coef2)`, the slot's `(b0, a1, a2)`.
+pub(super) fn pd_bp_coefs_ir<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    fc: FloatValue<'ctx>,
+    q: f32,
+    sr_f: FloatValue<'ctx>,
+    p: &str,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>, FloatValue<'ctx>) {
+    use inkwell::FloatPredicate as P;
+    let f64t = f32t.get_context().f64_type();
+    let k = |bits: u32| f32t.const_float(f32::from_bits(bits) as f64);
+    let one = f32t.const_float(1.0);
+    let zero = f32t.const_zero();
+    let n = |s: &str| format!("{}_{}", p, s);
+    let mul = |a, b, s: &str| builder.build_float_mul(a, b, &n(s)).unwrap();
+    let add = |a, b, s: &str| builder.build_float_add(a, b, &n(s)).unwrap();
+    let sel = |c, a: FloatValue<'ctx>, b: FloatValue<'ctx>, s: &str| {
+        builder
+            .build_select(c, a, b, &n(s))
+            .unwrap()
+            .into_float_value()
+    };
+    let fcd = builder.build_float_ext(fc, f64t, &n("fcd")).unwrap();
+    let low = builder
+        .build_float_compare(P::OLT, fcd, f64t.const_float(0.001), &n("flow"))
+        .unwrap();
+    let f = sel(low, f32t.const_float(10.0), fc, "f");
+    let fx = mul(f, k(PD_BP_TWOPI_BITS), "fx");
+    let omega = builder.build_float_div(fx, sr_f, &n("omega")).unwrap();
+    let qq = q.max(0.0);
+    let (gain, r2, coef2) = if (qq as f64) < 0.001 {
+        (f32t.const_float(2.0), zero, zero)
+    } else {
+        let od = builder
+            .build_float_div(omega, f32t.const_float(qq as f64), &n("od"))
+            .unwrap();
+        let lt = builder
+            .build_float_compare(P::OLT, od, one, &n("odlt"))
+            .unwrap();
+        let om = sel(lt, od, one, "om");
+        let r = builder.build_float_sub(one, om, &n("r")).unwrap();
+        let omm1 = builder.build_float_sub(om, one, &n("omm1")).unwrap();
+        let coef2 = mul(omm1, r, "coef2");
+        let rw = add(mul(omega, r, "rw"), om, "rwo");
+        let gain = mul(rw, add(om, om, "om2"), "gain");
+        (gain, add(r, r, "r2"), coef2)
+    };
+    let bound = f32::from_bits(PD_BP_QCOS_BOUND_BITS) as f64;
+    let ge = builder
+        .build_float_compare(P::OGE, omega, f32t.const_float(-bound), &n("ge"))
+        .unwrap();
+    let le = builder
+        .build_float_compare(P::OLE, omega, f32t.const_float(bound), &n("le"))
+        .unwrap();
+    let inr = builder.build_and(ge, le, &n("inr")).unwrap();
+    let g = mul(omega, omega, "g");
+    let poly = add(mul(g, k(PD_BP_C720_BITS), "g720"), k(PD_BP_C24_BITS), "p24");
+    let pg = mul(poly, mul(g, g, "gg"), "pg");
+    let gd = builder.build_float_ext(g, f64t, &n("gd")).unwrap();
+    let half = builder
+        .build_float_mul(gd, f64t.const_float(0.5), &n("gh"))
+        .unwrap();
+    let t = builder
+        .build_float_sub(f64t.const_float(1.0), half, &n("t"))
+        .unwrap();
+    let pgd = builder.build_float_ext(pg, f64t, &n("pgd")).unwrap();
+    let sd = builder.build_float_add(pgd, t, &n("sd")).unwrap();
+    let qc = builder.build_float_trunc(sd, f32t, &n("qcos")).unwrap();
+    let coef1 = sel(inr, mul(qc, r2, "c1"), zero, "coef1");
+    (gain, coef1, coef2)
+}
+
 /// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args (cycle 31) folded to
 /// hvcc's `SignalBiquad_k` coefficients `(b0, b1, b2, a1, a2)`, each an f32:
 /// `b0 = $3` (default 1, `@hv_arg $3 x0 float 1`), `b1 = $4`, `b2 = $5`

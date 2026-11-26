@@ -54,6 +54,13 @@ pub(super) enum FilterKind {
     /// folded loadbang coefficients b0, a1, a2 (b1 = b2 = 0). State and
     /// coefficients live in `FilterInstance::bq`.
     Bp,
+    /// `bp~ <fc> <q>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigbp_perform` (`src/d_filter.c`,
+    /// `eval::pd_bp_sample`) with `sigbp_docoef`'s coefficients (`filters::pd_bp_coefs_ir`) from the DSP rate. Its
+    /// `FilterInstance::bq` holds `xm1` = Pd's `c_x1` (last), `xm2` = `c_x2` (prev), `ym1` = `ym2` = the i32 sample
+    /// count in Pd's 64-sample block (the `PD_BIGORSMALL` flush of last and prev runs once per block), and `b0` /
+    /// `a1` / `a2` = gain / coef1 / coef2 (`b1` / `b2` unused). `k` is the DSP rate as an f32 (`x_sr`), from which a
+    /// queue-driven bp~ recomputes its coefficients from its centre-frequency cell.
+    PdBp,
     /// User-facing `rpole~` (cycle 28): one zeroed f32 `ym` cell (`ym_ptr`), a
     /// per-SAMPLE signal coefficient (`Signal::RPoleSig`), no init constants.
     RPoleSig,

@@ -2,7 +2,7 @@
 
 use super::signal::TabFeed;
 use super::{
-    adc_channels, adc_out_key, arg_f32, biquad_args, bp_args, catch_elem_key, cfilt_out1_key,
+    adc_channels, adc_out_key, arg_f32, biquad_args, bp_args_mode, catch_elem_key, cfilt_out1_key,
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
     is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, osc_signal_driven, q_lop_driven,
     q_phase_driven, q_vcf_driven, resolve_binop_right, unop_abs_key, unop_inlet_check,
@@ -2300,7 +2300,9 @@ fn resolve_simple_filter(
                     src.index, e.dst_inlet, e.src_node
                 ));
             }
-            let (fc, _q) = bp_args(src)?;
+            // In libpd / pdlang mode bp~ is Pd's own sigbp (`FilterKind::PdBp`, Pd's creation defaults).
+            let pd = patch.compat.follows_pd();
+            let (fc, _q) = bp_args_mode(src, pd)?;
             // Cycle 82 (B78 BF-24): inlet 0 with NO connection (e.g. a dropped control message): the heavy
             // biquad's inlet 0 reads the ZERO buffer (F19 F21 F22), so the kernel runs on x = 0.
             let input = if patch
@@ -2325,7 +2327,8 @@ fn resolve_simple_filter(
             let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
                 Some(i) => i,
                 None => {
-                    lops_order.push((src.index, fc, FilterKind::Bp));
+                    let kind = if pd { FilterKind::PdBp } else { FilterKind::Bp };
+                    lops_order.push((src.index, fc, kind));
                     lops_order.len() - 1
                 }
             };
