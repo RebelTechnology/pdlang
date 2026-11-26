@@ -2900,7 +2900,8 @@ pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
 const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim", "length"];
 
 /// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
-/// symbol case (and Pd's no-argument default case 0, which hvcc refuses) keeps its refusal. A `pack` / `unpack`
+/// symbol case (and, in hvcc mode, a box with none, which hvcc refuses; the pd modes have written in Pd's case 0 by
+/// then, [`PD_BARE_CONTROL`]) keeps its refusal. A `pack` / `unpack`
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
 /// symbol or pointer slot keeps its refusal. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
 /// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
