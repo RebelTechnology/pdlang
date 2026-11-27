@@ -924,20 +924,23 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     }
     // `list prepend <atoms>` in the pd modes: Pd's `list_prepend_new` (x_list.c) stores the creation atoms as the
     // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them). So do the
-    // float atoms of `list append <floats>` (`list_append_new`) and of `[list <float>...]` (`list_new`: `list append`
-    // with every atom), and `list split <float>`'s split point (`list_split_new`'s `x_f`, element 0 of the node's
-    // stored list).
+    // atoms (floats and symbols) of `list append <atoms>` (`list_append_new`) and of `[list <float> <atoms>...]`
+    // (`list_new`: `list append` with every atom when the first is not a symbol), and `list split`'s split point
+    // (`list_new`: `atom_getfloatarg(1, ...)`, 0 for a symbol, the further atoms ignored; `list_split_new`'s `x_f`,
+    // element 0 of the node's stored list).
     if pd && n.kind == NodeKind::Object && n.name == "list" {
-        let nums = |a: &[Arg]| a.iter().all(|x| matches!(x, Arg::Num(_)));
         match n.args.as_slice() {
-            [Arg::Sym(s), _, ..] if s == "prepend" => return Ok(Some(list_tmpl(n.args.clone()))),
-            [Arg::Sym(s), rest @ ..] if s == "append" && !rest.is_empty() && nums(rest) => {
+            [Arg::Sym(s), _, ..] if s == "prepend" || s == "append" => {
                 return Ok(Some(list_tmpl(n.args.clone())))
             }
-            [Arg::Sym(s), Arg::Num(_)] if s == "split" => {
-                return Ok(Some(list_tmpl(n.args.clone())))
+            [Arg::Sym(s), a, ..] if s == "split" => {
+                let f = match a {
+                    Arg::Num(v) => *v,
+                    Arg::Sym(_) => 0.0,
+                };
+                return Ok(Some(list_tmpl(vec![Arg::Sym(s.clone()), Arg::Num(f)])));
             }
-            [Arg::Num(_), ..] if nums(&n.args) => {
+            [Arg::Num(_), ..] => {
                 let mut args = vec![Arg::Sym("append".to_string())];
                 args.extend(n.args.iter().cloned());
                 return Ok(Some(list_tmpl(args)));

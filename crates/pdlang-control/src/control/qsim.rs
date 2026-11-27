@@ -112,6 +112,24 @@ fn q_list_untrim(m: &[QAtom]) -> Vec<QAtom> {
     }
 }
 
+/// The `__list` types the queue lowers in the pd modes ([`QSim::pd_list_q`]).
+const PD_QUEUE_LIST_TYPES: [&str; 5] = ["append", "prepend", "split", "trim", "length"];
+
+/// A message's atoms as Pd's `list` methods of x_list.c see them, and whether it is a message of another selector
+/// (an `_anything` method, whose atoms are the selector and its arguments): a bang is the empty list, `list a b` the
+/// list `a b`, `symbol s` the list `s` and `float f` the list `f` (`pd_defaultbang` / `_symbol` / `_float`, m_class.c).
+fn pd_msg_atoms(msg: &[QAtom]) -> (Vec<QAtom>, bool) {
+    match msg {
+        [QAtom::Bang] => (Vec::new(), false),
+        [QAtom::Sym(s)] if s == "bang" || s == "list" => (Vec::new(), false),
+        [QAtom::Sym(s)] if s == "symbol" => (vec![QAtom::Sym(String::new())], false),
+        [QAtom::Sym(s), rest @ ..] if s == "list" => (rest.to_vec(), false),
+        [QAtom::Sym(s), a] if s == "symbol" || s == "float" => (vec![a.clone()], false),
+        [QAtom::Sym(_), ..] => (msg.to_vec(), true),
+        _ => (msg.to_vec(), false),
+    }
+}
+
 pub(super) struct QSim<'a> {
     pub(super) p: &'a Patch,
     pub(super) pos: HashMap<usize, usize>,
@@ -1579,9 +1597,9 @@ impl<'a> QSim<'a> {
         }
         if nm == HV_LIST
             && self.p.compat.follows_pd()
-            && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "prepend")
+            && matches!(n.args.first(), Some(Arg::Sym(t)) if PD_QUEUE_LIST_TYPES.contains(&t.as_str()))
         {
-            return self.pd_list_prepend_q(node, n, inlet, msg, out, depth);
+            return self.pd_list_q(node, n, inlet, msg, out, depth);
         }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
@@ -2225,13 +2243,25 @@ impl<'a> QSim<'a> {
         unreachable!("send_hv_prim: not an hvcc control primitive")
     }
 
-    /// `list prepend` in the pd modes (`__list` of type `prepend`; x_list.c `list_prepend_list` / `_anything`): the
-    /// left inlet sends stored ++ message. The stored list is known at compile time: the creation atoms, replaced by
-    /// a right-inlet message only while the init target is generated and only when that message is a constant sent
+    /// Pd's `list append` / `prepend` / `split` / `trim` / `length` in the pd modes (a `__list` of that type), after
+    /// x_list.c at f009fd8d. The left inlet's message has a shape known at compile time (its float atoms may be
+    /// run-time values), so every output's shape is too:
+    /// - `append` (`list_append_list` / `_anything`, :210-255): message ++ stored; `prepend` (`list_prepend_list`,
+    ///   :288-): stored ++ message.
+    /// - `split` (`list_split_list` / `_anything`, :637-659): `n = (int) x_f`, at least 0; a list of at least `n`
+    ///   atoms leaves its tail by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2.
+    /// - `trim` (`list_trim_list` / `_anything`, :688-700): a list whose first atom is a symbol leaves as a message
+    ///   of that selector; any other list or message leaves unchanged.
+    /// - `length` (`list_length_list` / `_anything`, :729-739): the atom count, the selector of a message counted.
+    ///
+    /// A message's atoms are a list's (`list` stripped, a bang empty, `symbol s` the list `s`) or, for any other
+    /// selector, the selector and its arguments (the `_anything` methods). The stored list (`append` / `prepend`:
+    /// the creation atoms; `split`: the split point) is known at compile time: the creation atoms, replaced by a
+    /// right-inlet message only while the init target is generated and only when that message is a constant sent
     /// by a message box that only a `loadbang` feeds (the init target runs once, in generation order, before any
     /// other target, so the list a later dispatch sees is the one generated last). Any other right-inlet feed, or one
-    /// after the list was already used, is refused.
-    fn pd_list_prepend_q(
+    /// after the list was already used, is refused. `trim` and `length` have no right inlet in Pd.
+    fn pd_list_q(
         &mut self,
         node: usize,
         n: &Node,
@@ -2240,6 +2270,13 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        let ty = match n.args.first() {
+            Some(Arg::Sym(t)) => t.clone(),
+            _ => unreachable!("pd_list_q: a typed `__list`"),
+        };
+        if ty != "prepend" && ty != "append" {
+            return self.pd_list_shape_q(node, n, &ty, inlet, msg, out, depth);
+        }
         let stored = self
             .lprep
             .entry(node)
@@ -2259,24 +2296,103 @@ impl<'a> QSim<'a> {
             0 => {
                 self.lprep_used.insert(node);
                 let m = q_list_trim(msg);
-                let res = q_list_untrim(&q_list_combine(&stored, &m));
-                self.emit(node, 0, &res, out, depth)
+                let res = if ty == "append" {
+                    q_list_combine(&m, &stored)
+                } else {
+                    q_list_combine(&stored, &m)
+                };
+                self.emit(node, 0, &q_list_untrim(&res), out, depth)
             }
             1 => {
-                let constant = msg
-                    .iter()
-                    .all(|a| matches!(a, QAtom::Bang | QAtom::Sym(_) | QAtom::F(QV::K(_))));
-                if !self.init_gen
-                    || self.lprep_used.contains(&node)
-                    || !constant
-                    || !self.lprep_init_fed(node)
-                {
-                    return Err(cerr(n, super::host::QUEUE_LIST_PREPEND_RIGHT_REFUSAL));
-                }
+                self.pd_list_right_q(node, n, &ty, msg)?;
                 self.lprep.insert(node, q_list_trim(msg));
                 Ok(())
             }
             _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
+        }
+    }
+
+    /// May the right-inlet message `msg` replace the stored list of the `list <ty>` `node` ([`Self::pd_list_q`])?
+    fn pd_list_right_q(
+        &self,
+        node: usize,
+        n: &Node,
+        ty: &str,
+        msg: &[QAtom],
+    ) -> Result<(), String> {
+        let constant = msg
+            .iter()
+            .all(|a| matches!(a, QAtom::Bang | QAtom::Sym(_) | QAtom::F(QV::K(_))));
+        if !self.init_gen
+            || self.lprep_used.contains(&node)
+            || !constant
+            || !self.lprep_init_fed(node)
+        {
+            return Err(cerr(n, &super::host::queue_list_right_refusal(ty)));
+        }
+        Ok(())
+    }
+
+    /// `list split`, `list trim` and `list length` on the queue ([`Self::pd_list_q`]).
+    #[allow(clippy::too_many_arguments)]
+    fn pd_list_shape_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        ty: &str,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // Pd's `outlet_list` of `atoms` as the queue carries it: an empty list is a bang, a list whose first atom is
+        // a symbol carries `list` (or `symbol`, alone) in front, a lone float is a float.
+        let list_out = |atoms: &[QAtom]| {
+            if atoms.is_empty() {
+                vec![QAtom::Bang]
+            } else {
+                q_list_untrim(atoms)
+            }
+        };
+        let (atoms, anything) = pd_msg_atoms(msg);
+        match (ty, inlet) {
+            ("split", 0) => {
+                self.lprep_used.insert(node);
+                let k = match self.lprep.get(&node) {
+                    Some(v) => match v.first() {
+                        Some(QAtom::F(QV::K(f))) => (*f as i64).max(0) as usize,
+                        _ => 0,
+                    },
+                    None => match super::prims::list_initial(&n.args).first() {
+                        Some(MAtom::F(f)) => (*f as i64).max(0) as usize,
+                        _ => 0,
+                    },
+                };
+                if atoms.len() >= k {
+                    self.emit(node, 1, &list_out(&atoms[k..]), out, depth)?;
+                    self.emit(node, 0, &list_out(&atoms[..k]), out, depth)
+                } else {
+                    self.emit(node, 2, &list_out(&atoms), out, depth)
+                }
+            }
+            // `floatinlet_new`: only a float sets the split point (Pd's float inlet posts an error on any other).
+            ("split", 1) => {
+                self.pd_list_right_q(node, n, ty, msg)?;
+                match pd_list_floats(msg).as_deref() {
+                    Some([QV::K(f)]) => {
+                        self.lprep.insert(node, vec![QAtom::F(QV::K(*f))]);
+                        Ok(())
+                    }
+                    _ => Err(cerr(n, &super::host::queue_list_right_refusal(ty))),
+                }
+            }
+            ("trim", 0) => match atoms.first() {
+                Some(QAtom::Sym(_)) if !anything => self.emit(node, 0, &atoms, out, depth),
+                _ if anything => self.emit(node, 0, msg, out, depth),
+                _ => self.emit(node, 0, &list_out(&atoms), out, depth),
+            },
+            ("length", 0) => self.emit(node, 0, &[QAtom::F(QV::K(atoms.len() as f32))], out, depth),
+            _ => Err(cerr(n, &format!("`list {}` has no inlet {}", ty, inlet))),
         }
     }
 
