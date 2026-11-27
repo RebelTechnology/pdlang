@@ -48,7 +48,7 @@ mod arrq_cycle163 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -59,7 +59,8 @@ mod arrq_cycle163 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -199,7 +200,7 @@ mod ctltr4_cycle162 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -210,7 +211,8 @@ mod ctltr4_cycle162 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -378,7 +380,7 @@ mod mtab_cycle158 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -389,7 +391,8 @@ mod mtab_cycle158 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -509,7 +512,7 @@ mod mtabrange_cycle159 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -520,7 +523,8 @@ mod mtabrange_cycle159 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -1150,7 +1154,7 @@ mod sclk441_cycle135 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -1163,7 +1167,8 @@ mod sclk441_cycle135 {
         let mut left = n;
         while left > 0 {
             let c = left.min(part);
-            unsafe { proc_.call(cp, out.as_mut_ptr(), c as i32) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(c)].as_ptr(), c as i32) };
             l.extend_from_slice(&out[..c]);
             left -= c;
         }
@@ -1317,7 +1322,7 @@ mod sigset_cycle169 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -1328,7 +1333,8 @@ mod sigset_cycle169 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -1883,7 +1889,7 @@ mod vu_cycle237 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -1894,7 +1900,8 @@ mod vu_cycle237 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[ch * 64..ch * 64 + 64]);
         }
         l.truncate(n);
@@ -2027,7 +2034,7 @@ mod samplerate_cycle238 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -2038,7 +2045,8 @@ mod samplerate_cycle238 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, sr) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -2191,7 +2199,7 @@ mod tabreceive_cycle239 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -2202,7 +2210,8 @@ mod tabreceive_cycle239 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);
@@ -2367,7 +2376,7 @@ mod tabsend_cycle240 {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
+        type ProcFn = unsafe extern "C" fn(*mut u8, *const *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
         let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
@@ -2378,7 +2387,8 @@ mod tabsend_cycle240 {
         let mut l = Vec::with_capacity(n);
         unsafe { init.call(cp, 48000.0) };
         while l.len() < n {
-            unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+            let o = out.as_mut_ptr();
+            unsafe { proc_.call(cp, [o, o.wrapping_add(64)].as_ptr(), 64) };
             l.extend_from_slice(&out[..64]);
         }
         l.truncate(n);

@@ -1230,6 +1230,28 @@ fn dependency_file_is_a_make_rule_for_the_output() {
     );
 }
 
+/// A patch with an `adc~` declares `pdlang_process_in` with its input and output channel-pointer arrays, and no
+/// `pdlang_process`.
+#[test]
+fn emit_header_declares_the_channel_pointer_process_in() {
+    let d = Dir::new("header_in");
+    let pd = d.write(
+        "thru.pd",
+        "#N canvas 0 0 450 300 12;\n#X obj 10 10 adc~;\n#X obj 10 50 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n",
+    );
+    let o = d.p("thru.o");
+    let (rc, out, err) = drive(&["-emit-header", &pd, "-o", &o]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
+    let h = std::fs::read_to_string(d.p("thru.h")).unwrap();
+    assert!(
+        h.contains("void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);"),
+        "{}",
+        h
+    );
+    assert!(h.contains("int32_t pdlang_num_inputs(void);"), "{}", h);
+    assert!(!h.contains("void pdlang_process("), "{}", h);
+}
+
 #[test]
 fn emit_header_declares_exactly_what_the_object_defines() {
     let d = Dir::new("header");
@@ -1241,7 +1263,7 @@ fn emit_header_declares_exactly_what_the_object_defines() {
     assert!(h.contains("#ifndef PDLANG_A02_VOICE_H"));
     assert!(h.contains("int32_t pdlang_ctx_size(void);"));
     assert!(h.contains("void pdlang_init(void *ctx, double sr);"));
-    assert!(h.contains("void pdlang_process(void *ctx, float *out, int32_t n);"));
+    assert!(h.contains("void pdlang_process(void *ctx, float *const *out, int32_t n);"));
     // The host-placed-block API is in every ctx module (DESIGN-memory.md B2, operator Q1a).
     assert!(h.contains("void pdlang_init_blocks(void *const *blocks, double sr);"));
     assert!(h.contains("int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);"));
@@ -2084,8 +2106,8 @@ fn tone_header(d: &Dir, target: &str) -> String {
     std::fs::read_to_string(h).unwrap()
 }
 
-/// A patch without externals gets the header it got before the externals block existed, byte for byte: the
-/// committed headers are `examples/host-c/tone.pd`'s as the build before the block wrote them.
+/// A patch without externals gets a header without the externals block, byte for byte the committed headers of
+/// `examples/host-c/tone.pd`.
 #[test]
 fn a_patch_without_externals_gets_the_header_it_always_did() {
     let d = Dir::new("header_tone");
