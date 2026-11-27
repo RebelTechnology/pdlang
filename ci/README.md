@@ -83,7 +83,7 @@ not in the image: the venv's `.pth` points at the mounted checkout. Pins, checks
 
 | Tier | What it checks | Gate | Time |
 |---|---|---|---|
-| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
+| `quick` | Tool versions; `cargo fmt --all --check`; `cargo clippy --all-targets -- -D warnings`; `cargo test` (all workspace crates); the pdtree corpus driver (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`); the layering guard `harness/check_layers.py` (`docs/ARCHITECTURE.md`); the harness self-tests (`harness/test_*.py`, `harness/test_mkprobe.py` and `harness/test_inexact.py` among them, `harness/test_irdiff_mode.sh`: its stderr compare, local-value-name compare, default-receive marker, library-prefix selector and mode-spec flags, and `harness/check_march_cpus.sh --self-test`: the `-march` CPU list vs the image clang's note) and `ci/logsum.py --self-test`. | yes | ~1 min |
 | `full` | `quick`, then the legs listed in [The `full` tier](#the-full-tier). | yes | ~11 min |
 | `sweep [sweep.py args]` | `harness/sweep.py --corpus harness/corpus.txt` at full strength (see [Sweep](#sweep)); `full` runs the `--quick` form. Extra args are added (`--jobs 4` unless you pass `--jobs`). Writes `table.txt`, `rows.json`, `judge_rows.txt` under `$SCRATCH_DIR/pdlang_sweep/`. | yes | minutes |
 | `sweep-neg [sweep.py args]` | `sweep.py --quick` on the negative corpus `harness/corpus-negative.txt` in [expectation mode](#expected-failures-expectfail): exactly the `expect=fail` rows must fail the SNR bar and every identity control must pass. Never add these rows to `corpus.txt`. | yes | minutes |
@@ -450,8 +450,14 @@ sysroot's libc debug sections).
   selects `else/popmenu`)? Each `DIFF` line ends `tag=own|abs|none` (the row's own file
   holds the object / only an abstraction it uses / neither). A comparison whose stderr differs only in
   the class lists of a `... is driven by `<class>`, expected <list> (<list> scope)` refusal (they grow
-  with each newly lowered class) counts as identical, and the summary's `same-errlist=N` says how many;
-  `harness/test_irdiff_mode.sh` (fake pdlang binaries, `quick`) checks it and the prefix match. Exit 0 identical, 1 some row differs,
+  with each newly lowered class) counts as identical, and the summary's `same-errlist=N` says how many.
+  IR text that differs byte-wise but is equal once each function's local value names are renumbered in
+  order of first appearance (arguments, globals and named types keep theirs) counts as identical too,
+  `same-names=N`: one binary names LLVM's new values (`%bc107`) differently from run to run; any other IR
+  change is a `DIFF`. The render kinds pass `--host-receive-all`, except on a row whose folder holds
+  `<stem>.default-receive` (the marker `harness/plibpd.py` honours): it is rendered under the default
+  receive rule on both sides. `harness/test_irdiff_mode.sh` (fake pdlang binaries, `quick`) checks these
+  and the prefix match. Exit 0 identical, 1 some row differs,
   2 outside the image or a binary that does not run. `--base-tree DIR` (one-mode form; DIR a worktree of the
   base commit) labels the rows DIR lacks `tag=new` and prints `base-tree DIR: new-rows=<n> differing-new=<k>
   differing-outside-new=<m>` after the summary; it exits 0 iff m=0, so a task that adds probes states its
