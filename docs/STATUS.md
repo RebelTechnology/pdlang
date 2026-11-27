@@ -302,7 +302,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A control-only vanilla signal binop inlet becomes a `var` (pd2hv; `fc` var = the arg), queued value applied before its sample | PASS |
 | A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
 | A constant phase into `phasor~`'s inlet 1 and its frequency from any queue route (`t`, `metro`, `del`, a receive) | PASS |
-| `clip~` thresholds from control messages, lowered as hvcc's `min~` / `max~` pair | PASS |
+| `clip~` thresholds from control messages: hvcc's `min~` / `max~` pair in hvcc mode, a value cell per bound into Pd's `CLIP_DO` in the pd modes | PASS |
 | Signal fan-in into `delwrite~` summed in hvcc's cascade order (also with a `delread~` feedback source) | PASS |
 | Cascaded delay lines (a delay output into another line's writer) in hvcc's per-graph order | PASS |
 | Root `s~` / `r~` / `throw~` / `catch~` beside delay lines: delay-line writes run before every `__varwrite~f` | PASS |
@@ -541,7 +541,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
 | `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~`, FFT N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
-| `clip~` in libpd / pdlang mode with a lower bound above the upper one (`clip~ 0.25`, one argument) | refused |
+| `clip~` in libpd / pdlang mode with a lower bound above the upper one (arguments, `clip~ 0.25`, floats, a region): Pd's `CLIP_DO` | PASS |
 | `clip~` in libpd / pdlang mode with a float into its main inlet and no signal there: a `sig~` (loadbang, host, `metro`), bounds by message | PASS |
 | A message into the main inlet of `clip~` in hvcc mode, of `wrap~` `abs~`, or beside a signal edge; a `clip~` in a sub-patch or `block~` region | refused |
 | `array` `define` `size` `sum` `get` `max` `min` as Pd's x_array.c over a read-only table: onset / count clamps, libpd's sum order | PASS |
