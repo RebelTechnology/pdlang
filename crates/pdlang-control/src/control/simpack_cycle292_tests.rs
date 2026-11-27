@@ -311,13 +311,26 @@ fn a_list_from_pack_into_a_signal_object_is_refused_in_the_pd_modes() {
 #[test]
 fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text_stays() {
     for mode in MODES {
+        // Pd's bang into `unpack` is the empty list (nothing out); hvcc's `__slice` passes the bang on: refused in
+        // hvcc mode, Pd's in the pd modes
+        let unpack_bang = [("unpack 0 0 0", [("bang", 0), ("1", 0), ("1", 0)])];
+        for (class, msgs) in unpack_bang {
+            let p = pt(&three(class, msgs, 0), mode);
+            if mode != CompatMode::Hvcc {
+                assert_eq!(sig_values(&static_plan(&p)), [1.0, 1.0], "{:?}", mode);
+                continue;
+            }
+            let e = lifted(&p).unwrap_err();
+            assert!(
+                e.contains("a bang or a symbol, or a list holding one, into `unpack`"),
+                "{:?}: {}",
+                mode,
+                e
+            );
+            let e = ControlPlan::build(&p).unwrap_err();
+            assert!(e.contains(&old_text("unpack", 5)), "{:?}: {}", mode, e);
+        }
         for (class, msgs, why) in [
-            // Pd's bang into `unpack` is the empty list (nothing out); hvcc's `__slice` passes the bang on
-            (
-                "unpack 0 0 0",
-                [("bang", 0), ("1", 0), ("1", 0)],
-                "a bang or a symbol, or a list holding one, into `unpack`",
-            ),
             // a bang or a list into a right inlet: Pd's float inlet posts an error
             (
                 "pack 0 0 0",
@@ -343,17 +356,22 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
                 e
             );
         }
-        // a bang into the first unpack: its own refusal, and the public build's first text is the same box's
+        // a bang into the first unpack: in hvcc mode its own refusal, and the public build's first text is the same
+        // box's; in the pd modes nothing reaches the `sig~`
         let p = pt(&chain("unpack 0 0", "bang", 0), mode);
-        let e = lifted(&p).unwrap_err();
-        assert!(
-            e.contains("a bang or a symbol, or a list holding one, into `unpack`"),
-            "{:?}: {}",
-            mode,
-            e
-        );
-        let e = ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(&old_text("unpack", 2)), "{:?}: {}", mode, e);
+        if mode == CompatMode::Hvcc {
+            let e = lifted(&p).unwrap_err();
+            assert!(
+                e.contains("a bang or a symbol, or a list holding one, into `unpack`"),
+                "{:?}: {}",
+                mode,
+                e
+            );
+            let e = ControlPlan::build(&p).unwrap_err();
+            assert!(e.contains(&old_text("unpack", 2)), "{:?}: {}", mode, e);
+        } else {
+            assert!(sig_values(&static_plan(&p)).is_empty(), "{:?}", mode);
+        }
         // a symbol: the static schedule's message box refuses it first, and the public build keeps the old text
         for msg in ["symbol x", "1 x"] {
             for class in ["unpack 0 0", "pack 0 0"] {

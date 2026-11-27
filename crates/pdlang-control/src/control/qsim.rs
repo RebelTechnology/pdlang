@@ -3424,7 +3424,6 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
     /// Is `msg` an empty list (a bang) into a `__slice` of an `unpack`'s expansion `n`? Pd's `unpack` has only a list
     /// method (`unpack_list`), and a bang is the empty list: nothing is output, where hvcc's `__slice` passes the bang
     /// on.
@@ -3437,6 +3436,7 @@ impl<'a> QSim<'a> {
         empty && matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
     }
 
+    /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
     fn switchcase(
         &mut self,
         n: &Node,

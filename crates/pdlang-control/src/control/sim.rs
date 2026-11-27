@@ -532,8 +532,8 @@ impl<'a> Sim<'a> {
     /// - `change`: a bang or one float (a `set` message box is refused before: the static schedule's message boxes
     ///   hold no symbol that reaches a signal object).
     /// - `unpack`: one float or a list of floats (Pd's `unpack_list`, outlets right to left, a list longer than
-    ///   the outlets truncated; a bang is Pd's empty list, which outputs nothing, where hvcc's `__slice` passes the
-    ///   bang on: a bang the print-only schedule models in the pd modes, not here).
+    ///   the outlets truncated); in the pd modes also a bang, Pd's empty list, which outputs nothing (hvcc's
+    ///   `__slice` passes the bang on, so hvcc mode refuses it).
     /// - `pack`: a bang, one float or a list of floats into its left inlet (Pd's `obj_list` spreads a list over
     ///   the inlets, hvcc's `__pack` stores the same elements), and one float into a right inlet (Pd's float
     ///   inlets).
@@ -563,7 +563,9 @@ impl<'a> Sim<'a> {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
             "list" if pd_list_floats(msg).is_none() => "a symbol, or a list holding one, into",
-            "unpack" if !floats => "a bang or a symbol, or a list holding one, into",
+            "unpack" if !(floats || (bang && self.patch.compat.follows_pd())) => {
+                "a bang or a symbol, or a list holding one, into"
+            }
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
             "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
             "sel" | "select" | "moses" if !float => "a bang, a list or a symbol into",

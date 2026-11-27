@@ -446,9 +446,9 @@ refused; it is measured for twenty-one, which are lifted:
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; probes p332, `harness/testdata/noargs-cycle302`; unit
   tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
   (1) A bang into `unpack` outputs nothing: `unpack` has only a list method (`unpack_list`) and a bang is the empty list, where
-  hvcc's `__slice` passes the bang on. The print-only static schedule and the run-time queue drop it at each of the expansion's
-  `__slice`s (a case of a matching `route`, a `sel`'s case bang); a lifted `unpack` (its output reaching a signal object) keeps its
-  refusal of a bang (above). (2) A float into a one-case float `route`'s right inlet sets its case (`route_new`'s
+  hvcc's `__slice` passes the bang on. The static schedule (print-only or lifted) and the run-time queue drop it at each of the
+  expansion's `__slice`s (a case of a matching `route`, a `sel`'s case bang); hvcc mode's lifted `unpack` keeps its refusal of a
+  bang (above). (2) A float into a one-case float `route`'s right inlet sets its case (`route_new`'s
   `floatinlet_new`): the static schedule keeps it under the `__switchcase` (`Sim::pd_set_case`, lifted or print-only) and compares
   with Pd's `==` from then on; the run-time queue gives a `route` with one float argument and its right inlet connected a
   primitive of its own (`PD_ROUTE1`, `symvals.rs`): a cell holding the case, one run-time `==` against a list's first float, a
@@ -480,8 +480,8 @@ refused; it is measured for twenty-one, which are lifted:
   than its outlets (Pd posts nothing) and leaves the right outlets of a shorter one silent; a float is a one-atom list. `pack`
   stores a right-inlet float without output, sends the stored list on a left float or a bang, and spreads a list over its inlets
   (Pd's `obj_list`; hvcc's `__pack` stores the same elements), a longer one truncated. Refused with their own text in the static
-  build (the patch keeps its old text, or the run-time queue's plan where that route builds it): a bang into `unpack` (Pd's empty
-  list sends nothing, hvcc's `__slice` passes the bang on), a symbol or a list holding one into either, a bang or a list into a
+  build (the patch keeps its old text, or the run-time queue's plan where that route builds it): in hvcc mode a bang into `unpack`
+  (Pd's empty list sends nothing, hvcc's `__slice` passes the bang on; the pd modes send nothing), a symbol or a list holding one into either, a bang or a list into a
   right inlet of `pack` (Pd's float inlet posts), and in the pd modes a list out of any lifted class into a signal object (Pd
   spreads it over the object's inlets: `220 0.25` into `osc~` sets its phase; a `sig~` is refused too, since the pd modes put a
   `sig~` of their own in front of a message-fed signal inlet). hvcc mode keeps hvcc's element-0 read of such a list (rows

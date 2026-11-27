@@ -118,6 +118,19 @@ fn a_bang_into_unpack_outputs_nothing_in_the_pd_modes() {
             "{:?}",
             mode
         );
+        // static, lifted (the outlets drive the carrier): a bang, then `1 2`; `sel 0`'s case bang, then `5 9`
+        assert_eq!(
+            static_trace(&probe("p332a_unpack_bang", mode)),
+            ["@0.000 b: 2", "@0.000 a: 1"],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            static_trace(&probe("p332c_unpack_bang_sel", mode)),
+            ["@0.000 b: 9", "@0.000 a: 5"],
+            "{:?}",
+            mode
+        );
         // queue: a bang, then `1 2`; the host floats are only printed
         let row = "p332d_unpack_bang_q";
         assert_eq!(
