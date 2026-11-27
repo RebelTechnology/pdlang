@@ -53,7 +53,8 @@ pub(super) const PD_MSG_EDIT_SELECTORS: &[&str] = &[
 pub(super) const QUEUE_MSG_EDIT_REFUSAL: &str = "an `add` / `add2` / `addcomma` / `addsemi` / `adddollar` / \
      `adddollsym` message into a message box (it edits the box's contents) is not modelled on the run-time queue";
 pub(super) const QUEUE_MSG_SET_BOX_REFUSAL: &str = "a `set` message into a message box is modelled on the run-time \
-     queue only for a box of float atoms alone (no `$k`, `,` or `;`) that a message box starting with `set` is wired into";
+     queue only for a box of float atoms alone (no `$k`, `,` or `;`, wired to no `send`) that a message box starting \
+     with `set` is wired into";
 pub(super) const QUEUE_MSG_SET_SHAPE_REFUSAL: &str = "a `set` message into a message box is modelled on the run-time \
      queue only with as many floats as the box holds (another count, a symbol or no atom changes the box's shape at run \
      time)";
@@ -1728,25 +1729,25 @@ impl<'a> QSim<'a> {
         if let Some(c) = self.msg_cells.get(&node) {
             return Ok(c.clone());
         }
-        let cells = match self.pd_msg_float_atoms(node, n)? {
-            Some(vals) => Some(
-                vals.into_iter()
-                    .map(|v| {
-                        let c = self.cells.len() as u32;
-                        self.cells.push(v);
-                        c
-                    })
-                    .collect::<Vec<u32>>(),
-            ),
-            None => None,
-        };
+        let cells = self.pd_msg_float_atoms(node, n)?.map(|vals| {
+            vals.into_iter()
+                .map(|v| {
+                    let c = self.cells.len() as u32;
+                    self.cells.push(v);
+                    c
+                })
+                .collect::<Vec<u32>>()
+        });
         self.msg_cells.insert(node, cells.clone());
         Ok(cells)
     }
 
     /// The atoms of message box `node` when [`QSim::pd_msg_cells`] models it: `set`-fed, one message of floats alone.
     fn pd_msg_float_atoms(&self, node: usize, n: &Node) -> Result<Option<Vec<f32>>, String> {
-        if !self.pd_msg_set_fed(node) || super::symvals::pd_semi_parts(n).is_some() {
+        if !self.pd_msg_set_fed(node)
+            || super::symvals::pd_semi_parts(n).is_some()
+            || self.pd_msg_split_part(node)
+        {
             return Ok(None);
         }
         let sp = super::msg::split_msg_in(self.p.compat, n)?;
@@ -1762,6 +1763,44 @@ impl<'a> QSim<'a> {
             }
         }
         Ok((!vals.is_empty()).then_some(vals))
+    }
+
+    /// May message box `node` be one part of a box with `;` parts? `lower_pd_sends` (desugar.rs) splits such a box
+    /// into its local part and one `[msg( -> [s <name>]` chain per `;` part, each wired from the original's senders,
+    /// so a `set` reaches every part although Pd replaces the whole box. Told apart from the patch alone: the box
+    /// feeds a `send`, or another message box with the same senders does. An over-approximation (a box the patch
+    /// itself wires into `[s]` counts), which only refuses a `set`.
+    fn pd_msg_split_part(&self, node: usize) -> bool {
+        let feeds_send = |m: usize| {
+            self.out.get(&(m, 0)).is_some_and(|v| {
+                v.iter().any(|(d, _)| {
+                    self.node(*d).is_ok_and(|x| {
+                        x.kind == NodeKind::Object && matches!(x.name.as_str(), "s" | "send")
+                    })
+                })
+            })
+        };
+        if feeds_send(node) {
+            return true;
+        }
+        let senders = |m: usize| {
+            let mut v: Vec<(usize, usize)> = self
+                .out
+                .iter()
+                .filter(|(_, d)| d.iter().any(|(x, xi)| *x == m && *xi == 0))
+                .map(|(k, _)| *k)
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        let mine = senders(node);
+        self.p.nodes.iter().any(|m| {
+            m.index != node
+                && m.kind == NodeKind::Placeholder
+                && m.name == "msg"
+                && feeds_send(m.index)
+                && senders(m.index) == mine
+        })
     }
 
     /// Is a message box with a part starting with `set` wired into inlet 0 of `node`?
@@ -5515,3 +5554,7 @@ mod atomset_cycle292_tests;
 #[cfg(test)]
 #[path = "nbxset_cycle293_tests.rs"]
 mod nbxset_cycle293_tests;
+
+#[cfg(test)]
+#[path = "msgset_tests.rs"]
+mod msgset_tests;
