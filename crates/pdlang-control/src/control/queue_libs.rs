@@ -413,6 +413,12 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             {
                 super::symvals::pd_route1_tmpl(&x)
             }
+            // A pd-mode `until` is Pd's (a run-time loop over its count cell), not hvcc's until.pd.
+            (None, None)
+                if x.kind == NodeKind::Object && x.name == "until" && p.compat.follows_pd() =>
+            {
+                super::expand::pd_until_tmpl()
+            }
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
             // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not

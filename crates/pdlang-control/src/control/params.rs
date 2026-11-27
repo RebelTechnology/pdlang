@@ -1486,9 +1486,16 @@ pub fn pd_env_args(n: &Node) -> Result<(u32, u32), String> {
 
 /// Cycle 64 (B70): [`param_coupling_ok`] that also admits an edge out of a [`q_env_source`] `env~` into a control
 /// object (its message enters the run-time queue). Cycle 115 (w1-envthr, D2): in libpd / pdlang mode also into a
-/// queue-driven signal object's control inlet (a [`q_sig_target`], e.g. `env~ -> sig~`), as Pd sends it.
+/// queue-driven signal object's control inlet (a [`q_sig_target`], e.g. `env~ -> sig~`), as Pd sends it. In libpd /
+/// pdlang mode a patch with an `env~` also admits the edges into and out of a queue `snapshot~` ([`q_snap_node`]); a
+/// patch without one keeps its route (a `snapshot~` beside a `threshold~` alone stays on the static schedule).
 fn param_coupling_c64(patch: &Patch) -> bool {
     let pd = patch.compat.follows_pd();
+    let snap = pd
+        && patch
+            .nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Object && n.name == "env~");
     patch
         .edges
         .iter()
@@ -1502,6 +1509,12 @@ fn param_coupling_c64(patch: &Patch) -> bool {
                     !is_signal_obj(d) || q_sig_target(patch, d)
                 } else if pd && q_thr_source(patch, d) && !is_signal_obj(s) {
                     // Cycle 115: a message into a pd-mode threshold~ (`set`, or a float into its right inlet).
+                    true
+                } else if snap && q_snap_node(patch, s) && !is_signal_obj(d) {
+                    // A pd-mode queue `snapshot~`'s float (its value cell, loaded by the message that bangs it).
+                    true
+                } else if snap && q_snap_node(patch, d) && !is_signal_obj(s) {
+                    // The message that bangs a pd-mode queue `snapshot~` (or `set`s it).
                     true
                 } else {
                     is_signal_obj(s) == is_signal_obj(d)

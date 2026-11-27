@@ -864,6 +864,9 @@ mod pdtablelist_cycle122_tests;
 /// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
 mod simvalue_cycle285_tests;
+/// The pd-mode run-time queue: a `snapshot~` beside an `env~`, and `until`.
+#[cfg(test)]
+mod snapenv_until_tests;
 /// The control chain only an unexposed receive feeds is commented out with it.
 #[cfg(test)]
 mod unexposed_chain_tests;

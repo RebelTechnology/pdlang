@@ -935,6 +935,62 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     expansion(n, has_input)
 }
 
+/// A libpd / pdlang-mode `until` on the run-time queue: Pd's object (`x_connective.c` `until_bang` / `until_float` /
+/// `until_bang2`), not hvcc's libs/pd/until.pd. A float sets `x_run` and the count (negative -> 0, truncated to int);
+/// a bang sets the count to -1 (it runs until stopped); then, while `x_run` and the count is nonzero, the count is
+/// decremented and the outlet banged. A bang into the right inlet clears `x_run`. Creation arguments are ignored, as
+/// Pd's `until_new` takes none. The loop re-enters `[spigot]` (x_run) with a bang, so the queue builds it as one
+/// run-time loop whose trip count is the count cell ([`QStmt::Loop`]), not an unrolled chain.
+///
+/// Objects: 0 inlet, 1 `[route bang]`, 2 `[-1(`, 3 `[max 0]`, 4 `[i]`, 5 `[t b f]` (the count first, then start),
+/// 6 `[t b b]` (x_run = 1, then the loop), 7 `[f]` (the count), 8 `[1(`, 9 `[spigot]` (x_run), 10 `[sel 0]`
+/// (the count is zero: stop), 11 `[t b b f]` (count - 1, the outlet, the next round), 12 `[- 1]`, 13 outlet,
+/// 14 inlet (right), 15 `[0(`.
+pub(super) fn pd_until_tmpl() -> Tmpl {
+    tmpl(
+        vec![
+            TObj::Inlet(0),            // 0
+            os("route", &["bang"]),    // 1
+            m("-1"),                   // 2
+            o("max", &[0.0]),          // 3
+            o("i", &[]),               // 4
+            os("t", &["b", "f"]),      // 5
+            os("t", &["b", "b"]),      // 6
+            o("f", &[]),               // 7
+            m("1"),                    // 8
+            o("spigot", &[]),          // 9
+            o("sel", &[0.0]),          // 10
+            os("t", &["b", "b", "f"]), // 11
+            o("-", &[1.0]),            // 12
+            TObj::Outlet(0),           // 13
+            TObj::Inlet(1),            // 14
+            m("0"),                    // 15
+        ],
+        &[
+            (0, 0, 1, 0),
+            (1, 0, 2, 0),
+            (1, 1, 3, 0),
+            (2, 0, 5, 0),
+            (3, 0, 4, 0),
+            (4, 0, 5, 0),
+            (5, 1, 7, 1),
+            (5, 0, 6, 0),
+            (6, 1, 8, 0),
+            (8, 0, 9, 1),
+            (6, 0, 9, 0),
+            (9, 0, 7, 0),
+            (7, 0, 10, 0),
+            (10, 1, 11, 0),
+            (11, 2, 12, 0),
+            (12, 0, 7, 1),
+            (11, 1, 13, 0),
+            (11, 0, 9, 0),
+            (14, 0, 15, 0),
+            (15, 0, 9, 1),
+        ],
+    )
+}
+
 #[cfg(test)]
 #[path = "pdctlfix_cycle138_tests.rs"]
 mod pdctlfix_cycle138_tests;
