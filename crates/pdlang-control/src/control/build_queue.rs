@@ -1490,6 +1490,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         pack_cells: HashMap::new(),
         lprep: HashMap::new(),
         lprep_used: HashSet::new(),
+        msg_cells: HashMap::new(),
         expr_cells: HashMap::new(),
         pd_vu_cell: HashMap::new(),
         delays: delays.clone(),
