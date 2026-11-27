@@ -150,8 +150,9 @@ pub(super) struct QSim<'a> {
     pub(super) cell_of: HashMap<usize, u32>,
     /// Cycle 54: `__pack`'s element cells, per (node, element).
     pub(super) pack_cells: HashMap<(usize, usize), u32>,
-    /// A pd-mode `list prepend`'s stored list as of the code generated so far (absent = its creation atoms), and the
-    /// ones a left-inlet dispatch has already been generated for ([`QSim::pd_list_prepend_q`]).
+    /// A pd-mode `list prepend` / `append`'s stored list, or a `list split`'s point (one float), as of the code
+    /// generated so far (absent = from its creation atoms), and the ones a left-inlet dispatch has already been
+    /// generated for ([`QSim::pd_list_q`]).
     pub(super) lprep: HashMap<usize, Vec<QAtom>>,
     pub(super) lprep_used: HashSet<usize>,
     /// libpd / pdlang mode, per message box asked about so far: its state cells (one per atom) when a `set` may
@@ -2247,7 +2248,7 @@ impl<'a> QSim<'a> {
     /// x_list.c at f009fd8d. The left inlet's message has a shape known at compile time (its float atoms may be
     /// run-time values), so every output's shape is too:
     /// - `append` (`list_append_list` / `_anything`, :210-255): message ++ stored; `prepend` (`list_prepend_list`,
-    ///   :288-): stored ++ message.
+    ///   :288-309): stored ++ message.
     /// - `split` (`list_split_list` / `_anything`, :637-659): `n = (int) x_f`, at least 0; a list of at least `n`
     ///   atoms leaves its tail by outlet 1, then its head by outlet 0; a shorter one leaves whole by outlet 2.
     /// - `trim` (`list_trim_list` / `_anything`, :688-700): a list whose first atom is a symbol leaves as a message
