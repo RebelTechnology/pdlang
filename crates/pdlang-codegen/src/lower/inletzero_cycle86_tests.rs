@@ -1,5 +1,6 @@
 //! Cycle 86 (w1-delay, B78 BF-24 / BF-25 / BF-7): a message into a plain `[inlet~]` of `samphold~` `vd~`
-//! `delread4~` `vcf~` is dropped (a control-only inlet reads hvcc's ZERO buffer), an unconnected signal inlet of
+//! `delread4~` `vcf~` is dropped in hvcc mode (a control-only inlet reads hvcc's ZERO buffer; libpd / pdlang mode
+//! take a float there as the inlet's Pd scalar), an unconnected signal inlet of
 //! `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 reads ZERO, `samphold~`'s creation arguments are unused, and
 //! `else/knob` is `knob` (quotes `35ea9b65:harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35; probes batch 13
 //! `harness/forms/probes/f82_*`, batch 16 `f85_kn*`, own `harness/testdata/delay-cycle86/probes/p86_*`).
@@ -58,8 +59,22 @@ fn samphold_zero_inlets_render_silence() {
         "harness/testdata/delay-cycle86/probes/p86_sh03.pd",
         "harness/testdata/delay-cycle86/probes/p86_sh04.pd",
     ] {
-        let (l, _) = render(&load(rel), BS, BLOCKS);
+        // hvcc's rule: libpd / pdlang mode take a float into a signal inlet as its Pd scalar (below).
+        let mut p = load(rel);
+        p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
+        let (l, _) = render(&p, BS, BLOCKS);
         assert!(l.iter().all(|v| v.to_bits() == 0), "{}", rel);
+    }
+    // libpd / pdlang mode: sh07's `0.5` at 50 ms is inlet 0's scalar, held at the phasor's next wrap.
+    for mode in [
+        pdlang_front::pdparse::CompatMode::Libpd,
+        pdlang_front::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = load("harness/forms/probes/f82_sh07.pd");
+        p.compat = mode;
+        let (l, _) = render(&p, BS, BLOCKS);
+        assert_eq!(l[2400], 0.0, "{:?}: 0 before the float", mode);
+        assert_eq!(l.last().copied(), Some(0.5), "{:?}", mode);
     }
 }
 
@@ -140,8 +155,30 @@ fn vcf_zero_input_renders_silence() {
         "harness/testdata/delay-cycle86/probes/p86_vc03.pd",
         "harness/testdata/delay-cycle86/probes/p86_vc04.pd",
     ] {
-        let (l, _) = render(&load(rel), BS, BLOCKS);
+        // hvcc's rule for vc20: libpd / pdlang mode take its `0.5` as inlet 0's Pd scalar (below).
+        let mut p = load(rel);
+        p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
+        let (l, _) = render(&p, BS, BLOCKS);
         assert!(l.iter().all(|v| *v == 0.0), "{}", rel);
+    }
+    for mode in [
+        pdlang_front::pdparse::CompatMode::Libpd,
+        pdlang_front::pdparse::CompatMode::Pdlang,
+    ] {
+        let mut p = load("harness/forms/probes/f82_vc20.pd");
+        p.compat = mode;
+        let (l, _) = render(&p, BS, BLOCKS);
+        // Pd runs the 50 ms delay in the 64-sample tick that holds it, from sample 2368.
+        assert!(
+            l[..2368].iter().all(|v| *v == 0.0),
+            "{:?}: silent before the float",
+            mode
+        );
+        assert!(
+            l[2368..].iter().any(|v| *v != 0.0),
+            "{:?}: the 0.5 enters",
+            mode
+        );
     }
 }
 
@@ -178,15 +215,17 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
         a.iter().any(|v| *v != 0.0),
         "cf = 1e-05 still passes the input"
     );
-    // Cycle 120 (w1-pdvcf): in libpd / pdlang mode a 0 Hz centre gives Pd's r = 1, 1 - r = 0: the input never
-    // enters and the zero state is held (d_osc.h:158-163), so the zero buffer renders silence.
+    // libpd / pdlang mode: the `2000` at 100 ms is inlet 1's Pd scalar, which starts at 0 (not the creation argument,
+    // the q). A 0 Hz centre gives Pd's r = 1, 1 - r = 0: the input never enters and the zero state is held
+    // (d_osc.h:158-163), so the patch is silent until the float, and passes the input after it.
     for mode in [
         pdlang_front::pdparse::CompatMode::Libpd,
         pdlang_front::pdparse::CompatMode::Pdlang,
     ] {
         p.compat = mode;
         let (z, _) = render(&p, BS, BLOCKS);
-        assert!(z.iter().all(|v| *v == 0.0), "{:?}", mode);
+        assert!(z[..4800].iter().all(|v| *v == 0.0), "{:?}", mode);
+        assert!(z[4800..].iter().any(|v| *v != 0.0), "{:?}", mode);
     }
     let vc21 = load("harness/forms/probes/f82_vc21.pd");
     let ctx = Context::create();
