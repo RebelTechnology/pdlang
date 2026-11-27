@@ -52,7 +52,7 @@ pub(super) struct Sim<'a> {
     /// `binop1_float` stores it; a bang reuses it). Empty in hvcc mode.
     pub(super) pd_binop_f1: HashMap<usize, f32>,
     /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`); in the pd modes also, under its
-    /// `__switchcase`'s node, the case a lifted one-case `sel` / `route`'s right inlet stored (`pd_set_case`).
+    /// `__switchcase`'s node, the case a one-case `sel` / `route`'s right inlet stored (`pd_set_case`).
     pub(super) var_val: HashMap<usize, f32>,
     /// Cycle 43: each `__if`'s `k` (`cIf_init(&o, k != 0)`).
     pub(super) if_k: HashMap<usize, bool>,
@@ -532,8 +532,8 @@ impl<'a> Sim<'a> {
     /// - `change`: a bang or one float (a `set` message box is refused before: the static schedule's message boxes
     ///   hold no symbol that reaches a signal object).
     /// - `unpack`: one float or a list of floats (Pd's `unpack_list`, outlets right to left, a list longer than
-    ///   the outlets truncated; a bang is Pd's empty list, which outputs nothing, where hvcc's `__slice` passes the
-    ///   bang on).
+    ///   the outlets truncated); in the pd modes also a bang, Pd's empty list, which outputs nothing (hvcc's
+    ///   `__slice` passes the bang on, so hvcc mode refuses it).
     /// - `pack`: a bang, one float or a list of floats into its left inlet (Pd's `obj_list` spreads a list over
     ///   the inlets, hvcc's `__pack` stores the same elements), and one float into a right inlet (Pd's float
     ///   inlets).
@@ -563,7 +563,9 @@ impl<'a> Sim<'a> {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
             "list" if pd_list_floats(msg).is_none() => "a symbol, or a list holding one, into",
-            "unpack" if !floats => "a bang or a symbol, or a list holding one, into",
+            "unpack" if !(floats || (bang && self.patch.compat.follows_pd())) => {
+                "a bang or a symbol, or a list holding one, into"
+            }
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
             "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
             "sel" | "select" | "moses" if !float => "a bang, a list or a symbol into",
@@ -596,9 +598,25 @@ impl<'a> Sim<'a> {
         ))
     }
 
+    /// Is synthetic node `node` part of a one-case `sel` / `select` / `route` with a float case (Pd's `floatinlet_new`
+    /// right inlet)? A lifted box's right inlet is checked by [`Sim::pd_set_case`] whatever its cases.
+    fn pd_float_case1(&self, node: usize) -> bool {
+        let Some((org, class)) = self.syn_origin.get(&node) else {
+            return false;
+        };
+        matches!(class.as_str(), "sel" | "select" | "route")
+            && self.syn_origin.iter().any(|(i, (o, _))| {
+                o == org
+                    && self.node(*i).is_ok_and(|x| {
+                        x.name.starts_with(HV_SWITCH) && matches!(x.args.as_slice(), [Arg::Num(_)])
+                    })
+            })
+    }
+
     /// Pd's right inlet of a one-case `sel` / `select` / `route` (`floatinlet_new` on its case, x_connective.c
     /// `select_new` / `route_new`) in the pd modes: a float replaces the case its `__switchcase` matches (kept in
-    /// `var_val` under the switchcase's node). hvcc's has no effect (its template's `__unused_inlet`).
+    /// `var_val` under the switchcase's node; the switchcase then compares with Pd's `==`). hvcc's has no effect (its
+    /// template's `__unused_inlet`). Called for a lifted box and for a one-case float box ([`Sim::pd_float_case1`]).
     fn pd_set_case(&mut self, n: &Node, node: usize, msg: &[MAtom]) -> Result<(), String> {
         let (org, class) = match self.syn_origin.get(&node) {
             Some(o) => o.clone(),
@@ -1299,7 +1317,13 @@ impl<'a> Sim<'a> {
                 }
                 (0, Some(MAtom::F(x))) => {
                     self.var_val.insert(node, *x);
-                    self.emit(node, 0, msg, cur, ops, depth)?;
+                    // Pd's `f` / `float` (and a float atom box) outputs a list's first float alone
+                    // (`pd_defaultlist`, `obj_list`, `gatom_list`).
+                    if self.patch.compat.follows_pd() && msg.len() > 1 {
+                        self.emit(node, 0, &[MAtom::F(*x)], cur, ops, depth)?;
+                    } else {
+                        self.emit(node, 0, msg, cur, ops, depth)?;
+                    }
                     Ok(true)
                 }
                 (1, Some(MAtom::F(x))) => {
@@ -1343,10 +1367,11 @@ impl<'a> Sim<'a> {
             };
             // A lifted `sel` / `select` / `route` (float cases only) in the pd modes: Pd compares a float with `==`
             // (`sel1_float`, `sel2_float`, `route_list`), so 0 matches -0 where hvcc's hash (the bits) does not; a
-            // one-case box matches the float its right inlet stored (`pd_set_case`).
+            // one-case box matches the float its right inlet stored (`pd_set_case`), lifted or not.
             if let (MAtom::F(x), true) = (
                 first,
-                self.patch.compat.follows_pd() && self.in_lifted(node),
+                self.patch.compat.follows_pd()
+                    && (self.in_lifted(node) || self.var_val.contains_key(&node)),
             ) {
                 let hit = match self.var_val.get(&node) {
                     Some(c) => (*c == *x).then_some(0),
@@ -1391,6 +1416,14 @@ impl<'a> Sim<'a> {
             // cSlice_onMessage (HvControlSlice.c:25-62), inlet 0.
             if inlet != 0 {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
+            }
+            // Pd's `unpack` has only a list method (`unpack_list`) and a bang is the empty list: nothing is
+            // output, where hvcc's `__slice` passes the bang on.
+            if self.patch.compat.follows_pd()
+                && matches!(msg, [MAtom::Bang])
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "unpack")
+            {
+                return Ok(true);
             }
             let i = num(0) as i64;
             let len = num(1) as i64;
@@ -1486,7 +1519,8 @@ impl<'a> Sim<'a> {
             }
             Ok(true)
         } else if nm == HV_UNUSED_INLET {
-            if self.patch.compat.follows_pd() && self.in_lifted(node) {
+            if self.patch.compat.follows_pd() && (self.in_lifted(node) || self.pd_float_case1(node))
+            {
                 self.pd_set_case(n, node, msg)?;
             }
             Ok(true)

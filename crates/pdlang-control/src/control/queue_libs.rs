@@ -401,6 +401,18 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             {
                 super::symvals::pd_sel1_tmpl(&x)
             }
+            // A pd-mode one-argument float `route` with its right inlet connected sets its case there.
+            (None, None)
+                if x.kind == NodeKind::Object
+                    && p.compat.follows_pd()
+                    && x.name == "route"
+                    && matches!(x.args.as_slice(), [Arg::Num(_)])
+                    && p.edges
+                        .iter()
+                        .any(|e| e.dst_node == x.index && e.dst_inlet == 1) =>
+            {
+                super::symvals::pd_route1_tmpl(&x)
+            }
             // Cycle 54: a MIDI input object = its libs/pd text, `\$k` defaulting to 0.
             (None, Some(src)) => lib_template_opts(src, &x, true)?,
             // Cycle 68 (w1-fm4, Rule F): an unfed unnamed tgl gets the same tgl.pd template (the template does not

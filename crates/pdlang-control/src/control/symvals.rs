@@ -24,6 +24,9 @@
 //!   selector against each symbol argument, a case sending the rest (its `__slice`), the reject outlet the whole
 //!   message. A symbol message (constant or run-time) is `route_list` with one symbol atom (`route` has no symbol
 //!   method, `pd_defaultsymbol`): it matches a `symbol` argument and is sent as `symbol x`, else it is rejected.
+//!   A one-argument float box with its right inlet connected is [`PD_ROUTE1`] ([`QSim::pd_route1_q`]): a cell
+//!   holding the case, set by that inlet (`floatinlet_new` in `route_new`), compared with the first float of a list
+//!   by one run-time `==`; a match sends the rest (a bang when none is left), any other message is rejected whole.
 //! * `trigger`: an `s` outlet sends `atom_getsymbol` of the first atom (`trigger_list`: a float is `float`, no atom
 //!   `symbol`), an `a` outlet the message; bang and float outlets as for any message (a symbol reads as 0,
 //!   `atom_getfloat`). A message with another selector converts only to `a` and `b` (`trigger_anything`).
@@ -150,6 +153,16 @@ pub(crate) const PD_SEL1_MSG_REFUSAL: &str =
 /// The pd-mode queue's one-argument `sel` / `select` with its right inlet connected (its one primitive,
 /// [`pd_sel1_tmpl`]).
 pub(crate) const PD_SEL1: &str = "@hv __pd_sel1";
+
+/// The pd-mode queue's one-argument float `route` with its right inlet connected (its one primitive,
+/// [`pd_route1_tmpl`]).
+pub(crate) const PD_ROUTE1: &str = "@hv __pd_route1";
+
+/// A message into the right inlet of a one-argument float `route` that is not one float (Pd's float inlet posts
+/// "inlet: expected 'float'").
+pub(crate) const PD_ROUTE1_MSG_REFUSAL: &str =
+    "a message other than a float into the right inlet of a one-argument `route` (vanilla Pd posts \"inlet: \
+     expected 'float'\") is not lowered";
 
 /// The static symbol table of a queue plan: id `k` names `names[k]`, id 0 the empty symbol, equal strings one id;
 /// ids are given in the order the generation first needs them.
@@ -327,6 +340,21 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
             TObj::Outlet(0),
             TObj::Outlet(1),
             TObj::Obj(PD_SEL1.to_string(), n.args.clone()),
+        ],
+        conns: vec![(0, 0, 4, 0), (1, 0, 4, 1), (4, 0, 2, 0), (4, 1, 3, 0)],
+    }
+}
+
+/// The pd-mode queue expansion of a one-argument float `route` whose right inlet is connected: its two inlets and
+/// outlets around one [`PD_ROUTE1`] holding the case.
+pub(super) fn pd_route1_tmpl(n: &Node) -> Tmpl {
+    Tmpl {
+        objs: vec![
+            TObj::Inlet(0),
+            TObj::Inlet(1),
+            TObj::Outlet(0),
+            TObj::Outlet(1),
+            TObj::Obj(PD_ROUTE1.to_string(), n.args.clone()),
         ],
         conns: vec![(0, 0, 4, 0), (1, 0, 4, 1), (4, 0, 2, 0), (4, 1, 3, 0)],
     }
@@ -579,6 +607,66 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// A pd-mode one-argument float `route` with its right inlet connected ([`PD_ROUTE1`], module doc): Pd's
+    /// `route_list` / `route_anything` for a float `route` (x_connective.c), its case in a cell the right inlet's
+    /// `floatinlet_new` sets.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pd_route1_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let init = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
+        let c = self.cell(node, super::c_float_literal(init));
+        match inlet {
+            1 => {
+                let v = one_f(msg).ok_or_else(|| cerr(n, PD_ROUTE1_MSG_REFUSAL))?;
+                self.push(out, QStmt::Store(c, v))
+            }
+            0 => {
+                // The list's atoms (a float, a list or a `float` message); anything else is not a list of a float
+                // first: a bang (the empty list) and a symbol (a one-symbol list) are rejected as they are, as is a
+                // message with another selector (`route_anything`: a float `route` matches no selector).
+                let atoms = match msg {
+                    [QAtom::F(_), ..] => msg,
+                    [QAtom::Sym(s), rest @ ..]
+                        if (s == "list" || s == "float")
+                            && matches!(rest.first(), Some(QAtom::F(_))) =>
+                    {
+                        rest
+                    }
+                    [QAtom::Sym(s)] if s == "bang" || s == "list" => {
+                        return self.emit(node, 1, &[QAtom::Bang], out, depth)
+                    }
+                    _ => return self.emit(node, 1, msg, out, depth),
+                };
+                let QAtom::F(v) = &atoms[0] else {
+                    unreachable!("a float first")
+                };
+                let v = v.clone();
+                // A match sends the rest (`outlet_list`, or `outlet_anything` when it starts with a symbol; a bang
+                // when nothing is left), a miss the whole list on the reject outlet.
+                let rest: Vec<QAtom> = if atoms.len() > 1 {
+                    atoms[1..].to_vec()
+                } else {
+                    vec![QAtom::Bang]
+                };
+                let mut a = Vec::new();
+                self.emit(node, 0, &rest, &mut a, depth)?;
+                let mut b = Vec::new();
+                self.emit(node, 1, atoms, &mut b, depth)?;
+                let k = self.let_(out, QE::Load(c))?;
+                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
+                self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
+            }
+            _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
+        }
+    }
+
     /// May a message holding a run-time symbol reach inlet `inlet` of `n`? (Checked before any object's dispatch, so
     /// no other lowering sees a [`QAtom::Id`].)
     pub(super) fn takes_sym_id(&self, n: &Node, inlet: usize) -> bool {
@@ -588,6 +676,7 @@ impl<'a> QSim<'a> {
         }
         nm == PD_SYMBOL
             || nm == PD_SEL1
+            || nm == PD_ROUTE1
             // a `route` case's `__slice` (it drops the selector); `unpack`'s slices would make a lone symbol
             // atom a selector
             || (nm == super::HV_SLICE
