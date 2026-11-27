@@ -189,7 +189,8 @@ mod host;
 #[cfg(test)]
 pub(in crate::control) use host::plain_host_recvs;
 pub use host::{
-    has_midi_out_send, host_receives, is_midi_obj, recv_label, recv_names, with_host_receives,
+    has_midi_out_send, host_receives, is_midi_obj, name_exposed, recv_label, recv_names,
+    with_host_receives,
     without_unexposed_recvs, HOST_MAX_FLOATS, HOST_NODES,
 };
 pub(in crate::control) use host::{

@@ -264,14 +264,19 @@ pub fn with_host_receives<R>(names: Option<Vec<String>>, f: impl FnOnce() -> R) 
 /// Is the plain receive `nm` (first node `i`, `sent` = it has an in-patch sender) a host entry under [`host_receives`]? A value
 /// GUI's generated receive with no in-patch sender always is (the GUI is the patch's control surface).
 fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
+    let gui = p
+        .node(i)
+        .is_some_and(|n| n.body.len() == 3 && n.body[0] == GUI_GEN_TAG);
+    name_exposed(nm, sent, gui)
+}
+
+/// D102's receive rule on a name, under [`host_receives`]: can the host send to a receive of `nm` (`sent` = something in
+/// the patch sends to `nm`, `gui` = the receive is a value GUI's receive name)? Always with `None` (every receive
+/// exposed); with `Some(names)` when `nm` is listed, or when it is a GUI's receive that nothing in the patch sends to.
+pub fn name_exposed(nm: &str, sent: bool, gui: bool) -> bool {
     HOST_RECEIVES.with(|c| match &*c.borrow() {
         None => true,
-        Some(names) => {
-            names.iter().any(|x| x == nm)
-                || (!sent
-                    && p.node(i)
-                        .is_some_and(|n| n.body.len() == 3 && n.body[0] == GUI_GEN_TAG))
-        }
+        Some(names) => names.iter().any(|x| x == nm) || (!sent && gui),
     })
 }
 
