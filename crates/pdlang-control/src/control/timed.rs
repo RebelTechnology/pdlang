@@ -337,6 +337,9 @@ pub(super) fn refused_reason_m(n: &Node, timed: bool) -> Option<&'static str> {
 
 pub(super) fn is_ctl_supported_m(n: &Node, timed: bool) -> bool {
     is_ctl_supported(n)
+        // A `soundfiler` whose load-time read was embedded (pd modes only, soundfiler.rs): `Sim` sends its outlets'
+        // constants when its read message arrives.
+        || (n.kind == NodeKind::Object && n.name == super::soundfiler::SF_EMBEDDED)
         || (timed
             && n.kind == NodeKind::Object
             && matches!(

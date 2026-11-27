@@ -111,6 +111,9 @@ pub(super) struct Sim<'a> {
     pub(super) snap_k: HashMap<usize, usize>,
     /// Cycle 136 (w1-ctlexpr): each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
     pub(super) expr_args: HashMap<usize, Vec<f32>>,
+    /// In the pd modes, each message box whose contents a `set` message replaced (`message_set`, src/g_text.c):
+    /// its atoms now, every one a constant.
+    pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
 }
 
 pub(super) const MAX_DEPTH: usize = 256;
@@ -1303,6 +1306,17 @@ impl<'a> Sim<'a> {
                 _ => Ok(true),
             };
         }
+        if nm == super::PD_SYMBOL {
+            self.pd_symbol(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
+        if nm == HV_PACK
+            && self.patch.compat.follows_pd()
+            && super::symvals::pd_pack_has_sym_slot(n)
+        {
+            self.pd_pack(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
         if nm == HV_SYMHASH {
             // Cycle 52: cVar_onMessage inlet 0 bang with `o->e` = HV_MSG_HASH (cVar_init_s):
             // `msg_initWithHash(n, ts, o->e.data.h)` on outlet 0. Anything else would change
@@ -1760,6 +1774,13 @@ impl<'a> Sim<'a> {
                 return Err(cerr(n, &why));
             }
         }
+        if self.patch.compat.follows_pd() && pd_has_sym(msg) && !pd_sym_ready(n) {
+            let class = self
+                .syn_origin
+                .get(&node)
+                .map_or(n.name.as_str(), |(_, c)| c.as_str());
+            return Err(cerr(n, &pd_sym_sink_refusal(class)));
+        }
         if self.prim(n, inlet, msg, cur, ops, depth)? {
             return Ok(());
         }
@@ -1804,7 +1825,28 @@ impl<'a> Sim<'a> {
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
-            let allow = self.print_only.contains(&node);
+            let pd = self.patch.compat.follows_pd();
+            let allow = pd || self.print_only.contains(&node);
+            if pd {
+                if self.pd_msg_method(n, node, inlet, msg)? {
+                    return Ok(());
+                }
+                if let Some(atoms) = self.msg_set.get(&node).cloned() {
+                    // A box `set` emptied sends nothing (`binbuf_eval` of an empty binbuf).
+                    if atoms.is_empty() {
+                        return Ok(());
+                    }
+                    return self.emit(node, 0, &atoms, cur, ops, depth);
+                }
+            }
+            // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector.
+            let args;
+            let msg: &[MAtom] = if pd {
+                args = pd_dollar_args(msg);
+                &args
+            } else {
+                msg
+            };
             if let Some(org) = self.seq_origin.get(&node).copied() {
                 // Cycle 41: hvcc's `cMsg_*_sendMessage` builds and sends each local
                 // part in order (ControlMessage.get_C_impl: per part
@@ -1833,6 +1875,9 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         match n.name.as_str() {
+            "t" | "trigger" if self.patch.compat.follows_pd() => {
+                self.pd_trigger(n, msg, cur, ops, depth)
+            }
             "t" | "trigger" => {
                 let casts = if trigger_s_to_print(self.patch, &self.out, n) {
                     trigger_casts_s(n)?
@@ -1844,16 +1889,8 @@ impl<'a> Sim<'a> {
                         Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
                         Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
                         Cast::F => {
-                            let f = if self.patch.compat.follows_pd() {
-                                pd_trigger_f(msg)
-                            } else {
-                                match msg.first() {
-                                    Some(MAtom::F(v)) => Some(*v),
-                                    _ => None,
-                                }
-                            };
-                            if let Some(v) = f {
-                                self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?;
+                            if let Some(MAtom::F(v)) = msg.first() {
+                                self.emit(node, k, &[MAtom::F(*v)], cur, ops, depth)?;
                             }
                         }
                         Cast::S => {
@@ -2275,3 +2312,351 @@ mod simpack_cycle292_tests;
 #[cfg(test)]
 #[path = "simlist_cycle293_tests.rs"]
 mod simlist_cycle293_tests;
+
+/// Symbol values on the static loadbang schedule in the pd modes: `symbol`, `pack` with symbol slots, message boxes
+/// holding symbols, `trigger` and `$k`, each against libpd's trace.
+#[cfg(test)]
+#[path = "simsym_tests.rs"]
+mod simsym_tests;
+
+/// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
+fn sym_atom(s: &str) -> MAtom {
+    if s == "stop" {
+        MAtom::Stop
+    } else {
+        MAtom::Sym(s.to_string())
+    }
+}
+
+/// Is `a` a symbol atom (not a hash atom)?
+fn is_sym(a: &MAtom) -> bool {
+    matches!(a, MAtom::Stop) || matches!(a, MAtom::Sym(_) if hash_atom(a).is_none())
+}
+
+/// `outlet_symbol(s)` as the simulation carries it.
+fn sym_msg(s: MAtom) -> Vec<MAtom> {
+    vec![MAtom::Sym("symbol".to_string()), s]
+}
+
+/// In the pd modes, does `msg` hold a symbol the simulation carries as a value: any symbol atom but a leading
+/// `list`, `float` or `bang` selector, `stop` (which `line~` / `del` take) and a hash atom?
+pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
+    msg.iter().enumerate().any(|(i, a)| match a {
+        MAtom::Sym(s) => {
+            hash_atom(a).is_none() && !(i == 0 && matches!(s.as_str(), "list" | "float" | "bang"))
+        }
+        _ => false,
+    })
+}
+
+/// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
+/// `trigger`, `send`, `bang`, Pd's `symbol`, a `pack` with a symbol slot, the list objects and `soundfiler` (each
+/// models Pd's methods for it, or refuses by its own text).
+fn pd_sym_ready(n: &Node) -> bool {
+    if n.kind == NodeKind::Placeholder {
+        return n.name == "msg";
+    }
+    n.kind == NodeKind::Object
+        && (matches!(
+            n.name.as_str(),
+            "print" | "t" | "trigger" | "s" | "send" | "soundfiler"
+        ) || n.name == super::PD_SYMBOL
+            || n.name == HV_LIST
+            || n.name == HV_CAST_B
+            || is_bang_obj(n)
+            || (n.name == HV_PACK && super::symvals::pd_pack_has_sym_slot(n)))
+}
+
+/// The refusal of a symbol message into `class`, a box the static schedule does not give one to.
+pub(super) fn pd_sym_sink_refusal(class: &str) -> String {
+    let numeric = binop_of(class).is_some()
+        || unop_of(class).is_some()
+        || matches!(
+            class,
+            "f" | "float"
+                | "i"
+                | "int"
+                | "del"
+                | "delay"
+                | "line~"
+                | "phasor~"
+                | "osc~"
+                | "sig~"
+                | "random"
+                | "until"
+                | "change"
+                | "clip"
+                | "moses"
+                | "swap"
+        );
+    if numeric {
+        format!(
+            "a symbol message into `{}`, which takes numbers (vanilla Pd posts \"no method for\" the symbol or \
+             \"inlet: expected 'float' but got 'symbol'\" and the box does nothing), is not lowered",
+            class
+        )
+    } else {
+        format!(
+            "a symbol message into `{}` is not modelled by the static loadbang schedule",
+            class
+        )
+    }
+}
+
+/// The atoms a pd-mode message box's `$k` names: `message_symbol` / `message_list` (src/g_text.c) hand
+/// `binbuf_eval` a symbol message's argument (the empty symbol for a bare `symbol`) and the atoms of a list or of a
+/// message with another selector, without the selector. A bang, a float, a list led by a float and a `stop` message
+/// keep their atoms.
+pub(super) fn pd_dollar_args(msg: &[MAtom]) -> Vec<MAtom> {
+    match msg {
+        [MAtom::Sym(s)] if s == "symbol" => vec![MAtom::Sym(String::new())],
+        [MAtom::Sym(s), x, ..] if s == "symbol" => vec![x.clone()],
+        [a @ MAtom::Sym(_), rest @ ..] if hash_atom(a).is_none() => rest.to_vec(),
+        _ => msg.to_vec(),
+    }
+}
+
+/// The atoms Pd's `obj_list` spreads over a `pack`'s inlets for `msg` into its left inlet, or `None` for a bang,
+/// a float or a `symbol` message (`pack_bang` / `pack_float` / `pack_symbol`): a list's atoms, and for another
+/// selector the selector then its atoms (`pack_anything`).
+fn pd_pack_list(msg: &[MAtom]) -> Option<Vec<MAtom>> {
+    match msg {
+        [] | [MAtom::Bang] | [MAtom::F(_)] => None,
+        [MAtom::Sym(s), ..] if s == "bang" || s == "symbol" || s == "float" => None,
+        [MAtom::Sym(s), rest @ ..] if s == "list" => Some(rest.to_vec()),
+        [MAtom::F(_), ..] => Some(msg.to_vec()),
+        _ => Some(msg.to_vec()),
+    }
+}
+
+impl<'a> Sim<'a> {
+    /// Pd's `symbol` ([`super::PD_SYMBOL`], src/x_connective.c `pdsymbol_*`) at the loadbang instant: the cell starts
+    /// as the creation symbol (the empty symbol without one). Inlet 0: a bang (or an empty list) outputs it; a
+    /// `symbol` message stores and outputs its symbol; a float stores `float`, a list led by a float `list`, a
+    /// one-symbol list its symbol and any other selector the selector (`pdsymbol_anything`), each then output.
+    /// Inlet 1 (`symbolinlet_new`): a symbol message, or a one-symbol list, stores without output.
+    fn pd_symbol(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let init = match n.args.first() {
+            Some(Arg::Sym(s)) => sym_atom(s),
+            _ => MAtom::Sym(String::new()),
+        };
+        let held = self.pack_vals.entry(node).or_insert_with(|| vec![init])[0].clone();
+        let sym = |s: &str| Some(sym_atom(s));
+        let refuse = |t: &str| cerr(n, t);
+        if inlet == 1 {
+            let v = match msg {
+                [MAtom::Sym(s)] if s == "symbol" => MAtom::Sym(String::new()),
+                [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => x.clone(),
+                [MAtom::Sym(s), x] if s == "list" && is_sym(x) => x.clone(),
+                _ => return Err(refuse(super::symvals::PD_SYMBOL_IN1_REFUSAL)),
+            };
+            self.pack_vals.insert(node, vec![v]);
+            return Ok(());
+        }
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`symbol` has no inlet {}", inlet)));
+        }
+        let store = match msg {
+            [] | [MAtom::Bang, ..] => None,
+            [MAtom::Sym(s)] if s == "bang" || s == "list" => None,
+            [MAtom::Sym(s)] if s == "symbol" => sym(""),
+            [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => Some(x.clone()),
+            [MAtom::Sym(s), ..] if s == "symbol" => {
+                return Err(refuse(super::symvals::PD_SYMBOL_MSG_REFUSAL))
+            }
+            [MAtom::Sym(s), x] if s == "list" && is_sym(x) => Some(x.clone()),
+            [MAtom::F(_)] => sym("float"),
+            [MAtom::F(_), ..] => sym("list"),
+            [a, ..] => Some(a.clone()),
+        };
+        let out = match store {
+            Some(v) => {
+                self.pack_vals.insert(node, vec![v.clone()]);
+                v
+            }
+            None => held,
+        };
+        self.emit(node, 0, &sym_msg(out), cur, ops, depth)
+    }
+
+    /// Pd's `pack` with a symbol slot (src/x_connective.c `pack_*`) at the loadbang instant: a slot per argument, a
+    /// symbol slot starting as the symbol `symbol` (`pack_new`). A bang outputs the slots; a float or a symbol sets
+    /// slot 0 (of its type) and outputs; a list (or another selector, then its atoms) is `obj_list`: atoms 1.. set
+    /// the cold inlets left to right, then atom 0 goes to the left inlet. A cold inlet takes a float or a symbol of
+    /// its slot's type. Any message of the wrong type for its slot (Pd's "wrong type" / "inlet: expected" posts)
+    /// is refused. The output is the slots as a list (`outlet_list`).
+    fn pd_pack(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let width = n.args.len();
+        if inlet >= width {
+            return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+        }
+        self.pack_vals.entry(node).or_insert_with(|| {
+            n.args
+                .iter()
+                .map(|a| match a {
+                    Arg::Num(v) => MAtom::F(c_float_literal(*v)),
+                    Arg::Sym(_) => MAtom::Sym("symbol".to_string()),
+                })
+                .collect()
+        });
+        let refuse = || cerr(n, super::symvals::PD_PACK_MSG_REFUSAL);
+        // The value a float or symbol inlet `i` takes from `a` (one atom), if it is of the slot's type.
+        let typed = |sim: &Self, i: usize, a: &MAtom| -> Option<MAtom> {
+            let slot_sym = is_sym(&sim.pack_vals[&node][i]);
+            match a {
+                MAtom::F(_) if !slot_sym => Some(a.clone()),
+                a if slot_sym && is_sym(a) => Some(a.clone()),
+                _ => None,
+            }
+        };
+        if inlet > 0 {
+            let a = match msg {
+                [MAtom::F(v)] => MAtom::F(*v),
+                [MAtom::Sym(s), MAtom::F(v)] if s == "float" || s == "list" => MAtom::F(*v),
+                [MAtom::Sym(s)] if s == "symbol" => MAtom::Sym(String::new()),
+                [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => x.clone(),
+                [MAtom::Sym(s), x] if s == "list" && is_sym(x) => x.clone(),
+                _ => return Err(refuse()),
+            };
+            let v = typed(self, inlet, &a).ok_or_else(refuse)?;
+            self.pack_vals.get_mut(&node).expect("pack")[inlet] = v;
+            return Ok(());
+        }
+        let head = match pd_pack_list(msg) {
+            None => match msg {
+                [MAtom::F(v)] => Some(MAtom::F(*v)),
+                [MAtom::Sym(s), MAtom::F(v), ..] if s == "float" => Some(MAtom::F(*v)),
+                [MAtom::Sym(s)] if s == "symbol" => Some(MAtom::Sym(String::new())),
+                [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => Some(x.clone()),
+                [MAtom::Sym(s), ..] if s == "symbol" || s == "float" => return Err(refuse()),
+                _ => None,
+            },
+            Some(atoms) => {
+                // `obj_list`: an empty list is `pd_emptylist` (the bang method).
+                for (i, a) in atoms.iter().enumerate().take(width).skip(1) {
+                    let v = typed(self, i, a).ok_or_else(refuse)?;
+                    self.pack_vals.get_mut(&node).expect("pack")[i] = v;
+                }
+                atoms.first().cloned()
+            }
+        };
+        if let Some(a) = head {
+            let v = typed(self, 0, &a).ok_or_else(refuse)?;
+            self.pack_vals.get_mut(&node).expect("pack")[0] = v;
+        }
+        let slots = self.pack_vals[&node].clone();
+        let out = match slots.as_slice() {
+            [a] if is_sym(a) => sym_msg(a.clone()),
+            [a, ..] if is_sym(a) => {
+                let mut m = vec![MAtom::Sym("list".to_string())];
+                m.extend(slots.iter().cloned());
+                m
+            }
+            _ => slots,
+        };
+        self.emit(node, 0, &out, cur, ops, depth)
+    }
+
+    /// Pd's `trigger` (src/x_connective.c `trigger_list` / `trigger_anything`) in the pd modes. A bang, a float, a
+    /// `symbol` message and a list go to `trigger_list`: a float outlet sends the first atom's float (a symbol reads
+    /// 0, no atom 0), a symbol outlet the first atom's symbol (a float reads `float`, no atom `symbol`), an `a`
+    /// outlet the message and a bang outlet a bang. A message with another selector converts only to `a` and `b`
+    /// (`trigger_anything` posts for any other outlet: refused).
+    fn pd_trigger(
+        &mut self,
+        n: &'a Node,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let casts = trigger_casts_s(n)?;
+        let f = pd_trigger_f(msg);
+        let list_like = f.is_some();
+        let any_refusal = || cerr(n, super::symvals::PD_TRIGGER_ANY_REFUSAL);
+        if !list_like && casts.iter().any(|c| matches!(c, Cast::F | Cast::S)) {
+            return Err(any_refusal());
+        }
+        for k in (0..casts.len()).rev() {
+            match casts[k] {
+                Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
+                Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
+                Cast::F => {
+                    let v = f.ok_or_else(any_refusal)?;
+                    self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?;
+                }
+                Cast::S => {
+                    let first = match msg {
+                        [] | [MAtom::Bang, ..] => None,
+                        [MAtom::Sym(s)] if s == "symbol" => Some(MAtom::Sym(String::new())),
+                        [MAtom::Sym(s), rest @ ..]
+                            if matches!(s.as_str(), "symbol" | "list" | "float" | "bang") =>
+                        {
+                            rest.first().cloned()
+                        }
+                        [a, ..] => Some(a.clone()),
+                    };
+                    let s = match first {
+                        None | Some(MAtom::Bang) => MAtom::Sym("symbol".to_string()),
+                        Some(MAtom::F(_)) => MAtom::Sym("float".to_string()),
+                        Some(a) => a,
+                    };
+                    self.emit(node, k, &sym_msg(s), cur, ops, depth)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A pd-mode message box's own methods (src/g_text.c): `set` replaces its contents with the message's atoms
+    /// (`message_set`), with no output; `add`, `add2`, `addcomma`, `addsemi`, `adddollar`, `adddollsym` and `click`
+    /// are refused by name, as is a `set` into a box with `,` / `;` parts. `true` when the message was one of them.
+    fn pd_msg_method(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+    ) -> Result<bool, String> {
+        let sel = match msg.first() {
+            Some(MAtom::Sym(s)) if inlet == 0 => s.as_str(),
+            _ => return Ok(false),
+        };
+        let seq = self.seq_origin.contains_key(&node) || super::msg::is_seq_msg(n);
+        match sel {
+            "set" if !seq => {
+                self.msg_set.insert(node, msg[1..].to_vec());
+                Ok(true)
+            }
+            "set" | "add" | "add2" | "addcomma" | "addsemi" | "adddollar" | "adddollsym"
+            | "click" => Err(cerr(
+                n,
+                &format!(
+                    "a `{}` message into a message box (it edits the box's contents) is not modelled by the \
+                     static loadbang schedule",
+                    sel
+                ),
+            )),
+            _ => Ok(false),
+        }
+    }
+}
