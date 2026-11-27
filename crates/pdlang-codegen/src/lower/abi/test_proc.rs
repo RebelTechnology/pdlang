@@ -52,7 +52,14 @@ impl<'ctx> PlanarProcIn<'ctx> {
     ///
     /// # Safety
     /// `ctx` is an initialised ctx of this module, `inp` holds `nin * n` floats, `out` holds `2 * n` floats.
-    pub(crate) unsafe fn call(&self, ctx: *mut u8, inp: *const f32, nin: usize, out: *mut f32, n: i32) {
+    pub(crate) unsafe fn call(
+        &self,
+        ctx: *mut u8,
+        inp: *const f32,
+        nin: usize,
+        out: *mut f32,
+        n: i32,
+    ) {
         let ins: Vec<*const f32> = planar_ptrs(inp.cast_mut(), n, nin)
             .into_iter()
             .map(|p| p.cast_const())

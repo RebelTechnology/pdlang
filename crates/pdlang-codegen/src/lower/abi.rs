@@ -2455,14 +2455,11 @@ pub(super) fn emit_ctx_process<'ctx>(
             .unwrap()
             .into_pointer_value()
     };
-    let out = OutBufs::Split(
-        chan_ptr(out_arr, 0, "out.l"),
-        chan_ptr(out_arr, 1, "out.r"),
-    );
+    let out = OutBufs::Split(chan_ptr(out_arr, 0, "out.l"), chan_ptr(out_arr, 1, "out.r"));
     let inp: Vec<PointerValue> = inp_arr
         .map(|a| {
             (0..ni)
-                .map(|c| chan_ptr(a, c as usize, &format!("in{}", c)))
+                .map(|c| chan_ptr(a, c, &format!("in{}", c)))
                 .collect()
         })
         .unwrap_or_default();

@@ -183,8 +183,14 @@ fn process_entry_points_take_channel_pointer_arrays() {
     let with_in = ctx_mod(&c, "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~ 1 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n").unwrap();
     let no_in = ctx_mod(&c, "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n").unwrap();
     fn params<'c>(m: &Module<'c>, name: &str) -> Vec<inkwell::types::BasicMetadataTypeEnum<'c>> {
-        let f = m.get_function(name).unwrap_or_else(|| panic!("{} exported", name));
-        assert!(f.get_type().get_return_type().is_none(), "{} returns void", name);
+        let f = m
+            .get_function(name)
+            .unwrap_or_else(|| panic!("{} exported", name));
+        assert!(
+            f.get_type().get_return_type().is_none(),
+            "{} returns void",
+            name
+        );
         f.get_type().get_param_types()
     }
     assert_eq!(
