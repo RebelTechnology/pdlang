@@ -1142,3 +1142,6 @@ pub(super) fn is_fed_gui_lib(n: &Node, has_input: bool) -> bool {
             _ => false,
         }
 }
+
+#[cfg(test)]
+mod ctlfid_tests;
