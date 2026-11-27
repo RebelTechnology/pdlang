@@ -975,8 +975,9 @@ const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 ///
 /// A file with no user abstraction and no `$` to resolve takes EXACTLY the
 /// [`parse_patch_file`] path (byte-identical output). Anything not modelled is refused with a
-/// positioned error (never dropped): an abstraction pdlang cannot flatten (a sub-canvas not closed
-/// by `pd` / `graph`, an unknown `pd @hv_obj` box; cycle 101), recursion, a `@hv_arg` default, a `$` value that does not
+/// positioned error (never dropped): a `pd @hv_obj` box of a type pdlang does not collapse, an
+/// hvcc IR object, at the box ([`hv_ir_box`]), an abstraction pdlang cannot flatten (a sub-canvas
+/// not closed by `pd` / `graph`, a `pd @hv_obj log2` / `log10` box with arguments), recursion, a `@hv_arg` default, a `$` value that does not
 /// splice as one plain atom, an ambiguous `$1` / `$10` replacement, a user file shadowing a name
 /// an hvcc library abstraction looks up, a class whose `$0` cost depends on its args.
 pub fn load_patch_file(path: &str, text: &str) -> Result<Patch, LoadError> {

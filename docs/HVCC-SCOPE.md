@@ -90,6 +90,15 @@ A `biquad~` fed a FLOAT / LIST message into an inlet still refuses as "a message
 (B13: a run-time coefficient message changes the filter); the hilbert~ census row no longer hits it because its
 `[msg clear]` is symbol-only and hvcc mode drops it (section 2).
 
+Not counted here, by design: a hand-written `pd @hv_obj <type>` box (an hvcc IR object such as `__rpole~f`, `var` or
+`table`, which pd2hv turns into a Heavy object of `<type>`). hvcc's internal IR is a non-goal: pdlang compiles Pd
+patches. Every mode refuses the first such box of a file at the box, with
+"`` `pd @hv_obj <type> args...`: an hvcc IR object, not a Pd object: pdlang compiles Pd patches, not hvcc's internal IR
+(a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`) ``" (`pdtree.rs` `hv_ir_box`). The `log2` / `log10`
+boxes of hvcc's own tests (`tests/pd/control/test-log2.pd`, `test-log10.pd`) still compile, and so do the `libs/pd`
+expansions, which pdlang builds from its own templates, not from `pd @hv_obj` canvases. The OWL library patches this
+refuses are HoldStill, Grost2, 1927v13, Dustbowl13 and SlowCollapse11.
+
 ## 4. The suites table
 
 `leg_counts.py`'s output, this cycle's runs (logs in `35ea9b65:harness/evidence/hvscope-cycle162/logs/`):
@@ -127,8 +136,9 @@ crash under HV_SIMD_SSE_FMA / AVX (B32); pdlang's hvcc mode compares with HV_SIM
    (12 rows, >= 90 dB), and its measured difference from hvcc and the six `p149` / `p150` rows hvcc mode does not pass
    are listed in `docs/DESIGN-compat.md`. B-OP7's `tabwrite~`
    loopers: the plib report in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 4.
-2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge, `pd
-   @hv_obj`), measured by `plib` / `plib-gate`, not by this census (its probes take no host input).
+2. **The OWL library's host-input couplings** (B-OP7: MIDI couplings, host parameters beside a signal edge),
+   measured by `plib` / `plib-gate`, not by this census (its probes take no host input). The library's `pd @hv_obj`
+   boxes are not among them: they are a non-goal, refused at the box (section 3).
 3. **Control that reads a signal**: `env~` / `snapshot~` / `threshold~` / `sig2float~` where no route takes them, the
    general signal -> control edge. `samplerate~` is done: hvcc mode
    lowers it on the run-time queue from the verbatim libs/pd/samplerate~.pd (`[samplerate(` -> `system`, the run-time
