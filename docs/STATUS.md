@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 306
+Last updated: cycle 307
 
 ## Legend
 
@@ -89,12 +89,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `noise~` | white noise | subset | inf | inf |
 | `line~` | ramp generator | subset | inf | inf |
 | `lop~` `hip~` | low-pass / high-pass | subset | inf | inf |
-| `bp~` | band-pass (hvcc mode bp~.pd's biquad chain; libpd / pdlang mode Pd's `sigbp`) | subset | inf | inf |
+| `bp~` | band-pass (hvcc mode bp~.pd's biquad chain; libpd / pdlang mode Pd's `sigbp`, a float into inlet 0 its scalar, p340) | subset | inf | inf |
 | `rpole~` `rzero~` `rzero_rev~` | raw real filters | full | inf | inf |
 | `cpole~` `czero~` `czero_rev~` | raw complex filters | subset | inf | inf |
-| `vcf~` | voltage-controlled band-pass filter | subset | inf | inf |
+| `vcf~` | voltage-controlled band-pass filter (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | subset | inf | inf |
 | `biquad~` | 2-pole 2-zero filter | subset | inf | inf |
-| `samphold~` | sample and hold | full | inf | inf |
+| `samphold~` | sample and hold (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | full | inf | inf |
 | `delwrite~` `delread~` | delay line, the delay a creation argument (or a message in libpd / pdlang mode) | subset | inf | inf |
 | `vd~` `delread4~` | variable delay | full | inf | inf |
 | `s~` `r~` | signal bus | subset | inf | inf |
@@ -264,7 +264,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~` as libs/pd vcf~.pd: a `q` below 1e-05 passes the input through (L = x, R = 0) | PASS |
 | A host-parameter `q` into `vcf~` on the run-time queue runs vcf~.pd's moses chain at its sample | PASS |
 | `vd~` / `delread4~` ignore creation arguments after the delay-line name | PASS |
-| A message into a plain `[inlet~]` of `samphold~` `vcf~` (and `vd~` `delread4~` in hvcc mode) is dropped; an unconnected one reads 0 | PASS |
+| A message into a plain `[inlet~]` of `samphold~` `vcf~` `vd~` `delread4~` (hvcc mode) is dropped; an unconnected one reads 0 | PASS |
 | A user `[r __hv_<midi>]` with no MIDI input object receives the host's MIDI input | PASS |
 | A `bang \; __hv_<midi> ...` remote send reaches the MIDI receivers on the run-time queue | PASS |
 | MIDI input objects ignore creation arguments past the highest `$k` their abstraction reads | PASS |
@@ -345,6 +345,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
 | `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc (list: its first float), the block-end flush | PASS |
+| A float into a signal inlet of `vcf~` (0, 1), `samphold~` (0, 1), `bp~` (0) with no signal there is its Pd scalar, from 0 (p340) | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
