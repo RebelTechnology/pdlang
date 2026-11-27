@@ -1,5 +1,6 @@
 //! Static-path expansion of libs/pd abstractions and heavy-language objects into `@hv` primitive templates.
 
+use super::prims::PD_UNTIL;
 use super::{
     bng_names_empty, case_hash, cerr, lib_template, table_ref, Arg, HashSet, Node, NodeKind,
     HV_CAST_B, HV_CEIL, HV_FLOOR, HV_IF, HV_LIST, HV_PACK, HV_RANDOM, HV_SLICE, HV_SWITCH,
@@ -839,6 +840,22 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
     Ok(Some(t))
 }
 
+/// A user `until` under `-fcompat=libpd` / `pdlang` on the static loadbang schedule is Pd's object, one
+/// [`PD_UNTIL`] primitive between its two inlets and its outlet (`Sim::pd_until` runs its loop). Creation arguments
+/// are ignored, as Pd's `until_new` takes none. The run-time queue builds [`pd_until_tmpl`] instead
+/// (`queue_libs.rs`), and hvcc mode keeps libs/pd/until.pd ([`expansion`]).
+pub(super) fn pd_until_static_tmpl() -> Tmpl {
+    tmpl(
+        vec![
+            TObj::Inlet(0),
+            TObj::Inlet(1),
+            TObj::Outlet(0),
+            TObj::Obj(PD_UNTIL.to_string(), Vec::new()),
+        ],
+        &[(0, 0, 3, 0), (1, 0, 3, 1), (3, 0, 2, 0)],
+    )
+}
+
 /// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang` is Pd's object, one
 /// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
 /// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
@@ -891,6 +908,9 @@ fn list_tmpl(args: Vec<Arg>) -> Tmpl {
 /// Cycle 116 (w1-pdrandom): the expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
 /// Pd's `random` there, [`expansion`] otherwise.
 pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
+    if pd && n.kind == NodeKind::Object && n.name == "until" {
+        return Ok(Some(pd_until_static_tmpl()));
+    }
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
     }
@@ -998,6 +1018,10 @@ mod pdctlfix_cycle138_tests;
 #[cfg(test)]
 #[path = "listprep_cl0_tests.rs"]
 mod listprep_cl0_tests;
+
+#[cfg(test)]
+#[path = "pduntil_static_tests.rs"]
+mod pduntil_static_tests;
 
 /// Cycle 138 (w2-pdctlfix, B105 C): Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o,
 /// `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/g_toggle.dis`): arg 14 when the record has exactly 14 args and it is a

@@ -1,7 +1,7 @@
 //! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
 
 use super::msg::SYMBOLATOM_REFUSAL;
-use super::prims::{list_initial, HV_SYMATOM};
+use super::prims::{list_initial, HV_SYMATOM, PD_UNTIL};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
     binop_of, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args, del_is_stop, exp_clamp,
@@ -156,6 +156,26 @@ pub(super) const CTL_STACK_BYTES: usize = 1 << 30;
 /// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
 /// a trigger tree exponentially).
 pub(crate) const MAX_SENDS: usize = 100_000;
+/// The words of the [`MAX_SENDS`] refusal a pd-mode `until` names itself in (`Sim::pd_until`).
+const SENDS_BLOWUP: &str = "control messages at compile time (a fan-out blow-up)";
+/// The most rounds a pd-mode `until` runs on the static loadbang schedule (`Sim::pd_until`): a count above it is
+/// refused, and so is a bang not stopped within it (each round of a loop that is observed sends at least one
+/// message, so [`MAX_SENDS`] bounds it as well).
+pub(super) const PD_UNTIL_MAX_ROUNDS: usize = MAX_SENDS;
+/// A pd-mode `until`'s refusal of a message into its right inlet that is not a bang (Pd's `bang2` inlet posts
+/// "inlet: expected 'bang' but got ..." for it).
+pub(super) const PD_UNTIL_RIGHT_REFUSAL: &str =
+    "a message other than a bang into the right inlet (Pd posts an inlet \
+     error) is not modelled by the static loadbang schedule";
+/// A pd-mode `until`'s refusal of a symbol, or a list holding one (Pd has no method for it: an error).
+pub(super) const PD_UNTIL_SYMBOL_REFUSAL: &str =
+    "a symbol, or a list holding one (Pd posts \"no method\"), is not \
+     modelled by the static loadbang schedule";
+/// A pd-mode `until`'s refusal of a list of two or more floats (Pd's `obj_list` sends the rest into the right inlet,
+/// which posts an inlet error, then the first into the left).
+pub(super) const PD_UNTIL_LIST_REFUSAL: &str =
+    "a list of two or more atoms (Pd sends the rest into the right \
+     inlet, which posts an inlet error) is not modelled by the static loadbang schedule";
 /// Upper bound on scheduled `del` dispatches (the init-time order selection is
 /// unrolled, O(D^2)).
 pub(crate) const MAX_DISPATCHES: usize = 64;
@@ -1603,9 +1623,104 @@ impl<'a> Sim<'a> {
                 PdRandomMsg::Ignore => {}
             }
             Ok(true)
+        } else if nm == PD_UNTIL {
+            self.pd_until(n, inlet, msg, ops, depth)?;
+            Ok(true)
         } else {
             Err(cerr(n, "unknown heavy primitive"))
         }
+    }
+
+    /// Pd's `until` ([`PD_UNTIL`], `x_connective.c:1235-1251`) on the static loadbang schedule. Inlet 0: a float
+    /// sets `x_run` and `x_count` (negative -> 0, truncated to an int), a bang sets `x_count` to -1 (no count: it
+    /// runs until stopped); then, while `x_run` and `x_count` is nonzero, `x_count` is decremented and the outlet
+    /// banged. A bang into inlet 1 clears `x_run`. The loop is Pd's `while`: each round is sent at this message's
+    /// depth, and `x_run` / `x_count` are read again after it, so a stop or a new count from the round's own
+    /// messages (a `[sel]` into the right inlet, the outlet fed back into the left inlet) acts as in Pd. They are
+    /// kept under the primitive's node in `if_k` (`x_run`) and `var_val` (`x_count`, exact as an `f32` below
+    /// [`PD_UNTIL_MAX_ROUNDS`]).
+    ///
+    /// A loop the static schedule cannot finish is refused by the user's `until`, never run on: a count above
+    /// [`PD_UNTIL_MAX_ROUNDS`], a bang not stopped within that many rounds, and a loop whose rounds need more than
+    /// [`MAX_SENDS`] messages (Pd's count named where it is known). So is a message Pd posts an error for: a
+    /// symbol, a list of two or more atoms (`obj_list` sends the rest into the right inlet, a `bang` inlet), and
+    /// anything but a bang into the right inlet.
+    fn pd_until(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
+        let refuse = |why: String| format!("control: `until` (node {}): {}", org, why);
+        if inlet == 1 {
+            if !matches!(msg, [MAtom::Bang]) {
+                return Err(refuse(PD_UNTIL_RIGHT_REFUSAL.to_string()));
+            }
+            self.if_k.insert(node, false);
+            return Ok(());
+        }
+        let atoms =
+            pd_list_floats(msg).ok_or_else(|| refuse(PD_UNTIL_SYMBOL_REFUSAL.to_string()))?;
+        let count: f32 = match atoms.as_slice() {
+            [] => -1.0,
+            [MAtom::F(f)] if !f.is_finite() => {
+                return Err(refuse(format!(
+                    "a count of {} (Pd's int conversion of it is undefined) is not modelled by the static \
+                     loadbang schedule",
+                    f
+                )))
+            }
+            [MAtom::F(f)] => f.max(0.0).trunc(),
+            _ => return Err(refuse(PD_UNTIL_LIST_REFUSAL.to_string())),
+        };
+        if count > PD_UNTIL_MAX_ROUNDS as f32 {
+            return Err(refuse(format!(
+                "a count of {} rounds (Pd bangs the outlet {} times) is more than the {} rounds the static \
+                 loadbang schedule runs",
+                count, count, PD_UNTIL_MAX_ROUNDS
+            )));
+        }
+        self.if_k.insert(node, true);
+        self.var_val.insert(node, count);
+        let mut rounds = 0usize;
+        while self.if_k.get(&node) == Some(&true)
+            && self.var_val.get(&node).is_some_and(|c| *c != 0.0)
+        {
+            if rounds == PD_UNTIL_MAX_ROUNDS {
+                return Err(refuse(format!(
+                    "a bang whose loop no bang into the right inlet stops within {} rounds is not supported by \
+                     the static loadbang schedule (Pd loops until that bang; never stopped, Pd hangs)",
+                    PD_UNTIL_MAX_ROUNDS
+                )));
+            }
+            rounds += 1;
+            let c = self.var_val[&node];
+            self.var_val.insert(node, c - 1.0);
+            if let Err(e) = self.emit(node, 0, &[MAtom::Bang], None, ops, depth) {
+                if !e.contains(SENDS_BLOWUP) {
+                    return Err(e);
+                }
+                return Err(refuse(if count < 0.0 {
+                    format!(
+                        "a bang whose loop no bang into the right inlet stops within {} control messages at \
+                         compile time (round {}) is not supported by the static loadbang schedule (Pd loops until \
+                         that bang; never stopped, Pd hangs)",
+                        MAX_SENDS, rounds
+                    )
+                } else {
+                    format!(
+                        "a count of {} rounds (Pd bangs the outlet {} times) needs more than {} control messages \
+                         at compile time (round {}): not supported by the static loadbang schedule",
+                        count, count, MAX_SENDS, rounds
+                    )
+                }));
+            }
+        }
+        Ok(())
     }
 
     fn send_inner(
@@ -2042,6 +2157,8 @@ pub(super) fn print_only_nodes(
                     // Cycle 116 (w1-pdrandom): Pd's `random` takes `seed` and ignores other symbols; it
                     // outputs only floats.
                     || n.name == PD_RANDOM
+                    // A pd-mode `until` refuses a symbol by name (`Sim::pd_until`) and outputs only bangs.
+                    || n.name == PD_UNTIL
                     // Cycle 50: `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.

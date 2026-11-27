@@ -137,6 +137,12 @@ pub(super) const HV_RANDOM: &str = "@hv __random";
 /// (x_misc.c:42-99, [`pd_random_step`]): inlet 0 bang / float / `seed f`, inlet 1 the range; arg 0 = the creation
 /// arg (`x_f`). Never built in hvcc mode.
 pub(super) const PD_RANDOM: &str = "@hv __pd_random";
+/// A user `until` under `-fcompat=libpd` / `pdlang` on the static loadbang schedule, Pd's object as one primitive
+/// (`x_connective.c` `until_bang` / `until_float` / `until_bang2`): inlet 0 a bang or a count, inlet 1 the stop.
+/// The static Sim runs its loop as Pd's `while`, one round after another at one message depth, so a count is not
+/// bounded by the Sim's recursion depth (the run-time queue builds `expand::pd_until_tmpl` instead). Never built in
+/// hvcc mode.
+pub(super) const PD_UNTIL: &str = "@hv __pd_until";
 /// Cycle 127 (w1-pdmtof, D2): a user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
 /// `-fcompat=libpd` / `pdlang`, Pd 0.56-5's x_acoustics function as one control unop primitive
 /// ([`super::UnOp::PdMtof`] ..., [`super::pd_acoustic`]). Never built in hvcc mode. Named like the `@hv_obj log2`
