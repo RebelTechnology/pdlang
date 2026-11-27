@@ -802,6 +802,189 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
     }
 }
 
+// ---- Pd's `route` with symbol arguments (libpd / pdlang mode) ----
+//
+// Pd 0.56-5 `src/x_connective.c`: `route_new` types the box by its first argument (`x_type`); with a symbol first,
+// every case is a symbol (`atom_getsymbolarg`: a float argument is the empty symbol, which no message matches).
+// `route_list` (a list, and through `pd_defaultbang` / `pd_defaultfloat` / `pd_defaultsymbol` a bang, a float and a
+// symbol) routes by type: 2 or more atoms to a `list` case, none to `bang`, one float to `float` (`outlet_float`),
+// one symbol to `symbol` (`outlet_symbol`), one pointer to `pointer` (no pdlang message holds a pointer), else
+// `outlet_list` of the atoms on the reject outlet. `route_anything` matches the selector against the cases and sends
+// the rest (`outlet_anything` when it starts with a symbol, else `outlet_list`), else the whole message on the reject
+// outlet. The static schedule (sim.rs) and the run-time queue (symvals.rs) both decide through [`pd_route_types`].
+
+/// How Pd's `route` sees one atom of a message: a bang, a float (constant or run-time), a symbol (`None`: a
+/// run-time symbol, whose text is known only at run time), or `Bad` for an atom it cannot type (a hash atom).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PdKind<'s> {
+    Bang,
+    Float,
+    Sym(Option<&'s str>),
+    Bad,
+}
+
+/// An atom of the simulation's messages, as [`pd_route_types`] reads and builds them.
+pub(crate) trait PdRouteAtom: Clone {
+    fn pd_kind(&self) -> PdKind<'_>;
+    /// The symbol atom `s`.
+    fn pd_sym(s: &str) -> Self;
+    fn pd_bang() -> Self;
+    /// The float 0 (a bare `float` message).
+    fn pd_zero() -> Self;
+}
+
+impl PdRouteAtom for MAtom {
+    fn pd_kind(&self) -> PdKind<'_> {
+        match self {
+            MAtom::Bang => PdKind::Bang,
+            MAtom::F(_) => PdKind::Float,
+            MAtom::Stop => PdKind::Sym(Some("stop")),
+            MAtom::Sym(_) if hash_atom(self).is_some() => PdKind::Bad,
+            MAtom::Sym(s) => PdKind::Sym(Some(s.as_str())),
+        }
+    }
+    fn pd_sym(s: &str) -> Self {
+        if s == "stop" {
+            MAtom::Stop
+        } else {
+            MAtom::Sym(s.to_string())
+        }
+    }
+    fn pd_bang() -> Self {
+        MAtom::Bang
+    }
+    fn pd_zero() -> Self {
+        MAtom::F(0.0)
+    }
+}
+
+/// What a symbol-argument `route` does with one message ([`pd_route_types`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PdRoute<A> {
+    /// An empty message: nothing reaches `route`.
+    Nothing,
+    /// The selector is a run-time symbol: `route_anything` decided at run time (the caller's own lowering).
+    RunTimeSel,
+    /// Outlet `i` sends the message: a case's own output (`i` < the case count; the case's `__slice` is passed by,
+    /// the message is already what Pd's outlet sends) or the whole message on the reject outlet (`i` = the count).
+    Out(usize, Vec<A>),
+}
+
+/// A `float` message whose argument is not a float (Pd: "bad arguments for message 'float'", no call).
+pub(crate) const PD_ROUTE_FLOAT_ARG_REFUSAL: &str =
+    "a `float` message whose argument is not a float into a symbol `route` (vanilla Pd posts \"bad arguments\") is \
+     not lowered in libpd / pdlang mode";
+/// A `pointer` message (Pd: "bad arguments" without a pointer atom; pdlang has none).
+pub(crate) const PD_ROUTE_POINTER_REFUSAL: &str =
+    "a `pointer` message into a symbol `route` (pdlang has no pointer atoms; vanilla Pd posts \"bad arguments\") is \
+     not lowered in libpd / pdlang mode";
+/// A hash atom (hvcc mode's `symbol` hash) into a pd-mode `route`.
+pub(crate) const PD_ROUTE_ATOM_REFUSAL: &str =
+    "a message whose atoms Pd's `route` cannot type (a symbol hash) into a symbol `route` is not lowered in libpd / \
+     pdlang mode";
+
+/// A message into the right inlet of a one-argument symbol `route` (Pd's `symbolinlet_new` replaces the case).
+pub(crate) const PD_ROUTE_SYM1_IN1_REFUSAL: &str =
+    "a message into the right inlet of a one-argument symbol `route` (vanilla Pd's symbol inlet replaces the case) \
+     is not lowered in libpd / pdlang mode";
+
+/// Is synthetic node `node` (by `origin`, the expansion's node -> the user's box and class) part of a `route` with
+/// one symbol case (Pd gives it a symbol inlet, which hvcc's template ends in an `__inlet_right` sink)?
+pub(crate) fn is_sym_route1(
+    p: &super::Patch,
+    origin: &HashMap<usize, (usize, String)>,
+    node: usize,
+) -> bool {
+    let Some((org, class)) = origin.get(&node) else {
+        return false;
+    };
+    class == "route"
+        && origin.iter().any(|(i, (o, _))| {
+            o == org
+                && p.node(*i).is_some_and(|x| {
+                    x.name.starts_with(HV_SWITCH) && matches!(x.args.as_slice(), [Arg::Sym(_)])
+                })
+        })
+}
+
+/// `outlet_list` of `atoms` as the simulation spells it: an empty list is a bang, a list led by a float its atoms,
+/// one symbol `symbol s` (Pd's `print` and every lowered consumer read a one-symbol list as that), and a longer list
+/// led by a symbol `list` then its atoms.
+fn pd_list_spelling<A: PdRouteAtom>(atoms: &[A]) -> Vec<A> {
+    match atoms.first().map(|a| a.pd_kind()) {
+        None => vec![A::pd_bang()],
+        Some(PdKind::Sym(_)) if atoms.len() == 1 => vec![A::pd_sym("symbol"), atoms[0].clone()],
+        Some(PdKind::Sym(_)) => {
+            let mut v = vec![A::pd_sym("list")];
+            v.extend_from_slice(atoms);
+            v
+        }
+        _ => atoms.to_vec(),
+    }
+}
+
+/// Pd's `route` with a symbol first argument (`cases`, the box's arguments) on `msg` (section comment above).
+pub(crate) fn pd_route_types<A: PdRouteAtom>(
+    cases: &[Arg],
+    msg: &[A],
+) -> Result<PdRoute<A>, &'static str> {
+    let k = cases.len();
+    let case = |name: &str| {
+        cases
+            .iter()
+            .position(|a| matches!(a, Arg::Sym(s) if s == name))
+    };
+    if msg.iter().any(|a| a.pd_kind() == PdKind::Bad) {
+        return Err(PD_ROUTE_ATOM_REFUSAL);
+    }
+    let Some(first) = msg.first() else {
+        return Ok(PdRoute::Nothing);
+    };
+    // The message as `route_list` receives it: a list's atoms (the typed selectors become lists, Pd's
+    // `pd_typedmess` and the default methods), or `route_anything` for any other selector.
+    let atoms: Vec<A> = match first.pd_kind() {
+        PdKind::Bang => Vec::new(),
+        PdKind::Float => msg.to_vec(),
+        PdKind::Sym(None) => return Ok(PdRoute::RunTimeSel),
+        PdKind::Sym(Some("bang")) => Vec::new(),
+        PdKind::Sym(Some("list")) => msg[1..].to_vec(),
+        PdKind::Sym(Some("float")) => match msg.get(1) {
+            None => vec![A::pd_zero()],
+            Some(a) if a.pd_kind() == PdKind::Float => vec![a.clone()],
+            Some(_) => return Err(PD_ROUTE_FLOAT_ARG_REFUSAL),
+        },
+        PdKind::Sym(Some("symbol")) => match msg.get(1) {
+            Some(a) if matches!(a.pd_kind(), PdKind::Sym(_)) => vec![a.clone()],
+            _ => vec![A::pd_sym("")],
+        },
+        PdKind::Sym(Some("pointer")) => return Err(PD_ROUTE_POINTER_REFUSAL),
+        PdKind::Sym(Some(sel)) => {
+            let rest = &msg[1..];
+            return Ok(match case(sel) {
+                // `outlet_anything` of a symbol-led rest is the rest as spelled; `outlet_list` of none a bang
+                Some(i) if rest.is_empty() => PdRoute::Out(i, vec![A::pd_bang()]),
+                Some(i) => PdRoute::Out(i, rest.to_vec()),
+                None => PdRoute::Out(k, msg.to_vec()),
+            });
+        }
+        PdKind::Bad => return Err(PD_ROUTE_ATOM_REFUSAL),
+    };
+    let hit = match atoms.as_slice() {
+        // 2 or more atoms: `list` (`outlet_anything` when a symbol leads, else `outlet_list`: the atoms either way)
+        [_, _, ..] => case("list").map(|i| (i, atoms.clone())),
+        [] => case("bang").map(|i| (i, vec![A::pd_bang()])),
+        [a] => match a.pd_kind() {
+            PdKind::Float => case("float").map(|i| (i, vec![a.clone()])),
+            PdKind::Sym(_) => case("symbol").map(|i| (i, vec![A::pd_sym("symbol"), a.clone()])),
+            PdKind::Bang | PdKind::Bad => return Err(PD_ROUTE_ATOM_REFUSAL),
+        },
+    };
+    Ok(match hit {
+        Some((i, m)) => PdRoute::Out(i, m),
+        None => PdRoute::Out(k, pd_list_spelling(&atoms)),
+    })
+}
+
 // ---- cycle 157 (w1-arrayread, D5 / B-OP10 step 3): vanilla Pd's reading `array` subcommands ----
 //
 // Pd 0.56-5's `array` (pure-data f009fd8d src/x_array.c, the archive of docs/TOOLCHAIN.md): `arrayobj_new` makes

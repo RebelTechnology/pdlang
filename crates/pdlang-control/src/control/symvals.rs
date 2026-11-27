@@ -360,6 +360,29 @@ pub(super) fn pd_route1_tmpl(n: &Node) -> Tmpl {
     }
 }
 
+/// The queue's atoms as Pd's `route` types them: a run-time float is a float, a run-time id a symbol whose text is
+/// known at run time only.
+impl super::prims::PdRouteAtom for QAtom {
+    fn pd_kind(&self) -> super::prims::PdKind<'_> {
+        use super::prims::PdKind;
+        match self {
+            QAtom::Bang => PdKind::Bang,
+            QAtom::F(_) => PdKind::Float,
+            QAtom::Sym(s) => PdKind::Sym(Some(s.as_str())),
+            QAtom::Id(_) => PdKind::Sym(None),
+        }
+    }
+    fn pd_sym(s: &str) -> Self {
+        QAtom::Sym(s.to_string())
+    }
+    fn pd_bang() -> Self {
+        QAtom::Bang
+    }
+    fn pd_zero() -> Self {
+        QAtom::F(QV::K(0.0))
+    }
+}
+
 /// A one-symbol message's symbol: `symbol x` (or `symbol` alone, the empty symbol) or a one-symbol list.
 fn one_sym(msg: &[QAtom]) -> Option<QAtom> {
     match msg {
@@ -416,49 +439,70 @@ impl<'a> QSim<'a> {
         let node = n.index;
         let k = n.args.len();
         let sym_args = matches!(n.args.first(), Some(Arg::Sym(_)));
+        if sym_args {
+            return self.pd_route_types_q(n, msg, out, depth).map(|_| true);
+        }
         if let [QAtom::Sym(s), ..] = msg {
             if s != "symbol" {
                 return Ok(false);
             }
-            // `route_list` with one symbol atom (`pd_defaultsymbol`): a `symbol` argument's outlet sends `symbol x`
-            // (`outlet_symbol`, past the case's `__slice`, which would drop the selector); otherwise the reject
+            // A float `route`'s `route_list` with one symbol atom (`pd_defaultsymbol`) rejects it: the reject
             // outlet sends the one-symbol list, which every lowered consumer reads as `symbol x`.
             let Some(a) = one_sym(msg) else {
                 return Ok(false);
             };
-            let m = [QAtom::Sym("symbol".into()), a];
-            let hit = if sym_args {
-                n.args
-                    .iter()
-                    .position(|x| matches!(x, Arg::Sym(s) if s == "symbol"))
-            } else {
-                None
-            };
-            let Some(i) = hit else {
-                self.emit(node, k, &m, out, depth)?;
-                return Ok(true);
-            };
-            let dsts = self.out.get(&(node, i)).cloned().unwrap_or_default();
-            for (d, _) in dsts {
-                if self.node(d)?.name != super::HV_SLICE {
-                    return Err(cerr(
-                        n,
-                        "a `route` case outlet without its `__slice` (internal)",
-                    ));
-                }
-                self.emit(d, 0, &m, out, depth + 1)?;
-            }
+            self.emit(node, k, &[QAtom::Sym("symbol".into()), a], out, depth)?;
             return Ok(true);
         }
         let v = match msg.first() {
             Some(QAtom::Id(v)) => v.clone(),
             _ => return Ok(false),
         };
-        // `route_anything`: the selector against each symbol argument (a float argument of a symbol `route` is
-        // the empty symbol, `atom_getsymbolarg`; a float `route` rejects every selector); a case's `__slice`
-        // drops the selector, as `route_anything` sends the rest.
+        // A float `route`'s `route_anything` rejects every selector (`sel_id` finds no symbol case).
         self.sel_id(n, msg, &v, out, depth)?;
         Ok(true)
+    }
+
+    /// A pd-mode `route` with a symbol first argument (its `__switchcase ... route`) on `msg`: Pd's `route_list` /
+    /// `route_anything` by type and selector ([`super::prims::pd_route_types`]). A case's output leaves by its
+    /// `__slice`'s outlet (the message is already what Pd's outlet sends, so the slice's selector drop is passed
+    /// by), the reject outlet's by the switchcase's own. A run-time selector is `route_anything` at run time: the
+    /// selector against each symbol argument ([`QSim::sel_id`]; a float argument is the empty symbol,
+    /// `atom_getsymbolarg`), a case sending the rest through its `__slice`, the reject outlet the whole message.
+    fn pd_route_types_q(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::prims::{pd_route_types, PdRoute};
+        let node = n.index;
+        let k = n.args.len();
+        match pd_route_types(&n.args, msg).map_err(|e| cerr(n, e))? {
+            PdRoute::Nothing => Ok(()),
+            PdRoute::RunTimeSel => {
+                let v = match msg.first() {
+                    Some(QAtom::Id(v)) => v.clone(),
+                    _ => return Err(cerr(n, "a run-time selector that is not an id (internal)")),
+                };
+                self.sel_id(n, msg, &v, out, depth)
+            }
+            PdRoute::Out(i, m) if i == k => self.emit(node, k, &m, out, depth),
+            PdRoute::Out(i, m) => {
+                let dsts = self.out.get(&(node, i)).cloned().unwrap_or_default();
+                for (d, _) in dsts {
+                    if self.node(d)?.name != super::HV_SLICE {
+                        return Err(cerr(
+                            n,
+                            "a `route` case outlet without its `__slice` (internal)",
+                        ));
+                    }
+                    self.emit(d, 0, &m, out, depth + 1)?;
+                }
+                Ok(())
+            }
+        }
     }
 
     /// A pd-mode `pack` with a symbol slot (`HV_PACK` from [`pd_pack_tmpl`]; module doc).
