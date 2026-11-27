@@ -5375,15 +5375,25 @@ mod tests {
                 .iter()
                 .any(|c| s.contains(&format!("/{} [", c)))
         });
-        // The one corpus file holding a `pd @hv_obj` box of a type pdlang does not model is an expected-error row; the
-        // loader refuses it at the box ([`hv_ir_box`]), every other corpus file loads as `parse_patch_file` reads it.
+        // The corpus files holding a `pd @hv_obj` box of a type pdlang does not model are expected-error rows (the Dustbowl
+        // shape of binsc-cycle99 and the hvir probes); the loader refuses them at the box ([`hv_ir_box`]). Every other corpus
+        // file loads as `parse_patch_file` reads it.
         let hvir_in_corpora: Vec<&String> = s6_hvir
             .iter()
             .filter(|s| s.contains("[corpus") || s.contains(",corpus"))
             .collect();
-        assert_eq!(hvir_in_corpora.len(), 1, "{:?}", hvir_in_corpora);
         assert!(
-            hvir_in_corpora[0].contains("/binsc-cycle99/probes/f99b_c03.pd [corpus-errors"),
+            hvir_in_corpora
+                .iter()
+                .any(|s| s.contains("/binsc-cycle99/probes/f99b_c03.pd [corpus-errors")),
+            "{:?}",
+            hvir_in_corpora
+        );
+        assert!(
+            hvir_in_corpora.iter().all(|s| {
+                s.contains("/binsc-cycle99/probes/f99b_c03.pd [corpus-errors")
+                    || (s.contains("/testdata/hvir/phvir_") && s.contains("corpus-errors"))
+            }),
             "{:?}",
             hvir_in_corpora
         );
