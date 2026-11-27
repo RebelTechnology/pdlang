@@ -40,6 +40,9 @@ There is no link step: the object is meant to be linked into a host program (`do
 
 The object always exports pdlang's persistent-state ABI (`docs/STATE-ABI.md`): `pdlang_ctx_size`, `pdlang_init` and `pdlang_process`,
 plus `pdlang_send_message`, `pdlang_param_info` and `pdlang_process_in` when the patch has host messages, parameters or audio input.
+The process entry points take the host's channel buffers as pointer arrays: `pdlang_process(ctx, float *const *out, n)` with
+`out[0]` = left and `out[1]` = right, and `pdlang_process_in(ctx, const float *const *in, float *const *out, n)`
+(`docs/STATE-ABI.md` "The channel buffers").
 The host messages are the receives exposed to the host: those with an extern attribute (`@hv_param`, `@hv_event`, `@raw`, `@owl`),
 the MIDI input names, a value GUI's receive nothing in the patch sends to, and the plain receives `--host-receive` names (every
 connected one with `--host-receive-all`, hvcc's and libpd's rule). Any other receive is internal to the patch.

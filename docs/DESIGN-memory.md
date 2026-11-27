@@ -144,7 +144,7 @@ void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i]: block
 /* unchanged: */
 int32_t pdlang_ctx_size(void);                 /* the back-to-back size of every block */
 void    pdlang_init(void *ctx, double sr);     /* = pdlang_init_blocks with blocks[i] = ctx + offset_i */
-void    pdlang_process(void *hot, float *out, int32_t n);   /* hot = blocks[0] (= ctx for pdlang_init) */
+void    pdlang_process(void *hot, float *const *out, int32_t n);   /* hot = blocks[0] (= ctx for pdlang_init) */
 int32_t pdlang_send_message(void *hot, ...);   /* and pdlang_host_print / pdlang_host_send get hot */
 ```
 
