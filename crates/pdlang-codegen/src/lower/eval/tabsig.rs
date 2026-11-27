@@ -3873,22 +3873,32 @@ pub(in crate::lower) fn tabplay_apply<'ctx>(
     };
     let fp = cell(2, &format!("{}_fp", nm));
     let flag = ldf(fp, "flag");
+    // hvcc mode: the decode (two f32 -> i64 conversions, `__aeabi_f2lz` on Cortex-M) runs in its own block, entered
+    // only at a tick start with a command pending (`flag != 0`). Elsewhere every store below would write back the
+    // value it loaded (no play, no stop, the flag kept), so skipping it changes nothing.
+    let dec_end = tick.map(|t| {
+        let func = builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .expect("a function");
+        let pend = builder
+            .build_float_compare(F::UNE, flag, f32t.const_zero(), &format!("{}_pend", nm))
+            .unwrap();
+        let go = builder.build_and(t, pend, &format!("{}_go", nm)).unwrap();
+        let bdec = llctx.append_basic_block(func, &format!("{}.dec", nm));
+        let bend = llctx.append_basic_block(func, &format!("{}.decend", nm));
+        builder.build_conditional_branch(go, bdec, bend).unwrap();
+        builder.position_at_end(bdec);
+        bend
+    });
     let on = ldf(cell(0, &format!("{}_onp", nm)), "on");
     let len = ldf(cell(1, &format!("{}_lenp", nm)), "len");
-    let mut play = builder
+    let play = builder
         .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_play", nm))
         .unwrap();
-    let mut stop = builder
+    let stop = builder
         .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_stop", nm))
         .unwrap();
-    if let Some(t) = tick {
-        play = builder
-            .build_and(play, t, &format!("{}_playt", nm))
-            .unwrap();
-        stop = builder
-            .build_and(stop, t, &format!("{}_stopt", nm))
-            .unwrap();
-    }
     let s0 = cvtt_i64(builder, i64t, on, &format!("{}_s", nm));
     let sneg = builder
         .build_int_compare(I::SLT, s0, i64t.const_zero(), &format!("{}_sneg", nm))
@@ -3960,14 +3970,11 @@ pub(in crate::lower) fn tabplay_apply<'ctx>(
         .into_int_value();
     builder.build_store(php, ph1).unwrap();
     builder.build_store(limp, lim1).unwrap();
-    let flag1 = match tick {
-        Some(t) => builder
-            .build_select(t, f32t.const_zero(), flag, &format!("{}_flag1", nm))
-            .unwrap()
-            .into_float_value(),
-        None => f32t.const_zero(),
-    };
-    builder.build_store(fp, flag1).unwrap();
+    builder.build_store(fp, f32t.const_zero()).unwrap();
+    if let Some(bend) = dec_end {
+        builder.build_unconditional_branch(bend).unwrap();
+        builder.position_at_end(bend);
+    }
 }
 
 /// Cycle 150 (w1-tabplaydone): a pd-mode `tabplay~`'s phase word (Pd's `d_phase`) in its slot at `base`, now.

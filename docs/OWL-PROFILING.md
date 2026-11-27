@@ -958,15 +958,35 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 
 ### 14.4 The static checks of 763735ec, and their counts today
 
-Each is a column of `census.tsv` (per sample, device specs; the same at the default precision):
+Each is a column of `census.tsv` (per sample, device specs; the same at the default precision). Counts on 2026-11-27
+after the change below (the census at 3d2dfc1a, before it, in brackets where it differs):
 
 | check | column (probe) | hvcc / libpd / pdlang today |
 |---|---|---|
-| no `vdiv` in line~'s inner loop | `a_vdiv` (IR `fdiv`) of `plc_lineramp` | 0 / 1 / 1 |
-| no `__aeabi_f2lz` in tabplay~'s loop | `a_f2lz` (IR `fpto64`) of `plc_tabplay` | 2 / 2 / 2 |
-| no per-sample tick-counter store in the pd filters | `st_tick` of `plc_lop`, `plc_hip`, `plc_bp`, `plc_rpole`, `plc_cpole`, `plc_slop` | 0 / 1 / 1 each (`tick`: 1 each) |
+| no `vdiv` in line~'s inner loop | `a_vdiv` (IR `fdiv`) of `plc_lineramp` | 0 / 0 / 0 (0 / 1 / 1) |
+| no `__aeabi_f2lz` in tabplay~'s loop | `a_f2lz` (IR `fpto64`) of `plc_tabplay` | 2 / 0 / 0, hvcc mode's 2 off the every-iteration path (on it) |
+| no per-sample tick-counter store in the pd filters | `st_tick` of `plc_lop`, `plc_hip`, `plc_bp`, `plc_rpole`, `plc_cpole`, `plc_slop` | 0 / 0 / 0 each (`tick`: 1 each in the pd modes) |
 | no adds / adc sample counter in a per-sample loop | `a_adc` (IR `i64add` of class loop) of every run-loop probe, e.g. `plc_lop` | 2 / 2 / 2 (0.25 in hvcc mode's unrolled `plc_base`) |
 | no `__aeabi_uldivmod` in a per-sample loop | `a_uldivmod`; `fn_uldivmod` for the whole function | 0 everywhere; `fn_uldivmod` 0 / 0 / 1 (`plc_lop`) |
+
+2026-11-27, per-tick work out of the sample loop (no value changes; IR only). hvcc mode's `tabplay~` decodes a
+pending command (`eval/tabsig.rs` `tabplay_apply`) in a block of its own, entered at a tick start with the command
+flag set; elsewhere the decode's stores wrote back what they loaded. `plc_tabplay` (hvcc, both precisions) goes from
+79/140 (71/132) to 84/127 (46/51) per sample: the static count rises by the branch, the every-iteration count falls by
+the decode. Its two `fptosi .. to i64` stay in the loop's static count (`a_f2lz` 2) behind that branch; taking them
+out of the loop needs the queue to deliver the command as integers (the control layer). A pd-mode `line~` (queue and
+static schedule) computes its retarget's `biginc = (target - value) / ticks` in the block loop's run header
+(`rt.rs` `emit_pd_line_biginc`): a run that holds a tick start begins with it, so the header sees the cells' tick-start
+values. `plc_lineramp` (libpd and pdlang, both precisions) goes from 50/53 and 50/55 to 46/48, with no `fdiv` / `vdiv`
+left in the loop. A `line~` in a `block~` region keeps its in-loop division. No other probe's count moved (the
+pd modes' `plc_tabplay` stays 22/27). Static counts only: no device figure was taken (D16).
+
+What is left of 763735ec after it (device specs): the pd filters' and the other tick-counter kernels' tick tests
+(`tick` 1 in `plc_lop`, `plc_hip`, `plc_bp`, `plc_rpole`, `plc_cpole`, `plc_slop`, `plc_vcf`, `plc_tabosc4`; their
+`st_tick` is 0), `tabwrite~`'s tick counter in the pd modes (`st_tick` 1, `tick` 2: `%tabw0_k2 = and i32 %tabw0_k1, 63`,
+its store, `%tabw0_last = icmp eq i32 %tabw0_k, 63`), the i64 run-loop induction (`a_adc` 2 in every run-loop probe),
+and hvcc-mode `tabwrite~`'s idle path (`plc_tabwrite` 53/58 (45/50): the command and the position compared, selected
+and stored on every iteration, `%hvtabw0_h1`, `%hvtabw0_rec`, `store float %hvtabw0_h2`).
 
 The pd filters' counter store may go with task `noalias` alone (LLVM promotes the counter to a register once the ctx
 does not alias the channels): `st_tick` then reads 0 while `tick` still reads 1; the check is met only when both do.

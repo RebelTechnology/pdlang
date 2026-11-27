@@ -23,13 +23,14 @@ const PDEL: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 
                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
 
 fn ctx_module<'c>(c: &'c Context, text: &str, mode: CompatMode, max_sr: u32) -> Module<'c> {
-    let mut patch = pdparse::parse_patch(text).expect("parses");
+    // The file parser: a table's `#X array` sits in its graph's subcanvas.
+    let mut patch = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
     patch.compat = mode;
     build_ctx_module_from_graph_opts(c, "pdlang_graph", &patch, None, max_sr).expect("builds")
 }
 
 /// `text`'s ctx module in `mode`, through the -O2 mid-end for thumbv7em `-mcpu=cortex-m7` (the OWL build), as text.
-fn m7_o2(text: &str, mode: CompatMode) -> String {
+pub(super) fn m7_o2(text: &str, mode: CompatMode) -> String {
     crate::init_all_targets();
     let c = Context::create();
     let m = ctx_module(&c, text, mode, DEFAULT_MAX_SR_ARM);

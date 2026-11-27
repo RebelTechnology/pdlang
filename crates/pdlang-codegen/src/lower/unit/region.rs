@@ -1022,7 +1022,7 @@ fn seed_ctl<'ctx>(
             let c: [PointerValue; 7] =
                 std::array::from_fn(|i| qwc(env.builder, q.base, *w + i, "reg.ln.p"));
             let lo = env.builder.build_int_truncate(s, i32t, "reg.ln.s").unwrap();
-            let y = emit_pd_line_step(env.builder, f32t, i32t, lo, *n as u64, c, "reg.ln");
+            let y = emit_pd_line_step(env.builder, f32t, i32t, lo, *n as u64, c, None, "reg.ln");
             cache.insert(*node, y);
         }
         // A `line~` no message reaches outputs Pd's initial 0.

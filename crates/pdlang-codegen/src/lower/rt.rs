@@ -1300,26 +1300,92 @@ pub(super) fn pd_nticks_ir<'ctx>(
 /// (`control::PdLine::sample`, d_ctl.c:92-124 one sample at a time). At a tick start (`now & 63 == 0`):
 /// flush a big-or-small value, consume a pending retarget, then `f = value` while ticks are left, else
 /// `value = target`. Output `f` (`f += inc`) while ticks are left, else `target`; at the tick's last
-/// sample `value += biginc; ticksleft -= 1`. Straight-line selects (no branch).
+/// sample `value += biginc; ticksleft -= 1`. Straight-line selects (no branch). `bin`: the retarget's `biginc`
+/// computed before the sample loop ([`emit_pd_line_biginc`]), or `None` to compute it here.
 pub(super) fn emit_pd_line_sample<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     now: IntValue<'ctx>,
     c: [PointerValue<'ctx>; 7],
+    bin: Option<FloatValue<'ctx>>,
     nm: &str,
 ) -> FloatValue<'ctx> {
     let n = |s: &str| format!("{}_{}", nm, s);
     let lo = builder
         .build_and(now, i32t.const_int(63, false), &n("lo"))
         .unwrap();
-    emit_pd_line_step(builder, f32t, i32t, lo, 64, c, nm)
+    emit_pd_line_step(builder, f32t, i32t, lo, 64, c, bin, nm)
+}
+
+/// PD_BIGORSMALL (m_pd.h:940-945) of a pd-mode `line~`'s loaded `value` cell `v0`: bit 29 == bit 30 of the f32
+/// bits; a tick start flushes such a value to 0.
+fn pd_line_bos<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    v0: FloatValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let n = |s: &str| format!("{}_{}", nm, s);
+    let bits = builder
+        .build_bit_cast(v0, i32t, &n("vbits"))
+        .unwrap()
+        .into_int_value();
+    let m29 = i32t.const_int(0x2000_0000, false);
+    let b29 = builder.build_and(bits, m29, &n("b29")).unwrap();
+    let sh = builder
+        .build_right_shift(bits, i32t.const_int(1, false), false, &n("vsh"))
+        .unwrap();
+    let b30 = builder.build_and(sh, m29, &n("b30")).unwrap();
+    builder
+        .build_int_compare(IntPredicate::EQ, b29, b30, &n("bos"))
+        .unwrap()
+}
+
+/// The retarget's `biginc = (target - value) / ticks` (d_ctl.c:104) of a pd-mode `line~` on its cells `c`, as
+/// [`emit_pd_line_step`] computes it at a tick start, emitted where the cells hold their tick-start values: a block
+/// loop's run header, whose run starts at a tick start whenever it holds one (a run never crosses a tick start, and
+/// only the header writes the cells between the run's start and its first sample). Its value is read only at a tick
+/// start with a retarget pending; elsewhere it is unused (and may be inf or NaN, never trapping).
+pub(super) fn emit_pd_line_biginc<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    c: [PointerValue<'ctx>; 7],
+    nm: &str,
+) -> FloatValue<'ctx> {
+    let n = |s: &str| format!("{}_{}", nm, s);
+    let [_, vp, _, tp, _, _, rtp] = c;
+    let v0 = builder
+        .build_load(f32t, vp, &n("hv0"))
+        .unwrap()
+        .into_float_value();
+    let bos = pd_line_bos(builder, i32t, v0, &n("h"));
+    let v1 = builder
+        .build_select(bos, f32t.const_float(0.0), v0, &n("hv1"))
+        .unwrap()
+        .into_float_value();
+    let tg = builder
+        .build_load(f32t, tp, &n("htg"))
+        .unwrap()
+        .into_float_value();
+    let r = builder
+        .build_load(i32t, rtp, &n("hrt"))
+        .unwrap()
+        .into_int_value();
+    let d = builder.build_float_sub(tg, v1, &n("hd")).unwrap();
+    let rf = builder
+        .build_signed_int_to_float(r, f32t, &n("hrf"))
+        .unwrap();
+    builder.build_float_div(d, rf, &n("hbin")).unwrap()
 }
 
 /// One sample of a pd-mode `line~` at sample `lo` (`0..block`) of a perform over `block` samples (`PdLine::sample_of`):
 /// the root's tick (`block` 64, `lo = now & 63`, [`emit_pd_line_sample`]) or a region's run (`block` its `N`, `lo` the
 /// run's sample: the ramp steps once a run). The perform's prologue at `lo == 0`, `inc = (1 / block) biginc`
-/// (Pd's `x_1overn`, `d_ctl.c:106`), the tick-end update at `lo == block - 1`.
+/// (Pd's `x_1overn`, `d_ctl.c:106`), the tick-end update at `lo == block - 1`. `bin_pre`: the retarget's `biginc`
+/// from [`emit_pd_line_biginc`] (the division then stays out of the sample loop), or `None` to compute it here.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emit_pd_line_step<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1327,6 +1393,7 @@ pub(super) fn emit_pd_line_step<'ctx>(
     lo: IntValue<'ctx>,
     block: u64,
     c: [PointerValue<'ctx>; 7],
+    bin_pre: Option<FloatValue<'ctx>>,
     nm: &str,
 ) -> FloatValue<'ctx> {
     let n = |s: &str| format!("{}_{}", nm, s);
@@ -1364,21 +1431,8 @@ pub(super) fn emit_pd_line_step<'ctx>(
             &n("at63"),
         )
         .unwrap();
-    // PD_BIGORSMALL (m_pd.h:940-945): bit 29 == bit 30 of the f32 bits.
     let v0 = ldf(vp, "v0");
-    let bits = builder
-        .build_bit_cast(v0, i32t, &n("vbits"))
-        .unwrap()
-        .into_int_value();
-    let m29 = i32t.const_int(0x2000_0000, false);
-    let b29 = builder.build_and(bits, m29, &n("b29")).unwrap();
-    let sh = builder
-        .build_right_shift(bits, i32t.const_int(1, false), false, &n("vsh"))
-        .unwrap();
-    let b30 = builder.build_and(sh, m29, &n("b30")).unwrap();
-    let bos = builder
-        .build_int_compare(IntPredicate::EQ, b29, b30, &n("bos"))
-        .unwrap();
+    let bos = pd_line_bos(builder, i32t, v0, nm);
     let flush = builder.build_and(at0, bos, &n("flush")).unwrap();
     let v1 = sel_f(flush, f32t.const_float(0.0), v0, "v1");
     // The retarget (d_ctl.c:99-107).
@@ -1390,11 +1444,16 @@ pub(super) fn emit_pd_line_step<'ctx>(
     let tl0 = ldi(tlp, "tl0");
     let tl1 = sel_i(ret, r, tl0, "tl1");
     let tg = ldf(tp, "tg");
-    let d = builder.build_float_sub(tg, v1, &n("d")).unwrap();
-    let rf = builder
-        .build_signed_int_to_float(r, f32t, &n("rf"))
-        .unwrap();
-    let bin = builder.build_float_div(d, rf, &n("bin")).unwrap();
+    let bin = match bin_pre {
+        Some(b) => b,
+        None => {
+            let d = builder.build_float_sub(tg, v1, &n("d")).unwrap();
+            let rf = builder
+                .build_signed_int_to_float(r, f32t, &n("rf"))
+                .unwrap();
+            builder.build_float_div(d, rf, &n("bin")).unwrap()
+        }
+    };
     let iin = builder
         .build_float_mul(
             f32t.const_float((1.0f64 / block as f64) as f32 as f64),
