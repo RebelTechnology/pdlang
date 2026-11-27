@@ -238,10 +238,14 @@ counter reaches steps 1..7. Cause 1, fixed: a control float into `vcf~`'s signal
 it now sets that inlet's Pd scalar (`control/desugar.rs` `pd_sigscalar_inlet`, rows p340), and clickstrings1 renders
 53.50 dB in both pd modes (`ch=56.54/53.50`).
 
-Cause 2, pinned (not fixed): the run-time queue sends a `set ...` message into a message box as a trigger.
-`control/qsim.rs` `send_msg_box` never reads the incoming selector, so the box outputs its stored atoms (substituting
-`$k`) instead of replacing them with the message's atoms and sending nothing (Pd's `message_set`, `src/g_text.c`); the
-static schedule models `set` (`sim.rs` `pd_msg_method`). clickstrings1 feeds two `line~` that way: the root's
+Cause 2, fixed: the run-time queue sent a `set ...` message into a message box as a trigger, so the box output its
+own atoms instead of replacing them with the message's atoms and sending nothing (Pd's `message_set`, `src/g_text.c`).
+The queue now models `set` for a box of float atoms alone (no `$k`, `,`, `;` or `send`) that a message box starting
+with `set` is wired into: one state cell per atom, a `set` of as many floats stores them, any other message outputs
+them (`control/qsim.rs` `pd_msg_set` / `pd_msg_cells`, rows p342; `add*` and the other shapes are refused by name).
+clickstrings1 renders 166.91 dB in libpd mode (`ch=171.74/166.91`) and 166.59 dB in pdlang mode (`ch=170.84/166.59`),
+the Pd-equivalent variant's figures, and compiles with no refusal in either mode. What it was, measured before the fix
+(the static schedule already modelled `set`, `sim.rs` `pd_msg_method`): clickstrings1 feeds two `line~` that way: the root's
 `[set $1( -> [0.914062(` and `[set 1 $1( -> [1 343.75(` (the `tabread4~ $0sample2` read position) and `pd clix`'s
 `[set 0 $1( -> [0 78.2812(` (the click envelope's decay). Its render is sample-exact up to the counter's first nonzero
 step (891.09 ms, tick 668), the first time those boxes are re-filled, and differs from there on. A minimal patch,
