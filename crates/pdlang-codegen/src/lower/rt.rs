@@ -13,7 +13,8 @@ pub(super) enum StateAbi {
     /// `pdlang_render(out, sr, bs, nblk)`: every state cell is an entry-block
     /// `alloca`, all blocks rendered in ONE call (the oracle path, unchanged).
     Render,
-    /// `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)`:
+    /// `pdlang_ctx_size` / `pdlang_init(ctx, sr)` / `pdlang_process(ctx, out, n)` (`out[0]` / `out[1]`
+    /// the channel buffers):
     /// every state cell and every k-rate init constant lives in the host-owned
     /// `ctx`; one `pdlang_process` call renders one block. See docs/STATE-ABI.md.
     Ctx,

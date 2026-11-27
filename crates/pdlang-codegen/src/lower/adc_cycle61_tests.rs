@@ -1,9 +1,9 @@
+use super::abi::test_proc::PlanarProcIn;
 use super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 
 type InitFn = unsafe extern "C" fn(*mut u8, f64);
-type ProcInFn = unsafe extern "C" fn(*mut u8, *const f32, *mut f32, i32);
 type NumFn = unsafe extern "C" fn() -> i32;
 
 fn patch(t: &str) -> Patch {
@@ -29,7 +29,7 @@ fn run(
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let pr = unsafe { ee.get_function::<ProcInFn>("pdlang_process_in") }.unwrap();
+    let pr = PlanarProcIn::get(&ee).unwrap();
     let ni = unsafe { ee.get_function::<NumFn>("pdlang_num_inputs") }.unwrap();
     assert_eq!(unsafe { ni.call() } as usize, nin);
     let mut st = vec![0u128; 64];
@@ -47,6 +47,7 @@ fn run(
             pr.call(
                 st.as_mut_ptr() as *mut u8,
                 i.as_ptr(),
+                nin,
                 o.as_mut_ptr(),
                 n as i32,
             )
@@ -150,7 +151,8 @@ fn adc_channel_map_and_missing_channel_count() {
 
 #[test]
 fn adc_in_place_host_is_safe() {
-    // c2owl passes the same buffers as input and output ([O1]): in == out must work.
+    // An OWL host passes the same buffers as input and output ([O1]): in[0] == out[0] and
+    // in[1] == out[1] must work although the patch swaps the channels.
     let c = Context::create();
     let m = ctx_mod(&c, "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X connect 0 1 1 0;\n#X connect 0 0 1 1;\n").unwrap();
     Target::initialize_native(&InitializationConfig::default()).expect("native");
@@ -158,14 +160,105 @@ fn adc_in_place_host_is_safe() {
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let pr = unsafe { ee.get_function::<ProcInFn>("pdlang_process_in") }.unwrap();
+    let pr = PlanarProcIn::get(&ee).unwrap();
     let mut st = vec![0u128; 4];
     unsafe { init.call(st.as_mut_ptr() as *mut u8, 48000.0) };
-    let mut buf: Vec<f32> = (0..8).map(|k| k as f32 + 1.0).collect();
-    let p = buf.as_mut_ptr();
-    unsafe { pr.call(st.as_mut_ptr() as *mut u8, p, p, 4) };
+    let mut l: Vec<f32> = (1..=4).map(|k| k as f32).collect();
+    let mut r: Vec<f32> = (5..=8).map(|k| k as f32).collect();
+    let (lp, rp) = (l.as_mut_ptr(), r.as_mut_ptr());
+    unsafe { pr.call_chans(st.as_mut_ptr() as *mut u8, &[lp, rp], &[lp, rp], 4) };
     // swapped channels, read before written per sample
-    assert_eq!(buf, vec![5.0, 6.0, 7.0, 8.0, 1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(l, vec![5.0, 6.0, 7.0, 8.0]);
+    assert_eq!(r, vec![1.0, 2.0, 3.0, 4.0]);
+}
+
+/// The ctx ABI's process entry points take pointer arrays: `pdlang_process(ptr ctx, ptr out, i32 n)` and
+/// `pdlang_process_in(ptr ctx, ptr in, ptr out, i32 n)`, where `out` / `in` point at channel pointers; a patch
+/// exports exactly one of the two.
+#[test]
+fn process_entry_points_take_channel_pointer_arrays() {
+    let c = Context::create();
+    let ptr = c.ptr_type(inkwell::AddressSpace::default());
+    let i32t = c.i32_type();
+    let with_in = ctx_mod(&c, "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~ 1 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 1 1 1;\n").unwrap();
+    let no_in = ctx_mod(&c, "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n").unwrap();
+    fn params<'c>(m: &Module<'c>, name: &str) -> Vec<inkwell::types::BasicMetadataTypeEnum<'c>> {
+        let f = m
+            .get_function(name)
+            .unwrap_or_else(|| panic!("{} exported", name));
+        assert!(
+            f.get_type().get_return_type().is_none(),
+            "{} returns void",
+            name
+        );
+        f.get_type().get_param_types()
+    }
+    assert_eq!(
+        params(&with_in, "pdlang_process_in"),
+        vec![ptr.into(), ptr.into(), ptr.into(), i32t.into()]
+    );
+    assert!(with_in.get_function("pdlang_process").is_none());
+    assert_eq!(
+        params(&no_in, "pdlang_process"),
+        vec![ptr.into(), ptr.into(), i32t.into()]
+    );
+    assert!(no_in.get_function("pdlang_process_in").is_none());
+}
+
+/// The channel pointers `out[0]`, `out[1]` and each `in[c]` are loaded once, in the entry block: every
+/// load whose address is the `out` / `in` parameter (or a `getelementptr` off it) sits in the entry block,
+/// none in the sample loop, and there are exactly 2 of `out` and `pdlang_num_inputs()` of `in`.
+#[test]
+fn channel_pointers_load_in_the_entry_block_only() {
+    use inkwell::values::{AnyValue, BasicValueEnum, InstructionOpcode, InstructionValue};
+    let c = Context::create();
+    let cases = [
+        ("#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~ 1 2;\n#X obj 0 0 lop~ 500;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 1 2 1;\n", "pdlang_process_in", 2),
+        ("#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 lop~ 500;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n", "pdlang_process", 0),
+    ];
+    fn op0<'c>(i: InstructionValue<'c>) -> Option<BasicValueEnum<'c>> {
+        i.get_operand(0).and_then(|e| e.value())
+    }
+    for (t, name, nin) in cases {
+        let m = ctx_mod(&c, t).unwrap();
+        let f = m.get_function(name).unwrap();
+        let np = f.count_params() as usize;
+        // (parameter, the loads expected from it): `in` is param 1 of `pdlang_process_in`, `out` the one before `n`.
+        let mut arrays = vec![(f.get_nth_param(np as u32 - 2).unwrap(), 2usize)];
+        if nin > 0 {
+            arrays.push((f.get_nth_param(1).unwrap(), nin));
+        }
+        let entry = f.get_first_basic_block().unwrap();
+        let insts: Vec<(bool, InstructionValue)> = f
+            .get_basic_block_iter()
+            .flat_map(|bb| {
+                std::iter::successors(bb.get_first_instruction(), |i| i.get_next_instruction())
+                    .map(move |i| (bb == entry, i))
+            })
+            .collect();
+        for (arr, want) in arrays {
+            // The array itself and every address computed from it.
+            let mut from_arr: Vec<BasicValueEnum> = vec![arr];
+            for (_, i) in &insts {
+                if i.get_opcode() == InstructionOpcode::GetElementPtr
+                    && op0(*i).is_some_and(|b| from_arr.contains(&b))
+                {
+                    from_arr.push(BasicValueEnum::PointerValue(
+                        (*i).try_into().expect("a gep is a pointer"),
+                    ));
+                }
+            }
+            let at: Vec<bool> = insts
+                .iter()
+                .filter(|(_, i)| {
+                    i.get_opcode() == InstructionOpcode::Load
+                        && op0(*i).is_some_and(|a| from_arr.contains(&a))
+                })
+                .map(|(e, _)| *e)
+                .collect();
+            assert_eq!(at, vec![true; want], "{}: {}", name, f.print_to_string());
+        }
+    }
 }
 
 #[test]

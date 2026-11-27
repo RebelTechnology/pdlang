@@ -39,6 +39,10 @@ declare void @llvm.memset.p0.i32(ptr writeonly captures(none), i8, i32, i1 immar
 
 define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
 entry:
+  %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
+  %out.l = load ptr, ptr %out.l.p, align 8
+  %out.r.p = getelementptr inbounds ptr, ptr %out, i64 1
+  %out.r = load ptr, ptr %out.r.p, align 8
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
   %srblk0_buf = getelementptr inbounds i8, ptr %ctx, i32 16
   %srblk_tick = getelementptr inbounds i8, ptr %ctx, i32 272
@@ -60,12 +64,10 @@ i.body:                                           ; preds = %i.check
   %srblk0_rd = load float, ptr %srblk0_p, align 4
   %dac_l = fadd float %srblk0_rd, 0.000000e+00
   %idx_l = add i64 0, %i.cur
-  %gep = getelementptr float, ptr %out, i64 %idx_l
+  %gep = getelementptr float, ptr %out.l, i64 %idx_l
   store float %dac_l, ptr %gep, align 4
   %dac_r = fadd float %srblk0_rd, 0.000000e+00
-  %idx_r0 = add i64 0, %bs64
-  %idx_r = add i64 %idx_r0, %i.cur
-  %gep1 = getelementptr float, ptr %out, i64 %idx_r
+  %gep1 = getelementptr float, ptr %out.r, i64 %idx_l
   store float %dac_r, ptr %gep1, align 4
   %pdosc_phase = load i32, ptr %phase_l, align 4
   %pdosc_idx = lshr i32 %pdosc_phase, 21

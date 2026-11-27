@@ -12,7 +12,7 @@ anchor's IR/object are byte-identical to before (proof:
 ```c
 int32_t pdlang_ctx_size(void);                         /* bytes to allocate, a multiple of 16, >= 16 */
 void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state cell + k-rate constant */
-void    pdlang_process(void *ctx, float *out, int32_t n); /* ONE block: out[0..n) = L, out[n..2n) = R */
+void    pdlang_process(void *ctx, float *const *out, int32_t n); /* ONE block: out[0] = L, out[1] = R, n floats each */
 /* cycle 203 (DESIGN-memory.md B2), host-placed blocks: the block table and the per-block init. In EVERY ctx
    module (operator decision Q1a). pdlang_init(ctx) is now a wrapper that fills blocks[i] = ctx + offset_i (the
    back-to-back offsets, block-table order) and calls pdlang_init_blocks, so a single-tier host is unchanged: */
@@ -26,6 +26,33 @@ void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, con
 /* IMPORTED only by a libpd / pdlang-mode patch with a `print~` (see "`print~`: the `pdlang_host_print_str` import"): */
 void    pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 ```
+
+### The channel buffers
+
+The process entry points take one buffer pointer per channel, as hvcc's `process(float **in, float **out, int n)`
+does, so a host passes its own channel buffers and copies nothing:
+
+```c
+void pdlang_process(void *ctx, float *const *out, int32_t n);
+void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);  /* "Audio input" */
+```
+
+- `out[0]` is the left channel's buffer and `out[1]` the right's, each `n` floats; the module writes every sample
+  of both. `in[c]` is input channel `c + 1`'s buffer of `n` floats, for `c < pdlang_num_inputs()`.
+- A patch with an `adc~` exports `pdlang_process_in` (and `pdlang_num_inputs`) and no `pdlang_process`; every
+  other patch the reverse.
+- **In place is allowed:** `in[c]` may be the same pointer as any `out[k]` (an OWL host passes its AudioBuffer's
+  channels as both). The module reads every input of sample `i` before it writes any output of sample `i` ("When
+  it is read" under "Audio input"; unit test `adc_in_place_host_is_safe`, with `in[0] == out[0]` and
+  `in[1] == out[1]`).
+- Otherwise the buffers must not overlap: `out[0] != out[1]`, no input buffer overlaps another input or an output
+  except by being the same pointer, and no channel buffer overlaps the ctx or a host-placed block.
+- The module loads the channel pointers once per call, at entry, never per sample (unit test
+  `channel_pointers_load_in_the_entry_block_only`); the arrays need only live for the call.
+- The render ABI (`pdlang_render(out, ...)`, one planar buffer) is unchanged.
+- **A clean break:** the earlier planar entry points (`pdlang_process(ctx, float *out, n)` with L in `out[0..n)`
+  and R in `out[n..2n)`, and the planar `in`) are gone, with no compatibility wrapper. A host of a planar buffer
+  passes its two halves: `float *ch[2] = {buf, buf + n}; pdlang_process(ctx, ch, n);`.
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
 <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]]` (`main.rs`) via
@@ -70,7 +97,7 @@ hooks, so the header always matches the object it describes.
 4. **`n >= 1`.** Any block size, and it may vary call to call: the output is
    bit-identical to `pdlang_render` for every partition of the same sample stream
    (evidence (b)). `n` is zero-extended (as `pdlang_render`'s `bs`), so `n <= 0` is
-   undefined. `out` must hold `2*n` floats.
+   undefined. `out[0]` and `out[1]` must each hold `n` floats ("The channel buffers").
    Cycle 140 (B111 step 1, operator decision K7): in libpd mode (`-fcompat=libpd`) a patch whose control plan has a
    libpd run-time queue or a libpd static tick schedule (and no timed plan) runs a block loop: control is delivered
    only at the absolute tick starts 0, 64, 128, ... counted from `pdlang_init` (the ctx's sample clock, not the start
@@ -598,7 +625,7 @@ byte offset 8 = 20 B -> `pdlang_ctx_size()` = **32**. Unit test `ctx_control_tab
 a 0xA5 ctx and reads the words back.
 
 `dac~` channel arguments (B24, cycle 36) change no state: they only select which dac~
-inlet feeds pdlang's L / R output channel. The output layout stays `[bs L][bs R]`; a
+inlet feeds pdlang's L / R output channel. The output stays two channels (`out[0]` = L, `out[1]` = R); a
 `dac~ 1` patch (one channel in hvcc) writes `+0.0` on R.
 
 `pdlang_ctx_size()` = `max(16, roundup(4 * slots, 16))` (a stateless patch still
@@ -1318,13 +1345,12 @@ OWL templates and of six `adc~` shapes: `hvcc_gen_C.txt` (`gen_c.py`).
 ```c
 /* ONLY in a ctx module whose patch has an adc~ (hvcc numInputBuffers > 0), and then INSTEAD of pdlang_process: */
 int32_t pdlang_num_inputs(void);   /* = hvcc's getNumInputChannels() = max channel over EVERY adc~ (connected or not) */
-void    pdlang_process_in(void *ctx, const float *in, float *out, int32_t n);
-        /* in[c*n .. c*n+n) = input channel c+1 for c < pdlang_num_inputs(); out as pdlang_process's (L, then R) */
+void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);
+        /* in[c] = input channel c+1's n floats for c < pdlang_num_inputs(); out as pdlang_process's (out[0] = L, out[1] = R) */
 ```
 
-- **Which modules.** `render-emit-ctx | -ctx-wasm | -ctx-arm` of a patch containing `adc~`. A module without `adc~` is
-  byte-identical to before (its `pdlang_process(ctx, out, n)` is emitted by the same code, no `pdlang_num_inputs`;
-  compare-bin vs master 90740bf: 2388 corpus files identical). The render ABI (`pdlang_render`, `render-emit-mul*`, the
+- **Which modules.** `render-emit-ctx | -ctx-wasm | -ctx-arm` of a patch containing `adc~`. A module without `adc~`
+  exports `pdlang_process(ctx, out, n)` instead, emitted by the same code, and no `pdlang_num_inputs`. The render ABI (`pdlang_render`, `render-emit-mul*`, the
   sweep oracle path) still refuses `adc~` ("node N inlet K is driven by `adc~`, expected ..."). The host links exactly
   one of the two process entry points (the shims declare both weak: `harness/pdlang_param_shim.c`).
 - **Channels.** hvcc's rules ([P2] [V1] [V2] [V4]): no creation arg = channels `[1, 2]`; else Python `int()` of each arg;
@@ -1332,16 +1358,17 @@ void    pdlang_process_in(void *ctx, const float *in, float *out, int32_t n);
   `adc~` of the patch, including an unconnected one (`adc~ 4` alone = 4 inputs, measured: hvcc_gen_C.txt g4). A
   non-integer arg or a channel outside 1..64 is refused (hvcc's int() raises; channel 0 makes hvcc index buffer -1);
   any edge into an `adc~` is refused (hvcc's adc has no inlet).
-- **Layout.** NON-interleaved, block-major, exactly hvcc's `processInline` ([C3]): `n` samples of channel 1, then `n`
-  of channel 2, ... (`pdlang_num_inputs() * n` floats). The host must supply every channel: hvcc reads
-  `inputBuffers[i]` for every i < numInputBuffers without a bound ([C2] [C3]); c2owl's OWL wrapper passes its two
-  buffers in place ([O1]), so on OWL a channel > 2 is out of bounds in hvcc too. The param drivers zero-fill channels
-  beyond their 2-channel input file (`harness/param_hv_main.c`, `pdlang_param_shim.c`, identical code).
+- **Layout.** One buffer per channel, as hvcc's `process(float **inputBuffers, ...)` ([C2]): `in[c]` holds `n`
+  samples of channel `c + 1` (`pdlang_num_inputs()` pointers). The module loads every `in[c]` once per call. The host
+  must supply every channel: hvcc reads `inputBuffers[i]` for every i < numInputBuffers without a bound ([C2] [C3]);
+  c2owl's OWL wrapper passes its two buffers in place ([O1]), so on OWL a channel > 2 is out of bounds in hvcc too. The
+  param drivers zero-fill channels beyond their 2-channel input file (`harness/param_hv_main.c`, `pdlang_param_shim.c`).
 - **When it is read.** At the START of each sample, before the sample's control dispatch and before any output store,
   one f32 load per reached `adc~` outlet (`Signal::Adc`, pre-seeded into the per-sample memo): hvcc loads every input
   buffer after the sample's messages and before the signal functions ([C2]); the order against control is
-  unobservable (a load). So `in == out` (an in-place host, c2owl's) is safe: sample i's inputs are read before sample
-  i's outputs are written, and no later sample's input is overwritten (unit test `adc_in_place_host_is_safe`). The
+  unobservable (a load). So an in-place host (c2owl's: `in[c] == out[c]`, or any `in[c] == out[k]`) is safe: sample
+  i's inputs are read before sample i's outputs are written, and no later sample's input is overwritten (unit test
+  `adc_in_place_host_is_safe`). The
   value is the input bits (`__hv_load_f` = `*bOut = *bIn`, [C5]); through a `dac~` it gets the dac~'s `x + 0.0`, so an
   input `-0.0` comes out `+0.0`, as in hvcc.
 - **Ctx state.** None: `adc~` adds no slot (`pdlang_ctx_size()` unchanged by it), no import, no global.

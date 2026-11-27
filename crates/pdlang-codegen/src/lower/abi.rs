@@ -213,12 +213,22 @@ fn seg_vec_store<'ctx>(
     builder.build_store(p, v).unwrap();
 }
 
+/// Where the per-sample body stores its L and R samples.
+#[derive(Clone, Copy)]
+pub(super) enum OutBufs<'ctx> {
+    /// One planar buffer (the render ABI's `out`): L at `out[block_base + i]`, R at `out[block_base + bs + i]`.
+    Planar(PointerValue<'ctx>),
+    /// One buffer per channel (the ctx ABI's `out[0]` / `out[1]`, loaded once in the entry block): L at
+    /// `l[block_base + i]`, R at `r[block_base + i]`.
+    Split(PointerValue<'ctx>, PointerValue<'ctx>),
+}
+
 /// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
-/// `out[block_base + i]` (L) and `out[block_base + bs + i]` (R). Shared by the
-/// render ABI (inside its block loop) and the ctx ABI's `pdlang_process`
-/// (block_base = 0) so the per-sample lowering is ONE piece of code. The
-/// instruction/block sequence is exactly the pre-cycle-24 inline code (render IR
-/// byte-identical). Leaves the builder positioned at the (empty) `i.end` block.
+/// L and R where `out` says ([`OutBufs`]). Shared by the render ABI (inside its
+/// block loop) and the ctx ABI's `pdlang_process` (block_base = 0) so the
+/// per-sample lowering is ONE piece of code. `inp` is the ctx ABI's input
+/// channel pointers (`in[c]`, loaded in the entry block), indexed by channel.
+/// Leaves the builder positioned at the (empty) `i.end` block.
 #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 pub(super) fn emit_block_loop<'ctx>(
     ctx: &'ctx Context,
@@ -233,10 +243,10 @@ pub(super) fn emit_block_loop<'ctx>(
     dl: &DelayRt<'ctx>,
     ctl: Option<&CtlRt<'ctx>>,
     g: &SampleGraph,
-    out: PointerValue<'ctx>,
+    out: OutBufs<'ctx>,
     block_base: IntValue<'ctx>,
     bs64: IntValue<'ctx>,
-    inp: Option<PointerValue<'ctx>>,
+    inp: &[PointerValue<'ctx>],
 ) {
     let f32t = ctx.f32_type();
     let i32t = ctx.i32_type();
@@ -490,18 +500,14 @@ pub(super) fn emit_block_loop<'ctx>(
     let mut cache: std::collections::HashMap<usize, FloatValue> = std::collections::HashMap::new();
     // Cycle 150 (w1-tabplaydone): per `g.sig_tabpd` entry, the player's phase before this sample's step.
     let mut tabpd_ph0: Vec<IntValue> = Vec::new();
-    // Cycle 61 (B66): every reached `adc~` outlet reads `in[c * n + i]` (hvcc's processInline
-    // layout, quotes adc-cycle61 [C3]) at the START of the sample, before any output store
-    // ([C2]: the loads precede the signal functions), so an in-place host (in == out) is safe.
-    if let Some(inp) = inp {
+    // Every reached `adc~` outlet reads `in[c][i]` at the START of the sample, before any output
+    // store (hvcc's signal functions load their inputs first, quotes adc-cycle61 [C2]), so an
+    // in-place host (in[c] == out[k]) is safe.
+    if !inp.is_empty() {
         for (key, c) in g.srp.adc_used.borrow().iter() {
-            let base = builder
-                .build_int_mul(i64t.const_int(*c as u64, false), bs64, "adc.base")
-                .unwrap();
-            let idx = builder.build_int_add(base, i_cur, "adc.idx").unwrap();
             let p = unsafe {
                 builder
-                    .build_in_bounds_gep(f32t, inp, &[idx], "adc.p")
+                    .build_in_bounds_gep(f32t, inp[*c], &[i_cur], "adc.p")
                     .unwrap()
             };
             let v = builder
@@ -1343,7 +1349,11 @@ pub(super) fn emit_block_loop<'ctx>(
             None => zero_out,
         };
         let idx_l = builder.build_int_add(block_base, i_cur, "idx_l").unwrap();
-        store_at(builder, f32t, out, idx_l, sample_l);
+        let (out_l, out_r) = match out {
+            OutBufs::Planar(p) => (p, p),
+            OutBufs::Split(l, r) => (l, r),
+        };
+        store_at(builder, f32t, out_l, idx_l, sample_l);
         // R sample: evaluate the signal feeding dac~ inlet 1 (reusing any node
         // already lowered for L this sample), store at idx_r.
         let sample_r = match g.sig_r {
@@ -1356,9 +1366,14 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             None => zero_out,
         };
-        let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
-        let idx_r = builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap();
-        store_at(builder, f32t, out, idx_r, sample_r);
+        let idx_r = match out {
+            OutBufs::Planar(_) => {
+                let idx_r0 = builder.build_int_add(block_base, bs64, "idx_r0").unwrap();
+                builder.build_int_add(idx_r0, i_cur, "idx_r").unwrap()
+            }
+            OutBufs::Split(..) => idx_l,
+        };
+        store_at(builder, f32t, out_r, idx_r, sample_r);
     }
     // Cycle 53 (w1-sigctl): the signal -> control objects, after this sample's messages and its
     // signal [O1]: hvcc runs __hv_sample_f / __hv_schmitt_f in the chunk's signal functions.
@@ -2256,8 +2271,9 @@ fn emit_block_info<'ctx>(
 ///    bp~ b0, a1, a2) into its own ctx slot — the VALUES computed by the
 ///    unchanged init sequence above, so no arithmetic changes — and returns; the
 ///    layout is then final (`StateAlloc::finish` gives each non-hot block its offset);
-/// 2. emits `void pdlang_process(void* ctx, float* out, i32 n)`: re-derives every
-///    slot pointer from its own `ctx` param, loads the constants once, then runs
+/// 2. emits `void pdlang_process(void* ctx, float* const* out, i32 n)` (or
+///    `pdlang_process_in` with an input pointer array): loads the channel pointers
+///    and re-derives every slot pointer from its own `ctx` param, loads the constants once, then runs
 ///    the SAME per-sample body (`emit_block_loop`, block_base = 0, bs = n);
 /// 3. emits `i32 pdlang_ctx_size(void)` returning the end of the last ctx block (16-byte units).
 #[allow(clippy::too_many_arguments)]
@@ -2383,12 +2399,13 @@ pub(super) fn emit_ctx_process<'ctx>(
     // the block table's order is set once the per-sample body has been built, which records the run-time tables
     // a signal reader reads (their access class, `block_per_sample`).
 
-    // 2. pdlang_process(ctx, out, n). Cycle 61 (B66): a patch with an `adc~` (hvcc numInputBuffers
-    // > 0) gets `pdlang_process_in(ctx, in, out, n)` INSTEAD (the host must supply its input,
-    // `in[c*n .. c*n+n)` = channel c + 1 for c < pdlang_num_inputs()); every other module keeps
-    // the 3-argument `pdlang_process`, byte-identical.
+    // 2. `pdlang_process(ctx, float *const *out, n)`: out[0] = L, out[1] = R, each n floats. A patch
+    // with an `adc~` (hvcc's numInputBuffers > 0) gets `pdlang_process_in(ctx, const float *const *in,
+    // float *const *out, n)` INSTEAD, in[c] = input channel c + 1 for c < pdlang_num_inputs()
+    // (docs/STATE-ABI.md "Entry points"). Both arrays hold pointers; each channel pointer is loaded
+    // once, here in the entry block, never per sample.
     let ni = g.srp.num_inputs;
-    let (pf, inp, out, n) = if ni > 0 {
+    let (pf, inp_arr, out_arr, n) = if ni > 0 {
         let fn_ty = voidt.fn_type(
             &[i8ptr.into(), f32ptr.into(), f32ptr.into(), i32t.into()],
             false,
@@ -2418,8 +2435,34 @@ pub(super) fn emit_ctx_process<'ctx>(
     builder.position_at_end(entry);
     let pctx = pf.get_nth_param(0).unwrap().into_pointer_value();
     pctx.set_name("ctx");
-    out.set_name("out");
+    out_arr.set_name("out");
     n.set_name("n");
+    // `arr[c]`, the pointer to channel c's buffer.
+    let chan_ptr = |arr: PointerValue<'ctx>, c: usize, name: &str| -> PointerValue<'ctx> {
+        // SAFETY: the caller passes an array of at least `c + 1` channel pointers (the ABI's contract).
+        let p = unsafe {
+            builder
+                .build_in_bounds_gep(
+                    f32ptr,
+                    arr,
+                    &[i64t.const_int(c as u64, false)],
+                    &format!("{}.p", name),
+                )
+                .unwrap()
+        };
+        builder
+            .build_load(f32ptr, p, name)
+            .unwrap()
+            .into_pointer_value()
+    };
+    let out = OutBufs::Split(chan_ptr(out_arr, 0, "out.l"), chan_ptr(out_arr, 1, "out.r"));
+    let inp: Vec<PointerValue> = inp_arr
+        .map(|a| {
+            (0..ni)
+                .map(|c| chan_ptr(a, c, &format!("in{}", c)))
+                .collect()
+        })
+        .unwrap_or_default();
     // Each block's base: block 0 is `pctx` (the hot pointer = `blocks[0]`); block i > 0 is loaded once from
     // its hot pointer word (docs/DESIGN-memory.md 2.3), where `pdlang_init_blocks` stored `blocks[i]`.
     let ptr_words = st.block_ptr_words();
@@ -2766,7 +2809,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             out,
             i64t.const_zero(),
             bs64,
-            inp,
+            &inp,
         );
     }
     builder.build_return(None).unwrap();
@@ -2951,3 +2994,6 @@ mod pdlangblock_cycle141_tests;
 #[cfg(test)]
 #[path = "vreadseed_tests.rs"]
 mod vreadseed_tests;
+
+#[cfg(test)]
+pub(crate) mod test_proc;

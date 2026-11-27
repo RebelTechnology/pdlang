@@ -184,7 +184,7 @@ grep -E '^(int32_t|void) pdlang_' "$OUT/tone-h.h"
 int32_t pdlang_ctx_size(void);
 void pdlang_init(void *ctx, double sr);
 void pdlang_init_blocks(void *const *blocks, double sr);
-void pdlang_process(void *ctx, float *out, int32_t n);
+void pdlang_process(void *ctx, float *const *out, int32_t n);
 int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms, int32_t n);
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);
 int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);
@@ -481,14 +481,21 @@ filters, delay lines) as if it had just started. Every other call (`pdlang_proce
 pdlang_init_blocks((void *const *)blocks, sr);
 ```
 
-**Process.** `pdlang_process(ctx, out, n)` renders one block of `n >= 1` frames. `out` holds `2 * n` floats: the left channel in
-`out[0..n)` and the right channel in `out[n..2n)`. `n` may differ from call to call; the audio is the same whatever the
-partition into blocks. A patch has at most two output channels (`dac~` 1 and 2). A patch with an `adc~` has
-`pdlang_process_in(ctx, in, out, n)` instead, with `pdlang_num_inputs()` input channels laid out one after the other
-(`in[c*n .. c*n+n)` is channel `c + 1`).
+**Process.** `pdlang_process(ctx, out, n)` renders one block of `n >= 1` frames into the host's channel buffers: `out[0]`
+points at the left channel's `n` floats and `out[1]` at the right channel's, so the host passes its own buffers and
+nothing is copied. `n` may differ from call to call; the audio is the same whatever the partition into blocks. A patch
+has at most two output channels (`dac~` 1 and 2). A patch with an `adc~` has `pdlang_process_in(ctx, in, out, n)`
+instead, where `in[c]` points at input channel `c + 1`'s `n` floats for `c < pdlang_num_inputs()`. An input buffer may
+be an output buffer too (in place, as an OWL pedal runs); otherwise the buffers must not overlap. The rules are
+`docs/STATE-ABI.md`'s "The channel buffers". `main.c` points the two channels at the halves of one block, which it then
+writes out left then right:
 
 ```c from=examples/host-c/main.c
-pdlang_process(ctx, block, bs); /* block[0..bs) = left, block[bs..2*bs) = right */
+float *const chans[2] = {block, block + bs}; /* chans[0] = left, chans[1] = right */
+```
+
+```c from=examples/host-c/main.c
+pdlang_process(ctx, chans, bs); /* writes bs frames into each channel's buffer */
 ```
 
 **Parameters.** A `[r Name @hv_param min max default]` is a parameter the host sets, and an `@hv_event` receive takes a bang.

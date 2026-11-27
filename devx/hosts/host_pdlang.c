@@ -9,7 +9,8 @@
  *   no-init     the same, but never call pdlang_init (host misuse).
  *   small-ctx   allocate pdlang_ctx_size() - 16 bytes, placed against a PROT_NONE guard page
  *               (host misuse: ctx too small; any write past the end faults at once).
- *   short-out   the output buffer holds n floats, not 2n, placed against a guard page (host misuse).
+ *   short-out   one output buffer of n floats, placed against a guard page, split as if it held both
+ *               channels: out[1] = its end (host misuse: the right channel has no buffer).
  *   zero-block  pdlang_process with n = 0 (host misuse: the ABI requires n >= 1).
  *
  * Output (stdout): one line "host: mode=<m> frames=<f> nonfinite=<k> first_nonfinite=<frame|-> peak=<p>".
@@ -27,7 +28,7 @@
 
 extern int32_t pdlang_ctx_size(void);
 extern void pdlang_init(void *ctx, double sr);
-extern void pdlang_process(void *ctx, float *out, int32_t n);
+extern void pdlang_process(void *ctx, float *const *out, int32_t n);
 
 /* [p, p+usable) ends exactly at a PROT_NONE page, so the first byte past it faults. */
 static void *guarded(size_t usable) {
@@ -63,8 +64,10 @@ int main(int argc, char **argv) {
   if (strcmp(mode, "no-init") != 0) pdlang_init(ctx, sr);
   long frames = 0, bad = 0, first = -1;
   float peak = 0.f;
+  /* L, R: the two halves of out ([bs L][bs R]); in short-out mode the right half is past the guard. */
+  float *const ch[2] = {out, out + bs};
   for (int b = 0; b < nblk; b++) {
-    pdlang_process(ctx, out, n);
+    pdlang_process(ctx, ch, n);
     for (int i = 0; i < n; i++, frames++) {
       float l = out[i];
       if (!isfinite(l)) { if (!bad) first = frames; bad++; }

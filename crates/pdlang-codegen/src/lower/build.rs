@@ -16,7 +16,7 @@ use super::{
     PD_OSC1_MD, PD_OSC_WORDS, PD_VCF_TWOPI, PD_VCF_WORDS,
 };
 use super::{pdparse, sigexpr, tabsig};
-use super::{BiquadState, SampleGraph, SegRole, TabSig};
+use super::{BiquadState, OutBufs, SampleGraph, SegRole, TabSig};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 
@@ -98,14 +98,14 @@ pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
 /// ```c
 /// int32_t pdlang_ctx_size(void);                     /* bytes, 16-aligned */
 /// void    pdlang_init(void *ctx, double sr);         /* zero/seed all state */
-/// void    pdlang_process(void *ctx, float *out, int32_t n); /* one block */
+/// void    pdlang_process(void *ctx, float *const *out, int32_t n); /* one block */
 /// ```
 /// Every cell that is an `alloca` in `pdlang_render` lives in the host-owned
 /// ctx (4-byte slots in allocation order, each slot of 1 KB or more a block after the hot block —
 /// docs/STATE-ABI.md "Ctx layout"); `pdlang_init`
 /// runs today's exact init instruction sequence and stores the k-rate constants
 /// in ctx; `pdlang_process` runs the shared per-sample body for one block
-/// (`out[0..n)` = L, `out[n..2n)` = R). No arithmetic differs from the render
+/// (`out[0]` = L, `out[1]` = R, each `n` floats). No arithmetic differs from the render
 /// path, so init + per-block process is bit-identical to `pdlang_render`.
 pub fn build_ctx_module_from_graph_seeded<'ctx>(
     ctx: &'ctx Context,
@@ -4518,10 +4518,10 @@ fn bgm_finish<'ctx>(
             tap_seeds: &[],
             unit_seeds: &[],
         },
-        out,
+        OutBufs::Planar(out),
         block_base,
         bs64,
-        None,
+        &[],
     );
     if let Some((h, base, send, t0)) = hv_bang {
         emit_hv_bang_post(ctx, &builder, base, send, t0, h);

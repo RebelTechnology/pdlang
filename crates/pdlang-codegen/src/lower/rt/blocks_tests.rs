@@ -32,7 +32,6 @@ struct BlockInfo {
 type SizeFn = unsafe extern "C" fn() -> i32;
 type InitFn = unsafe extern "C" fn(*mut u8, f64);
 type InitBlocksFn = unsafe extern "C" fn(*const *mut u8, f64);
-type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
 type InfoFn = unsafe extern "C" fn(i32, *mut BlockInfo) -> i32;
 
 fn patch_of(text: &str, mode: CompatMode) -> Patch {
@@ -72,7 +71,7 @@ fn block_table(ee: &ExecutionEngine) -> Vec<BlockInfo> {
 fn render_one_ctx(ee: &ExecutionEngine) -> Vec<u32> {
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
-    let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+    let pr = crate::lower::abi::test_proc::PlanarProc::get(ee).expect("process");
     let sz = unsafe { size.call() } as usize;
     let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16];
     let cp = buf.as_mut_ptr() as *mut u8;
@@ -117,7 +116,7 @@ impl Placed {
 fn render_placed(ee: &ExecutionEngine, table: &[BlockInfo], sizes: &[usize]) -> (Vec<u32>, bool) {
     let init_blocks =
         unsafe { ee.get_function::<InitBlocksFn>("pdlang_init_blocks") }.expect("init_blocks");
-    let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+    let pr = crate::lower::abi::test_proc::PlanarProc::get(ee).expect("process");
     // Allocate each block in its own guarded buffer, in REVERSE order (and with the buffers interleaved by the
     // guards, so block i + 1 is not after block i in memory).
     let mut placed: Vec<Placed> = table.iter().map(|b| Placed::new(b.size as usize)).collect();

@@ -52,10 +52,9 @@ pub(super) fn render(text: &str, mode: CompatMode, parts: &[usize]) -> Vec<(Vec<
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
     let sz = unsafe { size.call() } as usize;
     // Garbage in the ctx: `pdlang_init` must zero every unit buffer and tap.
     let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz / 16 + 1];
@@ -354,10 +353,9 @@ fn a_call_that_is_not_a_whole_tick_writes_nothing() {
             .expect("jit");
         type SizeFn = unsafe extern "C" fn() -> i32;
         type InitFn = unsafe extern "C" fn(*mut u8, f64);
-        type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
         let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
         let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-        let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+        let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
         let sz = unsafe { size.call() } as usize;
         let mut buf = vec![0u128; sz / 16 + 1];
         let cp = buf.as_mut_ptr() as *mut u8;
@@ -414,8 +412,8 @@ fn unit_free_patches() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// The golden text, captured from the base commit (the parent of the commit that added the cut) by the same
-/// `module` / `render_text` calls: a detached worktree of that commit.
+/// The golden text, captured by the same `module` / `render_text` calls on a build whose lowering of these
+/// unit-free patches matches the one without the cut (written to files by a one-off test, then copied here).
 fn golden(name: &str, abi: &str, mode: CompatMode) -> &'static str {
     let m = match mode {
         CompatMode::Hvcc => "hvcc",

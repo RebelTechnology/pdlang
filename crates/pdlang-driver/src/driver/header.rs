@@ -99,8 +99,8 @@ const TABLE: &[Entry] = &[
     (
         "pdlang_process",
         Side::Export,
-        "void pdlang_process(void *ctx, float *out, int32_t n);",
-        "Render one block of n >= 1 frames: out[0..n) is the left channel, out[n..2n) the right.",
+        "void pdlang_process(void *ctx, float *const *out, int32_t n);",
+        "Render one block of n >= 1 frames: out[0] is the left channel's buffer, out[1] the right's, each n floats.",
         "",
     ),
     (
@@ -113,8 +113,8 @@ const TABLE: &[Entry] = &[
     (
         "pdlang_process_in",
         Side::Export,
-        "void pdlang_process_in(void *ctx, const float *in, float *out, int32_t n);",
-        "Like pdlang_process with input: in[c*n .. c*n+n) is input channel c+1.",
+        "void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n);",
+        "Like pdlang_process with input: in[c] is input channel c+1's buffer of n floats; in[c] may equal an out[k].",
         "",
     ),
     (
