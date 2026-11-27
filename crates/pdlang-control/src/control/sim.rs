@@ -1774,7 +1774,7 @@ impl<'a> Sim<'a> {
                 return Err(cerr(n, &why));
             }
         }
-        if self.patch.compat.follows_pd() && pd_has_sym(msg) && !pd_sym_ready(n) {
+        if self.pd_static() && pd_has_sym(msg) && !pd_sym_ready(n) {
             let class = self
                 .syn_origin
                 .get(&node)
@@ -1825,7 +1825,7 @@ impl<'a> Sim<'a> {
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
-            let pd = self.patch.compat.follows_pd();
+            let pd = self.pd_static();
             let allow = pd || self.print_only.contains(&node);
             if pd {
                 if self.pd_msg_method(n, node, inlet, msg)? {
@@ -1875,9 +1875,7 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         match n.name.as_str() {
-            "t" | "trigger" if self.patch.compat.follows_pd() => {
-                self.pd_trigger(n, msg, cur, ops, depth)
-            }
+            "t" | "trigger" if self.pd_static() => self.pd_trigger(n, msg, cur, ops, depth),
             "t" | "trigger" => {
                 let casts = if trigger_s_to_print(self.patch, &self.out, n) {
                     trigger_casts_s(n)?
@@ -1889,8 +1887,16 @@ impl<'a> Sim<'a> {
                         Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
                         Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
                         Cast::F => {
-                            if let Some(MAtom::F(v)) = msg.first() {
-                                self.emit(node, k, &[MAtom::F(*v)], cur, ops, depth)?;
+                            let f = if self.patch.compat.follows_pd() {
+                                pd_trigger_f(msg)
+                            } else {
+                                match msg.first() {
+                                    Some(MAtom::F(v)) => Some(*v),
+                                    _ => None,
+                                }
+                            };
+                            if let Some(v) = f {
+                                self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?;
                             }
                         }
                         Cast::S => {
@@ -2350,9 +2356,9 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 }
 
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
-/// `trigger`, `send`, `bang`, Pd's `symbol`, a `pack` with a symbol slot, the list objects and `soundfiler` (each
-/// models Pd's methods for it, or refuses by its own text).
-fn pd_sym_ready(n: &Node) -> bool {
+/// `trigger`, `send`, `bang`, Pd's `symbol`, a `pack` with a symbol slot, the list objects, `sel` / `route`, Pd's
+/// `random` and `until`, and `soundfiler` (each models Pd's methods for it, or refuses by its own text).
+pub(super) fn pd_sym_ready(n: &Node) -> bool {
     if n.kind == NodeKind::Placeholder {
         return n.name == "msg";
     }
@@ -2363,8 +2369,33 @@ fn pd_sym_ready(n: &Node) -> bool {
         ) || n.name == super::PD_SYMBOL
             || n.name == HV_LIST
             || n.name == HV_CAST_B
+            || n.name.starts_with(HV_SWITCH)
+            || n.name == HV_SLICE
+            || n.name == PD_RANDOM
+            || n.name == PD_UNTIL
+            || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)
             || (n.name == HV_PACK && super::symvals::pd_pack_has_sym_slot(n)))
+}
+
+/// On the pd modes' static schedule, may message box `n` hold a symbol atom: does every edge out of it go to a box
+/// that takes one ([`pd_sym_ready`]), not counting the primitives of a value object's expansion (`sel` / `route`'s
+/// `__switchcase` and `__slice`, Pd's `random` and `until`, which models Pd's symbol methods but which a box of
+/// another class, `change` say, is made of too)? A box feeding another keeps the message box's refusal.
+pub(super) fn pd_box_targets_ready(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    n: &Node,
+) -> bool {
+    let ready = |d: &Node| {
+        pd_sym_ready(d)
+            && !(d.name.starts_with(HV_SWITCH)
+                || d.name == HV_SLICE
+                || d.name == PD_RANDOM
+                || d.name == PD_UNTIL)
+    };
+    out.get(&(n.index, 0))
+        .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))
 }
 
 /// The refusal of a symbol message into `class`, a box the static schedule does not give one to.
@@ -2382,9 +2413,6 @@ pub(super) fn pd_sym_sink_refusal(class: &str) -> String {
                 | "phasor~"
                 | "osc~"
                 | "sig~"
-                | "random"
-                | "until"
-                | "change"
                 | "clip"
                 | "moses"
                 | "swap"
@@ -2430,6 +2458,12 @@ fn pd_pack_list(msg: &[MAtom]) -> Option<Vec<MAtom>> {
 }
 
 impl<'a> Sim<'a> {
+    /// The pd modes' static loadbang schedule (not the timed path), where symbols are values: message boxes hold
+    /// them, `trigger` is Pd's and a box that cannot take one refuses it ([`pd_sym_ready`]).
+    fn pd_static(&self) -> bool {
+        self.patch.compat.follows_pd() && self.tq.is_none()
+    }
+
     /// Pd's `symbol` ([`super::PD_SYMBOL`], src/x_connective.c `pdsymbol_*`) at the loadbang instant: the cell starts
     /// as the creation symbol (the empty symbol without one). Inlet 0: a bang (or an empty list) outputs it; a
     /// `symbol` message stores and outputs its symbol; a float stores `float`, a list led by a float `list`, a

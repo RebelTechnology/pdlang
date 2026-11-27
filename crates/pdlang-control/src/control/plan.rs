@@ -1400,8 +1400,8 @@ impl ControlPlan {
                     return Err(cerr(n, "line~ creation arguments are not supported"))
                 }
                 "t" | "trigger" => {
-                    // In the pd modes an `s` outlet is Pd's (`Sim::pd_trigger`), wherever it leads.
-                    if patch.compat.follows_pd() || trigger_s_to_print(patch, out, n) {
+                    // On the pd modes' static schedule an `s` outlet is Pd's (`Sim::pd_trigger`), wherever it leads.
+                    if (patch.compat.follows_pd() && !timed) || trigger_s_to_print(patch, out, n) {
                         trigger_casts_s(n)?;
                     } else {
                         trigger_casts(n)?;
@@ -1546,9 +1546,12 @@ impl ControlPlan {
         print_only.extend(&biquad_drop);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
-                // In the pd modes a symbol atom is a value of the simulation wherever it goes (`Sim::pd_sym_ready`
-                // refuses it at a box that cannot take it).
-                let allow = patch.compat.follows_pd() || print_only.contains(&n.index);
+                // On the pd modes' static schedule a symbol atom is a value of the simulation in a box whose targets
+                // take one (`pd_box_targets_ready`); the simulation refuses it at a later box that cannot.
+                let allow = (patch.compat.follows_pd()
+                    && !timed
+                    && super::sim::pd_box_targets_ready(patch, out, n))
+                    || print_only.contains(&n.index);
                 match seq_origin.get(&n.index) {
                     Some(org) => {
                         let on = node(*org)?;
