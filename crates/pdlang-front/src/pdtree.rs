@@ -4911,6 +4911,8 @@ mod tests {
         let mut s6_loaded: Vec<String> = Vec::new();
         let mut s6_resolved_only: Vec<String> = Vec::new();
         let mut s6_refused: Vec<String> = Vec::new();
+        // the refused files whose first diagnostic is an hvcc IR box ([`hv_ir_box`]), by label and sets
+        let mut s6_hvir: Vec<String> = Vec::new();
         let mut s6_mismatch: Vec<String> = Vec::new();
         let mut s6_same = 0usize;
         for (label, data) in &texts {
@@ -5081,6 +5083,9 @@ mod tests {
                     }
                 }
                 Ok((Err(LoadError::Refused(v)), _)) => {
+                    if v.first().is_some_and(|x| x.contains(HV_IR_OBJECT_REFUSAL)) {
+                        s6_hvir.push(format!("{} [{}]", label, set));
+                    }
                     s6_refused.push(format!(
                         "{} [{}]: {}",
                         label,
@@ -5370,11 +5375,23 @@ mod tests {
                 .iter()
                 .any(|c| s.contains(&format!("/{} [", c)))
         });
+        // The one corpus file holding a `pd @hv_obj` box of a type pdlang does not model is an expected-error row; the
+        // loader refuses it at the box ([`hv_ir_box`]), every other corpus file loads as `parse_patch_file` reads it.
+        let hvir_in_corpora: Vec<&String> = s6_hvir
+            .iter()
+            .filter(|s| s.contains("[corpus") || s.contains(",corpus"))
+            .collect();
+        assert_eq!(hvir_in_corpora.len(), 1, "{:?}", hvir_in_corpora);
+        assert!(
+            hvir_in_corpora[0].contains("/binsc-cycle99/probes/f99b_c03.pd [corpus-errors"),
+            "{:?}",
+            hvir_in_corpora
+        );
         assert_eq!(
             (
                 in_corpora(&s6_loaded),
                 in_corpora(&s6_resolved_only),
-                in_corpora(&s6_refused)
+                in_corpora(&s6_refused) - hvir_in_corpora.len()
             ),
             (0, 0, 0),
             "S6 must not change any corpus file (cycle 48 prediction)"
