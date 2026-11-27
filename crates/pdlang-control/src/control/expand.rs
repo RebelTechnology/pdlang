@@ -914,6 +914,14 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
     }
+    // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
+    // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
+    if pd && n.kind == NodeKind::Object && n.name == "symbol" {
+        return super::pd_symbol_tmpl(n).map(Some);
+    }
+    if pd && n.kind == NodeKind::Object && super::symvals::pd_pack_has_sym(n) {
+        return super::symvals::pd_pack_tmpl(n).map(Some);
+    }
     // `list prepend <atoms>` in the pd modes: Pd's `list_prepend_new` (x_list.c) stores the creation atoms as the
     // initial list, so they ride on the `__list` node after its type (hvcc's template would drop them). So do the
     // float atoms of `list append <floats>` (`list_append_new`) and of `[list <float>...]` (`list_new`: `list append`

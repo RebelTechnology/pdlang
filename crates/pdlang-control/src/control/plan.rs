@@ -852,6 +852,7 @@ impl ControlPlan {
         let (aug, origin) = aug_res?;
         // Cycle 52: `symbol <word>` feeding only `list store` messages (the hash names a
         // `send` receiver, test_list_store2) is hvcc's hash-valued `__var` (see symhash_ok).
+        // In every mode: the pd modes' `symbol` (Pd's object, `expansion_mode`) is used everywhere else.
         let aug = symhash_rewrite(aug);
         // Cycle 43: splice in every lowered value object's expansion; the others
         // (and every fed `bng` not observed through `print`) stay as they are, so
@@ -1395,7 +1396,8 @@ impl ControlPlan {
                     return Err(cerr(n, "line~ creation arguments are not supported"))
                 }
                 "t" | "trigger" => {
-                    if trigger_s_to_print(patch, out, n) {
+                    // On the pd modes' static schedule an `s` outlet is Pd's (`Sim::pd_trigger`), wherever it leads.
+                    if (patch.compat.follows_pd() && !timed) || trigger_s_to_print(patch, out, n) {
                         trigger_casts_s(n)?;
                     } else {
                         trigger_casts(n)?;
@@ -1540,7 +1542,12 @@ impl ControlPlan {
         print_only.extend(&biquad_drop);
         for n in &patch.nodes {
             if n.kind == NodeKind::Placeholder && n.name == "msg" {
-                let allow = print_only.contains(&n.index);
+                // On the pd modes' static schedule a symbol atom is a value of the simulation in a box whose targets
+                // take one (`pd_box_targets_ready`); the simulation refuses it at a later box that cannot.
+                let allow = (patch.compat.follows_pd()
+                    && !timed
+                    && super::sim::pd_box_targets_ready(patch, out, n))
+                    || print_only.contains(&n.index);
                 match seq_origin.get(&n.index) {
                     Some(org) => {
                         let on = node(*org)?;
@@ -1740,6 +1747,7 @@ impl ControlPlan {
                 .map(|s| s.snaps.iter().enumerate().map(|(k, n)| (*n, k)).collect())
                 .unwrap_or_default(),
             expr_args: HashMap::new(),
+            msg_set: HashMap::new(),
         };
         let mut root_ops = Vec::new();
         for lb in &loadbangs {

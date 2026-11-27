@@ -443,6 +443,22 @@ refused; it is measured for twenty-one, which are lifted:
   nothing): the front end writes in the argument `0` (`PD_BARE_CONTROL`, `desugar.rs`, before every other rewrite), so every
   route lowers it as `sel 0` / `route 0`. hvcc mode keeps hvcc's refusal ("At least one argument is required."). Its right
   inlet sets the case on every route, as `route 0`'s does (below). Unit tests: `desugar/noarg_tests.rs`.
+  **Symbols at load (the pd modes).** On the static loadbang schedule a symbol is a value of the simulation, as a float is
+  (`Sim`, `sim.rs`; the timed path keeps the rules below it). `[symbol]` is Pd's (`@hv __pd_symbol`, the run-time queue's
+  expansion): the creation symbol (the empty symbol without one), a bang outputs it, a `symbol` message stores and outputs, a float
+  stores `float` and any other selector stores the selector (`pdsymbol_anything`; `set` included: Pd's `symbol` has no `set`), its
+  right inlet stores a symbol without output. A `pack` with a symbol slot is Pd's `pack_*` (a slot starts as `symbol`; a list or
+  an anything is `obj_list` over the inlets; the output a list, `list` first when slot 0 is a symbol). A message box may hold
+  symbols when every box it sends to takes one (below); its `$k` are Pd's (`message_symbol` / `message_list`: a symbol message's
+  `$1` is the symbol, a selector is dropped), and `set` replaces its contents (`message_set`; `add`, `add2`, `addcomma`, `addsemi`,
+  `adddollar`, `adddollsym` and `click` are refused by name, as is a `set` into a box with `,` / `;` parts). `trigger` is Pd's
+  `trigger_list` / `trigger_anything` (an `s` outlet sends the first atom's symbol, `float` for a float; an anything into an `f` or
+  `s` outlet is refused with Pd's post). The boxes that take a symbol: a message box, `print`, `trigger`, `send`, `bang`, `symbol`,
+  a symbol-slot `pack`, the `list` objects, `sel` / `route`, Pd's `random` and `until`, and an embedded `soundfiler`; a symbol into
+  any other box is refused naming it (a box that takes numbers: Pd posts "no method" or "inlet: expected 'float'"). A message box
+  whose direct target is not one of them (nor a box every path of which reaches a `print`) keeps its old refusal. hvcc mode keeps
+  every hash rule and text. Probes p339 (`harness/testdata/simvalue-cycle285`, `vanobj-pd`: inf and line-exact in both pd modes);
+  unit tests `simsym_tests.rs`. pdlang's root `$0` is hvcc's 1001 where libpd's is 1003, so a printed `$0-` symbol differs.
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; probes p332, `harness/testdata/noargs-cycle302`; unit
   tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
   (1) A bang into `unpack` outputs nothing: `unpack` has only a list method (`unpack_list`) and a bang is the empty list, where
