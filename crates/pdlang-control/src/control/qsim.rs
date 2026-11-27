@@ -1841,10 +1841,13 @@ impl<'a> QSim<'a> {
                 }
                 (QAtom::F(v), 0) => {
                     self.push(out, QStmt::Store(c, v.clone()))?;
-                    // hvcc's `cVar_onMessage` sends the whole message on; Pd's `f` / `float` (and a float atom
-                    // box) reads a list's first atom and outputs that float alone (`pd_defaultlist`, `obj_list`,
-                    // `gatom_list`).
-                    if self.p.compat.follows_pd() && msg.len() > 1 {
+                    // hvcc's `cVar_onMessage` sends the whole message on; Pd's `f` / `float` reads a list's first
+                    // atom and outputs that float alone (`pd_defaultlist`, `obj_list`). The GUIs' `__var`s keep
+                    // hvcc's.
+                    if self.p.compat.follows_pd()
+                        && msg.len() > 1
+                        && matches!(self.origin.get(&node), Some((_, c)) if c == "f" || c == "float")
+                    {
                         return self.emit(node, 0, &[QAtom::F(v.clone())], out, depth);
                     }
                     return self.emit(node, 0, msg, out, depth);

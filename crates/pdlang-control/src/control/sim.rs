@@ -1315,9 +1315,12 @@ impl<'a> Sim<'a> {
                 }
                 (0, Some(MAtom::F(x))) => {
                     self.var_val.insert(node, *x);
-                    // Pd's `f` / `float` (and a float atom box) outputs a list's first float alone
-                    // (`pd_defaultlist`, `obj_list`, `gatom_list`).
-                    if self.patch.compat.follows_pd() && msg.len() > 1 {
+                    // Pd's `f` / `float` outputs a list's first float alone (`pd_defaultlist`, `obj_list`);
+                    // the GUIs' `__var`s keep hvcc's.
+                    if self.patch.compat.follows_pd()
+                        && msg.len() > 1
+                        && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "f" || c == "float")
+                    {
                         self.emit(node, 0, &[MAtom::F(*x)], cur, ops, depth)?;
                     } else {
                         self.emit(node, 0, msg, cur, ops, depth)?;
