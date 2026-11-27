@@ -5674,3 +5674,7 @@ mod nbxset_cycle293_tests;
 #[cfg(test)]
 #[path = "msgset_tests.rs"]
 mod msgset_tests;
+
+#[cfg(test)]
+#[path = "listq_tests.rs"]
+mod listq_tests;
