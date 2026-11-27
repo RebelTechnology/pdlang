@@ -699,8 +699,24 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
     (p, warns)
 }
 
-/// hvcc's drop (every mode for bp~ / env~ / samphold~ / vcf~ / vd~ / delread4~; hvcc mode for the six raw
-/// filters): see [`drop_plain_inlet_messages`].
+/// A signal inlet of `vd~` / `delread4~` / `vcf~` / `samphold~` / `bp~` that has a scalar in Pd 0.56-5, which a float
+/// sets (`inlet_float`, `iu_floatsignalvalue`) and the DSP chain reads while no signal is connected to the inlet:
+/// inlet 0 of each (`CLASS_MAINSIGNALIN`), `vcf~`'s centre-frequency inlet 1 (`src/d_osc.c:311`) and `samphold~`'s
+/// control-signal inlet 1 (`src/d_filter.c:515`), both `inlet_new(.., &s_signal, &s_signal)`. `bp~`'s inlets 1-2 and
+/// `vcf~`'s inlet 2 are float inlets, not signal ones. Each such scalar starts at 0 (`vcf~`'s creation argument is its
+/// q, not inlet 1's value).
+fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
+    n.kind == NodeKind::Object
+        && match n.name.as_str() {
+            "vd~" | "delread4~" | "bp~" => inlet == 0,
+            "vcf~" | "samphold~" => inlet <= 1,
+            _ => false,
+        }
+}
+
+/// hvcc's drop (every mode for env~, hvcc mode for bp~ / samphold~ / vcf~ / vd~ / delread4~ and the six raw
+/// filters; a pd mode keeps a float into a [`pd_sigscalar_inlet`] with no signal connection): see
+/// [`drop_plain_inlet_messages`].
 fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let ctl_src = |i: usize| {
         patch
@@ -708,12 +724,13 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
             .map(|n| !is_signal_obj(n) || ctl_outlet_class(patch, n))
             .unwrap_or(false)
     };
-    // libpd / pdlang mode: a float into `vd~` / `delread4~` sets the scalar of its main signal inlet (Pd's
-    // `CLASS_MAINSIGNALIN`), which `insert_binop_vars` turns into a message-driven `sig~`; only hvcc ignores it. An inlet
-    // that also has a signal connection ignores the float in Pd (as for the raw filters), so that one stays a drop.
+    // libpd / pdlang mode: a float into a signal inlet of `vd~` / `delread4~` / `vcf~` / `samphold~` / `bp~` sets that
+    // inlet's scalar ([`pd_sigscalar_inlet`]), which `insert_binop_vars` turns into a message-driven `sig~`; only hvcc
+    // ignores it. An inlet that also has a signal connection ignores the float in Pd (as for the raw filters), so that
+    // one stays a drop.
     let pd_scalar = |d: &Node, inlet: usize| {
         patch.compat.follows_pd()
-            && matches!(d.name.as_str(), "vd~" | "delread4~")
+            && pd_sigscalar_inlet(d, inlet)
             && !patch
                 .edges
                 .iter()
@@ -1046,6 +1063,12 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 n.name.as_str(),
                 "fft~" | "ifft~" | "rfft~" | "rifft~" | "framp~" | "vd~" | "delread4~"
             );
+        // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` take a float on a signal inlet as that inlet's scalar
+        // ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts at 0 whatever the creation arguments.
+        let sigscalar = patch.compat.follows_pd()
+            && n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~");
+        let unit = unit || sigscalar;
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
         {
@@ -1077,7 +1100,11 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         {
             zero_k.push(n.index);
         }
-        if ctl_only(&right) {
+        if sigscalar {
+            if ctl_only(&right) && pd_sigscalar_inlet(n, 1) {
+                todo.push((n.index, 1, 0.0, false));
+            }
+        } else if ctl_only(&right) {
             if n.args.is_empty() {
                 todo.push((n.index, 1, 0.0, false));
             } else if (n.args.len() == 1 || cmp) && !unit {
@@ -3162,3 +3189,7 @@ mod neverfire_tests;
 #[cfg(test)]
 #[path = "desugar/noarg_tests.rs"]
 mod noarg_tests;
+
+#[cfg(test)]
+#[path = "desugar/sigscalar_tests.rs"]
+mod sigscalar_tests;

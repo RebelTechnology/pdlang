@@ -234,15 +234,26 @@ sides; they change Pd's output, so they locate rather than pin): every `random` 
 inf; the `random`s alone, inf; `noise~` alone, 34.71; the one `random 16` of `pd seq16-d` (the step it sets) a constant 0
 or 7..15 gives inf, 1..6 below 25 dB. A step value is read only when the counter (`metro 125`, 8 steps a second) reaches it,
 and a nonzero one triggers `pd clix` and the root's `t b f -> line~ -> tabread4~ $0sample2`; within the 1 s render the
-counter reaches steps 1..7. Cause 1, pinned: pdlang drops a control float into `vcf~`'s signal inlet 1 in the pd modes
-(`-Wignored-signal-message`, `control/desugar.rs` `drop_plain_inlet_messages_hvcc`, whose Pd-scalar case covers `vd~` /
-`delread4~` only), where Pd's `inlet_float` sets that inlet's scalar (`src/m_obj.c`), read while no signal drives it. The
-Pd-equivalent variant `[clip 200 10000] -> [sig~] -> [vcf~ 1]` in `pd clix` and `[mtof] -> [sig~] -> [vcf~]` x2 in
-`pd dualdelay1m` leaves Pd's render and trace byte-identical and takes clickstrings1 to 53.50 dB in both pd modes; a
-`desugar.rs` change that keeps the edge as a message-driven `sig~` gives the same 53.50 (both outside this note's files;
-the loop's evidence `cycle306-worker1-tsfgr74v/vcf_scalar_inlet.patch`). Two divergences remain after it, each found by
-silencing every other mix input (`*~ 1e-09`): `pd dualdelay1m`'s output from tick 666 (888 ms, sample 0; its `random`s
-constant do not remove it) and `pd beatdelay1`'s from tick 0 sample 32 (81 dB alone); their causes are not yet found.
+counter reaches steps 1..7. Cause 1, fixed: a control float into `vcf~`'s signal inlet 1 was dropped in the pd modes;
+it now sets that inlet's Pd scalar (`control/desugar.rs` `pd_sigscalar_inlet`, rows p340), and clickstrings1 renders
+53.50 dB in both pd modes (`ch=56.54/53.50`).
+
+Cause 2, pinned (not fixed): the run-time queue sends a `set ...` message into a message box as a trigger.
+`control/qsim.rs` `send_msg_box` never reads the incoming selector, so the box outputs its stored atoms (substituting
+`$k`) instead of replacing them with the message's atoms and sending nothing (Pd's `message_set`, `src/g_text.c`); the
+static schedule models `set` (`sim.rs` `pd_msg_method`). clickstrings1 feeds two `line~` that way: the root's
+`[set $1( -> [0.914062(` and `[set 1 $1( -> [1 343.75(` (the `tabread4~ $0sample2` read position) and `pd clix`'s
+`[set 0 $1( -> [0 78.2812(` (the click envelope's decay). Its render is sample-exact up to the counter's first nonzero
+step (891.09 ms, tick 668), the first time those boxes are re-filled, and differs from there on. A minimal patch,
+`[metro 200] -> [0.25( -> [t b f]`, right outlet `[set $1(` into `[0.9(`, left outlet bangs it into `[sig~]`, renders
+-8.30 dB vs libpd (the same with `[delay 100]`, which the static schedule runs, is inf). The Pd-equivalent variant
+`harness/variant-specs/cs1_msgset.py` (each re-filled box -> `[f]` / `[pack]` holding the value on its cold inlet,
+`pd clix`'s fed through a `[t b]`) leaves Pd's render and trace byte-identical and takes clickstrings1 to 166.91 dB
+(libpd mode) and 166.59 dB (pdlang mode). The `pdref` runner cannot render the row (hvcc fails on it), so the variant
+is measured with plibpd on its `--dry-run` copy. The two remaining divergences an earlier note listed (`pd dualdelay1m`
+from tick 666, `pd beatdelay1` from tick 0 sample 32) read pd.f32 (one 64-sample tick of L then of R) and the ctx render
+(512 frames of L then of R) as interleaved; read as stored, every group is exact before tick 668 and the variant
+leaves no divergence above 166 dB.
 
 **Signal -> control objects in a cut tick.** The run-time queue's `env~`, `threshold~` and plain `snapshot~` kernels are sinks
 of the last segment: their inputs are roots of that segment (a value an earlier segment computed reaches them through a tap),
