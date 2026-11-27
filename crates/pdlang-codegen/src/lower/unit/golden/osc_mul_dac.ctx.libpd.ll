@@ -44,7 +44,7 @@ declare float @llvm.fabs.f32(float) #0
 ; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
 declare float @llvm.copysign.f32(float, float) #0
 
-define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
+define void @pdlang_process(ptr noalias %ctx, ptr %out, i32 %n) {
 entry:
   %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
   %out.l = load ptr, ptr %out.l.p, align 4
@@ -52,7 +52,7 @@ entry:
   %out.r = load ptr, ptr %out.r.p, align 4
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 16
-  %osc0_inc.v = load i32, ptr %osc0_inc, align 4
+  %osc0_inc.v = load i32, ptr %osc0_inc, align 4, !alias.scope !0, !noalias !3
   %bs64 = zext i32 %n to i64
   %i = alloca i64, align 8
   store i64 0, ptr %i, align 4
@@ -65,10 +65,10 @@ i.check:                                          ; preds = %i.inc, %entry
 
 i.body:                                           ; preds = %i.check
   %pdosc_slp = getelementptr inbounds i32, ptr %phase_l, i32 2
-  %pdosc_steplo.v = load i32, ptr %pdosc_slp, align 4
+  %pdosc_steplo.v = load i32, ptr %pdosc_slp, align 4, !alias.scope !0, !noalias !3
   %pdosc_lop = getelementptr inbounds i32, ptr %phase_l, i32 1
-  %pdosc_phase = load i32, ptr %phase_l, align 4
-  %pdosc_plo = load i32, ptr %pdosc_lop, align 4
+  %pdosc_phase = load i32, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  %pdosc_plo = load i32, ptr %pdosc_lop, align 4, !alias.scope !0, !noalias !3
   %pdosc_idx = lshr i32 %pdosc_phase, 21
   %pdosc_m = and i32 %pdosc_phase, 2097151
   %pdosc_ms = shl i32 %pdosc_m, 11
@@ -89,7 +89,7 @@ i.body:                                           ; preds = %i.check
   %pdosc_h1 = add i32 %pdosc_phase, %osc0_inc.v
   %pdosc_next = add i32 %pdosc_h1, %pdosc_carry
   %pdosc_cntp = getelementptr inbounds i32, ptr %phase_l, i32 3
-  %pdosc_cnt = load i32, ptr %pdosc_cntp, align 4
+  %pdosc_cnt = load i32, ptr %pdosc_cntp, align 4, !alias.scope !0, !noalias !3
   %pdosc_cnt1 = add i32 %pdosc_cnt, 1
   %pdosc_wrap = icmp eq i32 %pdosc_cnt1, 64
   %pdosc_gt = icmp ugt i32 %pdosc_lo2, 1024
@@ -102,17 +102,17 @@ i.body:                                           ; preds = %i.check
   %pdosc_hi_out = select i1 %pdosc_wrap, i32 %pdosc_rnd, i32 %pdosc_next
   %pdosc_lo_out = select i1 %pdosc_wrap, i32 0, i32 %pdosc_lo2
   %pdosc_cnt_out = select i1 %pdosc_wrap, i32 0, i32 %pdosc_cnt1
-  store i32 %pdosc_hi_out, ptr %phase_l, align 4
-  store i32 %pdosc_lo_out, ptr %pdosc_lop, align 4
-  store i32 %pdosc_cnt_out, ptr %pdosc_cntp, align 4
+  store i32 %pdosc_hi_out, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  store i32 %pdosc_lo_out, ptr %pdosc_lop, align 4, !alias.scope !0, !noalias !3
+  store i32 %pdosc_cnt_out, ptr %pdosc_cntp, align 4, !alias.scope !0, !noalias !3
   %mul = fmul float %pdtab_out, 5.000000e-01
   %dac_l = fadd float %mul, 0.000000e+00
   %idx_l = add i64 0, %i.cur
   %gep = getelementptr float, ptr %out.l, i64 %idx_l
-  store float %dac_l, ptr %gep, align 4
+  store float %dac_l, ptr %gep, align 4, !alias.scope !3, !noalias !0
   %dac_r = fadd float %mul, 0.000000e+00
   %gep1 = getelementptr float, ptr %out.r, i64 %idx_l
-  store float %dac_r, ptr %gep1, align 4
+  store float %dac_r, ptr %gep1, align 4, !alias.scope !3, !noalias !0
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
@@ -172,3 +172,9 @@ b:                                                ; preds = %fill
 }
 
 attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+
+!0 = !{!1}
+!1 = !{!"pdlang_process.block0", !2}
+!2 = !{!"pdlang_process.ctx-abi"}
+!3 = !{!4}
+!4 = !{!"pdlang_process.audio", !2}

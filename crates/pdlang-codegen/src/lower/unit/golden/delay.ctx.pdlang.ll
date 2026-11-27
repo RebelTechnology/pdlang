@@ -87,14 +87,14 @@ declare float @llvm.trunc.f32(float) #0
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: write)
 declare void @llvm.memset.p0.i32(ptr writeonly captures(none), i8, i32, i1 immarg) #1
 
-define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
+define void @pdlang_process(ptr noalias %ctx, ptr %out, i32 %n) {
 entry:
   %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
   %out.l = load ptr, ptr %out.l.p, align 4
   %out.r.p = getelementptr inbounds ptr, ptr %out, i64 1
   %out.r = load ptr, ptr %out.r.p, align 4
   %block1_base = getelementptr inbounds i8, ptr %ctx, i32 24
-  %block1_base.v = load ptr, ptr %block1_base, align 4
+  %block1_base.v = load ptr, ptr %block1_base, align 4, !alias.scope !1, !noalias !4
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
   %del0_w = getelementptr inbounds i8, ptr %ctx, i32 16
   %delr0_r = getelementptr inbounds i8, ptr %ctx, i32 20
@@ -102,8 +102,8 @@ entry:
   %del0_buf = getelementptr inbounds i8, ptr %block1_base.v, i32 0
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 32
   %del0_size = getelementptr inbounds i8, ptr %ctx, i32 36
-  %osc0_inc.v = load i32, ptr %osc0_inc, align 4
-  %del0_size.v = load i32, ptr %del0_size, align 4
+  %osc0_inc.v = load i32, ptr %osc0_inc, align 4, !alias.scope !1, !noalias !4
+  %del0_size.v = load i32, ptr %del0_size, align 4, !alias.scope !1, !noalias !4
   %bs64 = zext i32 %n to i64
   %i = alloca i64, align 8
   store i64 0, ptr %i, align 4
@@ -115,14 +115,14 @@ i.check:                                          ; preds = %i.inc, %entry
   br i1 %i.lt, label %i.body, label %i.end
 
 i.body:                                           ; preds = %i.check
-  %delr0_r.v = load i32, ptr %delr0_r, align 4
+  %delr0_r.v = load i32, ptr %delr0_r, align 4, !alias.scope !1, !noalias !4
   %delr0_p = getelementptr inbounds float, ptr %del0_buf, i32 %delr0_r.v
-  %delr0_y = load float, ptr %delr0_p, align 4
+  %delr0_y = load float, ptr %delr0_p, align 4, !alias.scope !7, !noalias !8
   %delr0_r_nx = add i32 %delr0_r.v, 1
   %delr0_r_wrap = icmp eq i32 %delr0_r_nx, %del0_size.v
   %delr0_r_next = select i1 %delr0_r_wrap, i32 0, i32 %delr0_r_nx
-  store i32 %delr0_r_next, ptr %delr0_r, align 4
-  %pdosc_phase = load i32, ptr %phase_l, align 4
+  store i32 %delr0_r_next, ptr %delr0_r, align 4, !alias.scope !1, !noalias !4
+  %pdosc_phase = load i32, ptr %phase_l, align 4, !alias.scope !1, !noalias !4
   %pdosc_idx = lshr i32 %pdosc_phase, 21
   %pdosc_m = and i32 %pdosc_phase, 2097151
   %pdosc_ms = shl i32 %pdosc_m, 11
@@ -137,22 +137,22 @@ i.body:                                           ; preds = %i.check
   %pdtab_m = fmul float %pdosc_frac, %pdtab_d
   %pdtab_out = fadd float %pdtab_f1, %pdtab_m
   %pdosc1_next = add i32 %pdosc_phase, %osc0_inc.v
-  store i32 %pdosc1_next, ptr %phase_l, align 4
+  store i32 %pdosc1_next, ptr %phase_l, align 4, !alias.scope !1, !noalias !4
   %mul = fmul float %delr0_y, 5.000000e-01
   %add = fadd float %pdtab_out, %mul
-  %del0_w.v = load i32, ptr %del0_w, align 4
+  %del0_w.v = load i32, ptr %del0_w, align 4, !alias.scope !1, !noalias !4
   %del0_p = getelementptr inbounds float, ptr %del0_buf, i32 %del0_w.v
-  store float %add, ptr %del0_p, align 4
+  store float %add, ptr %del0_p, align 4, !alias.scope !7, !noalias !8
   %del0_w_nx = add i32 %del0_w.v, 1
   %del0_w_wrap = icmp eq i32 %del0_w_nx, %del0_size.v
   %del0_w_next = select i1 %del0_w_wrap, i32 0, i32 %del0_w_nx
-  store i32 %del0_w_next, ptr %del0_w, align 4
+  store i32 %del0_w_next, ptr %del0_w, align 4, !alias.scope !1, !noalias !4
   %dac_l = fadd float %add, 0.000000e+00
   %idx_l = add i64 0, %i.cur
   %gep = getelementptr float, ptr %out.l, i64 %idx_l
-  store float %dac_l, ptr %gep, align 4
+  store float %dac_l, ptr %gep, align 4, !alias.scope !9, !noalias !10
   %gep2 = getelementptr float, ptr %out.r, i64 %idx_l
-  store float 0.000000e+00, ptr %gep2, align 4
+  store float 0.000000e+00, ptr %gep2, align 4, !alias.scope !9, !noalias !10
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
@@ -241,3 +241,13 @@ attributes #1 = { nocallback nofree nosync nounwind willreturn memory(argmem: wr
 !pdlang.pd_osc_1word = !{!0}
 
 !0 = !{!"0"}
+!1 = !{!2}
+!2 = !{!"pdlang_process.block0", !3}
+!3 = !{!"pdlang_process.ctx-abi"}
+!4 = !{!5, !6}
+!5 = !{!"pdlang_process.block1", !3}
+!6 = !{!"pdlang_process.audio", !3}
+!7 = !{!5}
+!8 = !{!2, !6}
+!9 = !{!6}
+!10 = !{!2, !5}

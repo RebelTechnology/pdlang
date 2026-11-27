@@ -19,7 +19,7 @@ entry:
   ret void
 }
 
-define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
+define void @pdlang_process(ptr noalias %ctx, ptr %out, i32 %n) {
 entry:
   %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
   %out.l = load ptr, ptr %out.l.p, align 4
@@ -27,7 +27,7 @@ entry:
   %out.r = load ptr, ptr %out.r.p, align 4
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
-  %osc0_inc.v = load i32, ptr %osc0_inc, align 4
+  %osc0_inc.v = load i32, ptr %osc0_inc, align 4, !alias.scope !0, !noalias !3
   %bs64 = zext i32 %n to i64
   %i = alloca i64, align 8
   store i64 0, ptr %i, align 4
@@ -39,13 +39,13 @@ i.check:                                          ; preds = %i.inc, %entry
   br i1 %i.lt, label %i.body, label %i.end
 
 i.body:                                           ; preds = %i.check
-  %phase = load i32, ptr %phase_l, align 4
+  %phase = load i32, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
   %phase_sh = lshr i32 %phase, 9
   %phase_or = or i32 %phase_sh, 1065353216
   %phase_f = bitcast i32 %phase_or to float
   %p = fsub float %phase_f, 1.000000e+00
   %phase_next = add i32 %phase, %osc0_inc.v
-  store i32 %phase_next, ptr %phase_l, align 4
+  store i32 %phase_next, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
   %pm = fsub float %p, 5.000000e-01
   %absf = call float @llvm.fabs.f32(float %pm)
   %y = fsub float %absf, 2.500000e-01
@@ -59,10 +59,10 @@ i.body:                                           ; preds = %i.check
   %dac_l = fadd float %mul, 0.000000e+00
   %idx_l = add i64 0, %i.cur
   %gep = getelementptr float, ptr %out.l, i64 %idx_l
-  store float %dac_l, ptr %gep, align 4
+  store float %dac_l, ptr %gep, align 4, !alias.scope !3, !noalias !0
   %dac_r = fadd float %mul, 0.000000e+00
   %gep1 = getelementptr float, ptr %out.r, i64 %idx_l
-  store float %dac_r, ptr %gep1, align 4
+  store float %dac_r, ptr %gep1, align 4, !alias.scope !3, !noalias !0
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
@@ -125,3 +125,9 @@ b:                                                ; preds = %fill
 }
 
 attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+
+!0 = !{!1}
+!1 = !{!"pdlang_process.block0", !2}
+!2 = !{!"pdlang_process.ctx-abi"}
+!3 = !{!4}
+!4 = !{!"pdlang_process.audio", !2}
