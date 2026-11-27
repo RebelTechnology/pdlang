@@ -1,7 +1,7 @@
 //! `list prepend <atoms>` in the libpd / pdlang modes (x_list.c `list_prepend_new`: the creation atoms are the stored
 //! list): the static schedule and the run-time queue send stored ++ message, the queue takes a right-inlet message
-//! only from a constant a loadbang sends, `list append` / `list split` with creation atoms and hvcc mode keep their
-//! refusals. Expected lines are libpd 0.56-5's (the p279 probes, harness/testdata/listprep-cl0).
+//! only from a constant a loadbang sends, and hvcc mode keeps its refusals (the pd modes' other `list` types on the
+//! queue: listq_tests.rs). Expected lines are libpd 0.56-5's (the p279 probes, harness/testdata/listprep-cl0).
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -331,19 +331,29 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
         "{}",
         e
     );
-    // the other `__list` types keep the queue refusal in the pd modes (`list store` is refused earlier: its host
-    // receiver is outside the queue)
+    // hvcc mode keeps the queue refusal of the other `__list` types; the pd modes lower them (listq_tests.rs), and
+    // `list store` stays refused there (its host receiver is outside the queue)
+    for t in ["append", "split", "trim", "length"] {
+        let e = queue_err(
+            &host_body(&format!("list {}", t), &["3 4"]),
+            CompatMode::Hvcc,
+        );
+        assert!(
+            e.contains("`@hv __list`")
+                && e.contains("is not lowered by the run-time control queue (cycle 46)"),
+            "{}: {}",
+            t,
+            e
+        );
+    }
     for mode in PD_MODES {
         assert!(build_queue(&pt(&host_body("list store", &["3 4"]), mode)).is_err());
         for t in ["append", "split", "trim", "length"] {
-            let e = queue_err(&host_body(&format!("list {}", t), &["3 4"]), mode);
             assert!(
-                e.contains("`@hv __list`")
-                    && e.contains("is not lowered by the run-time control queue (cycle 46)"),
-                "{:?} {}: {}",
+                build_queue(&pt(&host_body(&format!("list {}", t), &["3 4"]), mode)).is_ok(),
+                "{:?} {}",
                 mode,
-                t,
-                e
+                t
             );
         }
     }

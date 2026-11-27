@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 308
+Last updated: cycle 309
 
 ## Legend
 
@@ -175,7 +175,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `line` | control ramp | full | trace | trace |
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | static | trace | trace |
 | `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | full | trace | trace |
-| `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: creation args) | subset | trace | trace |
+| `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: any args, the queue) | subset | trace | trace |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | subset | trace | trace |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | full | trace | trace |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |

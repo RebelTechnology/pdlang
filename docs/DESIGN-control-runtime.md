@@ -4359,20 +4359,20 @@ it); a message into the left inlet sends stored ++ message from the outlet as on
 
 **What lowers.** hvcc's `libs/pd/list.pd` passes only `$1` to `__list`, so hvcc mode drops the creation atoms and refuses
 them (its text is unchanged). In the pd modes `expansion_mode` (`expand.rs`) gives a `list prepend` with creation atoms
-the same template with the atoms after the type on the `@hv __list` node (`list_tmpl`); `list append <atoms>` and
-`list split <atoms>` keep the hvcc text in every mode. Both paths read the atoms as the node's initial stored list
+the same template with the atoms after the type on the `@hv __list` node (`list_tmpl`); so does `list append <atoms>`,
+and `list split` gets its split point there (section 88). Both paths read the atoms as the node's initial stored list
 (`list_initial`, `prims.rs`; no atom is `cList_init`'s lone bang, which `list_combine` treats as empty):
 
 - The static schedule (`sim.rs` `list_msg`) starts `self.lists` from them. Everything else is the code that already ran
   for hvcc's `__list` (`list_untrim(list_combine(stored, list_trim(msg)))`), which equals Pd's output for the seven shapes
   of p279a (a list, a float, a bang, `symbol hi`, `foo 2`, `1 foo 2`, `foo`).
-- The run-time queue (`qsim.rs` `pd_list_prepend_q`, pd modes, type `prepend` only) emits stored ++ message from the left
+- The run-time queue (`qsim.rs` `pd_list_q`, pd modes; the other types: section 88) emits stored ++ message from the left
   inlet. A message's atom kinds are static, so trim, combine and untrim are decided at compile time and only the atom
   values (a host float) stay run-time locals; the stored list is a compile-time value, so there is no new `QStmt` / `QE`.
   A symbol or selector message prints as libpd prints it (`list a b hi`, `symbol hi`, `list foo 2`). The right inlet
-  needs no wiring: an unconnected one keeps the creation atoms, which is the clone router's use. `list append`,
-  `list split`, `list store`, `list trim` and `list length` keep today's queue refusal, and so does `list prepend` in
-  hvcc mode (`` `@hv __list` ... is not lowered by the run-time control queue (cycle 46) ``).
+  needs no wiring: an unconnected one keeps the creation atoms, which is the clone router's use. `list store` keeps
+  its queue refusal, and so does every `__list` type in hvcc mode (`` `@hv __list` ... is not lowered by the run-time
+  control queue (cycle 46) ``).
 
 **The queue's right-inlet rule.** The stored list is a compile-time value, so it can change only where the code is
 generated in execution order: the init target (every `loadbang`, generated first, once). A right-inlet message is
@@ -4381,7 +4381,7 @@ sender is a message box that only `loadbang`s (through `trigger`s, which keep no
 (4) no left-inlet message of that object has been generated yet (a dispatch generated earlier, such as a delayed one,
 would otherwise see the old list). Every other feed (a host float or message, a delayed message, a message after the
 left inlet was used, a computed value) is refused by `` `list prepend`: a run-time right inlet is not lowered by pdlang ``
-(`QUEUE_LIST_PREPEND_RIGHT_REFUSAL`, `host.rs`). A run-time right inlet would need a cell per stored atom with a
+(`queue_list_right_refusal`, `host.rs`, which names the type: `list append` and `list split` share the rule). A run-time right inlet would need a cell per stored atom with a
 run-time length, which no object has today; it is not claimed.
 
 **Shapes the lowering cannot match**: none was found. The seven shapes over one, two, no and symbol creation atoms match
@@ -4411,7 +4411,7 @@ list, a symbol and a bang, and a `stop` creation atom (a symbol like any other h
 
 `listprep_cl0_tests.rs` pins the static and queue lines of the four object forms, the host float, the init-target right
 inlet, the right-inlet refusals (host float, host message box, delayed message, the left inlet used first), the
-unchanged `list append` / `list split` and hvcc-mode texts and the other `__list` types' queue refusal. p279h also
+unchanged hvcc-mode texts and the other `__list` types' queue refusal in hvcc mode. p279h also
 measures that a host-fed `route all`, `t a a a` and `route 0 1 2` lower and run (design of `clone`, `docs/DESIGN-clone.md`
 3.1).
 
@@ -4584,5 +4584,49 @@ rows whose static schedule holds an `until` and whose output moves — `f84_un03
 both sides go from `differs` (hvcc's error print) to line-exact, `f84_un15` from refused to line-exact, and
 `un08` / `un09` from `differs` (Pd posts an inlet error / "no method") to refused. The other 18 rows
 with an `until` (three of them new) are identical (the same folded prints).
+
+## 88. `list append` / `split` / `trim` / `length` on the run-time queue, and `list` creation atoms, libpd / pdlang mode (G6)
+
+**Pd's rules** (pure-data f009fd8d, `src/x_list.c`). A message's atoms are a list's (`list` stripped; a bang the empty
+list; `symbol s` and `float f` one atom) or, for any other selector, the selector then its arguments (the `_anything`
+methods). `list append` sends message ++ stored (`list_append_list` / `_anything`, :210-255). `list split` takes
+`n = (int) x_f`, at least 0: a list of at least `n` atoms leaves its tail by outlet 1 and then its head by outlet 0, a
+shorter one leaves whole by outlet 2 (`list_split_list` / `_anything`, :637-659); its right inlet is a float inlet.
+`list trim` makes a list whose first atom is a symbol a message of that selector and passes everything else unchanged
+(:688-700). `list length` sends the atom count, a message's selector counted (:729-739). `list_new` (:825-856) gives
+`list append` every creation atom (symbols too), `[list <float> ...]` is `list append` with all of them, `list split`
+takes `atom_getfloatarg(1, ...)` (0 for a symbol, the rest ignored), and `list trim` / `list length` ignore theirs.
+
+**What lowers.** `expansion_mode` (`expand.rs`, pd modes) puts the atoms of `list append <atoms>` and
+`[list <float> <atoms>...]` after the type on the `@hv __list` node, gives `list split` its point as one float, and
+drops `list trim` / `list length` atoms; hvcc mode keeps its creation-atom text. On the queue, `QSim::pd_list_q`
+(`qsim.rs`) lowers the five types in the pd modes; `append` and `prepend` combine as section 85 says, and
+`pd_list_shape_q` lowers `split`, `trim` and `length`. A queue message's shape is known at compile time (its float
+atoms may be run-time locals), so every output's shape and outlet is decided at compile time: no new `QStmt` / `QE`.
+`list split`'s point and `list append`'s stored list follow section 85's right-inlet rule (a constant at load, from a
+message box only `loadbang`s feed, before the left inlet is used); a split point that is not one float, and every other
+feed, is refused by `` `list <type>`: a run-time right inlet is not lowered by pdlang `` (`queue_list_right_refusal`).
+`list store` and every type in hvcc mode keep their refusals.
+
+**Measured.** `harness/testdata/listprep-cl0/` (`bash ci/gate.sh vanobj-pd`, 1128 of 1128 in both pd modes): 9 probes
+(p343), each driven by a `metro` counter (so it builds only on the queue), audible through a value of the object's output
+into a `sig~`, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode:
+
+| Row | What | Lines |
+|---|---|---|
+| p343a_append | `list append 3` of a float, a list and a `foo $1` message | 33 of 33 |
+| p343b_split_long | `list split 1` of a three-atom list | 22 of 22 |
+| p343c_split_equal | `list split 2` of a two-atom list (an empty tail, then the whole list) | 22 of 22 |
+| p343d_split_short | `list split 3` of a two-atom list (outlet 2) | 11 of 11 |
+| p343e_trim | `list trim` of `list prepend foo`'s list (a `foo` message into `route foo`), a float, a list | 33 of 33 |
+| p343f_length | `list length` of a float, a list, a `foo $1 2` message and a bang | 34 of 34 |
+| p343g_symarg | `list append foo`, `list prepend a 1`, `[list 1 foo]` | 33 of 33 |
+| p343h_right_load | `[5 6(` into `list append 1`'s right inlet and `[2(` into `list split 1`'s, at load | 33 of 33 |
+| p343i_noargs | `[list]` and `[list split]` | 33 of 33 |
+
+`listq_tests.rs` pins each type's queue lines for six message shapes (a list, a float, a bang, `symbol hi`, `foo 2`,
+`list foo 2`) in both pd modes, split points past the message and negative, the right-inlet constants and refusals,
+symbol creation atoms on both schedules, `list trim` / `list length` / `list split` with extra atoms, and hvcc mode's
+texts.
 
 

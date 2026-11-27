@@ -81,9 +81,14 @@ pub(crate) const PD_NBX_SET_REFUSAL: &str =
      value, and pdlang prints no console post";
 // Cycle 83 (B91): cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
 // vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold, quotes83 L04 L05 L12-L20 L28).
-/// A pd-mode `list prepend`'s right inlet fed by anything but a constant message box that only a `loadbang` feeds.
-pub(crate) const QUEUE_LIST_PREPEND_RIGHT_REFUSAL: &str =
-    "`list prepend`: a run-time right inlet is not lowered by pdlang";
+/// A pd-mode `list <ty>`'s right inlet (`append`, `prepend`: the stored list; `split`: the split point, a float) fed by
+/// anything but a constant message box that only a `loadbang` feeds.
+pub(crate) fn queue_list_right_refusal(ty: &str) -> String {
+    format!(
+        "`list {}`: a run-time right inlet is not lowered by pdlang",
+        ty
+    )
+}
 pub(crate) const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
 
