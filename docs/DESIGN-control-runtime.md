@@ -459,6 +459,21 @@ refused; it is measured for twenty-one, which are lifted:
   whose direct target is not one of them (nor a box every path of which reaches a `print`) keeps its old refusal. hvcc mode keeps
   every hash rule and text. Probes p339 (`harness/testdata/simvalue-cycle285`, `vanobj-pd`: inf and line-exact in both pd modes);
   unit tests `simsym_tests.rs`. pdlang's root `$0` is hvcc's 1001 where libpd's is 1003, so a printed `$0-` symbol differs.
+  **`route` with symbol arguments in the pd modes** (Pd 0.56-5 src/x_connective.c `route_list` / `route_anything`;
+  `pd_route_types`, `prims.rs`, called by the static schedule's `Sim::pd_route_static` and the queue's
+  `QSim::pd_route_types_q`, `symvals.rs`). A `route` whose first argument is a symbol routes by type: a list of 2 or more atoms
+  (a `list` message, or atoms led by a float) to a `list` case (sent as it came, `outlet_anything` when a symbol leads, so
+  `list foo 3` leaves as `foo 3`), a bang or an empty list to `bang`, one float (a float, `float x`, `list x`) to `float`
+  (`outlet_float`), one symbol (`symbol x`, `list x`) to `symbol` (`outlet_symbol`); any other selector matches the cases by
+  name and sends the rest (`foo 3` -> `3`, `foo bar 2` -> `bar 2`, `foo` alone a bang); no match sends the whole message on the
+  reject outlet (`outlet_list` of a list's atoms, so `list 5` into `route list` is rejected as `5`). A case's output passes by
+  its `__slice` (the message is already Pd's outlet's); a float argument of such a box is the empty symbol and matches
+  nothing. A `pointer` case matches no message (pdlang has no pointer atom); a `float` message with a symbol argument and a
+  `pointer` message are refused by name (Pd posts "bad arguments"). A run-time selector on the queue is `route_anything` at run
+  time (`QSim::sel_id`). A `route` whose first argument is a float keeps the float rules above, and hvcc mode keeps hvcc's
+  `__switchcase` (a hash of element 0, or of element 1 after `symbol`; `route float ...` wraps a lone float). Probes p341
+  (`harness/testdata/switch-cycle155`, `vanobj-pd`: inf and line-exact in both pd modes, the static schedule and the queue);
+  unit tests `routetype_tests.rs`.
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; probes p332, `harness/testdata/noargs-cycle302`; unit
   tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
   (1) A bang into `unpack` outputs nothing: `unpack` has only a list method (`unpack_list`) and a bang is the empty list, where
@@ -471,7 +486,8 @@ refused; it is measured for twenty-one, which are lifted:
   match sending the rest (a bang when none is left) and anything else rejected whole (a bang as a bang, `route_anything` for
   another selector). A message other than one float into that right inlet is refused (`PD_ROUTE1_MSG_REFUSAL`; Pd posts
   "inlet: expected 'float'"), and so is a host receive wired straight to it, since a host message may be a bang or a list; a
-  symbol-case `route`'s right inlet still does nothing on the queue. (3) `[f]` / `[float]` outputs a list's first float alone
+  message into a one-case symbol `route`'s right inlet (Pd's `symbolinlet_new`) is refused on both paths
+  (`PD_ROUTE_SYM1_IN1_REFUSAL`, `prims.rs`). (3) `[f]` / `[float]` outputs a list's first float alone
   (`pd_defaultlist`, `obj_list`), on the print-only schedule and the queue, where hvcc's `__var` sends the whole message on; so
   do the value GUIs `desugar_gui` makes a `float` cell of (`hsl`, `vsl`, `nbx`, `hradio`, a float atom: `hslider_list`,
   `my_numbox_list`, `gatom_list`, ...; rows p332l .. p332r), while a `tgl` keeps its own path (its list output already matches): a host message of 2 to 4 floats through `[f]` into a one-case `sel` whose right inlet is connected
