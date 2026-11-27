@@ -655,7 +655,11 @@ fn a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule
         }
     }
     // With no GUI receive the default rule folds as before.
-    let top = ["#X obj 0 0 loadbang;", "#X msg 0 0 \\; sz 1024;", "#X connect 0 0 1 0;"];
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; sz 1024;",
+        "#X connect 0 0 1 0;",
+    ];
     let t = patch(&refs(&routed(&top, false)), &inner);
     for mode in MODES {
         for names in [None, Some(Vec::new())] {

@@ -70,7 +70,20 @@ fn the_kernel_is_pds_shift_over_the_window() {
     for n in [64usize, 256, 512, 1024, 2048] {
         let x: Vec<f32> = (0..n).map(|i| (i as f32 * 0.37).sin() + i as f32).collect();
         let k = n as i64;
-        for shift in [0, 1, -1, 7, -7, k - 1, -(k - 1), k, -k, k + 5, -k - 5, 100_000] {
+        for shift in [
+            0,
+            1,
+            -1,
+            7,
+            -7,
+            k - 1,
+            -(k - 1),
+            k,
+            -k,
+            k + 5,
+            -k - 5,
+            100_000,
+        ] {
             assert_eq!(
                 bits(&run(&x, shift)),
                 bits(&model(&x, shift)),
@@ -105,8 +118,10 @@ fn render(text: &str, mode: CompatMode, n: usize) -> Vec<f32> {
     }
     for f in m.get_functions() {
         let name = f.get_name().to_string_lossy().into_owned();
-        if f.count_basic_blocks() == 0 && (name.starts_with("pdlang_ext_") || name.ends_with("_setup")) {
-            ee.add_global_mapping(&f, shim_stub as usize);
+        if f.count_basic_blocks() == 0
+            && (name.starts_with("pdlang_ext_") || name.ends_with("_setup"))
+        {
+            ee.add_global_mapping(&f, shim_stub as *const () as usize);
         }
     }
     type SizeFn = unsafe extern "C" fn() -> i32;
@@ -155,7 +170,14 @@ fn a_region_shifts_each_window() {
             ] {
                 let want: Vec<f32> = base.chunks(n).flat_map(|w| model(w, shift)).collect();
                 let got = render(&region(n, arg), mode, len);
-                assert_eq!(bits(&got), bits(&want), "{:?} n {} lrshift~ {}", mode, n, arg);
+                assert_eq!(
+                    bits(&got),
+                    bits(&want),
+                    "{:?} n {} lrshift~ {}",
+                    mode,
+                    n,
+                    arg
+                );
             }
         }
     }

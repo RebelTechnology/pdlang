@@ -13,7 +13,7 @@
 //! kernel copies samples, so it is exact in every mode and float type.
 
 use super::fft::{elem, for_range, load_f, store_f};
-use super::{UnitBody, UnitClass, UnitCall};
+use super::{UnitBody, UnitCall, UnitClass};
 use pdlang_front::pdparse::{Arg, Node};
 
 /// The class name.
@@ -65,21 +65,46 @@ pub(in crate::lower) fn lrshift_body(call: &UnitCall<'_, '_>, shift: i64) {
     let zero = f32t.const_zero();
     for (a, b) in [(0, lo), (hi, n)] {
         if a < b {
-            for_range(ctx, builder, func, "lrshift.zero", c32(a), c32(b), &mut |i| {
-                store_f(builder, elem(builder, f32t, out, i, "lrshift.zp"), zero);
-            });
+            for_range(
+                ctx,
+                builder,
+                func,
+                "lrshift.zero",
+                c32(a),
+                c32(b),
+                &mut |i| {
+                    store_f(builder, elem(builder, f32t, out, i, "lrshift.zp"), zero);
+                },
+            );
         }
     }
     if lo < hi {
-        for_range(ctx, builder, func, "lrshift.copy", c32(lo), c32(hi), &mut |i| {
-            let j = if s >= 0 {
-                builder.build_int_add(i, c32(s as u64), "lrshift.src").unwrap()
-            } else {
-                builder.build_int_sub(i, c32((-s) as u64), "lrshift.src").unwrap()
-            };
-            let v = load_f(builder, f32t, elem(builder, f32t, input, j, "lrshift.ip"), "lrshift.v");
-            store_f(builder, elem(builder, f32t, out, i, "lrshift.op"), v);
-        });
+        for_range(
+            ctx,
+            builder,
+            func,
+            "lrshift.copy",
+            c32(lo),
+            c32(hi),
+            &mut |i| {
+                let j = if s >= 0 {
+                    builder
+                        .build_int_add(i, c32(s as u64), "lrshift.src")
+                        .unwrap()
+                } else {
+                    builder
+                        .build_int_sub(i, c32((-s) as u64), "lrshift.src")
+                        .unwrap()
+                };
+                let v = load_f(
+                    builder,
+                    f32t,
+                    elem(builder, f32t, input, j, "lrshift.ip"),
+                    "lrshift.v",
+                );
+                store_f(builder, elem(builder, f32t, out, i, "lrshift.op"), v);
+            },
+        );
     }
 }
 
