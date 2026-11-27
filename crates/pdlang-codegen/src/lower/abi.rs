@@ -1124,6 +1124,12 @@ pub(super) fn emit_block_loop<'ctx>(
     // readers; each read is pre-seeded into the memo. Ring heads wrap at `size`
     // (`x + 1 == size ? 0 : x + 1`), reproducing hvcc's static timer resets.
     if !dl.tables.is_empty() {
+        // The segment that writes line `ti`: a cut tick writes a line in its first segment when `UnitPlan::del_first`
+        // says so (its `vd~`s read the tick's own samples there), every other line in the last.
+        let writes_here = |ti: usize| match g.unit {
+            Some(p) if p.del_first.get(ti).copied().unwrap_or(false) => seg.first(),
+            _ => seg.last(),
+        };
         let advance =
             |head: PointerValue<'ctx>, cur: IntValue<'ctx>, size: IntValue<'ctx>, nm: &str| {
                 let nx = builder
@@ -1219,14 +1225,14 @@ pub(super) fn emit_block_loop<'ctx>(
         };
         match g.srp.delay.hv_seq.as_ref() {
             None => {
-                // A cut tick reads in the first segment and writes in the last (a delay of a tick or more).
+                // A cut tick reads in the first segment and writes each line in its `writes_here` segment.
                 for k in 0..dl.readers.len() {
                     if dl.readers[k].2 && pre {
                         read(k, &mut cache);
                     }
                 }
                 for ti in 0..dl.inputs.len() {
-                    if seg.last() {
+                    if writes_here(ti) {
                         write_table(ti, &mut cache, &mut mirror_due);
                     }
                 }
@@ -1241,12 +1247,18 @@ pub(super) fn emit_block_loop<'ctx>(
                 // evaluated (memoised) at its place, a delread~ loaded there; unreached ones skipped.
                 // A cut tick keeps the order within each segment: a `delread~` is loaded in the first (later ones take
                 // it through a tap), a vd~ is evaluated in the segment whose roots reach it (a later one finds it
-                // seeded), and every write is in the last.
+                // seeded), and each line's write is in its `writes_here` segment (the last but for `del_first`).
                 let roots: Vec<&Signal> = g
                     .sig_l
                     .iter()
                     .chain(g.sig_r.iter())
-                    .chain(dl.inputs.iter().flatten().filter(|_| seg.last()))
+                    .chain(
+                        dl.inputs
+                            .iter()
+                            .enumerate()
+                            .filter(|(ti, _)| writes_here(*ti))
+                            .filter_map(|(_, s)| s.as_ref()),
+                    )
                     .chain(g.sig_snap.iter().flatten())
                     .chain(g.sig_thr.iter())
                     .chain(g.sig_env.iter().flatten())
@@ -1272,7 +1284,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         }
                         DelOp::Write(pt) => {
                             if let Some(ti) = dl.plan_tables.iter().position(|t| t == pt) {
-                                if seg.last() {
+                                if writes_here(ti) {
                                     write_table(ti, &mut cache, &mut mirror_due);
                                 }
                             }

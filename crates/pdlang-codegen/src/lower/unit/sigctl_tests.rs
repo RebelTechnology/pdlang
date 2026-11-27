@@ -1,13 +1,13 @@
 //! A cut tick with a signal -> control object or a `vd~` (`lower/unit.rs` `early_vds`, `emit_tick_loop`): the
 //! run-time queue's `env~`, `threshold~` and `snapshot~` run as sinks of the last segment, and a `vd~` reads what Pd
-//! reads, so each patch renders the bits of the same patch without its identity unit, in both pd modes; a `vd~` that
-//! would read this tick's samples before the cut writes them is refused by name.
+//! reads, so each patch renders the bits of the same patch without its identity unit, in both pd modes (a `vd~` that
+//! reads the tick's own samples has its line written beside it; the shapes still refused: `vdline_tests.rs`).
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_front::pdparse::CompatMode;
 
-const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+pub(super) const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const UNIT: &str = "block_unit_copy~";
 /// The stand-in for the unit in the reference patch: a box that passes its signal through (`+~ 0`).
 const PLAIN: &str = "+~ 0";
@@ -18,7 +18,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+pub(super) fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -54,10 +54,10 @@ extern "C" fn hook(
 }
 
 /// What one render gives: the two channels and the prints.
-type Rendered = (Vec<f32>, Vec<f32>, Vec<(u32, String, Vec<u32>)>);
+pub(super) type Rendered = (Vec<f32>, Vec<f32>, Vec<(u32, String, Vec<u32>)>);
 
 /// JIT the ctx module and render `n` frames, `call` frames a call.
-fn render(text: &str, mode: CompatMode, n: usize, call: usize) -> Rendered {
+pub(super) fn render(text: &str, mode: CompatMode, n: usize, call: usize) -> Rendered {
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
     let m =
@@ -90,13 +90,13 @@ fn render(text: &str, mode: CompatMode, n: usize, call: usize) -> Rendered {
     (l, r, SEEN.with(|s| s.borrow().clone()))
 }
 
-fn bits(v: &[f32]) -> Vec<u32> {
+pub(super) fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
 /// `shape` with `@U` the identity unit, against `shape` with `@U` a pass-through box: the same bits on both channels
 /// and the same prints in both pd modes, and the right channel audible after `from` frames.
-fn assert_same(shape: &str, from: usize) {
+pub(super) fn assert_same(shape: &str, from: usize) {
     let unit = format!("#N canvas 0 0 450 300 12;\n{}", shape.replace("@U", UNIT));
     let plain = format!("#N canvas 0 0 450 300 12;\n{}", shape.replace("@U", PLAIN));
     for mode in MODES {
@@ -122,7 +122,7 @@ fn assert_same(shape: &str, from: usize) {
     }
 }
 
-fn refusal(shape: &str, mode: CompatMode) -> String {
+pub(super) fn refusal(shape: &str, mode: CompatMode) -> String {
     let unit = format!("#N canvas 0 0 450 300 12;\n{}", shape.replace("@U", UNIT));
     lower(&unit, mode).expect_err("refused")
 }
@@ -177,7 +177,7 @@ fn a_snapshot_after_a_unit_renders_the_same() {
 /// last (`ugen_add` prepends): `vd_first` creates the `osc~` first, so the `sig~` and the `vd~` are scheduled before
 /// the writer (`x_zerodel` 64); else the `osc~` is created after the `sig~` and the writer runs first. `into_unit`:
 /// `vd~ -> @U -> dac~` right, else `vd~ -> dac~` right and `osc~ -> @U -> dac~` left (4 @U, 5 dac~).
-fn vd_shape(ms: &str, vd_first: bool, into_unit: bool) -> String {
+pub(super) fn vd_shape(ms: &str, vd_first: bool, into_unit: bool) -> String {
     let (o, g) = if vd_first { (0, 1) } else { (1, 0) };
     let mut boxes = [
         String::new(),
@@ -226,19 +226,12 @@ fn a_vd_that_feeds_no_unit_is_built_in_either_order() {
     }
 }
 
-/// A `vd~` Pd sorts after its writer can read the tick's own samples, which a cut tick writes after the unit.
+/// A `vd~` Pd sorts after its writer can read the tick's own samples: the cut tick writes its line in segment 0,
+/// beside the read (`unit::plan_lines`; the read against Pd's model: `vdline_tests.rs`).
 #[test]
-fn a_vd_sorted_after_its_writer_into_a_unit_is_refused() {
-    for mode in MODES {
-        let e = refusal(&vd_shape("50", false, true), mode);
-        assert_eq!(
-            e,
-            "`vd~ d` (node 3) reads its delay line in the same tick: Pd runs its `delwrite~` first, so it reads from 1 \
-             sample back, and its signal reaches the block unit block_unit_copy~ (node 4), which a cut tick runs \
-             before the tick's delay writes",
-            "{:?}",
-            mode
-        );
+fn a_vd_sorted_after_its_writer_into_a_unit_renders_the_same() {
+    for ms in ["0", "0.5", "1.3", "50"] {
+        assert_same(&vd_shape(ms, false, true), 200);
     }
 }
 
@@ -270,29 +263,17 @@ fn a_vd_in_a_block_1_canvas_beside_a_unit_renders_the_same() {
     assert_same(&canvas_vd("1", false), 200);
 }
 
-/// Into the unit it can read 2 samples back, which the cut has not written yet.
+/// Into the unit it can read 2 samples back: its line is written in segment 0 beside it.
 #[test]
-fn a_vd_in_a_block_1_canvas_into_a_unit_is_refused() {
-    for mode in MODES {
-        let e = refusal(&canvas_vd("1", true), mode);
-        assert!(
-            e.contains("`vd~ d`")
-                && e.contains(
-                    "it runs in a canvas of block 1, where Pd reads it from 2 samples back"
-                )
-                && e.contains("block_unit_copy~"),
-            "{:?}: {}",
-            mode,
-            e
-        );
-    }
+fn a_vd_in_a_block_1_canvas_into_a_unit_renders_the_same() {
+    assert_same(&canvas_vd("1", true), 200);
 }
 
 /// clickstrings1's shape: `pd r` (canvas_vd's `block~ 1` line) records into a root `tabwrite~ t` (node `w`) that Pd
 /// runs before every reader of `t`, so a cut tick evaluates its input, the `vd~`, in its first segment. `region`: the
 /// reader is a `block~ 128` region `pd u` (`phasor~ 100 -> *~ 60 -> tabread4~ t -> outlet~`, created first so that Pd
 /// sorts it last) into the right channel; else a root `tabread4~ t` there, and the cut tick has no unit.
-fn early_writer_vd(region: bool) -> (String, usize) {
+pub(super) fn early_writer_vd(region: bool) -> (String, usize) {
     let r = "#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 1;\n\
              #X obj 100 40 sig~ 5;\n#X obj 10 70 delwrite~ d 100;\n#X obj 100 70 vd~ d;\n#X connect 0 0 4 0;\n\
              #X connect 3 0 5 0;\n#X connect 5 0 1 0;\n#X restore 10 50 pd r;\n";
@@ -317,36 +298,14 @@ fn early_writer_vd(region: bool) -> (String, usize) {
     }
 }
 
-/// The `vd~` reaches the early writer, not a unit's input: the refusal names the writer, and that pdlang writes every
-/// delay line in the tick's last segment.
+/// The `vd~` reaches the early writer, not a unit's input: its line is written in segment 0, before the writer records
+/// it (the render against libpd: the blockunit-pd rows `p337a_pvdtw_region` / `p337b_pvdtw_root`).
 #[test]
-fn a_block_1_vd_into_an_early_table_writer_is_refused_naming_the_writer() {
+fn a_block_1_vd_into_an_early_table_writer_is_built() {
     for region in [true, false] {
-        let (s, w) = early_writer_vd(region);
-        let readers = if region {
-            " in the block unit block~ (node "
-        } else {
-            ", so a cut tick records that writer in its first segment, before its readers;"
-        };
+        let (s, _) = early_writer_vd(region);
         for mode in MODES {
-            let e = lower(&s, mode).expect_err("refused");
-            assert!(
-                e.starts_with("`vd~ d` (node ")
-                    && e.contains(&format!(
-                        "reads its delay line in the same tick: it runs in a canvas of block 1, where Pd reads it \
-                         from 2 samples back, and its signal reaches the `tabwrite~` (node {}) that Pd runs before \
-                         its table's readers",
-                        w
-                    ))
-                    && e.contains(readers)
-                    && e.ends_with(
-                        "pdlang writes every delay line in the tick's last segment, so that read is not modelled"
-                    ),
-                "{:?} region {}: {}",
-                mode,
-                region,
-                e
-            );
+            lower(&s, mode).unwrap_or_else(|e| panic!("{:?} region {}: {}", mode, region, e));
         }
     }
 }
