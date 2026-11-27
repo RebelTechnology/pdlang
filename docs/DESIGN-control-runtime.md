@@ -399,7 +399,8 @@ inlet j stores element 0. `__floor` / `__ceil` = `floorf` / `ceilf` (`ceilf(-0.5
 `change` routes `bang` (re-output) and `set <v>` (store, no output; a bare `set` is a bang into cold inlets, ignored), a list compares
 element 0, `-0` vs `0` is no change; `int` = `f` → `t a a` → `[> 0]` (`_k`: a list's 2nd element is the threshold!) → `__if` →
 floor / ceil; `select`/`route`'s right inlet does nothing (hvcc: "It will not do anything"; pdlang drops it into a sink; hvcc's
-warning text is NOT printed by pdlang).
+warning text is NOT printed by pdlang). These are hvcc mode's; the pd modes' `sel` / `route` right inlet, `[f]` on a list and a bang
+into `unpack` follow Pd (below, "Three control boxes in the pd modes").
 
 **Scope rule (B26).** A value object is lowered only when its output is OBSERVED through `print`: every node reachable from it is a
 control object and a `print` is among them, or it has no input at all (inert; hvcc removes it). One that can reach a signal object, or a
@@ -440,9 +441,25 @@ refused; it is measured for twenty-one, which are lifted:
   A `sel` / `select` / `route` with no argument (probes p330, `harness/testdata/noargs-cycle302`): in the pd modes it is the box
   Pd's `select_new` / `route_new` make, one case over the float 0 with its float right inlet (x_connective.c; Pd posts
   nothing): the front end writes in the argument `0` (`PD_BARE_CONTROL`, `desugar.rs`, before every other rewrite), so every
-  route lowers it as `sel 0` / `route 0`. hvcc mode keeps hvcc's refusal ("At least one argument is required."). A known gap,
-  of `route 0` as much as of a bare `route`: on the pd-mode run-time queue a message into a one-case `route`'s right inlet does
-  nothing (the static schedule sets the case, as Pd does). Unit tests: `desugar/noarg_tests.rs`.
+  route lowers it as `sel 0` / `route 0`. hvcc mode keeps hvcc's refusal ("At least one argument is required."). Its right
+  inlet sets the case on every route, as `route 0`'s does (below). Unit tests: `desugar/noarg_tests.rs`.
+  **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; probes p332, `harness/testdata/noargs-cycle302`; unit
+  tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
+  (1) A bang into `unpack` outputs nothing: `unpack` has only a list method (`unpack_list`) and a bang is the empty list, where
+  hvcc's `__slice` passes the bang on. The print-only static schedule and the run-time queue drop it at each of the expansion's
+  `__slice`s (a case of a matching `route`, a `sel`'s case bang); a lifted `unpack` (its output reaching a signal object) keeps its
+  refusal of a bang (above). (2) A float into a one-case float `route`'s right inlet sets its case (`route_new`'s
+  `floatinlet_new`): the static schedule keeps it under the `__switchcase` (`Sim::pd_set_case`, lifted or print-only) and compares
+  with Pd's `==` from then on; the run-time queue gives a `route` with one float argument and its right inlet connected a
+  primitive of its own (`PD_ROUTE1`, `symvals.rs`): a cell holding the case, one run-time `==` against a list's first float, a
+  match sending the rest (a bang when none is left) and anything else rejected whole (a bang as a bang, `route_anything` for
+  another selector). A message other than one float into that right inlet is refused (`PD_ROUTE1_MSG_REFUSAL`; Pd posts
+  "inlet: expected 'float'"), and so is a host receive wired straight to it, since a host message may be a bang or a list; a
+  symbol-case `route`'s right inlet still does nothing on the queue. (3) `[f]` / `[float]` (and a float atom box) outputs a list's
+  first float alone (`pd_defaultlist`, `obj_list`, `gatom_list`), on the print-only schedule and the queue, where hvcc's `__var`
+  sends the whole message on: a host message of 2 to 4 floats through `[f]` into a one-case `sel` whose right inlet is connected
+  (`PD_SEL1`) is one float, and lowers (it was the `PD_SEL1_MSG_REFUSAL` of a list); a list straight into that `sel` keeps the
+  refusal, as does a right-inlet atom of the wrong type.
   `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap` (probes p302 / p303): the schedule
   computes each value at compile time, in the pd modes as Pd's x_acoustics.c does (double, the image's glibc `exp` / `log`, then a
   float: `ops::pd_acoustic`, the same primitive the run-time queue runs; `mtof` gives 0 at or below -1500 and clamps above 1499,
