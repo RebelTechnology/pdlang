@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 307
+Last updated: cycle 308
 
 ## Legend
 
@@ -585,6 +585,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `nbx` `set` (libpd / pdlang, a named `nbx`) as Pd's my_numbox_set: the float stored, no output, atoms after it not read | PASS |
 | A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, or a `set` with no float into an `nbx` (libpd / pdlang) | refused |
 | A `set` message box no path of which reaches a table object leaves `tabwrite~` / `tabreceive~` tables as they are (libpd / pdlang) | PASS |
+| Run-time queue (libpd / pdlang): `set` into a message box of floats as Pd's message_set, the atoms replaced, no output, sent by a later bang | PASS |
+| Run-time queue (libpd / pdlang): `add*` into a message box; `set` of another shape, or into a box with `$k`, a symbol, `,` `;` or a `send` | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
 | `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
 
