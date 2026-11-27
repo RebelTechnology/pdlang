@@ -4545,7 +4545,9 @@ re-entry, 10 lines where Pd prints 7), refuses two (`c_k1000`, `i_k4096`: the re
 (`--allow-lift`) each `new-rows=10 differing-new=28 lifted=4 differing-outside-new=32`: the hvcc forms and ctllist
 rows whose static schedule holds an `until` and whose output moves — `f84_un03` / `un04` / `un06` and
 `l6_until_count_error_pack_symbols` (a count below 1: no error print), `f84_un07` / `un13` (a bang never stopped) and
-`un08` (`3 9`) / `un09` (`symbol foo`), now refused, and `f84_un15` (a counter of 1000, lifted). The other 18 rows
+`un08` (`3 9`) / `un09` (`symbol foo`), now refused, and `f84_un15` (a counter of 1000, lifted). By `harness/plibpd.py` vs libpd, the four that compile on
+both sides go from `differs` (hvcc's error print) to line-exact, `f84_un15` from refused to line-exact, and
+`un08` / `un09` from `differs` (Pd posts an inlet error / "no method") to refused. The other 18 rows
 with an `until` (three of them new) are identical (the same folded prints).
 
 
