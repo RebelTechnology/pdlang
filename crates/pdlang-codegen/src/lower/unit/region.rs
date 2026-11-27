@@ -121,13 +121,13 @@ pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Res
 /// The transforms an inner graph may hold, over the canvas's block length (a power of two).
 pub(in crate::lower) const REGION_FFT_OK: &[&str] = &["fft~", "ifft~", "rfft~", "rifft~"];
 
-/// The block units besides the transforms an inner graph may hold: `framp~` runs over the canvas's block length too
-/// (any multiple of 64, Pd needs no power of two there).
-const REGION_FRAMP: &str = "framp~";
+/// The block units besides the transforms an inner graph may hold: `framp~` and `lrshift~` (`unit/lrshift.rs`) run over
+/// the canvas's block length too (any multiple of 64, Pd needs no power of two there).
+const REGION_UNITS: &[&str] = &["framp~", super::lrshift::LRSHIFT];
 
 /// Is `name` a block unit that runs over the canvas's block length?
 fn region_unit_ok(name: &str) -> bool {
-    REGION_FFT_OK.contains(&name) || name == REGION_FRAMP
+    REGION_FFT_OK.contains(&name) || REGION_UNITS.contains(&name)
 }
 
 /// The ring state of one region in the ctx: the tick slot cell (`reg<R>_slot`), a ring of `N` words per `inlet~` and
@@ -1432,17 +1432,19 @@ fn emit_cut<'ctx>(
             let inst = &plan.units[u];
             let ins = &rt.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
             let outs = &rt.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
+            let call = UnitCall {
+                ctx,
+                module: env.module,
+                builder,
+                float: inst.float,
+                n: body.n,
+                scratch: rt.scratch,
+                ins,
+                outs,
+            };
             match inst.class.body {
-                UnitBody::Emitted(kernel) => kernel(&UnitCall {
-                    ctx,
-                    module: env.module,
-                    builder,
-                    float: inst.float,
-                    n: body.n,
-                    scratch: rt.scratch,
-                    ins,
-                    outs,
-                }),
+                UnitBody::Emitted(kernel) => kernel(&call),
+                UnitBody::Shift(s) => super::lrshift::lrshift_body(&call, s),
                 _ => unreachable!("a reblocked canvas holds only emitted units"),
             }
         }

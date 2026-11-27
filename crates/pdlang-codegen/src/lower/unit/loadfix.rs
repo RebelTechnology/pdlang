@@ -19,12 +19,14 @@
 //! A box is load-only when nothing but load time fires it: a `loadbang`, or a message box, a number box with no receive
 //! or send name ([`is_plain_atom`]) or a box of [`LOAD_CLASSES`] with at least one load-only source and every other source one that never sends ([`dead_nodes`]); for an `r NAME`, the
 //! sources are the `s NAME` boxes and `;` messages to NAME (of which the patch must have one), no live GUI or other
-//! box may send to NAME, and no GUI may receive on it (the host's entry, [`gui_receives`]). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
+//! box may send to NAME, and no GUI may receive on it when the build exposes NAME to the host ([`gui_receives`],
+//! `name_exposed`: under the default receive rule a GUI's receive that the patch also sends to is no host entry, so
+//! it is a readout). A host, a GUI, a clock or a signal fires nothing in that set. Every other connection is kept,
 //! so the checks refuse it as before; a patch without a `block~` in a sub-canvas comes out unchanged.
 
 use super::dead::dead_nodes;
 use super::region::{canvas_of, is_region_block, strictly_within};
-use pdlang_control::control::{warn, ControlPlan, CtlOp, MAtom};
+use pdlang_control::control::{name_exposed, warn, ControlPlan, CtlOp, MAtom};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -125,8 +127,8 @@ const GUI_CLASSES: &[&str] = &[
 ];
 
 /// Does a GUI receive on the name `nm` (a number, symbol or list box by its receive name, an IEM GUI whenever one of
-/// its atoms is the name)? Such a name is a host entry (the host sets the GUI by it, docs/DESIGN-control-runtime.md
-/// section 20), so every receive of it can fire after load.
+/// its atoms is the name)? When the build exposes the name, it is a host entry (the host sets the GUI by it,
+/// docs/DESIGN-control-runtime.md section 20), so every receive of it can fire after load.
 fn gui_receives(n: &Node, nm: &str) -> bool {
     match n.kind {
         NodeKind::Placeholder => {
@@ -174,9 +176,13 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                         })
                         .map(|x| x.index)
                         .collect();
+                    // A GUI's receive is a host entry only when the build exposes its name: with a sender in
+                    // the patch, only under `--host-receive-all` or when it is named (D102's rule).
+                    let host = || name_exposed(nm, !s.is_empty(), true);
                     fed(&s, &set)
                         && !p.nodes.iter().any(|o| {
-                            (other_sender(o, nm) && !dead.contains(&o.index)) || gui_receives(o, nm)
+                            (other_sender(o, nm) && !dead.contains(&o.index))
+                                || (gui_receives(o, nm) && host())
                         })
                 })
             } else if is_msg(n)

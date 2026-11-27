@@ -1231,6 +1231,23 @@ sample of the region's run on its queue cells, its ramp counted in runs of the c
 14 rows inf dB and line-exact in both pd modes, all refused by the base. clickstrings1's and euclidean_patterns1's
 read-windows rows are gone (`snapshot~` and a no-argument `select` are now their first refusals).
 
+*BT5b14 (I07L: the load-time block size under the default receive rule, `lrshift~` in a region).* Lifted in libpd and
+pdlang mode (`docs/DESIGN-region-control.md` section 5, seam "I07L's load-time block size"); hvcc mode unchanged (no
+region). The fold of BT5b5 (`unit/loadfix.rs`) counts a GUI receiving the bus name as a host source only when the build
+exposes the name (`pdlang_control::control::name_exposed`, D102's rule shared with `host.rs`): with an in-patch sender,
+only under `--host-receive-all` or when `--host-receive` names it. An IEM GUI still counts as a sender (its send and
+receive atoms are not told apart). `lrshift~` in a region is an emitted unit (`UnitBody::Shift`, `unit/lrshift.rs`): Pd's
+`lrshift_tilde_dsp` clamp to `[-N, N]` and its left / right copy over the window; the box stays a shim instance created
+at init (its number is shared with the queue's `ExtCall`) that nothing performs. Unit tests: `unit/lrshift_tests.rs` (the
+kernel bit for bit against a model of Pd's at 64 .. 2048 points, left, right, 0, clamped; a region against its
+`lrshift~ 0` copy shifted per window), `unit/loadfix_tests.rs`
+`a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule`. Probes p331
+(`harness/testdata/regionctl-cycle295`): 18 vanobj-pd rows inf and line-exact in both pd modes, 8 lock-shape rows in
+`fftprobes/` held in `blockunit-pd`'s baselines; the base refuses all 26. Release irdiffs vs the base (default rows,
+`--base-tree`): hvcc `differing-outside-new=0`; libpd and pdlang (`--allow-lift`) `lifted=0` and 4 differing comparisons,
+`p330a_sel` / `p330c_select` (mul, ctx), which differ only in LLVM value numbering and differ run to run on the base
+binary alone (a hash-order iteration, backlog `8aedb89b`).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.

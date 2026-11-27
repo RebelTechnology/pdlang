@@ -598,6 +598,77 @@ fn a_name_a_gui_receives_on_is_a_host_entry() {
     }
 }
 
+#[test]
+fn a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule() {
+    // The same shape plus a click-only `[512( -> [s sz]`: under the default receive rule (`--host-receive` naming
+    // nothing) a GUI's receive with an in-patch sender is no host entry, so the GUI is a readout and the block~ takes
+    // the load-time `set 1024 4`; every receive exposed (`--host-receive-all`) or `sz` named keeps the message. An
+    // IEM GUI (`nbx`) keeps it under every rule: its send and receive names are not told apart, so it counts as a sender.
+    use pdlang_control::control::with_host_receives;
+    let inner = gain(
+        "0.2",
+        "",
+        "#X obj 0 0 r sz;\n#X msg 0 0 set \\$1 4;\n#X connect 4 0 5 0;\n#X connect 5 0 3 0;\n",
+    );
+    let folded = vec![Arg::Num(1024.0), Arg::Num(4.0)];
+    let kept = (Vec::new(), true);
+    for (gui, by_default) in [
+        ("#X floatatom 0 0 5 0 0 0 - sz - 0;", (folded.clone(), false)),
+        (
+            "#X obj 0 0 nbx 5 14 -1e+37 1e+37 0 0 empty sz empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+            kept.clone(),
+        ),
+    ] {
+        let top = [
+            "#X obj 0 0 loadbang;",
+            "#X msg 0 0 \\; sz 1024;",
+            gui,
+            "#X msg 0 0 512;",
+            "#X obj 0 0 s sz;",
+            "#X connect 0 0 1 0;",
+            "#X connect 3 0 4 0;",
+        ];
+        for queue in [false, true] {
+            let t = patch(&refs(&routed(&top, queue)), &inner);
+            for mode in MODES {
+                let at = |names: Option<Vec<String>>| {
+                    with_host_receives(names, || folded_block(&t, mode))
+                };
+                let why = format!("{:?} {} queue={}", mode, gui, queue);
+                assert_eq!(at(Some(Vec::new())), by_default, "{}", why);
+                assert_eq!(at(Some(vec!["other".into()])), by_default, "{}", why);
+                assert_eq!(at(Some(vec!["sz".into()])), kept, "{}", why);
+                assert_eq!(at(None), kept, "{}", why);
+                if queue {
+                    // The refusal the block~'s message keeps: the run-time queue's coupling text, as before.
+                    for names in [None, Some(vec!["sz".to_string()])] {
+                        let e = with_host_receives(names, || refusal(&t, mode));
+                        assert!(
+                            e.contains("`block~` (node 1048579): a patch with a message-driven `tabwrite~` is lowered on the run-time queue, which does not lower this message into a signal object"),
+                            "{}: {}",
+                            why,
+                            e
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // With no GUI receive the default rule folds as before.
+    let top = [
+        "#X obj 0 0 loadbang;",
+        "#X msg 0 0 \\; sz 1024;",
+        "#X connect 0 0 1 0;",
+    ];
+    let t = patch(&refs(&routed(&top, false)), &inner);
+    for mode in MODES {
+        for names in [None, Some(Vec::new())] {
+            let got = with_host_receives(names.clone(), || folded_block(&t, mode));
+            assert_eq!(got, (folded.clone(), false), "{:?} {:?}", mode, names);
+        }
+    }
+}
+
 /// A root patch: the graph `#X array tbl SIZE` holding `vals` (node 0), the `top` boxes (nodes 1..) and their
 /// connections (numbered from 1), then `tabreceive~ tbl -> dac~`; with `queue`, a message-driven `tabwrite~` of its
 /// own table after them puts the patch on the run-time queue.

@@ -2,7 +2,8 @@
 //!
 //! A **unit** is a node whose body is a function over 64-sample vectors (`fft~`, `ifft~`, `rfft~` and `rifft~`,
 //! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`; a C external such as
-//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`; one with no signal
+//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`, except inside a
+//! reblocked canvas, where its body is emitted over the canvas's block length, `unit/lrshift.rs`; one with no signal
 //! outlet, `avg~`, is a sink no tree reaches, which the resolver adds to the units itself). Its inputs are whole
 //! tick vectors, so a tick that holds a unit runs as segments: segment 0 is
 //! the per-sample loop over the nodes the level-0 units read, then those units run, then segment 1, and so on; the last
@@ -27,6 +28,7 @@ pub(in crate::lower) mod ext;
 mod fft;
 mod framp;
 pub(in crate::lower) mod loadfix;
+mod lrshift;
 pub(in crate::lower) mod region;
 
 use super::abi::{emit_block_loop, SampleGraph, SegRole};
@@ -82,6 +84,9 @@ pub(in crate::lower) enum UnitBody {
     External,
     /// A reblocked canvas (`unit/region.rs`): the rings and the inner loop of [`UnitInst::region`].
     Region,
+    /// A `lrshift~` inside a reblocked canvas, with its creation argument (`unit/lrshift.rs`): Pd's kernel over the
+    /// canvas's block length.
+    Shift(i64),
 }
 
 /// What a unit class is: its signal inlets and outlets and its body.
@@ -372,9 +377,17 @@ pub(in crate::lower) fn build_plan(
                         .into_iter()
                         .zip(inputs[ui][class.n_in + class.n_out..].iter().cloned())
                         .collect();
+                // A `lrshift~` of the canvas runs Pd's kernel over the canvas's block length, not the external's
+                // perform over the tick.
                 let members: Vec<(usize, Option<UnitClass>, &[Signal])> = (0..nodes.len())
                     .filter(|&j| owner(j) == Some(ui))
-                    .map(|j| (nodes[j], classes[j], inputs[j].as_slice()))
+                    .map(|j| {
+                        let class = match patch.node(nodes[j]) {
+                            Some(m) if m.name == lrshift::LRSHIFT => lrshift::region_class(m),
+                            _ => classes[j],
+                        };
+                        (nodes[j], class, inputs[j].as_slice())
+                    })
                     .collect();
                 // The rings' stores are roots of the inner cut's last segment beside the outlets' trees.
                 let sinks: Vec<&Signal> = trees.iter().chain(rings.iter().map(|r| &r.1)).collect();
@@ -858,6 +871,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                     env.ctl.and_then(|c| c.queue.as_ref()),
                 ),
                 (UnitBody::External, None) => unreachable!("an external unit has an instance"),
+                (UnitBody::Shift(_), _) => unreachable!("a `lrshift~` of the root is the external"),
             }
         }
     }
