@@ -978,4 +978,39 @@ To re-run (a release `pdlang`, in the image for `llc`):
     python3 harness/loop_census.py --summary $SCRATCH_DIR/loop-census
 
 `census.tsv` holds the per-sample columns, `classes.tsv` the same per class, `sites.tsv` every flagged IR line
-(with `every` = y when it runs on every iteration).
+(with `every` = y when it runs on every iteration). The census was taken at `d2dfc976`, before the aliasing facts of
+section 15: its groups classified "aliasing" are the traffic those facts target; re-run it to see what is left.
+
+## 15. The ctx ABI's aliasing facts: the sample loop's static counts on the M7 (static, no hardware)
+
+`pdlang_process` / `pdlang_process_in` tell LLVM that the ctx, each host-placed block and the channel buffers do not
+overlap (`noalias` ctx and an alias scope per block plus one for the audio buffers, docs/STATE-ABI.md "Aliasing"), so
+state stays in registers across the samples of one call. Measured on `pdlang -S --target=thumbv7em-none-eabihf
+-mcpu=cortex-m7 -O2`, without the device flags, before (`d2dfc976`) and after (`795bccb1`): the instructions, loads and
+stores (`ldr*` / `vldr` / `ldm` / `pop` and `str*` / `vstr` / `stm` / `push`, a multiple transfer counted once) from the
+sample loop's label to its backward branch, divided by the loop's unroll factor (the step of the IR's sample counter).
+`plop.pd` is `[adc~] -> [lop~ 500] -> [dac~]`; `pdel.pd` adds `[delwrite~ dd 100]` / `[delread~ dd 10]` before the
+`lop~`; Cloud_Delay is the PatchLibrary's `Cloud_Delay/cloud_delay.pd`, plain and with `--host-receive-all` (its
+Channel-A..D receives live, as OWL builds it).
+
+| Patch | mode | instructions / sample, before -> after | loads | stores |
+|---|---|---|---|---|
+| plop | hvcc | 13.0 -> 11.0 | 2.0 -> 1.0 | 3.0 -> 2.0 |
+| plop | libpd, pdlang | 27.0 -> 21.2 | 3.0 -> 1.0 | 4.0 -> 2.0 |
+| pdel | hvcc | 27.2 -> 21.0 | 5.2 -> 2.0 | 6.0 -> 3.0 |
+| pdel | libpd, pdlang | 42.0 -> 33.8 | 6.0 -> 3.2 | 7.0 -> 3.2 |
+| Cloud_Delay | hvcc | 159 -> 126 | 32 -> 14 | 11 -> 4 |
+| Cloud_Delay | libpd | 453 -> 428 | 78 -> 55 | 27 -> 18 |
+| Cloud_Delay | pdlang | 412 -> 403 | 64 -> 60 | 21 -> 19 |
+| Cloud_Delay, host receives | hvcc | 166 -> 166 | 37 -> 36 | 11 -> 11 |
+| Cloud_Delay, host receives | libpd | 412 -> 425 | 81 -> 87 | 20 -> 21 |
+| Cloud_Delay, host receives | pdlang | 387 -> 384 | 55 -> 61 | 20 -> 16 |
+
+In `plop` the loop is left with the input load and the two output stores per sample, in every mode; in `pdel` also the
+delay line's write and read (its indices and the filter's state are held in registers). What is left in Cloud_Delay is
+not the ctx / block / buffer overlap: with live receives the control queue runs inside the sample loop (its inlined
+code reads and writes the ctx), and in pd mode a `block~` region's 64-word ring in the ctx is indexed at run time, so
+it may alias every other ctx cell. An experiment giving that ring a scope of its own (opt + llc on the IR) takes the
+pdlang-mode loop's stores from 17 to 8, but the loads rise from 58 to 79 (register spills) and the instructions from 383
+to 386: no static gain on the M7. The renders and traces of tabsig-pd, vanobj-pd, plibpd-gate and fmpd-gate are byte
+for byte the base's. A CPU % needs the operator's pedal run (D7).
