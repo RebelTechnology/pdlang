@@ -104,9 +104,8 @@ fn the_bare_boxes_take_pds_arguments_in_the_pd_modes_only() {
 
 #[test]
 fn a_bare_box_runs_as_its_written_out_form_in_the_pd_modes() {
-    // (bare, Pd's form, left messages, right message, outlets, prints). A case with a right message is checked
-    // against its written-out form only: the static schedule models a one-case box's right inlet only where the box
-    // is lifted (it reaches a signal object), which the probes `harness/testdata/noargs-cycle302/` measure vs libpd.
+    // (bare, Pd's form, left messages, right message, outlets, prints): Pd's prints (the probes
+    // `harness/testdata/noargs-cycle302/` measure them vs libpd); a right message sets the one case first.
     type Case<'a> = (
         &'a str,
         &'a str,
@@ -117,7 +116,14 @@ fn a_bare_box_runs_as_its_written_out_form_in_the_pd_modes() {
     );
     let cases: [Case; 7] = [
         ("sel", "sel 0", &["0", "3"], None, 2, &["A: bang", "B: 3"]),
-        ("sel", "sel 0", &["0", "3"], Some("3"), 2, &[]),
+        (
+            "sel",
+            "sel 0",
+            &["0", "3"],
+            Some("3"),
+            2,
+            &["B: 0", "A: bang"],
+        ),
         (
             "select",
             "select 0",
@@ -134,7 +140,14 @@ fn a_bare_box_runs_as_its_written_out_form_in_the_pd_modes() {
             2,
             &["A: 5", "B: 1 5"],
         ),
-        ("route", "route 0", &["0 5", "1 5"], Some("1"), 2, &[]),
+        (
+            "route",
+            "route 0",
+            &["0 5", "1 5"],
+            Some("1"),
+            2,
+            &["B: 0 5", "A: 5"],
+        ),
         // Right to left; a longer list's extra atoms are dropped; a float goes to outlet 0 only.
         (
             "unpack",
@@ -151,9 +164,7 @@ fn a_bare_box_runs_as_its_written_out_form_in_the_pd_modes() {
             let got = prints(&patch(bare, left, right, outs), mode).expect("plans");
             let written = prints(&patch(full, left, right, outs), mode).expect("plans");
             assert_eq!(got, written, "[{}] vs [{}] in {:?}", bare, full, mode);
-            if right.is_none() {
-                assert_eq!(got, want, "[{}] {:?} in {:?}", bare, left, mode);
-            }
+            assert_eq!(got, want, "[{}] {:?} {:?} in {:?}", bare, left, right, mode);
         }
     }
 }

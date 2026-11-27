@@ -4,7 +4,9 @@ use super::host::{
     PD_NBX_SET_REFUSAL, QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL, QUEUE_LOOP_REFUSAL,
     QUEUE_TARGETS_REFUSAL,
 };
-use super::symvals::{pd_pack_has_sym_slot, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL};
+use super::symvals::{
+    pd_pack_has_sym_slot, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
+};
 use super::{
     binop_arg_mode, binop_eval, binop_of, c_float_literal, case_hash, cerr, exp_clamp,
     float_obj_value, hv_hash_str, is_bang_obj, is_expr_obj, is_hv_prim, is_pd_array_box,
@@ -1437,6 +1439,9 @@ impl<'a> QSim<'a> {
         if n.name == PD_SEL1 && n.kind == NodeKind::Object {
             return self.pd_sel1_q(node, n, inlet, msg, out, depth);
         }
+        if n.name == PD_ROUTE1 && n.kind == NodeKind::Object {
+            return self.pd_route1_q(node, n, inlet, msg, out, depth);
+        }
         if n.name == HV_PACK && self.p.compat.follows_pd() && pd_pack_has_sym_slot(n) {
             return self.pd_pack_q(node, n, inlet, msg, out, depth);
         }
@@ -1836,6 +1841,16 @@ impl<'a> QSim<'a> {
                 }
                 (QAtom::F(v), 0) => {
                     self.push(out, QStmt::Store(c, v.clone()))?;
+                    // hvcc's `cVar_onMessage` sends the whole message on; Pd's `f` / `float` reads a list's first
+                    // atom and outputs that float alone (`pd_defaultlist`, `obj_list`), as do the value GUIs
+                    // `desugar_gui` makes a `float` cell of (`hslider_list`, `my_numbox_list`, `gatom_list`, ...).
+                    // Another `__var` (a `tgl`'s) keeps hvcc's.
+                    if self.p.compat.follows_pd()
+                        && msg.len() > 1
+                        && matches!(self.origin.get(&node), Some((_, c)) if c == "f" || c == "float")
+                    {
+                        return self.emit(node, 0, &[QAtom::F(v.clone())], out, depth);
+                    }
                     return self.emit(node, 0, msg, out, depth);
                 }
                 (QAtom::F(v), 1) => return self.push(out, QStmt::Store(c, v.clone())),
@@ -1851,6 +1866,9 @@ impl<'a> QSim<'a> {
         if nm == HV_SLICE {
             if inlet != 0 {
                 return Err(cerr(n, "only inlet 0 of `__slice` is supported"));
+            }
+            if self.p.compat.follows_pd() && self.pd_unpack_empty(n, msg) {
+                return Ok(());
             }
             let i = num(0) as i64;
             let len = num(1) as i64;
@@ -3407,6 +3425,18 @@ impl<'a> QSim<'a> {
     }
 
     /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
+    /// Is `msg` an empty list (a bang) into a `__slice` of an `unpack`'s expansion `n`? Pd's `unpack` has only a list
+    /// method (`unpack_list`), and a bang is the empty list: nothing is output, where hvcc's `__slice` passes the bang
+    /// on.
+    fn pd_unpack_empty(&self, n: &Node, msg: &[QAtom]) -> bool {
+        let empty = match msg {
+            [QAtom::Bang] => true,
+            [QAtom::Sym(s)] => s == "bang" || s == "list",
+            _ => false,
+        };
+        empty && matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
+    }
+
     fn switchcase(
         &mut self,
         n: &Node,
