@@ -1079,6 +1079,52 @@ pub(crate) fn pd_page_restores(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// What follows the box text in the refusal of an hvcc IR box ([`hv_ir_box`]).
+pub const HV_IR_OBJECT_REFUSAL: &str =
+    "an hvcc IR object, not a Pd object: pdlang compiles Pd patches, not \
+     hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`)";
+
+/// The refusal of the first `pd @hv_obj <type>` box of `f`, in file order, whose `<type>` is not one pdlang collapses
+/// ([`pdparse::HV_OBJ_COLLAPSED`]; with or without arguments, a `log2` / `log10` box is read as it always was). pd2hv
+/// makes such a box a Heavy object of `<type>`, an object of hvcc's internal IR, which is a non-goal: pdlang reads the
+/// box's canvas as a sub-patch and keeps no type for it, so a later check would trip over it with a text that does not
+/// name it. A box inside another `pd @hv_obj` canvas is not a box of the patch (pd2hv ignores the contents). The
+/// position is the `pd` atom of the box's `#X restore` record (as a box's class atom places a lowering message).
+pub(crate) fn hv_ir_box(f: &PdFile) -> Option<Diag> {
+    let is_hv = |c: CanvasId| matches!(f.canvases[c].kind, CanvasKind::HvObj { .. });
+    let inside_hv = |c: &Canvas| {
+        let mut p = c.parent;
+        while let Some(q) = p {
+            if is_hv(q) {
+                return true;
+            }
+            p = f.canvases[q].parent;
+        }
+        false
+    };
+    let ri = f
+        .canvases
+        .iter()
+        .filter(|c| match &c.kind {
+            CanvasKind::HvObj { ty, .. } => {
+                !ty.as_deref()
+                    .is_some_and(|t| pdparse::HV_OBJ_COLLAPSED.contains(&t))
+                    && !inside_hv(c)
+            }
+            _ => false,
+        })
+        .filter_map(|c| c.restore)
+        .min()?;
+    let r = &f.records[ri];
+    let text: Vec<&str> = r.atoms.iter().skip(4).map(|t| t.text.as_str()).collect();
+    Some(diag(
+        Severity::Error,
+        r.atoms.get(4).map(|t| t.start).unwrap_or(r.start),
+        "hv-ir-object",
+        format!("`{}`: {}", text.join(" "), HV_IR_OBJECT_REFUSAL),
+    ))
+}
+
 fn load_with(
     path: &str,
     text: &str,
@@ -2149,6 +2195,11 @@ impl Expander {
         is_root: bool,
         origins: &mut Vec<(usize, Origin)>,
     ) -> Option<String> {
+        // An hvcc IR box is refused at the box, before anything of this file is expanded or checked.
+        if let Some(d) = hv_ir_box(f) {
+            self.errs.push(d.render(&f.path));
+            return None;
+        }
         self.counter += 1;
         let zero = self.counter;
         let mut vals = vec![zero.to_string()];
@@ -3316,6 +3367,10 @@ mod dupconn_tests;
 /// A symbol atom `;` / `,` in a message box (`\\\;` / `\\\,` in the file).
 #[cfg(test)]
 mod escsep_tests;
+
+/// A `pd @hv_obj <type>` box pdlang does not model: refused at the box ([`hv_ir_box`]).
+#[cfg(test)]
+mod hvir_tests;
 
 /// `text sequence`'s outlets follow its flags, so a wire from its wait or end outlet is no bad connect.
 #[cfg(test)]

@@ -810,7 +810,9 @@ pub(crate) const FLAT_SUBPATCH_REFUSAL: &str = "the patch has a `pd` sub-patch t
 /// Cycle 99 (w2-binsc, B-OP7 (e)): an input of the inlet is a `pd @hv_obj <type>` box. pd2hv turns the box into a Heavy object of
 /// `<type>` (an hvcc IR object, quotes99b BC12) and types a connection by the SOURCE outlet's descriptor (BC06 BC08: `__rpole~f` has a
 /// signal outlet, BC09). pdlang keeps no type for the box (a Placeholder `restore`) and counts it as a control source, so the
-/// mix it reports is not hvcc's rule (Dustbowl `Dustbowl13.pd`: all three inputs of its `+~` are signals).
+/// mix it reports is not hvcc's rule (Dustbowl `Dustbowl13.pd`: all three inputs of its `+~` are signals). The loader refuses
+/// such a box at the box first (`pdtree::hv_ir_box`, every mode), so a compile never reaches this text; it stays for a patch
+/// read by `parse_patch_file` alone, which skips the loader's checks.
 pub(crate) const IR_BOX_REFUSAL: &str = "an input of this signal binop is a `pd @hv_obj <type>` box, an hvcc IR object that pdlang \
      does not lower and keeps no type for (hvcc types the connection from the IR descriptor of <type>, so this is not hvcc's \
      mixed-inlet rule); node";
