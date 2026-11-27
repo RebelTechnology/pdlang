@@ -175,6 +175,10 @@ exit code 1 and writes no output file. The `render-emit-*` and `dev` commands (b
 Positioned (`file:line:col`) today:
 
 * a record that is cut off or cannot be parsed (the record's start);
+* a `pd @hv_obj <type>` box of any type but `log2` / `log10`, an object of hvcc's internal IR (a non-goal), in every mode, at
+  the `pd` atom of the box's `#X restore` record, in the file that holds the box (an abstraction's own file too); the
+  first such box of a file is the error: `` `pd @hv_obj <type> args...`: an hvcc IR object, not a Pd object: pdlang compiles
+  Pd patches, not hvcc's internal IR (a `pd @hv_obj` box is supported only as hvcc's `log2` / `log10`) ``;
 * an object class that is neither in hvcc's surface nor in vanilla Pd: `unknown object class 'X'`, checked before lowering, with a
   "did you mean" note for a near miss (a box of one with no connection is the `dropped-unknown-class` warning instead);
 * a signal outlet connected to an inlet that takes messages only;

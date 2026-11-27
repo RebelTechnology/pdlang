@@ -1022,7 +1022,9 @@ struct Frame {
 /// Cycle 42: the `pd @hv_obj <type>` sub-patches pdlang collapses to one node
 /// (named `@hv_obj <type>`, a class no `#X obj` record can spell because a Pd
 /// token has no space): hvcc's `HLangUnop` control `log2` / `log10` (test-log2,
-/// test-log10). Any other `@hv_obj` keeps the historical flat parse.
+/// test-log10). Any other `@hv_obj` keeps the historical flat parse here; the
+/// loader refuses a box of any other type as an hvcc IR object
+/// (`pdtree::hv_ir_box`).
 pub(crate) const HV_OBJ_COLLAPSED: &[&str] = &["log2", "log10"];
 
 /// Cycle 41: flatten `pd <name>` sub-patches (`#N canvas` ... `#X restore x y pd

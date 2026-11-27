@@ -7,7 +7,8 @@
 //! `pd` sub-patch in a file whose `~` objects are all in the root, D3), so sub-patch connect lines land on root nodes; Dustbowl feeds a
 //! `+~` from a `pd @hv_obj __rpole~f` box (an hvcc IR object, a signal source) that pdlang counts as a control source. The gate that
 //! refuses them is unchanged (lowering needs the front end, `pdtree.rs`, or hvcc IR objects, `lower/**`: not this task's files); the
-//! TEXT is narrowed to what is true.
+//! TEXT is narrowed to what is true. A compile of the Dustbowl shape no longer gets that far: the loader refuses the `pd @hv_obj`
+//! box itself, an hvcc IR object (`pdtree::hv_ir_box`).
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
@@ -70,6 +71,42 @@ fn a_flat_read_sub_patch_does_not_get_hvccs_rejection_text() {
     assert!(e.contains("is still in the root graph"), "{}", e);
     assert!(!e.contains("hvcc rejects it"), "{}", e);
     assert!(!e.contains(MIXED_INLET_REFUSAL), "{}", e);
+}
+
+/// The loader (the front end of the driver and the render commands, in every mode) refuses a `pd @hv_obj <type>` box of
+/// a type pdlang does not collapse at the box, before the control layer sees the patch: the Dustbowl shapes stop there.
+/// [`IR_BOX_REFUSAL`] stays for a caller of `parse_patch_file` alone (the tests below), which skips the loader's checks.
+#[test]
+fn the_loader_refuses_the_hv_obj_box_at_the_box() {
+    use crate::pdtree::{LoadError, HV_IR_OBJECT_REFUSAL};
+    let probes = [
+        (IR_BOX, "t.pd:5:19", "__neg~f"),
+        (
+            include_str!("../../../../harness/testdata/binsc-cycle99/probes/f99b_c01.pd"),
+            "t.pd:5:19",
+            "__neg~f",
+        ),
+        (
+            include_str!("../../../../harness/testdata/binsc-cycle99/probes/f99b_c02.pd"),
+            "t.pd:6:19",
+            "__rpole~f",
+        ),
+        (
+            include_str!("../../../../harness/testdata/binsc-cycle99/probes/f99b_c03.pd"),
+            "t.pd:5:19",
+            "__neg~f",
+        ),
+    ];
+    for (text, at, ty) in probes {
+        let want = format!(
+            "{}: error: `pd @hv_obj {}`: {}",
+            at, ty, HV_IR_OBJECT_REFUSAL
+        );
+        match super::hvcc_test::load_patch_file("t.pd", text) {
+            Err(LoadError::Refused(ds)) => assert_eq!(ds, vec![want], "{}", text),
+            other => panic!("not refused by the loader: {:?}", other.map(|_| ())),
+        }
+    }
 }
 
 #[test]
