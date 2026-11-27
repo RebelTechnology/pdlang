@@ -4506,6 +4506,9 @@ clickstrings1 now gets past both blockers in both pd modes (`dev queue-diag --al
 `tabwrite~` (node 112): "under -fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal
 object that writes a table is not lowered", then `tabwrite~` (object 9 of `pd pvoclooprandom`) and two `tabsend~` of
 `pd pddocpvoc`, after which it compiles (`harness/blockers.py`). The other nine corpus patches' rows are unchanged.
-IRDIFF_RESULTS
+Release irdiffs vs the base (default rows, `--base-tree`): libpd and pdlang (`--allow-lift`) `differing-outside-new=0`
+(`lifted=0`; the 40 differing comparisons are the ten new rows); hvcc `differing-outside-new=2`, both the one row
+`p332j_sel_right_before` (`mul`, `ctx`), whose `.ll` differ only in LLVM's run-to-run local value numbering (no diff
+after renaming each function's `%name<N>` locals in order; the `.o` identical).
 
 
