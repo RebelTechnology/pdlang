@@ -375,8 +375,8 @@ fn is_signal(n: &pdparse::Node) -> bool {
 const REGION_SCALAR_BINOPS: &[&str] = &["*~", "+~", "-~", "/~", "max~", "min~"];
 
 /// Is inlet `inlet` of the signal object `d` one whose float the region's run reads from a value cell: a binop's
-/// scalar right inlet (the message-driven `sig~` of `insert_binop_vars`) or `clip~`'s bounds (`expand_clip_controls`'s
-/// `min~` / `max~` pair, whose right inlets take the same `sig~`). Only the shapes those passes rewrite count: every
+/// scalar right inlet (the message-driven `sig~` of `insert_binop_vars`) or `clip~`'s bounds (`expand_clip_controls`
+/// gives each such bound inlet the same kind of `sig~`, read by Pd's `CLIP_DO`). Only the shapes those passes rewrite count: every
 /// edge into the inlet a message, the left inlet fed by signals only, numeric creation arguments.
 fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     let into = |k: usize| {

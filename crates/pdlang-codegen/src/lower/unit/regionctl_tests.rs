@@ -237,7 +237,7 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
                 assert_eq!(v.index, 2 * SUB_BASE + 4, "{:?}", mode);
             }
         }
-        // `clip~`'s `min~` and both bounds' vars in the region.
+        // Both bounds' vars in the region, wired into the `clip~` itself (no `min~` / `max~` pair in the pd modes).
         let (q, added) = desugared(&two_canvases(&clip), mode);
         let ns: Vec<(String, usize)> = added
             .iter()
@@ -248,11 +248,28 @@ fn the_vars_of_a_regions_binops_and_clip_bounds_are_in_its_canvas() {
         let count = |c: &str| ns.iter().filter(|(n, _)| n == c).count();
         assert_eq!(
             (count("min~"), count("sig~")),
-            (1, 2),
+            (0, 2),
             "{:?}: {:?}",
             mode,
             ns
         );
+        let clip_box = q.node(SUB_BASE + 3).expect("the clip~");
+        assert_eq!(clip_box.name, "clip~", "{:?}", mode);
+        let mut bound_srcs: Vec<(usize, usize)> = q
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == clip_box.index && e.dst_inlet >= 1)
+            .map(|e| (e.dst_inlet, e.src_node))
+            .collect();
+        bound_srcs.sort();
+        let mut want: Vec<(usize, usize)> = ns
+            .iter()
+            .map(|(_, i)| *i)
+            .zip([1, 2])
+            .map(|(i, k)| (k, i))
+            .collect();
+        want.sort();
+        assert_eq!(bound_srcs, want, "{:?}", mode);
     }
 }
 

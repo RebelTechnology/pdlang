@@ -177,13 +177,31 @@ fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
     let clip = clip_index(&main);
     // After the main-inlet rewrite the bound's control edge is still on inlet 1 ...
     assert_eq!(into(&main, clip, 1).len(), 1);
-    // ... and `expand_clip_controls` (run next) now rewrites the pair into `min~` / `max~`, which it leaves alone otherwise.
+    // ... and `expand_clip_controls` (run next) now gives the bound its own message-driven `sig~` (the pd modes keep the
+    // `clip~`), which it leaves alone otherwise.
     let alone = expand_clip_controls(&p);
-    assert!(alone.nodes.iter().any(|n| n.name == "clip~"));
+    assert_eq!(alone, p);
     let both = expand_clip_controls(&main);
-    assert!(both.nodes.iter().all(|n| n.name != "clip~"));
-    assert!(both.nodes.iter().any(|n| n.name == "min~"));
-    assert!(both.nodes.iter().any(|n| n.name == "max~"));
+    assert_eq!(both.nodes.len(), main.nodes.len() + 1);
+    assert!(both
+        .nodes
+        .iter()
+        .all(|n| n.name != "min~" && n.name != "max~"));
+    let var = into(&both, clip, 1);
+    assert_eq!(var.len(), 1);
+    let v = both.node(var[0].src_node).expect("the bound's var");
+    assert_eq!(
+        (v.name.as_str(), v.args.clone()),
+        ("sig~", vec![crate::pdparse::Arg::Num(1.0)])
+    );
+    assert_eq!(
+        into(&both, v.index, 0).len(),
+        1,
+        "the `r lo` edge moved to the var"
+    );
+    assert!(
+        matches!(both.node(clip).unwrap().args[0], crate::pdparse::Arg::Sym(ref s) if s == super::desugar::PD_CLIP_CELL)
+    );
 }
 
 #[test]

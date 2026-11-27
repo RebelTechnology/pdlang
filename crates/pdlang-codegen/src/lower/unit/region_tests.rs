@@ -688,13 +688,43 @@ fn sqrt_and_clip_run_over_the_window() {
     }
 }
 
+/// Pd's `CLIP_DO(f, lo, hi)` (`src/d_math.c` 38-39).
+fn clip_do(f: f32, lo: f32, hi: f32) -> f32 {
+    if f < lo {
+        lo
+    } else if f > hi {
+        hi
+    } else {
+        f
+    }
+}
+
 #[test]
-fn a_clip_with_its_lower_bound_above_the_upper_one_is_refused() {
-    // Pd's `x < lo ? lo : x > hi ? hi : x` is not the min / max pair there, so the pd modes name it.
+fn a_clip_with_its_lower_bound_above_the_upper_one_gives_pds_values() {
+    // Pd's `x < lo ? lo : x > hi ? hi : x`: below `lo` the lower bound, at or over it the upper one (not the min / max
+    // pair, which gives `lo` there). One argument is `[lo, 0]`.
+    let cases: [(&str, &str, f32, f32); 6] = [
+        ("1", "clip~ 0.25", 0.25, 0.0),
+        ("0.1", "clip~ 0.25", 0.25, 0.0),
+        ("1", "clip~ 0.5 -0.5", 0.5, -0.5),
+        ("0.2", "clip~ 0.5 -0.5", 0.5, -0.5),
+        ("0.5", "clip~ 0.5 -0.5", 0.5, -0.5),
+        ("-0.7", "clip~ 0.5 -0.5", 0.5, -0.5),
+    ];
     for mode in MODES {
-        for obj in ["clip~ 0.25", "clip~ 0.5 -0.5"] {
-            let e = refusal(&through("1", obj, "block~ 128"), mode);
-            assert!(e.contains("above its upper bound"), "{} {}", obj, e);
+        for (sig, obj, lo, hi) in cases {
+            let want = clip_do(sig.parse().unwrap(), lo, hi);
+            let (l, r) = render(&through(sig, obj, "block~ 128"), mode, 256);
+            assert!(
+                l[64..].iter().all(|v| *v == want),
+                "{:?} {} of {}: want {} got {:?}",
+                mode,
+                obj,
+                sig,
+                want,
+                &l[60..70]
+            );
+            assert_eq!(l, r);
         }
     }
 }
