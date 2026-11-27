@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 302
+Last updated: cycle 304
 
 ## Legend
 
@@ -176,7 +176,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pack` | list pack, also into signal objects through `unpack` (float slots; hvcc mode a list into `sig~`, `osc~` too) | static | trace | trace |
 | `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | full | trace | trace |
 | `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: creation args) | subset | trace | trace |
-| `until` | loop | static | trace | trace |
+| `until` | loop, also on the libpd / pdlang-mode run-time queue (Pd's count, a bang until stopped) | subset | trace | trace |
 | `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
 | `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
@@ -254,6 +254,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |
 | Several `snapshot~`s in one instant print in hvcc's signal (leaf post-order) order | PASS |
 | `snapshot~` armed on the run-time queue by a host parameter: samples at the message, sends at ts + 1 | PASS |
+| A run-time-queue `snapshot~` beside an `env~` (libpd / pdlang): the message loads its value, `env~`'s output a clock | PASS |
+| `until` on the run-time queue (libpd / pdlang) as Pd's: a count truncated (below 0: none), a bang until stopped | PASS |
 | A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
 | A queued value into `phasor~`'s frequency updates the increment and keeps the phase | PASS |
 | A run-time `lop~` / `hip~` cutoff recomputes the coefficients through lop~.pd / hip~.pd's f32 chain | PASS |

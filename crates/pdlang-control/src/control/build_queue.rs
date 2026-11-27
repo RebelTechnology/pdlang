@@ -1839,8 +1839,14 @@ fn bq_probe_cells<'q>(
     // Cycle 67 (w1-fm3, Rule C): each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
     // [S2]), appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
     let snap_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_snap_node(p, n)).collect();
-    // (A `vsnapshot~` queues nothing, so no order against an `env~` is in question.)
-    if let Some(n) = snap_nodes.iter().find(|n| n.name == "snapshot~") {
+    // (A `vsnapshot~` queues nothing, so no order against an `env~` is in question.) Only hvcc mode refuses: a pd-mode
+    // `snapshot~` has no armed store (a message loads its value cell and outputs in the same body, Pd's
+    // `d_ctl.c:480-483`), and `env~`'s output is a zero-delay clock (`d_ctl.c:687`) the pd-mode queue already orders
+    // among the clocks due, so nothing joint remains to model.
+    if let Some(n) = snap_nodes
+        .iter()
+        .find(|n| n.name == "snapshot~" && !p.compat.follows_pd())
+    {
         if p.nodes
             .iter()
             .any(|n| n.kind == NodeKind::Object && n.name == "env~")

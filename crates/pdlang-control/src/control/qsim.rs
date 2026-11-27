@@ -1213,15 +1213,25 @@ impl<'a> QSim<'a> {
         {
             a.widen = true;
         }
+        // Every box of a libpd / pdlang-mode `until` is a widened header at once: its count and `x_run` are cells, so
+        // an exact attempt of its loop never ends before `MAX_DEPTH`, and a body that allocates (a `random`'s seed
+        // cell, a delay) would block the rollback. Only the box its loop re-enters with a bang (the `spigot` of
+        // `expand::pd_until_tmpl`) recurs, so only it forms a loop; the others append their plain bodies.
+        let direct = self.pd_until_node(node);
         // Header candidate: run the send into a fresh body with the key marked active.
         let snap = self.loop_snap();
-        let mut at = self.loop_attempt(node, inlet, msg, depth, false);
+        let mut at = self.loop_attempt(node, inlet, msg, depth, direct);
         let mut pre: Vec<QStmt> = Vec::new();
         let mut wmsg: Vec<QAtom> = msg.to_vec();
-        // Set only when the loop is formed through the WIDENING retry below (poly's counting loop). An exactly
-        // unrollable recursion (`until`) leaves it false: the exact attempt succeeds with no re-entry, so no loop.
-        let mut widened = false;
-        if let Err(e) = at.r {
+        // Set only when the loop is formed through the WIDENING retry below (poly's counting loop) or at a pd-mode
+        // `until`'s head. An exactly unrollable recursion leaves it false: the exact attempt succeeds with no
+        // re-entry, so no loop.
+        let mut widened = direct;
+        if direct {
+            if let Err(e) = at.r {
+                return Ok(Some(Err(e)));
+            }
+        } else if let Err(e) = at.r {
             let me = &at.key;
             if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback(&snap) {
                 return Ok(Some(Err(e)));
@@ -1334,6 +1344,12 @@ impl<'a> QSim<'a> {
             outer_marked,
             outer_recurs: outer_after != outer_before,
         }
+    }
+
+    /// Is `node` a box of a libpd / pdlang-mode `until`'s expansion (`expand::pd_until_tmpl`, its boxes expanded in
+    /// turn, so the `spigot` its loop re-enters is an `@hv` box by now)?
+    fn pd_until_node(&self, node: usize) -> bool {
+        self.p.compat.follows_pd() && self.origin.get(&node).is_some_and(|(_, on)| on == "until")
     }
 
     /// The simulator state a header candidate may roll back to before it widens ([`QSim::send_loop`]).
