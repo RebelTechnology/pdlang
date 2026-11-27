@@ -192,7 +192,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: creation args) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
+| `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `static` | prints and sends exactly what hvcc does (native and wasm) |
 | `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `change` `swap` | gating, also into `sig~`, `osc~` or a `*~` inlet | `static` | prints and sends exactly what hvcc does (native and wasm) |

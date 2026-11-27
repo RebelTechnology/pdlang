@@ -270,7 +270,7 @@ clock is one of these last-segment kernels; a region's `bang~` queues only in a 
 A unit sees the whole tick: the 64 input samples of tick `t` are all needed before any output sample of tick `t` exists, so a
 zero-latency unit forces the tick to run as segments A, unit, B. What that means for the two places pdlang splits a tick:
 
-- **Host call sizes.** `pdlang_process(ctx, out, n)` takes `n` per call (`docs/STATE-ABI.md:15`; the pd-mode probes are driven with host blocks of
+- **Host call sizes.** `pdlang_process(ctx, float *const *out, n)` takes `n` per call (`docs/STATE-ABI.md` "Entry points"; the pd-mode probes are driven with host blocks of
   37, 64 and 480, `docs/DESIGN-pd-ticks.md` section 1), and a segmented tick cannot
   be split by a call boundary without latency. Rule: a patch with a unit processes ticks; a call with `n % 64 == 0` and the
   tick phase 0 gives Pd's own output with no added latency (the harness hosts, `harness/plibpd.py`, call 512 frames). Any other

@@ -177,7 +177,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `unpack` | list unpack, also into signal objects (`sig~`, `osc~`, a `*~` inlet; float slots) | full | trace | trace |
 | `list` | list ops, append / prepend / split / trim / length also into signal objects (float lists; pd modes: creation args) | subset | trace | trace |
 | `until` | loop; libpd / pdlang mode Pd's on the static schedule and the run-time queue (a count, a bang until stopped) | subset | trace | trace |
-| `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
+| `route` `select`/`sel` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet); pd modes: route by type (`float` `list`..) | full | trace | trace |
 | `moses` | routing, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
 | `spigot` | gating, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | full | trace | trace |
 | `change` `swap` | gating, also into `sig~`, `osc~` or a `*~` inlet | static | trace | trace |

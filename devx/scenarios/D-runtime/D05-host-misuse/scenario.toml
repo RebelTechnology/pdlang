@@ -13,7 +13,7 @@ Pure Data only a little. Is there a clear error, a crash, or silence?
 
 [ground_truth]
 patch = "d05_sine.pd"
-contract = "pdlang (docs/STATE-ABI.md): the host allocates pdlang_ctx_size() bytes, 16-byte aligned; pdlang_init before pdlang_process; n >= 1; out holds 2*n floats. hvcc: the library allocates and initialises the context in hv_<name>_new, so no-init and small-ctx do not exist; processing writes nOut*n floats to the output buffer."
+contract = "pdlang (docs/STATE-ABI.md): the host allocates pdlang_ctx_size() bytes, 16-byte aligned; pdlang_init before pdlang_process; n >= 1; out[0] and out[1] each point at n floats. hvcc: the library allocates and initialises the context in hv_<name>_new, so no-init and small-ctx do not exist; processing writes nOut*n floats to the output buffer."
 expected = "a clear error (message and non-zero exit) in a debug build, rather than silent garbage or a crash with no message"
 reference_for_convention = "clang -fsanitize=address on d05_ref.c: `ERROR: AddressSanitizer: heap-buffer-overflow ... #0 in main d05_ref.c:4:8`, exit status 1"
 note = """
