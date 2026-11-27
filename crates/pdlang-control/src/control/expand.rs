@@ -940,6 +940,10 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
                 };
                 return Ok(Some(list_tmpl(vec![Arg::Sym(s.clone()), Arg::Num(f)])));
             }
+            // `list_trim_new` / `list_length_new` take no argument: `list_new` ignores the rest.
+            [Arg::Sym(s), _, ..] if s == "trim" || s == "length" => {
+                return Ok(Some(list_tmpl(vec![Arg::Sym(s.clone())])))
+            }
             [Arg::Num(_), ..] => {
                 let mut args = vec![Arg::Sym("append".to_string())];
                 args.extend(n.args.iter().cloned());

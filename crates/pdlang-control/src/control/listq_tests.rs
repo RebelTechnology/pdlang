@@ -333,3 +333,27 @@ fn hvcc_mode_keeps_its_texts() {
         assert!(e.contains(&want), "{}: {}", obj, e);
     }
 }
+
+#[test]
+fn trim_and_length_ignore_creation_atoms_and_split_takes_the_first() {
+    // `list_new`: `list_trim_new()` / `list_length_new()` get no argument, `list_split_new(atom_getfloatarg(1, ..))`
+    // the first after the type (0 for a symbol)
+    check(
+        "list trim 5 x",
+        1,
+        &[
+            "A: 1 2 3", "A: 5", "A: bang", "A: hi", "A: foo 2", "A: foo 2",
+        ],
+    );
+    check(
+        "list length x",
+        1,
+        &["A: 3", "A: 1", "A: 0", "A: 1", "A: 2", "A: 2"],
+    );
+    for mode in PD_MODES {
+        let q = queue_prints(&pt(&host_body("list split 2 9", 3, &["1 2 3"]), mode), 1);
+        assert_eq!(q, ["B: 3", "A: 1 2"], "{:?}", mode);
+        let q = queue_prints(&pt(&host_body("list split x", 3, &["1 2 3"]), mode), 1);
+        assert_eq!(q, ["B: 1 2 3", "A: bang"], "{:?}", mode);
+    }
+}
