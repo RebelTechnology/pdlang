@@ -46,13 +46,43 @@ void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int
   it is read" under "Audio input"; unit test `adc_in_place_host_is_safe`, with `in[0] == out[0]` and
   `in[1] == out[1]`).
 - Otherwise the buffers must not overlap: `out[0] != out[1]`, no input buffer overlaps another input or an output
-  except by being the same pointer, and no channel buffer overlaps the ctx or a host-placed block.
+  except by being the same pointer, and no channel buffer overlaps the ctx or a host-placed block. The compiled
+  code relies on this ("Aliasing" below).
 - The module loads the channel pointers once per call, at entry, never per sample (unit test
   `channel_pointers_load_in_the_entry_block_only`); the arrays need only live for the call.
 - The render ABI (`pdlang_render(out, ...)`, one planar buffer) is unchanged.
 - **A clean break:** the earlier planar entry points (`pdlang_process(ctx, float *out, n)` with L in `out[0..n)`
   and R in `out[n..2n)`, and the planar `in`) are gone, with no compatibility wrapper. A host of a planar buffer
   passes its two halves: `float *ch[2] = {buf, buf + n}; pdlang_process(ctx, ch, n);`.
+
+### Aliasing
+
+During one `pdlang_process` / `pdlang_process_in` call the module assumes, and LLVM optimises on, these facts; a
+host that breaks one gets undefined behaviour (in practice: state or audio read stale from a register):
+
+- **The ctx, each host-placed block and the channel buffers are disjoint.** No two blocks overlap (block 0 is the
+  `ctx` the call is given; `pdlang_init`'s back-to-back placement satisfies this), no channel buffer overlaps a
+  block, and the `in` / `out` pointer arrays overlap no block. `in[c]` and `out[k]` may still be the same buffer
+  (in place, above): the module never assumes an input and an output apart.
+- **Nothing else touches them during the call.** A host callback the module calls from inside the process function
+  (`pdlang_host_print`, `pdlang_host_print_str`, `pdlang_host_send`, `-fmath=host`'s maths imports) reads or writes
+  neither the ctx, a block nor a channel buffer; it may keep and compare the `ctx` pointer it is given (the instance
+  handle) but not dereference it, and it must not call back into the module (`pdlang_send_message` is called
+  between process calls). No other thread touches them either (the ABI is not thread-safe per instance).
+
+How the module says it (`mark_process_aliasing`, `crates/pdlang-codegen/src/lower/abi.rs`): the `ctx` parameter is
+`noalias` (memory reached through a pointer based on `ctx` is reached through no other pointer during the call; a
+block base and a channel pointer are loaded from memory, so they are not based on `ctx`), and the process
+function's loads and stores carry scoped alias metadata in one domain per function: a scope per block and one for
+the audio buffers, each access with its own scope as `!alias.scope` and every other as `!noalias`. An access whose
+address may come from anything else (a pointer loaded from state, a global) is left untagged. The effect is code
+motion only, never a value: a filter's state, a delay line's write and read indices and an oscillator's phase stay
+in registers across the samples of a call, loaded before the sample loop and stored after it, instead of being
+reloaded after every output store (unit tests `lop_state_stays_out_of_the_sample_loop`,
+`block_resident_delay_keeps_only_its_buffer_access_in_the_loop`, `inputs_and_outputs_share_the_audio_scope`,
+`optimised_in_place_run_matches_separate_buffers`). Not covered: two pieces of state in one block, when one of them
+is an array indexed at run time (a `block~` region's ring, a table), still may alias each other, as does state the
+inlined control queue touches; the render ABI carries none of this.
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
 <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]]` (`main.rs`) via
