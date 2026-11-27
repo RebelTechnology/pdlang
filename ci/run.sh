@@ -242,6 +242,9 @@ quick () {
   cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
   say "cargo test"
   cargo test || fail "cargo test failed"
+  # `cargo test` does not relink the debug `pdlang` binary; test_pdref.py renders through it when it exists, so a
+  # binary left by an earlier tree in a shared target dir would pair an old ABI with the current shims.
+  cargo build || fail "cargo build failed"
   say "pdtree corpus driver (cycle 46, B-OP3 S2 / B47): to_patch(Compat::Pdparse) == parse_patch on every reachable .pd"
   cargo test -p pdlang-front --lib -- --ignored pdtree_corpus || fail "pdtree corpus driver: to_patch(Compat::Pdparse) != parse_patch"
   say "layering guard (harness/check_layers.py: docs/ARCHITECTURE.md 1.1, front end / control/ use no lower / inkwell, cycle 157)"
