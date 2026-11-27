@@ -397,8 +397,12 @@ mode alike: `traces 16 line-exact, 2 differ`, 4 refused (evidence
 and `psf_play` (inf dB). The two that differ are Pd's posts pdlang does not make: `psf_difflen`'s `arrays have
 different lengths, resizing...` (B8; a console line with no label, which a `print` line cannot be) and
 `psf_resize_up`'s `verbose(2)` line (B18, not modelled, section 5). Refused by name: `psf_nosuchtable` (B6),
-`psf_usage` (B14), `psf_reread` (B16, a read at run time) and `psf_corpus_shape` (the static schedule's `symbol`
-with a symbol argument, a Sim gap; its queue form `psf_play`, the same chain into a `tabread4~`, renders). The audible probe
+`psf_usage` (B14) and `psf_reread` (B16, a read at run time). `psf_corpus_shape` (B17, the corpus chain on the static
+schedule) is line-exact in both pd modes since the static schedule carries symbols at load (`symbol`, `pack s s`, the
+`[read -resize $1 $2(` box; DESIGN-control-runtime.md "Symbols at load"), and an embedded `soundfiler` is a target of
+that schedule: `info: 44100 44 1 2 l` / `hz: 44.1` / `size: 1000` (evidence
+`.10km/evidence/cycle306-worker2-q9yovy7v/dod3/`); its queue form `psf_play`, the same chain into a `tabread4~`,
+renders too. The audible probe
 `harness/testdata/soundfiler-embed/p317_play` is inf dB in both modes. I05L with `-fembed-files` and `-I` Pd's
 `extra/` (`blockers.py`, both pd modes, the same six rows): (1) `expr` (node 1048590) live control in the reblocked
 region; (2) `tabread4~` (node 2097156) over `1001-sample`, which `s 1001-sample` (node 11534359, the recorder's
