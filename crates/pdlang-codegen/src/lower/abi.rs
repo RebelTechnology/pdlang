@@ -3129,3 +3129,6 @@ mod vreadseed_tests;
 
 #[cfg(test)]
 pub(crate) mod test_proc;
+
+#[cfg(test)]
+mod noalias_tests;
