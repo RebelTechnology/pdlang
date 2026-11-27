@@ -2,8 +2,8 @@
 
 use super::{
     bp_coef_key, build_param_info, ctl_elem, ctx_slot_ptr, dac_accumulate, emit_deferred_delivery,
-    emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery, emit_rt_ops,
-    emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
+    emit_pd_line_biginc, emit_pd_line_sample, emit_pdlang_host_run, emit_queue_delivery,
+    emit_rt_ops, emit_timed_delivery, entry_alloca, eval_node, load_f64, lop_coef_key, osc_sample,
     pd_bp_coefs_ir, pd_cfilt_bigorsmall, pd_osc_1word_node, pd_osc_step, phasor_sample_mode,
     print_call_args, qwc, store_at, store_f64, vcf_coef_key, AddressSpace, Builder, Context, CtlRt,
     DelOp, DelayRt, FilterInstance, FilterKind, FloatValue, FunctionValue, IntPredicate, IntValue,
@@ -341,6 +341,10 @@ pub(super) fn emit_block_loop<'ctx>(
     let mut h_kph: Vec<IntValue<'ctx>> = Vec::new();
     let mut h_kosc: Vec<IntValue<'ctx>> = Vec::new();
     let mut h_ksig: Vec<FloatValue<'ctx>> = Vec::new();
+    // A pd-mode `line~`'s retarget step `biginc` (an fdiv), per queue line (`q.line_words`) and per static-schedule
+    // line (`cl.lines`, `None` for a line that is not pd-mode), computed once per run (`emit_pd_line_biginc`).
+    let mut h_qln: Vec<FloatValue<'ctx>> = Vec::new();
+    let mut h_kln: Vec<Option<FloatValue<'ctx>>> = Vec::new();
     if let (Some(b), Some(cl), Some(js)) = (blk_b, ctl, jend_slot) {
         let bhdr = ctx.append_basic_block(func, "blk.hdr");
         builder.build_conditional_branch(i_lt, bhdr, iend).unwrap();
@@ -456,6 +460,21 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         for (_, vp) in cl.sigs.iter() {
             h_ksig.push(ldf(*vp, "ksig.v"));
+        }
+        // A run never crosses a tick start and only this header writes a line's cells before the run's first sample,
+        // so a run that holds a tick start begins with it and these are the cells' values there.
+        if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_some()) {
+            for (_, w) in q.line_words.iter() {
+                let c: [PointerValue; 7] =
+                    std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.hp"));
+                h_qln.push(emit_pd_line_biginc(builder, f32t, i32t, c, "qpdln"));
+            }
+        }
+        for (li, (_, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
+            h_kln.push(cl.line_pd.get(li).map(|[bi, f, rt]| {
+                let c = [*np, *xp, *mp, *tp, *bi, *f, *rt];
+                emit_pd_line_biginc(builder, f32t, i32t, c, &format!("pdline{}", li))
+            }));
         }
         // The inner loop's end: the block's end or the host call's, whichever comes first.
         let rem = builder
@@ -803,13 +822,14 @@ pub(super) fn emit_block_loop<'ctx>(
                 }
                 // Cycle 63 (B70): __hv_line_f HV_SIMD_NONE (quotes fire1-cycle63 [L5]) on a queue-driven
                 // line~'s cells: out = (n < 0) ? t : x; n -= 1; x += m.
-                for (node, w) in q.line_words.iter() {
+                for (k, (node, w)) in q.line_words.iter().enumerate() {
                     // Cycle 107 (B105 step 3 part 3, rule L): a pd-mode queue line~ is Pd's block ramp on
                     // its seven cells (control::line_words).
                     if q.pd.is_some() {
                         let c: [PointerValue; 7] =
                             std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
-                        let y = emit_pd_line_sample(builder, f32t, i32t, now_v, c, "qpdln");
+                        let bin = h_qln.get(k).copied();
+                        let y = emit_pd_line_sample(builder, f32t, i32t, now_v, c, bin, "qpdln");
                         cache.insert(*node, y);
                         continue;
                     }
@@ -907,6 +927,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         i32t,
                         now_v,
                         [*np, *xp, *mp, *tp, *bi, *f, *rt],
+                        h_kln.get(li).copied().flatten(),
                         &format!("pdline{}", li),
                     );
                     cache.insert(*node, y);
