@@ -4593,7 +4593,7 @@ methods). `list append` sends message ++ stored (`list_append_list` / `_anything
 `n = (int) x_f`, at least 0: a list of at least `n` atoms leaves its tail by outlet 1 and then its head by outlet 0, a
 shorter one leaves whole by outlet 2 (`list_split_list` / `_anything`, :637-659); its right inlet is a float inlet.
 `list trim` makes a list whose first atom is a symbol a message of that selector and passes everything else unchanged
-(:688-700). `list length` sends the atom count, a message's selector counted (:729-739). `list_new` (:821-852) gives
+(:688-700). `list length` sends the atom count, a message's selector counted (:729-739). `list_new` (:825-856) gives
 `list append` every creation atom (symbols too), `[list <float> ...]` is `list append` with all of them, `list split`
 takes `atom_getfloatarg(1, ...)` (0 for a symbol, the rest ignored), and `list trim` / `list length` ignore theirs.
 
