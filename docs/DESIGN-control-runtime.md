@@ -575,7 +575,8 @@ slot, or a lone symbol, keeps the cycle-43 refusal text (row `herr43_e03`, B26).
 whose raw label `(heavy)` is kept) and connection for connection. A count N gives N bangs (the `<` against N closes `spigot 0`; a
 right-inlet message closes `spigot 1`, which is how test-until stops at 10 of 100); N < 1 prints `(heavy): input needs to be >= 1`; a
 bang into the left inlet is dropped by `t f b` (no count) — hvcc's until is not Pd's unbounded loop. The loop is synchronous
-recursion, so a long count hits pdlang's `MAX_DEPTH` (256) refusal (not measured against hvcc's C stack).
+recursion, so a long count hits pdlang's `MAX_DEPTH` (256) refusal (not measured against hvcc's C stack). This template is
+every mode's `until` on the static schedule; on the libpd / pdlang-mode run-time queue `until` is Pd's object (section 87).
 
 **Scope rule.** As section 11: `until` and `list store` / `fromsymbol` / `tosymbol` are value objects lowered only when their output
 is OBSERVED through `print` (no signal reachable); otherwise the pre-cycle-44 text "value computation is not modelled by the static
@@ -1760,7 +1761,8 @@ Built and measured by w1-fm3 (evidence `35ea9b65:harness/evidence/fm3-cycle67/`:
    whose float leaves its outlet. Per sample, after the sample's signal, each `pdlang_qsnap<k>(base, x, now + 1)` (x =
    the snapshot~'s input this sample) queues the float when armed, with the next insertion seq (equal-ts FIFO), and
    disarms; one queue node per snapshot~ is reserved in the capacity. Refused, named: a patch with both a queue
-   snapshot~ and an `env~` (`QUEUE_SNAP_ENV_REFUSAL`), and >= 2 queue snapshot~s in an S5-nested patch whose plan order
+   snapshot~ and an `env~` in hvcc mode (`QUEUE_SNAP_ENV_REFUSAL`; libpd / pdlang mode builds it, section 87), and >= 2
+   queue snapshot~s in an S5-nested patch whose plan order
    `HvGraphs::before` does not prove (lower).
 5. **Measured.** compare-bin vs debug master `421325b`: corpus 2436 / 0 differing every time; corpus-errors step 1 = 12
    diagnostic-suffix diffs (r59_02, r59_05), steps 2 / 3 = r59_02 then r59_05 rc 15 -> 0 (both retired with goldens);
@@ -4440,7 +4442,11 @@ loop stays unrolled:
 
 The minimal form of the first shape is also wrong today in a way that hides behind it: a metro-driven `[3(` ->
 `[until]` -> `[print]` fails with "internal: the shared run-time queue dispatch program differs from the flat one" (base
-and branch), and with a `[random 2]` in the body it is the depth cause, entered 40 times.
+and branch), and with a `[random 2]` in the body it is the depth cause, entered 40 times. The internal error's cause
+(measured by printing both canonical bodies): until.pd's counter re-enters `t f f` with a run-time float, so pass 0 (no
+memo) unrolls to `MAX_DEPTH`, marks the header `widen` and retries with the float bound to a fresh local (`+ -0.0`),
+while pass 1 meets its own busy memo key first, marks the header `flat` only and retries without that binding: the two
+loops carry different locals. hvcc mode keeps this; libpd / pdlang mode no longer uses until.pd on the queue (section 87).
 
 **What a fix takes** (measured only where stated; none of it raises a limit):
 
@@ -4459,5 +4465,47 @@ and branch), and with a `[random 2]` in the body it is the depth cause, entered 
    This replaces the depth refusal for such loops, so it is the change that clears all three patches in every mode.
    A bounded tail `QStmt::Loop` cannot hold the Chiptune loop: with the allocations kept across the rollback (the
    experiment of point 1) its refusal becomes the loop cause, a recursion before the last step.
+
+**Done for `until` in the pd modes (option 3, section 87):** the libpd / pdlang-mode queue builds Pd's `until` as one
+run-time `QStmt::Loop` over its count cell, so neither the unrolling nor a value range (option 2) is needed for it; the
+constant count, a run-time count (clickstrings1's `random 5` -> `+ 3`) and a bang stopped from the body all build. hvcc
+mode and the other shapes above (Chiptune's `select` loop, Karl's `sel` loop) are unchanged. `PolySequer` and poly's
+`Clear` were not re-measured.
+
+## 87. A queue `snapshot~` beside an `env~`, and Pd's `until` on the run-time queue, libpd / pdlang mode (G6)
+
+clickstrings1 (the FFT corpus, `metro`-driven, so only the run-time queue can take it) stopped at two queue refusals in
+both pd modes: its two `snapshot~` (objects 6 and 13 of `pd clix`) with `QUEUE_SNAP_ENV_REFUSAL`, then the depth cause
+through its root `until` (`[random 5]` -> `[+ 3]` -> `[until]` -> `pd seq16-d`). Both are lifted in libpd / pdlang mode;
+hvcc mode keeps both refusals and their texts.
+
+**`snapshot~` beside an `env~`.** In the pd modes a queue `snapshot~` has no armed store: a message loads its value
+cell and outputs in the same body (Pd's `d_ctl.c:480-483`; section 32's Rule C is the hvcc-mode form), and `env~`'s
+output is a zero-delay clock (`clock_delay(x->x_clock, 0)`, `d_ctl.c:687`) that the pd-mode queue already orders among
+the clocks due by set time (`m_sched.c:88-110`). Nothing joint remains, so `bq_probe_cells` refuses only in hvcc mode.
+The route: `c64_queue_entry`'s coupling check (`param_coupling_c64`) admits the edges into and out of a
+`q_snap_node` `snapshot~` in a pd-mode patch that has an `env~`; a patch without an `env~` keeps its route (a
+`snapshot~` beside a `threshold~` alone stays on the static schedule, `sigctl_tests`).
+
+**`until`.** On the pd-mode queue `until` is Pd's object (`x_connective.c:1235-1251`), not hvcc's until.pd (section
+12, which every mode's static schedule keeps): `expand::pd_until_tmpl`, `[route bang]` -> a float through `[max 0]` ->
+`[i]` (negative -> 0, truncated as the int `x_count`) or a bang as `[-1(` (run until stopped), stored in the count `[f]`;
+then `x_run` = 1 (`[spigot]`'s right inlet) and the loop: `[spigot]` -> the count -> `[sel 0]` (zero: stop) ->
+`[t b b f]` (count - 1, the outlet, the next round into the `spigot`). The right inlet's bang closes the `spigot`. Pd's
+`until` posts no error for a count below 1 (until.pd prints `(heavy): input needs to be >= 1`). The loop re-enters the
+`spigot`'s box with a bang, and the count and `x_run` are cells, so the simulator cannot unroll it: `QSim::send_loop`
+makes every box of a pd-mode `until` expansion (`origin` = `until`) a widened header at once (`loop_attempt(.., true)`),
+and only the box the loop re-enters recurs, so one `QStmt::Loop` with no carried locals holds it, its trip count the
+run-time count. No exact attempt runs first, so a body that allocates queue state (clickstrings1's `random` seed cells
+in `pd seq16-d`) cannot block a rollback. A re-entrant float into `until`'s left inlet from its own body is refused with
+the loop cause (a recursion before the last step); a float into its right inlet stops it (Pd posts "no method").
+
+**Measured** (release builds; rows `harness/testdata/vsnaptilde-cycle258/probes/p333a-j`, `vanobj-pd`): every row inf dB
+and line-exact vs libpd in both pd modes; the base refuses all ten. Unit tests: `control/snapenv_until_tests.rs`.
+clickstrings1 now gets past both blockers in both pd modes (`dev queue-diag --all`: `queue: OK`); its first rows are
+`tabwrite~` (node 112): "under -fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal
+object that writes a table is not lowered", then `tabwrite~` (object 9 of `pd pvoclooprandom`) and two `tabsend~` of
+`pd pddocpvoc`, after which it compiles (`harness/blockers.py`). The other nine corpus patches' rows are unchanged.
+IRDIFF_RESULTS
 
 

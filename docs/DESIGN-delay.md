@@ -508,8 +508,14 @@ sprayloops (the FFT corpus) now passes every delay-order check and stops at a bl
 the patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class`` (a `tabsend~` in a plain
 sub-patch; lifting it also moves `lower/eval/tabsend_cycle240_tests.rs`).
 
-**Other "order not modelled" refusals reachable in the pd modes, not treated here:** the run-time queue's `snapshot~`
-beside an `env~` (`control/build_queue.rs`, `QUEUE_SNAP_ENV_REFUSAL`, hvcc wording), `hv_dac_order` (3+ connections adding
+clickstrings1's run-time-queue blockers, both pd modes: its two `snapshot~` beside an `env~` and its root `until` (an
+unrolled loop past the depth cap) are lifted (docs/DESIGN-control-runtime.md section 87); `dev queue-diag --all` gives
+`queue: OK`. Its first rows (`harness/blockers.py`) are now the delay-order check: `tabwrite~` (node 112), "under
+-fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal object that writes a table is
+not lowered: their relative order in Pd's DSP sort is not modelled", then the `tabwrite~` of `pd pvoclooprandom` and the
+two `tabsend~` of `pd pddocpvoc`, after which the edited copy compiles.
+
+**Other "order not modelled" refusals reachable in the pd modes, not treated here:** `hv_dac_order` (3+ connections adding
 into one output channel, called from `lower/build.rs` in every mode), and the cross-canvas name rules of
 `sub_graph_reads` that `pd_reads` now overrides (no pd-mode text left).
 
