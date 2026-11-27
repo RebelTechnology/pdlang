@@ -258,6 +258,34 @@ fn f_outputs_a_host_lists_first_float_in_the_pd_modes_and_the_whole_list_in_hvcc
 }
 
 #[test]
+fn a_list_into_f_or_a_value_gui_outputs_its_first_float_in_the_pd_modes() {
+    for mode in PD_MODES {
+        for row in [
+            "p332l_list_f",
+            "p332m_list_hsl",
+            "p332n_list_vsl",
+            "p332o_list_nbx",
+            "p332p_list_tgl",
+            "p332q_list_hradio",
+            "p332r_list_atom",
+        ] {
+            assert_eq!(
+                static_trace(&probe(row, mode)),
+                ["@0.000 o: 3"],
+                "{:?} {}",
+                mode,
+                row
+            );
+        }
+    }
+    // hvcc mode: `__var` sends the whole list on
+    assert_eq!(
+        static_trace(&probe("p332l_list_f", CompatMode::Hvcc)),
+        ["@0.000 o: 3 4"]
+    );
+}
+
+#[test]
 fn a_message_of_the_wrong_type_into_a_one_case_routes_right_inlet_is_refused_on_the_queue() {
     // `[r pin] -> [route 0]`'s right inlet: a host message may be a bang or a list (Pd's float inlet posts an error)
     let body = "#X obj 0 0 loadbang;\n#X msg 0 0 0 5;\n#X obj 0 0 route 0;\n#X obj 0 0 r pin;\n\

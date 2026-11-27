@@ -456,8 +456,9 @@ refused; it is measured for twenty-one, which are lifted:
   another selector). A message other than one float into that right inlet is refused (`PD_ROUTE1_MSG_REFUSAL`; Pd posts
   "inlet: expected 'float'"), and so is a host receive wired straight to it, since a host message may be a bang or a list; a
   symbol-case `route`'s right inlet still does nothing on the queue. (3) `[f]` / `[float]` outputs a list's first float alone
-  (`pd_defaultlist`, `obj_list`), on the print-only schedule and the queue, where hvcc's `__var` sends the whole message on (the
-  value GUIs, whose templates hold a `__var` too, keep hvcc's: no row measures Pd's list methods for them): a host message of 2 to 4 floats through `[f]` into a one-case `sel` whose right inlet is connected
+  (`pd_defaultlist`, `obj_list`), on the print-only schedule and the queue, where hvcc's `__var` sends the whole message on; so
+  do the value GUIs `desugar_gui` makes a `float` cell of (`hsl`, `vsl`, `nbx`, `hradio`, a float atom: `hslider_list`,
+  `my_numbox_list`, `gatom_list`, ...; rows p332l .. p332r), while a `tgl` keeps its own path (its list output already matches): a host message of 2 to 4 floats through `[f]` into a one-case `sel` whose right inlet is connected
   (`PD_SEL1`) is one float, and lowers (it was the `PD_SEL1_MSG_REFUSAL` of a list); a list straight into that `sel` keeps the
   refusal, as does a right-inlet atom of the wrong type.
   `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap` (probes p302 / p303): the schedule

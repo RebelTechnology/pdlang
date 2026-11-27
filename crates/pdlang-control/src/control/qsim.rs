@@ -1842,8 +1842,9 @@ impl<'a> QSim<'a> {
                 (QAtom::F(v), 0) => {
                     self.push(out, QStmt::Store(c, v.clone()))?;
                     // hvcc's `cVar_onMessage` sends the whole message on; Pd's `f` / `float` reads a list's first
-                    // atom and outputs that float alone (`pd_defaultlist`, `obj_list`). The GUIs' `__var`s keep
-                    // hvcc's.
+                    // atom and outputs that float alone (`pd_defaultlist`, `obj_list`), as do the value GUIs
+                    // `desugar_gui` makes a `float` cell of (`hslider_list`, `my_numbox_list`, `gatom_list`, ...).
+                    // Another `__var` (a `tgl`'s) keeps hvcc's.
                     if self.p.compat.follows_pd()
                         && msg.len() > 1
                         && matches!(self.origin.get(&node), Some((_, c)) if c == "f" || c == "float")

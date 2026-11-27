@@ -1315,8 +1315,8 @@ impl<'a> Sim<'a> {
                 }
                 (0, Some(MAtom::F(x))) => {
                     self.var_val.insert(node, *x);
-                    // Pd's `f` / `float` outputs a list's first float alone (`pd_defaultlist`, `obj_list`);
-                    // the GUIs' `__var`s keep hvcc's.
+                    // Pd's `f` / `float` outputs a list's first float alone (`pd_defaultlist`, `obj_list`), as
+                    // do the value GUIs `desugar_gui` makes a `float` cell of; another `__var` keeps hvcc's.
                     if self.patch.compat.follows_pd()
                         && msg.len() > 1
                         && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "f" || c == "float")
