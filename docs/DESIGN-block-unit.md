@@ -1243,7 +1243,10 @@ kernel bit for bit against a model of Pd's at 64 .. 2048 points, left, right, 0,
 `lrshift~ 0` copy shifted per window), `unit/loadfix_tests.rs`
 `a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule`. Probes p331
 (`harness/testdata/regionctl-cycle295`): 18 vanobj-pd rows inf and line-exact in both pd modes, 8 lock-shape rows in
-`fftprobes/` held in `blockunit-pd`'s baselines; the base refuses all 26.
+`fftprobes/` held in `blockunit-pd`'s baselines; the base refuses all 26. Release irdiffs vs the base (default rows,
+`--base-tree`): hvcc `differing-outside-new=0`; libpd and pdlang (`--allow-lift`) `lifted=0` and 4 differing comparisons,
+`p330a_sel` / `p330c_select` (mul, ctx), which differ only in LLVM value numbering and differ run to run on the base
+binary alone (a hash-order iteration, backlog `8aedb89b`).
 
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
