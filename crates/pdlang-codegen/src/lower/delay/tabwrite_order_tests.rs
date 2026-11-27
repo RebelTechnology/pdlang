@@ -48,13 +48,16 @@ fn render(p: &Patch, n: usize) -> Vec<f32> {
 const TABLE: &str =
     "#N canvas 0 0 1 1 (subpatch) 0;\n#X array t 64 float 0;\n#X restore 0 0 graph;\n";
 
+/// One connection: (from box, outlet, to box, inlet).
+type Wire = (usize, usize, usize, usize);
+
 /// The coupled boxes, `wfirst`: Pd sorts the `delwrite~` before the `delread~ d 0` (it reads this tick's samples);
 /// else the `delread~` first (a block late). The `tabread4~` of `t` runs before the `tabwrite~ t` in both. `sub`: the
 /// boxes inside `[pd sub]`, banged through its `inlet`; else flattened into the root, the metro into the `tabwrite~`.
 /// The root reads `t` too (`phasor~ 30 -> *~ 64 -> tabread4~`) into the right channel, sorted before the writer.
 fn coupled(wfirst: bool, sub: bool) -> String {
     // (box texts in creation order, connections by box index; the `inlet` / `outlet~` only inside the sub-patch)
-    let (boxes, wires): (&[&str], &[(usize, usize, usize, usize)]) = if wfirst {
+    let (boxes, wires): (&[&str], &[Wire]) = if wfirst {
         (
             &[
                 "inlet",

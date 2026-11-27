@@ -196,6 +196,31 @@ Those two are refused by name (`unit::early_vds`): "`` `vd~ d` (node 3) reads it
 `delwrite~` first, so it reads from 1 sample back, and its signal reaches the block unit ... (node 4), which a cut tick runs
 before the tick's delay writes ``", or "it runs in a canvas of block 1, where Pd reads it from 2 samples back".
 
+The earlier segment need not be a unit's input. A `tabwrite~` Pd runs before every reader of its table is recorded in
+segment 0 (so the readers, in a unit or the last segment, see the tick's writes), and its input is evaluated there: a
+`vd~` in that input is an early `vd~` too. Then the refusal names the writer: "`` ... and its signal reaches the
+`tabwrite~` (node 1048585) that Pd runs before its table's readers in the block unit block~ (node 2097174), so a cut tick
+records that writer in its first segment, before the unit; pdlang writes every delay line in the tick's last segment, so
+that read is not modelled ``" (with no unit: "... before its readers"). This is clickstrings1's path, both pd modes: each
+`block~ 1` resonator (`pd reson-a` ... `reson-d`: `inlet~ -> +~ -> delwrite~ $0resa 100`, `vd~ $0resa -> lop~ -> *~` back
+into the `+~`, the `vd~` into the `outlet~`) reaches the root mix, which feeds `pd pvoclooprandom`'s `inlet~ ->
+tabwrite~ $0-sample` (banged), read by the two `tabread4~ $0-sample` of `pd read-windows` inside `pd pddocpvoc`'s
+`block~` unit; Pd sorts that `tabwrite~` before the unit (the `pd pddocpvoc` box is the first object of its canvas).
+Pinned by `lower/unit/sigctl_tests.rs` `a_block_1_vd_into_an_early_table_writer_is_refused_naming_the_writer`.
+
+**What a lift needs (measured, not built).** The cause is the write's segment, not the read: a line whose writer's input
+reads no unit output can be written in segment 0 beside its `vd~`, and then the `vd~` reads as on a patch without a unit
+(`ahead` off; the tick index from the loop counter as now). Every `vd~` of the line must be evaluated in segment 0 (a later
+segment would read after the whole tick's writes). The plan side is `lower/build.rs` (`bgm_units`: rebuild the plan with
+each such line's input among segment 0's roots, out of the last segment's sinks, and a per-line `UnitPlan` flag) and
+`unit::early_vds` (skip those `vd~`s); the emit side is `lower/abi.rs`'s delay block, whose three "write in the last
+segment" tests (`write_table` in both orders and the input among the roots) become "in the first segment" for a flagged
+line. An experimental build of exactly that (`.10km/evidence/cycle305-worker1-oin9mven/early_vds_lift_experiment.patch`,
+abi.rs outside the task's files) renders a reduced `block~ 1` resonator into an early `tabwrite~` read by a `block~ 128`
+region, and the same with a root reader and no unit, inf and line-exact vs libpd in both pd modes, and compiles
+clickstrings1 in both pd modes at 17.77 dB vs libpd (`ch=20.82/17.77`, trace line-exact): the same dB as a build that
+reads those `vd~`s knowingly wrong, so the resonator reads are not what keeps clickstrings1 below 90 dB.
+
 **Signal -> control objects in a cut tick.** The run-time queue's `env~`, `threshold~` and plain `snapshot~` kernels are sinks
 of the last segment: their inputs are roots of that segment (a value an earlier segment computed reaches them through a tap),
 and each runs once per sample after the tick's units, at the sample's own time, which the last segment's clock gives. Each

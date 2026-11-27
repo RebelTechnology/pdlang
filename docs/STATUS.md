@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 304
+Last updated: cycle 305
 
 ## Legend
 
@@ -440,7 +440,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabreceive~` `tabread~` `tabread4~` `tabosc4~` beside a delay line in a sub-patch, no `tabwrite~` / `tabsend~` (libpd / pdlang) | PASS |
 | A sub-patch box's connected signal outlets walked in outlet order in Pd's DSP sort, ties and nesting too (libpd / pdlang) | PASS |
 | Pd's DSP order for `throw~` `catch~` `s~` `r~` queue `snapshot~` `tabreceive~` in or beside a signal sub-patch (libpd / pdlang) | PASS |
-| A signal table writer beside a sub-patch delay line, a plain sub-patch `tabsend~` (libpd / pdlang) | refused |
+| `tabwrite~` `tabsend~` beside a delay line in a sub-patch, in Pd's DSP order, coupled by a signal path too (libpd / pdlang) | PASS |
+| A plain sub-patch `tabsend~` (libpd / pdlang) | refused |
+| A pd-mode `vd~` a cut tick reads before its line's writes (Pd's writer first, or a canvas below a tick) | refused |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
 | `osc~` in pdlang mode: 1-word only for a constant \|f\| >= max_sr/512 with an empty left inlet, else Pd's step (K6) | PASS |
 | `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings (cycle 129: `fma-fuse` removed; hvcc fuses) | PASS |
