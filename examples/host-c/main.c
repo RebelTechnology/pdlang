@@ -6,7 +6,7 @@
  * Renders <numBlocks> blocks of <blockSize> frames of tone.pd at <sampleRate>. The host sets the
  * patch's host parameter "Freq" to <freqA> before the first block and to <freqB> before block
  * numBlocks/2, and writes every block to <out.f32> as raw 32-bit floats: the block's left channel,
- * then its right channel (the layout pdlang_process fills). The patch's [print Freq] reaches the
+ * then its right channel (the two channel buffers pdlang_process fills). The patch's [print Freq] reaches the
  * host through pdlang_host_print, which prints it on stdout.
  *
  * tone.h is written by `pdlang -emit-header`; it declares exactly the entry points of tone.o.
@@ -120,7 +120,10 @@ int main(int argc, char **argv) {
   int placed = blocks != NULL && place_blocks(blocks, nblocks);
   void *ctx = placed ? blocks[0] : NULL; /* the instance handle every other call takes: the hot block */
 #endif
+  /* One buffer per output channel; here they are the two halves of one block so a block writes out
+   * as left then right, but any two buffers of bs floats do. */
   float *block = (float *)malloc(2 * (size_t)bs * sizeof(float));
+  float *const chans[2] = {block, block + bs}; /* chans[0] = left, chans[1] = right */
   FILE *out = fopen(out_path, "wb");
   if (!placed || !block || !out) {
     fprintf(stderr, "cannot allocate or open %s\n", out_path);
@@ -159,7 +162,7 @@ int main(int argc, char **argv) {
   for (int b = 0; b < nblk; ++b) {
     if (b == 0 && !set_param(ctx, freq_hash, freq_a)) return 5;
     if (b == nblk / 2 && b != 0 && !set_param(ctx, freq_hash, freq_b)) return 5;
-    pdlang_process(ctx, block, bs); /* block[0..bs) = left, block[bs..2*bs) = right */
+    pdlang_process(ctx, chans, bs); /* writes bs frames into each channel's buffer */
     for (int ch = 0; ch < 2; ++ch)
       for (int j = 0; j < bs; ++j) {
         const double a = fabs((double)block[ch * bs + j]);
