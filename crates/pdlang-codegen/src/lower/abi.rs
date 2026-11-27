@@ -3153,3 +3153,6 @@ pub(crate) mod test_proc;
 
 #[cfg(test)]
 mod noalias_tests;
+
+#[cfg(test)]
+mod hdrtick_tests;
