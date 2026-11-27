@@ -33,9 +33,9 @@ entry:
 define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
 entry:
   %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
-  %out.l = load ptr, ptr %out.l.p, align 8
+  %out.l = load ptr, ptr %out.l.p, align 4
   %out.r.p = getelementptr inbounds ptr, ptr %out, i64 1
-  %out.r = load ptr, ptr %out.r.p, align 8
+  %out.r = load ptr, ptr %out.r.p, align 4
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 16
   %osc0_inc.v = load i32, ptr %osc0_inc, align 4
