@@ -4264,7 +4264,7 @@ fn bgm_units<'ctx>(
             .unwrap_or(64);
         Some((mode.writer_first, bs))
     };
-    del_rt.vd_early = super::unit::early_vds(patch, &plan, del_rt.vds.len(), vd_order)?;
+    del_rt.vd_early = super::unit::early_vds(patch, &plan, del_rt.vds.len(), &early, vd_order)?;
     super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
     super::unit::ext::emit_init(
         ir.ctx,

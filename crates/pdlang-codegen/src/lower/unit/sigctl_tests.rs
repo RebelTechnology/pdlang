@@ -288,6 +288,69 @@ fn a_vd_in_a_block_1_canvas_into_a_unit_is_refused() {
     }
 }
 
+/// clickstrings1's shape: `pd r` (canvas_vd's `block~ 1` line) records into a root `tabwrite~ t` (node `w`) that Pd
+/// runs before every reader of `t`, so a cut tick evaluates its input, the `vd~`, in its first segment. `region`: the
+/// reader is a `block~ 128` region `pd u` (`phasor~ 100 -> *~ 60 -> tabread4~ t -> outlet~`, created first so that Pd
+/// sorts it last) into the right channel; else a root `tabread4~ t` there, and the cut tick has no unit.
+fn early_writer_vd(region: bool) -> (String, usize) {
+    let r = "#N canvas 0 0 450 300 r 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 1;\n\
+             #X obj 100 40 sig~ 5;\n#X obj 10 70 delwrite~ d 100;\n#X obj 100 70 vd~ d;\n#X connect 0 0 4 0;\n\
+             #X connect 3 0 5 0;\n#X connect 5 0 1 0;\n#X restore 10 50 pd r;\n";
+    let tail = "#X obj 10 90 tabwrite~ t;\n#X obj 100 60 loadbang;\n#X obj 10 130 dac~;\n#X obj 200 130 table t 64;\n";
+    if region {
+        let u = "#N canvas 0 0 450 300 u 0;\n#X obj 100 10 block~ 128;\n#X obj 10 10 phasor~ 100;\n\
+                 #X obj 10 40 *~ 60;\n#X obj 10 70 tabread4~ t;\n#X obj 10 100 outlet~;\n#X connect 1 0 2 0;\n\
+                 #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X restore 200 10 pd u;\n";
+        let s = format!(
+            "#N canvas 0 0 450 300 12;\n{u}#X obj 10 10 osc~ 440;\n{r}{tail}#X connect 0 0 5 1;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 3 0;\n#X connect 2 0 5 0;\n"
+        );
+        (s, 3)
+    } else {
+        let s = format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 200 10 phasor~ 100;\n#X obj 200 40 *~ 60;\n\
+             #X obj 200 70 tabread4~ t;\n#X obj 10 10 osc~ 440;\n{r}{tail}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 7 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 5 0;\n\
+             #X connect 4 0 7 0;\n"
+        );
+        (s, 5)
+    }
+}
+
+/// The `vd~` reaches the early writer, not a unit's input: the refusal names the writer, and that pdlang writes every
+/// delay line in the tick's last segment.
+#[test]
+fn a_block_1_vd_into_an_early_table_writer_is_refused_naming_the_writer() {
+    for region in [true, false] {
+        let (s, w) = early_writer_vd(region);
+        let readers = if region {
+            " in the block unit block~ (node "
+        } else {
+            ", so a cut tick records that writer in its first segment, before its readers;"
+        };
+        for mode in MODES {
+            let e = lower(&s, mode).expect_err("refused");
+            assert!(
+                e.starts_with("`vd~ d` (node ")
+                    && e.contains(&format!(
+                        "reads its delay line in the same tick: it runs in a canvas of block 1, where Pd reads it \
+                         from 2 samples back, and its signal reaches the `tabwrite~` (node {}) that Pd runs before \
+                         its table's readers",
+                        w
+                    ))
+                    && e.contains(readers)
+                    && e.ends_with(
+                        "pdlang writes every delay line in the tick's last segment, so that read is not modelled"
+                    ),
+                "{:?} region {}: {}",
+                mode,
+                region,
+                e
+            );
+        }
+    }
+}
+
 /// A `snapshot~` / `threshold~` with no timing class in the patch takes the static schedule's kernels (its timed
 /// plan), which a cut tick does not carry: refused by name.
 #[test]
