@@ -681,6 +681,44 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Pd's `route` with a symbol first argument (its `__switchcase ... route`, node `node`) on `msg` in the pd
+    /// modes ([`super::prims::pd_route_types`]): a case's output leaves by its `__slice`'s outlet (the message is
+    /// already what Pd's outlet sends, so the slice's selector drop is passed by), the reject outlet's by the
+    /// switchcase's own.
+    fn pd_route_static(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::prims::{pd_route_types, PdRoute};
+        let k = n.args.len();
+        match pd_route_types(&n.args, msg).map_err(|e| cerr(n, e))? {
+            PdRoute::Nothing => Ok(()),
+            PdRoute::RunTimeSel => Err(cerr(
+                n,
+                "a run-time selector on the static schedule (internal)",
+            )),
+            PdRoute::Out(i, m) if i == k => self.emit(node, k, &m, cur, ops, depth),
+            PdRoute::Out(i, m) => {
+                let dsts = self.out.get(&(node, i)).cloned().unwrap_or_default();
+                for (d, _) in dsts {
+                    if self.node(d)?.name != HV_SLICE {
+                        return Err(cerr(
+                            n,
+                            "a `route` case outlet without its `__slice` (internal)",
+                        ));
+                    }
+                    self.emit(d, 0, &m, cur, ops, depth + 1)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?
     fn successors_print_only(&self, node: usize) -> bool {
         let d = ctl_succ(self.patch, &self.out, &self.send_name, &self.bus, node);
@@ -1398,6 +1436,14 @@ impl<'a> Sim<'a> {
             }
             let route = nm.ends_with(" route");
             let k = n.args.len();
+            // A symbol `route` in the pd modes is Pd's (prims.rs `pd_route_types`): by type and selector.
+            if route
+                && self.patch.compat.follows_pd()
+                && matches!(n.args.first(), Some(Arg::Sym(_)))
+            {
+                self.pd_route_static(n, node, msg, cur, ops, depth)?;
+                return Ok(true);
+            }
             let first = match msg.first() {
                 Some(a) => a,
                 None => return Ok(true),
@@ -1556,6 +1602,11 @@ impl<'a> Sim<'a> {
             }
             Ok(true)
         } else if nm == HV_UNUSED_INLET {
+            if self.patch.compat.follows_pd()
+                && super::prims::is_sym_route1(self.patch, &self.syn_origin, node)
+            {
+                return Err(cerr(n, super::prims::PD_ROUTE_SYM1_IN1_REFUSAL));
+            }
             if self.patch.compat.follows_pd() && (self.in_lifted(node) || self.pd_float_case1(node))
             {
                 self.pd_set_case(n, node, msg)?;
@@ -2324,6 +2375,12 @@ mod simlist_cycle293_tests;
 #[cfg(test)]
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
+
+/// Pd's `route` with symbol arguments in the pd modes (by type and selector) on the static schedule and the
+/// run-time queue, against libpd's trace; hvcc mode keeps hvcc's `__switchcase`.
+#[cfg(test)]
+#[path = "routetype_tests.rs"]
+mod routetype_tests;
 
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {

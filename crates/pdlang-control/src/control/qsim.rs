@@ -1906,6 +1906,10 @@ impl<'a> QSim<'a> {
             return self.emit(node, 0, &[QAtom::Bang], out, depth);
         }
         if nm == HV_UNUSED_INLET {
+            if self.p.compat.follows_pd() && super::prims::is_sym_route1(self.p, &self.origin, node)
+            {
+                return Err(cerr(n, super::prims::PD_ROUTE_SYM1_IN1_REFUSAL));
+            }
             return Ok(());
         }
         if nm == HV_IF {
