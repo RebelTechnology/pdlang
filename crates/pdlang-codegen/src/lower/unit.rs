@@ -31,7 +31,7 @@ pub(in crate::lower) mod loadfix;
 mod lrshift;
 pub(in crate::lower) mod region;
 
-use super::abi::{emit_block_loop, SampleGraph, SegRole};
+use super::abi::{emit_block_loop, OutBufs, SampleGraph, SegRole};
 use super::eval::TabW;
 use super::{
     entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
@@ -885,7 +885,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
     env: &TickEnv<'_, 'ctx>,
     g: &SampleGraph,
     plan: &UnitPlan,
-    out: PointerValue<'ctx>,
+    out: OutBufs<'ctx>,
     n: IntValue<'ctx>,
 ) {
     let (ctx, builder, func) = (env.ctx, env.builder, env.func);
@@ -980,7 +980,7 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             out,
             base,
             n64,
-            None,
+            &[],
         );
         for &u in &sp.calls {
             let inst = &plan.units[u];
