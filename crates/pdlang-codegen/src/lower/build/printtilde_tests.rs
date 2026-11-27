@@ -111,8 +111,6 @@ fn run(
 ) -> Vec<Vec<(u32, String)>> {
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *const f32, *mut f32, i32);
-    type ProcOutFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
     let ctx = Context::create();
@@ -129,8 +127,8 @@ fn run(
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
     // a module with an `adc~` exports `pdlang_process_in` instead of `pdlang_process`
-    let proc_in = unsafe { ee.get_function::<ProcFn>("pdlang_process_in") }.ok();
-    let proc_ = unsafe { ee.get_function::<ProcOutFn>("pdlang_process") }.ok();
+    let proc_in = crate::lower::abi::test_proc::PlanarProcIn::get(&ee).ok();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).ok();
     let send = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.expect("host receiver");
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; sz.div_ceil(16)];
@@ -150,7 +148,7 @@ fn run(
         }
         let block = input(t);
         match (&proc_in, &proc_) {
-            (Some(p), _) => unsafe { p.call(cp, block.as_ptr(), out.as_mut_ptr(), 64) },
+            (Some(p), _) => unsafe { p.call(cp, block.as_ptr(), 1, out.as_mut_ptr(), 64) },
             (None, Some(p)) => unsafe { p.call(cp, out.as_mut_ptr(), 64) },
             _ => panic!("no process entry point"),
         }

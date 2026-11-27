@@ -103,6 +103,10 @@ declare void @llvm.memset.p0.i32(ptr writeonly captures(none), i8, i32, i1 immar
 
 define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
 entry:
+  %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
+  %out.l = load ptr, ptr %out.l.p, align 8
+  %out.r.p = getelementptr inbounds ptr, ptr %out, i64 1
+  %out.r = load ptr, ptr %out.r.p, align 8
   %block1_base = getelementptr inbounds i8, ptr %ctx, i32 24
   %block1_base.v = load ptr, ptr %block1_base, align 4
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
@@ -184,11 +188,9 @@ i.body:                                           ; preds = %i.check
   store i32 %del0_w_next, ptr %del0_w, align 4
   %dac_l = fadd float %add, 0.000000e+00
   %idx_l = add i64 0, %i.cur
-  %gep = getelementptr float, ptr %out, i64 %idx_l
+  %gep = getelementptr float, ptr %out.l, i64 %idx_l
   store float %dac_l, ptr %gep, align 4
-  %idx_r0 = add i64 0, %bs64
-  %idx_r = add i64 %idx_r0, %i.cur
-  %gep2 = getelementptr float, ptr %out, i64 %idx_r
+  %gep2 = getelementptr float, ptr %out.r, i64 %idx_l
   store float 0.000000e+00, ptr %gep2, align 4
   br label %i.inc
 

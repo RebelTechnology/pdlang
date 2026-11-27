@@ -21,6 +21,10 @@ entry:
 
 define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
 entry:
+  %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
+  %out.l = load ptr, ptr %out.l.p, align 8
+  %out.r.p = getelementptr inbounds ptr, ptr %out, i64 1
+  %out.r = load ptr, ptr %out.r.p, align 8
   %phase_l = getelementptr inbounds i8, ptr %ctx, i32 0
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 4
   %osc0_inc.v = load i32, ptr %osc0_inc, align 4
@@ -53,12 +57,10 @@ i.body:                                           ; preds = %i.check
   %s2 = call float @llvm.fma.f32(float %x5, float f0x3C005762, float %s1)
   %dac_l = fadd float %s2, 0.000000e+00
   %idx_l = add i64 0, %i.cur
-  %gep = getelementptr float, ptr %out, i64 %idx_l
+  %gep = getelementptr float, ptr %out.l, i64 %idx_l
   store float %dac_l, ptr %gep, align 4
   %dac_r = fadd float %s2, 0.000000e+00
-  %idx_r0 = add i64 0, %bs64
-  %idx_r = add i64 %idx_r0, %i.cur
-  %gep1 = getelementptr float, ptr %out, i64 %idx_r
+  %gep1 = getelementptr float, ptr %out.r, i64 %idx_l
   store float %dac_r, ptr %gep1, align 4
   br label %i.inc
 

@@ -412,8 +412,8 @@ fn unit_free_patches() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// The golden text, captured from the base commit (the parent of the commit that added the cut) by the same
-/// `module` / `render_text` calls: a detached worktree of that commit.
+/// The golden text, captured by the same `module` / `render_text` calls on a build whose lowering of these
+/// unit-free patches matches the one without the cut (written to files by a one-off test, then copied here).
 fn golden(name: &str, abi: &str, mode: CompatMode) -> &'static str {
     let m = match mode {
         CompatMode::Hvcc => "hvcc",
