@@ -526,7 +526,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `block~ N [overlap]` in pd modes over `osc~` `phasor~` `noise~` `sig~`, binops, `sqrt~` `rsqrt~` `clip~` `expr~`, FFT family, `framp~`: N-64 delay | PASS |
 | A `set` into a sub-canvas `block~`, a float into a region binop's right inlet, only load time sends (`loadbang` `s` `r` `;`): as arguments | PASS |
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
-| The same with a GUI receiving on the `r` name (a host entry), two `r` of one name into one sink, or a `set` / bang into the `floatatom` | refused |
+| The same with a number box receiving the name the patch also sends to, under the default receive rule (a readout, I07L) | PASS |
+| The same with a GUI receive that is a host entry (`--host-receive-all`, named, an IEM GUI), two `r` into one sink, a `set` into the `floatatom` | refused |
+| `lrshift~` in a region (libpd / pdlang): Pd's shift over the canvas's block length, clamped to [-N, N]; at the root the shim runs the external | PASS |
 | A run-time float (host, number box, the canvas's control boxes) into a region binop's right inlet or `clip~`'s bounds: from the next run | PASS |
 | A message into another inlet of a region's signal object (`osc~`, `sig~`, a binop's left), a non-float | refused |
 | `line~` in a region (libpd / pdlang): Pd's ramp in runs of the canvas, `sr * overlap / (1000 N)` ticks a ms, stepped once a run | PASS |
