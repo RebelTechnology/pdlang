@@ -160,7 +160,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `>` `<` `==` `!=` `>=` `<=` | comparison | `full` | prints and sends exactly what hvcc does (native and wasm) |
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `float`/`f` `int`/`i` | storage, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | `static` | prints and sends exactly what hvcc does (native and wasm) |
-| `symbol` | symbol storage | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `symbol` | symbol storage (libpd / pdlang: a symbol value at load on the static schedule, with `pack s`, `$k`, `set`) | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `value`/`v` | shared named float | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `choice` | best of the stored templates for a list, Pd's extra C run by the shim as methods on the queue | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |

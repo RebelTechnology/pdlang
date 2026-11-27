@@ -145,7 +145,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `>` `<` `==` `!=` `>=` `<=` | comparison | full | trace | trace |
 | `sqrt` `abs` `exp` `log` `sin` `cos` `tan` `atan` `wrap` | unary math | subset | trace | trace |
 | `float`/`f` `int`/`i` | storage, also into signal objects (`sig~`, `osc~`, a `*~` inlet) | static | trace | trace |
-| `symbol` | symbol storage | subset | trace | trace |
+| `symbol` | symbol storage (libpd / pdlang: a symbol value at load on the static schedule, with `pack s`, `$k`, `set`) | subset | trace | trace |
 | `value`/`v` | shared named float | subset | pd only | pd only |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
 | `choice` | best of the stored templates for a list, Pd's extra C run by the shim as methods on the queue | subset | pd only | pd only |
