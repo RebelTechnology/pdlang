@@ -164,14 +164,17 @@ const SENDS_BLOWUP: &str = "control messages at compile time (a fan-out blow-up)
 pub(super) const PD_UNTIL_MAX_ROUNDS: usize = MAX_SENDS;
 /// A pd-mode `until`'s refusal of a message into its right inlet that is not a bang (Pd's `bang2` inlet posts
 /// "inlet: expected 'bang' but got ..." for it).
-pub(super) const PD_UNTIL_RIGHT_REFUSAL: &str = "a message other than a bang into the right inlet (Pd posts an inlet \
+pub(super) const PD_UNTIL_RIGHT_REFUSAL: &str =
+    "a message other than a bang into the right inlet (Pd posts an inlet \
      error) is not modelled by the static loadbang schedule";
 /// A pd-mode `until`'s refusal of a symbol, or a list holding one (Pd has no method for it: an error).
-pub(super) const PD_UNTIL_SYMBOL_REFUSAL: &str = "a symbol, or a list holding one (Pd posts \"no method\"), is not \
+pub(super) const PD_UNTIL_SYMBOL_REFUSAL: &str =
+    "a symbol, or a list holding one (Pd posts \"no method\"), is not \
      modelled by the static loadbang schedule";
 /// A pd-mode `until`'s refusal of a list of two or more floats (Pd's `obj_list` sends the rest into the right inlet,
 /// which posts an inlet error, then the first into the left).
-pub(super) const PD_UNTIL_LIST_REFUSAL: &str = "a list of two or more atoms (Pd sends the rest into the right \
+pub(super) const PD_UNTIL_LIST_REFUSAL: &str =
+    "a list of two or more atoms (Pd sends the rest into the right \
      inlet, which posts an inlet error) is not modelled by the static loadbang schedule";
 /// Upper bound on scheduled `del` dispatches (the init-time order selection is
 /// unrolled, O(D^2)).
@@ -1660,7 +1663,8 @@ impl<'a> Sim<'a> {
             self.if_k.insert(node, false);
             return Ok(());
         }
-        let atoms = pd_list_floats(msg).ok_or_else(|| refuse(PD_UNTIL_SYMBOL_REFUSAL.to_string()))?;
+        let atoms =
+            pd_list_floats(msg).ok_or_else(|| refuse(PD_UNTIL_SYMBOL_REFUSAL.to_string()))?;
         let count: f32 = match atoms.as_slice() {
             [] => -1.0,
             [MAtom::F(f)] if !f.is_finite() => {
@@ -1683,7 +1687,9 @@ impl<'a> Sim<'a> {
         self.if_k.insert(node, true);
         self.var_val.insert(node, count);
         let mut rounds = 0usize;
-        while self.if_k.get(&node) == Some(&true) && self.var_val.get(&node).is_some_and(|c| *c != 0.0) {
+        while self.if_k.get(&node) == Some(&true)
+            && self.var_val.get(&node).is_some_and(|c| *c != 0.0)
+        {
             if rounds == PD_UNTIL_MAX_ROUNDS {
                 return Err(refuse(format!(
                     "a bang whose loop no bang into the right inlet stops within {} rounds is not supported by \
