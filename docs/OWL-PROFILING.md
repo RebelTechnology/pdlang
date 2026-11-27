@@ -838,3 +838,144 @@ passing `-mcpu=cortex-m7` for `PLATFORM=OWL3`: the 15 patches of the table (Wave
 Lich_Margot_Chorus, Cloud_Delay, Jet_Engine, PD_Phaser, ACID_Groovebox, Flanjoe, Kick_Drum, messydelay, MonoLooper,
 GlitchyMonoLooper, PD_Sampler_Looper_tutorial, Desktop_Sampler, Fascination_III), CPU % in hvcc and pdlang mode, and
 the audio of Wavefolder and Granular_Delay (the largest drops) against the M4F build when the USB capture works.
+
+## 14. The per-sample loop census (static, pdlang `d2dfc976`, `-mcpu=cortex-m7`)
+
+What each signal kernel's per-sample loop holds on `--target=thumbv7em-none-eabihf -mcpu=cortex-m7 -O2`, and which of
+it only matters at a tick start, a tick end or a message. It scopes the code motion of the operator's 2026-11-27
+request (issue 763735ec: line~'s step into the run header, the pd filters' tick-end flush and tick counter out of the
+loop, tabplay~ / tabwrite~'s message decoding at delivery, 32-bit sample counters). Static counts only: the device
+figures quoted beside them are the operator's (OWL Genius, pdlang 669738c2, D16), not re-measured here.
+
+### 14.1 Method
+
+- Probes: `harness/testdata/loop-census/plc_*.pd`, written by its `gen_probes.py` (one kernel each, its signal inputs
+  from `adc~`, its control inlets from an idle `[r pin]`, a ramping `line~`, a message-set `tabplay~`, an idle
+  `tabwrite~`); `plc_base` is the `adc~ -> dac~` pass-through every loop also holds. 27 probes: the operator's list
+  (osc~ with a signal frequency and constant, line~, vd~, tabread4~, the pd filters, mtof~, biquad~, snapshot~,
+  tabosc4~, vcf~, tabplay~, tabwrite~) plus every other kernel a grep of the lowering finds with a tick counter, a
+  tick-position test or a 64-bit conversion (slop~, delread4~, phasor~ with a signal input, env~, threshold~), and
+  delread~, tabread~, samphold~, noise~ as controls. Not covered: `vline~` (this form is refused in every mode:
+  docs/FORMS.md), `slop~` in hvcc mode (unsupported).
+- Builds: `pdlang -S -emit-llvm` and `pdlang -S`, both `-O2 --host-receive-all` (an `[r pin]` stays a live input, as
+  an OWL parameter does), in six specs: each mode at the default precision and with the device flags `-fmath=host
+  -fprecision=single`. The device specs are the tables' columns; the default precision differs only for vd~ /
+  delread4~ (libpd 91/106 per sample against 86/101), env~ (+2), mtof~ (+2, a double `exp`) and tabosc4~ (asm 76
+  against 81).
+- Counting (`harness/loop_census.py`; self-test `harness/test_aeabi_census.py`): the sample loop is the IR's natural
+  loop headed by the lowering's `i.body`, less any loop nested in it; per sample = its instructions / its unroll
+  factor (the induction's step: hvcc mode unrolls a loop with no queue 4 times, a remainder loop is not counted). The
+  count is static: each instruction once, whichever branch a sample takes; in brackets in 14.2, those on every
+  iteration (blocks that dominate the latch), the rest sitting behind a once-per-tick branch. Each IR value gets a
+  class from its name (the kernel's own values, the I/O, the loop control, the `ctl_now` sample clock, the queue).
+  The asm count is pdlang's own `-S` text: its loops come from its control-flow graph and are named through llc,
+  which writes the same IR as verbose assembly whose block comments carry the IR names; the loops are matched by
+  order and depth (`map=ok` on all 160 builds; llc's registers differ from pdlang's, so only its loop names are
+  used).
+- The flagged kinds per sample: IR `fdiv`, `fptosi` / `fptoui` to i64, i64 `add` / `sub`, `select`, compares, tick
+  tests (`icmp eq|ne i32 %x, 63|64`, `and i32 %x, 63`), state and I/O loads / stores, tick-counter stores, calls; asm
+  `vdiv`, `__aeabi_f2lz`, `__aeabi_uldivmod`, `adc` / `sbc` (the high halves of an i64 add, sub or compare), `vsel`,
+  IT blocks, `vmrs`, loads, stores, calls; `fn_uldivmod` counts the division anywhere in the process function.
+
+### 14.2 Instructions per sample (IR / asm; every iteration in brackets; device flags)
+
+| probe | hvcc mode | libpd mode | pdlang mode | operator, cycles/block hvcc -> pdlang |
+|---|---|---|---|---|
+| base (adc~ -> dac~) | 9.75/9 | 9.75/9 | 9.75/9 | baseline (noise~ -> dac~ 4,044) |
+| osc~ signal freq | 27.75/28 | 73.5/76.5 | 73.5/76.5 | +8,712 |
+| osc~ 440 | 23.75/23 | 46/47.5 | 21.75/20 | faster in pdlang mode |
+| phasor~ signal freq | 21/20 | 39/44 | 39/44 | - |
+| tabosc4~ signal freq | 45/60.5 | 80/81 | 80/81 | faster in pdlang mode |
+| noise~ | 12.75/13 | 15.75/15 | 15.75/15 | - |
+| line~ ramping | 39/32 (31/29) | 64/70 | 64/69 | +5,138 |
+| vd~ | 45/58 | 86/101 | 86/101 | +4,747 |
+| delread4~ | 45/58 | 86/101 | 86/101 | (vd~'s kernel) |
+| delread~ 10 | 24/23 | 24/23 | 24/23 | - |
+| tabread4~ | 33.5/43 | 46.5/45 | 46.5/45 | +3,450 |
+| tabread~ | 18.75/23 | 17.75/19 | 17.75/19 | - |
+| tabplay~ (message-set) | 80/140 (72/132) | 57/115 | 57/117 | ~23,000 above baseline, every mode |
+| tabwrite~ (idle) | 53/56 (45/51) | 53/58 (52/56) | 53/58 (52/56) | hvcc mode ~+8,000 |
+| lop~ | 38/30 (30/27) | 34/33 | 34/33 | +2,003 |
+| hip~ | 42/33 (34/30) | 38/38 | 38/38 | +3,420 |
+| bp~ | 27.5/22 | 39.5/38 | 39.5/38 | +1,648 |
+| rpole~ | 13.75/12 | 33/32 | 33/32 | +1,366 |
+| cpole~ | 20/19 | 49/45 | 49/45 | +3,450 |
+| slop~ | refused | 44/45 | 44/45 | - |
+| biquad~ | 27.5/22 | 37/30 | 37/30 | +486 |
+| vcf~ | 63/52 (55/49) | 164/241 (99/84) | 164/243 (99/85) | faster in pdlang mode |
+| mtof~ | 16/15 | 20/21 | 20/21 | +1,705 |
+| samphold~ | 16/16 | 16/16 | 16/16 | - |
+| snapshot~ | 41/42 (23/26) | 20/19 | 20/19 | faster in pdlang mode |
+| env~ | 57/86 (30/39) | 65/67 (21/20) | 64/67 (21/20) | - |
+| threshold~ | 86/118 (51/64) | 78/78 (18/17) | 78/81 (18/17) | - |
+
+hvcc mode's loop is unrolled 4 times in a patch with no queue (a quarter of the loop control per sample); a patch
+with a `[r pin]` (line~, lop~, hip~, snapshot~, tabplay~, tabwrite~, vcf~, env~, threshold~) tests the queue every
+sample in hvcc mode and is not unrolled. The faster-in-pdlang-mode rows are consistent with these counts except
+vcf~ and tabosc4~, whose larger static loops hold branches (vcf~ runs 99 of its 164 IR instructions on every
+iteration; its exactness path sits behind a branch).
+
+### 14.3 Each flagged group, classified (pdlang mode; libpd mode the same unless said)
+
+Classes: **sample** (needed per sample), **tick start**, **tick end**, **message** (decoding a message value every
+sample), **64-bit counter**, **aliasing** (a reload or store of the kernel's own state each sample only because the
+ctx pointer is not `noalias`: d23f922f step 2, task `noalias`, may remove the load / store, never the test, select
+or conversion). The move column names the request's point (1 tick start into the run header, 2 tick end at the run
+end, 3 message decoding at delivery, 4 32-bit counters).
+
+| kernel | per sample (pdlang mode) | class | IR that shows it | move |
+|---|---|---|---|---|
+| every pd-mode run loop (a queue patch or a kernel with a tick counter; 1 per sample there, 0.25-0.5 in an unrolled loop) | i64 induction add + compare: 2 `adc`/`sbc` | 64-bit counter | `%i.next = add i64 %i.1, 1`, `%blk.more = icmp ult i64 %i.next, %blk.jend.v` | 4: an i32 induction (a run is at most 64 samples) |
+| every queue patch, every mode | sample clock: 1 load, 1 add, 1 store | aliasing + counter | `%ctl_now.v = load i32, ptr %ctx`, `%ctl_now.next = add i32 %ctl_now.v, 1`, `store i32 %ctl_now.next` | 4: the run's start plus the loop index |
+| hvcc mode, every queue patch | queue due test: 1 load, 1 compare, 1 branch | message | `%q.min = load i32 ..`, `%q.due.not = icmp ugt i32 %q.min, %ctl_now.v` | hvcc-mode block processing (96433773) |
+| lop~, hip~, rpole~, slop~ (bp~, cpole~: 1 counter, 2 flushes) | tick counter: load, add, `icmp eq 64`, select, store | tick end (the counter itself: aliasing) | `%pdlop_n1 = add i32 %pdlop_n, 1`, `%pdlop_end = icmp eq i32 %pdlop_n1, 64`, `%pdlop_n2 = select ..`, `store i32 %pdlop_n2` | 2: the counter from the run's tick offset |
+| the same | PD_BIGORSMALL flush: `lshr`, `xor`, `and`, `icmp`, `and`, select, store | tick end | `%pdlop_fl1 = and i1 %pdlop_end, %pdlop_big`, `%pdlop_st = select i1 %pdlop_fl1, float 0.0, float %pdlop_y` | 2: flush once at a run that ends the tick |
+| the same | the state reload / store (`pdlop_last`) | aliasing | `%pdlop_last = load float, ptr %ctx` | d23f922f step 2 |
+| hip~ | `coef < 1` test and 2 selects | message (Pd's sighip_perform tests it once per block) | `%2 = fcmp olt float %pdhip_coef, 1.0`, `%pdhip_out = select i1 %2, ..` | 3: decide per run |
+| osc~ signal freq | tick counter + phase renormalisation: `icmp eq 64`, 3 selects, 3 stores (`hi`, `lo`, `cnt`) | tick end | `%pdosc_wrap = icmp eq i32 %pdosc_cnt1, 64`, `%pdosc_lo_out = select i1 %pdosc_wrap, i32 0, ..` | 2 |
+| osc~ signal freq | the rest (63 IR): Pd's double phase in integers | sample | `%pdoss_*`, `%pdosc_*` | out of scope (B127 / B123, 72542b69) |
+| osc~ 440 | none in pdlang mode (its 1-word constant path); libpd mode keeps the 2-word path's tick counter (2 stores) | - / tick end | `%pdosc_cnt_out` (libpd) | 2 (libpd mode) |
+| tabosc4~, vcf~ | a tick counter: `icmp eq 64`, select, store | tick end | `st_tick` 1 in classes / sites | 2 |
+| phasor~ signal freq | step rounding (`pd_step_*`: 3 compares, 3 selects) | sample | `%pd_step_ro = select ..` | none (Pd's double phase) |
+| line~ ramping | the step `(target - value) / ticks`: `fsub`, `sitofp`, `fdiv` (`vdiv`), `fmul`, 3 selects | tick start | `%qpdln_bin = fdiv float %qpdln_d, %qpdln_rf`, `%qpdln_inc = select i1 %qpdln_ret, float %qpdln_iin, ..` | 1: the inner loop `value += inc` |
+| line~ ramping | the tick-start flush and snap (`qpdln_flush`, `qpdln_snap`), `at0` tests, the kernel's 7 state loads and 6 stores | tick start (+ aliasing) | `%qpdln_at0 = icmp eq i32 %qpdln_lo, 0`, `%qpdln_v2 = select i1 %qpdln_snap, ..` | 1 |
+| line~ ramping | the tick-end update (`at63`, `qpdln_vb = fadd`, select, the counter `tl2`) | tick end | `%qpdln_upd = and i1 %qpdln_at63, %qpdln_has`, `%qpdln_v3 = select i1 %qpdln_upd, ..` | 2 |
+| line~ ramping | `f += inc`, the output select | sample | `%qpdln_f1 = fadd float %qpdln_f, %qpdln_inc` | keep |
+| vd~ / delread4~ | the tick position `63 - tick` as a float, the per-object tick counter (`and 63`, store) | tick start (a counter) | `%pdvd0_fni = sub i32 63, %pdvd_tick.v`, `%pdvd0_fnf = sitofp ..`, `%pdvd_tick.w = and i32 %pdvd_tick.n, 63`, `store i32 %pdvd_tick.w` | 1: start `fn` at the run's offset, decrement it |
+| vd~ / delread4~ | the clamp, index wrap and 4-point read (11 selects) | sample (Pd's sigvd_perform) | `%pdvd0_d1 = select ..`, `%pdvd0_cix = select i1 %pdvd0_cist.not, ..` | keep |
+| vd~, osc~ | no `fptosi .. to i64` in the loop at d2dfc976 (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the operator's i64 rows are not reproduced here |
+| tabread4~ | the index clamp (2 compares, 4 selects) and the saturating conversion's range test | sample (Pd's own clamp, tabread4_tilde_perform) | `%tr4_lo = icmp slt i32 %tr4_cvt, 1`, `%tr4_frac = select i1 %tr4_lo, float 0.0, ..` | none: no tick or message work found |
+| tabplay~ (every mode) | the play message decoded every sample: flag tests, 2 range tests, 2 `fptosi float .. to i64` (`__aeabi_f2lz`), `smax`, `umin`, an i64 add, 5 selects, the flag cleared (`store float 0.0`) | message | `%tabp0_s_i = fptosi float %tabp0_on to i64`, `%tabp0_l_i = fptosi float %tabp0_len to i64`, `store float 0.0, ptr %sunkaddr27` | 3: convert at delivery, keep i32 phase / limit |
+| tabplay~ | bounds test, read, phase step (`tp_*`) | sample | `%tp_on = and i1 %tp_nn, %tp_lt` | keep |
+| tabwrite~ (pd modes) | the start / stop message decoded every sample (`tabw0_st`, `tabw0_sp`, `tabw0_pos`, 3 selects, the flag cleared) and a tick counter (`tabw0_k`, `== 63`) | message; tick end | `%tabw0_ph1 = select i1 %tabw0_st, ..`, `%tabw0_last = icmp eq i32 %tabw0_k, 63` | 3; 2 |
+| tabwrite~ (hvcc mode) | the command decoded and the idle position compared and stored every sample | message | `%hvtabw0_rec = fcmp olt float %hvtabw0_h1, ..`, `store float %hvtabw0_h2, ptr %ctx` | 3: decide once per run |
+| snapshot~ | the tick's first sample kept: tick test, select, store | tick start (Pd's snapshot_tilde_perform keeps `in[0]` of each block) | `%snap.last.i = icmp eq i32 %snap.low.i, 0`, `%snap.nv.i = select ..` | 1: store once in a run that starts the tick |
+| env~ | the tick-end test every sample; the analysis behind it (not on every iteration) | tick end | `%last.i = icmp eq i32 %low.i, 63` | 2: test once per run |
+| threshold~ | the tick-start test every sample; behind it a constant recomputed each tick | tick start | `%isfirst.i = icmp eq i32 %lo6.i, 0`; `%mspt.i = fdiv float 6.4e4, %thr.sr.i` | 1; the `fdiv` to init |
+| biquad~ | Pd's per-sample denormal test | sample (Pd's own rule) | `%pdbq_big = icmp eq i32 %pdbq_bm, 0` | keep |
+| mtof~ | the range tests and an `expf` call | sample | `%expf = tail call float @pdlang_expf(float %pdsa_m)` | keep |
+| run header (pdlang mode, a queue patch) | `__aeabi_uldivmod` 1-3 per run, 0 in the sample loop (libpd and hvcc mode: 0) | per run | `fn_uldivmod` | 4: the clock's sample count carried alongside |
+
+### 14.4 The static checks of 763735ec, and their counts today
+
+Each is a column of `census.tsv` (per sample, device specs; the same at the default precision):
+
+| check | column (probe) | hvcc / libpd / pdlang today |
+|---|---|---|
+| no `vdiv` in line~'s inner loop | `a_vdiv` (IR `fdiv`) of `plc_lineramp` | 0 / 1 / 1 |
+| no `__aeabi_f2lz` in tabplay~'s loop | `a_f2lz` (IR `fpto64`) of `plc_tabplay` | 2 / 2 / 2 |
+| no per-sample tick-counter store in the pd filters | `st_tick` of `plc_lop`, `plc_hip`, `plc_bp`, `plc_rpole`, `plc_cpole`, `plc_slop` | 0 / 1 / 1 each (`tick`: 1 each) |
+| no adds / adc sample counter in a per-sample loop | `a_adc` (IR `i64add` of class loop) of every run-loop probe, e.g. `plc_lop` | 2 / 2 / 2 (0.25 in hvcc mode's unrolled `plc_base`) |
+| no `__aeabi_uldivmod` in a per-sample loop | `a_uldivmod`; `fn_uldivmod` for the whole function | 0 everywhere; `fn_uldivmod` 0 / 0 / 1 (`plc_lop`) |
+
+The pd filters' counter store may go with task `noalias` alone (LLVM promotes the counter to a register once the ctx
+does not alias the channels): `st_tick` then reads 0 while `tick` still reads 1; the check is met only when both do.
+vcf~, tabosc4~, osc~, vd~, delread4~, tabwrite~ also carry a tick counter (`st_tick` 1-2): point 2 covers them.
+
+To re-run (a release `pdlang`, in the image for `llc`):
+
+    ci/container.sh run python3 harness/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/loop-census --jobs 8
+    python3 harness/loop_census.py --summary $SCRATCH_DIR/loop-census
+
+`census.tsv` holds the per-sample columns, `classes.tsv` the same per class, `sites.tsv` every flagged IR line
+(with `every` = y when it runs on every iteration).
