@@ -156,26 +156,19 @@ fn table_object_beside_a_sub_patch_delay_line_stays_refused_in_hvcc_mode() {
     );
 }
 
-/// The same with a `tabwrite~` at the root (a signal table writer): the pd modes refuse with Pd's order not modelled.
+/// The same with a `tabwrite~` at the root (a signal table writer) fed by the sub-patch's delay read: the pd modes
+/// build it in Pd's order (renders: `lower/delay/tabwrite_order_tests.rs`), hvcc mode keeps the refusal above.
 #[test]
-fn table_writer_beside_a_sub_patch_delay_line_stays_refused() {
+fn table_writer_beside_a_sub_patch_delay_line_builds_in_the_pd_modes() {
     let t = format!(
         "#N canvas 0 0 450 300 10;\n#X obj 10 10 phasor~ 50;\n{SUB_LINE}#X obj 10 70 tabwrite~ tb;\n\
          #X obj 10 100 table tb 64;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 1 0 4 0;\n"
     );
     for mode in PD_MODES {
-        let e = build(&loaded(&t, mode)).expect_err("refused");
-        assert!(
-            e.contains(
-                "tabwrite~ (node 2): under -fcompat=libpd or pdlang, a patch with a delay line inside a signal \
-                 sub-patch AND a signal object that writes a table is not lowered: their relative order in Pd's DSP \
-                 sort is not modelled"
-            ),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        if let Err(e) = build(&loaded(&t, mode)) {
+            panic!("{:?}: {}", mode, e);
+        }
     }
 }
 
