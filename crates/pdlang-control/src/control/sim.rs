@@ -698,13 +698,19 @@ impl<'a> Sim<'a> {
         let k = n.args.len();
         match pd_route_types(&n.args, msg).map_err(|e| cerr(n, e))? {
             PdRoute::Nothing => Ok(()),
-            PdRoute::RunTimeSel => Err(cerr(n, "a run-time selector on the static schedule (internal)")),
+            PdRoute::RunTimeSel => Err(cerr(
+                n,
+                "a run-time selector on the static schedule (internal)",
+            )),
             PdRoute::Out(i, m) if i == k => self.emit(node, k, &m, cur, ops, depth),
             PdRoute::Out(i, m) => {
                 let dsts = self.out.get(&(node, i)).cloned().unwrap_or_default();
                 for (d, _) in dsts {
                     if self.node(d)?.name != HV_SLICE {
-                        return Err(cerr(n, "a `route` case outlet without its `__slice` (internal)"));
+                        return Err(cerr(
+                            n,
+                            "a `route` case outlet without its `__slice` (internal)",
+                        ));
                     }
                     self.emit(d, 0, &m, cur, ops, depth + 1)?;
                 }
@@ -2369,6 +2375,12 @@ mod simlist_cycle293_tests;
 #[cfg(test)]
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
+
+/// Pd's `route` with symbol arguments in the pd modes (by type and selector) on the static schedule and the
+/// run-time queue, against libpd's trace; hvcc mode keeps hvcc's `__switchcase`.
+#[cfg(test)]
+#[path = "routetype_tests.rs"]
+mod routetype_tests;
 
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
