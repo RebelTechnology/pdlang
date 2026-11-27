@@ -2155,6 +2155,11 @@ vanobj_pd () {
 #   p323  I05L's fft-analysis without its gain (the same fftprobes dir): two `tabreceive~` windows around `rfft~ ->
 #         rifft~` in a region whose Hann `tabwrite~` (a sub-canvas created after it) Pd runs first, at `block~` 1024 4,
 #         512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2 and 2048 2
+#   p337  a delay line a cut tick writes in its first segment (lower/unit.rs `plan_lines`), beside a `vd~` that reads
+#         the tick's own samples there: a `block~ 1` resonator recorded by an early `tabwrite~` read by a `block~ 128`
+#         region and at the root, a root `vd~` sorted after its writer into a region and into a transform, `block~ 1` /
+#         `2` / `4` resonators into a region or a transform (one created in the reverse order), a line with two `vd~`s
+#         in a `block~ 1` canvas and at the root on both sides of its writer
 BLOCKUNIT_PD_PROBES="${BLOCKUNIT_PD_PROBES:-$HARNESS/testdata/blockunit-cycle243/probes $HARNESS/testdata/blockunit-cycle277/probes $HARNESS/testdata/blockunit-cycle278/probes $HARNESS/testdata/blockunit-cycle279/probes $HARNESS/testdata/blockunit-cycle280/probes $HARNESS/testdata/regionctl-cycle295/fftprobes}"
 BLOCKUNIT_PD_BASELINES="${BLOCKUNIT_PD_BASELINES:-$HARNESS/baselines}"
 BLOCKUNIT_PD_BAR="${BLOCKUNIT_PD_BAR:-120}"
