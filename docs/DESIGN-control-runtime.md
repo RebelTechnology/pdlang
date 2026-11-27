@@ -470,7 +470,10 @@ refused; it is measured for twenty-one, which are lifted:
   its `__slice` (the message is already Pd's outlet's); a float argument of such a box is the empty symbol and matches
   nothing. A `pointer` case matches no message (pdlang has no pointer atom); a `float` message with a symbol argument and a
   `pointer` message are refused by name (Pd posts "bad arguments"). A run-time selector on the queue is `route_anything` at run
-  time (`QSim::sel_id`). A `route` whose first argument is a float keeps the float rules above, and hvcc mode keeps hvcc's
+  time (`QSim::sel_id`). The rule holds for every symbol `route`, a plain-selector one (`route set`) and those of the
+  expansions (`change`'s `route bang set`, `until`'s `route bang`): a run-time float into one is routed by its type at
+  compile time, where hvcc's switchcase compares its bits with each case's hash at run time (the same output but for a
+  float whose bits are a hash). A `route` whose first argument is a float keeps the float rules above, and hvcc mode keeps hvcc's
   `__switchcase` (a hash of element 0, or of element 1 after `symbol`; `route float ...` wraps a lone float). Probes p341
   (`harness/testdata/switch-cycle155`, `vanobj-pd`: inf and line-exact in both pd modes, the static schedule and the queue);
   unit tests `routetype_tests.rs`.
