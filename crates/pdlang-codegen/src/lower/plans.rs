@@ -771,6 +771,7 @@ impl FmaPlan {
                 }
             },
             Signal::Fma(key, a, b, c) => Signal::Fma(key, bx(a)?, br(b)?, br(c)?),
+            Signal::PdClip(ni, x, lo, hi) => Signal::PdClip(ni, bx(x)?, br(lo)?, br(hi)?),
             Signal::Sub(ni, l, r) => Signal::Sub(ni, bx(l)?, br(r)?),
             Signal::Div(ni, l, r) => Signal::Div(ni, bx(l)?, br(r)?),
             Signal::Max(ni, l, r) => Signal::Max(ni, bx(l)?, br(r)?),

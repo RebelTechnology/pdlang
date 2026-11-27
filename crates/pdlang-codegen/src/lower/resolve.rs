@@ -1176,6 +1176,11 @@ fn resolve_binop(
 /// that float looks like to the walk). A symbol no box can spell, so a user's own argument never matches it.
 pub(super) const PD_LOG_MSG_BASE: &str = "@pd log~ msgbase";
 
+/// The argument the pd-mode `expand_clip_controls` (`pdlang-control`'s `desugar.rs`, which spells the same text) gives a
+/// `clip~` bound whose floats it re-points into a message-driven `sig~` on that bound's inlet: the bound is that
+/// `sig~`'s value cell. A symbol no box can spell, so a user's own argument (refused as not a number) never matches it.
+pub(super) const PD_CLIP_CELL: &str = "@pd clip~ cell";
+
 /// libpd / pdlang mode: the front-end rewrite that gives every `log~` the shape [`resolve_log`] reads (hvcc mode and a
 /// patch without `log~` are returned unchanged).
 /// * An argument makes the box Pd's scalar class (`log_tilde_new`, `argc != 0`) with `atom_getfloatarg` of the first
@@ -1988,20 +1993,26 @@ fn resolve_range(
             // i.e. clip(x, lo, hi) = max(min(x, hi), lo) — `min~` (UPPER) is applied
             // FIRST, `max~` (LOWER) second. VERIFIED against the real patch (C1):
             // this differs from min(max(x,lo),hi) exactly when lo > hi, where hvcc
-            // yields `lo`; we match hvcc's nesting, not the textbook one.
+            // yields `lo`; hvcc mode matches hvcc's nesting, not the textbook one. The
+            // pd modes build the nest only for constant bounds with lo <= hi, and
+            // Pd's own `CLIP_DO` (`Signal::PdClip`) otherwise (below).
             //
             // Only the hardcoded clip~ expansion — NO general sub-canvas /
             // abstraction / $N / inlet-outlet loader (D40 scope guard).
             //
-            // hvcc's clip~ also has two CONTROL inlets (1 = lower, 2 = upper) that
-            // retune the bounds at runtime. Control-rate messages are out of this
-            // slice's scope, so a connection into them is an honest hard error
-            // (C6), never silently ignored.
-            if let Some(e) = patch
-                .edges
-                .iter()
-                .find(|e| e.dst_node == src.index && e.dst_inlet >= 1)
-            {
+            // The two CONTROL inlets (1 = lower, 2 = upper) retune the bounds at run time. The front end rewrites the
+            // shape it can drive (`expand_clip_controls`): in hvcc mode into the `min~` / `max~` pair, in the pd modes
+            // into a message-driven `sig~` per bound whose argument here is [`PD_CLIP_CELL`]. Any other connection
+            // into them (a signal, a message the rewrite left) is an honest hard error (C6), never silently ignored.
+            let pd = patch.compat.follows_pd();
+            let cell = |i: usize| {
+                pd && matches!(src.args.get(i), Some(pdparse::Arg::Sym(s)) if s == PD_CLIP_CELL)
+            };
+            if let Some(e) = patch.edges.iter().find(|e| {
+                e.dst_node == src.index
+                    && e.dst_inlet >= 1
+                    && !(e.dst_inlet <= 2 && cell(e.dst_inlet - 1))
+            }) {
                 return Err(format!(
                     "clip~ (node {}) control inlet {} is connected (from node {}); runtime \
                      bound changes are out of the signal-graph scope",
@@ -2021,19 +2032,18 @@ fn resolve_range(
                 }
             };
             // Vanilla Pd's `clip~` takes both bounds from `A_DEFFLOAT` arguments, so a missing one is 0 (`src/d_math.c:26`,
-            // `clip_new`): the pd modes follow it, hvcc's abstraction has the upper default 1.
-            let pd = patch.compat.follows_pd();
-            let lo = bound(0, 0.0, "lower ($1)")?;
-            let hi = bound(1, if pd { 0.0 } else { 1.0 }, "upper ($2)")?;
-            // Pd's `x < lo ? lo : x > hi ? hi : x` is the min / max nest below only while `lo <= hi`; above it, a sample
-            // at or over `lo` gives `hi`, which the nest does not.
-            if pd && lo > hi {
-                return Err(format!(
-                    "clip~ (node {}) with its lower bound {} above its upper bound {} is not built in this mode (Pd gives \
-                     the lower bound below it and the upper one at or above it, which is not the min / max pair)",
-                    src.index, lo, hi
-                ));
-            }
+            // `clip_new`): the pd modes follow it, hvcc's abstraction has the upper default 1. A bound whose argument
+            // is [`PD_CLIP_CELL`] is the value cell of the `sig~` on its inlet.
+            let lo = if cell(0) {
+                0.0
+            } else {
+                bound(0, 0.0, "lower ($1)")?
+            };
+            let hi = if cell(1) {
+                0.0
+            } else {
+                bound(1, if pd { 0.0 } else { 1.0 }, "upper ($2)")?
+            };
             let input = resolve_signal(
                 patch,
                 src.index,
@@ -2043,6 +2053,29 @@ fn resolve_range(
                 noises_order,
                 srp,
             )?;
+            // The pd modes: Pd's `CLIP_DO` (`Signal::PdClip`) when a bound is a value cell or the constant lower bound
+            // is above the upper one, where the nest below gives `lo` and Pd gives `hi` for a sample at or over `lo`.
+            // A constant `clip~` with `lo <= hi` keeps the nest, which has the same values there.
+            if pd && (cell(0) || cell(1) || lo > hi) {
+                let mut operand = |i: usize, v: f64| -> Result<BinRight, String> {
+                    if !cell(i) {
+                        return Ok(BinRight::Scalar(v));
+                    }
+                    let s = resolve_signal(
+                        patch,
+                        src.index,
+                        i + 1,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?;
+                    Ok(BinRight::Signal(Box::new(s)))
+                };
+                let l = operand(0, lo)?;
+                let h = operand(1, hi)?;
+                return Ok(Signal::PdClip(src.index, Box::new(input), l, h));
+            }
             // Inner `min~ $2` gets a SYNTHETIC memo key distinct from the clip~
             // node's own index (which the outer `max~ $1` — the clip~ output —
             // keeps), so eval_node's per-node cache holds the two expanded
@@ -3564,3 +3597,7 @@ mod slopsig_tests;
 #[cfg(test)]
 #[path = "lopsig_tests.rs"]
 mod lopsig_tests;
+
+/// libpd / pdlang mode `clip~` with its bounds in either order (`Signal::PdClip`, `expand_clip_controls`).
+#[cfg(test)]
+mod pdclip_tests;

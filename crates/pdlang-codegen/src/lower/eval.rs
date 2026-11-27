@@ -912,6 +912,41 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
+        Signal::PdClip(_, x, lo, hi) => {
+            // libpd's `clip_perform` (`-ffast-math`): `lo <= f ? (f < hi ? f : hi) : lo`, two ordered compares (a NaN
+            // input gives `lo`), no fast-math flag (C2).
+            let f = eval_node(
+                x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+            );
+            let operand = |r: &BinRight,
+                           cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>|
+             -> FloatValue<'ctx> {
+                match r {
+                    BinRight::Scalar(s) => f32t.const_float(*s),
+                    BinRight::Signal(rs) => eval_node(
+                        rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
+                        cache,
+                    ),
+                }
+            };
+            let l = operand(lo, cache);
+            let h = operand(hi, cache);
+            use inkwell::FloatPredicate as P;
+            let below_hi = builder
+                .build_float_compare(P::OLT, f, h, "pdclip_lt")
+                .unwrap();
+            let upper = builder
+                .build_select(below_hi, f, h, "pdclip_min")
+                .unwrap()
+                .into_float_value();
+            let at_lo = builder
+                .build_float_compare(P::OLE, l, f, "pdclip_ge")
+                .unwrap();
+            builder
+                .build_select(at_lo, upper, l, "pdclip")
+                .unwrap()
+                .into_float_value()
+        }
         Signal::Unary(_, op, input) => {
             // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
             // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math (C2).

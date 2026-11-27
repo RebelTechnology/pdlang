@@ -129,7 +129,7 @@ No corpus region takes a `set` into a `tabread4~`, a message into a stateful sig
 | form | ctx cells the region's kernel reads | writer | when (Pd's rule, 1(a)-(c)) |
 |---|---|---|---|
 | a float into a binop's scalar inlet (`*~ +~ -~ /~ max~ min~`) | the value cell of the message-driven `sig~` that `insert_binop_vars` (`crates/pdlang-control/src/control/desugar.rs:943`) puts in front of the inlet (`CtlRt::sigs`, `crates/pdlang-codegen/src/lower/rt.rs:806`, `:1121`) | the run-time queue's `QStmt::Store` (`control/queue.rs:208`); a load-only float: `loadfix` writes it in as the argument (`lower/unit/loadfix.rs:438`) | the tick start; every run at that tick or later reads it |
-| a float into `clip~`'s bounds | the same cells: `expand_clip_controls` (`desugar.rs:1128`) makes the `clip~` a `min~` / `max~` pair whose right inlets take the `sig~` cells | the same | the same |
+| a float into `clip~`'s bounds | the same cells: `expand_clip_controls` (`desugar.rs`) gives each such bound inlet a message-driven `sig~`, which Pd's `CLIP_DO` (`Signal::PdClip`) reads as that bound (section 6 Q2) | the same | the same |
 | a float into `tabread4~`'s onset (inlet 1) | a `sig~` value cell, as `tabosc_scalar_inlets` (`lower/build.rs:344`) gives `tabosc4~`'s frequency inlet (`tabread4_onset_inlets`, step 3) | the queue | the same |
 | `set` into `tabread4~` | the table-select cell of `pd_sigset_box` (`lower/eval/tabsig.rs:208`) | the queue | the same |
 | `line~` in the region | a pd-mode `line~`'s seven cells (`crates/pdlang-control/src/control/pdline.rs:5-9`) | the queue (target, ramp ticks); the kernel (value, inc, ticks left) | the message at the tick start; the ramp consumed and stepped at each run |
@@ -253,7 +253,7 @@ Definition of Done:
 canvas and no value cell carries it (`scalar_cell_inlet`: a binop's right inlet or `clip~`'s bounds, every edge into the
 inlet a message, the left inlet fed by signals, numeric arguments; `sends_non_float`: a message box other than one number
 or `$1`, a bang source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`); the canvas's control boxes build.
-`insert_binop_vars` and `expand_clip_controls` give the vars (and the `min~`) of a region's binops their canvas's next free
+`insert_binop_vars` and `expand_clip_controls` give the vars of a region's binops and `clip~` bounds their canvas's next free
 index (`desugar.rs` `region_canvases`, `next_in_canvas`); every other sub-patch keeps its numbering. The region's run seeds
 those vars' value cells into its memo (`region.rs` `seed_ctl`: the queue's words, or a static plan's cells), read once a
 sample, written only at the tick start. The new text of section 3 for a signal -> control object was not needed: none of
@@ -421,4 +421,14 @@ pair (`desugar.rs:1128`), which gives the lower bound for any input when `lo > h
 gives `hi` for an input at or above `lo`. No corpus case sets `lo > hi`. Options: (A) a
 probe and, if it differs, a pd-mode `clip~` cell pair in step 1; (B) a backlog item. Recommendation: B, unless step 1's
 rows show it. Measured at the root (a loadbang sends 0.5 into the lower bound, then -0.25 into the upper, over `osc~ 330`):
-0.01 dB vs libpd in both pd modes, as read; left to the backlog (step 1's rows keep `lo <= hi`).
+0.01 dB vs libpd in both pd modes, as read; left to the backlog (step 1's rows keep `lo <= hi`). *Decided* (A, with
+no corpus case): the pd modes lower Pd's `CLIP_DO` for a `clip~` whose bounds may be out of order, at the root and in a
+region. A bound that takes floats gets a message-driven `sig~` of its own (`expand_clip_controls`, the box's argument
+for that bound becomes the marker `@pd clip~ cell`), read at the block start as `clip_perform` reads `x_lo` / `x_hi`,
+and the box becomes `Signal::PdClip`: libpd's `-ffast-math` `clip_perform`, `lo <= f ? (f < hi ? f : hi) : lo`, two
+ordered compares and two selects (the same values as `CLIP_DO`, a NaN input giving `lo`). A constant `clip~` with
+`lo > hi` (and a bare `clip~ 0.25`, `[0.25, 0]`) is `Signal::PdClip` too; a constant one with `lo <= hi` keeps the
+`min~` / `max~` nest and its IR; hvcc mode keeps the nest and every refusal. Rows `harness/testdata/clipctl-cycle282/
+probes/p334*` (constant, one argument, equal bounds, loadbang floats in either order, a `metro` swap, host floats, a
+constant and a host-set `clip~` in a `block~ 256` region): inf and line-exact in both pd modes; the unit tests against
+a model of `CLIP_DO` are `lower/resolve/pdclip_tests.rs`.

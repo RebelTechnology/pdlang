@@ -435,6 +435,14 @@ pub(super) enum Signal {
     /// call (one rounding, = HV_SIMD_NONE `hv_fma_f` = `fmaf`), never a
     /// fast-math / `contract` flag (C2). Memoised under the ADD's key.
     Fma(usize, Box<Signal>, BinRight, BinRight),
+    /// libpd / pdlang mode: a vanilla `clip~` whose bounds may be in either order — `(node index, input, lower, upper)`,
+    /// each bound its creation argument or the value cell of the message-driven `sig~` that takes the floats sent to
+    /// its inlet. Pd's `clip_perform` is `CLIP_DO(f, lo, hi) = f < lo ? lo : f > hi ? hi : f` (`src/d_math.c` 38-39);
+    /// libpd's `-ffast-math` build of it computes `lo <= f ? (f < hi ? f : hi) : lo` (`minss` / `minps` under a
+    /// `comiss` / `cmpleps` mask), which this lowers to two ordered compares and two selects: the same value for every
+    /// input, a NaN input giving `lo`. While `lo <= hi` it equals the `max(min(f, hi), lo)` nest; above it, an input at
+    /// or over `lo` gives `hi`. A constant `clip~` with `lo <= hi` keeps that nest (`Max` over `Min`).
+    PdClip(usize, Box<Signal>, BinRight, BinRight),
     /// hvcc's SignalMath unary objects (cycle 27) — `(memo key, op, input)`.
     /// `abs~` / `exp~` / `q8_sqrt~` are pd2hv one-object abstractions
     /// (`libs/pd/abs~.pd:5` `pd @hv_obj __abs~f`, `exp~.pd:7` `__exp~f`,
@@ -916,7 +924,9 @@ impl Signal {
             | Signal::LogBin(_, l, r, _)
             | Signal::PdPow(_, l, r)
             | Signal::Cmp(_, _, l, r) => std::iter::once(&**l).chain(br(r)).collect(),
-            Signal::Fma(_, a, b, c) => std::iter::once(&**a).chain(br(b)).chain(br(c)).collect(),
+            Signal::Fma(_, a, b, c) | Signal::PdClip(_, a, b, c) => {
+                std::iter::once(&**a).chain(br(b)).chain(br(c)).collect()
+            }
             Signal::Atan2(_, a, b) | Signal::Samphold(_, _, a, b) => vec![&**a, &**b],
             Signal::BitNot(_, s)
             | Signal::Floor(_, s)
@@ -993,6 +1003,7 @@ impl Signal {
             Signal::VarRead(ni, _) => *ni,
             Signal::UnitOut(ni, port) => super::unit::unit_out_key(*ni, *port),
             Signal::Fma(ni, _, _, _) => *ni,
+            Signal::PdClip(ni, _, _, _) => *ni,
             Signal::Unary(ni, _, _) => *ni,
             Signal::SqrtPos(ni, _) => *ni,
             Signal::RSqrtRaw(ni, _) => *ni,

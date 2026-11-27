@@ -1175,8 +1175,10 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 95 (w1-ctlsig, BACKLOG B70, quotes `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS20-CS23): a `clip~` whose
-/// CONTROL inlets 1 (lower) / 2 (upper) take message edges is hvcc's libs/pd/clip~.pd taken literally:
+/// A `clip~` whose CONTROL inlets 1 (lower) / 2 (upper) take message edges. In libpd / pdlang mode each such inlet gets a
+/// message-driven `sig~` ([`pd_clip_cells`]) and the `clip~` stays, lowered as Pd's `CLIP_DO`, which takes its bounds in
+/// either order. In hvcc mode (quotes `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS20-CS23) it is
+/// hvcc's libs/pd/clip~.pd taken literally:
 /// `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~`, inlet 1 into the RIGHT inlet of the `max~`, inlet 2 into the right inlet of the
 /// `min~`, `$1` = lower (default 0), `$2` = upper (default 1). Each of the two binops then has a creation argument AND control
 /// messages in its right inlet (hv2ir's `fc`), which [`insert_binop_vars`] (run next) turns into a message-driven `sig~ <arg>`
@@ -1215,7 +1217,9 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
                 Some(a) => a.as_num().filter(|v| v.is_finite()),
             }
         };
-        let (Some(lo), Some(hi)) = (arg(0, 0.0), arg(1, 1.0)) else {
+        // Vanilla Pd's missing upper bound is 0 (`clip_new`'s `A_DEFFLOAT`), hvcc's abstraction's is 1.
+        let hi_default = if patch.compat.follows_pd() { 0.0 } else { 1.0 };
+        let (Some(lo), Some(hi)) = (arg(0, 0.0), arg(1, hi_default)) else {
             continue;
         };
         if any_other
@@ -1230,6 +1234,9 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
     }
     if todo.is_empty() {
         return patch.clone();
+    }
+    if patch.compat.follows_pd() {
+        return pd_clip_cells(patch, &todo);
     }
     let mut p = patch.clone();
     // The `min~` of a `clip~` inside a reblocked canvas (a region) is a member of that canvas: it takes the canvas's
@@ -1281,6 +1288,83 @@ pub fn expand_clip_controls(patch: &Patch) -> Patch {
             p.nesting.insert(min_idx, m);
         }
     }
+    p
+}
+
+/// The argument [`pd_clip_cells`] gives a `clip~` bound that a `sig~` carries; codegen's `resolve.rs` spells the same
+/// text (`PD_CLIP_CELL`) and reads the bound from that inlet. A symbol no box can spell.
+pub(crate) const PD_CLIP_CELL: &str = "@pd clip~ cell";
+
+/// libpd / pdlang mode, the `clip~`s [`expand_clip_controls`] selected (`(node, lower, upper)`, Pd's defaults 0 / 0): each
+/// bound inlet that takes control edges gets a message-driven `sig~ <bound>` (the queue writes the floats into its value
+/// cell, read at the block start as Pd's `clip_perform` reads `x_lo` / `x_hi`), wired into that inlet, its control edges
+/// re-pointed into the `sig~` in edge order (a symbol-led message box is dropped, as [`insert_binop_vars`] drops it for
+/// a binop's var), and the bound's argument becomes [`PD_CLIP_CELL`]. The `clip~` keeps its box, so the codegen lowers
+/// Pd's `CLIP_DO` with the cells as its bounds, in either order. A `sig~` takes the index [`insert_binop_vars`] would
+/// give a var of a binop in the same canvas.
+fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
+    let mut p = patch.clone();
+    let per_canvas = !patch.canvases.is_empty();
+    let regions = region_canvases(patch);
+    let mut first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let mut dead: Vec<usize> = Vec::new();
+    for &(clip, lo, hi) in todo {
+        let canvas = clip / crate::pdparse::SUB_BASE;
+        for (inlet, v) in [(1usize, lo), (2usize, hi)] {
+            let moved: Vec<Edge> = p
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == clip && e.dst_inlet == inlet)
+                .cloned()
+                .collect();
+            if moved.is_empty() {
+                continue;
+            }
+            let var = if (per_canvas && canvas == 0) || regions.contains(&canvas) {
+                next_in_canvas(&p, canvas, &mut first)
+            } else {
+                first += 1;
+                first - 1
+            };
+            p.nodes.push(Node {
+                index: var,
+                kind: NodeKind::Object,
+                name: "sig~".to_string(),
+                args: vec![Arg::Num(v)],
+                body: Vec::new(),
+            });
+            if let Some(n) = p.nodes.iter_mut().find(|n| n.index == clip) {
+                while n.args.len() < inlet {
+                    n.args.push(Arg::Num(0.0));
+                }
+                n.args[inlet - 1] = Arg::Sym(PD_CLIP_CELL.to_string());
+            }
+            p.edges
+                .retain(|e| !(e.dst_node == clip && e.dst_inlet == inlet));
+            p.edges.push(Edge {
+                src_node: var,
+                src_outlet: 0,
+                dst_node: clip,
+                dst_inlet: inlet,
+            });
+            for e in moved {
+                if patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
+                    dead.push(e.src_node);
+                    continue;
+                }
+                p.edges.push(Edge {
+                    src_node: e.src_node,
+                    src_outlet: e.src_outlet,
+                    dst_node: var,
+                    dst_inlet: 0,
+                });
+            }
+            if let Some(m) = patch.nesting.get(&clip).cloned() {
+                p.nesting.insert(var, m);
+            }
+        }
+    }
+    remove_dead_msgs(&mut p, dead);
     p
 }
 
