@@ -109,10 +109,9 @@ fn ctx_run(p: &Patch) -> (Layout, u64, Vec<u32>) {
         .expect("jit engine");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
-    let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+    let pr = crate::lower::abi::test_proc::PlanarProc::get(&ee).expect("process");
     let sz = unsafe { size.call() } as usize;
     let guard = 256usize;
     let mut buf = vec![0xA5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5_A5A5u128; (sz + guard) / 16];

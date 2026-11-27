@@ -36,11 +36,10 @@ fn jit(text: &str, mode: pdparse::CompatMode, ev: &[Ev], part: usize) -> Vec<f32
         .expect("jit");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     type SendFn = unsafe extern "C" fn(*mut u8, u32, f64, *const f32, i32) -> i32;
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
     let sendf = unsafe { ee.get_function::<SendFn>("pdlang_send_message") }.ok();
     let sz = unsafe { size.call() } as usize;
     let mut ctxbuf = vec![0u128; sz / 16 + 1];

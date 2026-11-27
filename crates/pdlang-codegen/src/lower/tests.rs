@@ -3354,10 +3354,9 @@ fn jit_ctx_render(m: &Module, bs: usize, nblk: usize, parts: &[usize]) -> Vec<f3
         .expect("jit engine");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
-    let proc_ = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).expect("process");
     let sz = unsafe { size.call() } as usize;
     assert!(
         sz > 0 && sz.is_multiple_of(16),
@@ -3596,9 +3595,8 @@ fn ctx_instances_independent_and_reinit_resets() {
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
-    let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.unwrap();
+    let pr = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
     let (n, blocks) = (32usize, 20usize);
     let mut a = vec![0u128; 5];
     let mut b = vec![!0u128; 5];
@@ -6210,11 +6208,10 @@ fn delay_jit_ctx(
         .expect("jit engine");
     type SizeFn = unsafe extern "C" fn() -> i32;
     type InitFn = unsafe extern "C" fn(*mut u8, f64);
-    type ProcFn = unsafe extern "C" fn(*mut u8, *mut f32, i32);
     let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.expect("size");
     let msr = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_max_sr") }.expect("max_sr");
     let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.expect("init");
-    let pr = unsafe { ee.get_function::<ProcFn>("pdlang_process") }.expect("process");
+    let pr = crate::lower::abi::test_proc::PlanarProc::get(&ee).expect("process");
     let sz = unsafe { size.call() } as usize;
     assert!(sz > 0 && sz.is_multiple_of(16));
     let guard = 256usize;
