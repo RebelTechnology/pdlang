@@ -1496,7 +1496,9 @@ const MINMAX: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj
                       #X connect 1 0 4 0;\n#X connect 2 0 4 1;\n#X connect 3 0 4 0;\n";
 
 /// `-ffast-math` / `-ffinite-math-only` with `-fcompat=hvcc`: `nnan` on every maxnum / minnum call of the
-/// optimised IR and the same IR otherwise; `-fno-fast-math` after it gives the default IR.
+/// optimised IR (scalar or vector: the host's sample loop vectorises), and, as lowered (`-O0`), the same IR
+/// otherwise (optimised, `nnan` may change the vectoriser's and unroller's choices); `-fno-fast-math` after it
+/// gives the default IR.
 #[test]
 fn fast_math_marks_minmax_nnan_in_hvcc_mode() {
     let d = Dir::new("fastmath");
@@ -1510,20 +1512,46 @@ fn fast_math_marks_minmax_nnan_in_hvcc_mode() {
     };
     let off = ir(&[]);
     let calls = |t: &str, pat: &str| t.lines().filter(|l| l.contains(pat)).count();
+    let minmax = |t: &str| calls(t, " @llvm.maxnum.") + calls(t, " @llvm.minnum.");
+    let minmax_calls = |t: &str| {
+        t.lines()
+            .filter(|l| {
+                l.contains("call ") && (l.contains("@llvm.maxnum.") || l.contains("@llvm.minnum."))
+            })
+            .count()
+    };
     assert_eq!(calls(&off, "nnan"), 0, "{}", off);
-    let minmax =
-        calls(&off, "call float @llvm.maxnum.f32(") + calls(&off, "call float @llvm.minnum.f32(");
-    assert!(minmax >= 4, "max~, min~, clip~: {} calls\n{}", minmax, off);
+    assert!(
+        minmax(&off) >= 4,
+        "max~, min~, clip~: {} calls\n{}",
+        minmax(&off),
+        off
+    );
+    let off0 = ir(&["-O0"]);
     for flag in ["-ffast-math", "-ffinite-math-only"] {
         let on = ir(&[flag]);
+        assert!(minmax_calls(&on) >= 4, "{}: {}", flag, on);
         assert_eq!(
-            calls(&on, "call nnan float @llvm.m"),
-            minmax,
+            calls(&on, "call nnan "),
+            minmax_calls(&on),
             "{}: {}",
             flag,
             on
         );
-        assert_eq!(on.replace("call nnan float", "call float"), off, "{}", flag);
+        let on0 = ir(&["-O0", flag]);
+        assert_eq!(
+            calls(&on0, "call nnan float @llvm.m"),
+            minmax_calls(&on0),
+            "{}: {}",
+            flag,
+            on0
+        );
+        assert_eq!(
+            on0.replace("call nnan float", "call float"),
+            off0,
+            "{}",
+            flag
+        );
     }
     assert_eq!(ir(&["-ffast-math", "-fno-fast-math"]), off);
     assert_eq!(ir(&["-ffinite-math-only", "-fno-finite-math-only"]), off);

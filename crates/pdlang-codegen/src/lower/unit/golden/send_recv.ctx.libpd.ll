@@ -51,7 +51,7 @@ declare float @llvm.copysign.f32(float, float) #0
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: write)
 declare void @llvm.memset.p0.i32(ptr writeonly captures(none), i8, i32, i1 immarg) #1
 
-define void @pdlang_process(ptr %ctx, ptr %out, i32 %n) {
+define void @pdlang_process(ptr noalias %ctx, ptr %out, i32 %n) {
 entry:
   %out.l.p = getelementptr inbounds ptr, ptr %out, i64 0
   %out.l = load ptr, ptr %out.l.p, align 4
@@ -61,7 +61,7 @@ entry:
   %srblk0_buf = getelementptr inbounds i8, ptr %ctx, i32 16
   %srblk_tick = getelementptr inbounds i8, ptr %ctx, i32 272
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 276
-  %osc0_inc.v = load i32, ptr %osc0_inc, align 4
+  %osc0_inc.v = load i32, ptr %osc0_inc, align 4, !alias.scope !0, !noalias !3
   %bs64 = zext i32 %n to i64
   %i = alloca i64, align 8
   store i64 0, ptr %i, align 4
@@ -73,21 +73,21 @@ i.check:                                          ; preds = %i.inc, %entry
   br i1 %i.lt, label %i.body, label %i.end
 
 i.body:                                           ; preds = %i.check
-  %srblk_tick.v = load i32, ptr %srblk_tick, align 4
+  %srblk_tick.v = load i32, ptr %srblk_tick, align 4, !alias.scope !0, !noalias !3
   %srblk0_p = getelementptr inbounds float, ptr %srblk0_buf, i32 %srblk_tick.v
-  %srblk0_rd = load float, ptr %srblk0_p, align 4
+  %srblk0_rd = load float, ptr %srblk0_p, align 4, !alias.scope !0, !noalias !3
   %dac_l = fadd float %srblk0_rd, 0.000000e+00
   %idx_l = add i64 0, %i.cur
   %gep = getelementptr float, ptr %out.l, i64 %idx_l
-  store float %dac_l, ptr %gep, align 4
+  store float %dac_l, ptr %gep, align 4, !alias.scope !3, !noalias !0
   %dac_r = fadd float %srblk0_rd, 0.000000e+00
   %gep1 = getelementptr float, ptr %out.r, i64 %idx_l
-  store float %dac_r, ptr %gep1, align 4
+  store float %dac_r, ptr %gep1, align 4, !alias.scope !3, !noalias !0
   %pdosc_slp = getelementptr inbounds i32, ptr %phase_l, i32 2
-  %pdosc_steplo.v = load i32, ptr %pdosc_slp, align 4
+  %pdosc_steplo.v = load i32, ptr %pdosc_slp, align 4, !alias.scope !0, !noalias !3
   %pdosc_lop = getelementptr inbounds i32, ptr %phase_l, i32 1
-  %pdosc_phase = load i32, ptr %phase_l, align 4
-  %pdosc_plo = load i32, ptr %pdosc_lop, align 4
+  %pdosc_phase = load i32, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  %pdosc_plo = load i32, ptr %pdosc_lop, align 4, !alias.scope !0, !noalias !3
   %pdosc_idx = lshr i32 %pdosc_phase, 21
   %pdosc_m = and i32 %pdosc_phase, 2097151
   %pdosc_ms = shl i32 %pdosc_m, 11
@@ -108,7 +108,7 @@ i.body:                                           ; preds = %i.check
   %pdosc_h1 = add i32 %pdosc_phase, %osc0_inc.v
   %pdosc_next = add i32 %pdosc_h1, %pdosc_carry
   %pdosc_cntp = getelementptr inbounds i32, ptr %phase_l, i32 3
-  %pdosc_cnt = load i32, ptr %pdosc_cntp, align 4
+  %pdosc_cnt = load i32, ptr %pdosc_cntp, align 4, !alias.scope !0, !noalias !3
   %pdosc_cnt1 = add i32 %pdosc_cnt, 1
   %pdosc_wrap = icmp eq i32 %pdosc_cnt1, 64
   %pdosc_gt = icmp ugt i32 %pdosc_lo2, 1024
@@ -121,9 +121,9 @@ i.body:                                           ; preds = %i.check
   %pdosc_hi_out = select i1 %pdosc_wrap, i32 %pdosc_rnd, i32 %pdosc_next
   %pdosc_lo_out = select i1 %pdosc_wrap, i32 0, i32 %pdosc_lo2
   %pdosc_cnt_out = select i1 %pdosc_wrap, i32 0, i32 %pdosc_cnt1
-  store i32 %pdosc_hi_out, ptr %phase_l, align 4
-  store i32 %pdosc_lo_out, ptr %pdosc_lop, align 4
-  store i32 %pdosc_cnt_out, ptr %pdosc_cntp, align 4
+  store i32 %pdosc_hi_out, ptr %phase_l, align 4, !alias.scope !0, !noalias !3
+  store i32 %pdosc_lo_out, ptr %pdosc_lop, align 4, !alias.scope !0, !noalias !3
+  store i32 %pdosc_cnt_out, ptr %pdosc_cntp, align 4, !alias.scope !0, !noalias !3
   %srblk0_bits = bitcast float %pdtab_out to i32
   %srblk0_bs = lshr i32 %srblk0_bits, 1
   %srblk0_bx = xor i32 %srblk0_bits, %srblk0_bs
@@ -131,10 +131,10 @@ i.body:                                           ; preds = %i.check
   %srblk0_big = icmp eq i32 %srblk0_bm, 0
   %srblk0_fl = select i1 %srblk0_big, float 0.000000e+00, float %pdtab_out
   %srblk0_wp = getelementptr inbounds float, ptr %srblk0_buf, i32 %srblk_tick.v
-  store float %srblk0_fl, ptr %srblk0_wp, align 4
+  store float %srblk0_fl, ptr %srblk0_wp, align 4, !alias.scope !0, !noalias !3
   %srblk_tick.n = add i32 %srblk_tick.v, 1
   %srblk_tick.w = and i32 %srblk_tick.n, 63
-  store i32 %srblk_tick.w, ptr %srblk_tick, align 4
+  store i32 %srblk_tick.w, ptr %srblk_tick, align 4, !alias.scope !0, !noalias !3
   br label %i.inc
 
 i.inc:                                            ; preds = %i.body
@@ -195,3 +195,9 @@ b:                                                ; preds = %fill
 
 attributes #0 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
 attributes #1 = { nocallback nofree nosync nounwind willreturn memory(argmem: write) }
+
+!0 = !{!1}
+!1 = !{!"pdlang_process.block0", !2}
+!2 = !{!"pdlang_process.ctx-abi"}
+!3 = !{!4}
+!4 = !{!"pdlang_process.audio", !2}

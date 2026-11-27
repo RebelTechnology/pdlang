@@ -2459,7 +2459,8 @@ pub(super) fn emit_ctx_process<'ctx>(
         v.as_instruction().unwrap().set_alignment(4).unwrap();
         v
     };
-    let out = OutBufs::Split(chan_ptr(out_arr, 0, "out.l"), chan_ptr(out_arr, 1, "out.r"));
+    let (out_l, out_r) = (chan_ptr(out_arr, 0, "out.l"), chan_ptr(out_arr, 1, "out.r"));
+    let out = OutBufs::Split(out_l, out_r);
     let inp: Vec<PointerValue> = inp_arr
         .map(|a| {
             (0..ni)
@@ -2467,6 +2468,10 @@ pub(super) fn emit_ctx_process<'ctx>(
                 .collect()
         })
         .unwrap_or_default();
+    let chans: Vec<PointerValue> = [out_l, out_r]
+        .into_iter()
+        .chain(inp.iter().copied())
+        .collect();
     // Each block's base: block 0 is `pctx` (the hot pointer = `blocks[0]`); block i > 0 is loaded once from
     // its hot pointer word (docs/DESIGN-memory.md 2.3), where `pdlang_init_blocks` stored `blocks[i]`.
     let ptr_words = st.block_ptr_words();
@@ -2817,6 +2822,7 @@ pub(super) fn emit_ctx_process<'ctx>(
         );
     }
     builder.build_return(None).unwrap();
+    mark_process_aliasing(ctx, pf, &block_base, &chans);
     // Order the block table by each block's estimated per-sample 4-byte accesses (docs/DESIGN-memory.md 2.2,
     // 3.1) and give each non-hot block its exposed index, then the layout is final.
     let mtab_read: Vec<String> = ctl
@@ -2991,6 +2997,128 @@ pub(super) fn emit_ctx_process<'ctx>(
     }
 }
 
+/// The ctx ABI's aliasing contract (docs/STATE-ABI.md "Aliasing"), told to LLVM on the process function `pf`, so
+/// state stays in registers across samples instead of being loaded and stored around every channel store:
+/// - `noalias` on its `ctx` parameter: what the function reaches through a pointer based on `ctx` (block 0's
+///   slots, the block pointer words) is reached through no other pointer during the call. A block base or a
+///   channel pointer is loaded from memory, so it is not based on `ctx`: no access through it changes block 0.
+/// - Scoped alias metadata, one domain per process function: a scope per state block (`block_base[b]`) and one
+///   for the audio channel buffers (`chans`, inputs and outputs alike: `in[c]` may be `out[k]`). Each load and
+///   store whose address derives (through `getelementptr`, `phi` and `select`) from exactly one block base, or
+///   only from channel pointers, gets its scope as `!alias.scope` and every other scope as `!noalias`. An access
+///   whose address may come from anything else (a pointer loaded from state, a global, an argument array) is
+///   left untagged, so it may alias everything, as before.
+///
+/// The scopes are named after the function's symbol (its `entry_sym` prefix included), so two patches' modules
+/// linked into one never share one. Code inlined into `pf` later (the queue functions) carries no scope and
+/// stays conservative. No value changes: only what LLVM may assume about memory.
+fn mark_process_aliasing<'ctx>(
+    ctx: &'ctx Context,
+    pf: FunctionValue<'ctx>,
+    block_base: &[PointerValue<'ctx>],
+    chans: &[PointerValue<'ctx>],
+) {
+    use inkwell::attributes::{Attribute, AttributeLoc};
+    use inkwell::values::{BasicValueEnum, InstructionOpcode, MetadataValue, Operand};
+    use std::collections::{HashMap, HashSet};
+
+    let noalias = Attribute::get_named_enum_kind_id("noalias");
+    pf.add_attribute(
+        AttributeLoc::Param(0),
+        ctx.create_enum_attribute(noalias, 0),
+    );
+
+    let fname = pf.get_name().to_string_lossy().into_owned();
+    let domain = ctx.metadata_node(&[ctx.metadata_string(&format!("{fname}.ctx-abi")).into()]);
+    let scope = |what: &str| -> MetadataValue<'ctx> {
+        ctx.metadata_node(&[
+            ctx.metadata_string(&format!("{fname}.{what}")).into(),
+            domain.into(),
+        ])
+    };
+    // Class b < nb: state block b; class nb: the audio channel buffers.
+    let nb = block_base.len();
+    let scopes: Vec<MetadataValue> = (0..nb)
+        .map(|b| scope(&format!("block{b}")))
+        .chain(std::iter::once(scope("audio")))
+        .collect();
+    let list = |cs: &mut dyn Iterator<Item = usize>| -> MetadataValue<'ctx> {
+        let v: Vec<_> = cs.map(|c| scopes[c].into()).collect();
+        ctx.metadata_node(&v)
+    };
+    let own: Vec<MetadataValue> = (0..=nb).map(|c| list(&mut std::iter::once(c))).collect();
+    let others: Vec<MetadataValue> = (0..=nb)
+        .map(|c| list(&mut (0..=nb).filter(|&o| o != c)))
+        .collect();
+    let scope_kind = ctx.get_kind_id("alias.scope");
+    let noalias_kind = ctx.get_kind_id("noalias");
+
+    let mut roots: HashMap<PointerValue<'ctx>, usize> = HashMap::new();
+    for (b, p) in block_base.iter().enumerate() {
+        roots.insert(*p, b);
+    }
+    for p in chans {
+        roots.insert(*p, nb);
+    }
+    // The one class every source of `ptr` has, or `None` (a source outside the roots, or two classes).
+    let classify = |ptr: BasicValueEnum<'ctx>| -> Option<usize> {
+        let mut seen: HashSet<BasicValueEnum<'ctx>> = HashSet::new();
+        let mut work = vec![ptr];
+        let mut class = None;
+        while let Some(v) = work.pop() {
+            if !seen.insert(v) {
+                continue;
+            }
+            let BasicValueEnum::PointerValue(p) = v else {
+                return None;
+            };
+            if let Some(&c) = roots.get(&p) {
+                if class.is_some_and(|k| k != c) {
+                    return None;
+                }
+                class = Some(c);
+                continue;
+            }
+            let inst = p.as_instruction()?;
+            // The operands an address is computed from: a GEP's base (never its indices), a select's two arms,
+            // every incoming value of a phi.
+            let ops: Vec<u32> = match inst.get_opcode() {
+                InstructionOpcode::GetElementPtr | InstructionOpcode::BitCast => vec![0],
+                InstructionOpcode::Select => vec![1, 2],
+                InstructionOpcode::Phi => (0..inst.get_num_operands()).collect(),
+                _ => return None,
+            };
+            for i in ops {
+                match inst.get_operand(i) {
+                    Some(Operand::Value(o)) => work.push(o),
+                    _ => return None,
+                }
+            }
+        }
+        class
+    };
+    let mut memo: HashMap<BasicValueEnum<'ctx>, Option<usize>> = HashMap::new();
+    for bb in pf.get_basic_blocks() {
+        let mut it = bb.get_first_instruction();
+        while let Some(inst) = it {
+            it = inst.get_next_instruction();
+            let addr = match inst.get_opcode() {
+                InstructionOpcode::Load => 0,
+                InstructionOpcode::Store => 1,
+                _ => continue,
+            };
+            let Some(Operand::Value(p)) = inst.get_operand(addr) else {
+                continue;
+            };
+            let c = *memo.entry(p).or_insert_with(|| classify(p));
+            if let Some(c) = c {
+                inst.set_metadata(own[c], scope_kind).unwrap();
+                inst.set_metadata(others[c], noalias_kind).unwrap();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "pdlangblock_cycle141_tests.rs"]
 mod pdlangblock_cycle141_tests;
@@ -3001,3 +3129,6 @@ mod vreadseed_tests;
 
 #[cfg(test)]
 pub(crate) mod test_proc;
+
+#[cfg(test)]
+mod noalias_tests;

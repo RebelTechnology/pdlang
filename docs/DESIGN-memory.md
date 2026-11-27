@@ -154,7 +154,9 @@ int32_t pdlang_send_message(void *hot, ...);   /* and pdlang_host_print / pdlang
   says: "always size from `pdlang_ctx_size()`").
 - **A tiered host** reads the table, allocates each block where it wants, calls `pdlang_init_blocks(blocks, sr)`, then
   `pdlang_process(blocks[0], out, n)`. Re-init (a new sr) is `pdlang_init_blocks` with the same bases. The host owns
-  and frees every block; their contents before init are irrelevant (the 0xA5 rule holds per block).
+  and frees every block; their contents before init are irrelevant (the 0xA5 rule holds per block). The blocks must
+  not overlap each other or a channel buffer: `pdlang_process` is compiled on that assumption (a `noalias` hot
+  pointer and an alias scope per block, STATE-ABI.md "Aliasing").
 - **The instance handle is the hot block.** `pdlang_host_print` / `pdlang_host_send` receive `blocks[0]`, which is
   what `pdlang_process` was given, so a host that maps the pointer to its instance keeps working.
 - **Lifetime rules 1-5 hold per block** (caller-owned, no globals, no allocation inside the object, not thread-safe
