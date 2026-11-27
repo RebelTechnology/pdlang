@@ -463,15 +463,22 @@ pub(in crate::lower) fn build_plan(
 /// of block `N < 64` (`zerodel` `N`) can read this tick's samples (a lag of 1 sample), which the cut has not written yet:
 /// refused by name. A vd~ Pd sorts before its writer at block 64 reads 65 samples back at least: built. A vd~ the last
 /// segment evaluates runs beside its writer as on a patch without a unit.
+///
+/// The refusal names how the vd~'s signal reaches the earlier segment: a unit's input, or (segment 0) the input of a
+/// `tabwrite~` of `writers` (`(writer node, input)`, the writers Pd runs before all their table's readers), which a cut
+/// tick records in segment 0 so that the readers in a unit see the tick's writes. What pdlang does not model is the
+/// delay write in that earlier segment: every delay line is written in the last one (docs/DESIGN-block-unit.md
+/// "`vd~` in a cut tick").
 pub(in crate::lower) fn early_vds(
     patch: &Patch,
     plan: &UnitPlan,
     n: usize,
+    writers: &[(usize, &Signal)],
     order: impl Fn(usize) -> Option<(bool, u32)>,
 ) -> Result<Vec<bool>, String> {
     let mut early = vec![false; n];
     let nseg = plan.segs.len();
-    for seg in plan.segs.iter().take(nseg.saturating_sub(1)) {
+    for (s, seg) in plan.segs.iter().enumerate().take(nseg.saturating_sub(1)) {
         for &(node, k) in &seg.vds {
             let Some((writer_first, bs)) = order(k) else {
                 continue;
@@ -504,6 +511,27 @@ pub(in crate::lower) fn early_vds(
                 early[k] = true;
                 continue;
             };
+            // Reached through no unit input of this segment: segment 0's early table writer whose input holds it.
+            let via_unit = seg.feeds.iter().any(|(_, f)| f.find(node).is_some());
+            let writer = writers
+                .iter()
+                .find(|(_, i)| s == 0 && !via_unit && i.find(node).is_some());
+            if let Some((w, _)) = writer {
+                let wname = patch.node(*w).map_or("tabwrite~", |b| b.name.as_str());
+                // A cut tick with no unit (an early writer alone) has its readers in the last segment.
+                let (readers, after) = if seg.calls.is_empty() {
+                    (String::new(), "its readers")
+                } else {
+                    (format!(" in {}", unit), "the unit")
+                };
+                return Err(format!(
+                    "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches the `{}` (node {}) \
+                     that Pd runs before its table's readers{}, so a cut tick records that writer in its first \
+                     segment, before {}; pdlang writes every delay line in the tick's last segment, so that read is \
+                     not modelled",
+                    text, node, why, wname, w, readers, after
+                ));
+            }
             return Err(format!(
                 "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
                  runs before the tick's delay writes",

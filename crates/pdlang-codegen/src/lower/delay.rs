@@ -7,12 +7,6 @@ use super::{
 };
 use inkwell::values::PointerValue;
 
-/// The signal table readers whose place in the per-graph order of a delay line inside a sub-patch is free in libpd /
-/// pdlang mode when the patch has none of [`PD_SIG_TABLE_WRITERS`] (`DelayPlan::build_hv_mode`).
-const PD_SIG_TABLE_READERS: &[&str] = &["tabreceive~", "tabread~", "tabread4~", "tabosc4~"];
-/// The signal objects that write a table during a DSP tick.
-const PD_SIG_TABLE_WRITERS: &[&str] = &["tabwrite~", "tabsend~"];
-
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (cycle 32, ctx ABI Option A, Plan D62): native and wasm32. thumbv7em (OWL)
 /// uses `DEFAULT_MAX_SR_ARM`. Only patches with `delwrite~` are affected.
@@ -1680,20 +1674,24 @@ impl DelayPlan {
             if root_vars {
                 Self::build_hv_root_vars(patch)?;
             }
-            // In libpd / pdlang mode a signal table READER is order-free when no signal object writes a table
-            // (no `tabwrite~` / `tabsend~` in the patch): within a DSP tick its table only changes on the control
-            // side, between ticks, so where it runs against the delay lines cannot change what it reads.
-            let pd_free_readers = patch.compat.follows_pd()
-                && !patch
-                    .nodes
-                    .iter()
-                    .any(|n| PD_SIG_TABLE_WRITERS.contains(&n.name.as_str()));
+            // In libpd / pdlang mode the reference is Pd, and hvcc's per-graph schedule of the other objects does not
+            // apply: the delay reads take Pd's DSP sort against their writers (`pd_writer_first`), the signal sends /
+            // receives theirs (`SendRecvPlan::pd_reads`) and the signal table readers and writers theirs
+            // (eval/tabsig.rs, `pd_dsp_order_tab`), all from Pd's one sort. The per-sample body runs the delay reads
+            // and writes in `hv_delay_seq`'s order (with Pd's `writer_first`), and a pd-mode `tabwrite~` records last
+            // in the sample, after every delay read and write; a reader of its table must run before it in Pd's
+            // order (or see the whole tick, `tabw_early_readers`), and a `tabreceive~` takes its `tabsend~`'s input
+            // directly or a tick late (`tabsend_runs_first`). So where a signal path joins a delay-line object and a
+            // table object, the data dependence orders them in the sample as Pd's sort does, and where none does,
+            // neither can change a value the other reads within the tick (docs/DESIGN-delay.md section 12).
+            if patch.compat.follows_pd() {
+                return Ok(hv_mode);
+            }
             let others: Vec<&pdparse::Node> = patch
                 .nodes
                 .iter()
                 .filter(|n| {
                     HV_SEQ_OTHER_ORDER.contains(&n.name.as_str())
-                        && !(pd_free_readers && PD_SIG_TABLE_READERS.contains(&n.name.as_str()))
                         && !((sr_all_sub || root_vars)
                             && (if root_vars {
                                 sendrecv_class(&n.name).is_some()
@@ -1704,25 +1702,6 @@ impl DelayPlan {
                 })
                 .collect();
             if !others.is_empty() {
-                // In libpd / pdlang mode the reference is Pd: the delay reads take Pd's DSP sort against their
-                // writers (`pd_writer_first`), the signal sends / receives theirs (`SendRecvPlan::pd_reads`) and the
-                // table readers theirs (eval/tabsig.rs), so hvcc's per-graph schedule does not apply. Only a signal
-                // object that writes a table stays refused: its order against the delay lines is not modelled.
-                if patch.compat.follows_pd() {
-                    if let Some(w) = patch
-                        .nodes
-                        .iter()
-                        .find(|n| PD_SIG_TABLE_WRITERS.contains(&n.name.as_str()))
-                    {
-                        return Err(format!(
-                            "{} (node {}): under -fcompat=libpd or pdlang, a patch with a delay line inside a signal \
-                             sub-patch AND a signal object that writes a table is not lowered: their relative order \
-                             in Pd's DSP sort is not modelled",
-                            w.name, w.index
-                        ));
-                    }
-                    return Ok(hv_mode);
-                }
                 // hvcc mode: a signal table object or an `expr~` (pd2hv's `__expr~`, kept in place) beside such a
                 // delay line stays refused; only the signal send / receive / throw / catch objects are measured.
                 if let Some(x) = others.iter().find(|n| sendrecv_class(&n.name).is_none()) {
@@ -2491,6 +2470,9 @@ mod sprayloops_cycle287_tests;
 // Pd's DSP order in place of hvcc's per-graph refusals in the pd modes; sub-patch box outlet ranks.
 #[cfg(test)]
 mod pdorder_cycle288_tests;
+// A signal table writer beside a delay line inside a sub-patch, in Pd's order (pd modes).
+#[cfg(test)]
+mod tabwrite_order_tests;
 // Cycle 123 (w3-adcorder, R1): an adc~ in Pd's delay-read order.
 #[cfg(test)]
 mod pdadc_cycle123_tests;

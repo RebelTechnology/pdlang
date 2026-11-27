@@ -3,9 +3,8 @@
 //! * the capped delay pool (`delay-pool-cap`): the compiled queue drops a schedule into a full pool and posts the
 //!   box's first drop, exactly as the queue's reference run does;
 //! * a `$0` delay-line name in the ROOT file is resolved, in every mode (hvcc mode refuses a `$1` one);
-//! * a signal table reader beside a delay line inside a sub-patch is order-free when no signal object writes a
-//!   table (with a signal table writer the pd modes refuse with Pd's order not modelled, hvcc mode with its per-graph
-//!   order refusal).
+//! * a signal table reader beside a delay line inside a sub-patch builds in the pd modes, beside a signal table
+//!   writer too (`lower/delay/tabwrite_order_tests.rs`); hvcc mode keeps its per-graph order refusal.
 //!
 //! The renders against libpd: the p299 / p300 / p301 rows of harness/testdata/delreadtime-cycle286.
 
@@ -267,9 +266,10 @@ const ORDER_TEXT: &str = "a patch with a delay line inside a signal sub-patch AN
                           catch / table object is not lowered: their relative order in hvcc's per-graph schedule is \
                           not modelled (B-OP3 S5, cycle 66)";
 
-/// A table reader beside a sub-patch delay line builds in the pd modes when no signal object writes a table; with a
-/// `tabsend~` the pd modes refuse with Pd's order not modelled, and hvcc mode keeps the per-graph order refusal, text
-/// unchanged.
+/// A table reader beside a sub-patch delay line builds in the pd modes, with no signal object that writes a table and
+/// with a `tabsend~` of its table (no signal path from it to the delay line: the reader sees the sender's samples
+/// whatever the delay lines' place, and the line the same input), and hvcc mode keeps the per-graph order refusal,
+/// text unchanged.
 #[test]
 fn order_free_table_reader_beside_a_sub_patch_delay_line() {
     let free = sub_line_beside("");
@@ -277,17 +277,10 @@ fn order_free_table_reader_beside_a_sub_patch_delay_line() {
     for mode in PD_MODES {
         let (out, _) = render(&loaded(&free, mode), 1024);
         assert!(out.iter().any(|v| *v != 0.0), "{:?}: audible", mode);
-        let e = refusal(&loaded(&written, mode));
-        assert!(
-            e.contains(
-                "tabsend~ (node 5): under -fcompat=libpd or pdlang, a patch with a delay line inside a signal \
-                 sub-patch AND a signal object that writes a table is not lowered: their relative order in Pd's \
-                 DSP sort is not modelled"
-            ),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        let (w, _) = render(&loaded(&written, mode), 1024);
+        assert!(w.iter().any(|v| *v != 0.0), "{:?}: audible", mode);
+        // The unconnected `tabsend~` writes zeros, Pd's silent input, which the receiver adds to the line's read.
+        assert_eq!(w, out, "{:?}", mode);
     }
     let e = refusal(&loaded(&free, CompatMode::Hvcc));
     assert!(e.contains(ORDER_TEXT), "{}", e);

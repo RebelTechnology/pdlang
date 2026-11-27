@@ -444,9 +444,24 @@ sub-patch delay line (section 13).
 |---|---|
 | `hv_order.rs` `hv_snap_order`: two run-time-queue `snapshot~`s in a nested patch whose hvcc order is not proven (hvcc mode: compiled, warned) | `pd_snap_order`: the plan order, as for a flat patch (a Pd `snapshot~` outputs when banged); 2+ `print~` in Pd's DSP order |
 | `sendrecv.rs` `sub_graph_reads`: signal sends of 2 names in one sub-canvas (hvcc mode: compiled, warned), an `s~` fed by a delay read, a root `s~` beside a sub-patch `r~`, ... | the root rules, then `pd_reads` decides every read with a connected writer by `pd_writer_first` |
-| `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object (hvcc mode: a send / receive / throw / catch compiles, section 13) | lowered; the delay reads take `pd_writer_first`. A signal table WRITER (`tabwrite~` / `tabsend~`) beside it stays refused: "their relative order in Pd's DSP sort is not modelled" |
+| `delay.rs` `build_hv_mode`: a delay line in a signal sub-patch beside a signal send / receive / throw / catch / table object (hvcc mode: a send / receive / throw / catch compiles, section 13) | lowered; the delay reads take `pd_writer_first`, a signal table writer (`tabwrite~` / `tabsend~`) and its readers `pd_dsp_order_tab` (below the table) |
 | `delay.rs` `pd_writer_first`: "too many orders to check" (> 720 box outlet orders) | a box's outlets are walked in outlet order (below); the enumeration is kept only for a box whose ranks are missing |
 | `classes.rs` `check_sig_subpatch`: an order-dependent class inside a signal sub-patch | passes for `throw~` / `catch~` (`pd_reads`), `tabreceive~` (`tabsend_runs_first`), and `tabosc4~` / `tabplay~` when no signal table writer is in the patch; a `tabsend~` outside a reblocked canvas, and a `tabosc4~` / `tabplay~` beside a signal table writer, keep a pd-mode refusal naming Pd's sort |
+
+**A signal table writer beside a sub-patch delay line (pd modes).** The delay reads and writes run in the per-sample
+body in `hv_delay_seq`'s order with Pd's `writer_first` (`pd_writer_first`), and a pd-mode message-driven `tabwrite~`
+records last in the sample, after every delay read and write. Its readers must run before it in Pd's sort
+(`pd_dsp_order_tab`; a reader Pd runs after it is refused by eval/tabsig.rs, unless the writer runs before every reader
+and a cut tick records it first, `tabw_early_readers`), and a `tabreceive~` takes its `tabsend~`'s input directly or a
+tick late (`tabsend_runs_first`). Both orders come from Pd's one sort, so where a signal path couples them (a delay read
+into the `tabwrite~`, a table reader into the `delwrite~`) the data dependence orders them in the sample as Pd does,
+and where none does neither can change a value the other reads within the tick. Measured: the p335 rows of
+`harness/testdata/delreadtime-cycle286` (a writer with no path, each coupling in both creation orders of the delay pair,
+both couplings in one sub-patch, across two sub-patches, a `tabsend~` / `tabreceive~` pair) are inf and line-exact vs
+libpd in both pd modes; `lower/delay/tabwrite_order_tests.rs` renders the coupled shapes as their flattened copies. A
+`tabsend~` inside a plain sub-patch keeps the control layer's refusal (`check_sig_subpatch`); a writer and a delay line
+inside one reblocked canvas are refused by the canvas rules (`block~ 32` holds a `delread~`, `block~ 1` a `tabwrite~`,
+`block~ 128` a `delwrite~`), not by this order.
 
 **hvcc mode: an assumed order, warned.** hvcc compiles both of the first two shapes (Quad_LFO's lfo-lich.pd and
 EggBeater's grindy-lich.pd hit them), so hvcc mode compiles them in pdlang's best model of hvcc's schedule and emits the
@@ -510,10 +525,10 @@ sub-patch; lifting it also moves `lower/eval/tabsend_cycle240_tests.rs`).
 
 clickstrings1's run-time-queue blockers, both pd modes: its two `snapshot~` beside an `env~` and its root `until` (an
 unrolled loop past the depth cap) are lifted (docs/DESIGN-control-runtime.md section 87); `dev queue-diag --all` gives
-`queue: OK`. Its first rows (`harness/blockers.py`) are now the delay-order check: `tabwrite~` (node 112), "under
--fcompat=libpd or pdlang, a patch with a delay line inside a signal sub-patch AND a signal object that writes a table is
-not lowered: their relative order in Pd's DSP sort is not modelled", then the `tabwrite~` of `pd pvoclooprandom` and the
-two `tabsend~` of `pd pddocpvoc`, after which the edited copy compiles.
+`queue: OK`. Its table writers beside the sub-patch delay lines (the root `tabwrite~ $0sample2`, `pd pvoclooprandom`'s
+`tabwrite~ $0-sample`, `pd pddocpvoc`'s two `tabsend~`) now build in Pd's order (above), and its first rows, both pd
+modes, are the `vd~` of each `block~ 1` resonator (`pd reson-a` ... `reson-d`) in a cut tick: docs/DESIGN-block-unit.md
+"`vd~` in a cut tick".
 
 **Other "order not modelled" refusals reachable in the pd modes, not treated here:** `hv_dac_order` (3+ connections adding
 into one output channel, called from `lower/build.rs` in every mode), and the cross-canvas name rules of
