@@ -576,7 +576,9 @@ whose raw label `(heavy)` is kept) and connection for connection. A count N give
 right-inlet message closes `spigot 1`, which is how test-until stops at 10 of 100); N < 1 prints `(heavy): input needs to be >= 1`; a
 bang into the left inlet is dropped by `t f b` (no count) — hvcc's until is not Pd's unbounded loop. The loop is synchronous
 recursion, so a long count hits pdlang's `MAX_DEPTH` (256) refusal (not measured against hvcc's C stack). This template is
-every mode's `until` on the static schedule; on the libpd / pdlang-mode run-time queue `until` is Pd's object (section 87).
+hvcc mode's `until` on the static schedule. In the libpd / pdlang modes `until` is Pd's object on both paths: on the static
+schedule one `@hv __pd_until` primitive whose loop `Sim::pd_until` runs as Pd's `while`, on the run-time queue
+`expand::pd_until_tmpl` (section 87).
 
 **Scope rule.** As section 11: `until` and `list store` / `fromsymbol` / `tosymbol` are value objects lowered only when their output
 is OBSERVED through `print` (no signal reachable); otherwise the pre-cycle-44 text "value computation is not modelled by the static
@@ -4488,7 +4490,7 @@ The route: `c64_queue_entry`'s coupling check (`param_coupling_c64`) admits the 
 `snapshot~` beside a `threshold~` alone stays on the static schedule, `sigctl_tests`).
 
 **`until`.** On the pd-mode queue `until` is Pd's object (`x_connective.c:1235-1251`), not hvcc's until.pd (section
-12, which every mode's static schedule keeps): `expand::pd_until_tmpl`, `[route bang]` -> a float through `[max 0]` ->
+12, which hvcc mode keeps; the pd-mode static schedule's `until` is below): `expand::pd_until_tmpl`, `[route bang]` -> a float through `[max 0]` ->
 `[i]` (negative -> 0, truncated as the int `x_count`) or a bang as `[-1(` (run until stopped), stored in the count `[f]`;
 then `x_run` = 1 (`[spigot]`'s right inlet) and the loop: `[spigot]` -> the count -> `[sel 0]` (zero: stop) ->
 `[t b b f]` (count - 1, the outlet, the next round into the `spigot`). The right inlet's bang closes the `spigot`. Pd's
@@ -4510,5 +4512,40 @@ Release irdiffs vs the base (default rows, `--base-tree`): libpd and pdlang (`--
 (`lifted=0`; the 40 differing comparisons are the ten new rows); hvcc `differing-outside-new=2`, both the one row
 `p332j_sel_right_before` (`mul`, `ctx`), whose `.ll` differ only in LLVM's run-to-run local value numbering (no diff
 after renaming each function's `%name<N>` locals in order; the `.o` identical).
+
+**`until` on the static loadbang schedule, libpd / pdlang mode.** A loadbang-only pd-mode patch (no timing class, no
+host receive) folds `until` on the static schedule, where it is Pd's object too: `expand::expansion_mode` gives it
+`pd_until_static_tmpl`, one `@hv __pd_until` primitive (`prims::PD_UNTIL`) between its two inlets and its outlet, and
+`Sim::pd_until` runs `until_float` / `until_bang` / `until_bang2` as Pd does: a float sets `x_run` and `x_count`
+(negative -> 0, truncated), a bang sets `x_count` to -1, then while `x_run` and `x_count` is nonzero `x_count` is
+decremented and the outlet banged; a bang into the right inlet clears `x_run`. The loop is Pd's `while`, not a
+recursion: every round is sent at the message's own depth, so a count is not bounded by the Sim's `MAX_DEPTH_SIM`
+(4096) recursion, which `pd_until_tmpl`'s re-entering `[spigot]` would hit after about 1020 rounds (a counter of
+1023 was refused as "control message recursion"). `x_run` / `x_count` are read again after each round, so a stop
+from the round's own messages (`[sel]` or a `[spigot]` into the right inlet) and a count fed back into the left
+inlet act as in Pd (the nested call leaves `x_count` 0, so the outer loop ends). Creation arguments are ignored
+(`until_new` takes none). The scope rule of section 12 holds: an `until` whose output is not observed through
+`print` keeps the "value computation is not modelled" text.
+
+The static schedule refuses, by the user's `until` and never by running on: a count above `PD_UNTIL_MAX_ROUNDS`
+(100 000, `MAX_SENDS`), naming Pd's count; a loop whose rounds need more than `MAX_SENDS` messages, naming Pd's count
+for a float and, for a bang, that no bang into the right inlet stopped it (a bang never stopped hangs Pd: libpd's
+driver did not return on rows `f84_un07` / `f84_un13`); and the messages Pd posts an error for, which a line-exact
+trace cannot hold: a symbol (Pd: "no method"), a list of two or more atoms (`obj_list` sends the rest into the right
+inlet, a `bang` inlet that posts an inlet error), and anything but a bang into the right inlet. A one-float list is
+a count (`pd_defaultlist`). hvcc mode keeps libs/pd/until.pd on the static schedule (unit test
+`until_counts_and_error_print`); the run-time queue keeps `pd_until_tmpl` above.
+
+**Measured** (release builds; rows `harness/testdata/vsnaptilde-cycle258/probes/p336a-j`, `vanobj-pd`): every row
+inf dB and line-exact vs libpd in both pd modes. The base gives five rows hvcc's until.pd output (`a_counts`,
+`d_bangsel`, `e_stopnew`, `h_spigot`: the `(heavy)` error print; `j_reenter`: until.pd's own count runs on after the
+re-entry, 10 lines where Pd prints 7), refuses two (`c_k1000`, `i_k4096`: the recursion) and passes three
+(`b_list`, `f_nested`, `g_arg`). Unit tests: `control/pduntil_static_tests.rs`. Release irdiffs vs the base
+(`--sel until`, 312 rows, 34 with an `until`, `--base-tree`): hvcc `differing-outside-new=0`; libpd and pdlang
+(`--allow-lift`) each `new-rows=10 differing-new=28 lifted=4 differing-outside-new=32`: the hvcc forms and ctllist
+rows whose static schedule holds an `until` and whose output moves — `f84_un03` / `un04` / `un06` and
+`l6_until_count_error_pack_symbols` (a count below 1: no error print), `f84_un07` / `un13` (a bang never stopped) and
+`un08` (`3 9`) / `un09` (`symbol foo`), now refused, and `f84_un15` (a counter of 1000, lifted). The other 18 rows
+with an `until` (three of them new) are identical (the same folded prints).
 
 
