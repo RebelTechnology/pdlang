@@ -852,12 +852,8 @@ impl ControlPlan {
         let (aug, origin) = aug_res?;
         // Cycle 52: `symbol <word>` feeding only `list store` messages (the hash names a
         // `send` receiver, test_list_store2) is hvcc's hash-valued `__var` (see symhash_ok).
-        // In the pd modes a `symbol <word>` is Pd's object (`expansion_mode`), whose value is the symbol itself.
-        let aug = if patch.compat.follows_pd() {
-            aug
-        } else {
-            symhash_rewrite(aug)
-        };
+        // In every mode: the pd modes' `symbol` (Pd's object, `expansion_mode`) is used everywhere else.
+        let aug = symhash_rewrite(aug);
         // Cycle 43: splice in every lowered value object's expansion; the others
         // (and every fed `bng` not observed through `print`) stay as they are, so
         // their pre-cycle-43 diagnostics fire below unchanged.
