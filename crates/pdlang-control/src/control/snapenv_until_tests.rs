@@ -223,6 +223,22 @@ fn a_pd_mode_until_bang_runs_until_its_right_inlet_stops_it() {
     }
 }
 
+/// loadbang -> metro 50 -> [4( -> until -> random 100 -> print u: a body that allocates queue state (the seed cell).
+const RAND_BODY: &str = "#X obj 20 20 loadbang;\n#X obj 20 50 metro 50;\n#X msg 20 80 4;\n#X obj 20 110 until;\n\
+     #X obj 20 140 random 100;\n#X obj 20 170 print u;\n#X obj 20 200 osc~ 440;\n#X obj 20 230 dac~;\n\
+     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
+     #X connect 6 0 7 0;\n";
+
+#[test]
+fn a_pd_mode_until_whose_body_allocates_is_one_loop() {
+    for mode in PD_MODES {
+        // Four draws per tick; the body's seed cell does not unroll the loop (no depth refusal).
+        let pr = qprints(&pt(RAND_BODY, mode), 2401);
+        assert_eq!(pr.len(), 8, "{:?}: {:?}", mode, pr);
+        assert!(pr[..4].iter().all(|l| l.starts_with("@0 u: ")), "{:?}", pr);
+    }
+}
+
 #[test]
 fn hvcc_mode_until_on_the_queue_is_unchanged() {
     // The public build's text (the timed path's, which names `metro`) and the queue's own refusal.
