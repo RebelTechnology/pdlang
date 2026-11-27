@@ -4221,26 +4221,72 @@ fn bgm_units<'ctx>(
     if srp.ctl.as_ref().is_some_and(|c| c.timed.is_some()) {
         unsupported.push("a timed control plan");
     }
-    let sinks: Vec<&Signal> = sigs
-        .sig_l
-        .iter()
-        .chain(sigs.sig_r.iter())
-        .chain(del_rt.inputs.iter().flatten())
-        .chain(sigs.blk_inputs.iter())
-        .chain(sigs.tab_ws.iter().filter(|t| !t.early).map(|t| &t.input))
-        .chain(sigs.sig_env.iter().flatten())
-        .chain(sigs.sig_qthr.iter().flatten())
-        .chain(sigs.sig_qsnap.iter().flatten())
-        .collect();
     super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes)?;
-    let plan = super::unit::build_plan(
-        patch,
-        &sigs.unit_nodes,
-        std::mem::take(&mut sigs.unit_inputs),
-        &sinks,
-        &early,
-        &unsupported,
-    )?;
+    let unit_inputs = std::mem::take(&mut sigs.unit_inputs);
+    // The plan with the delay lines `first` written in segment 0: their inputs are roots there, the other lines' inputs
+    // sinks of the last segment.
+    let build = |first: &[usize]| {
+        let sinks: Vec<&Signal> = sigs
+            .sig_l
+            .iter()
+            .chain(sigs.sig_r.iter())
+            .chain(
+                del_rt
+                    .inputs
+                    .iter()
+                    .enumerate()
+                    .filter(|(t, _)| !first.contains(t))
+                    .filter_map(|(_, s)| s.as_ref()),
+            )
+            .chain(sigs.blk_inputs.iter())
+            .chain(sigs.tab_ws.iter().filter(|t| !t.early).map(|t| &t.input))
+            .chain(sigs.sig_env.iter().flatten())
+            .chain(sigs.sig_qthr.iter().flatten())
+            .chain(sigs.sig_qsnap.iter().flatten())
+            .collect();
+        let lines: Vec<&Signal> = first
+            .iter()
+            .filter_map(|t| del_rt.inputs.get(*t).and_then(|s| s.as_ref()))
+            .collect();
+        super::unit::build_plan(
+            patch,
+            &sigs.unit_nodes,
+            unit_inputs.clone(),
+            &sinks,
+            &early,
+            &lines,
+            &unsupported,
+        )
+    };
+    // A pd-mode `vd~` that can read the tick's own samples: Pd sorts it after its writer, or it runs in a canvas below a
+    // tick (`unit::early_vds`).
+    let same_tick = |k: usize| {
+        let Some(mode) = del_rt.pd_vd.get(k).copied().flatten() else {
+            return false;
+        };
+        let bs = del_rt
+            .vds
+            .get(k)
+            .and_then(|t| del_rt.pd_bs.get(*t))
+            .copied()
+            .unwrap_or(64);
+        mode.writer_first || bs < 64
+    };
+    let (plan, kept) = super::unit::plan_lines(build, &del_rt.inputs, &del_rt.vds, same_tick)?;
+    // A line written in segment 0 whose input reads an early writer's table would read it before the writer's stores
+    // commit at that loop's last sample.
+    for (t, _) in plan.del_first.iter().enumerate().filter(|(_, f)| **f) {
+        let Some(Some(input)) = del_rt.inputs.get(t) else {
+            continue;
+        };
+        if let Some(&(w, r)) = early_readers.iter().find(|(_, r)| input.find(*r).is_some()) {
+            return Err(format!(
+                "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
+                 feeds a delay line a cut tick writes in its first segment, before the writer's stores: not built",
+                w, r
+            ));
+        }
+    }
     // A reader of an early writer's table that feeds a unit of level 0 is evaluated in segment 0's loop, before the
     // writer's stores commit at that loop's last sample.
     if let Some(seg0) = plan.segs.first() {
@@ -4264,7 +4310,15 @@ fn bgm_units<'ctx>(
             .unwrap_or(64);
         Some((mode.writer_first, bs))
     };
-    del_rt.vd_early = super::unit::early_vds(patch, &plan, del_rt.vds.len(), &early, vd_order)?;
+    del_rt.vd_early = super::unit::early_vds(
+        patch,
+        &plan,
+        del_rt.vds.len(),
+        &early,
+        vd_order,
+        &del_rt.vds,
+        &kept,
+    )?;
     super::unit::alloc_bufs(ir.ctx, ir.builder, ir.st, &plan, del_rt)?;
     super::unit::ext::emit_init(
         ir.ctx,

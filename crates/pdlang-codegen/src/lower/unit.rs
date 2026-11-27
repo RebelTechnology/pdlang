@@ -217,6 +217,9 @@ pub(in crate::lower) struct UnitPlan {
     /// The ctx words the units' work vectors share (`fft::scratch_words`, the largest of the units'): `0` for the patch's
     /// own cut, whose units keep theirs on the stack, and for a canvas without a transform.
     pub(in crate::lower) scratch_words: usize,
+    /// Per delay line (`DelayRt::tables` index; empty when none is): true for a line the cut tick writes in its first
+    /// segment, beside the `vd~`s that read it there ([`plan_lines`]); every other line is written in the last.
+    pub(in crate::lower) del_first: Vec<bool>,
 }
 
 /// The state of [`build_plan`]'s walk over the segments' trees.
@@ -291,6 +294,7 @@ pub(in crate::lower) fn unit_reads(sig: &Signal, out: &mut Vec<usize>) {
 /// with `sinks` the roots of the last segment and `early` the `(writer node, input)` of each `tabwrite~` Pd runs before
 /// all its table's readers: those inputs are the roots of segment 0, where the writer's stores run, so the readers of
 /// the last segment see the whole tick's writes (`nodes` may then be empty: a cut tick of two segments and no unit).
+/// `lines` are the inputs of the delay lines the tick writes in segment 0 ([`plan_lines`]), roots of segment 0 too.
 /// `unsupported` names what the patch holds that a cut tick does not carry yet: the first is the refusal's cause.
 pub(in crate::lower) fn build_plan(
     patch: &Patch,
@@ -298,6 +302,7 @@ pub(in crate::lower) fn build_plan(
     inputs: Vec<Vec<Signal>>,
     sinks: &[&Signal],
     early: &[(usize, &Signal)],
+    lines: &[&Signal],
     unsupported: &[&str],
 ) -> Result<UnitPlan, String> {
     let label = |node: usize| {
@@ -428,7 +433,11 @@ pub(in crate::lower) fn build_plan(
         }
     }
     let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
-    let early_sinks: Vec<&Signal> = early.iter().map(|(_, s)| *s).collect();
+    let early_sinks: Vec<&Signal> = early
+        .iter()
+        .map(|(_, s)| *s)
+        .chain(lines.iter().copied())
+        .collect();
     let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, &early_sinks)?;
     // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
     // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
@@ -450,32 +459,121 @@ pub(in crate::lower) fn build_plan(
         segs,
         n_taps,
         scratch_words: 0,
+        del_first: Vec::new(),
     })
 }
 
-/// Per pd-mode `vd~` (`n` of them, by their `Signal::VdRead` index), whether the cut tick `plan` evaluates it in a
-/// segment before the last; `order(k)` is `(Pd runs its delwrite~ first, the block length it runs at)`.
+/// Why a cut tick writes a delay line in its last segment although a `vd~` of it that segment 0 evaluates reads the
+/// tick's own samples ([`plan_lines`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::lower) enum LastWrite {
+    /// The line's `delwrite~` input reads this unit's output (node), which exists only after segment 0.
+    UnitInput(usize),
+    /// This `vd~` of the line (node) is evaluated in a later segment, which would read after all the tick's writes.
+    LaterVd(usize),
+}
+
+/// The cut tick's plan with each delay line written in segment 0 that can be: `build(lines)` builds the plan with the
+/// inputs of the lines `lines` (`DelayRt::tables` indices) among segment 0's roots, `inputs[t]` is line `t`'s
+/// `delwrite~` input, `vds[k]` the line of `vd~` `k` and `same_tick(k)` whether that `vd~` can read the tick's own
+/// samples (Pd sorts it after its writer, or it runs in a canvas below a tick: `m < 65`, [`early_vds`]).
 ///
-/// Every delay write is in the last segment, so an earlier segment reads the lines as they stood at the tick's start.
-/// That is Pd's read when every sample the vd~ can reach was written before the tick: Pd's `sigvd_perform`
-/// (`src/d_delay.c`) reads `b` `m = idel - fn + zerodel` samples behind its input's sample and `a` one sample newer,
-/// with `idel >= fn + 1`, so `m >= 1 + zerodel`. A vd~ Pd sorts after its writer (`zerodel` 0) or that runs in a canvas
-/// of block `N < 64` (`zerodel` `N`) can read this tick's samples (a lag of 1 sample), which the cut has not written yet:
-/// refused by name. A vd~ Pd sorts before its writer at block 64 reads 65 samples back at least: built. A vd~ the last
-/// segment evaluates runs beside its writer as on a patch without a unit.
+/// A line one of whose same-tick `vd~`s segment 0 evaluates is written there, beside that read, when its writer's input
+/// reads no unit output (segment 0 runs before every unit) and every `vd~` of it stays in segment 0 once its input is
+/// a root there (a `vd~` of a later segment would read after the whole tick's writes). The `vd~`s then read as on a
+/// patch without a unit. Moving a line's input into segment 0 can bring another line's `vd~` there, so the walk repeats
+/// until no line moves. Returns the plan (its `del_first` set) and, per line, why it stays in the last segment.
+pub(in crate::lower) fn plan_lines(
+    build: impl Fn(&[usize]) -> Result<UnitPlan, String>,
+    inputs: &[Option<Signal>],
+    vds: &[usize],
+    same_tick: impl Fn(usize) -> bool,
+) -> Result<(UnitPlan, Vec<Option<LastWrite>>), String> {
+    let mut plan = build(&[])?;
+    let mut first: Vec<usize> = Vec::new();
+    let mut kept: Vec<Option<LastWrite>> = vec![None; inputs.len()];
+    while plan.segs.len() > 1 {
+        let mut grew = false;
+        for &(_, k) in &plan.segs[0].vds {
+            let t = vds[k];
+            if !same_tick(k) || first.contains(&t) || kept[t].is_some() {
+                continue;
+            }
+            let Some(Some(input)) = inputs.get(t) else {
+                continue;
+            };
+            let mut reads = Vec::new();
+            unit_reads(input, &mut reads);
+            match reads.first() {
+                Some(&u) => kept[t] = Some(LastWrite::UnitInput(u)),
+                None => {
+                    first.push(t);
+                    grew = true;
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+        loop {
+            let next = build(&first)?;
+            let late: Vec<(usize, usize)> = next
+                .segs
+                .iter()
+                .skip(1)
+                .flat_map(|s| s.vds.iter())
+                .filter(|(_, k)| first.contains(&vds[*k]))
+                .map(|&(node, k)| (vds[k], node))
+                .collect();
+            if late.is_empty() {
+                plan = next;
+                break;
+            }
+            for (t, node) in late {
+                if let Some(i) = first.iter().position(|f| *f == t) {
+                    first.remove(i);
+                    kept[t] = Some(LastWrite::LaterVd(node));
+                }
+            }
+        }
+    }
+    if !first.is_empty() {
+        plan.del_first = (0..inputs.len()).map(|t| first.contains(&t)).collect();
+    }
+    Ok((plan, kept))
+}
+
+/// Per pd-mode `vd~` (`n` of them, by their `Signal::VdRead` index), whether the cut tick `plan` evaluates it in a
+/// segment before the last and reads its line as it stood at the tick's start; `order(k)` is `(Pd runs its delwrite~
+/// first, the block length it runs at)`, `vds[k]` its line and `kept[t]` why line `t` is written in the last segment
+/// ([`plan_lines`]).
+///
+/// A line [`plan_lines`] writes in segment 0 (`UnitPlan::del_first`) is read there as on a patch without a unit: its
+/// `vd~`s are not early. Every other line is written in the last segment, so an earlier segment reads it as it stood
+/// at the tick's start. That is Pd's read when every sample the vd~ can reach was written before the tick: Pd's
+/// `sigvd_perform` (`src/d_delay.c`) reads `b` `m = idel - fn + zerodel` samples behind its input's sample and `a` one
+/// sample newer, with `idel >= fn + 1`, so `m >= 1 + zerodel`. A vd~ Pd sorts after its writer (`zerodel` 0) or that
+/// runs in a canvas of block `N < 64` (`zerodel` at most `N`) can read this tick's samples (a lag of 1 sample), which
+/// the cut has not written yet: refused by name. A vd~ Pd sorts before its writer at block 64 reads 65 samples back at
+/// least: built. A vd~ the last segment evaluates runs beside its writer as on a patch without a unit.
 ///
 /// The refusal names how the vd~'s signal reaches the earlier segment: a unit's input, or (segment 0) the input of a
 /// `tabwrite~` of `writers` (`(writer node, input)`, the writers Pd runs before all their table's readers), which a cut
-/// tick records in segment 0 so that the readers in a unit see the tick's writes. What pdlang does not model is the
-/// delay write in that earlier segment: every delay line is written in the last one (docs/DESIGN-block-unit.md
-/// "`vd~` in a cut tick").
+/// tick records in segment 0 so that the readers in a unit see the tick's writes; then why its line is written in the
+/// last segment (docs/DESIGN-block-unit.md "`vd~` in a cut tick").
 pub(in crate::lower) fn early_vds(
     patch: &Patch,
     plan: &UnitPlan,
     n: usize,
     writers: &[(usize, &Signal)],
     order: impl Fn(usize) -> Option<(bool, u32)>,
+    vds: &[usize],
+    kept: &[Option<LastWrite>],
 ) -> Result<Vec<bool>, String> {
+    let unit_name = |u: usize| {
+        let name = patch.node(u).map_or("block unit", |b| b.name.as_str());
+        format!("the block unit {} (node {})", name, u)
+    };
     let mut early = vec![false; n];
     let nseg = plan.segs.len();
     for (s, seg) in plan.segs.iter().enumerate().take(nseg.saturating_sub(1)) {
@@ -483,6 +581,10 @@ pub(in crate::lower) fn early_vds(
             let Some((writer_first, bs)) = order(k) else {
                 continue;
             };
+            let line = vds.get(k).copied();
+            if s == 0 && line.is_some_and(|t| plan.del_first.get(t).copied().unwrap_or(false)) {
+                continue;
+            }
             let text = patch.node(node).map_or_else(
                 || "vd~".to_string(),
                 |b| match b.args.first() {
@@ -494,10 +596,7 @@ pub(in crate::lower) fn early_vds(
                 .calls
                 .first()
                 .and_then(|&u| plan.units.get(u))
-                .map(|u| {
-                    let name = patch.node(u.node).map_or("block unit", |b| b.name.as_str());
-                    format!("the block unit {} (node {})", name, u.node)
-                })
+                .map(|u| unit_name(u.node))
                 .unwrap_or_else(|| "a block unit".to_string());
             let why = if writer_first {
                 "Pd runs its `delwrite~` first, so it reads from 1 sample back".to_string()
@@ -510,6 +609,25 @@ pub(in crate::lower) fn early_vds(
             } else {
                 early[k] = true;
                 continue;
+            };
+            // Why the line is not written beside this read.
+            let last = match (s, line.and_then(|t| kept.get(t).copied().flatten())) {
+                (0, Some(LastWrite::UnitInput(u))) => format!(
+                    "its `delwrite~` reads {}, so pdlang writes the line in the tick's last segment",
+                    unit_name(u)
+                ),
+                (0, Some(LastWrite::LaterVd(v))) => format!(
+                    "its `vd~` (node {}) is evaluated in a later segment, so pdlang writes the line in the tick's last \
+                     segment",
+                    v
+                ),
+                (0, None) => "pdlang writes the line in the tick's last segment".to_string(),
+                _ => format!(
+                    "it is evaluated in segment {} of the tick's {}, and pdlang writes a delay line before the last \
+                     segment only in the first",
+                    s + 1,
+                    nseg
+                ),
             };
             // Reached through no unit input of this segment: segment 0's early table writer whose input holds it.
             let via_unit = seg.feeds.iter().any(|(_, f)| f.find(node).is_some());
@@ -527,15 +645,14 @@ pub(in crate::lower) fn early_vds(
                 return Err(format!(
                     "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches the `{}` (node {}) \
                      that Pd runs before its table's readers{}, so a cut tick records that writer in its first \
-                     segment, before {}; pdlang writes every delay line in the tick's last segment, so that read is \
-                     not modelled",
-                    text, node, why, wname, w, readers, after
+                     segment, before {}: {}; that read is not modelled",
+                    text, node, why, wname, w, readers, after, last
                 ));
             }
             return Err(format!(
                 "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
-                 runs before the tick's delay writes",
-                text, node, why, unit
+                 runs before its line's writes: {}; that read is not modelled",
+                text, node, why, unit, last
             ));
         }
     }
@@ -691,6 +808,7 @@ fn inner_plan(
         segs,
         n_taps,
         scratch_words,
+        del_first: Vec::new(),
     }))
 }
 
@@ -925,3 +1043,5 @@ mod sigctl_tests;
 mod subtick_tests;
 #[cfg(test)]
 mod unit_tests;
+#[cfg(test)]
+mod vdline_tests;
