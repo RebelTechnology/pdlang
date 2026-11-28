@@ -275,6 +275,30 @@ dB). The single-only specs' line (SER 49, magnitude SER 76) holds the binary32 c
 Evidence: `.10km/evidence/cycle301-worker3-wk1x6ihn/` (`diag/` the frequencies, `limits/` the proposing and
 control runs).
 
+Fascination_II and TralfamadorianDelay (gate rows of `harness/plib/gate-patches.txt`) have a line in all seven specs,
+from `leg.py --write-patch-limits` at pdlang 9f4b25a5 by the same rule. Their measures and the negative control
+(worst channel; magnitude SER / loud bands / cents, measured, then fallback tables, then x10):
+
+- pdlang, libpd and both `+fprecision=single+fmath=host` specs (equal row for row; imports `exp` or `expf`, and
+  `powf`): Fascination_II magnitude SER 32.2 / 3.28 / 10.9 dB against a 26 dB limit, loud bands 0.137 / 1.27 / 1.93
+  dB against 0.28, cents 2.11 / 278 / 10.5 against 4.3; TralfamadorianDelay magnitude SER 57.1 / 27.0 / 37.1 dB
+  against 51, loud bands 0.0033 / 0.106 / 0.033 dB against 0.0067, cents 0.00035 / 0.0107 / 0.0034 against
+  0.0007. Both FAIL both controls on all three phase-free measures.
+- hvcc+fmath=host (`powf`): TralfamadorianDelay magnitude SER 54.4 / 14.7 / 34.4 dB against 48, loud bands 0.004 /
+  0.385 / 0.04 dB against 0.008: FAILs both. Fascination_II's `powf` moves only the last 320 frames of the render
+  (from frame 47808, 0.996 s, both channels), after the last 4096-sample window (45056), so its magnitude SER is inf
+  and its loud bands 0 under every map, and the controls FAIL its SER alone (38.9 / 5.6 / 18.4 dB against 32). Its
+  line keeps the magnitude SER at 200 dB and the loud bands at 0.001 dB: identical spectra in every window, so an
+  import whose result starts to reach the output earlier fails a phase-free measure.
+- `pdlang+fprecision=single`, `libpd+fprecision=single`: no import; Fascination_II's binary32 change measures SER 105
+  dB and magnitude SER 105 (limits 98 / 99), TralfamadorianDelay renders identically (libpd mode: one sample differs
+  by 2.4e-35, SER 714 dB; limits 200). Both pass both controls, as every row without an import does.
+
+TralfamadorianDelay's trace differs from the reference's under every `+fmath=host` spec (a host send of a pow / exp
+result, `CV_OUT_2`, at its fourth line): the leg reports a trace difference and never judges it (section 4).
+Evidence: `.10km/evidence/cycle311-worker3-ci93p788/` (`limits/` the proposing runs, `negctl/` the control runs,
+`hvcc_fascII_firstdiff.txt` the frames hvcc mode's import moves, `inexact-gate.log` the gate).
+
 `-fprecision=single`. The four pd-mode specs, `pdlang+fprecision=single`, `libpd+fprecision=single` and both with
 `+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` at pdlang c43594a3
 (the leg's selection of section 4.1; 30 lines per pdlang-mode spec, 33 per libpd-mode spec, less the
