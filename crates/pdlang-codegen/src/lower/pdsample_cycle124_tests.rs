@@ -537,14 +537,14 @@ const HOSTOUT: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0
 #X obj 0 0 s out @hv_param;\n#X obj 0 0 r host;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n\
 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
 
-/// A host output's time (`pdlang_host_send`'s ts) is the node's own sample in pdlang mode, as a `print` reports it
-/// (rule P): `del 0.5` -> 24 at 48 kHz, 22 at 44.1 kHz, though it is delivered at tick start 0. libpd mode keeps the
-/// delivery sample, 0. JIT == reference machine.
+/// A host output's time (`pdlang_host_send`'s ts) is the node's own sample in both pd modes, as a `print` reports it
+/// (rule P; Pd keeps a message's logical time): `del 0.5` -> 24 at 48 kHz, 22 at 44.1 kHz, though it is delivered at
+/// tick start 0. JIT == reference machine.
 #[test]
 fn host_output_reports_its_own_time() {
     let h = pdlang_control::control::hv_hash_str("out");
     for (sr, want) in [(48000.0, 24u32), (44100.0, 22)] {
-        for (mode, ts) in [(CompatMode::Pdlang, want), (CompatMode::Libpd, 0)] {
+        for (mode, ts) in [(CompatMode::Pdlang, want), (CompatMode::Libpd, want)] {
             let q = pdlang_control::control::ControlPlan::build(&patch(HOSTOUT, mode))
                 .unwrap()
                 .unwrap()

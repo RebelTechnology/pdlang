@@ -2209,10 +2209,13 @@ impl<'a> QMachine<'a> {
                 // Cycle 55: the host output call, in the same trace (its order vs print matters).
                 QStmt::HostSend { hash, atoms } => {
                     let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
-                    // Cycle 129 (B122, K4): pdlang mode reports the node's own sample, as a print does.
-                    let hts = match self.sc {
-                        Some(_) => sclock_sample(self.pcur as i64, self.us),
-                        None => ts,
+                    // Both pd modes report the node's own logical time, as a print does (Pd keeps a message's time).
+                    let hts = if self.sc.is_some() {
+                        sclock_sample(self.pcur as i64, self.us)
+                    } else if self.p.pd {
+                        super::pd_print_ts(self.pcur, self.sr)
+                    } else {
+                        ts
                     };
                     self.prints
                         .push((hts, format!("{}{:08x}", HOST_SEND_LABEL, hash), v));
