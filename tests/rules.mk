@@ -39,13 +39,13 @@ golden-check: $(GOLDENS:.out=.verify)
 validate:
 	@python3 $(TESTS)/tools/validate.py $(TESTS)/deviations.tsv $(TESTS)/checks $(CASES)
 
-# make try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]: run one check on one row and print the result,
-# without touching results/. GOLDEN defaults to the row's libpd golden; any .out file works (another mode's
-# output, an hvcc golden).
+# make try ROW=<row> CHECK="<check> [args]" [REF=<file>]: run one check on one row and print the result,
+# without touching results/. REF defaults to the row's libpd golden; any .out file works (another mode's
+# output, an hvcc golden). (Not GOLDEN: tests/Makefile's GOLDEN is the goldens' directory.)
 PATCH = $(patsubst %-hvcc,%,$(patsubst %-libpd,%,$(patsubst %-pdlang,%,$(ROW))))
-GOLDEN ?= golden/libpd/$(PATCH).out
+REF ?= golden/libpd/$(PATCH).out
 .PHONY: try
-try: $(ROW).out $(GOLDEN)
+try: $(ROW).out $(REF)
 	@RESULTS=- $(firstword $(CHECK)) $(ROW) $^ $(wordlist 2,99,$(CHECK))
 
 $(ROWS): | results

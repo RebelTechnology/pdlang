@@ -1520,7 +1520,8 @@ sigexpr_pd () {
 }
 
 # tests: the compliance test suite (tests/, tests/README.md), GATED, a leg of `full` (after
-# sigexpr-pd): `make -C tests validate check` with the leg's pdlang. validate checks the row files
+# sigexpr-pd): the self-test of tests/tools/coverage.py (its covdiff), then `make -C tests validate check`
+# with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with
 # libpd (twice, kept only when both renders agree), compiles and renders each row with pdlang and runs
 # its checks. FAILS on a validate error, a FAIL or a missing result. The build and the goldens go to
@@ -1531,6 +1532,7 @@ tests_run () {  # $1 = pdlang binary
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   rm -rf "$b"
+  python3 tests/tools/coverage.py --self-test || fail "tests: tests/tools/coverage.py --self-test failed"
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" \
     -j"$(sweep_quick_jobs)" > "$b.log" 2>&1

@@ -17,11 +17,21 @@ is `float`, a word the method of that name, else `anything`); from a signal outl
 code: the line coverage of pdlang's own sources (crates/ and src/, test files left out) over the suite's compiles.
 
 Each prints its percentage and exits 1 below the target.
+
+  coverage.py covdiff A.lcov B.lcov [--only REGEX]
+  coverage.py --self-test
+
+covdiff: the lines that run A covers and run B does not, for checking a migration step (A: the old leg's compiles
+with an instrumented pdlang, B: the suite's, `make coverage-code`'s pdlang.lcov; docs/JUDGING.md). Each file is
+named from its first `crates/` component on (else from its last `src/`), so two worktrees' runs compare;
+--only keeps the files whose name matches REGEX (re.search). Prints one `<file>:<line>` per such line and a
+`covdiff:` total; exits 1 when there is any. Line numbers compare only when the two builds had the same sources.
 """
 import json
 import os
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
 import cases  # noqa: E402
@@ -188,6 +198,100 @@ def code(argv):
     return pct >= target
 
 
+def source_key(path):
+    """A source file's name independent of the worktree: from its first crates/ component, else its last src/."""
+    p = path.replace("\\", "/")
+    i = p.find("/crates/")
+    if i >= 0:
+        return p[i + 1:]
+    if p.startswith("crates/"):
+        return p
+    i = p.rfind("/src/")
+    return p[i + 1:] if i >= 0 else p
+
+
+def lcov_lines(path):
+    """-> {file key: {line: hit count}} from an lcov tracefile (SF: / DA:line,count / end_of_record); a line
+    listed twice for one file (two instantiations) keeps its largest count."""
+    out, cur = {}, None
+    for ln in open(path, errors="replace"):
+        ln = ln.strip()
+        if ln.startswith("SF:"):
+            cur = out.setdefault(source_key(ln[3:]), {})
+        elif ln.startswith("DA:") and cur is not None:
+            f = ln[3:].split(",")
+            line, n = int(f[0]), int(float(f[1]))
+            cur[line] = max(cur.get(line, 0), n)
+        elif ln == "end_of_record":
+            cur = None
+    return out
+
+
+def covdiff_lines(a, b, only=None):
+    """-> sorted [(file, line)] that a covers (count > 0) and b does not (count 0 or not listed), and the number of
+    lines a covers, both over the files matching only."""
+    rx = re.compile(only) if only else None
+    miss, na = [], 0
+    for f, lines in a.items():
+        if rx and not rx.search(f):
+            continue
+        bl = b.get(f, {})
+        for line, n in lines.items():
+            if n > 0:
+                na += 1
+                if bl.get(line, 0) == 0:
+                    miss.append((f, line))
+    return sorted(miss), na
+
+
+def covdiff(argv):
+    only = opt(argv, "--only") if "--only" in argv else None
+    if len(argv) != 2:
+        sys.exit("usage: coverage.py covdiff A.lcov B.lcov [--only REGEX]")
+    miss, na = covdiff_lines(lcov_lines(argv[0]), lcov_lines(argv[1]), only)
+    for f, line in miss:
+        print(f"{f}:{line}")
+    files = len({f for f, _ in miss})
+    scope = f" of the files matching {only!r}" if only else ""
+    print(f"covdiff: {len(miss)} lines{scope} that {argv[0]} covers and {argv[1]} does not, in {files} files "
+          f"({na} lines covered by the first)")
+    return not miss
+
+
+def self_test():
+    a = ("SF:/w/one/crates/pdlang-front/src/x.rs\nDA:1,3\nDA:2,1\nDA:3,0\nDA:4,2\nend_of_record\n"
+         "SF:/w/one/crates/pdlang-driver/src/d.rs\nDA:7,1\nend_of_record\n"
+         "SF:/w/one/src/main.rs\nDA:5,1\nend_of_record\n")
+    b = ("SF:/other/tree/crates/pdlang-front/src/x.rs\nDA:1,1\nDA:2,0\nDA:2,4\nDA:3,0\nend_of_record\n"
+         "SF:/other/tree/src/main.rs\nDA:5,0\nend_of_record\n")
+    checks = []
+    with tempfile.TemporaryDirectory() as d:
+        pa, pb = os.path.join(d, "a.lcov"), os.path.join(d, "b.lcov")
+        with open(pa, "w") as f:
+            f.write(a)
+        with open(pb, "w") as f:
+            f.write(b)
+        la, lb = lcov_lines(pa), lcov_lines(pb)
+        checks.append(("files keyed from crates/ or src/, whatever the worktree",
+                       sorted(la) == ["crates/pdlang-driver/src/d.rs", "crates/pdlang-front/src/x.rs", "src/main.rs"]))
+        checks.append(("a line listed twice keeps its largest count", lb["crates/pdlang-front/src/x.rs"][2] == 4))
+        miss, na = covdiff_lines(la, lb)
+        checks.append(("lines A covers and B does not: B's count 0, or the line or file absent from B",
+                       miss == [("crates/pdlang-driver/src/d.rs", 7), ("crates/pdlang-front/src/x.rs", 4),
+                                ("src/main.rs", 5)] and na == 5))
+        miss, na = covdiff_lines(la, lb, r"^crates/pdlang-(front|control|codegen)/")
+        checks.append(("--only keeps the matching files", miss == [("crates/pdlang-front/src/x.rs", 4)] and na == 3))
+        checks.append(("B covering all of A's lines gives none", covdiff_lines(lb, lb)[0] == []))
+    bad = 0
+    for name, ok in checks:
+        print(("ok   " if ok else "FAIL ") + name)
+        bad += not ok
+    print(f"coverage self-test: {len(checks) - bad}/{len(checks)} passed")
+    return not bad
+
+
 if __name__ == "__main__":
     what, argv = sys.argv[1], sys.argv[2:]
-    sys.exit(0 if {"behaviour": behaviour, "code": code}[what](argv) else 1)
+    if what == "--self-test":
+        sys.exit(0 if self_test() else 1)
+    sys.exit(0 if {"behaviour": behaviour, "code": code, "covdiff": covdiff}[what](argv) else 1)
