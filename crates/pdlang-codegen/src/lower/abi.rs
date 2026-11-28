@@ -261,15 +261,6 @@ pub(super) fn emit_block_loop<'ctx>(
     let seg = g.seg;
     let pre = seg.first();
     let cut = seg != SegRole::Only;
-    // The sample counter is an i32 (the host's `n` is an `int32_t`; a render block is an i32 too): a 32-bit target
-    // then steps it with one add, where an i64 counter costs an adds / adc pair every sample. It is widened (`i.w`)
-    // only where an i64 index is wanted.
-    let bs32 = builder.build_int_truncate(bs64, i32t, "bs32").unwrap();
-    let bs_loop = if cut {
-        i32t.const_int(PD_BLOCK, false)
-    } else {
-        bs32
-    };
     let icheck = ctx.append_basic_block(func, "i.check");
     let ibody = ctx.append_basic_block(func, "i.body");
     let iinc = ctx.append_basic_block(func, "i.inc");
@@ -281,12 +272,21 @@ pub(super) fn emit_block_loop<'ctx>(
     // the hand-built osc~/dac~ builder puts it. The ctx ABI's `pdlang_process`
     // already calls this from its `entry`: built in place, unchanged.
     let in_entry = builder.get_insert_block() == func.get_first_basic_block();
+    // The sample counter is an i32 (the host's `n` is an `int32_t`; a render block is an i32 too): a 32-bit target
+    // then steps it with one add, where an i64 counter costs an adds / adc pair every sample. It is widened (`i.w`)
+    // only where an i64 index is wanted.
     let i_slot = if in_entry {
         builder.build_alloca(i32t, "i").unwrap()
     } else {
         entry_alloca(builder, i32t, "i")
     };
     builder.build_store(i_slot, i32t.const_zero()).unwrap();
+    let bs32 = builder.build_int_truncate(bs64, i32t, "bs32").unwrap();
+    let bs_loop = if cut {
+        i32t.const_int(PD_BLOCK, false)
+    } else {
+        bs32
+    };
     // B111 step 1 (cycle 140, operator decision K7): block-rate control, then in libpd mode only. With a libpd-mode
     // control plan, an outer loop over Pd's 64-sample ticks (absolute time 0, 64, 128, ...) delivers control only at a
     // tick start, and an inner loop of up to 64 samples runs the per-sample body with no delivery branch and the
