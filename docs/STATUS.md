@@ -589,7 +589,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Run-time queue (libpd / pdlang): `set` into a message box of floats as Pd's message_set, the atoms replaced, no output, sent by a later bang | PASS |
 | Run-time queue (libpd / pdlang): `add*` into a message box; `set` of another shape, or into a box with `$k`, a symbol, `,` `;` or a `send` | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
-| `soundfiler read` by the host at load (libpd / pdlang, run-time queue): outlets, fixed tables, `-resize` into `tabread4~` / `array size` | PASS |
+| `soundfiler read` by the host at load (libpd / pdlang, queue): outlets, fixed tables, `-resize` into `tabread4~`, `array size`, `array get o c` | PASS |
 | A control reader (`array get`, `tabread`, ...) of a table a host-loaded `-resize` read sizes; a host `-resize` read on the render ABI | refused |
 | `soundfiler` `write`, `-ascii`, `-raw`, a read after load, a usage error, no such table, CAF / NeXT / 8-bit / 64-bit files | refused |
 
