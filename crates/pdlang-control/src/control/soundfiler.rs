@@ -226,6 +226,17 @@ impl HostRead {
     }
 }
 
+/// Is table `name` one that a host-loaded `-resize` read of `patch` sizes (its length a run-time value the host sets
+/// in `pdlang_init`, held in a length cell)?
+pub(crate) fn host_resized(patch: &Patch, name: &str) -> bool {
+    patch.nodes.iter().any(|x| {
+        HostRead::of(x).is_some_and(|rs| {
+            rs.iter()
+                .any(|r| r.resize && r.tables.iter().any(|t| t == name))
+        })
+    })
+}
+
 // ---- the load cascade model ------------------------------------------------------------------------------------
 
 /// One atom of a load-time message.
