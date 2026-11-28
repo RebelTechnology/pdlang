@@ -1,8 +1,10 @@
 # The pdlang compliance test suite (contributors only; see tests/README.md).
 #
 #   make check          build missing goldens and patches, run every check, report (exit 1 on a FAIL)
-#   make golden         render every golden the rows use (libpd)
-#   make golden-check   render every golden a second time and fail on any difference
+#   make golden         render every missing or stale golden the rows use (libpd), each twice: a golden whose two
+#                       renders differ fails and is not kept (make check builds goldens the same way)
+#   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
+#                       a CI image change)
 #   make try ROW=<row> CHECK="<check> [args]" [GOLDEN=<file>]   run one check on one row, print the result
 #   make validate       check cases/*.mk and deviations.tsv against each other and tests/checks/
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):

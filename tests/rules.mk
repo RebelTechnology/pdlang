@@ -66,12 +66,20 @@ libpd_render: $(TESTS)/oracle/libpd_render.c $(LIBPD)/lib/libpd.a
 	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
 
 # The oracle binary is rebuilt with the build directory, so it is order-only: a golden depends on what decides its
-# content (the patch, libpd and the oracle's source), and survives make clean.
+# content (the patch, libpd and the oracle's source), and survives make clean. Each golden is rendered twice when it
+# is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
 golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c | libpd_render
 	@mkdir -p $(dir $@)
 	@./libpd_render $< $@ $(@:.out=.trace) $(SR) $(FRAMES)
+	@./libpd_render $< $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES)
+	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
+	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
+	@rm -f $(@:.out=.out2) $(@:.out=.trace2)
 
-# A second render of a golden, compared byte for byte (audio and trace). Never a file, so always run.
+# A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
+# (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
 	@./libpd_render $(word 2,$^) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
