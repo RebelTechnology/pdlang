@@ -51,7 +51,7 @@ fn render(text: &str, mode: CompatMode, sr: f64, n: usize, call: usize) -> (Vec<
 /// written by a `delwrite~ <wms>` (`c_n = pd_cn_bs`, 4 guard samples before the ring), read by a vd~ with delay
 /// `dms` (ms per sample) that Pd runs after (`writer_first`) or before the writer in each block. At `n` = 64 this
 /// is cycle 117's `pd_ref_in`.
-fn pd_ref_n(
+pub(super) fn pd_ref_n(
     x: &[f32],
     dms: &[f32],
     sr: f32,
@@ -118,7 +118,7 @@ fn pd_ref_n(
 }
 
 /// The first 8 sample indices where `y` and `want` differ in bits, with both values.
-fn diffs(y: &[f32], want: &[f32]) -> Vec<(usize, f32, f32)> {
+pub(super) fn diffs(y: &[f32], want: &[f32]) -> Vec<(usize, f32, f32)> {
     (0..y.len())
         .filter(|&i| y[i].to_bits() != want[i].to_bits())
         .take(8)

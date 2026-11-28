@@ -2581,6 +2581,9 @@ mod pdvdband_cycle132_tests;
 // A pd-mode vd~ over its guarded ring at the ring's edges (`PD_VD_GUARD`).
 #[cfg(test)]
 mod pdvdguard_tests;
+// A pd-mode vd~'s tick index from the sample loop's `fn` counter, in runs that start mid-tick (host messages).
+#[cfg(test)]
+mod pdvdrun_tests;
 
 #[cfg(test)]
 mod pdvdfloat_cycle139_tests;
