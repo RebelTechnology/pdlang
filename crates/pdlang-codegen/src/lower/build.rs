@@ -544,6 +544,22 @@ fn build_graph_module_inner<'ctx>(
     if sigs.unit.is_none() {
         super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.sr, patch, None)?;
     }
+    // A host-loaded `-resize` read swaps its table's block pointer: only the ctx ABI has blocks.
+    if ir.st.ctxp.is_none() {
+        if let Some(h) = srp
+            .ctl
+            .as_ref()
+            .and_then(|c| c.queue.as_ref())
+            .and_then(|q| q.host_loads.iter().find(|h| h.read.resize))
+        {
+            let n = patch.node(h.node).expect("the soundfiler node");
+            return Err(format!(
+                "control: `soundfiler` (node {}): a host-loaded `read -resize` is built on the ctx ABI only (its \
+                 table's points are the host's buffer, a ctx block)",
+                n.index
+            ));
+        }
+    }
     let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
     bgm_ctl_tables(ir, patch, &srp)?;
     bgm_finish(

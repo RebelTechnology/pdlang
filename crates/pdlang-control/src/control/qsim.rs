@@ -1055,7 +1055,13 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        if self.memo.is_none() {
+        // A host-loaded `soundfiler` makes its next read at each message (`pd_host_load_q`): two equal sends are two
+        // reads, never one shared body.
+        let host_sf = self
+            .p
+            .node(node)
+            .is_some_and(|n| n.kind == NodeKind::Object && n.name == super::soundfiler::SF_HOST);
+        if self.memo.is_none() || host_sf {
             return self.send_plain(node, inlet, msg, out, depth);
         }
         // Cycle 74 (w1-fm10, B77 (b)), pass 2: the send's exact key; its run-time floats become the parameters.
