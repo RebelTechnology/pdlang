@@ -626,8 +626,10 @@ pub(super) struct DelayRt<'ctx> {
     pub(super) plan_tables: Vec<usize>,
     /// Cycle 117 (w1-pdvd, D2): per used vd~ (`vds` order), `Some` for Pd's `sigvd_perform` (a pd-mode table).
     pub(super) pd_vd: Vec<Option<PdVd>>,
-    /// Cycle 117: per used table (empty without a pd-mode vd~), `Some(limit)` = `(float) (c_n - 64)` when a pd-mode
-    /// vd~ reads it (`c_n` = the ring size - 1, `pd_size_ir`).
+    /// Cycle 117: per used table (empty without a pd-mode vd~), `Some((float) ((S - 1) - n))` when a pd-mode vd~ reads
+    /// it (`S` the ring size, `c_n + 2`, `pd_size_ir`; `n` the line's block), which `pd_vd_ir` takes down by
+    /// `PD_RING_EXTRA - 1` to Pd's `limit = c_n - n`. A table with `Some` here keeps its ring after `PD_VD_GUARD`
+    /// guard words (`delay.rs` `pd_ring_base`).
     pub(super) pd_lim: Vec<Option<FloatValue<'ctx>>>,
     /// Per used table (empty without a pd-mode vd~): the block length its objects run at, 64 or `N` of a canvas
     /// below one tick (`DelayTable::bs`).
@@ -673,7 +675,7 @@ pub(super) struct VdInst<'ctx> {
 pub(super) struct PdVdInst<'ctx> {
     /// The table's write head cell (the ring index of the next write).
     pub(super) w: PointerValue<'ctx>,
-    /// The ring size `S` (`c_n + 1`).
+    /// The ring size `S` (`c_n + 2`, `delay.rs` `PD_RING_EXTRA`); the ring starts `PD_VD_GUARD` words into the buffer.
     pub(super) size: IntValue<'ctx>,
     pub(super) srv: FloatValue<'ctx>,
     pub(super) limit: FloatValue<'ctx>,

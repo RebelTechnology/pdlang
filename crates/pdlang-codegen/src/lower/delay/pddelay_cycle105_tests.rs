@@ -113,8 +113,9 @@ fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
     pd_writer_first(&parse_in(text, CompatMode::Libpd), writer, reader)
 }
 
-/// Extra state per pd-mode line: Pd's `c_n + 2` against hvcc's `ceil(sr / 1000 * ms)` at the compile-time max sr,
-/// 65..=69 more floats (the block, the round-up to 4, the two slots for a vd~ window at the full `c_n`, cycle 132).
+/// Extra state per pd-mode line: Pd's `c_n + 2` and the vd~ guard words against hvcc's `ceil(sr / 1000 * ms)` at the
+/// compile-time max sr, 70..=74 more floats (the block, the round-up to 4, the two slots for a vd~ window at the full
+/// `c_n`, cycle 132, and the `PD_VD_GUARD` copies before the ring).
 #[test]
 fn pd_mode_extra_state_per_line() {
     for sr in [DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM] {
@@ -123,7 +124,7 @@ fn pd_mode_extra_state_per_line() {
         ] {
             let extra = pd_cap_at(sr, wms, 64) as i64 - delay_size_at(sr, wms) as i64;
             assert!(
-                (65..=69).contains(&extra),
+                (70..=74).contains(&extra),
                 "sr {} ms {}: {}",
                 sr,
                 wms,
