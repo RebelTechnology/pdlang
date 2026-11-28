@@ -182,7 +182,7 @@ which also sets `PD_DELAY_LOWERED = true`. Until that patch is applied, libpd mo
   feeds its own writer is always after it. Control connections (from non-`~` objects and from `env~` / `snapshot~` /
   `threshold~`) do not count.
 
-**Per-sample form.** The ring holds `c_n + 1` samples (`pd_size_ir`, capped at the compile-time max sr as before); a
+**Per-sample form.** The ring holds `c_n + 2` samples (`pd_size_ir`, capped at the compile-time max sr; section 14); a
 reader's head starts at `size - D` (0 when `D` = 0, `pd_head_ir`). The round half up is exact in float32:
 `trunc(y) + (y - trunc(y) >= 0.5)`. The block-wise Pd read equals the per-sample read for every `D`: a lag below 64 occurs only
 when the writer runs first, and pdlang then reads after the write. A reader pdlang reads before its write (feedback) has `D >= 64`.
@@ -191,7 +191,8 @@ when the writer runs first, and pdlang then reads after the write. A reader pdla
 minimum), a value longer than the line (clamps to the line), and a missing argument (0, Pd's `A_DEFFLOAT`). Both creation
 orders, two or more readers, feedback, cascaded lines at the root.
 
-**Cost.** 64 to 68 more floats per line (`pd_mode_extra_state_per_line`). The init computes `sr * 0.001` in double as Pd
+**Cost.** 70 to 74 more floats per line than hvcc mode's (`pd_mode_extra_state_per_line`: the block, the round-up to 4,
+the ring's 2 extra samples and the `vd~` guard's 5 words, section 14). The init computes `sr * 0.001` in double as Pd
 does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at init only. Nothing changes per sample.
 
 **Refused under `-fcompat=libpd`, with clang-style messages naming the shape:**
@@ -201,8 +202,8 @@ does. On thumbv7em that is `__aeabi_f2d` / `__aeabi_dmul` / `__aeabi_d2f` at ini
 - a signal connection from a `~` class pdlang does not know as signal-only, in the writer's input chain.
 - a writer Pd runs first whose reader pdlang reads before the write (a guard: no known patch).
 
-**Not covered (hvcc rules kept in libpd mode):** a line also read by `vd~` / `delread4~` (it keeps hvcc's buffer, so its
-`delread~` keeps hvcc's rules, including the 0 ms refusal); `delwrite~` with 0 or no length (still refused).
+**Not covered:** `delwrite~` with 0 or no length (still refused). A line also read by `vd~` / `delread4~` is a pd-mode
+line too, Pd's `sigvd_perform` over the guarded ring of section 14.
 Delay-time messages into `delread~`: section 10.
 
 **Measured** (`35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`): inf dB against libpd on 16 probes × 2 rates (19 /
@@ -630,3 +631,49 @@ An abstraction's `\$0-x` was already resolved per instance: two instances keep t
   compiles, no row.
 - irdiffs vs the base (default rows): hvcc mode `differing-outside-new=0` (only the 8 new probe rows, refused before);
   libpd mode `differing=0`.
+
+## 14. The pd-mode ring (libpd / pdlang mode)
+
+How a pd-mode delay line is laid out and read, as built (`crates/pdlang-codegen/src/lower/delay.rs`: `pd_cap_at`,
+`pd_size_ir`, `PD_RING_EXTRA`, `PD_VD_GUARD`, `pd_ring_base`, `pd_mirror_index`, `pd_vd_ir`; the writer and the
+`delread~` read in `lower/abi.rs`'s per-sample body). hvcc mode's lines are section 5's and do not use any of it.
+
+**Size.** Pd's line holds `c_n = round_up4(max(1, (int)(ms * sr * 0.001f))) + n` samples (section 9; `n` the block the
+line's objects run at: 64, or `N` in a `block~ N` canvas below one tick). pdlang writes one sample at a time, so its
+ring holds `S = c_n + PD_RING_EXTRA` = `c_n + 2` samples: a `delread~` of the full `c_n` that Pd runs before its
+writer, and a `vd~`'s 4-point window one sample short of it after the sample's write, both fit. `S` is computed at init
+from the run-time sample rate and capped at the compile-time max sample rate's `S` (`pd_size_ir`). The ring index of
+the next write is the write head `w`; each sample the writer stores its input at `w`, then `w = w + 1 == S ? 0 : w + 1`.
+
+**The guard.** A line that a pd-mode `vd~` / `delread4~` reads keeps `PD_VD_GUARD` = 5 words before its ring, as Pd's
+line keeps `XTRASAMPS` = 4 before its own (`src/d_delay.c` at f009fd8d, `sigdelwrite_perform` 125-170): ring index `j`
+is `buf[5 + j]`, and `buf[5 - g]` (`g` = 1..5) is a copy of ring index `S - g`. The writer stores each sample twice, at
+`w` and at `pd_mirror_index`'s `w >= S - 5 ? w - S : w` (both relative to `buf + 5`): the copy for the ring's last 5
+samples, else the same word again (no branch). The buffer is `cap + 1` words with `cap = c_n + 2 + 5` at the max sample
+rate (`pd_cap_at`), and `pd_size_ir` caps `S` at `cap - 5`, so the ring and its guard always fit. Every pd-mode line gets
+the 5 extra words (the capacity does not know its readers); only a line a pd-mode `vd~` reads moves its ring to
+`buf + 5` and stores the copy, and its `delread~` readers index from the same base. A line no pd-mode `vd~` reads keeps
+its ring at `buf[0]`.
+
+**The read.** `vd~` is Pd's `sigvd_perform` (342-391): per sample `delsamps = sr_ms * in - zerodel`, clamped to
+`[1.00001, c_n - n]`, plus `fn = n - 1 - i`; `idel = (int) delsamps`, `frac = delsamps - idel`; Pd reads `bp[-3] ..
+bp[0]` for `bp = wp - idel`, after one test `bp < vp + XTRASAMPS ? bp += c_n`. In pdlang's ring the window's newest
+sample `a = x[t + 1 - m]`, `m = idel - fn + zerodel`, is at ring index `w - m - written + 1` (`written`: the body
+stored this sample's input before the read). That index plus `S` lies in `[2, 2S - 1]`, so one test wraps it into
+`[0, S)`, Pd's single test; `b`, `c`, `d` are the ring samples 1, 2, 3 before it, read at fixed offsets from `a`'s
+address, the guard copy when the offset goes below index 0. The interpolation is Pd's (`pd_vd_ir`'s float part).
+
+**Cause A, the newer slot.** At tick 0 with `delsamps` in `[limit - 1, limit]` Pd's window reaches past its
+`c_n`-sample line: its `c` (when `idel >= c_n - 1`) and `d` (when `idel >= c_n - 2`) read the slot's sample `c_n`
+later in time, which in pdlang's ring is 2 (`PD_RING_EXTRA`) indices further back. With the reader first those reads
+are at `a - 4` and `a - 5`, still inside the guard, chosen per sample by one compare each; with the writer first Pd's
+sample there is `x[t + 63]`, which a per-sample body has not computed, so that order reads the in-time sample (the known
+deviation of `pdvdband_cycle132_tests` `writer_first_band_differs_only_at_tick_zero`).
+
+**Cut ticks.** A `vd~` that a cut tick's segment before the last evaluates (`PdVdInst::ahead`) reads before the tick's
+writes, from the tick start's head plus the sample's place in the tick; the same index range and the same guard hold.
+
+**Checked.** `lower/delay/pdvdguard_tests.rs`: rings of 82, 114 and 210 samples, delays swept through both clamps and
+the band, both orders, a `vd~` in its own writer's chain, a `block~ 32` canvas and a cut tick, through the ctx ABI at
+host blocks of 64, 512 and 37 samples, each bit for bit against a port of Pd's `sigdelwrite_perform` +
+`sigvd_perform` at the canvas's block length.
