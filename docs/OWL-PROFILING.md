@@ -543,6 +543,17 @@ moves only their `pdlang_init` (e.g. pdev_delay 4 -> 1, pdev_hip 5 -> 1): they a
 probe for the flag; their pedal audio under the flag is judged by tolerance (`docs/DESIGN-inexact.md` section 1), not
 by 8.2's floor.
 
+The exact pd `osc~`'s block-end rounding at the tick-run end (section 17): re-measure both census probes in libpd and
+pdlang mode, against the 2026-11-28 run's `osc~` figures (signal-frequency `osc~` +7,942 cycles per block over hvcc
+mode in pdlang mode). Expected: lower in both pd modes for `plc_oscsig`, and in libpd mode for `plc_oscconst`;
+pdlang mode's `plc_oscconst` (a 1-word slot) unchanged.
+
+| Probe | Mode | Static count per sample, M4 IR / asm (section 17) |
+|---|---|---|
+| `harness/testdata/loop-census/plc_oscsig.pd` | libpd, pdlang | 69/72.5 -> 56/47 |
+| `harness/testdata/loop-census/plc_oscconst.pd` | libpd | 36.5/39.5 -> 32/23 |
+| `harness/testdata/loop-census/plc_oscconst.pd` | pdlang (the control) | 20.25/17.5, unchanged |
+
 Section 6's open questions, statically: Q1 (Kick_Drum, messydelay +45% / +19% over hvcc mode in pdlang mode) is not
 soft double per sample or per block: both have none in pdlang mode (14 and 135 message-rate sites). Q2 (Granular_Delay's
 13 per-sample soft-float calls in pdlang mode, cycle 139) is gone at 3e309732: no per-sample or per-block site (5
@@ -1173,3 +1184,50 @@ in double, `PEm::call_vals` and `pdlang_front::expr::pdfold`; neither calls `max
 | `filters.rs` `bp_coeffs_ir`, `build.rs` `bgm_filt_hv` / `bgm_delay_lines` | hvcc | hvcc's `max` / `min` | no |
 | `queue_gen.rs` `bin` `B::Max` / `Min` | hvcc | hvcc's control `max` / `min` | no (pd mode: `PdMax` / `PdMin`, `f > k ? f : k`) |
 | `delay.rs` `pd_head_ms_ir`; `queue_gen.rs` the `del` / `pipe` ms clamps and `ms_samples`; `queue_init.rs` `build_queue_send` | libpd, pdlang | control-rate clamps of a delay time (`if (f < 0) f = 0` and int clamps), once per message or tick | no: no per-sample cost, and a NaN delay time is not a case Pd defines (its int conversion is undefined) |
+
+## 17. The pd modes' exact `osc~`: block-end rounding at the tick-run end (static, pdlang `96a25086` -> this change)
+
+The operator's OWL Genius run of 2026-11-28 put a signal-frequency `osc~` first among pdlang mode's single-object
+costs over hvcc mode (+7,942 cycles per block). Pd keeps an `osc~` phase as a double and rounds it to 2^-32 cycles
+only at the end of its DSP block (`d_osc.h:121-125`); the exact kernel (`kernels.rs` `pd_osc_step`, the 43-bit phase
+of `PD_OSC_WORDS`) did that rounding inside every sample: it loaded and stored the block count (word 3), compared it
+with 64 and chose the rounded phase with three `select`s. Now an exact pd `osc~` on the root canvas (and in plain
+sub-patches) joins the pd filters' tick runs (`abi.rs` `emit_block_loop`, `eval::PD_TICK_RUN_KEY`): each sample
+stores the unrounded phase, and the run's end (`emit_tick_run_end`) sets the block count to the run's place in the
+tick and, after a tick's last sample, rounds the phase (`kernels::pd_osc_tick_round`). A cut tick (a patch with a
+`block~` unit), a switched canvas and a reblocked one keep the per-sample count; a 1-word pdlang-mode slot has no
+rounding.
+
+A signal frequency's step split (`kernels::pd_osc_split_sig`) also lost what bit-exactness does not need: it takes
+`in * f2sc` itself (the `* 2^11` and `* 2^-11` around it cancel wherever the split is defined) and truncates `q`
+where it floored it (`q - trunc(q)` is exact; its scaled `rint` is now the signed three-instruction
+`lrint_small_i32`, and an arithmetic shift carries -2048 / 2048 into the step). The whole-cycle reduction stays: a
+signal frequency's range is not known, and without it a frequency at or above sr/2 overflows the i32 conversion.
+
+The output is unchanged: Pd's bit for bit wherever it was (`lower/abi/osctick_tests.rs`: both pd modes, both loops,
+host calls of 1 to 768 frames, phase messages at a tick start and inside a tick; `signal_split_is_pds_rounded_step`:
+every defined input of a 2^32-pattern stride and every f32 with |q| in [2^-1, 2^12]); the same tests pass on the old
+kernel. The one input where the reduction itself rounds (`q = 2^31 - 128`, a frequency of sr/2 * (1 - 2^-24), 128 *
+2^-32 cycles per sample from Pd) is the old kernel's too.
+
+The per-sample loop census, before -> after (`harness/loop_census.py`, section 14.1; IR / asm instructions per
+sample, every iteration in brackets; the six specs, the `-fmath=host -fprecision=single` ones equal to the defaults):
+
+```sh
+ci/container.sh run python3 harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 \
+  --mcpu cortex-m4 --probe harness/testdata/loop-census/plc_oscsig.pd --probe harness/testdata/loop-census/plc_oscconst.pd
+python3 harness/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+```
+
+| Probe | CPU | hvcc (+ device flags) | libpd (+ device flags) | pdlang (+ device flags) |
+|---|---|---|---|---|
+| `plc_oscsig` | M4 | 27/22.75 -> 27/22.75 | 69/72.5 -> 56/47 (56/47) | 69/72.5 -> 56/47 (56/47) |
+| `plc_oscsig` | M7 | 27/22.75 -> 27/22.75 | 69/68.5 -> 56/44 (56/44) | 69/68.5 -> 56/44 (56/44) |
+| `plc_oscconst` | M4 | 22/18.75 -> 22/18.75 | 36.5/39.5 -> 32/23 (32/23) | 20.25/17.5 -> 20.25/17.5 |
+| `plc_oscconst` | M7 | 22/19 -> 22/19 | 36.5/39.25 -> 32/22 (32/22) | 20.25/16.5 -> 20.25/16.5 |
+
+In the pd modes' `plc_oscsig` loop the selects go 4 -> 1, the compares 5.5 -> 2, the tick tests 1 -> 0 and the M4's
+IT blocks 4.5 -> 1 per sample; libpd mode's `plc_oscconst` loses its 3 selects, its tick test and its IT blocks. The
+tick-run loops are no longer unrolled (2 and 4 before), so their loop control is counted once a sample where it was
+halved or quartered. pdlang mode's `plc_oscconst` (a 1-word slot, K6) and every hvcc-mode column are unchanged. The
+device cycles are the operator's to measure (D16): both probes are on section 9.4's re-measure list.
