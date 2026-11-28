@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""trace-except <row> <out> <golden> <regex>: as trace, with the golden's lines whose text matches <regex> (Python
+re.search) left out: console posts Pd makes and pdlang does not (an error Pd posts at run time). Fails when no golden
+line matches, so a deviation that no longer happens is noticed (then the row's check is trace)."""
+import re
+
+import _dsp
+name, row, (out, gold), (pattern,) = _dsp.args(2, 1)
+try:
+    rx = re.compile(pattern)
+except re.error as e:
+    _dsp.usage(f"bad regex {pattern!r}: {e}")
+a, g = _dsp.trace(out), _dsp.trace(gold)
+kept = [q for q in g if not rx.search(q[1])]
+dropped = len(g) - len(kept)
+if dropped == 0:
+    _dsp.result(name, row, False, f"no golden line matches {pattern!r}: use trace")
+for i, (p, q) in enumerate(zip(a, kept)):
+    if p != q:
+        _dsp.result(name, row, False, f"line {i + 1}: pdlang {p[0]:.3f} {p[1]!r} / pd {q[0]:.3f} {q[1]!r}")
+if len(a) != len(kept):
+    _dsp.result(name, row, False, f"{len(a)} lines != {len(kept)} lines ({dropped} of Pd's left out)")
+_dsp.result(name, row, True, f"{len(a)} lines identical, {dropped} of Pd's left out")

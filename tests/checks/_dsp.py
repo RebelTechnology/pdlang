@@ -19,13 +19,16 @@ def usage(msg):
 
 
 def args(min_files, nparams):
-    """-> (check name, row, [files], [params]). Files are the arguments ending in .out."""
+    """-> (check name, row, [files], [params]). Files are the arguments ending in .out, the row's own output
+    (<row>.out) first: make's $^ lists the golden first, since a target's prerequisites from the rule with the
+    recipe (the row's rule in cases/) come before those of its other rules (rules.mk's <row>: <row>.out)."""
     name = os.path.basename(sys.argv[0]).removesuffix(".py")
     a = sys.argv[1:]
     if not a:
         usage("missing row name")
     row, rest = a[0], a[1:]
     files = [x for x in rest if x.endswith(".out")]
+    files.sort(key=lambda f: os.path.basename(f) != f"{row}.out")
     params = [x for x in rest if not x.endswith(".out")]
     if len(files) < min_files:
         usage(f"needs {min_files} .out file(s), got {len(files)}")
