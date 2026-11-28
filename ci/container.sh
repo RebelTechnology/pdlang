@@ -35,8 +35,8 @@
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
 # PDLANG_CARGO_CACHE to the cache's target), PDLANG_CARGO_CACHE (unset: no cache),
-# SIGEXPR_PD_AUDIO and CTLEXPR_PD_AUDIO (passed in when set: the audio list `ci/run.sh sigexpr-pd` /
-# `ctlexpr-pd` reads in place of harness/baselines/<leg>-audio-<mode>.txt, for testing the check; the path must lie
+# SIGEXPR_PD_AUDIO (passed in when set: the audio list `ci/run.sh sigexpr-pd` reads in place of
+# harness/baselines/sigexpr-pd-audio-<mode>.txt, for testing the check; the path must lie
 # in the worktree or $SCRATCH_DIR, the container's read-write mounts),
 # BENCH_WARMUP, BENCH_REPS, BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set),
 # the leg overrides `ci/run.sh` reads (the *_PD_PROBES / *_PROBES dirs, *_PD_BASELINES, *_BAR, TABSIG_HV_ROWS,
@@ -128,8 +128,8 @@ run () {
   # probes, baselines, bars and extra options are those `ci/run.sh` reads as `${NAME:-default}`. A forwarded path
   # must lie in the worktree or in $SCRATCH_DIR, the only host mounts that exist in the container: the evidence
   # dir is not mounted, and a host-only input (PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC,
-  # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec,
-  # ctlexpr-pd and sigexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
+  # PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC) has its own mount point above and is not listed here. The probe dirs of the timed, ctlvec
+  # and sigexpr-pd legs are assigned without an override in `ci/run.sh`, so they are not listed.
   for v in CARGO_TARGET_DIR BENCH_WARMUP BENCH_REPS BENCH_ARGS PDLANG_CTX_PARTITION PDLANG_REFCACHE_STATS \
            SIGEXPR_PD_AUDIO CTLEXPR_PD_AUDIO \
            TABSIG_PD_PROBES TABWRITE_PD_PROBES TABOSC_PD_PROBES TABPLAY_PD_PROBES TABPLAYDONE_PD_PROBES \

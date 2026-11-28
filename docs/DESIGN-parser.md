@@ -949,11 +949,12 @@ reference machine). hvcc mode is unchanged (§3.4, §3.6).
   "unknown expr function"), and on the static fold an x86 `idiv` trap (`LONG_MIN / -1`, `INT_MIN % -1`; the queue
   gives LONG_MIN and 0). The class check (`expr_box`, mode-free) passes a box that hvcc's typing or Pd's accepts;
   `check_expr_boxes` checks it again in its patch's mode.
-* **Measured** (`ci/run.sh ctlexpr-pd`, a gated leg of `full`; `harness/plibpd.py --trace-list` against
-  `harness/baselines/ctlexpr-pd-<mode>.txt`): hvcc's 47 `tests/pd/control_expr` patches line-exact vs libpd in both
-  pd modes, 47 of 48 (47 run), from 37 at the parent (3 differed: test-finite, test-isinf, test-isnan, all three from
-  the fast-math isinf / isnan / finite; 7 were refused for an observable NaN); 24 of the 26 p139 probes (static and
-  queue) line-exact; the two `p139k_dz` rows differ only by Pd's divide-by-zero console post.
+* **Measured** (the compliance test suite's `tests/cases/ctlexpr.mk`, in the `tests` leg of `full`; each row's audio
+  bit-identical to libpd's, silent, and its print trace identical, a NaN equal to any NaN): hvcc's 47
+  `tests/pd/control_expr` patches (`tests/patches/ctlexpr-*.pd`) identical to libpd in both pd modes, from 37 at the
+  first build (3 differed: test-finite, test-isinf, test-isnan, all three from the fast-math isinf / isnan / finite;
+  7 were refused for an observable NaN); 24 of the 26 p139 probes (static and queue) identical; the two `p139k_dz`
+  rows (`p139k_dz`, `p139qk_dz`) differ only by Pd's divide-by-zero console post (`trace-except`, `tests/deviations.tsv`).
 
 ### 3.8 Built (cycle 141, D4 step 4b): `expr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 

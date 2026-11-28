@@ -6,8 +6,10 @@ Fails (exit 1) when
 - a target is not <patch>-<mode> with mode libpd, pdlang or hvcc, or appears in two rules;
 - a check line names a script that is not in tests/checks/;
 - a check below exact (anything but `exact` and `trace`) has no line in deviations.tsv;
-- a line of deviations.tsv matches no check line (stale), or is malformed.
+- a line of deviations.tsv matches no check line (stale), or is malformed;
+- a line of tests/PROVENANCE is malformed, or its file is missing or has another sha256.
 """
+import hashlib
 import os
 import sys
 
@@ -51,8 +53,25 @@ for key in sorted(used - devs.keys()):
 for key in sorted(devs.keys() - used):
     errors.append(f"{dev_tsv}:{devs[key]}: {key[0]} {key[1]}: matches no check in cases/")
 
+# tests/PROVENANCE (beside deviations.tsv): each vendored patch's line names a file of the tree, its sha256 and a licence.
+prov = os.path.join(os.path.dirname(os.path.abspath(dev_tsv)), "PROVENANCE")
+root = os.path.dirname(os.path.dirname(os.path.abspath(dev_tsv)))
+nprov = 0
+for n, line in enumerate(open(prov) if os.path.isfile(prov) else [], 1):
+    if not line.strip() or line.startswith("#"):
+        continue
+    f = [c.strip() for c in line.split(" | ")]
+    path = os.path.join(root, f[0])
+    if len(f) != 5 or not all(f):
+        errors.append(f"{prov}:{n}: needs 5 fields: path | upstream path | upstream commit | sha256 | licence")
+    elif not os.path.isfile(path):
+        errors.append(f"{prov}:{n}: {f[0]}: no such file")
+    elif hashlib.sha256(open(path, "rb").read()).hexdigest() != f[3]:
+        errors.append(f"{prov}:{n}: {f[0]}: sha256 differs (a vendored patch is a verbatim copy)")
+    nprov += 1
+
 for e in errors:
     print("validate:", e)
 nchecks = sum(len(c) for _, _, c in rows)
-print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {len(errors)} errors")
+print(f"validate: {len(rows)} rows, {nchecks} checks, {len(devs)} deviations, {nprov} vendored patches, {len(errors)} errors")
 sys.exit(1 if errors else 0)

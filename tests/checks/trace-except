@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""trace-except <row> <out> <golden> <regex>: as trace, with the golden's lines whose text matches <regex> (Python
+"""trace-except <row> <out> <golden> <regex>: as trace (a NaN atom equals any NaN atom), with the golden's lines whose text matches <regex> (Python
 re.search) left out: console posts Pd makes and pdlang does not (an error Pd posts at run time). Fails when no golden
 line matches, so a deviation that no longer happens is noticed (then the row's check is trace)."""
 import re
@@ -16,7 +16,7 @@ dropped = len(g) - len(kept)
 if dropped == 0:
     _dsp.result(name, row, False, f"no golden line matches {pattern!r}: use trace")
 for i, (p, q) in enumerate(zip(a, kept)):
-    if p != q:
+    if not _dsp.same_line(p, q):
         _dsp.result(name, row, False, f"line {i + 1}: pdlang {p[0]:.3f} {p[1]!r} / pd {q[0]:.3f} {q[1]!r}")
 if len(a) != len(kept):
     _dsp.result(name, row, False, f"{len(a)} lines != {len(kept)} lines ({dropped} of Pd's left out)")

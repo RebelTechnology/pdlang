@@ -1,0 +1,14 @@
+#N canvas 0 0 900 600 12;
+#X obj 10 10 loadbang;
+#X msg 10 50 7.9 7.9;
+#X obj 10 90 expr \$i1/0 \; \$f2/0 \; \$i1%0 \; 5%0.5;
+#X obj 10 300 print o0;
+#X obj 100 300 print o1;
+#X obj 190 300 print o2;
+#X obj 280 300 print o3;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X connect 2 2 5 0;
+#X connect 2 3 6 0;
