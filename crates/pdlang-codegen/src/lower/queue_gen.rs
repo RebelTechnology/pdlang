@@ -1385,13 +1385,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.op") }.unwrap();
                         b.build_store(ep, self.v(a, loc)).unwrap();
                     }
-                    // Cycle 129 (B122, K4, pdlang mode): the send's time is the node's own (rule P, as a print
-                    // reports it), not the tick start it is delivered at.
-                    let hts = if self.lay.sc.is_some() {
-                        self.print_ts()
-                    } else {
-                        self.ts
-                    };
+                    // In both pd modes the send's time is the node's own logical time, as a print reports it (Pd
+                    // keeps a message's time), not the tick start it is delivered at; hvcc mode's is `self.ts`.
+                    let hts = self.print_ts();
                     b.build_call(
                         f,
                         &[

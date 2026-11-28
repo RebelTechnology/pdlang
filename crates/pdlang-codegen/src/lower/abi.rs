@@ -10,7 +10,7 @@ use super::{
     Linkage, Module, OscInstance, PointerValue, QueueRt, SendRecvPlan, Signal, StateAlloc, ThrRt,
     TimedRt,
 };
-use super::{BiquadState, DeferredRt, PdTickRt, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
+use super::{BiquadState, DeferredRt, PdTickRt, QPhase, SigCtlRt, CTX_SLOT_BYTES, MTAB_SLOT};
 
 /// A queue-driven bp~'s three coefficient values at word `w` of the queue (`bp_words`): hvcc's bp~ (`pd = None`)
 /// loads its three cells; Pd's (`Some((slot, q))`, `QueueRt::bp_pd`) computes `sigbp_docoef`'s gain / coef1 / coef2
@@ -173,6 +173,94 @@ fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
             (q_ok && s_ok && seen && cl.timed.is_none()).then_some(BlkKind::Pdlang)
         }
     }
+}
+
+/// Apply a phase the queue left pending at word `w` (`QueueRt::phase_words`; its flag at `w + 1`) to the oscillator's
+/// phase at `pp`, then clear the flag. hvcc mode (`QPhase::Bits`) stores the folded word. In the pd modes the cell holds
+/// the message's float and the phase is Pd's (`d_osc.c`): `phasor_ft1` stores `x_phase = f` and `phasor_perform` reads
+/// it as the low word of `f + UNITBIT32` in double (2^-32 cycles); `osc_ft1` stores `x_phase = COSTABLESIZE * f` and
+/// the perform routine reads the bits of `x_phase + UNITBIT32` below 2^43 (the table index above 32 bits, the fraction
+/// below), which are the slot's two words (hi = the bits above the low 11). Pd's first sample after the message reads
+/// exactly that phase for any float; a non-finite float reads phase 0 (an infinity's or a NaN's low bits are 0).
+fn apply_queue_phase<'ctx>(
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    w: usize,
+    kind: QPhase,
+    pp: PointerValue<'ctx>,
+) {
+    let ctx = pp.get_type().get_context();
+    let (f32t, f64t, i32t, i64t) = (ctx.f32_type(), ctx.f64_type(), ctx.i32_type(), ctx.i64_type());
+    let fp = qwc(builder, base, w + 1, "qphs.fp");
+    let flag = builder
+        .build_load(f32t, fp, "qphs.f")
+        .unwrap()
+        .into_float_value();
+    let set = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::UNE,
+            flag,
+            f32t.const_zero(),
+            "qphs.set",
+        )
+        .unwrap();
+    let words: Vec<IntValue<'ctx>> = if kind == QPhase::Bits {
+        let bits = builder
+            .build_load(i32t, qwc(builder, base, w, "qphs.bp"), "qphs.b")
+            .unwrap()
+            .into_int_value();
+        vec![bits]
+    } else {
+        let v = builder
+            .build_load(f32t, qwc(builder, base, w, "qphs.vp"), "qphs.v")
+            .unwrap()
+            .into_float_value();
+        let x = if kind == QPhase::PdOsc {
+            builder
+                .build_float_mul(v, f32t.const_float(2048.0), "qphs.tab")
+                .unwrap()
+        } else {
+            v
+        };
+        let d = builder.build_float_ext(x, f64t, "qphs.d").unwrap();
+        let u = builder
+            .build_float_add(d, f64t.const_float(1572864.0), "qphs.u")
+            .unwrap();
+        let b = builder
+            .build_bit_cast(u, i64t, "qphs.ub")
+            .unwrap()
+            .into_int_value();
+        if kind == QPhase::PdOsc {
+            let hi = builder
+                .build_right_shift(b, i64t.const_int(11, false), false, "qphs.hi64")
+                .unwrap();
+            let hi = builder.build_int_truncate(hi, i32t, "qphs.hi").unwrap();
+            let lo = builder.build_int_truncate(b, i32t, "qphs.lo32").unwrap();
+            let lo = builder
+                .build_and(lo, i32t.const_int(2047, false), "qphs.lo")
+                .unwrap();
+            vec![hi, lo]
+        } else {
+            vec![builder.build_int_truncate(b, i32t, "qphs.b").unwrap()]
+        }
+    };
+    for (k, word) in words.into_iter().enumerate() {
+        let p = if k == 0 {
+            pp
+        } else {
+            super::pd_osc_word(builder, i32t, pp, k as u64, "qphs.wp")
+        };
+        let old = builder
+            .build_load(i32t, p, "qphs.old")
+            .unwrap()
+            .into_int_value();
+        let ph = builder
+            .build_select(set, word, old, "qphs.ph")
+            .unwrap()
+            .into_int_value();
+        builder.build_store(p, ph).unwrap();
+    }
+    builder.build_store(fp, f32t.const_zero()).unwrap();
 }
 
 /// A pd-mode `tabwrite~` the block loop steps by runs (one phase, its own slot): its command applies in the run
@@ -405,35 +493,8 @@ pub(super) fn emit_block_loop<'ctx>(
         let now_d = now_h;
         if let Some(q) = &cl.queue {
             emit_queue_delivery(ctx, builder, func, q, now_d);
-            for (slot, w) in q.phase_words.iter() {
-                let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
-                let flag = builder
-                    .build_load(f32t, fp, "qphs.f")
-                    .unwrap()
-                    .into_float_value();
-                let set = builder
-                    .build_float_compare(
-                        inkwell::FloatPredicate::UNE,
-                        flag,
-                        f32t.const_zero(),
-                        "qphs.set",
-                    )
-                    .unwrap();
-                let bits = builder
-                    .build_load(i32t, qwc(builder, q.base, *w, "qphs.bp"), "qphs.b")
-                    .unwrap()
-                    .into_int_value();
-                let pp = oscs[*slot].phase_ptr;
-                let old = builder
-                    .build_load(i32t, pp, "qphs.old")
-                    .unwrap()
-                    .into_int_value();
-                let ph = builder
-                    .build_select(set, bits, old, "qphs.ph")
-                    .unwrap()
-                    .into_int_value();
-                builder.build_store(pp, ph).unwrap();
-                builder.build_store(fp, f32t.const_zero()).unwrap();
+            for (slot, w, kind) in q.phase_words.iter() {
+                apply_queue_phase(builder, q.base, *w, *kind, oscs[*slot].phase_ptr);
             }
         }
         if cl.ndisp > 0 {
@@ -674,35 +735,8 @@ pub(super) fn emit_block_loop<'ctx>(
                 // Cycle 68 (w1-fm4, Rule E, quotes fm4-cycle68 [O4] [O5] [Q1]): a phase the queue set during this
                 // sample's due messages lands in the oscillator's phase BEFORE the sample's phasor runs ([O6]: the output
                 // is the current phase); the pending flag is cleared. (Before the k-rate osc~ kernels below.)
-                for (slot, w) in q.phase_words.iter().filter(|_| !blk_on) {
-                    let fp = qwc(builder, q.base, *w + 1, "qphs.fp");
-                    let flag = builder
-                        .build_load(f32t, fp, "qphs.f")
-                        .unwrap()
-                        .into_float_value();
-                    let set = builder
-                        .build_float_compare(
-                            inkwell::FloatPredicate::UNE,
-                            flag,
-                            f32t.const_zero(),
-                            "qphs.set",
-                        )
-                        .unwrap();
-                    let bits = builder
-                        .build_load(i32t, qwc(builder, q.base, *w, "qphs.bp"), "qphs.b")
-                        .unwrap()
-                        .into_int_value();
-                    let pp = oscs[*slot].phase_ptr;
-                    let old = builder
-                        .build_load(i32t, pp, "qphs.old")
-                        .unwrap()
-                        .into_int_value();
-                    let ph = builder
-                        .build_select(set, bits, old, "qphs.ph")
-                        .unwrap()
-                        .into_int_value();
-                    builder.build_store(pp, ph).unwrap();
-                    builder.build_store(fp, f32t.const_zero()).unwrap();
+                for (slot, w, kind) in q.phase_words.iter().filter(|_| !blk_on) {
+                    apply_queue_phase(builder, q.base, *w, *kind, oscs[*slot].phase_ptr);
                 }
                 // Cycle 149 (w1-tabplay, pd modes): a command the queue left for a `tabplay~` during this sample's due
                 // messages sets its phase and limit before the sample's signal (Pd runs a message before the tick's DSP).

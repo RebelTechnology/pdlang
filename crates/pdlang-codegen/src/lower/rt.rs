@@ -4,7 +4,7 @@ use super::{
     build_queue_init, entry_alloca, freq_to_inc, freq_to_inc_pd, freq_to_inc_pd_osc, pd_osc_word,
     qwc, AddressSpace, BasicTypeEnum, Builder, Context, ControlPlan, CtlOp, FloatValue,
     FunctionValue, IntPredicate, IntValue, Linkage, Module, OscInstance, PdVd, PhasorMode,
-    PointerValue, QueueRt, Signal,
+    PointerValue, QPhase, QueueRt, Signal,
 };
 
 /// Which state ABI a graph module is emitted for (cycle 24, Plan D48 / R13).
@@ -3054,10 +3054,18 @@ pub(super) fn build_ctl_rt<'ctx>(
             for (node, c) in &q.sig_cells {
                 qr.sig_words.push((*node, qr.lay.cw(*c as usize)));
             }
-            // Cycle 68 (w1-fm4, Rule E): an osc~ whose phase the queue sets: its (bits, flag) cells (both 0 at init).
+            // Cycle 68 (w1-fm4, Rule E): an osc~ / phasor~ whose phase the queue sets: its (value, flag) cells (both 0
+            // at init). A pd-mode slot's value is the message's float (the queue's `phase_msg`).
             for (node, c) in &q.phase_cells {
                 if let Some(slot) = slot_of(*node) {
-                    qr.phase_words.push((slot, qr.lay.cw(*c as usize)));
+                    let kind = if !oscs[slot].pd {
+                        QPhase::Bits
+                    } else if q.phasor_nodes.contains(node) {
+                        QPhase::PdPhasor
+                    } else {
+                        QPhase::PdOsc
+                    };
+                    qr.phase_words.push((slot, qr.lay.cw(*c as usize), kind));
                 }
             }
         }

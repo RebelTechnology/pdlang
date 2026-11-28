@@ -784,10 +784,15 @@ impl<'a> QSim<'a> {
         Ok((g, b))
     }
 
-    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s phase inlet ([O4] [O5]): element 0 a float CONSTANT
+    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s phase inlet ([O4] [O5]). In hvcc mode: element 0 a float CONSTANT
     /// -> the static fold `phasor_phase_bits` (hvcc's f32 wrap loops, then (u32)(p * 2^32) in double) written as bits
     /// into cell `c`, and the pending flag `c + 1` set; a run-time value keeps QUEUE_OSC_PHASE_REFUSAL (the wrap loops
     /// are not lowered at run time); a bang / symbol is ignored (msg_isFloat false).
+    ///
+    /// Under -fcompat=libpd / pdlang Pd stores any float (`d_osc.c` `osc_ft1`: `x_phase = COSTABLESIZE * f`;
+    /// `phasor_ft1`: `x_phase = f`), so cell `c` takes the float itself, a constant or a run-time value, and the flag
+    /// `c + 1` is set; the codegen turns it into Pd's phase where it applies the pending phase (`lower/abi.rs`
+    /// `apply_queue_phase`). A bang / symbol is ignored there too (Pd's `ft1` method takes a float only).
     fn phase_msg(
         &mut self,
         n: &Node,
@@ -795,6 +800,15 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         c: u32,
     ) -> Result<(), String> {
+        if self.p.compat.follows_pd() {
+            return match &msg[0] {
+                QAtom::F(v) => {
+                    self.push(out, QStmt::Store(c, v.clone()))?;
+                    self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
+                }
+                _ => Ok(()),
+            };
+        }
         // Cycle 95 (w1-ctlsig, B70): a `phasor~` says so in its own refusal texts (the osc~ texts are pinned, B26).
         let phasor = n.name == "phasor~";
         match &msg[0] {
