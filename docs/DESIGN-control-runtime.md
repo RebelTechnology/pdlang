@@ -661,7 +661,7 @@ simulated in order), and these objects:
 | object | hvcc | pdlang (compile-time simulation) |
 |---|---|---|
 | `del` / `delay` | `libs/pd/delay.pd`: `__switchcase stop` -> clear; else `[t b a a]`: clear, a float sets the delay, schedule a bang; right inlet sets the ms | the same; the delay is kept in ms (`ms2samples` of it at set time = at schedule time, one sr) |
-| `pipe` | `libs/pd/pipe.pd`: inlet 0 -> `__delay` inlet 0, inlet 1 -> ms; only `$1` | `flush` (slot order, re-stamped to now, slot cleared first, then cancelled), `clear`, else a COPY of the whole message into the first free of 8 slots |
+| `pipe` | `libs/pd/pipe.pd`: inlet 0 -> `__delay` inlet 0, inlet 1 -> ms; only `$1` | `flush` (slot order, re-stamped to now, slot cleared first, then cancelled), `clear`, else a COPY of the whole message into the first free of 8 slots (none free: "A full delay" below) |
 | `timer` | `libs/pd/timer.pd`: left = `currentTime` -> `[-]` k; right = `samplerate` -> `[/ 1000]` -> `[/]` k, then `currentTime` -> `[-]` -> `[/]` | value `((float) now - (float) start) / ((float) sr / 1000)`, f32, computed in `pdlang_init` |
 | the queue | `HvMessageQueue.c`: by ts, FIFO on ties; dispatch `sendMessage` (the delay first clears its executing slot) | a list of nodes with a SYMBOLIC ts (a multiset of ms terms) and an insertion number |
 | `print` | `cPrint_onMessage`, the message's own ts | an event (ts, label, atoms) |
@@ -674,6 +674,20 @@ sr / 1000` from `floor(v)` in `(v - 1, v]` with a 1e-9 relative rounding margin)
 decision tree over `sum(x) <= sum(y)` guards whose leaves are complete traces. Measured leaves: test_delay 3, test_pipe 2, test_timer 1,
 t1 2, t3 6. At most 64 leaves, 256 events per leaf, 1024 dispatches per path, else refused.
 
+**A full delay.** hvcc's `__delay` holds 8 pending messages (`__HV_DELAY_MAX_MESSAGES`); a schedule into a full one trips
+`hv_assert` in hvcc's default build and, built with `-DNDEBUG` (as OwlProgram builds it), finds no slot and is dropped
+(`HvControlDelay.c:51-62`). In hvcc mode the static path does the same: the schedule is dropped and the box gets one
+`delay-pool-cap` warning (`TimedPlan::capped_warnings`, worded as the run-time queue's hvcc-mode capped pool), whatever
+leaf of the tree dropped it. In libpd / pdlang mode a delay keeps every pending message, as Pd's `pipe` does (a new slot
+whenever all are taken; the dispatch bound above still holds). Measured: r04 (9 messages at once into `pipe 5`), forms
+pi18 and mk24 MATCH hvcc built with `-DNDEBUG` and their goldens, native + wasm (their 9th dropped); their pd-mode copies
+and 5 more (12 pending, a `flush` and a `clear` of 10) are the vanobj-pd rows p347, inf dB and line-exact vs libpd.
+Forms pi22 (`pipe 10`: 8 messages at 0..7 ms, 8 more at 20..27 ms) never has 8 pending at a practical rate, but at a rate
+so low that every delay rounds to 0 samples all 16 tie at ts 0 and are pending at once: the exploration over every sr > 0
+reached that ordering, and the 8-slot refusal stopped it before its leaf count passed 64, so the sample-rate floor (8 kHz,
+`TIMED_SR_FLOOR_HZ`) was never tried. With the drop the full tree passes 64 leaves and the floor's tree has no drop:
+no warning, 16 outputs, MATCH hvcc (the forms gate's ctl leg).
+
 **Run time** (`docs/STATE-ABI.md` 4m-4q). `pdlang_init` computes every distinct term once, walks the tree with `icmp ule` on u32 sums,
 and stores the chosen leaf: per event its ts, its template (label + atoms, rodata) and each `timer` float. Nothing is printed from
 init. Per sample, before the sample, `pdlang_process` delivers every event with `ts <= now` in table order (the HV_SIMD_NONE rule;
@@ -685,10 +699,10 @@ the trace ends where the host stops, like hvcc's `num_iterations x 1024` horizon
 **Measured** (`35ea9b65:harness/evidence/ctltimed-cycle45.txt`). test_delay, test_pipe, test_timer MATCH all 7 columns + ARM; probes t1, t3, c1-c6
 (c6 also at 44.1 kHz, `--probe-sr`) MATCH; n1, n7 rejected; 7 retired corpus-errors rows MATCH hvcc.
 
-**Refused (NEW diagnostics, 13 rows in `harness/corpus-errors.txt`, hvcc on each in `ctltimed-cycle45/logs/refusals_hvcc.log`).**
+**Refused (NEW diagnostics, rows in `harness/corpus-errors.txt`, hvcc on each in `ctltimed-cycle45/logs/refusals_hvcc.log`; r04,
+the 9th pending message, lowers now: "A full delay" above).**
 - "needs hvcc's run-time message queue": `metro`, control `line`, and a `del` / `pipe` whose output reaches its own left inlet (the
   history is unbounded; DESIGN-control-timed §2). hvcc accepts all of them. test_metro, test_line, probe t2: cycle 46.
-- more than 8 pending messages on one delay (hvcc aborts on `hv_assert`).
 - a flushed message that re-enters the same delay: the self-rearming check refuses it first (row r05, hvcc accepts it), so the flush
   check is a defensive guard that no graph reaches today.
 - a timestamp total `>= 2^32 / 192 kHz` ms (hvcc accepts r06 at 48 kHz: no wrap there; pdlang bounds for every sr <= 192 kHz).
