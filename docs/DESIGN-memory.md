@@ -175,7 +175,8 @@ knowledge of the memory map in pdlang. OWL Genius and Pedal differ only in the h
   struct, `pdlang_block_info` and `pdlang_init_blocks`, and, for static allocation on firmware without a call,
   `#define PDLANG_NUM_BLOCKS <n>` and `#define PDLANG_BLOCK_<i>_SIZE <bytes>` per block.
 - **Versioning.** The change is additive: every existing entry point keeps its name, signature and meaning, so an
-  old host works unchanged. A new host finds the block API through the header (`#define PDLANG_BLOCKS_ABI 1`) and the
+  old host works unchanged. A new host finds the block API through the object's header (`#define PDLANG_BLOCKS_ABI 1`,
+  per patch beside the block sizes; the whole ABI's version is `PDLANG_CTX_ABI` in the shared `include/pdlang.h`) and the
   symbols. No run-time version function exists today and none is needed for this step (question Q3).
 
 ### 3.5 The alternatives

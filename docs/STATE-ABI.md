@@ -27,6 +27,37 @@ void    pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, con
 void    pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 ```
 
+### The C headers: `include/pdlang.h` and `-emit-header`
+
+The C declarations of the ABI are one fixed file shipped with the compiler, `include/pdlang.h`: the types
+(`pdlang_atom`, `pdlang_param_info_t`, `pdlang_block_info_t`, `PDLANG_ACCESS_*`), every entry point an object may define
+(unprefixed), every host hook it may call (`pdlang_host_print`, `pdlang_host_print_str`, `pdlang_host_send`) and every
+`-fmath=host` import in both widths, inside one `extern "C"` block, and `#define PDLANG_CTX_ABI 1`. It is generated from
+the tables of `crates/pdlang-driver/src/driver/header.rs`; the unit test
+`the_committed_shared_header_is_the_generated_one` (quick tier) fails when the committed file differs and names the
+command that rewrites it (`ci/container.sh run env PDLANG_WRITE_SHARED_HEADER=1 cargo test -p pdlang-driver
+shared_header`). A host compiles with `-I <pdlang>/include`.
+
+**The version rule.** `PDLANG_CTX_ABI` is raised on every incompatible change to anything `pdlang.h` declares: a
+signature, a struct's layout, a constant's value or meaning. An addition (a new entry point or hook) is compatible and
+keeps it. A host written against one version stops a build against another with
+`#if PDLANG_CTX_ABI != 1` / `#error ...` / `#endif` (`examples/host-c/main.c` does). There is no run-time version
+function.
+
+**The per-patch header.** `-emit-header` writes the header of one object, which `#include "pdlang.h"`s and adds only what
+differs per patch: the target check (`PDLANG_TARGET_TRIPLE`, docs/CLI.md `-emit-header`), the block table's sizes
+(`PDLANG_BLOCKS_ABI`, `PDLANG_NUM_BLOCKS`, `PDLANG_BLOCK_<i>_SIZE`, a ctx module only, "Blocks" below), the C externals
+block (the `pdlang_ext_*` imports and `<class>_setup` functions: only a patch with externals links that library, so
+they stay per patch), and under `--symbol-prefix=<id>` the declarations of the `<id>pdlang_*` entry points the object
+defines. A comment lists the entry points the object defines, the hooks the host must define and the maths imports it
+calls, read from the module. A host includes the object's header and declares no `pdlang_*` function itself, so a
+changed signature or struct is a compile error in the host rather than a silent mismatch at the link. Declaring an
+entry point the object lacks is harmless; a call to it fails at the link. A per-patch header named `pdlang.h` would
+include itself instead of the shared one: the driver refuses it (`cannot write the header '<path>': it has the name of
+the shared header it includes; name it with '-emit-header=<file>'`). A C++ host defines its hooks in an
+`extern "C"` block, where a definition that does not match `pdlang.h` is a compile error, not an overload
+(`examples/host-c/abi_check.c` defines every hook so, and `build.sh` compiles it as C and as C++).
+
 ### The channel buffers
 
 The process entry points take one buffer pointer per channel, as hvcc's `process(float **in, float **out, int n)`
@@ -107,8 +138,9 @@ neither are `-fmath=host`'s maths imports (`pdlang_expf`, ...): the host provide
 patches share one definition of each. (Per-patch hooks — a prefix on the hooks too, with the host
 defining one per patch — are a possible later addition; today the flag draws the line at what the
 module defines.) `<id>` must be a C identifier prefix (letters, digits, underscore; not a leading
-digit). `-emit-header` writes the prefixed names for the entry points and the base names for the
-hooks, so the header always matches the object it describes.
+digit). `-emit-header` declares the prefixed entry points in the object's header and lists the hooks
+under their base names (`pdlang.h` declares the hooks and the unprefixed entry points), so the header
+always matches the object it describes.
 
 ## Lifetime rules (host contract)
 
@@ -246,10 +278,13 @@ for bit (`examples/check_example.py` renders the example both ways and compares)
 **The header.** `-emit-header` writes, for a ctx module, `#define PDLANG_BLOCKS_ABI 1`, `#define PDLANG_NUM_BLOCKS <n>` and
 `#define PDLANG_BLOCK_<i>_SIZE <bytes>` for `i` in `0..n-1`: the values `pdlang_block_info` returns for `size`, for a host
 that allocates statically (firmware without a call to size at run time). A header of the render ABI defines none of them.
+They are per patch, so they are in the object's header, not in `pdlang.h` (which declares the block table's type and the
+two functions for every object).
 
 **Versioning.** The API is additive: every older entry point keeps its name, signature and meaning. A host tests
-`PDLANG_BLOCKS_ABI` in the header (`#ifdef`); a later revision of the block API raises its value. There is no run-time version
-function.
+`PDLANG_BLOCKS_ABI` in the object's header (`#ifdef`) for the compile-time block sizes; a later revision of the block API
+raises its value. The version of the whole ABI is `PDLANG_CTX_ABI` in `pdlang.h` ("The C headers" above). There is no
+run-time version function.
 
 ## Delay lines and the compile-time max sample rate (cycle 32, Plan D62 Option A)
 
@@ -928,7 +963,7 @@ The declarations carry `nounwind willreturn nofree nosync memory(inaccessiblemem
 memory the object cannot see (its own tables) and must not write memory the object can see, `errno` included, unwind,
 or block. The calls run inside `pdlang_init` and `pdlang_process` (coefficients, control maths on the run-time queue,
 per-sample kernels), on the caller's thread. Values the compiler computes while compiling (the static start-up schedule)
-never call the host. `-emit-header` declares each import the object calls, after the hooks; the object leaves each
+never call the host. `pdlang.h` declares every import; `-emit-header` lists each one the object calls, after the hooks; the object leaves each
 undefined, so a link without them fails with the names. `examples/host-c/hostmath_libm.c` defines every one as its libm
 function (the output is then the default build's, byte for byte: `harness/hostmath_check.sh`).
 

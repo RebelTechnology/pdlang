@@ -2,13 +2,13 @@
 //!
 //! Two headers, both generated from the tables of this file:
 //!
-//! - The shared header `include/pdlang.h` ([`shared`]), the same for every object: the types
+//! - The shared header `include/pdlang.h` (`shared`, test code), the same for every object: the types
 //!   (`pdlang_atom`, `pdlang_param_info_t`, `pdlang_block_info_t`, `PDLANG_ACCESS_*`), every entry
 //!   point of [`TABLE`] an object may define (unprefixed) and every host hook it may call, every
 //!   `-fmath=host` maths import in both widths (`pdlang_codegen::compile::hostmath::HOST_MATHS`,
 //!   declared with their libm prototypes), and `PDLANG_CTX_ABI`, the version raised on every
 //!   incompatible change to anything the file declares. The file is committed; a unit test fails
-//!   when it differs from [`shared`] and says how to rewrite it. A host compiles against it with
+//!   when it differs from `shared`'s text and says how to rewrite it. A host compiles against it with
 //!   `-I <pdlang>/include`, so a changed signature or struct is a compile error in the host rather
 //!   than a silent mismatch at the link.
 //! - The per-patch header ([`generate`]), which `#include`s `pdlang.h` and declares only what
@@ -433,14 +433,19 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
 }
 
 /// The version of the ABI the shared header declares (`PDLANG_CTX_ABI`). Raise it on every
-/// incompatible change to anything [`shared`] declares: a signature, a struct's layout, a
+/// incompatible change to anything `shared` declares: a signature, a struct's layout, a
 /// constant's value or meaning. An addition (a new entry point, a new hook) is compatible.
+///
+/// The shared header is generated only by the unit test that compares (and, asked to, rewrites)
+/// the committed file, so its generator is test code: the driver writes per-patch headers only.
+#[cfg(test)]
 pub(crate) const CTX_ABI: u32 = 1;
 
 /// The file name of the shared header, which every per-patch header includes.
 pub(crate) const SHARED_NAME: &str = "pdlang.h";
 
 /// Every `-fmath=host` import, float then double per libm function, in `HOST_MATHS` order.
+#[cfg(test)]
 fn all_maths() -> Vec<String> {
     hostmath::HOST_MATHS
         .iter()
@@ -450,6 +455,7 @@ fn all_maths() -> Vec<String> {
 }
 
 /// The shared header, `include/pdlang.h`: the whole ctx ABI, the same for every object.
+#[cfg(test)]
 pub(crate) fn shared() -> String {
     let mut h = comment(&[
         "pdlang.h: the C interface every object pdlang compiles shares (the ctx ABI, docs/STATE-ABI.md).",
@@ -518,6 +524,7 @@ pub(crate) fn shared() -> String {
 
 /// The second line of the shared header's entry-point comment: the entry points every ctx object
 /// defines, whatever its patch (a unit test checks them on a patch with no messages, parameters or input).
+#[cfg(test)]
 pub(crate) const ALWAYS_DEFINED: &str =
     "pdlang_ctx_size, pdlang_init, pdlang_init_blocks, pdlang_process and pdlang_block_info;";
 
