@@ -258,13 +258,7 @@ fn dev(raw_args: &[String]) -> u8 {
                 }
                 return 0;
             }
-            match pdlang_control::control::with_text_line_cap(text_line_cap, || {
-                pdlang_control::control::with_max_pending_messages(pool_cap, || {
-                    pdlang_control::control::with_host_receives(exposed, || {
-                        pdlang_codegen::lower::queue_diag(&patch)
-                    })
-                })
-            }) {
+            match queue_verdict(&patch, exposed, text_line_cap, pool_cap) {
                 Ok(s) => {
                     println!("queue: OK {}", s);
                     0
@@ -281,6 +275,24 @@ fn dev(raw_args: &[String]) -> u8 {
             EXIT_USAGE
         }
     }
+}
+
+/// The run-time queue's own verdict on `patch` (its unexposed receives already removed): `queue_diag` with the
+/// build's text-line cap, pending-message capacity and exposed receives (`None`: every receive). `dev queue-diag`
+/// prints it; the public driver names its refusal as the cause of a static-route refusal of a run-time input.
+pub(crate) fn queue_verdict(
+    patch: &pdparse::Patch,
+    exposed: Option<Vec<String>>,
+    text_line_cap: usize,
+    pool_cap: u32,
+) -> Result<String, String> {
+    pdlang_control::control::with_text_line_cap(text_line_cap, || {
+        pdlang_control::control::with_max_pending_messages(pool_cap, || {
+            pdlang_control::control::with_host_receives(exposed, || {
+                pdlang_codegen::lower::queue_diag(patch)
+            })
+        })
+    })
 }
 
 /// Remove every `-O0..-O3` from `args`; the last one is the mid-end level, else

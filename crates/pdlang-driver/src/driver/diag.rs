@@ -14,7 +14,9 @@
 //! position is attached where the message names a box or a connection of the root canvas
 //! unambiguously. In a patch with sub-patches or abstractions a message naming a box is placed at the box
 //! the loader found for its node, in the file holding it (an abstraction's own file), with notes giving
-//! its canvas position, sub-patch path and abstraction instances (docs/CLI.md, "Positions").
+//! its canvas position, sub-patch path and abstraction instances (docs/CLI.md, "Positions"). A refusal of both
+//! the static route and the run-time queue is the queue's cause, at the box it names, with the box that put the
+//! patch on the queue in a note ([`from_lowering_queue`]).
 
 use pdlang_front::pdtree::{PdFile, Place};
 use std::collections::BTreeMap;
@@ -527,6 +529,89 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     d
 }
 
+/// The separator the lowering puts between a static-route refusal and the run-time control queue's own cause of
+/// it (`pdlang_control`'s `QUEUE_REFUSES_IT`, not exported).
+const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
+/// The words every static-route refusal of a run-time input, a control output, a table or a timed object ends with
+/// (`pdlang_control`'s `refused_reason`): the patch may have reached the static route from the run-time queue.
+const OUTSIDE_STATIC: &str = " outside the static loadbang schedule";
+
+/// The first line of a lowering message, its stage prefix and `expr` location dropped.
+fn lowering_first_line(msg: &str) -> &str {
+    let msg = msg.trim();
+    let msg = msg.strip_prefix("control: ").unwrap_or(msg);
+    msg.lines().next().unwrap_or(msg)
+}
+
+/// Whether the driver asks the run-time queue for its own cause of the lowering refusal `msg`: a static-route
+/// refusal of a run-time input (or another box outside the static loadbang schedule) that names no queue cause.
+pub(crate) fn wants_queue_cause(msg: &str) -> bool {
+    let (text, _) = pdlang_front::expr::split_expr_at(msg);
+    let first = lowering_first_line(&text);
+    first.contains(OUTSIDE_STATIC) && !first.contains("the run-time control queue")
+}
+
+/// The box `msg` names node `n` with: the loader's box of the node, when its class is the word before `(node n)`.
+fn named_place<'p>(msg: &str, n: usize, w: &Where<'p>) -> Option<&'p Place> {
+    w.places
+        .get(&n)
+        .filter(|p| class_named(msg, n) == Some(p.class.as_str()))
+}
+
+/// The run-time queue's `cause` of the static refusal `trigger` as the error, at the first box the cause names
+/// that is not the trigger's, with the box's notes and a last note naming the trigger's box, its place and the
+/// static text. `None` when the cause names no such box or the trigger's box is not placed.
+fn queue_cause_first(trigger: &str, cause: &str, w: &Where) -> Option<Diagnostic> {
+    let t = *node_numbers(trigger).first()?;
+    let q = named_place(trigger, t, w)?;
+    let (n, p) = node_numbers(cause)
+        .into_iter()
+        .filter(|&n| n != t)
+        .find_map(|n| named_place(cause, n, w).map(|p| (n, p)))?;
+    let mut d = Diagnostic::error(w.file, "lowering", objects_for_places(cause, w.places, n));
+    d = box_notes(at_place(d, w, p), p);
+    // The static text without its head (`` `r` (node 3): ``), which the note says in its own words.
+    let head = format!("`{}` (node {}): ", q.class, t);
+    let reason = trigger
+        .strip_prefix(head.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| objects_for_places(trigger, w.places, t));
+    Some(d.note(format!(
+        "reached through `{}` (object {}) at {}:{}:{}{}: {}",
+        q.class,
+        q.ordinal,
+        q.file,
+        q.line,
+        q.col,
+        in_canvas(q),
+        reason
+    )))
+}
+
+/// A lowering failure as a diagnostic, the run-time queue's cause first: when `msg` joins a static-route refusal
+/// and the queue's cause (`<static>; the run-time control queue refuses it: <cause>`), or `queue` is the queue's
+/// own refusal of the patch (`dev queue-diag`'s, asked for when [`wants_queue_cause`]), the error is the cause, at
+/// the box it names (other than the static refusal's), and the static refusal's box becomes a note. Anything else,
+/// and a cause naming no other box, is [`from_lowering`]'s diagnostic.
+pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> Diagnostic {
+    let (text, _) = pdlang_front::expr::split_expr_at(msg);
+    let first = lowering_first_line(&text);
+    let pair = match first.find(QUEUE_REFUSES_IT) {
+        Some(i) => Some((&first[..i], &first[i + QUEUE_REFUSES_IT.len()..])),
+        None => queue.map(|q| (first, lowering_first_line(q))),
+    };
+    if let Some(mut d) = pair.and_then(|(t, c)| queue_cause_first(t, c, w)) {
+        let text = text.trim();
+        for extra in text.lines().skip(1) {
+            if !extra.trim().is_empty() {
+                d = d.note(extra.trim());
+            }
+        }
+        return d;
+    }
+    from_lowering(msg, w)
+}
+
 /// `<file>:<line>:<col>: <rest>` at the start of a load warning's text.
 fn split_file_pos(text: &str) -> Option<(&str, u32, u32, &str)> {
     let (head, rest) = text.split_once(": ")?;
@@ -615,6 +700,10 @@ mod neverfire_tests;
 #[cfg(test)]
 #[path = "places_tests.rs"]
 mod places_tests;
+
+#[cfg(test)]
+#[path = "queue_cause_tests.rs"]
+mod queue_cause_tests;
 
 #[cfg(test)]
 mod tests {
