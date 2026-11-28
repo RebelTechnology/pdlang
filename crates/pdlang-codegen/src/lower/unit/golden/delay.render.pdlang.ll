@@ -62,7 +62,7 @@ entry:
   %pdelr0_r0 = select i1 %pdelr0_z, i32 0, i32 %pdelr0_sd
   store i32 0, ptr %del0_w, align 4
   store i32 %pdelr0_r0, ptr %delr0_r, align 4
-  call void @llvm.memset.p0.i32(ptr align 4 @pdlang_del0_buf, i8 0, i32 38668, i1 false)
+  call void @llvm.memset.p0.i32(ptr align 4 @pdlang_del0_buf, i8 0, i32 38688, i1 false)
   %bs64 = zext i32 %2 to i64
   %nblk64 = zext i32 %3 to i64
   %two_bs = mul i64 %bs64, 2

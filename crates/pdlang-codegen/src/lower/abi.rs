@@ -1297,12 +1297,23 @@ pub(super) fn emit_block_loop<'ctx>(
                 builder.build_store(head, nv).unwrap();
             };
         let elem = |buf: PointerValue<'ctx>, idx: IntValue<'ctx>, nm: &str| {
-            // SAFETY: 0 <= idx < size <= cap (init clamps), inside the buffer.
+            // SAFETY: -PD_VD_GUARD <= idx < size, inside the buffer (init clamps `size`; `guarded`).
             unsafe { builder.build_in_bounds_gep(f32t, buf, &[idx], nm) }.unwrap()
+        };
+        // A table a pd-mode vd~ reads keeps its ring after `PD_VD_GUARD` guard words (delay.rs `pd_ring_base`): the
+        // ring base every reader and the writer index, and whether the writer also stores the guard copy.
+        let guarded = |ti: usize| dl.pd_lim.get(ti).is_some_and(Option::is_some);
+        let ring = |ti: usize, buf: PointerValue<'ctx>| {
+            if guarded(ti) {
+                super::delay::pd_ring_base(builder, f32t, buf, &format!("del{}_base", ti))
+            } else {
+                buf
+            }
         };
         let read = |k: usize, cache: &mut std::collections::HashMap<usize, FloatValue<'ctx>>| {
             let (rp, ti, _, node) = dl.readers[k];
             let (_, buf, size) = dl.tables[ti];
+            let buf = ring(ti, buf);
             let r = builder
                 .build_load(i32t, rp, &format!("delr{}_r.v", k))
                 .unwrap()
@@ -1334,8 +1345,15 @@ pub(super) fn emit_block_loop<'ctx>(
                 .build_load(i32t, wp, &format!("del{}_w.v", ti))
                 .unwrap()
                 .into_int_value();
-            let p = elem(buf, w, &format!("del{}_p", ti));
+            let rb = ring(ti, buf);
+            let p = elem(rb, w, &format!("del{}_p", ti));
             builder.build_store(p, x).unwrap();
+            if guarded(ti) {
+                let nm = format!("del{}_g", ti);
+                let mi = super::delay::pd_mirror_index(builder, i32t, w, size, &nm);
+                let gp = elem(rb, mi, &format!("{}p", nm));
+                builder.build_store(gp, x).unwrap();
+            }
             if let Some(Some((th, _, _))) = dl.vt.get(ti) {
                 // vd~ (cycle 33): `hTable_setHead(table, w + 1)` after the store
                 // (HvSignalTabwrite.h). hvcc's write-wrap timer (t = k*size, k >=

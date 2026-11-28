@@ -1019,16 +1019,71 @@ pub(super) fn pd_cn_bs(sr: f32, wms: f32, bs: u32) -> u64 {
     (n + i64::from(bs)) as u64
 }
 
-/// pd mode's table capacity at the compile-time max sample rate: `c_n + 2` samples (`PD_RING_EXTRA`), so a delay of
-/// the full `c_n` (a reader Pd runs before its writer) fits the per-sample ring, and so does a vd~'s 4-point window
-/// one sample short of it after this sample's write (cycle 132, cause A: `x[t - c_n - 1]`).
-/// `bs` is the block length of the line's objects (64, or `N` in a canvas below one tick).
+/// pd mode's table capacity at the compile-time max sample rate: the ring's `c_n + 2` samples (`PD_RING_EXTRA`), so a
+/// delay of the full `c_n` (a reader Pd runs before its writer) fits the per-sample ring, and so does a vd~'s 4-point
+/// window one sample short of it after this sample's write (cycle 132, cause A: `x[t - c_n - 1]`), plus the
+/// `PD_VD_GUARD` words before the ring (`pd_ring_base`). `bs` is the block length of the line's objects (64, or `N`
+/// in a canvas below one tick).
 pub(super) fn pd_cap_at(sr: u32, wms: f32, bs: u32) -> u64 {
-    pd_cn_bs(sr as f32, wms, bs) + PD_RING_EXTRA as u64
+    pd_cn_bs(sr as f32, wms, bs) + PD_RING_EXTRA as u64 + PD_VD_GUARD as u64
 }
 
 /// Cycle 132 (w4-pdvdband): a pd-mode ring holds `S = c_n + PD_RING_EXTRA` samples (`pd_cap_at`, `pd_size_ir`).
 pub(super) const PD_RING_EXTRA: u32 = 2;
+
+/// The guard words before a pd-mode ring that a pd-mode `vd~` reads (docs/DESIGN-delay.md, "The pd-mode ring"): the
+/// ring's sample `j` lives at `buf[PD_VD_GUARD + j]`, and `buf[PD_VD_GUARD - g]` (`g` in `1..=PD_VD_GUARD`) holds a
+/// copy of ring sample `S - g`, which the writer stores with the sample itself ([`pd_mirror_index`]). Then the
+/// reader's window, ring samples `a - 5 ..= a` for `a` in `[0, S)` (`pd_vd_ir`: `a`, `b`, `c`, `d` at `a - 0..3`,
+/// cause A's `c` and `d` two further back), is a run of fixed offsets from `a` with no wrap of its own, as Pd's
+/// `XTRASAMPS` guard makes it (d_delay.c:125-170, 342-391).
+pub(super) const PD_VD_GUARD: u32 = 5;
+
+/// The base of a guarded pd-mode ring ([`PD_VD_GUARD`]): ring index `j` is `base[j]`, guard `g` is `base[-g]`.
+pub(super) fn pd_ring_base<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    buf: PointerValue<'ctx>,
+    nm: &str,
+) -> PointerValue<'ctx> {
+    let i32t = f32t.get_context().i32_type();
+    // SAFETY: the buffer holds `cap + 1 >= S + PD_VD_GUARD + 1` words (`pd_cap_at`, `pd_size_ir`).
+    unsafe {
+        builder.build_in_bounds_gep(
+            f32t,
+            buf,
+            &[i32t.const_int(u64::from(PD_VD_GUARD), false)],
+            nm,
+        )
+    }
+    .unwrap()
+}
+
+/// The second store index of a guarded ring's write at ring index `w` (relative to [`pd_ring_base`]): `w - S`, the
+/// guard copy, for the last `PD_VD_GUARD` samples of the ring, else `w` itself (the same store again).
+pub(super) fn pd_mirror_index<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    w: IntValue<'ctx>,
+    size: IntValue<'ctx>,
+    nm: &str,
+) -> IntValue<'ctx> {
+    let b = builder;
+    let lo = b
+        .build_int_sub(
+            size,
+            i32t.const_int(u64::from(PD_VD_GUARD), false),
+            &format!("{}_glo", nm),
+        )
+        .unwrap();
+    let g = b
+        .build_int_compare(IntPredicate::SGE, w, lo, &format!("{}_g", nm))
+        .unwrap();
+    let ws = b.build_int_sub(w, size, &format!("{}_ws", nm)).unwrap();
+    b.build_select(g, ws, w, &format!("{}_m", nm))
+        .unwrap()
+        .into_int_value()
+}
 
 /// Pd's rounded delay `(int)(0.5 + sr_ms * ms)` (d_delay.c:243-244): `sr_ms` is `(t_float)(sr * 0.001)` (double
 /// product, d_delay.c:276), the product with `ms` is float32, the add of 0.5 double, then C truncation.
@@ -1050,8 +1105,9 @@ pub(super) fn pd_delay_samples(sr: f32, ms: f32, wms: f32, writer_first: bool) -
     (del - (64 - zerodel)) as u64
 }
 
-/// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 2, cap)` (`pd_cn_at`, `PD_RING_EXTRA`), as
-/// `(S, (float) S)`. `srf` is `(float) sr`.
+/// Cycle 105 (B105 step 4): the init IR of a pd-mode table's ring size `S = min(c_n + 2, cap - PD_VD_GUARD)`
+/// (`pd_cn_at`, `PD_RING_EXTRA`; `cap` is [`pd_cap_at`]'s, which holds the guard words too), as `(S, (float) S)`.
+/// `srf` is `(float) sr`.
 #[allow(clippy::too_many_arguments)]
 #[allow(dead_code)] // read by build.rs once build-rs-hook.patch is applied (and by the tests)
 pub(super) fn pd_size_ir<'ctx>(
@@ -1107,7 +1163,7 @@ pub(super) fn pd_size_ir<'ctx>(
             &format!("pdel{}_s", ti),
         )
         .unwrap();
-    let capv = i32t.const_int(cap as u64, false);
+    let capv = i32t.const_int(u64::from(cap - PD_VD_GUARD), false);
     let le = b
         .build_int_compare(IntPredicate::ULE, s, capv, &format!("pdel{}_lecap", ti))
         .unwrap();
@@ -1423,49 +1479,36 @@ pub(super) fn pd_vd_ir<'ctx>(
         (w, p.mode.written)
     };
     let s = p.size;
+    // a = x[t + 1 - m], the window's newest sample, at ring index `w - m - written + 1` (mod S); that plus S lies in
+    // `[2, 2S - 1]`, so one test wraps it into `[0, S)`. b, c, d are the ring samples 1, 2, 3 before it: with the
+    // ring's guard words ([`PD_VD_GUARD`]) they are `base[a - 1]` .. `base[a - 3]`, a copy when `a - j` is negative.
     let wm = b.build_int_sub(w, m, &nm("wm")).unwrap();
-    let wm1 = b
-        .build_int_sub(wm, i32t.const_int(u64::from(written), false), &nm("wm1"))
-        .unwrap();
-    let bi0 = b.build_int_add(wm1, s, &nm("bi0")).unwrap();
-    let ge = b
-        .build_int_compare(IntPredicate::SGE, bi0, s, &nm("bge"))
-        .unwrap();
-    let bis = b.build_int_sub(bi0, s, &nm("bis")).unwrap();
-    let bi = b
-        .build_select(ge, bis, bi0, &nm("bi"))
-        .unwrap()
-        .into_int_value();
-    let one = i32t.const_int(1, false);
-    let a1 = b.build_int_add(bi, one, &nm("a1")).unwrap();
-    let aw = b
-        .build_int_compare(IntPredicate::EQ, a1, s, &nm("aw"))
-        .unwrap();
-    let ai = b
-        .build_select(aw, i32t.const_zero(), a1, &nm("ai"))
-        .unwrap()
-        .into_int_value();
-    let sm1 = b.build_int_sub(s, one, &nm("sm1")).unwrap();
-    let back = |i: IntValue<'ctx>, t: &str| -> IntValue<'ctx> {
-        let z = b
-            .build_int_compare(
-                IntPredicate::EQ,
-                i,
-                i32t.const_zero(),
-                &nm(&format!("{}z", t)),
-            )
-            .unwrap();
-        let i1 = b.build_int_sub(i, one, &nm(&format!("{}1", t))).unwrap();
-        b.build_select(z, sm1, i1, &nm(t)).unwrap().into_int_value()
+    let wa = if written {
+        wm
+    } else {
+        b.build_int_add(wm, i32t.const_int(1, false), &nm("wa"))
+            .unwrap()
     };
-    let ci = back(bi, "ci");
-    let di = back(ci, "di");
+    let a0 = b.build_int_add(wa, s, &nm("a0")).unwrap();
+    let ge = b
+        .build_int_compare(IntPredicate::SGE, a0, s, &nm("age"))
+        .unwrap();
+    let as_ = b.build_int_sub(a0, s, &nm("as")).unwrap();
+    let ai = b
+        .build_select(ge, as_, a0, &nm("ai"))
+        .unwrap()
+        .into_int_value();
+    let back = |j: u64, t: &str| -> IntValue<'ctx> {
+        b.build_int_sub(ai, i32t.const_int(j, false), &nm(t))
+            .unwrap()
+    };
+    let (bi, ci, di) = (back(1, "bi"), back(2, "ci"), back(3, "di"));
     // Cycle 132 (w4-pdvdband, cause A): Pd's ring holds `c_n = S - PD_RING_EXTRA` samples, so a window sample
     // `idel + 1` (c) or `idel + 2` (d) behind Pd's write pointer, which is `c_n` or more, reads the slot's sample
-    // `c_n` later in time: pdlang's ring slot `PD_RING_EXTRA` before it. Reached only at tick 0 with `delsamps` in
-    // `[limit - 1, limit]`. With the reader first that sample is `x[t - 1]` or `x[t - 2]`, in pdlang's ring. With the
-    // writer first it is `x[t + 63]`, which a per-sample body has not computed yet, so that order keeps the in-time
-    // sample.
+    // `c_n` later in time: pdlang's ring slot `PD_RING_EXTRA` before it (still inside the guard: `a - 5` at most).
+    // Reached only at tick 0 with `delsamps` in `[limit - 1, limit]`. With the reader first that sample is `x[t - 1]`
+    // or `x[t - 2]`, in pdlang's ring. With the writer first it is `x[t + 63]`, which a per-sample body has not
+    // computed yet, so that order keeps the in-time sample.
     let (ci, di) = if p.mode.writer_first {
         (ci, di)
     } else {
@@ -1481,20 +1524,25 @@ pub(super) fn pd_vd_ir<'ctx>(
             let st = b
                 .build_int_compare(IntPredicate::SGE, idel, lim, &nm(&format!("{}st", t)))
                 .unwrap();
-            let mut bk = i;
-            for j in 0..PD_RING_EXTRA {
-                bk = back(bk, &format!("{}w{}", t, j));
-            }
+            let bk = b
+                .build_int_sub(
+                    i,
+                    i32t.const_int(PD_RING_EXTRA as u64, false),
+                    &nm(&format!("{}w", t)),
+                )
+                .unwrap();
             b.build_select(st, bk, i, &nm(&format!("{}x", t)))
                 .unwrap()
                 .into_int_value()
         };
         (wrap(ci, 1, "ci"), wrap(di, 2, "di"))
     };
+    let base = pd_ring_base(b, f32t, v.buf, &nm("base"));
     let ld = |i: IntValue<'ctx>, t: &str| -> FloatValue<'ctx> {
-        // SAFETY: 0 <= i < S <= cap (pd_size_ir clamps), inside the cap + 1 words.
+        // SAFETY: -PD_VD_GUARD <= i < S, and the buffer holds the guard words before the ring's S (pd_size_ir clamps
+        // S to cap - PD_VD_GUARD; the cap + 1 words).
         let ptr =
-            unsafe { b.build_in_bounds_gep(f32t, v.buf, &[i], &nm(&format!("{}p", t))) }.unwrap();
+            unsafe { b.build_in_bounds_gep(f32t, base, &[i], &nm(&format!("{}p", t))) }.unwrap();
         b.build_load(f32t, ptr, &nm(t)).unwrap().into_float_value()
     };
     let (va, vb, vc, vd) = (ld(ai, "a"), ld(bi, "b"), ld(ci, "c"), ld(di, "d"));

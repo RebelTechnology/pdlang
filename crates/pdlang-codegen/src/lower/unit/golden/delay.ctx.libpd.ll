@@ -75,7 +75,7 @@ entry:
   %block1_base.v = load ptr, ptr %block1_p, align 4
   store ptr %block1_base.v, ptr %block1_base, align 4
   %del0_buf = getelementptr inbounds i8, ptr %block1_base.v, i32 0
-  call void @llvm.memset.p0.i32(ptr align 4 %del0_buf, i8 0, i32 38668, i1 false)
+  call void @llvm.memset.p0.i32(ptr align 4 %del0_buf, i8 0, i32 38688, i1 false)
   %osc0_inc = getelementptr inbounds i8, ptr %ctx, i32 32
   store i32 %pdosc_inc, ptr %osc0_inc, align 4
   %del0_size = getelementptr inbounds i8, ptr %ctx, i32 36
@@ -227,7 +227,7 @@ tr.flush:                                         ; preds = %tr.end
 
 define i32 @pdlang_ctx_size() {
 entry:
-  ret i32 38720
+  ret i32 38736
 }
 
 define void @pdlang_init(ptr %ctx, double %sr) {
@@ -279,7 +279,7 @@ b1:                                               ; preds = %fill
   %bi.f7 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 0
   store ptr @bi.1.name, ptr %bi.f7, align 8
   %bi.f8 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 1
-  store i32 38672, ptr %bi.f8, align 4
+  store i32 38688, ptr %bi.f8, align 4
   %bi.f9 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 2
   store i32 16, ptr %bi.f9, align 4
   %bi.f10 = getelementptr inbounds nuw { ptr, i32, i32, i32, i32, i32 }, ptr %1, i32 0, i32 3
