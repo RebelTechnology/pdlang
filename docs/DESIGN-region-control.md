@@ -391,6 +391,13 @@ libpd 293.8 dB .. inf, pdlang 133.4-137.2 dB (`fft-float`), held in `blockunit-p
 `soundfiler`; with `-fembed-files` the first row is the run-time `soundfiler read` (unchanged) and the second the same
 `send~` text (was the `tabwrite~` coupling). The other corpus patches' first rows are unchanged.
 
+**Seam: a `send~` / `receive~` pair in a region (I07L's previous-window feedback).** *Done* (docs/DESIGN-block-unit.md
+BT5b15), libpd / pdlang mode; hvcc mode unchanged. A `receive~` whose `send~` is in its own region reads the sender's
+window of the same run or, when Pd sorts it first, of the previous run (a ring of `N` words, as a `tabreceive~` before
+its `tabsend~`); a pair across the region's edge is refused by a text naming Pd's dimension mismatch (zeros and an error
+post). `blockers.py` on I07L (both pd modes): its only row is now `soundfiler` in `pd insample` (with `-fembed-files` the
+run-time `soundfiler read`), then it compiles.
+
 **What stands after live control, and after `soundfiler`** (the census of 1(e), rows after the first; the owners):
 
 | patch | after live control (steps 1-3) | after `soundfiler` (`sf-embed`) | owner |
@@ -398,7 +405,7 @@ libpd 293.8 dB .. inf, pdlang 133.4-137.2 dB (`fft-float`), held in `blockunit-p
 | I04L | `soundfiler` only (seam "I04L renders": the `tabsend~` in `pd calculate-mask` builds, the never-firing recorder of `pd insample` with its `tabwrite~`, `adc~` and `resize` chain is dropped) | none (`-fembed-files`): compiles; the audible copy is >= 90 dB vs libpd, its noise source on 70.9 dB (`bp~ 10000 3`) | the `bp~` gap: backlog |
 | I05L | none | none (`-fembed-files`): compiles (seam "I05L and I06L render": the Hann writer Pd runs before the region's `tabreceive~`); the unedited copy is >= 90 dB vs libpd | - |
 | I06L | none | none (`-fembed-files`): compiles, as I05L; a copy with `output~`'s level connected is >= 90 dB vs libpd | - |
-| I07L | `soundfiler` (row 2) after the `send~` / `receive~` pair in `pd fft-analysis` (row 1, seam "I07L's load-time block size") | the `send~` / `receive~` pair in the region (row 2: `block~` names `send~` 1048631) | a `send~` / `receive~` ring in a region: not planned |
+| I07L | `soundfiler` only (seam "a `send~` / `receive~` pair in a region": the pair in `pd fft-analysis` builds) | the run-time `soundfiler read` in `pd insample` (row 1), then compiles | `soundfiler` (docs/DESIGN-soundfiler.md) |
 
 Order by patches moved: step 1 (I05L, I06L to `soundfiler`), then `sf-embed` and the Hann-writer order (B112 (a)) with
 the run-time `resize` (both needed by I05L and I06L), then `adc~` beside a unit; step 2 then step 3 move I04L and I07L

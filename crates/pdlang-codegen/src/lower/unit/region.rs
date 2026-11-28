@@ -26,7 +26,8 @@
 //! its objects are the region's: a `tabsend~` there and a `tabreceive~` of its table in the region are ordered by Pd's
 //! sort of the whole patch. A receiver that runs before its sender reads a ring of `N` words ([`tab_rings`]): in a
 //! canvas with a transform, every segment of the cut reads the ring at the sample and the last stores the sender's input
-//! there, after every read of the run.
+//! there, after every read of the run. A `send~` / `receive~` pair of one region is the same: Pd's `send~` stores one
+//! block of the canvas and its `receive~` copies it ([`region_receive`]).
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;
@@ -46,7 +47,9 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// `tabreceive~` of the same region reads them ([`tab_rings`]); the resolver checks the shapes of both
 /// (`tabsig::pd_tabrecv`, `pd_tabsend`). `tabread4~` reads its table per sample as at the root (its onset float a
 /// value cell, a `set` its table-select cell), and `line~` steps its ramp once a run of the canvas
-/// ([`Body::lines`]).
+/// ([`Body::lines`]). `send~` / `receive~` (and `s~` / `r~`) pair inside the region only ([`region_receive`]: a
+/// receiver reads its sender's window of the same run or of the previous one); [`check`] refuses a pair across the
+/// region's edge.
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(

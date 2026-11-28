@@ -1,7 +1,7 @@
 # Reblocked canvases (`block~ N [overlap]` in a sub-patch). One rule per patch, as in signal.mk.
 
 # A `send~` / `receive~` pair inside one reblocked canvas: the receiver Pd sorts before its sender reads the previous
-# run of the canvas, one sorted after it the same run (docs/DESIGN-block-unit.md "BT5b5").
+# run of the canvas, one sorted after it the same run (docs/DESIGN-block-unit.md "BT5b15").
 region-sendrecv-prev-256-1-libpd region-sendrecv-prev-256-1-pdlang: golden/libpd/region-sendrecv-prev-256-1.out
 	exact $@ $^
 
