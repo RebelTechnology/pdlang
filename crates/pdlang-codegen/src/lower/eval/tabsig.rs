@@ -757,16 +757,17 @@ pub(in crate::lower) fn hv_tabw_table(
 /// HvSignalTabwrite.h:76-92 under HV_SIMD_NONE: while the head is not stopped, `b[head] = x; head += 1`; it never stops
 /// by itself, the abstraction's `__delay` does) over a table of `n` points in the slot at `base` (its head in word
 /// TABW_PH, f32, stopped: TABW_STOPPED; its points from TABW_BUF), recording `x`. `cmd` is the writer's queue cells
-/// (`control::HV_TABW_VAL` / `HV_TABW_CMD`): command 1 sets the head from the value (`sTabwrite_onMessage`,
-/// HvSignalTabwrite.c:30-34: `f >= 0 ? (hv_uint32_t) f : stopped`), 2 stops it; the last message of the sample wins.
-/// hvcc writes at any head that is not stopped; the delay stops a head started at `0 <= f <= n` before it reaches
-/// `n` (35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 2), so the guard `head < n` (a head past the table
-/// writes the slot's unused TABW_TICK word instead) changes no write hvcc makes inside its allocation. `pts` is the
-/// word of the first point from `base` (`FilterInstance::tabw_pts`).
+/// (`control::HV_TABW_VAL` / `HV_TABW_CMD`): a pending command (the flag not 0) sets the head to the value cell, which
+/// the queue left holding the decoded head ([`hv_tabw_decode`]: 1 sets it from the value, 2 stops it; the last
+/// message of the sample wins). hvcc writes at any head that is not stopped; the delay stops a head started at
+/// `0 <= f <= n` before it reaches `n` (35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 2), so the
+/// guard `head < n` (a head past the table writes nothing) changes no write hvcc makes inside its allocation. `pts`
+/// is the word of the first point from `base` (`FilterInstance::tabw_pts`).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn hv_tabw_sample<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
     base: PointerValue<'ctx>,
     n: u64,
     pts: u64,
@@ -793,7 +794,6 @@ pub(in crate::lower) fn hv_tabw_sample<'ctx>(
         .build_load(f32t, hp, &format!("{}_h0", nm))
         .unwrap()
         .into_float_value();
-    let stopped = f32t.const_float(TABW_STOPPED as f64);
     let h1 = match cmd {
         None => h0,
         Some(cp) => {
@@ -808,54 +808,40 @@ pub(in crate::lower) fn hv_tabw_sample<'ctx>(
                 }
                 .unwrap()
             };
+            // The queue decodes each command as it stores it (`hv_tabw_decode`): a pending command's value cell holds
+            // the head it sets, so a sample with no command pending only tests the flag.
             let fp = cell(pdlang_control::control::HV_TABW_CMD, "cmdp");
             let flag = builder
                 .build_load(f32t, fp, &format!("{}_cmd", nm))
                 .unwrap()
                 .into_float_value();
-            let on = builder
+            let pend = builder
+                .build_float_compare(F::UNE, flag, f32t.const_zero(), &format!("{}_pend", nm))
+                .unwrap();
+            let cur = builder.get_insert_block().expect("a block");
+            let bdec = llctx.append_basic_block(func, &format!("{}.dec", nm));
+            let bj = llctx.append_basic_block(func, &format!("{}.decj", nm));
+            builder.build_conditional_branch(pend, bdec, bj).unwrap();
+            builder.position_at_end(bdec);
+            let hd = builder
                 .build_load(
                     f32t,
                     cell(pdlang_control::control::HV_TABW_VAL, "valp"),
-                    &format!("{}_val", nm),
+                    &format!("{}_hd", nm),
                 )
                 .unwrap()
                 .into_float_value();
-            let st = builder
-                .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_st", nm))
-                .unwrap();
-            let sp = builder
-                .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_sp", nm))
-                .unwrap();
-            let nonneg = builder
-                .build_float_compare(F::OGE, on, f32t.const_zero(), &format!("{}_nn", nm))
-                .unwrap();
-            let trunc = inkwell::intrinsics::Intrinsic::find("llvm.trunc")
-                .and_then(|i| i.get_declaration(module, &[f32t.into()]))
-                .expect("llvm.trunc.f32");
-            let tr = builder
-                .build_call(trunc, &[on.into()], &format!("{}_tr", nm))
-                .unwrap()
-                .try_as_basic_value()
-                .basic()
-                .expect("a value")
-                .into_float_value();
-            let sv = builder
-                .build_select(nonneg, tr, stopped, &format!("{}_sv", nm))
-                .unwrap()
-                .into_float_value();
-            let a = builder
-                .build_select(sp, stopped, h0, &format!("{}_spv", nm))
-                .unwrap()
-                .into_float_value();
-            let h1 = builder
-                .build_select(st, sv, a, &format!("{}_h1", nm))
-                .unwrap()
-                .into_float_value();
             builder.build_store(fp, f32t.const_zero()).unwrap();
-            h1
+            builder.build_store(hp, hd).unwrap();
+            builder.build_unconditional_branch(bj).unwrap();
+            builder.position_at_end(bj);
+            let h1 = builder.build_phi(f32t, &format!("{}_h1", nm)).unwrap();
+            h1.add_incoming(&[(&h0, cur), (&hd, bdec)]);
+            h1.as_basic_value().into_float_value()
         }
     };
+    // A stopped head or one past the table writes nothing and keeps its value: the write and the step sit behind
+    // the branch.
     let rec = builder
         .build_float_compare(
             F::OLT,
@@ -864,59 +850,77 @@ pub(in crate::lower) fn hv_tabw_sample<'ctx>(
             &format!("{}_rec", nm),
         )
         .unwrap();
-    let safe = builder
-        .build_select(rec, h1, f32t.const_zero(), &format!("{}_safe", nm))
-        .unwrap()
-        .into_float_value();
+    let bwr = llctx.append_basic_block(func, &format!("{}.wr", nm));
+    let bend = llctx.append_basic_block(func, &format!("{}.wrj", nm));
+    builder.build_conditional_branch(rec, bwr, bend).unwrap();
+    builder.position_at_end(bwr);
     let hi = builder
-        .build_float_to_unsigned_int(safe, i32t, &format!("{}_hi", nm))
+        .build_float_to_unsigned_int(h1, i32t, &format!("{}_hi", nm))
         .unwrap();
     let bi = builder
         .build_int_add(hi, i32t.const_int(pts, false), &format!("{}_bi", nm))
         .unwrap();
-    match pts_base {
-        // The points follow the header in one slot (non-split): one GEP on `base`, index selected as before
-        // (unchanged IR).
-        None => {
-            let wi = builder
-                .build_select(
-                    rec,
-                    bi,
-                    i32t.const_int(TABW_TICK as u64, false),
-                    &format!("{}_wi", nm),
-                )
-                .unwrap()
-                .into_int_value();
-            builder
-                .build_store(tabw_word(builder, i32t, base, wi, &format!("{}_wp", nm)), x)
-                .unwrap();
-        }
-        // The points are their own block (B2): a point write goes to `pts_base`, the header's TABW_TICK word to
-        // `base`; select the pointer.
-        Some(pb) => {
-            let pp = tabw_word(builder, i32t, pb, bi, &format!("{}_pp", nm));
-            let tp = tabw_word(
-                builder,
-                i32t,
-                base,
-                i32t.const_int(TABW_TICK as u64, false),
-                &format!("{}_tp", nm),
-            );
-            let wp = builder
-                .build_select(rec, pp, tp, &format!("{}_wp", nm))
-                .unwrap()
-                .into_pointer_value();
-            builder.build_store(wp, x).unwrap();
-        }
-    }
-    let h2f = builder
-        .build_float_add(h1, f32t.const_float(1.0), &format!("{}_h2f", nm))
-        .unwrap();
+    // The points follow the header in one slot (non-split), or are their own block (B2) at `pts_base`.
+    let wp = tabw_word(
+        builder,
+        i32t,
+        pts_base.unwrap_or(base),
+        bi,
+        &format!("{}_wp", nm),
+    );
+    builder.build_store(wp, x).unwrap();
     let h2 = builder
-        .build_select(rec, h2f, h1, &format!("{}_h2", nm))
+        .build_float_add(h1, f32t.const_float(1.0), &format!("{}_h2", nm))
+        .unwrap();
+    builder.build_store(hp, h2).unwrap();
+    builder.build_unconditional_branch(bend).unwrap();
+    builder.position_at_end(bend);
+}
+
+/// The head an hvcc-mode `tabwrite~` command sets, decoded where the queue stores the command (`queue_gen.rs`): the
+/// writer's value cell `val` after a store of `flag` into its command cell. 1 sets the head from the value
+/// (`sTabwrite_onMessage`, HvSignalTabwrite.c:30-34: `f >= 0 ? (hv_uint32_t) f : stopped`), 2 stops it; any other
+/// value keeps the cell. The last command of a sample wins, as each one overwrites the head.
+pub(in crate::lower) fn hv_tabw_decode<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    flag: FloatValue<'ctx>,
+    val: FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as F;
+    let f32t = module.get_context().f32_type();
+    let stopped = f32t.const_float(TABW_STOPPED as f64);
+    let st = builder
+        .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), "hvtabw_st")
+        .unwrap();
+    let sp = builder
+        .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), "hvtabw_sp")
+        .unwrap();
+    let nonneg = builder
+        .build_float_compare(F::OGE, val, f32t.const_zero(), "hvtabw_nn")
+        .unwrap();
+    let trunc = inkwell::intrinsics::Intrinsic::find("llvm.trunc")
+        .and_then(|i| i.get_declaration(module, &[f32t.into()]))
+        .expect("llvm.trunc.f32");
+    let tr = builder
+        .build_call(trunc, &[val.into()], "hvtabw_tr")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("a value")
+        .into_float_value();
+    let sv = builder
+        .build_select(nonneg, tr, stopped, "hvtabw_sv")
         .unwrap()
         .into_float_value();
-    builder.build_store(hp, h2).unwrap();
+    let a = builder
+        .build_select(sp, stopped, val, "hvtabw_spv")
+        .unwrap()
+        .into_float_value();
+    builder
+        .build_select(st, sv, a, "hvtabw_h")
+        .unwrap()
+        .into_float_value()
 }
 
 /// Cycle 165 (w1-hvtabwrite): the scalar model of [`hv_tabw_sample`] for the unit tests: the table `t` (written in
@@ -2336,6 +2340,7 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
             *pts_base,
             x,
             cmd,
+            None,
             &format!("{}s{}", nm, k),
         );
         builder.build_unconditional_branch(bend).unwrap();
@@ -2359,6 +2364,9 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
 /// place in the tick (TABW_IDX / TABW_VAL) and the tick's 64 staged writes are committed after its last sample.
 /// `pts` is the word of the first point from `pts_base` (B2: the points block's base for a split written
 /// table, else `base`); `pts_base` is `None` when the points follow the header in `base` (unchanged IR).
+/// `place` is the sample's place in the tick when the caller knows it (the block loop's runs, which never cross a
+/// tick): the write is staged there and the caller commits the tick ([`tabw_commit`]) after the run that ends it.
+/// `None`: the slot's own counter (TABW_TICK) gives the place and the tick's last sample commits.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabw_sample<'ctx>(
     module: &Module<'ctx>,
@@ -2370,6 +2378,7 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
     pts_base: Option<PointerValue<'ctx>>,
     x: FloatValue<'ctx>,
     cmd: Option<PointerValue<'ctx>>,
+    place: Option<IntValue<'ctx>>,
     nm: &str,
 ) {
     use inkwell::FloatPredicate as F;
@@ -2391,60 +2400,9 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
         .build_load(f32t, php, &format!("{}_ph0", nm))
         .unwrap()
         .into_float_value();
-    // The tick's last message (each method overwrites d_phase): 1 = start (phase = f > 0 ? (int)f : 0), 2 = stop.
     let ph1 = match cmd {
         None => ph0,
-        Some(cp) => {
-            let fp =
-                unsafe { builder.build_in_bounds_gep(f32t, cp, &[i32t.const_int(1, false)], "") }
-                    .unwrap();
-            let flag = builder
-                .build_load(f32t, fp, &format!("{}_flag", nm))
-                .unwrap()
-                .into_float_value();
-            let on = builder
-                .build_load(f32t, cp, &format!("{}_on", nm))
-                .unwrap()
-                .into_float_value();
-            let st = builder
-                .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_st", nm))
-                .unwrap();
-            let sp = builder
-                .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_sp", nm))
-                .unwrap();
-            let pos = builder
-                .build_float_compare(F::OGT, on, f32t.const_zero(), &format!("{}_pos", nm))
-                .unwrap();
-            let trunc = inkwell::intrinsics::Intrinsic::find("llvm.trunc")
-                .and_then(|i| i.get_declaration(module, &[f32t.into()]))
-                .expect("llvm.trunc.f32");
-            let tr = builder
-                .build_call(trunc, &[on.into()], &format!("{}_tr", nm))
-                .unwrap()
-                .try_as_basic_value()
-                .basic()
-                .expect("a value")
-                .into_float_value();
-            let sph = builder
-                .build_select(pos, tr, f32t.const_zero(), &format!("{}_sph", nm))
-                .unwrap()
-                .into_float_value();
-            let a = builder
-                .build_select(
-                    sp,
-                    f32t.const_float(TABW_STOPPED as f64),
-                    ph0,
-                    &format!("{}_spv", nm),
-                )
-                .unwrap()
-                .into_float_value();
-            let ph1 = builder
-                .build_select(st, sph, a, &format!("{}_ph1", nm))
-                .unwrap()
-                .into_float_value();
-            builder.build_store(fp, f32t.const_zero()).unwrap();
-            ph1
-        }
+        Some(cp) => tabw_decode(module, builder, ph0, cp, nm),
     };
     let nf = f32t.const_float(n as f64);
     let rec = builder
@@ -2474,11 +2432,15 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
         .unwrap()
         .into_float_value();
     builder.build_store(php, ph2).unwrap();
-    let tkp = word(TABW_TICK, "tkp");
-    let k = builder
-        .build_load(i32t, tkp, &format!("{}_k", nm))
-        .unwrap()
-        .into_int_value();
+    let tkp = place.is_none().then(|| word(TABW_TICK, "tkp"));
+    let k = match (place, tkp) {
+        (Some(k), _) => k,
+        (None, Some(tkp)) => builder
+            .build_load(i32t, tkp, &format!("{}_k", nm))
+            .unwrap()
+            .into_int_value(),
+        (None, None) => unreachable!("the counter's word without a place"),
+    };
     let off = |w: usize, s: &str| {
         let j = builder
             .build_int_add(
@@ -2491,6 +2453,9 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
     };
     builder.build_store(off(TABW_IDX, "si"), idx).unwrap();
     builder.build_store(off(TABW_VAL, "sv"), v).unwrap();
+    let Some(tkp) = tkp else {
+        return;
+    };
     let k1 = builder
         .build_int_add(k, i32t.const_int(1, false), &format!("{}_k1", nm))
         .unwrap();
@@ -2502,6 +2467,119 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
     let last = builder
         .build_int_compare(I::EQ, k, i32t.const_int(63, false), &format!("{}_last", nm))
         .unwrap();
+    tabw_commit(module, builder, func, base, pts, pts_base, last, nm);
+}
+
+/// The phase a pd-mode `tabwrite~`'s pending command sets (`cp`: its cells, onset and command; `ph0` the phase
+/// before it), the command cleared: the tick's last message wins (each method overwrites d_phase): 1 = start
+/// (phase = f > 0 ? (int)f : 0), 2 = stop, 0 = none (`ph0`).
+pub(in crate::lower) fn tabw_decode<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    ph0: FloatValue<'ctx>,
+    cp: PointerValue<'ctx>,
+    nm: &str,
+) -> FloatValue<'ctx> {
+    use inkwell::FloatPredicate as F;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let fp =
+        unsafe { builder.build_in_bounds_gep(f32t, cp, &[i32t.const_int(1, false)], "") }.unwrap();
+    let flag = builder
+        .build_load(f32t, fp, &format!("{}_flag", nm))
+        .unwrap()
+        .into_float_value();
+    let on = builder
+        .build_load(f32t, cp, &format!("{}_on", nm))
+        .unwrap()
+        .into_float_value();
+    let st = builder
+        .build_float_compare(F::OEQ, flag, f32t.const_float(1.0), &format!("{}_st", nm))
+        .unwrap();
+    let sp = builder
+        .build_float_compare(F::OEQ, flag, f32t.const_float(2.0), &format!("{}_sp", nm))
+        .unwrap();
+    let pos = builder
+        .build_float_compare(F::OGT, on, f32t.const_zero(), &format!("{}_pos", nm))
+        .unwrap();
+    let trunc = inkwell::intrinsics::Intrinsic::find("llvm.trunc")
+        .and_then(|i| i.get_declaration(module, &[f32t.into()]))
+        .expect("llvm.trunc.f32");
+    let tr = builder
+        .build_call(trunc, &[on.into()], &format!("{}_tr", nm))
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("a value")
+        .into_float_value();
+    let sph = builder
+        .build_select(pos, tr, f32t.const_zero(), &format!("{}_sph", nm))
+        .unwrap()
+        .into_float_value();
+    let a = builder
+        .build_select(
+            sp,
+            f32t.const_float(TABW_STOPPED as f64),
+            ph0,
+            &format!("{}_spv", nm),
+        )
+        .unwrap()
+        .into_float_value();
+    let ph1 = builder
+        .build_select(st, sph, a, &format!("{}_ph1", nm))
+        .unwrap()
+        .into_float_value();
+    builder.build_store(fp, f32t.const_zero()).unwrap();
+    ph1
+}
+
+/// A pd-mode `tabwrite~` command applied ahead of the samples that would read it: the block loop's run header,
+/// after the run's deliveries (the only place its cells change in a run), sets the phase in the slot at `base`
+/// from the pending command ([`tabw_decode`]), so the run's samples read the phase alone.
+pub(in crate::lower) fn tabw_apply<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    cp: PointerValue<'ctx>,
+    nm: &str,
+) {
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let php = tabw_word(
+        builder,
+        i32t,
+        base,
+        i32t.const_int(TABW_PH as u64, false),
+        &format!("{}_aphp", nm),
+    );
+    let ph0 = builder
+        .build_load(f32t, php, &format!("{}_aph0", nm))
+        .unwrap()
+        .into_float_value();
+    let ph1 = tabw_decode(module, builder, ph0, cp, nm);
+    builder.build_store(php, ph1).unwrap();
+}
+
+/// When `due`: commit the 64 writes a pd-mode `tabwrite~` staged in its slot at `base` over a tick (index -1:
+/// none) into its points (`pts` from `pts_base`, else `base`). The builder continues after the commit.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::lower) fn tabw_commit<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    pts: u64,
+    pts_base: Option<PointerValue<'ctx>>,
+    due: IntValue<'ctx>,
+    nm: &str,
+) {
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let last = due;
     let cur = builder.get_insert_block().expect("a block");
     let bcm = llctx.append_basic_block(func, &format!("{}.commit", nm));
     let bst = llctx.append_basic_block(func, &format!("{}.cst", nm));
