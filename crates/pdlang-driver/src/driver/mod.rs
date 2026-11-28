@@ -341,7 +341,6 @@ fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
     }
 }
 
-/// The stems of the abstraction files the loader read (they shadow the built-in classes).
 /// The run-time queue's refusal of the patch of `req` (`dev queue-diag`'s verdict on it, loaded again with the
 /// build's seeds, mode and exposed receives; its warnings dropped, the compile has reported its own); `None` when
 /// the queue builds the patch or the patch does not load.
@@ -361,6 +360,7 @@ fn queue_refusal(req: &compile::Request) -> Option<String> {
     verdict.err()
 }
 
+/// The stems of the abstraction files the loader read (they shadow the built-in classes).
 fn user_classes(info: &LoadInfo) -> Vec<String> {
     let mut out = Vec::new();
     for f in &info.files {
