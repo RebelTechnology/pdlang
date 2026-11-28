@@ -175,19 +175,25 @@ fn fold_fanin(
 ) -> Result<Signal, String> {
     if order.is_empty() {
         // Pd's signal inlet with no connection reads zeros (a zero vector, or a main signal inlet's scalar, 0 while
-        // no float has arrived: a float message is an edge, so it never reaches here): in the pd modes an
-        // unconnected inlet is the constant 0. A block unit keys it by its own node, every other class by
-        // `zero_inlet_key` (one key per node: every unconnected inlet's value is the same 0). hvcc mode refuses it.
+        // no float arrives): in the pd modes an inlet with no edge at all is the constant 0. An inlet fed only by
+        // messages (a main signal inlet's floats: its scalar changes) stays refused here, for the run-time queue's
+        // cells; a block unit's inlet with no signal reads 0 whatever else feeds it, keyed by its own node. Every other
+        // class's 0 is keyed by `zero_inlet_key` (one key per node: every unconnected inlet's value is the same 0).
+        // hvcc mode refuses it.
         if patch.compat.follows_pd() {
             let is_unit = patch
                 .node(dst_node)
                 .is_some_and(|n| super::unit::unit_class(patch, &n.name).is_some());
-            let key = if is_unit {
-                dst_node
-            } else {
-                zero_inlet_key(dst_node)
-            };
-            return Ok(Signal::Sig(key, 0.0));
+            if is_unit {
+                return Ok(Signal::Sig(dst_node, 0.0));
+            }
+            if !patch
+                .edges
+                .iter()
+                .any(|e| e.dst_node == dst_node && e.dst_inlet == dst_inlet)
+            {
+                return Ok(Signal::Sig(zero_inlet_key(dst_node), 0.0));
+            }
         }
         return Err(format!(
             "no connection into node {} inlet {}",

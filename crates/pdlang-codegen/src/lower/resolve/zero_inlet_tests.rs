@@ -79,6 +79,18 @@ fn unconnected_inlet_reads_zero() {
     }
 }
 
+/// A main signal inlet fed only by a receive nothing sends (`r pin -> clip~ 0 1`, `pin` not exposed to the host):
+/// the receive never fires, its edge goes, and the inlet keeps Pd's initial scalar, 0, as with no edge at all.
+#[test]
+fn never_fired_receive_leaves_zero() {
+    let text = "#N canvas 0 0 900 700 10;\n#X obj 20 20 clip~ 0 1;\n#X obj 20 80 dac~;\n#X obj 20 0 r pin;\n\
+                #X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
+    for mode in MODES {
+        let out = render(&patch(text, mode));
+        assert!(out.iter().all(|v| *v == 0.0), "{:?}", mode);
+    }
+}
+
 /// `osc~ 300 -> vcf~ Q -> dac~` with inlet 1 (the centre) unconnected: a 0 Hz centre. With q 1 Pd's r is 1 and
 /// 1 - r is 0, so the input never enters and the zero state is held; with q 0 r is 0 and the input passes
 /// (`src/d_osc.c` sigvcf_perform). hvcc mode refuses the shape.
