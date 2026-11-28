@@ -162,9 +162,10 @@ Tests, probes and evidence:
   a change that does not own them declares its test module from a file it owns (e.g. `crates/pdlang-codegen/src/lower/delay.rs`
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).
 - Gate inputs go under `harness/testdata/<topic>/`, run results in the loop's evidence dir (section 3).
-- A new probe that needs no host message and no host receive (it runs from its own `loadbang`, `metro`, `adc~`, ...)
-  goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/`, its rows in
-  `tests/cases/<family>.mk`, a check below exact with its `tests/deviations.tsv` line (`tests/README.md`).
+- A new probe that runs from its own `loadbang`, `metro`, `adc~`, ... or from host bangs and floats into its plain
+  receives goes in the compliance test suite, not `harness/testdata/`: its patch in `tests/patches/` (its host
+  events in `tests/patches/<patch>.events`), its rows in `tests/cases/<family>.mk`, a check below exact with its
+  `tests/deviations.tsv` line (`tests/README.md`).
 - A runner under `harness/testdata/` that writes beside itself is not re-run by a later change: call the underlying runner
   with output in scratch.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path
