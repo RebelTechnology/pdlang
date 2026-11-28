@@ -54,7 +54,10 @@ fn plan(p: &Patch, host: &[(&str, Vec<f32>)]) -> QueuePlan {
         .expect("a run-time queue plan");
     for (t, pts) in host {
         let (_, c, n) = q.mtabs.iter().find(|(m, _, _)| m == t).unwrap().clone();
-        assert!(pts.len() <= n as usize, "the test's host writes inside the block");
+        assert!(
+            pts.len() <= n as usize,
+            "the test's host writes inside the block"
+        );
         for (i, v) in pts.iter().enumerate() {
             q.cells[c as usize + i] = *v;
         }
@@ -131,9 +134,13 @@ fn array_get_reads_each_table_of_one_read() {
 /// would be the table's run-time length. A table no host read sizes keeps its declared-size check.
 #[test]
 fn array_get_with_an_open_range_is_refused() {
+    let refusal = |p: &Patch| match ControlPlan::build(&desugar_gui(p)) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a refusal"),
+    };
     for mode in PD_MODES {
         let p = patch("read -resize x.wav a", &["a"], mode);
-        let e = ControlPlan::build(&desugar_gui(&p)).err().expect("refused");
+        let e = refusal(&p);
         assert!(
             e.contains("whose length a host-loaded `soundfiler read -resize` sets at load")
                 && e.contains("no count or a negative one"),
@@ -141,7 +148,7 @@ fn array_get_with_an_open_range_is_refused() {
             e
         );
         let p = patch("read -resize x.wav a", &["b 12 2"], mode);
-        let e = ControlPlan::build(&desugar_gui(&p)).err().expect("refused");
+        let e = refusal(&p);
         assert!(e.contains("over an empty range"), "{}", e);
     }
 }
