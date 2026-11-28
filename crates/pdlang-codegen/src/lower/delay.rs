@@ -2566,6 +2566,9 @@ mod pdvd_cycle117_tests;
 // Cycle 132 (w4-pdvdband, cause A): Pd's vd~ at the last sample below its clamp.
 #[cfg(test)]
 mod pdvdband_cycle132_tests;
+// A pd-mode vd~ over its guarded ring at the ring's edges (`PD_VD_GUARD`).
+#[cfg(test)]
+mod pdvdguard_tests;
 
 #[cfg(test)]
 mod pdvdfloat_cycle139_tests;
