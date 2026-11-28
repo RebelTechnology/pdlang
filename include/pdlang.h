@@ -49,6 +49,17 @@ typedef struct {
   const char *s;
 } pdlang_atom;
 
+typedef struct {
+  float *data;         /* in: the table's own block (no -resize), or NULL (-resize: the host allocates)
+                          out: where the points are */
+  uint32_t capacity;   /* in: floats in data (0 when data is NULL); out: floats in data */
+} pdlang_table_buf;
+typedef struct {       /* what Pd's soundfiler outlets send; the host fills it on success and on failure */
+  uint32_t frames;     /* the frames outlet */
+  float sample_rate;   /* the info list: rate, header bytes, channels, bytes per sample, 1 = b / 0 = l */
+  int32_t header_size, channels, bytes_per_sample, big_endian;
+} pdlang_load_result;
+
 /* The entry points: an object defines these and the host calls them. Every object defines
  * pdlang_ctx_size, pdlang_init, pdlang_init_blocks, pdlang_process and pdlang_block_info;
  * the others only when the patch needs them, and the patch's own header lists the ones its object
@@ -97,6 +108,9 @@ void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 
 /* Called for each message the patch sends to the host (MIDI out, extern sends). */
 void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const float *atoms, int32_t n);
+
+/* Called during pdlang_init for each load-time [soundfiler] read, in Pd's load order (dir: the canvas folder, "" at the root; skip: -skip; max_frames: -maxsize, UINT32_MAX if absent). Writes each table (a block: min(file, capacity) frames, the rest zeroed; NULL: allocates n = min(file, max_frames) floats and returns data and capacity = n), posts Pd's lines and sets result as Pd would; returns 0 if the tables were written, non-zero if nothing changed (docs/STATE-ABI.md "Sound files"). */
+int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames, int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result);
 
 /* -fmath=host: an object compiled with it calls these maths functions instead of libm, and the host
  * defines the ones it calls (the patch's own header lists them), each with the result of the libm

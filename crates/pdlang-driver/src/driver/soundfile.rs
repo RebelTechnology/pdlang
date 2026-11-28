@@ -500,4 +500,105 @@ mod tests {
             matches!(decode(b".snd\0\0\0\x18", 0), Err(DecodeError::Unsupported(w)) if w.contains("NeXT"))
         );
     }
+
+    /// The reference host's decoder (examples/host-c/pdlang_soundfile.c, `pdlang_sf_decode` of a `-resize` read)
+    /// gives the same info list, frame count and floats as this one, on 16-bit WAVE (with `-skip`), 24-bit AIFF,
+    /// float WAVE and a truncated file. Compiled with the C compiler `cc`; skipped (with a note) where there is none.
+    #[test]
+    fn the_reference_host_decodes_as_this_decoder() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = std::env::temp_dir().join(format!("pdlang_sfdec_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("main.c");
+        std::fs::write(
+            &main,
+            r#"#include <stdio.h>
+#include <stdlib.h>
+#include "pdlang.h"
+int32_t pdlang_sf_decode(const uint8_t *, size_t, const char *, const char *, uint32_t, uint32_t, int32_t,
+                         pdlang_table_buf *, pdlang_load_result *, float *(*)(void *, uint32_t),
+                         void (*)(void *, const char *), void *);
+static float *al(void *u, uint32_t n) { (void)u; return (float *)malloc((n ? n : 1) * sizeof(float)); }
+void pdlang_host_print_str(void *c, uint32_t t, const char *s) { (void)c; (void)t; (void)s; }
+int main(int argc, char **argv) {
+  static uint8_t b[1 << 20];
+  FILE *f = fopen(argv[1], "rb");
+  size_t n = fread(b, 1, sizeof b, f);
+  pdlang_table_buf t = {NULL, 0};
+  pdlang_load_result r;
+  int rc = pdlang_sf_decode(b, n, NULL, "x", (uint32_t)atoi(argv[2]), UINT32_MAX, 1, &t, &r, al, NULL, NULL);
+  printf("%d %u %g %d %d %d %d\n", rc, r.frames, r.sample_rate, r.header_size, r.channels, r.bytes_per_sample,
+         r.big_endian);
+  for (uint32_t i = 0; i < t.capacity; ++i) printf("%08x\n", *(uint32_t *)&t.data[i]);
+  return 0;
+}
+"#,
+        )
+        .unwrap();
+        let exe = dir.join("dec");
+        let cc = std::process::Command::new("cc")
+            .arg("-O2")
+            .arg("-I")
+            .arg(root.join("include"))
+            .arg("-o")
+            .arg(&exe)
+            .arg(&main)
+            .arg(root.join("examples/host-c/pdlang_soundfile.c"))
+            .output();
+        let Ok(cc) = cc else {
+            eprintln!("note: no `cc`: the reference host's decoder is not compared");
+            return;
+        };
+        assert!(
+            cc.status.success(),
+            "{}",
+            String::from_utf8_lossy(&cc.stderr)
+        );
+        let f32w: Vec<u8> = (0..50i32)
+            .flat_map(|i| (i as f32 / 128.0).to_le_bytes())
+            .collect();
+        let short: Vec<u8> = m16()[..800].to_vec();
+        let files = [
+            (wav(1, 16, 44100, &m16(), 1, None), 0u64),
+            (wav(1, 16, 44100, &m16(), 1, None), 100),
+            (m24(), 0),
+            (wav(1, 32, 32000, &f32w, 3, None), 0),
+            (wav(1, 16, 44100, &short, 1, Some(2000)), 0),
+        ];
+        for (k, (bytes, skip)) in files.iter().enumerate() {
+            let p = dir.join(format!("f{}.snd", k));
+            std::fs::write(&p, bytes).unwrap();
+            let out = std::process::Command::new(&exe)
+                .arg(&p)
+                .arg(skip.to_string())
+                .output()
+                .unwrap();
+            let text = String::from_utf8(out.stdout).unwrap();
+            let mut lines = text.lines();
+            let d = decode(bytes, *skip).unwrap();
+            let held = d.data[0].len() as u64;
+            assert_eq!(
+                lines.next().unwrap(),
+                format!(
+                    "0 {} {} {} {} {} {}",
+                    d.frames.min(held),
+                    d.sample_rate,
+                    d.header_size,
+                    d.channels,
+                    d.bytes_per_sample,
+                    d.big_endian as i32
+                ),
+                "file {}",
+                k
+            );
+            let mut want: Vec<String> = d.data[0]
+                .iter()
+                .map(|v| format!("{:08x}", v.to_bits()))
+                .collect();
+            want.resize(d.frames as usize, "00000000".into());
+            let got: Vec<&str> = lines.collect();
+            assert_eq!(got, want, "file {}", k);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -53,6 +53,9 @@ pub const SOUNDFILE_NOT_FOUND: &str = "soundfile-not-found";
 pub const SOUNDFILE_NOT_EMBEDDED: &str = "soundfile-not-embedded";
 /// An `--embed-file` that no load-time read uses.
 pub const UNUSED_EMBED_FILE: &str = "unused-embed-file";
+/// A table that host-loaded `soundfiler read -resize`s write more than once at load: each read makes the host allocate
+/// again, and the earlier buffer stays allocated until the host releases the ctx.
+pub const SOUNDFILE_REREAD: &str = "soundfile-reread";
 /// hvcc mode: signal objects inside a sub-patch whose order in hvcc's schedule pdlang cannot prove, compiled in the
 /// order pdlang assumes (a wrong guess shifts a value by one block against hvcc).
 pub const UNPROVEN_SIGNAL_ORDER: &str = "unproven-signal-order";
@@ -140,6 +143,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         UNUSED_EMBED_FILE,
         "an --embed-file names a file no load-time read uses",
+    ),
+    (
+        SOUNDFILE_REREAD,
+        "a table host-loaded soundfiler -resize reads write twice at load: the host allocates for each read",
     ),
     (
         UNPROVEN_SIGNAL_ORDER,

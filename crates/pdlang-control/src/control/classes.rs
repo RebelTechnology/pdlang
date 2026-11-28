@@ -1088,8 +1088,9 @@ pub(crate) fn check_node_class(
             return Ok(());
         }
         // A `soundfiler` whose load-time read was embedded (soundfiler.rs): a load-time message source.
+        // And one whose reads the host makes during `pdlang_init`: a load-time source of the run-time queue.
         if n.kind == NodeKind::Object
-            && n.name == super::soundfiler::SF_EMBEDDED
+            && (n.name == super::soundfiler::SF_EMBEDDED || n.name == super::soundfiler::SF_HOST)
             && patch.compat.follows_pd()
         {
             return Ok(());

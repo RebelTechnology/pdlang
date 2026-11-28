@@ -2312,7 +2312,12 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
             pd_tab_set_names_rt(patch, n, &|_| true, false)?;
         }
         // An `array set` writes every table a constant `symbol` into its name inlet points it at.
-        let names: Vec<String> = if is_tw {
+        let names: Vec<String> = if let Some(reads) = super::soundfiler::HostRead::of(n) {
+            // A host-loaded `soundfiler` writes each table its reads name, during `pdlang_init`.
+            let mut v: Vec<String> = reads.into_iter().flat_map(|r| r.tables).collect();
+            v.dedup();
+            v
+        } else if is_tw {
             pd_tab_set_names_rt(patch, n, &|_| true, false)?.0
         } else if is_pd_array_box(n) && pd_ctl_writer_table(n).is_some() {
             pd_array_names(patch, n).map_err(|w| cerr(n, &w))?
@@ -2354,7 +2359,20 @@ fn pd_mtab_add(
             return Ok(());
         }
         let data = pd_array_data(patch, n, &name, true).map_err(|w| cerr(n, &w))?;
-        if data.len() > PD_MTAB_MAX_LEN {
+        // A table only a host-loaded `soundfiler` writes is a block of its own (the host writes its points; the queue
+        // block holds none of them), up to the readers' limit.
+        let host_only = super::soundfiler::HostRead::of(n).is_some()
+            && !patch.nodes.iter().any(|w| {
+                w.index != n.index
+                    && (pd_ctl_writer_table(w) == Some(name.as_str())
+                        || pd_resizer_table(patch, w).as_deref() == Some(name.as_str()))
+            });
+        let cap = if host_only {
+            super::MAX_TABLE_LEN as usize
+        } else {
+            PD_MTAB_MAX_LEN
+        };
+        if data.len() > cap {
             return Err(cerr(
                 n,
                 &pd_reader_refusal(n, &pd_mtab_cap_why(&name, data.len())),

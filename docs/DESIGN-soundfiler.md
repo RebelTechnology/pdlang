@@ -58,106 +58,95 @@ which needs Pd's `extra/` on the path).
 
 ## 2. The ABI: `pdlang_host_load`
 
+The operator's ABI (ESC38, 2026-11-25). The host allocates for a `-resize` read: there is no compile-time cap.
+
 ```c
 typedef struct {
-    int32_t  status;            /* PDLANG_LOAD_OK (0) or one of the codes below */
-    uint32_t file_frames;       /* the frames the header promises after `skip` (B9, B12) */
-    uint32_t frames_read;       /* frames written into each table, <= max_frames */
-    float    sample_rate;       /* the info list, B11: rate, header bytes, channels, bytes per sample, endianness */
-    int32_t  header_size;
-    int32_t  channels;
-    int32_t  bytes_per_sample;
-    int32_t  big_endian;        /* 1: `b`, 0: `l` */
+    float   *data;      /* in: the table's block (fixed size), or NULL (-resize: the host allocates)
+                           out: where the points are */
+    uint32_t capacity;  /* in: floats in data (0 when data is NULL); out: floats in data */
+} pdlang_table_buf;
+
+typedef struct {        /* exactly what Pd's outlets send; the host fills it on success and on failure */
+    uint32_t frames;    /* frames outlet */
+    float    sample_rate;
+    int32_t  header_size, channels, bytes_per_sample, big_endian;   /* info outlet (B11) */
 } pdlang_load_result;
 
-#define PDLANG_LOAD_OK          0
-#define PDLANG_LOAD_NOT_FOUND   1   /* no such file: Pd's strerror(ENOENT) text */
-#define PDLANG_LOAD_BAD_HEADER  2   /* "unknown header format" / "bad header format" */
-#define PDLANG_LOAD_BAD_FORMAT  3   /* "unsupported sample format" */
-#define PDLANG_LOAD_NO_HOST     4   /* the host serves no files */
-
-void pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames,
-                      float *const *tables, int32_t ntables, pdlang_load_result *result);
+int32_t pdlang_host_load(void *ctx, const char *dir, const char *name,
+                         uint32_t skip,        /* -skip n: frames skipped at the file's start (0 if absent) */
+                         uint32_t max_frames,  /* -maxsize n: most frames a -resize read keeps (UINT32_MAX if absent) */
+                         int32_t ntables, pdlang_table_buf *tables,
+                         pdlang_load_result *result);
 ```
 
-- **Who does what.** The host opens and decodes. The module keeps all of Pd's table logic: the flags, the sizes, the
-  zeroing, the outlets and the warnings. A host decodes like B11. The module never parses a file at run time (no
-  file code on Cortex-M) and never allocates.
-- **Arguments.** `name` is the file name as Pd would get it after `$` expansion: NUL-terminated, in module rodata
-  when known at compile time, or the queue's symbol table (`pdlang_qsyms`) for a run-time symbol. `dir` is the folder
-  of the soundfiler's canvas relative to the root patch's folder (`""` at the root, `"sub/"` for an abstraction
-  loaded from there), so a host can follow B15. A host that knows one folder joins `<base>/<dir><name>`. The OWL
-  host uses only the base name (section 8). `skip` is `-skip`. `tables[0..ntables)` are the module's table blocks,
-  one per table name, valid during the call only. `max_frames` is how many frames the host may write into each one.
-- **The host's contract.** Write frames `0 .. min(file_frames, max_frames)` of channel `i` into `tables[i]` for
-  `i < min(ntables, channels)`. Touch nothing past `frames_read` or past those tables. Fill `result` completely. On
-  any failure, set `status` and write no frame. A host that serves no files sets `PDLANG_LOAD_NO_HOST` (the
-  default stub `examples/host-c` ships does this). The module zeroes everything else (B2, B7, B12).
-- **The module's call.** It works out `max_frames` from the flags and the table's cap (section 3): under `-resize`,
-  `min(cap, maxsize)`; otherwise the tables' common length (tables of different lengths switch `-resize` on, B8).
-  It calls the host
-  once per `read` message, then sets each table's length, zeroes `frames_read .. length` and the tables past
-  `channels`, and sends the outlets (section 4). A failed status leaves every table as it was (B4-B6). B13 (zero
-  frames under `-resize`) is the module's own case: `file_frames == 0` leaves the length at 1, keeps point 0, and
-  sends frames 0 with the header's info list.
-- **Return value to outlets.** Frames outlet = `frames_read` (B9 with no table: `file_frames`; the module then
-  passes `ntables = 0` and the host only reads the header). Info outlet = `sample_rate header_size channels
-  bytes_per_sample b|l`, or `0 0 0 0 l` on a failed status (B4).
-- **When it is called.** From `pdlang_init` (and `pdlang_init_blocks`), inside the load cascade, at the
-  soundfiler's place in Pd's loadbang order. Pd's `canvas_loadbang` (`g_canvas.c:1138-1180`) runs the
-  abstractions first, then each sub-patch's loadbangs, then the canvas's own, in creation order. The pd modes
-  already follow that order (DESIGN-pd-ticks.md rule G). The OWL calls
-  `pdlang_init` from the patch constructor, outside the audio interrupt, where file access is allowed. A read at run
-  time (B16) would call the host from `pdlang_process`, on the audio thread. It is refused by name until a later
-  step decides otherwise (section 10, Q3).
-- **Imported only when needed.** The declaration exists only in a module whose plan holds a host-loaded `soundfiler
-  read`, as with `pdlang_host_send` ("additive": every other module keeps its bytes). An embedded read (section 6)
-  imports nothing.
-- **`-emit-header`** declares `pdlang_load_result`, the `PDLANG_LOAD_*` codes and the import, only when the object
-  imports it. It also lists each read the module makes, in a comment: the canvas `dir`, the name, the tables and
-  their caps. A firmware build can then check that it ships the files.
-- **`--symbol-prefix`** never prefixes `pdlang_host_load`. The host defines it, as it defines `pdlang_host_print` and
-  `pdlang_host_send`, so patches built with different prefixes share it (`ctx` tells them apart). The struct and
-  codes carry no prefix either, and a second header that declares them again is guarded by `#ifndef
-  PDLANG_LOAD_OK`.
-- **Layout.** Each host-loaded table is a ctx block of `cap` points (`table <name>` in `pdlang_block_info`; SAMPLE
-  when a signal reader reads it, as DESIGN-memory.md B3's run-time tables), plus a length word in the queue block.
-  The length starts at the declared size and is set by the read. Readers clamp to the length word, not the cap
-  (section 3).
+- It returns 0 if the tables were written and non-zero if nothing changed. It is called only during `pdlang_init`.
+- **A block** (a read without `-resize`): the host writes min(file, capacity) frames and zeroes the rest. **NULL**
+  (`-resize`, `-maxsize`, or Pd's mixed-length rule B8, which the compiler sees): the host allocates n = min(file,
+  max_frames) floats, writes them and returns data and capacity = n. It owns every buffer it allocates until it
+  releases the ctx; on wasm the buffer lies in the module's linear memory.
+- Channel i goes to table i (in the order the message names them). Extra channels are dropped. Tables past the file's
+  channels are zeroed (or allocated).
+- The host posts Pd's lines and sets `result` as Pd would: a missing or unreadable file posts the error (B4, B5) and
+  gives `0 0 0 0 l`, frames 0, non-zero; a file longer than max_frames posts `truncated to n elements` (B3); a header
+  that promises more than the file posts Pd's short-file warning (B12); an empty file or a failed allocation posts
+  `resize failed` (B13) with the header's info and frames 0, non-zero; `ntables == 0` reads nothing and gives the
+  header's frame count (B9).
+- The module sends the info outlet, then the frames outlet, from `result`, whatever the return value.
+- A fixed-size read writes into the module's own block. A `-resize` table keeps its own pointer and length cells,
+  which start as the declared block. The module passes a copy with data = NULL, so a failed read leaves the table as
+  it was; on success it stores the returned pointer and length. Its readers read both once per block.
+- A second load-time read of a `-resize` table allocates again (the old buffer stays allocated until the host
+  releases the ctx): accepted, with the compile-time warning `soundfile-reread`. Reads after load (B16) stay refused.
+
+The bullets below are the rest of the contract as built (step 2).
+
+- **Who does what.** The host opens, decodes, allocates for `-resize` and posts. The module keeps the flags (folded
+  at compile time from the load cascade), Pd's B8 rule, the order of the calls and the outlets. A host decodes like
+  B11. The module never parses a file (no file code on Cortex-M) and never allocates.
+- **Arguments.** `name` is the file name as Pd gets it after `$` expansion, folded at compile time (module rodata).
+  `dir` is the soundfiler's canvas folder relative to the root patch's (`""` at the root), so a host can follow B15;
+  a host that knows one folder joins `<base>/<dir><name>`, and the OWL host uses only the base name (section 8). A
+  soundfiler inside an abstraction is refused by name for now. `tables` is valid during the call only.
+- **When it is called.** From `pdlang_init`, once per read in the load cascade's order (Pd's `canvas_loadbang`,
+  `g_canvas.c:1138-1180`: the sub-patches' loadbangs first; DESIGN-pd-ticks.md rule G), after the ctx's cells are
+  set and before the load cascade runs. The cascade then sends the result out of the soundfiler's outlets at its
+  place (section 4). So a control reader that reads the table at load before the read sees the read's points (Pd's
+  sees the old ones), as with embedding (section 9). The OWL calls `pdlang_init` from the patch constructor,
+  outside the audio interrupt, where file access is allowed. A read at run time (B16) is refused by name.
+- **Imported only when needed.** The declaration exists only in a module whose queue plan holds a host-loaded read
+  (`QueuePlan::host_loads`), as with `pdlang_host_send`: every other module keeps its bytes (irdiff, section 9 "Step 2
+  result"). An embedded read (section 6) imports nothing.
+- **`-emit-header`** and `include/pdlang.h` declare the two structs and the import (the header only when the object
+  imports it). **`--symbol-prefix`** never prefixes them: the host defines the hook, as it defines
+  `pdlang_host_print`, so patches built with different prefixes share it (`ctx` tells them apart).
+- **Layout.** A host-loaded table is a run-time table of the queue (DESIGN-control-runtime.md, `QueuePlan::mtabs`):
+  its points are queue cells, or a ctx block of its own from 1 KB. A `-resize` table is always a block of its own,
+  whose base-pointer word in the queue block the read sets to the host's buffer, plus a length cell (the
+  `array size` resize's, under `pd_mtab_len_key`). A table only host reads write may be up to `MAX_TABLE_LEN` points
+  (other run-time tables: 65536), and a zero table's block is cleared by a loop in `pdlang_init`. Each read has
+  seven result cells (the return value, then `pdlang_load_result`'s fields, as f32).
 
 ## 3. Table sizing under K8
 
-K8 says every mode is static: a table's points are a compile-time capacity. Pd's `-resize` can grow a table at load
-(B1), and every corpus read does: bell.aiff is 169735 frames into a 155944-point table, voice.wav is 67569 frames
-into 62079.
+K8 (PLAN.md, as the operator reworded it): the module never allocates; the host allocates all memory, the
+compile-time blocks at init (`pdlang_block_info` / `pdlang_init_blocks`) and the load-time buffers of `-resize`
+soundfiler reads. Pd's `-resize` can grow a table at load (B1), and every corpus read does (bell.aiff is 169735 frames
+into a 155944-point table, voice.wav 67569 into 62079), so the host sizes the table to the file:
 
-- **The cap.** For a host-loaded table that a `-resize` (or `-maxsize`, or B8) read writes, the cap is
-  `max(declared size, N)`, where N is `--max-soundfile-frames=<n>` (default 0: the declared size alone). A table
-  read without `-resize` keeps its declared size: the cap is that size and no flag is needed. An embedded read
-  (section 6) sizes the table to the file exactly, so it never needs a cap. The flag follows `--text-line-cap`'s
-  style. `n` must be 1 .. 2^20 (`MAX_TABLE_LEN`, `control/prims.rs:165`); outside that range it is a driver error,
-  in the style of `--text-line-cap`'s.
-- **The length word.** Pd's array length is a run-time value after a host read. It is the declared size before the
-  read and `min(file_frames, maxsize, cap)` after it (1 for B13). Every reader of the table reads the length word:
-  `tabread4~` (Pd's `x_npoints`: index clamped to 1 .. npoints-3), `tabread~`, `tabosc4~`, `tabplay~`, control
-  `tabread`, `array size`. Its points come from the block. This is the one new reader mode: today a read-only
-  table's length is a compile-time constant, its points a private constant global (`eval/tabsig.rs` `table_of`,
-  `table_global` 1814).
-- **The overflow.** A `-resize` read of a file longer than the cap fills `cap` frames and sets the length to `cap`.
-  The frames outlet sends `cap`. The first such read of the table posts
-  `error: [soundfiler] read: table NAME: capacity CAP: truncated to CAP elements` through the error route of
-  section 5. Pd would have grown the table, so this is a deviation. Its row in DESIGN-compat.md "Static
-  capacities":
-
-| Deviation | Object | Pd | `libpd` / `pdlang` mode | Pinned by | Evidence |
-|---|---|---|---|---|---|
-| `soundfile-cap` | a table a host-loaded `soundfiler read -resize` writes | `garray_resize_long` grows the array to the file's length | at most `max(declared size, --max-soundfile-frames)` points: a longer file fills that many and the table's length is the cap; frames outlet = the cap; the first such read of the table posts once; the compile warns `soundfile-cap` | (step 2's tests) | (step 2's evidence) |
-
-- **The compile-time warning.** Every host-loaded `-resize` table gets a warning, because its file's length is not
-  known at compile time:
-  `warning: table '$0-sample' holds at most 155944 points: a longer file read by this soundfiler is truncated
-  (--max-soundfile-frames=<n> raises it) [-Wsoundfile-cap]`. All four corpus patches warn by default. The outcome
-  rows pass `--max-soundfile-frames=262144` (1 MB per table) or embed.
+- **No cap.** There is no compile-time cap, no `--max-soundfile-frames` and no `soundfile-cap` warning or deviation.
+  A `-resize` table's points are the host's buffer of `min(file, maxsize)` floats.
+- **A fixed-size table** (a read without `-resize`) keeps its declared size: the host writes into the module's block
+  and Pd's failure rule (table unchanged, `#A` data kept) holds.
+- **The length.** A `-resize` table's length is a run-time value: its length cell, the declared size before the read
+  and the host's `capacity` after a read that returns 0. Its readers read the length cell and the base-pointer word
+  once per block: `tabread4~` (Pd's `x_npoints`, index clamped to 1 .. npoints-3), `tabread~` and `array size` are
+  built (the signal readers through the queue's run-time-table route, `eval/tabsig.rs` `mtab_buf` / `mtab_len`).
+  Every other reader of such a table (`array get`, control `tabread`, `tabosc4~`, `tabplay~`, ...) is refused by
+  name: step 2's next blocker (section 9).
+- **B13** (an empty file under `-resize`): Pd resizes the table to 1 point and fails; the host returns non-zero, so
+  the table keeps its declared block and length. Only a control reader would see the difference, and those are
+  refused.
 
 ## 4. The control side
 
@@ -201,12 +190,10 @@ them depends on the route:
 **Run time.** Pd posts each failure (B3-B6, B12-B14). Backlog `3350024b` adds `void pdlang_host_error(void *ctx, int
 code, int node, const char *what)`. Until it exists:
 
-- The module sends both outlets exactly as Pd does (`0 0 0 0 l`, frames 0) and leaves the tables as Pd does. It posts
-  nothing. The host has seen the failure first: the harness shim prints Pd's line from `status` (section 7), so the
-  trace stays line-exact. The OWL host reports it with `error(CONFIGURATION_ERROR_STATUS, ...)` (section 8).
-- The cap overflow (section 3) and B12 are the module's own findings. Before the hook, they set a ctx word
-  (`soundfile_status`, a bit per table) that a host can read through `pdlang_block_info`'s queue block, and post
-  nothing.
+- A host-loaded read: the host posts Pd's lines (B3-B5, B12, B13; section 2), the module sends both outlets from
+  `result` and posts nothing. The reference host posts through `pdlang_host_print_str`, so the harness trace stays
+  line-exact. The OWL host reports a failure with `error(CONFIGURATION_ERROR_STATUS, ...)` (section 8).
+- B8's `arrays have different lengths, resizing...` is posted by neither route (a console line with no label).
 
 Once `3350024b` lands, the module calls `pdlang_host_error` once per failed read. The `node` is the soundfiler's,
 `what` is the line Pd would post, after `error: ` (the hook adds it), and the codes are
@@ -216,14 +203,13 @@ Once `3350024b` lands, the module calls `pdlang_host_error` once per failed read
 
 | Case | Pd's console (the probe) | pdlang |
 |---|---|---|
-| missing file | `error: [soundfiler] read: ../snd/nofile.wav: No such file or directory` | host status 1; the hook's text is the same |
-| bad header | `error: [soundfiler] read: ../snd/bad.wav: unknown header format` | status 2 |
+| missing file | `error: [soundfiler] read: ../snd/nofile.wav: No such file or directory` | the host posts it (the reference host: `strerror` of its `fopen`) |
+| bad header | `error: [soundfiler] read: ../snd/bad.wav: unknown header format` | the host |
 | unknown table | `error: [soundfiler] read: nope: no such table` | compile time when the name is known (below); otherwise the module's text |
-| `-maxsize` | `error: [soundfiler] read: truncated to 500 elements` | the module, before the call (the frame count is the host's `file_frames`) |
-| short file | `warning: soundfile ../snd/short.wav header promised 1000 points but file was truncated to 400` | the module, from `file_frames` / `frames_read` |
-| empty file | `error: [soundfiler] read: resize failed` | the module |
+| `-maxsize` | `error: [soundfiler] read: truncated to 500 elements` | the host, before it allocates |
+| short file | `warning: soundfile ../snd/short.wav header promised 1000 points but file was truncated to 400` | the host |
+| empty file | `error: [soundfiler] read: resize failed` | the host |
 | no file name | the four usage lines (B14) | compile time (below) |
-| cap overflow | (Pd grows the table) | `error: [soundfiler] read: table NAME: capacity CAP: truncated to CAP elements`, once per table |
 
 B18's `verbose(2)` post is Pd's array logic, not soundfiler's. pdlang does not model the save-in-patch flag. A
 console line enters plibpd's line-exact trace (only the by-value compare drops it), so a gated row saves its arrays
@@ -233,7 +219,7 @@ unsaved (flags 0 or 2), as the corpus does. Only `psf_resize_up` keeps flags 1, 
 
 | Name | What it means | The box it names |
 |---|---|---|
-| `soundfile-cap` | libpd / pdlang mode: a host-loaded `soundfiler read -resize` writes a table whose cap is its declared size or `--max-soundfile-frames`; a longer file is truncated at run time (section 3) | the soundfiler |
+| `soundfile-reread` | libpd / pdlang mode: host-loaded `-resize` reads write one table more than once at load; the host allocates for each (section 2) | the soundfiler |
 | `soundfile-embedded` | a file embedded by `--embed-file` / `-fembed-files`: `embedding '<path>' (<frames> frames, <channels> channels, <bytes> bytes in the object) for table '<name>'`, one per file and table | the soundfiler |
 | `soundfile-not-found` | `--embed-file` / `-fembed-files` found no file for a read with a fixed name: the read behaves as Pd's missing file (B4: outlets `0 0 0 0 l` and 0, tables untouched), and the object prints Pd's line at run time as the host would | the soundfiler |
 | `soundfile-not-embedded` | `-fembed-files` and a read whose file name is not a compile-time constant (a `$1` that a run-time message sets): that read goes to the host | the soundfiler |
@@ -319,7 +305,7 @@ OwlProgram (`$PDLANG_OWLPROG_SRC`, read only) holds resources by name (`LibSourc
   2. call `Resource::open`;
   3. decode its bytes with `pdlang_sf_decode` (the same portable C as section 7: no libc file I/O, no allocation);
   4. call `Resource::destroy`.
-  A missing resource returns `PDLANG_LOAD_NOT_FOUND` and reports the error as `getResource` does. The table blocks
+  A missing resource returns non-zero and reports the error as `getResource` does. The table blocks
   are pdlang's (host-placed by `pdlang_block_info`, in SDRAM for a 679 KB table).
 - `FaustSource/WaveReader.h` (`WaveResourceReader`, 235) reads only the canonical 44-byte WAVE header, then copies
   the data with `new char[]` and converts nothing. It shows the resource pattern but is not the decoder.
@@ -429,6 +415,43 @@ which the model already follows.
 (3) a module without a host read is byte-identical (no import);
 (4) the cap overflow probe posts once;
 (5) `--symbol-prefix` leaves the hook unprefixed (unit test).
+The operator's ABI (section 2) dropped the cap: `--max-soundfile-frames`, the `soundfile-cap` row and DoD (4) are
+gone, and the `soundfile-reread` warning is new.
+
+**Step 2 result** (as built). A load-time read the compile does not embed becomes a host read
+(`control/soundfiler.rs` `host_reads`, after `embed_reads`, the same load cascade model): the `soundfiler` box
+becomes `__soundfiler_host` with its reads, a patch holding one goes to the run-time queue (`control/plan.rs`), the
+queue's init target sends each read's result out of the box's outlets (`QSim::pd_host_load_q`; seven result cells per
+read, `QueuePlan::host_loads`), and `pdlang_init` calls `pdlang_host_load` for each read after the cells are set
+(`lower/queue_init.rs` `build_host_loads`). The read's tables are run-time tables (`pd_mtab_init`); a `-resize` one
+is a block of its own with a length cell, and a 0 return stores the host's pointer and length there. The reference
+host is `examples/host-c/pdlang_soundfile.c` (its decoder unit-tested against `driver/soundfile.rs`), linked by
+`harness/plibpd.py` when an object imports the hook, `PDLANG_FILE_DIR` the row's folder.
+
+The `psf_*` probes without embedding (copied to `$SCRATCH_DIR/psf/<row>/<row>.pd`, `gen_sounds.py
+$SCRATCH_DIR/psf/snd`, `ci/container.sh run python3 harness/plibpd.py --mode <mode> --bin <release pdlang> --rows
+<rows> --work $SCRATCH_DIR/psfw-<mode> --jobs 8`), libpd and pdlang mode alike (evidence
+`.10km/evidence/cycle315-worker2-hoz64nin/plibpd_{libpd,pdlang}.log`): 23 rows, `traces 6 line-exact, 0 differ`, 17
+refused, `psf_play` inf dB. Line-exact: `psf_noresize_short`, `psf_noresize_long` (B2: fixed tables written by the
+host), `psf_notable` (B9), `psf_corpus_shape` (B17's chain, the info list's run-time rate into `[swap] [/]`),
+`psf_play` (the same chain into a `tabread4~` over the host's buffer: inf dB) and `psf_loadtwice` (two load-time
+`-resize` reads of one table, which warns `soundfile-reread`). Refused by name: `psf_nosuchtable` (B6), `psf_usage`
+(B14), `psf_reread` (B16, a read after load), and the 14 other rows at a control reader of a table a host `-resize`
+read sizes: `a control reader or writer of table T, whose length and points a host-loaded soundfiler read -resize
+sets at load, is not built` (`array get` over `psf_resize_down`, `psf_skip`, `psf_stereo1`, `psf_mono2`,
+`psf_missing`, `psf_badheader`, `psf_empty`, `psf_difflen`), or the same reader's earlier check against the declared
+size, `array get over an empty range` (`psf_resize_up`, `psf_short`, `psf_maxsize`, `psf_aiff24`, `psf_float`,
+`psf_stereo2`: `array get t 997 3` over a 10-point declaration). With `-fembed-files` the rows are as step 1 left
+them (17 line-exact, 2 differ, 3 refused; `plibpd_embed_{libpd,pdlang}.log`). A module without a host read is
+unchanged: `irdiff_mode.sh` libpd and pdlang `--allow-lift` `differing-outside-new=0` (psf_play lifted, psf_reread's
+refusal moved), hvcc `differing-outside-new=0` (`irdiff_{libpd,pdlang,hvcc}.log`).
+
+**The next blocker** is a control reader (`array get`, control `tabread`, `array sum`, ...) of a table whose length a
+host `-resize` read sets: its output's length or its index clamp depends on the run-time length, which the queue's
+readers take as a compile-time constant (`QSim::mtab`; `pd_array_spec` checks `array get`'s range against the
+declared size first). Then: a host read inside an abstraction (`dir`), `tabosc4~` / `tabplay~` over a host-sized
+table, the render ABI's `-resize` (refused by name: no blocks), I05L on the host route, and gate rows: a `tests/` row
+needs the compliance suite's host to link the reference `pdlang_host_load` and to find `snd/`.
 
 **Step 3: breadth (about 120).** I04L, I06L (two tables), I07L (a send-fed name) on both routes; the other readers
 over a length word (`tabread~`, `tabosc4~`, `tabplay~`, control `tabread`, `array size`); multi-table reads (B7,

@@ -3212,20 +3212,22 @@ fn an_embedded_read_fills_the_table_from_the_file() {
     }
 }
 
-/// Without the options (or with `-fno-embed-files` last), and in hvcc mode with them, the soundfiler keeps its
-/// refusal word for word; an `--embed-file` that is no file is an error, one that no read uses a warning.
+/// Without the options (or with `-fno-embed-files` last) the read goes to the host: the object imports
+/// `pdlang_host_load` and embeds nothing. In hvcc mode, with or without them, the soundfiler keeps its refusal word
+/// for word; an `--embed-file` that is no file is an error, one that no read uses a warning.
 #[test]
-fn without_embedding_the_soundfiler_refusal_is_unchanged() {
+fn without_embedding_the_read_goes_to_the_host() {
     let d = Dir::new("sfplain");
     soundfiler_row(&d);
     let plain = drive_in(&d, &["-fcompat=libpd", "row/p317_play.pd", "-o", "o.o"]);
-    assert_eq!(plain.0, EXIT_ERROR);
-    // Today's first refusal of this probe (the static schedule's, before the soundfiler's).
+    assert_eq!(plain.0, 0, "{}", plain.2);
+    assert!(!plain.2.contains("embed"), "{}", plain.2);
+    let obj = std::fs::read(d.0.join("o.o")).unwrap();
     assert!(
-        plain.2.starts_with("row/p317_play.pd:6:15: error: ") && !plain.2.contains("embed"),
-        "{}",
-        plain.2
+        obj.windows(16).any(|w| w == b"pdlang_host_load"),
+        "the object imports the host hook"
     );
+    std::fs::remove_file(d.0.join("o.o")).unwrap();
     let off = drive_in(
         &d,
         &[
@@ -3238,7 +3240,9 @@ fn without_embedding_the_soundfiler_refusal_is_unchanged() {
         ],
     );
     assert_eq!(off, plain);
+    std::fs::remove_file(d.0.join("o.o")).unwrap();
     let hv = drive_in(&d, &["-fcompat=hvcc", "row/p317_play.pd", "-o", "o.o"]);
+    assert_eq!(hv.0, EXIT_ERROR);
     let hv_embed = drive_in(
         &d,
         &[

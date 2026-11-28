@@ -10,7 +10,8 @@
 # Every C and C++ compile passes -Wall -Werror and -I <repo>/include, where the shared header pdlang.h is (tone.h
 # includes it). abi_check.c, which defines every host hook of pdlang.h, and hostmath_libm.c, which defines every
 # -fmath=host import, are compiled (not linked) in both languages too: a definition that does not match pdlang.h
-# stops the build.
+# stops the build. So is pdlang_soundfile.c, the reference pdlang_host_load a host links when its object reads a
+# sound file at load (a [soundfiler read] it does not embed; tone.pd reads none, so the host here does not link it).
 #
 # Environment:
 #   PDLANG     the driver (default: pdlang on PATH)
@@ -44,7 +45,7 @@ mkdir -p "$dir"
 check() {
   cc_=$1
   shift
-  for src in abi_check hostmath_libm; do
+  for src in abi_check hostmath_libm pdlang_soundfile; do
     # shellcheck disable=SC2086  # $warn is two flags
     "$cc_" "$@" $warn -I"$dir" -I"$inc" -c -o "$dir/$src.check.o" "$here/$src.c"
     rm -f "$dir/$src.check.o"

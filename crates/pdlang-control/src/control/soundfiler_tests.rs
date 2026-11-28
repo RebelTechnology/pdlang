@@ -315,3 +315,71 @@ fn only_the_selected_reads_are_embedded() {
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].name, warn::UNUSED_EMBED_FILE);
 }
+
+/// Load `p.pd` in `mode` and make its reads host-loaded: the patch and the warnings, or the refusal.
+fn run_host(path: &str, text: &str, mode: CompatMode) -> (Result<Patch, String>, Vec<Warning>) {
+    let (mut p, _) = crate::pdtree::load_patch_file_include(path, text, mode, &[]).expect("loads");
+    p.compat = mode;
+    let (r, w) = warn::collect(|| host_reads(&mut p, text));
+    (r.map(|()| p), w)
+}
+
+/// Without embedding, a load-time read becomes a host read ([`SF_HOST`] with its [`HostRead`]s): the corpus chain's
+/// name is resolved, the message box sends a bang, and a second `-resize` read of one table warns
+/// `soundfile-reread`. Tables of different lengths switch `-resize` on (B8). hvcc mode is unchanged.
+#[test]
+fn load_time_reads_go_to_the_host() {
+    let body = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array \\$0-sample 10 float 0;\n#X restore 20 80 graph;\n\
+                #X obj 20 20 loadbang;\n#X msg 20 50 x.snd;\n#X obj 20 80 t a b;\n#X obj 120 80 symbol \\$0-sample;\n\
+                #X obj 20 110 pack s s;\n#X msg 20 140 read -skip 3 -resize \\$1 \\$2;\n#X obj 20 170 soundfiler;\n\
+                #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 5 0;\n#X connect 3 1 4 0;\n\
+                #X connect 4 0 5 1;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n";
+    let (_d, path, text) = tmp("host", body, &[]);
+    let (p, w) = run_host(&path, &text, CompatMode::Libpd);
+    let p = p.unwrap();
+    assert!(w.is_empty(), "{:?}", w);
+    let reads = p.nodes.iter().find_map(HostRead::of).expect("a host read");
+    assert_eq!(
+        reads,
+        vec![HostRead {
+            dir: String::new(),
+            file: "x.snd".into(),
+            skip: 3,
+            max_frames: u32::MAX,
+            resize: true,
+            tables: vec!["1001-sample".into()],
+        }]
+    );
+    assert_eq!(p.node(6).unwrap().body, vec!["bang".to_string()]);
+    let (h, _) = run_host(&path, &text, CompatMode::Hvcc);
+    assert!(h.unwrap().nodes.iter().any(|n| n.name == "soundfiler"));
+    // Two reads at load: two host reads in the cascade's order, the second warned.
+    let two = direct("read -resize a.snd t", 4).replace(
+        "#X connect 2 0 3 0;",
+        "#X msg 20 50 read -maxsize 9 b.snd t u;\n#X connect 2 0 3 0;\n#X connect 2 0 6 0;\n#X connect 6 0 4 0;",
+    );
+    let (_d2, path, text) = tmp("host2", &two, &[]);
+    let (p, w) = run_host(&path, &text, CompatMode::Libpd);
+    let reads = p.unwrap().nodes.iter().find_map(HostRead::of).unwrap();
+    assert_eq!(reads.len(), 2);
+    assert_eq!(
+        (
+            reads[1].file.as_str(),
+            reads[1].max_frames,
+            reads[1].tables.len()
+        ),
+        ("b.snd", 9, 2)
+    );
+    assert_eq!(w.len(), 1, "{:?}", w);
+    assert_eq!(w[0].name, warn::SOUNDFILE_REREAD);
+    // B8: `a` (4 points) and `u` (5) without `-resize`.
+    let (_d3, path, text) = tmp("host3", &direct("read a.snd t u", 4), &[]);
+    let reads = run_host(&path, &text, CompatMode::Libpd)
+        .0
+        .unwrap()
+        .nodes
+        .iter()
+        .find_map(HostRead::of)
+        .unwrap();
+    assert!(reads[0].resize);
+}

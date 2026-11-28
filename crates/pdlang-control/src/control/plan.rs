@@ -341,6 +341,16 @@ impl ControlPlan {
         {
             return tabw_queue_plan(patch);
         }
+        // And a host-loaded `soundfiler read` (soundfiler.rs `host_reads`): its outlets send what the host returns in
+        // `pdlang_init`, values the static schedule (constants only) does not hold (docs/DESIGN-soundfiler.md 4).
+        if patch.compat.follows_pd()
+            && patch
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Object && n.name == super::soundfiler::SF_HOST)
+        {
+            return tabw_queue_plan(patch);
+        }
         // And a `bang~`: its per-tick clock is a queue kernel (`QueuePlan::bangs`), and no other route builds it.
         if patch.compat.follows_pd() && patch.nodes.iter().any(|n| q_bang_node(patch, n)) {
             return tabw_queue_plan(patch);

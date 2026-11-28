@@ -41,6 +41,19 @@ void pdlang_host_send(void *ctx, uint32_t send_hash, uint32_t ts_samples, const 
   (void)n;
 }
 
+int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t skip, uint32_t max_frames,
+                         int32_t ntables, pdlang_table_buf *tables, pdlang_load_result *result) {
+  (void)ctx;
+  (void)dir;
+  (void)name;
+  (void)skip;
+  (void)max_frames;
+  (void)ntables;
+  (void)tables;
+  (void)result;
+  return 1;
+}
+
 #ifdef __cplusplus
 }
 #endif

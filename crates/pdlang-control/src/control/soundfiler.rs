@@ -158,6 +158,74 @@ impl EmbeddedRead {
     }
 }
 
+/// The class a host-loaded `soundfiler` becomes ([`host_reads`]): a box of the run-time queue only, whose reads the
+/// module makes through the host import `pdlang_host_load` during `pdlang_init` ([`HostRead`]).
+pub const SF_HOST: &str = "__soundfiler_host";
+
+/// One load-time read the host makes (docs/DESIGN-soundfiler.md section 2): the arguments of `pdlang_host_load`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostRead {
+    /// The soundfiler's canvas folder relative to the root patch's folder (`""` at the root).
+    pub dir: String,
+    /// The file name as Pd gets it after `$` expansion.
+    pub file: String,
+    /// `-skip n` (0 if absent).
+    pub skip: u32,
+    /// `-maxsize n` (`u32::MAX` if absent): the most frames a `-resize` read keeps.
+    pub max_frames: u32,
+    /// `-resize` (or `-maxsize`, or tables of different lengths, B8): the host allocates each table's points.
+    pub resize: bool,
+    /// The tables, in the order the message names them (channel `i` into table `i`).
+    pub tables: Vec<String>,
+}
+
+impl HostRead {
+    fn encode(reads: &[HostRead]) -> Vec<String> {
+        let mut body = vec![reads.len().to_string()];
+        for r in reads {
+            body.push(r.dir.clone());
+            body.push(r.file.clone());
+            body.push(r.skip.to_string());
+            body.push(r.max_frames.to_string());
+            body.push(if r.resize { "1" } else { "0" }.to_string());
+            body.push(r.tables.len().to_string());
+            body.extend(r.tables.iter().cloned());
+        }
+        body
+    }
+
+    /// The reads an [`SF_HOST`] box makes, in the order the load cascade sends them (`None` for any other box).
+    pub fn of(n: &Node) -> Option<Vec<HostRead>> {
+        if n.kind != NodeKind::Object || n.name != SF_HOST {
+            return None;
+        }
+        let mut t = n.body.iter();
+        let count: usize = t.next()?.parse().ok()?;
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let dir = t.next()?.clone();
+            let file = t.next()?.clone();
+            let skip = t.next()?.parse().ok()?;
+            let max_frames = t.next()?.parse().ok()?;
+            let resize = t.next()? == "1";
+            let k: usize = t.next()?.parse().ok()?;
+            let tables: Vec<String> = t.by_ref().take(k).cloned().collect();
+            if tables.len() != k {
+                return None;
+            }
+            out.push(HostRead {
+                dir,
+                file,
+                skip,
+                max_frames,
+                resize,
+                tables,
+            });
+        }
+        Some(out)
+    }
+}
+
 // ---- the load cascade model ------------------------------------------------------------------------------------
 
 /// One atom of a load-time message.
@@ -947,13 +1015,7 @@ fn embed_reads_used(
         return Ok(());
     }
     // A `soundfiler` of an abstraction: the loaded patch holds more of them than the root file's text names.
-    let in_root = root_text
-        .split(';')
-        .filter(|r| {
-            let t: Vec<&str> = r.split_whitespace().collect();
-            t.len() >= 5 && t[0] == "#X" && t[1] == "obj" && t[4] == "soundfiler"
-        })
-        .count();
+    let in_root = root_soundfilers(root_text);
     let reads = load_reads(patch);
     let mut embedded: Vec<usize> = Vec::new();
     for sf in sfs {
@@ -1106,24 +1168,7 @@ fn embed_reads_used(
         embedded.push(sf);
     }
     // A message box whose only targets are embedded soundfilers: its read is folded, it sends a bang.
-    let feeders: Vec<usize> = patch
-        .edges
-        .iter()
-        .filter(|ed| embedded.contains(&ed.dst_node))
-        .map(|ed| ed.src_node)
-        .collect();
-    for m in feeders {
-        let only = patch
-            .edges
-            .iter()
-            .filter(|ed| ed.src_node == m)
-            .all(|ed| embedded.contains(&ed.dst_node));
-        if let Some(node) = patch.nodes.iter_mut().find(|x| x.index == m) {
-            if only && node.kind == NodeKind::Placeholder && node.name == "msg" {
-                node.body = vec!["bang".to_string()];
-            }
-        }
-    }
+    bang_feeders(patch, &embedded);
     Ok(())
 }
 
@@ -1232,11 +1277,159 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
     None
 }
 
+/// The refusal of a host-loaded read inside an abstraction instance (its `dir` argument is not built).
+pub const SF_HOST_ABSTRACTION_REFUSAL: &str =
+    "a host-loaded read inside an abstraction is not built (only a `soundfiler` of the root file or its \
+     sub-patches passes the host its folder)";
+
+/// Make every `soundfiler` that [`embed_reads`] left and whose load-time reads the cascade model resolves a host-loaded
+/// one (docs/DESIGN-soundfiler.md sections 2 and 4): the box becomes [`SF_HOST`] with its [`HostRead`]s, and a message
+/// box whose only targets are such soundfilers sends a bang (its symbols are folded into the reads). The run-time
+/// queue then calls `pdlang_host_load` for each read during `pdlang_init`, and the box's outlets send the result in the
+/// load cascade. A `soundfiler` the cascade sends nothing, or a message the model cannot resolve, keeps its box and
+/// so its refusal. A second load-time `-resize` read of one table warns [`warn::SOUNDFILE_REREAD`]. hvcc mode and a
+/// patch with no `soundfiler` are unchanged.
+pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), String> {
+    if !patch.compat.follows_pd() {
+        return Ok(());
+    }
+    let sfs: Vec<usize> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Object && n.name == "soundfiler")
+        .map(|n| n.index)
+        .collect();
+    if sfs.is_empty() {
+        return Ok(());
+    }
+    let in_root = root_soundfilers(root_text);
+    let reads = load_reads(patch);
+    let mut hosted: Vec<usize> = Vec::new();
+    let mut resized: HashMap<String, usize> = HashMap::new();
+    for sf in sfs {
+        let n = patch.node(sf).expect("soundfiler node").clone();
+        let got = reads.get(&sf).cloned().unwrap_or_default();
+        let atoms: Vec<Vec<A>> = got
+            .iter()
+            .filter_map(|g| match g {
+                Got::Read(a) => Some(a.clone()),
+                Got::Unknown => None,
+            })
+            .collect();
+        if atoms.is_empty() || atoms.len() != got.len() {
+            continue;
+        }
+        if sfs_len_exceeds(patch, in_root) {
+            return Err(cerr(&n, SF_HOST_ABSTRACTION_REFUSAL));
+        }
+        if let Some(src) = runtime_feeder(patch, sf) {
+            let why = match patch.node(src) {
+                Some(s) if s.index != sf => format!(
+                    "{} (`{}`, node {}, may send it a message after load)",
+                    SF_HOST_RUNTIME_REFUSAL, s.name, s.index
+                ),
+                _ => SF_HOST_RUNTIME_REFUSAL.to_string(),
+            };
+            return Err(cerr(&n, &why));
+        }
+        let mut list = Vec::with_capacity(atoms.len());
+        for a in &atoms {
+            let spec = parse_read(&n, a)?;
+            let mut lens = Vec::with_capacity(spec.tables.len());
+            for t in &spec.tables {
+                lens.push(find_table(patch, &n, t)?.points.len());
+            }
+            // B8: tables of different lengths switch `-resize` on.
+            let resize = spec.resize || lens.windows(2).any(|w| w[0] != w[1]);
+            if resize {
+                for t in &spec.tables {
+                    let k = resized.entry(t.clone()).or_default();
+                    *k += 1;
+                    if *k == 2 {
+                        warn::emit(Warning::new(
+                            warn::SOUNDFILE_REREAD,
+                            Some(sf),
+                            cerr(
+                                &n,
+                                &format!(
+                                    "table `{}` is read with `-resize` again at load: the host allocates its points \
+                                     again, and the earlier buffer stays allocated until the host releases the ctx",
+                                    t
+                                ),
+                            ),
+                        ));
+                    }
+                }
+            }
+            list.push(HostRead {
+                dir: String::new(),
+                file: spec.file,
+                skip: spec.skip.min(u32::MAX as u64) as u32,
+                max_frames: spec.maxsize.min(u32::MAX as u64) as u32,
+                resize,
+                tables: spec.tables,
+            });
+        }
+        let node = patch
+            .nodes
+            .iter_mut()
+            .find(|x| x.index == sf)
+            .expect("soundfiler node");
+        node.name = SF_HOST.to_string();
+        node.args = Vec::new();
+        node.body = HostRead::encode(&list);
+        hosted.push(sf);
+    }
+    bang_feeders(patch, &hosted);
+    Ok(())
+}
+
+/// The refusal of a host-loaded `soundfiler` that may get a message after load (B16).
+pub const SF_HOST_RUNTIME_REFUSAL: &str =
+    "a `soundfiler read` at run time is not built (only a read the load cascade sends is loaded through the host, \
+     during `pdlang_init`, B16)";
+
+/// The `soundfiler` boxes the root file's text creates.
+fn root_soundfilers(root_text: &str) -> usize {
+    root_text
+        .split(';')
+        .filter(|r| {
+            let t: Vec<&str> = r.split_whitespace().collect();
+            t.len() >= 5 && t[0] == "#X" && t[1] == "obj" && t[4] == "soundfiler"
+        })
+        .count()
+}
+
+/// A message box whose only targets are the soundfilers `done` (their reads were folded) sends a bang.
+fn bang_feeders(patch: &mut Patch, done: &[usize]) {
+    let feeders: Vec<usize> = patch
+        .edges
+        .iter()
+        .filter(|ed| done.contains(&ed.dst_node))
+        .map(|ed| ed.src_node)
+        .collect();
+    for m in feeders {
+        let only = patch
+            .edges
+            .iter()
+            .filter(|ed| ed.src_node == m)
+            .all(|ed| done.contains(&ed.dst_node));
+        if let Some(node) = patch.nodes.iter_mut().find(|x| x.index == m) {
+            if only && node.kind == NodeKind::Placeholder && node.name == "msg" {
+                node.body = vec!["bang".to_string()];
+            }
+        }
+    }
+}
+
 /// Does the loaded patch hold more `soundfiler`s than the root file names (one of them is an abstraction's)?
 fn sfs_len_exceeds(p: &Patch, in_root: usize) -> bool {
     p.nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && (n.name == "soundfiler" || n.name == SF_EMBEDDED))
+        .filter(|n| {
+            n.kind == NodeKind::Object
+                && (n.name == "soundfiler" || n.name == SF_EMBEDDED || n.name == SF_HOST)
+        })
         .count()
         > in_root
 }
