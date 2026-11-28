@@ -1915,7 +1915,7 @@ fn bgm_fma(
             let tb = &dp.tables[*t];
             let cap = match tb.bare {
                 Some(n) => n as u64,
-                // Cycle 105 (B105 step 4): a pd-mode table holds Pd's c_n + 1 samples (delay.rs `pd_cap_at`).
+                // A pd-mode table holds Pd's c_n + 2 samples and the vd~ guard words (delay.rs `pd_cap_at`).
                 None if tb.pd => pd_cap_at(max_sr, tb.wms, tb.bs),
                 None => delay_size_at(max_sr, tb.wms),
             };

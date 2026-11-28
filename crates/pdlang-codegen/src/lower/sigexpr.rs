@@ -1548,8 +1548,8 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
 
 // ---- cycle 141 (w1-pdsigexpr, D4 step 4b): `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
 //
-// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c; harness/testdata/
-// pdsigexpr-cycle141/RESULTS.md lists every rule with its source line and check). `ex_eval` evaluates the tree once
+// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c;
+// 35ea9b65:harness/evidence/pdsigexpr-cycle141/RESULTS.md lists every rule with its source line and check). `ex_eval` evaluates the tree once
 // per block into temporaries whose type starts as 0 (x_vexp.c:1118), so a subtree with no `$v` is a SCALAR: it is
 // evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`), and, since a pd-mode expr~ here has no
 // control inlet, it is a constant this module folds at plan time. A subtree with a `$v` (ET_VI) is a VECTOR of
