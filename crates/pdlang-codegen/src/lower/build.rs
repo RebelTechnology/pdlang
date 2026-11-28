@@ -1096,8 +1096,8 @@ fn bgm_feedback_close(
                         Signal::Sig(*idx, 0.0)
                     });
                 }
-                // Then the sender's input of each ring of the canvas (a `tabreceive~` that runs before its `tabsend~`:
-                // `unit/region.rs` `tab_rings`), stored at each sample for the next run.
+                // Then the sender's input of each ring of the canvas (a `tabreceive~` that runs before its `tabsend~`, a
+                // `receive~` before its `send~`: `unit/region.rs` `tab_rings`), stored at each sample for the next run.
                 for ring in super::unit::region::tab_rings(patch, super::unit::region::canvas_of(u))
                 {
                     let sender = patch

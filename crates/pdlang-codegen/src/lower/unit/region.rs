@@ -26,7 +26,8 @@
 //! its objects are the region's: a `tabsend~` there and a `tabreceive~` of its table in the region are ordered by Pd's
 //! sort of the whole patch. A receiver that runs before its sender reads a ring of `N` words ([`tab_rings`]): in a
 //! canvas with a transform, every segment of the cut reads the ring at the sample and the last stores the sender's input
-//! there, after every read of the run.
+//! there, after every read of the run. A `send~` / `receive~` pair of one region is the same: Pd's `send~` stores one
+//! block of the canvas and its `receive~` copies it ([`region_receive`]).
 
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::queue_init::qwc;
@@ -46,7 +47,9 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// `tabreceive~` of the same region reads them ([`tab_rings`]); the resolver checks the shapes of both
 /// (`tabsig::pd_tabrecv`, `pd_tabsend`). `tabread4~` reads its table per sample as at the root (its onset float a
 /// value cell, a `set` its table-select cell), and `line~` steps its ramp once a run of the canvas
-/// ([`Body::lines`]).
+/// ([`Body::lines`]). `send~` / `receive~` (and `s~` / `r~`) pair inside the region only ([`region_receive`]: a
+/// receiver reads its sender's window of the same run or of the previous one); [`check`] refuses a pair across the
+/// region's edge.
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
@@ -61,19 +64,181 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
                 | "expr~"
                 | "tabread4~"
                 | "line~"
+                | "send~"
+                | "s~"
+                | "receive~"
+                | "r~"
         )
+}
+
+/// A `send~` / `s~` (`true`) or `receive~` / `r~` (`false`) box and the name it binds (empty for none, as Pd's
+/// `A_DEFSYM`); `None` for every other box, and for a name that is not one symbol.
+fn sendrecv_of(n: &pdparse::Node) -> Option<(bool, &str)> {
+    let send = match n.name.as_str() {
+        "send~" | "s~" => true,
+        "receive~" | "r~" => false,
+        _ => return None,
+    };
+    match n.args.first() {
+        None => Some((send, "")),
+        Some(Arg::Sym(s)) => Some((send, s.as_str())),
+        Some(Arg::Num(_)) => None,
+    }
+}
+
+/// The `send~` / `receive~` boxes of the patch that bind `name`, senders (`true`) or receivers.
+fn sendrecv_named<'a>(
+    p: &'a Patch,
+    name: &'a str,
+    send: bool,
+) -> impl Iterator<Item = &'a pdparse::Node> + 'a {
+    p.nodes.iter().filter(move |m| {
+        m.kind == NodeKind::Object && sendrecv_of(m).is_some_and(|(s, nm)| s == send && nm == name)
+    })
+}
+
+/// A `receive~` `r` of a region (in its canvas or a plain sub-patch below it) and the one `send~` of its name, in the same
+/// region ([`check`] refuses every other shape): `Ok(Some((sender, sender_first)))`, `sender_first` when Pd's DSP sort
+/// runs the `send~` before the `receive~` (the receiver then copies the sender's samples of the same run of the canvas,
+/// otherwise those of the previous run: Pd's `sigsend_perform` / `sigreceive_perform` copy one block of the canvas,
+/// `src/d_global.c` 41-53, 131-149). `Ok(None)` for a receiver outside every region or with no sender of its name (the
+/// root's plan reads it), the refusal when the order is not modelled.
+pub(in crate::lower) fn region_receive(
+    patch: &Patch,
+    r: &pdparse::Node,
+) -> Result<Option<(usize, bool)>, String> {
+    let Some((false, name)) = sendrecv_of(r) else {
+        return Ok(None);
+    };
+    let Some(c) = tabsig::region_canvas(patch, r.index) else {
+        return Ok(None);
+    };
+    let mut senders = sendrecv_named(patch, name, true);
+    let (Some(s), None) = (senders.next(), senders.next()) else {
+        return Ok(None);
+    };
+    if tabsig::region_canvas(patch, s.index) != Some(c) {
+        return Ok(None);
+    }
+    match crate::lower::delay::pd_writer_first(patch, s.index, r.index) {
+        Ok(first) => Ok(Some((s.index, first))),
+        Err(cause) => Err(err(
+            r,
+            &format!(
+                "whether the `send~` (node {}) of its name runs before it in Pd's DSP order, which sets whether it reads \
+                 the sender's samples of the same run of the reblocked canvas or of the previous one: {}",
+                s.index, cause
+            ),
+        )),
+    }
+}
+
+/// libpd / pdlang mode: the refusal, if any, of the `send~` / `receive~` boxes of the region canvas `c` (`block~ n`, the
+/// box `b`). A pair of one region is built ([`region_receive`]); Pd binds a `receive~` to the `send~` of its name only
+/// when both run at one block length and channel count (`sigreceive_set`, `src/d_global.c` 178-207), so a pair across
+/// the region's edge is Pd's dimension mismatch, refused by name with what Pd does.
+fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<(), String> {
+    for m in p.nodes.iter().filter(|m| {
+        m.kind == NodeKind::Object
+            && matches!(m.name.as_str(), "send~" | "s~" | "receive~" | "r~")
+            && strictly_within(p, canvas_of(m.index), c)
+    }) {
+        let Some((send, name)) = sendrecv_of(m) else {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) inside the reblocked canvas names no symbol (Pd: \"bad arguments\"): not built",
+                    m.name, m.index
+                ),
+            ));
+        };
+        if m.args.len() > 1 {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) inside the reblocked canvas has more than one argument (a multichannel `send~` is not \
+                     built)",
+                    m.name, m.index
+                ),
+            ));
+        }
+        let senders: Vec<&pdparse::Node> = sendrecv_named(p, name, true).collect();
+        if senders.len() > 1 {
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) inside the reblocked canvas: the name `{}` has {} `send~` boxes (nodes {}; Pd posts \
+                     \"{}: multiply defined\" and binds one): not built",
+                    m.name,
+                    m.index,
+                    name,
+                    senders.len(),
+                    senders
+                        .iter()
+                        .map(|s| s.index.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    name
+                ),
+            ));
+        }
+        // The partners of `m`: the `send~` of a receiver's name, every `receive~` of a sender's.
+        let partners: Vec<&pdparse::Node> = if send {
+            sendrecv_named(p, name, false).collect()
+        } else {
+            senders
+        };
+        for o in partners {
+            let other = tabsig::region_canvas(p, o.index);
+            if other == Some(c) {
+                continue;
+            }
+            let (rx, sx) = if send { (o, m) } else { (m, o) };
+            let len = |x: &pdparse::Node| {
+                tabsig::tabrecv_block(p, x).map_or_else(|_| "?".to_string(), |k| k.to_string())
+            };
+            let where_ = match other.and_then(|k| region_of_canvas(p, k)) {
+                Some((_, sh)) if sh.n == n => format!(
+                    "in another reblocked canvas of the same block length {}: Pd binds them, and the order of the two \
+                     canvases' runs is not modelled",
+                    n
+                ),
+                _ => format!(
+                    "outside it: Pd binds a `receive~` only to a `send~` of its own block length, so it posts \
+                     \"receive~ {}: dimensions 1x{} don't match the send~ (1x{})\" and the receiver outputs zeros",
+                    name,
+                    len(rx),
+                    len(sx)
+                ),
+            };
+            return Err(err(
+                b,
+                &format!(
+                    "`{}` (node {}) inside the reblocked canvas (`block~ {}`) and `{}` (node {}) share the name `{}` {}: \
+                     not built",
+                    m.name, m.index, n, o.name, o.index, name, where_
+                ),
+            ));
+        }
+        if !send {
+            region_receive(p, m)?;
+        }
+    }
+    Ok(())
 }
 
 /// A `tabreceive~` of a region (in its canvas or a plain sub-patch below it) that runs before the `tabsend~` writing its
 /// table in Pd's DSP order: it copies
 /// what the sender stored at the previous run of the canvas, so the region keeps one ring of `N` words per such receiver
-/// (the sender's input at each sample of the window, the table's load-time points before the first run).
+/// (the sender's input at each sample of the window, the table's load-time points before the first run). A `receive~`
+/// that runs before the `send~` of its name ([`region_receive`]) reads the sender's buffer of `N` samples as it stood
+/// after the previous run in the same way, from a ring of its own (zeros before the first run).
 pub(in crate::lower) struct TabRing {
     /// The receiver, whose memo key ([`tabsig::tabrecv_ring_key`]) the window's loop seeds from the ring.
     pub(in crate::lower) recv: usize,
-    /// The `tabsend~` whose input the ring stores.
+    /// The `tabsend~` or `send~` whose input the ring stores.
     pub(in crate::lower) sender: usize,
-    /// The table's points as loaded: the ring's content before the first run.
+    /// The table's points as loaded: the ring's content before the first run (none for a `send~`).
     pub(in crate::lower) init: Vec<f32>,
 }
 
@@ -97,6 +262,20 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
                 recv: r.index,
                 sender,
                 init: data.to_vec(),
+            });
+        }
+    }
+    // A `receive~` that runs before its `send~` reads the sender's buffer of the previous run: zeros before the first.
+    for r in patch.nodes.iter().filter(|r| {
+        r.kind == NodeKind::Object
+            && matches!(r.name.as_str(), "receive~" | "r~")
+            && tabsig::region_canvas(patch, r.index) == Some(c)
+    }) {
+        if let Ok(Some((sender, false))) = region_receive(patch, r) {
+            rings.push(TabRing {
+                recv: r.index,
+                sender,
+                init: Vec::new(),
             });
         }
     }
@@ -540,6 +719,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         return Ok(());
     }
     let (n, period) = params(b)?;
+    sendrecv_refusal(p, b, c, n)?;
     // A transform runs over the canvas's block length: Pd posts "fft: blocksize (N) not a power of 2" and outputs zeros
     // for any other (`src/d_fft.c:110-119`, `:206-214`), which is not built.
     if let Some(f) = signal
@@ -1462,3 +1642,7 @@ mod tabsub_tests;
 #[cfg(test)]
 #[path = "regionline_tests.rs"]
 mod regionline_tests;
+
+#[cfg(test)]
+#[path = "regionsr_tests.rs"]
+mod regionsr_tests;

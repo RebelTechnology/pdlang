@@ -1311,6 +1311,42 @@ kernel bit for bit against a model of Pd's at 64 .. 2048 points, left, right, 0,
 `p330a_sel` / `p330c_select` (mul, ctx), which differ only in LLVM value numbering and differ run to run on the base
 binary alone (a hash-order iteration, backlog `8aedb89b`).
 
+*BT5b15 (a `send~` / `receive~` pair in a region: I07L's previous-window feedback).* Lifted in libpd and pdlang mode;
+hvcc mode unchanged (no region). Pd's `send~` copies its input into a buffer of its canvas's block length, storing 0 for
+a sample `PD_BIGORSMALL` flags (`sigsend_perform`, `sigsend_fixbuf`, `src/d_global.c` 41-72), and `receive~` copies that
+buffer whole (`sigreceive_perform`, 131-149), so inside one region the pair is BT5b2's `tabsend~` / `tabreceive~` of a
+table of `N` points:
+- **The rule.** A `receive~` of a region (its canvas or a plain sub-patch below it) whose name's one `send~` is in the
+  same region (`region::region_receive`) reads, when Pd's DSP sort runs the `send~` first (`delay::pd_writer_first`, the
+  sort the root's `r~` uses), the sender's flushed input at the same sample of the window; otherwise the sender's input
+  at that sample of the previous run of the canvas, zeros before the first run. Both orders measured against libpd
+  (below): a `receive~` created after the `inlet~` that feeds the `send~`, or one the `send~`'s input depends on, is
+  sorted first; one created before it, after.
+- **The ring.** The resolver lowers the receiver as `Signal::TabRecv` over an `N`-point table (`resolve.rs`
+  `resolve_receive_delay`): `TabFeed::Direct` (the sender's input) for the same run, `TabFeed::Ring` for the previous one.
+  A previous-run receiver gets a `region::TabRing` of its canvas (`region::tab_rings`, no load-time points), so the loop and
+  the cut of a canvas with a transform read and store it exactly as BT5b2's: every segment reads the ring at the sample,
+  the last stores the sender's flushed input after every read of the run. A ring per receiver (two receivers of one
+  sender keep two equal rings).
+- **What stays refused**, by `region::check` (`sendrecv_refusal`), each a text naming the `block~`, both boxes and what
+  Pd does: a pair across the region's edge (a root `send~` read in the region, a region `send~` read at the root or in a
+  region of another `N`) is Pd's dimension mismatch, `sigreceive_set` (178-207) posting `receive~ NAME: dimensions 1xA
+  don't match the send~ (1xB)` and the receiver outputting zeros; a pair across two regions of the same `N` (Pd binds it,
+  and the order of the two canvases' runs is not modelled); two `send~` of one name ("multiply defined"); a multichannel
+  `send~ NAME K`; a name that is not a symbol; an order `pd_writer_first` cannot decide. `throw~` / `catch~` in a region
+  stay refused by the class rule.
+- **Measured.** `tests/cases/region.mk` (`make -C tests check`): ten rows `region-sendrecv-*` in both pd modes, each order
+  at `256 1`, `256 4` and `2048 4`, two pairs beside `rfft~` / `rifft~` at `1024 4` (I07L's shape), a `1e-25` input the
+  `send~` flushes, two pairs of opposite orders on one `256 2` canvas, a receiver in a plain sub-patch: every row but the
+  transform's exact vs libpd; the transform's 318.7 dB (libpd) and 138.8 dB (pdlang, `fft-float`), as a reblocked
+  transform without the pairs (the same canvas with `sig~ 0` for the receivers: 516 libpd-mode samples an ulp apart where
+  the result cancels to near zero). Unit tests: `unit/regionsr_tests.rs` (each order against its model at 128 and 256,
+  overlap 2 and 4 built, the flush in each order, a receiver in a plain sub-patch, each refusal). Release irdiffs vs the
+  base (default rows, `--base-tree`): hvcc, libpd and pdlang `differing-outside-new=0` (libpd / pdlang `lifted=0`: no
+  irdiff row holds the pair). I07L (`blockers.py`, both pd modes, with and without `-fembed-files`): the `send~` row is
+  gone; its only row is `soundfiler` in `pd insample` (with `-fembed-files` the run-time `soundfiler read`), then it
+  compiles; the queue route (`--queue`) builds (`queue: OK`, its two couplings unchanged).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging FIFO of
 2.3 and `pdlang_block_quantum()`; pdlang-mode host messages in a unit patch deliver at the tick start (decision Q1). Probes: the
 `blockunit-pd` rows rerun at `--pd-host-block` 37, 32 and 480; a host message mid-tick in both pd modes. Codegen step.
