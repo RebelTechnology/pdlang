@@ -70,28 +70,36 @@ $(foreach p,$(TAPPED),$(eval $(p)-pdlang.out $(p)-libpd.out $(p)-hvcc.out: tap/$
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out: $(TESTS)/tools/tap.py $(TAP_ABS:tap/%=%) | tap/$(p).pd))
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify: | tap/$(p).pd))
 
+# Host events: a patch's optional patches/<patch>.events (tests/events.h) is read by both renderers, so it is a
+# prerequisite of the patch's golden and of each of its rows' outputs. patch_events is the file a render passes
+# (empty for a patch without one).
+EVENTS := $(wildcard $(TESTS)/patches/*.events)
+patch_events = $(wildcard $(TESTS)/patches/$*.events)
+$(foreach e,$(EVENTS),$(eval golden/libpd/$(basename $(notdir $(e))).out \
+    $(foreach m,libpd pdlang hvcc,$(basename $(notdir $(e)))-$(m).out): $(e)))
+
 # pdlang side: compile in the mode the name ends with, link with the suite's host, render.
-host.o: $(TESTS)/host.c $(TESTS)/input.h
+host.o: $(TESTS)/host.c $(TESTS)/input.h $(TESTS)/events.h
 	$(CC) -O2 -Wall -c $< -o $@
 
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@
+	@sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@
+	@sh $(TESTS)/tools/render.sh libpd $(patch_pd) $@ $(patch_events)
 %-hvcc.out: %.pd $(PDLANG_BIN) host.o
-	@sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@
+	@sh $(TESTS)/tools/render.sh hvcc $(patch_pd) $@ $(patch_events)
 
 # Goldens: vanilla Pd through libpd.
-libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(LIBPD)/lib/libpd.a
+libpd_render: $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h $(LIBPD)/lib/libpd.a
 	$(CC) -O2 -Wall -I$(LIBPD)/include/libpd $< $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
 
 # The oracle binary is rebuilt with the build directory, so it is order-only: a golden depends on what decides its
 # content (the patch, libpd and the oracle's source), and survives make clean. Each golden is rendered twice when it
 # is made and kept only if both renders are byte for byte equal (audio and trace); otherwise neither file is left.
-golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h | libpd_render
+golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h | libpd_render
 	@mkdir -p $(dir $@)
-	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES)
-	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES)
+	@./libpd_render $(patch_pd) $@ $(@:.out=.trace) $(SR) $(FRAMES) $(patch_events)
+	@./libpd_render $(patch_pd) $(@:.out=.out2) $(@:.out=.trace2) $(SR) $(FRAMES) $(patch_events)
 	@if ! cmp -s $@ $(@:.out=.out2); then echo "golden: $@: audio differs on a second render"; \
 	  rm -f $@ $(@:.out=.trace) $(@:.out=.out2) $(@:.out=.trace2); exit 1; fi
 	@if ! cmp -s $(@:.out=.trace) $(@:.out=.trace2); then echo "golden: $(@:.out=.trace): trace differs on a second render"; \
@@ -101,7 +109,7 @@ golden/libpd/%.out: %.pd $(LIBPD)/lib/libpd.a $(TESTS)/oracle/libpd_render.c $(T
 # A manual re-check of every existing golden (e.g. after a CI image change): a second render, compared byte for byte
 # (audio and trace). Never a file, so always run.
 golden/libpd/%.verify: golden/libpd/%.out %.pd | libpd_render
-	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(word 2,$^)) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES)
+	@./libpd_render $(if $(filter $*,$(TAPPED)),tap/$*.pd,$(word 2,$^)) $(@:.verify=.out2) $(@:.verify=.trace2) $(SR) $(FRAMES) $(patch_events)
 	@cmp -s $< $(@:.verify=.out2) || { echo "golden-check: $<: audio differs on a second render"; exit 1; }
 	@cmp -s $(<:.out=.trace) $(@:.verify=.trace2) || { echo "golden-check: $(<:.out=.trace): trace differs on a second render"; exit 1; }
 

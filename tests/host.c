@@ -1,6 +1,6 @@
 /* tests/host.c: the test suite's host for a compiled patch object.
  *
- * Usage: <exe> <out.f32> <out.trace> <sample rate> <frames>
+ * Usage: <exe> <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]
  *
  * Renders <frames> stereo frames in 64-frame blocks and writes them as little-endian float32,
  * interleaved (L R L R ...). A patch with an adc~ exports pdlang_process_in (and pdlang_num_inputs)
@@ -8,15 +8,29 @@
  * any further channel zero. Every [print] line goes to <out.trace> as "<ms>\t<text>", the text
  * formatted as Pd's console does (%g floats). Same input and output format as
  * tests/oracle/libpd_render.c, so a check compares the two files directly.
+ *
+ * Host events (tests/events.h): each is sent with pdlang_send_message(ctx, hash, 0, ...) before the
+ * 64-frame block that starts at its frame, the hash found by the receive's name through
+ * pdlang_param_info (docs/STATE-ABI.md "Host message input"). A name the module does not expose, or
+ * a send it refuses, fails the render (exit 3).
  */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "events.h"
 #include "input.h"
 
 typedef struct { uint32_t type; float f; const char *s; } pdlang_atom; /* 0 bang, 1 float, 2 symbol */
+typedef struct { /* include/pdlang.h's pdlang_param_info_t */
+  const char *name;
+  uint32_t hash;
+  int32_t type;
+  float min, max, def;
+  const char *raw;
+  const char *vtype;
+} pdlang_param_info_t;
 
 extern int32_t pdlang_ctx_size(void);
 extern void pdlang_init(void *ctx, double sr);
@@ -24,6 +38,22 @@ extern void pdlang_init(void *ctx, double sr);
 extern void pdlang_process(void *ctx, float *const *out, int32_t n) __attribute__((weak));
 extern void pdlang_process_in(void *ctx, const float *const *in, float *const *out, int32_t n) __attribute__((weak));
 extern int32_t pdlang_num_inputs(void) __attribute__((weak));
+/* Only a module with a host receiver exports these. */
+extern int32_t pdlang_send_message(void *ctx, uint32_t receiver_hash, double delay_ms, const float *atoms,
+                                   int32_t n) __attribute__((weak));
+extern int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info) __attribute__((weak));
+
+/* The hash pdlang_send_message takes for receive `name`; exits 3 when the module does not expose it. */
+static uint32_t receiver_hash(const char *name) {
+  int32_t n = pdlang_param_info ? pdlang_param_info(0, NULL) : 0;
+  for (int32_t i = 0; i < n; i++) {
+    pdlang_param_info_t info;
+    pdlang_param_info(i, &info);
+    if ((info.type == 0 || info.type == 2 || info.type == 4) && strcmp(info.name, name) == 0) return info.hash;
+  }
+  fprintf(stderr, "host: the patch exposes no receive named '%s' to the host (pdlang_param_info)\n", name);
+  exit(3);
+}
 
 #define BLOCK 64
 #define MAX_IN 64 /* adc~'s highest channel (docs/STATE-ABI.md) */
@@ -58,12 +88,17 @@ void pdlang_host_send(void *ctx, uint32_t hash, uint32_t ts, const float *atoms,
 }
 
 int main(int argc, char **argv) {
-  if (argc != 5) {
-    fprintf(stderr, "usage: %s <out.f32> <out.trace> <sample rate> <frames>\n", argv[0]);
+  if (argc != 5 && argc != 6) {
+    fprintf(stderr, "usage: %s <out.f32> <out.trace> <sample rate> <frames> [<patch.events>]\n", argv[0]);
     return 2;
   }
   g_sr = atof(argv[3]);
   long frames = atol(argv[4]);
+  int nev, next = 0;
+  test_event *ev = test_events_read(argc == 6 ? argv[5] : NULL, &nev);
+  uint32_t *hash = malloc(((size_t)nev + 1) * sizeof *hash);
+  if (!hash) { fprintf(stderr, "out of memory\n"); return 2; }
+  for (int i = 0; i < nev; i++) hash[i] = receiver_hash(ev[i].name);
   FILE *out = fopen(argv[1], "wb");
   g_trace = fopen(argv[2], "w");
   if (!out || !g_trace) { fprintf(stderr, "cannot open output\n"); return 2; }
@@ -80,6 +115,13 @@ int main(int argc, char **argv) {
   for (int c = 0; c < MAX_IN; c++) in[c] = inbuf[c];
   for (long done = 0; done < frames; done += BLOCK) {
     int n = frames - done < BLOCK ? (int)(frames - done) : BLOCK;
+    for (; next < nev && ev[next].frame <= done; next++) {
+      if (!pdlang_send_message(ctx, hash[next], 0.0, &ev[next].value, ev[next].bang ? 0 : 1)) {
+        fprintf(stderr, "host: pdlang_send_message refused event %d (frame %ld, '%s')\n", next + 1, ev[next].frame,
+                ev[next].name);
+        return 3;
+      }
+    }
     if (pdlang_process_in) {
       for (int c = 0; c < 2 && c < nin; c++)
         for (int i = 0; i < n; i++) inbuf[c][i] = test_input(done + i, c);
@@ -93,5 +135,7 @@ int main(int argc, char **argv) {
   fclose(out);
   fclose(g_trace);
   free(ctx);
+  free(ev);
+  free(hash);
   return 0;
 }

@@ -1,0 +1,5 @@
+0 bang pevb
+0 float pevf 0.25
+4096 bang pevb
+4096 float pevf -0.5
+24576 float pevf 0.75
