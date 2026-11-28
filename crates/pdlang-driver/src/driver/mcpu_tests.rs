@@ -282,3 +282,42 @@ fn pd_mode_minmax_has_no_libm_call_on_the_m4() {
         assert!(hv.contains(f), "hvcc mode, cortex-m4: no {}\n{}", f, hv);
     }
 }
+
+/// `osc~ 440 -> clip~ -0.5 0.5 -> dac~`: a constant `clip~` with its bounds in order.
+const CLIP_PD: &str =
+    "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 clip~ -0.5 0.5;\n\
+     #X obj 30 100 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+
+/// The pd modes lower a constant `clip~` as libpd's `clip_perform` compare and select, inline on the M4F; hvcc mode
+/// keeps hvcc's `min~` / `max~` nest, a newlib `fminf` / `fmaxf` call each.
+#[test]
+fn pd_mode_constant_clip_has_no_libm_call_on_the_m4() {
+    for mode in ["libpd", "pdlang"] {
+        let m4 = arm_asm_of(
+            &format!("clip-{}", mode),
+            mode,
+            CLIP_PD,
+            &["-mcpu=cortex-m4"],
+        );
+        assert!(
+            m4.contains(".cpu\tcortex-m4"),
+            "{}: not an M4 object\n{}",
+            mode,
+            m4
+        );
+        assert!(m4.contains("vcmp"), "{}: no vcmp\n{}", mode, m4);
+        for f in ["fmaxf", "fminf"] {
+            assert!(
+                !m4.contains(f),
+                "{} mode, cortex-m4: a {} call\n{}",
+                mode,
+                f,
+                m4
+            );
+        }
+    }
+    let hv = arm_asm_of("clip-hvcc", "hvcc", CLIP_PD, &["-mcpu=cortex-m4"]);
+    for f in ["bl\tfmaxf", "bl\tfminf"] {
+        assert!(hv.contains(f), "hvcc mode, cortex-m4: no {}\n{}", f, hv);
+    }
+}

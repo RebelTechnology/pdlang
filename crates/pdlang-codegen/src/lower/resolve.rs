@@ -2002,8 +2002,7 @@ fn resolve_range(
             // FIRST, `max~` (LOWER) second. VERIFIED against the real patch (C1):
             // this differs from min(max(x,lo),hi) exactly when lo > hi, where hvcc
             // yields `lo`; hvcc mode matches hvcc's nesting, not the textbook one. The
-            // pd modes build the nest only for constant bounds with lo <= hi, and
-            // Pd's own `CLIP_DO` (`Signal::PdClip`) otherwise (below).
+            // pd modes build Pd's own `CLIP_DO` (`Signal::PdClip`) instead (below).
             //
             // Only the hardcoded clip~ expansion — NO general sub-canvas /
             // abstraction / $N / inlet-outlet loader (D40 scope guard).
@@ -2061,10 +2060,12 @@ fn resolve_range(
                 noises_order,
                 srp,
             )?;
-            // The pd modes: Pd's `CLIP_DO` (`Signal::PdClip`) when a bound is a value cell or the constant lower bound
-            // is above the upper one, where the nest below gives `lo` and Pd gives `hi` for a sample at or over `lo`.
-            // A constant `clip~` with `lo <= hi` keeps the nest, which has the same values there.
-            if pd && (cell(0) || cell(1) || lo > hi) {
+            // The pd modes: Pd's `CLIP_DO` (`Signal::PdClip`, libpd's compare-and-select) for every `clip~`. The nest
+            // below differs from it where the bounds are out of order (the nest gives `lo`, Pd `hi` for a sample at or
+            // over `lo`), for a NaN (Pd gives `lo`, `maxnum` its other operand) and for a zero sample at a zero bound
+            // (Pd keeps the sample's sign or takes the bound's, `minnum` / `maxnum` may give either); and on the
+            // Cortex-M4F, which has no min / max instruction, the nest is a newlib `fminf` / `fmaxf` call per sample.
+            if pd {
                 let mut operand = |i: usize, v: f64| -> Result<BinRight, String> {
                     if !cell(i) {
                         return Ok(BinRight::Scalar(v));
