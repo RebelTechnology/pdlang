@@ -3377,3 +3377,6 @@ mod hdrtick_tests;
 
 #[cfg(test)]
 mod tickrun_tests;
+
+#[cfg(test)]
+mod tabwrun_tests;

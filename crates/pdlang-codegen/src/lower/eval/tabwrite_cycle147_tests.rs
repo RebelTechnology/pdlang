@@ -19,6 +19,11 @@ fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
 
 /// Both dac~ channels of `text` in `mode` over `TICKS` ticks, one 64-sample process call each (48 kHz).
 fn run(text: &str, mode: pdparse::CompatMode) -> (Vec<f32>, Vec<f32>) {
+    run_calls(text, mode, &[64; TICKS])
+}
+
+/// Both dac~ channels of `text` in `mode`, one process call per entry of `calls` (its length in samples, 48 kHz).
+fn run_calls(text: &str, mode: pdparse::CompatMode, calls: &[usize]) -> (Vec<f32>, Vec<f32>) {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
     Target::initialize_native(&InitializationConfig::default()).expect("native target");
@@ -39,11 +44,11 @@ fn run(text: &str, mode: pdparse::CompatMode) -> (Vec<f32>, Vec<f32>) {
     let cp = ctxbuf.as_mut_ptr() as *mut u8;
     unsafe { init.call(cp, 48000.0) };
     let (mut l, mut r) = (Vec::new(), Vec::new());
-    for _ in 0..TICKS {
-        let mut out = vec![0f32; 2 * 64];
-        unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
-        l.extend_from_slice(&out[..64]);
-        r.extend_from_slice(&out[64..]);
+    for &n in calls {
+        let mut out = vec![0f32; 2 * n];
+        unsafe { proc_.call(cp, out.as_mut_ptr(), n as i32) };
+        l.extend_from_slice(&out[..n]);
+        r.extend_from_slice(&out[n..]);
     }
     (l, r)
 }
@@ -128,6 +133,29 @@ fn tabwrite_jit_equals_pd_model() {
         wrong_seen[1],
         "the onset + 1 variant is never distinguished"
     );
+}
+
+/// Process calls that start and end inside a tick give the 64-sample calls' output bit for bit: the block loop's
+/// runs then end mid-tick, and a tick's staged writes commit only after the run that ends it.
+#[test]
+fn tabwrite_uneven_calls_equal_tick_calls() {
+    let calls = [37usize, 91, 64, 5, 100, 1, 86];
+    assert_eq!(calls.iter().sum::<usize>(), 64 * TICKS);
+    for mode in MODES {
+        for (msg, onset, idx) in [
+            ("bang", 0i64, 36usize),
+            ("start 37.9", 37, 70),
+            ("start 3", 3, 127),
+        ] {
+            let text = patch(msg, idx);
+            let (l, r) = run(&text, mode);
+            let (lu, ru) = run_calls(&text, mode, &calls);
+            assert_eq!(bits(&lu), bits(&l), "{mode:?} `{msg}` idx {idx}");
+            assert_eq!(bits(&ru), bits(&r), "{mode:?} `{msg}` input");
+            let want = model(&r, onset, idx, true, 0);
+            assert_eq!(bits(&l), bits(&want), "{mode:?} `{msg}` model");
+        }
+    }
 }
 
 /// The model's own edges: a recording stops at the table's end (MAX_PHASE), a phase at or past the end writes

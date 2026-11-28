@@ -176,6 +176,28 @@ fn hv_tabw_stop() {
     assert_eq!(&got[..6], &[1.0, 2.0, 3.0, 4.0, 0.0, 0.0]);
 }
 
+/// Two commands in one sample (one message box, delivered at sample 0): the last sets the head, as the queue decodes
+/// each command when it stores it (`hv_tabw_decode`): `stop` then `start 3` starts at 3, `start 3` then `stop`
+/// writes nothing, `start 5` then `start 2` starts at 2.
+#[test]
+fn hv_tabw_last_command_of_a_sample_wins() {
+    for (m, onset) in [
+        ("stop \\, start 3", Some(3.0)),
+        ("start 3 \\, stop", None),
+        ("start 5 \\, start 2", Some(2.0)),
+    ] {
+        let got = run(
+            &patch(
+                16,
+                &["loadbang", &format!("msg {m}")],
+                &[(C0, 0, C0 + 1, 0), (C0 + 1, 0, W, 0)],
+            ),
+            40,
+        );
+        assert_eq!(got, model(16, onset, None, 40), "`{m}`");
+    }
+}
+
 /// The end-of-table stop sample: at 48 kHz, `(20 / 48) * 48` in hvcc's float maths truncates to 19 samples, so the
 /// last point of a 20-point table is never written (a writer that stopped at the table's end would write it).
 #[test]
