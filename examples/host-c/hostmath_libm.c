@@ -7,9 +7,18 @@
  * those; this file defines every import as the libm function itself, so an object built with
  * -fmath=host and linked with it renders exactly what the default build renders.
  *
- * Link it with the object and -lm. A definition the object does not call is harmless.
+ * Link it with the object and -lm. A definition the object does not call is harmless. The file includes the shared
+ * header by its path in the repo, so each definition is checked against the prototype pdlang.h declares (and gets
+ * its C linkage in a C++ compile) with no -I.
  */
 #include <math.h>
+
+#include "../../include/pdlang.h"
+
+/* In C++ the definitions are in an extern "C" block too, so a mismatch is an error, not an overload. */
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #define PDLANG_UNARY(name)                                                                         \
   float pdlang_##name##f(float x) { return name##f(x); }                                           \
@@ -43,3 +52,7 @@ PDLANG_UNARY(atanh)
 PDLANG_UNARY(cbrt)
 PDLANG_UNARY(erf)
 PDLANG_UNARY(erfc)
+
+#ifdef __cplusplus
+}
+#endif

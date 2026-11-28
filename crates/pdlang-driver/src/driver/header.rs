@@ -1,18 +1,30 @@
-//! `-emit-header`: the C header of an object (docs/STATE-ABI.md).
+//! `-emit-header`: the C headers of the ctx ABI (docs/STATE-ABI.md).
 //!
-//! The header declares exactly the `pdlang_*` entry points the module DEFINES (the host calls
-//! them) and the `pdlang_*` hooks it only DECLARES (the host must define them), read from the
-//! module itself, so a patch without host messages has no `pdlang_send_message` in its header
-//! and a patch that prints has `pdlang_host_print` (and one with a `print~`, `pdlang_host_print_str`). A `pdlang_*` function with external linkage
-//! that this table does not know is an error (the table is the one place a new ABI symbol is
-//! documented for C), never a silent omission. The one family outside the table is
-//! `-fmath=host`'s maths imports (`pdlang_expf`, ...), declared with their libm prototypes
-//! (`pdlang_codegen::compile::hostmath::host_prototype`).
+//! Two headers, both generated from the tables of this file:
 //!
-//! The other family is a patch's C externals: the module imports the shim's `pdlang_ext_*` entry
+//! - The shared header `include/pdlang.h` (`shared`, test code), the same for every object: the types
+//!   (`pdlang_atom`, `pdlang_param_info_t`, `pdlang_block_info_t`, `PDLANG_ACCESS_*`), every entry
+//!   point of [`TABLE`] an object may define (unprefixed) and every host hook it may call, every
+//!   `-fmath=host` maths import in both widths (`pdlang_codegen::compile::hostmath::HOST_MATHS`,
+//!   declared with their libm prototypes), and `PDLANG_CTX_ABI`, the version raised on every
+//!   incompatible change to anything the file declares. The file is committed; a unit test fails
+//!   when it differs from `shared`'s text and says how to rewrite it. A host compiles against it with
+//!   `-I <pdlang>/include`, so a changed signature or struct is a compile error in the host rather
+//!   than a silent mismatch at the link.
+//! - The per-patch header ([`generate`]), which `#include`s `pdlang.h` and declares only what
+//!   differs per patch: the target check (`PDLANG_TARGET_TRIPLE`), the block table's sizes
+//!   (`PDLANG_BLOCKS_ABI`, `PDLANG_NUM_BLOCKS`, `PDLANG_BLOCK_<i>_SIZE`; a ctx module only), the
+//!   C externals block, and under `--symbol-prefix` the prefixed entry points the module defines.
+//!   A comment lists the entry points the module DEFINES, the hooks it only DECLARES (the host
+//!   must define them) and the maths imports it calls, read from the module itself. A `pdlang_*`
+//!   function with external linkage that the tables do not know is an error (the table is the one
+//!   place a new ABI symbol is documented for C), never a silent omission.
+//!
+//! A patch's C externals stay per patch: the module imports the shim's `pdlang_ext_*` entry
 //! points and each class's `<class>_setup`, which the library `externals/build.sh` builds defines
-//! (`EXT_IMPORTS`). The header names the classes, their setup symbols and that library in a
-//! comment block and declares the imports; a patch without externals gets none of it.
+//! (`EXT_IMPORTS`); only a patch with externals links that library. The per-patch header names
+//! the classes, their setup symbols and that library in a comment block and declares the
+//! imports; a patch without externals gets none of it.
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValueEnum, InstructionOpcode};
@@ -309,7 +321,7 @@ const OTHER_ARCHES: &[(&str, &str)] = &[
 /// that stops a C compile for another architecture with an `#error` naming both (skipped when
 /// the includer defines `PDLANG_NO_TARGET_CHECK`). An object of one target does not link into
 /// another's image, and the linker's message for it is far from the cause.
-fn target_check(triple: &str) -> String {
+pub(crate) fn target_check(triple: &str) -> String {
     let mut h = format!(
         "/* The target the object was compiled for (--target; no --target is the host). */\n#define PDLANG_TARGET_TRIPLE \"{}\"\n\n",
         triple
@@ -420,12 +432,135 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
     h
 }
 
-/// The header for `module`, compiled from the patch `patch_name` for the target triple `triple`
-/// (the driver writes the header before any output stamps the module with its triple). `prefix`
-/// is `--symbol-prefix`: the entry points the object DEFINES are `{prefix}pdlang_*` in the module
-/// and the header declares them under that name; the host-DEFINED hooks (`pdlang_host_print`,
-/// `pdlang_host_print_str`, `pdlang_host_send`) and the `-fmath=host` maths imports keep their base names (the host
-/// provides them, shared between coexisting patches).
+/// The version of the ABI the shared header declares (`PDLANG_CTX_ABI`). Raise it on every
+/// incompatible change to anything `shared` declares: a signature, a struct's layout, a
+/// constant's value or meaning. An addition (a new entry point, a new hook) is compatible.
+///
+/// The shared header is generated only by the unit test that compares (and, asked to, rewrites)
+/// the committed file, so its generator is test code: the driver writes per-patch headers only.
+#[cfg(test)]
+pub(crate) const CTX_ABI: u32 = 1;
+
+/// The file name of the shared header, which every per-patch header includes.
+pub(crate) const SHARED_NAME: &str = "pdlang.h";
+
+/// Every `-fmath=host` import, float then double per libm function, in `HOST_MATHS` order.
+#[cfg(test)]
+fn all_maths() -> Vec<String> {
+    hostmath::HOST_MATHS
+        .iter()
+        .flat_map(|b| [format!("pdlang_{}f", b), format!("pdlang_{}", b)])
+        .filter_map(|n| hostmath::host_prototype(&n))
+        .collect()
+}
+
+/// The shared header, `include/pdlang.h`: the whole ctx ABI, the same for every object.
+#[cfg(test)]
+pub(crate) fn shared() -> String {
+    let mut h = comment(&[
+        "pdlang.h: the C interface every object pdlang compiles shares (the ctx ABI, docs/STATE-ABI.md).",
+        "Generated from the tables of crates/pdlang-driver/src/driver/header.rs. Do not edit: after a change",
+        "to those tables, rewrite it with",
+        "  ci/container.sh run env PDLANG_WRITE_SHARED_HEADER=1 cargo test -p pdlang-driver shared_header",
+        "A host compiles with -I <pdlang>/include and includes the header -emit-header writes for its patch,",
+        "which includes this file and adds what differs per patch.",
+    ]);
+    h.pop();
+    h.push_str("#ifndef PDLANG_H\n#define PDLANG_H\n\n#include <stdint.h>\n\n");
+    let check = format!("  #if PDLANG_CTX_ABI != {}", CTX_ABI);
+    let error = format!(
+        "  #error \"this host was written for pdlang ctx ABI {}\"",
+        CTX_ABI
+    );
+    h.push_str(&comment(&[
+        "The version of the ABI this file declares. It is raised on every incompatible change to anything",
+        "the file declares (a signature, a struct's layout, a constant's value or meaning); an addition is",
+        "compatible. A host written against one version can stop a build against another:",
+        &check,
+        &error,
+        "  #endif",
+    ]));
+    h.pop();
+    h.push_str(&format!("#define PDLANG_CTX_ABI {}\n\n", CTX_ABI));
+    h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
+    let mut seen_types: Vec<&str> = Vec::new();
+    for e in TABLE {
+        if !e.4.is_empty() && !seen_types.contains(&e.4) {
+            seen_types.push(e.4);
+            h.push_str(e.4);
+            h.push('\n');
+        }
+    }
+    h.push_str(&comment(&[
+        "The entry points: an object defines these and the host calls them. Every object defines",
+        ALWAYS_DEFINED,
+        "the others only when the patch needs them, and the patch's own header lists the ones its object",
+        "defines (a call to another fails at the link). An object compiled with --symbol-prefix=<id>",
+        "defines <id>pdlang_* instead, which the patch's own header declares.",
+    ]));
+    for e in TABLE.iter().filter(|e| e.1 == Side::Export) {
+        h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+    }
+    h.push_str(&comment(&[
+        "The host hooks: the object calls these and the host defines the ones its object calls (the",
+        "patch's own header lists them; a missing one fails at the link). Never prefixed: coexisting",
+        "objects share them.",
+    ]));
+    for e in TABLE.iter().filter(|e| e.1 == Side::Import) {
+        h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+    }
+    h.push_str(&comment(&[
+        "-fmath=host: an object compiled with it calls these maths functions instead of libm, and the host",
+        "defines the ones it calls (the patch's own header lists them), each with the result of the libm",
+        "function of the name without 'pdlang_' (or its own approximation of it). Each is pure: it reads",
+        "no memory the object can see and writes none. Never prefixed.",
+    ]));
+    for p in all_maths() {
+        h.push_str(&format!("{};\n", p));
+    }
+    h.push_str("\n#ifdef __cplusplus\n}\n#endif\n\n#endif /* PDLANG_H */\n");
+    h
+}
+
+/// The second line of the shared header's entry-point comment: the entry points every ctx object
+/// defines, whatever its patch (a unit test checks them on a patch with no messages, parameters or input).
+#[cfg(test)]
+pub(crate) const ALWAYS_DEFINED: &str =
+    "pdlang_ctx_size, pdlang_init, pdlang_init_blocks, pdlang_process and pdlang_block_info;";
+
+/// A C comment of `lines`, `/* ` before the first, ` * ` before each other, ` */` after the last,
+/// then a blank line.
+fn comment(lines: &[&str]) -> String {
+    let mut s = String::new();
+    for (i, l) in lines.iter().enumerate() {
+        s.push_str(if i == 0 { "/* " } else { " * " });
+        s.push_str(l);
+        s.push_str(if i + 1 == lines.len() { " */\n" } else { "\n" });
+    }
+    s.push('\n');
+    s
+}
+
+/// A comment listing `names` under `title`, one per line; nothing for no names.
+fn name_list(title: &str, names: &[String]) -> String {
+    if names.is_empty() {
+        return String::new();
+    }
+    let mut s = format!("/* {}\n", title);
+    for n in names {
+        s.push_str(&format!(" *   {}\n", n));
+    }
+    s.push_str(" */\n\n");
+    s
+}
+
+/// The per-patch header for `module`, compiled from the patch `patch_name` for the target triple
+/// `triple` (the driver writes the header before any output stamps the module with its triple).
+/// `prefix` is `--symbol-prefix`: the entry points the object DEFINES are `{prefix}pdlang_*` in
+/// the module and the header declares them under that name (with no prefix, `pdlang.h` declares
+/// them); the host-DEFINED hooks (`pdlang_host_print`, `pdlang_host_print_str`,
+/// `pdlang_host_send`) and the `-fmath=host` maths imports keep their base names (the host
+/// provides them, shared between coexisting patches) and are declared by `pdlang.h`.
 pub(crate) fn generate(
     module: &Module,
     triple: &str,
@@ -512,19 +647,14 @@ pub(crate) fn generate(
         patch_name,
         env!("CARGO_PKG_VERSION")
     ));
-    h.push_str(&format!(
-        "#ifndef {g}\n#define {g}\n\n#include <stdint.h>\n\n"
-    ));
+    h.push_str(&format!("#ifndef {g}\n#define {g}\n\n"));
+    h.push_str(&comment(&[
+        "The ctx ABI every object shares: its types, entry points and host hooks, and PDLANG_CTX_ABI",
+        "(compile with -I <pdlang>/include).",
+    ]));
+    h.pop();
+    h.push_str(&format!("#include \"{SHARED_NAME}\"\n\n"));
     h.push_str(&target_check(triple));
-    h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
-    let mut seen_types: Vec<&str> = Vec::new();
-    for e in exports.iter().chain(imports.iter()) {
-        if !e.4.is_empty() && !seen_types.contains(&e.4) {
-            seen_types.push(e.4);
-            h.push_str(e.4);
-            h.push('\n');
-        }
-    }
     if let Some(sizes) = block_sizes(module, prefix) {
         h.push_str(
             "/* The block table at compile time (the same values pdlang_block_info returns), for a host\n * that places the blocks statically. PDLANG_BLOCKS_ABI is 1; a later, additive revision raises it. */\n",
@@ -536,37 +666,65 @@ pub(crate) fn generate(
         }
         h.push('\n');
     }
-    h.push_str("/* The object defines these: the host calls them. */\n\n");
-    for e in &exports {
-        // The entry point is `{prefix}<base>` in the object; declare it so (the prefix goes right
-        // before the symbol name in the C prototype). The host hooks below keep their base names.
-        h.push_str(&format!(
-            "/* {} */\n{}\n\n",
-            e.3,
-            prefixed_decl(e.2, e.0, prefix)
-        ));
-    }
-    if !imports.is_empty() {
-        h.push_str("/* The host must define these: the object calls them. */\n\n");
-        for e in &imports {
-            h.push_str(&format!("/* {} */\n{}\n\n", e.3, e.2));
+    let defined: Vec<String> = exports
+        .iter()
+        .map(|e| format!("{}{}", prefix, e.0))
+        .collect();
+    let title = if prefix.is_empty() {
+        "The object defines these entry points of pdlang.h: the host calls them.".to_string()
+    } else {
+        format!(
+            "The object defines these entry points (--symbol-prefix={}), declared below: the host calls them.",
+            prefix
+        )
+    };
+    h.push_str(&name_list(&title, &defined));
+    let hooks: Vec<String> = imports.iter().map(|e| e.0.to_string()).collect();
+    h.push_str(&name_list(
+        "The host must define these hooks of pdlang.h: the object calls them.",
+        &hooks,
+    ));
+    let math_names: Vec<String> = maths.iter().map(|m| m.0.clone()).collect();
+    h.push_str(&name_list(
+        "-fmath=host: the host must define these maths functions of pdlang.h: the object calls them.",
+        &math_names,
+    ));
+    if !prefix.is_empty() || !ext_imports.is_empty() {
+        h.push_str("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
+        if !prefix.is_empty() {
+            for e in &exports {
+                // The entry point is `{prefix}<base>` in the object; declare it so (the prefix goes
+                // right before the symbol name in the C prototype).
+                h.push_str(&format!(
+                    "/* {} */\n{}\n\n",
+                    e.3,
+                    prefixed_decl(e.2, e.0, prefix)
+                ));
+            }
         }
-    }
-    if !ext_imports.is_empty() {
-        h.push_str(&ext_block(&ext_setups, &ext_imports, triple));
-    }
-    if !maths.is_empty() {
-        h.push_str(
-            "/* -fmath=host: the host must define these maths functions, each with the result of the\n * libm function of the name without 'pdlang_' (or its own approximation of it). Each is\n * pure: it reads no memory the object can see and writes none. */\n\n",
-        );
-        for (_, p) in &maths {
-            h.push_str(&format!("{};\n", p));
+        if !ext_imports.is_empty() {
+            h.push_str(&ext_block(&ext_setups, &ext_imports, triple));
         }
-        h.push('\n');
+        h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     }
-    h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     h.push_str(&format!("#endif /* {g} */\n"));
     Ok(h)
+}
+
+/// An error when `path`, the per-patch header's destination, is named like the shared header it
+/// includes: `#include "pdlang.h"` would then find the per-patch header itself (a quoted include
+/// searches the including file's folder first) and never the shared one.
+pub(crate) fn check_destination(path: &str) -> Result<(), String> {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string());
+    if name.as_deref() == Some(SHARED_NAME) {
+        return Err(format!(
+            "cannot write the header '{}': it has the name of the shared header it includes; name it with '-emit-header=<file>'",
+            path
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -597,16 +755,81 @@ mod tests {
             let h = generate(&m, "x86_64-unknown-linux-gnu", "p.pd", "p", prefix).unwrap();
             assert!(
                 h.contains(
-                    "void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);"
+                    "hooks of pdlang.h: the object calls them.\n *   pdlang_host_print_str\n */"
                 ),
                 "{:?}: {}",
                 prefix,
                 h
             );
+            assert!(!h.contains("foo_pdlang_host_print_str"), "{}", h);
         }
         let none = cx.create_module("plain");
         let h = generate(&none, "x86_64-unknown-linux-gnu", "p.pd", "p", "").unwrap();
         assert!(!h.contains("pdlang_host_print_str"), "{}", h);
+        // The shared header declares it.
+        assert!(shared().contains(
+            "void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);"
+        ));
+    }
+
+    /// `include/pdlang.h` is the text [`shared`] generates. With `PDLANG_WRITE_SHARED_HEADER` set the test
+    /// writes the file first (the way to regenerate it after a change to the tables).
+    #[test]
+    fn the_committed_shared_header_is_the_generated_one() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../include")
+            .join(SHARED_NAME);
+        let want = shared();
+        if std::env::var_os("PDLANG_WRITE_SHARED_HEADER").is_some() {
+            std::fs::write(&path, &want).unwrap();
+        }
+        let have = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            have == want,
+            "include/pdlang.h differs from the tables of header.rs: rewrite it with\n  \
+             ci/container.sh run env PDLANG_WRITE_SHARED_HEADER=1 cargo test -p pdlang-driver shared_header\n\
+             and raise CTX_ABI if the change is incompatible (a signature, a struct, a constant)"
+        );
+    }
+
+    /// The shared header declares every table entry, every type, every maths import in both widths and the ABI
+    /// version, inside one `extern "C"` block.
+    #[test]
+    fn the_shared_header_declares_the_whole_abi() {
+        let h = shared();
+        for (name, _, decl, _, ty) in TABLE {
+            assert!(h.contains(decl), "{}", name);
+            assert!(h.contains(ty), "{}", name);
+        }
+        assert!(h.contains("float pdlang_expf(float);\ndouble pdlang_exp(double);\n"));
+        assert!(h.contains("double pdlang_atan2(double, double);\n"));
+        assert_eq!(all_maths().len(), 2 * hostmath::HOST_MATHS.len());
+        assert!(h.contains(&format!("\n#define PDLANG_CTX_ABI {}\n", CTX_ABI)));
+        assert_eq!(h.matches("extern \"C\" {").count(), 1);
+        assert!(
+            h.find("extern \"C\" {").unwrap() < h.find("typedef struct").unwrap()
+                && h.rfind("double pdlang_erfc(double);").unwrap() < h.rfind("\n}\n").unwrap()
+        );
+        assert!(
+            !h.contains("pdlang_ext_"),
+            "the externals shim stays per patch"
+        );
+    }
+
+    /// A per-patch header named like the shared header would include itself.
+    #[test]
+    fn a_header_named_like_the_shared_one_is_refused() {
+        for bad in ["pdlang.h", "out/pdlang.h", "/abs/dir/pdlang.h"] {
+            let e = check_destination(bad).unwrap_err();
+            assert!(
+                e.contains("-emit-header=<file>") && e.contains(bad),
+                "{}",
+                e
+            );
+        }
+        for ok in ["tone.h", "pdlang.hh", "my_pdlang.h", "pdlang.h/tone.h"] {
+            assert!(check_destination(ok).is_ok(), "{}", ok);
+        }
     }
 
     #[test]

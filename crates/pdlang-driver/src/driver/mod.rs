@@ -770,16 +770,18 @@ fn emit_all(
     // The header only reads the module.
     check_destinations(dest)?;
     let header_text = match &dest.header {
-        Some(_) => Some(header::generate(
-            module,
-            &triple_of(o.target).as_str().to_string_lossy(),
-            &Path::new(&o.input)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| o.input.clone()),
-            &input_stem(&o.input),
-            &o.sym_prefix,
-        )?),
+        Some(h) => Some(header::check_destination(h).and_then(|()| {
+            header::generate(
+                module,
+                &triple_of(o.target).as_str().to_string_lossy(),
+                &Path::new(&o.input)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| o.input.clone()),
+                &input_stem(&o.input),
+                &o.sym_prefix,
+            )
+        })?),
         None => None,
     };
 

@@ -235,7 +235,8 @@ def step_compare(repo: Path, binp: str, out: Path, env: Dict[str, str], wasmtime
 
     # the one-ctx form of the host (pdlang_ctx_size + pdlang_init) vs the host that places each block
     one = work / "host_one_ctx"
-    r = sh(["cc", "-O2", "-DPDLANG_HOST_ONE_CTX", f"-I{out / 'native'}", "-o", str(one),
+    r = sh(["cc", "-O2", "-Wall", "-Werror", "-DPDLANG_HOST_ONE_CTX", f"-I{out / 'native'}",
+            f"-I{repo / 'include'}", "-o", str(one),
             str(repo / "examples" / "host-c" / "main.c"), str(out / "native" / "tone.o"), "-lm"], env, repo)
     if r.returncode != 0:
         bad(f"one-ctx host build failed: {r.stderr.decode(errors='replace')[-400:]}")

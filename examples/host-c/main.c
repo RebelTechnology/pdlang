@@ -9,8 +9,9 @@
  * then its right channel (the two channel buffers pdlang_process fills). The patch's [print Freq] reaches the
  * host through pdlang_host_print, which prints it on stdout.
  *
- * tone.h is written by `pdlang -emit-header`; it declares exactly the entry points of tone.o.
- * The contract behind each call is docs/STATE-ABI.md.
+ * tone.h is written by `pdlang -emit-header`; it includes pdlang.h (the repo's include/, on the include path), which
+ * declares the whole ABI, and lists the entry points tone.o defines and the hooks it calls. The contract behind each
+ * call is docs/STATE-ABI.md. The program is C, and compiles as C++ too.
  */
 #include <math.h>
 #include <stdint.h>
@@ -20,11 +21,20 @@
 
 #include "tone.h"
 
+/* The ABI this host was written for: a pdlang.h of another version stops the build here. */
+#if PDLANG_CTX_ABI != 1
+#error "examples/host-c was written for pdlang ctx ABI 1"
+#endif
+
 static double g_sr = 0;
 
 /* The patch contains a [print], so the object calls this function and the host must define it
- * (the header lists it under "The host must define these"). ts_samples is the time of the message
- * in samples since pdlang_init. The host formats the text: the object never does. */
+ * (tone.h lists it under "The host must define these hooks"). ts_samples is the time of the message
+ * in samples since pdlang_init. The host formats the text: the object never does. In C++ the definition is in an
+ * extern "C" block, so it has the C name the object calls and must match pdlang.h's declaration. */
+#ifdef __cplusplus
+extern "C" {
+#endif
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms,
                        int32_t n) {
   (void)ctx;
@@ -39,6 +49,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const 
   }
   printf("\n");
 }
+#ifdef __cplusplus
+}
+#endif
 
 #ifndef PDLANG_HOST_ONE_CTX
 /* Place every block of the state with its own allocation, in the order a tiered host wants them

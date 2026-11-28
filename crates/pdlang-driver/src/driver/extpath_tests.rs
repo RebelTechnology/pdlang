@@ -39,6 +39,16 @@ fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_libra
             );
             let h = std::fs::read_to_string(d.p("x.h")).expect("a header");
             assert!(h.contains("void loop_tilde_setup(void);"), "{}", h);
+            // The externals block is per patch, after the shared header and inside the header's one extern "C".
+            let at = |s: &str| h.find(s).unwrap_or_else(|| panic!("no {}\n{}", s, h));
+            assert!(at("#include \"pdlang.h\"") < at("extern \"C\" {"), "{}", h);
+            assert!(
+                at("extern \"C\" {") < at("void loop_tilde_setup(void);"),
+                "{}",
+                h
+            );
+            assert!(at("void loop_tilde_setup(void);") < at("\n}\n"), "{}", h);
+            assert_eq!(h.matches("extern \"C\" {").count(), 1, "{}", h);
             assert!(
                 h.contains(" *   loop~  (setup symbol loop_tilde_setup; loaded from --ext-path, library byo loop~.c  sha256 "),
                 "{}",
