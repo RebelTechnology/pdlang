@@ -566,6 +566,20 @@ pub(super) fn qt_units<'ctx>(
     b.build_int_add(s, z(f, "f64"), nm).unwrap()
 }
 
+/// How a queue phase cell ([`QueueRt::phase_words`]) becomes its oscillator's phase where the pending phase applies.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum QPhase {
+    /// hvcc mode: the cell holds the folded phase word's bits (`phasor_phase_bits`).
+    Bits,
+    /// A pd-mode `osc~` (the slot's two phase words on Pd's 2^-43-cycle grid): the cell holds the message's float.
+    PdOsc,
+    /// A pdlang-mode 1-word `osc~` slot (`kernels::PD_OSC1_MD`, one 2^-32-cycle phase word, no block-end rounding): the
+    /// cell holds the message's float, and Pd's 43-bit phase is rounded at once as Pd's block end rounds it.
+    PdOsc1,
+    /// A pd-mode `phasor~` (one 2^-32-cycle phase word): the cell holds the message's float.
+    PdPhasor,
+}
+
 /// The queue at run time: the block, the head-dispatch function, the print ctx.
 #[derive(Clone)]
 pub(super) struct QueueRt<'ctx> {
@@ -605,8 +619,9 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) lop_words: Vec<(usize, usize)>,
     /// Cycle 69 (w1-fm5): per queue-driven vcf~ q: (filter slot, word of its first cell qv; then invq, amp).
     pub(super) vcf_words: Vec<(usize, usize)>,
-    /// Cycle 68 (w1-fm4, Rule E): per osc~ whose phase the queue sets: (phase slot, word of its bits cell; then flag).
-    pub(super) phase_words: Vec<(usize, usize)>,
+    /// Cycle 68 (w1-fm4, Rule E): per osc~ / phasor~ whose phase the queue sets: (phase slot, word of its value cell;
+    /// then the pending flag, how the value becomes the slot's phase).
+    pub(super) phase_words: Vec<(usize, usize, QPhase)>,
     /// Cycle 147 (w2-tabwrite): per queue-driven pd-mode tabwrite~: (node, word of its onset cell; then the command).
     pub(super) tabw_words: Vec<(usize, usize)>,
     /// Cycle 149 (w1-tabplay): per queue-driven pd-mode tabplay~: (node, word of its onset cell; then the length and

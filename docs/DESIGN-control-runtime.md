@@ -1852,7 +1852,8 @@ census). All three rules are on the run-time queue only; every static / timed pa
    `QUEUE_OSC_PHASE_WRAP_REFUSAL`; a RUN-TIME value keeps `QUEUE_OSC_PHASE_REFUSAL` (B26: the wrap loops are not lowered at
    run time -- honest limit, r59_01 unchanged); a bang / symbol is ignored. Each sample, right after its due messages and
    BEFORE the k-rate oscillator kernels, a set flag copies the bits into the oscillator's phase and clears ([O6]: the
-   sample's output is the current phase). The increment is untouched.
+   sample's output is the current phase). The increment is untouched. This is hvcc mode's rule; the pd modes store any
+   float and apply Pd's phase (section 89).
 3. **Rule F: an unfed unnamed `tgl`.** `expand_queue` expands an unnamed `tgl` into libs/pd tgl.pd whether fed or not (cycle
    67 required a feeder). tgl.pd has no loadbang, so an unfed one never outputs -- hvcc's graph exactly. Found by the
    census: chronos.pd's tgl is fed only by chronos's `inlet`, which FascinationMachine I and II leave unconnected. A named
@@ -2517,7 +2518,8 @@ ChiptuneGroovebox).
    CONSTANT phase is lowered (a message box's float, a folded constant): a phase only known at run time (a host parameter straight
    into inlet 1) needs hvcc's unbounded wrap loops, and a constant that wraps to exactly 1.0 makes `(uint32)(p * 2^32)` undefined;
    both are refused with `phasor~`'s own texts (`QUEUE_PHASOR_PHASE_REFUSAL`, `QUEUE_PHASOR_PHASE_WRAP_REFUSAL`; the osc~ texts are
-   pinned, B26). A signal edge into either inlet still means `__phasor~f`, which is not queue-lowered.
+   pinned, B26). A signal edge into either inlet still means `__phasor~f`, which is not queue-lowered. Both texts are hvcc
+   mode's: the pd modes lower every float (section 89).
 4. **`clip~` (the further target).** libs/pd/clip~.pd is `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~` with inlet 1 into the max~'s
    right inlet and inlet 2 into the min~'s (CS20). `control::expand_clip_controls` (before `insert_binop_vars`, at the three places
    that run the front-end rewrites) turns a `clip~` with control edges into inlet 1 / 2 (signal edges only into inlet 0, numeric or
@@ -4644,5 +4646,42 @@ into a `sig~`, inf dB vs libpd and line-exact in its print trace in libpd and pd
 `list foo 2`) in both pd modes, split points past the message and negative, the right-inlet constants and refusals,
 symbol creation atoms on both schedules, `list trim` / `list length` / `list split` with extra atoms, and hvcc mode's
 texts.
+
+## 89. Phase messages in the pd modes, and the time of a libpd-mode host send (G6)
+
+1. **What Pd does.** `d_osc.c` (Pd 0.56-5): `phasor_ft1` stores any float, `x_phase = f`, and `osc_ft1` stores
+   `x_phase = COSTABLESIZE * f`. The perform routines read the phase through `dphase = x_phase + UNITBIT32` (1.5 * 2^20,
+   so bit 32 of the double's pattern has place value 1): `phasor~` outputs the low word times 2^-32, `osc~` takes its table
+   index from bits 32..42 and its fraction from the low word, so its phase is the low 43 bits. Nothing is refused: a phase
+   that hvcc's wrap leaves at exactly 1.0 is phase 0 (`phasor~` outputs 0, `osc~` cos(2 pi) = 1), a large or negative
+   float wraps by the masking, an infinity or a NaN reads phase 0 (its low bits are 0).
+2. **The queue.** In libpd and pdlang mode `qsim.rs` `phase_msg` stores the message's float, a constant or a run-time
+   value, in the phase cell (`Store(c, v)`) and sets the pending flag (`Store(c + 1, 1)`); a bang or a symbol is ignored
+   (`ft1` takes a float). hvcc mode keeps rule E (section 33) and its refusals.
+3. **Where the phase applies.** `lower/abi.rs` `apply_queue_phase`, where a set flag lands (the pd block loop's delivery,
+   or each sample's), converts the float as Pd does: `phasor~` takes the low 32 bits of `(double)f + UNITBIT32`; `osc~`
+   takes the bits of `(double)(2048.f * f) + UNITBIT32` below 2^43 into the slot's two words (the bits above the low 11,
+   then the low 11). A pdlang-mode 1-word `osc~` (`osc-1word`, docs/DESIGN-compat.md) has one 2^-32-cycle word and no
+   block-end rounding: it takes the 43-bit phase rounded to 2^-32 cycles, ties to even, which is what Pd's block end does
+   to it, so it differs from Pd only in the tick the message lands in and only for a phase whose low 11 bits are not 0
+   (|f| below about 2^-9, or a negative one just below a whole cycle): `[1e-05( -> osc~ 300` 178.97 dB vs libpd.
+4. **Not modelled.** For the rest of the tick the message lands in, Pd steps the double it formed, not yet normalised: after
+   a non-finite float its phase does not move until the tick ends (it ends at phase 0), and from a float outside
+   [-256, 256) (`osc~`) or [-2^19, 2^19) (`phasor~`) the double is past [2^20, 2^21) and steps on a coarser grid. pdlang
+   steps the normal phase, so with a non-zero frequency the two end that tick at different phases.
+5. **Entry.** A control route (a `metro`, a `del`, ...) into the phase of an `osc~` whose frequency is a signal
+   (`q_osc_phase_target`) takes the queue in the pd modes (`c63_queue_entry`); hvcc mode keeps the static schedule's
+   refusal. A `phasor~` with a signal frequency and a control phase edge is still refused: its signal-rate form
+   (`resolve.rs` `PhasorMode::Signal`) has no queue phase.
+6. **Host sends.** Pd stamps a message with its logical time; libpd mode's `pdlang_host_send` (`queue_gen.rs`
+   `QStmt::HostSend`) passes `print_ts()`, the time a `[print]` reports, as pdlang mode's does: a `metro 1` into an OWL
+   output reports `@0.000, @1.000, @2.000, ...` as Pd does, not the tick starts. The reference machine (`queue.rs`)
+   agrees.
+7. **Tests and probes.** `lower/abi/queuephase_tests.rs` (the JIT vs a model of Pd's perform routines, bit for bit, both pd
+   modes, at 0 and 440 Hz, constants and host floats incl. 1.0, 2.5, -1.7, 1e-05 and the non-finite ones at rest),
+   `control/ctlsig_cycle95_tests.rs` (`the_pd_modes_store_any_phase_float`,
+   `a_metro_sets_a_signal_frequency_osc_phase_in_the_pd_modes`), `pdsample_cycle124_tests.rs`
+   `host_output_reports_its_own_time`; probes `harness/testdata/simvalue-cycle285/probes/p350*` (inf and line-exact vs
+   libpd in both pd modes).
 
 

@@ -1326,6 +1326,13 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
         // (_LICH_2LFO_GATER). The snapshot~ is armed by a control edge (a `metro`, ...), which the plain coupling check
         // does not admit; the host-parameter path's own check ([`param_coupling_ok_c67`]) does.
         || c97_snap_sig_entry(patch)
+        // The pd modes: a signal-frequency `osc~` whose phase a control route sets (a `metro`, a `del`, ...;
+        // [`q_osc_phase_target`]): Pd's `osc_ft1` takes the float whatever sends it.
+        || (patch.compat.follows_pd()
+            && !midi_decoupled(patch)
+            && mixed_binop_inlet(patch).is_none()
+            && param_coupling_ok_c67(patch)
+            && patch.nodes.iter().any(|n| q_osc_phase_target(patch, n)))
 }
 
 /// Cycle 97 (w2-hpsig): a patch with a [`q_snap_sig_target`] whose every coupling is one the host-parameter path lowers
